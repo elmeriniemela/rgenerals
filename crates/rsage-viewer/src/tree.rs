@@ -1,31 +1,61 @@
 //! Map trees and bushes: `W3DTreeDraw` and `W3DTreeBuffer` (addTree, addTreeType,
-//! doLighting, loadTreesInVertexAndIndexBuffers, updateSway and Trees.nvv's sway).
+//! doLighting, loadTreesInVertexAndIndexBuffers, updateSway, Trees.nvv's sway, and
+//! unitMoved's push-aside and toppling).
 use rsage_assets::data::{Catalog, Value};
 use rsage_assets::map::objects::Light;
 use std::collections::HashMap;
 use std::f32::consts::PI;
+use std::sync::Arc;
 
 /// `MAX_TREES`, `MAX_TREE_VERTEX` and `MAX_TREE_INDEX` (one buffer, `MAX_BUFFERS`).
 const MAX_TREES: usize = 4000;
-const MAX_VERTICES: usize = 30000;
-const MAX_INDICES: usize = 60000;
+pub const MAX_VERTICES: usize = 30000;
+pub const MAX_INDICES: usize = 60000;
 /// `MAX_SWAY_TYPES` and `NUM_SWAY_ENTRIES`.
 pub const SWAY_TYPES: usize = 10;
 const SWAY_ENTRIES: usize = 100;
 /// Sway constants for the shader: type 0 holds no sway (`c8`), then types 1..=10.
 pub type SwayUniform = [[f32; 4]; SWAY_TYPES + 1];
 
-/// `W3DTreeDrawModuleData`'s ModelName and TextureName.
+/// `W3DTreeDrawModuleData` (its constructor's defaults).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreeDraw {
     pub model: String,
     pub texture: String,
+    pub move_outward: u32,
+    pub move_inward: u32,
+    pub outward_distance: f32,
+    pub darkening: f32,
+    pub topple_fx: Option<String>,
+    pub bounce_fx: Option<String>,
+    pub kill_when_toppled: bool,
+    pub topple: bool,
+    pub initial_velocity: f32,
+    pub initial_accel: f32,
+    pub bounce_velocity: f32,
+    pub minimum_speed: f32,
+    pub sink_distance: f32,
+    pub sink_frames: u32,
 }
 impl TreeDraw {
     fn parse(fields: &[rsage_assets::data::Entry]) -> Self {
         let mut d = TreeDraw {
             model: String::new(),
             texture: String::new(),
+            move_outward: 1,
+            move_inward: 1,
+            outward_distance: 1.0,
+            darkening: 0.0,
+            topple_fx: None,
+            bounce_fx: None,
+            kill_when_toppled: true,
+            topple: false,
+            initial_velocity: 0.2,
+            initial_accel: 0.01,
+            bounce_velocity: 0.3,
+            minimum_speed: 0.5,
+            sink_distance: 20.0,
+            sink_frames: 10 * 30,
         };
         for e in fields {
             let text = || match &e.value {
@@ -35,13 +65,42 @@ impl TreeDraw {
                     .cloned()
                     .unwrap_or_default(),
             };
+            let real = || {
+                crate::particles::reals(&e.value)
+                    .first()
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            let flag = || match &e.value {
+                Value::Bool(b) => *b,
+                v => text().eq_ignore_ascii_case("yes") || matches!(v, Value::Int(1)),
+            };
+            let fx = || Some(text()).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("None"));
             match e.token.as_str() {
                 "ModelName" => d.model = text(),
                 "TextureName" => d.texture = text(),
+                "MoveOutwardTime" => d.move_outward = real() as u32,
+                "MoveInwardTime" => d.move_inward = real() as u32,
+                "MoveOutwardDistanceFactor" => d.outward_distance = real(),
+                "DarkeningFactor" => d.darkening = real(),
+                "ToppleFX" => d.topple_fx = fx(),
+                "BounceFX" => d.bounce_fx = fx(),
+                "KillWhenFinishedToppling" => d.kill_when_toppled = flag(),
+                "DoTopple" => d.topple = flag(),
+                "InitialVelocityPercent" => d.initial_velocity = real(),
+                "InitialAccelPercent" => d.initial_accel = real(),
+                "BounceVelocityPercent" => d.bounce_velocity = real(),
+                "MinimumToppleSpeed" => d.minimum_speed = real(),
+                "SinkDistance" => d.sink_distance = real(),
+                "SinkTime" => d.sink_frames = real() as u32,
                 _ => {}
             }
         }
         d
+    }
+    /// addTree's area-partition test: trees that can be pushed or toppled.
+    fn reacts(&self) -> bool {
+        self.move_outward > 2 || self.topple
     }
 }
 
@@ -170,7 +229,20 @@ pub fn light(
 /// A loaded tree type: its mesh and TextureName image.
 pub type TypeData = (Mesh, Option<rsage_assets::texture::Image>);
 
-/// One `TTree`.
+/// `W3DToppleState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Topple {
+    Upright,
+    Falling,
+    Fogged,
+    Down,
+}
+
+/// `TREE_RADIUS_APPROX` and the bounce limit (a little under 90 degrees).
+const TREE_RADIUS: f32 = 7.0;
+const ANGULAR_LIMIT: f32 = PI / 2.0 - PI / 64.0;
+
+/// One `TTree`, with its push-aside and topple state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tree {
     pub kind: usize,
@@ -178,15 +250,81 @@ pub struct Tree {
     pub angle: f32,
     pub scale: f32,
     pub sway: u32,
+    pub deleted: bool,
+    pub push: f32,
+    push_delta: f32,
+    push_cos: f32,
+    push_sin: f32,
+    push_source: Option<u32>,
+    last_frame: u32,
+    pub state: Topple,
+    direction: [f32; 2],
+    accumulation: f32,
+    velocity: f32,
+    acceleration: f32,
+    /// `m_mtx`'s rotation rows; its translation is the location.
+    rotation: [[f32; 3]; 3],
+    sink_left: u32,
+}
+impl Tree {
+    fn new(kind: usize, location: [f32; 3], angle: f32, scale: f32) -> Self {
+        Tree {
+            kind,
+            location,
+            angle,
+            scale,
+            sway: 0,
+            deleted: false,
+            push: 0.0,
+            push_delta: 0.0,
+            push_cos: 1.0,
+            push_sin: 1.0,
+            push_source: None,
+            last_frame: 0,
+            state: Topple::Upright,
+            direction: [0.0; 2],
+            accumulation: 0.0,
+            velocity: 0.0,
+            acceleration: 0.0,
+            rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            sink_left: 0,
+        }
+    }
+    /// `In_Place_Pre_Rotate_X` then `In_Place_Pre_Rotate_Y` toward the topple direction.
+    fn fall(&mut self, theta: f32) {
+        let [r0, r1, r2] = self.rotation;
+        let (s, c) = (-theta * self.direction[1]).sin_cos();
+        let (r1, r2) = (
+            [0, 1, 2].map(|j| c * r1[j] - s * r2[j]),
+            [0, 1, 2].map(|j| s * r1[j] + c * r2[j]),
+        );
+        let (s, c) = (theta * self.direction[0]).sin_cos();
+        let (r0, r2) = (
+            [0, 1, 2].map(|j| c * r0[j] + s * r2[j]),
+            [0, 1, 2].map(|j| -s * r0[j] + c * r2[j]),
+        );
+        self.rotation = [r0, r1, r2];
+    }
+    fn transform(&self, v: [f32; 3]) -> [f32; 3] {
+        let r = &self.rotation;
+        [0, 1, 2].map(|i| r[i][0] * v[0] + r[i][1] * v[1] + r[i][2] * v[2] + self.location[i])
+    }
 }
 
-/// Every type's draw data and texture, the placed trees, and the sway.
-#[derive(Debug, Default)]
+/// Every type's draw data and texture, the placed trees and their state, and the sway.
+#[derive(Debug, Clone, Default)]
 pub struct Forest {
     /// Per type: its draw data, mesh and texture.
-    pub types: Vec<(TreeDraw, Mesh, Option<rsage_assets::texture::Image>)>,
+    pub types: Arc<Vec<(TreeDraw, Mesh, Option<rsage_assets::texture::Image>)>>,
     pub trees: Vec<Tree>,
     pub sway: Option<Sway>,
+    /// The map's object lights for doLighting.
+    pub lights: [Light; 3],
+    /// Changes whenever the tree geometry must reload.
+    pub revision: u32,
+    initial: Arc<Vec<Tree>>,
+    /// Object::m_iPos of each infantry and vehicle seen.
+    positions: HashMap<u32, [i32; 2]>,
 }
 impl Forest {
     /// `GameLogic::startNewGame`'s map objects with a W3DTreeDraw, in map order:
@@ -200,9 +338,14 @@ impl Forest {
         catalog: &Catalog,
         objects: &[rsage_assets::map::objects::MapObject],
         ground: &dyn Fn(f32, f32) -> f32,
+        lights: [Light; 3],
         mesh: &mut dyn FnMut(&TreeDraw) -> Option<TypeData>,
     ) -> Self {
-        let mut forest = Forest::default();
+        let mut forest = Forest {
+            lights,
+            ..Default::default()
+        };
+        let mut types = vec![];
         let Ok(things) = rsage_assets::data::Things::build(catalog) else {
             return forest;
         };
@@ -237,9 +380,9 @@ impl Forest {
                     let Some((m, texture)) = mesh(&draw) else {
                         continue;
                     };
-                    forest.types.push((draw, m, texture));
-                    kinds.insert(key, forest.types.len() - 1);
-                    forest.types.len() - 1
+                    types.push((draw, m, texture));
+                    kinds.insert(key, types.len() - 1);
+                    types.len() - 1
                 }
             };
             let scale = thing
@@ -248,29 +391,249 @@ impl Forest {
                 .find(|(k, _)| k == "Scale")
                 .and_then(|(_, v)| crate::particles::reals(v).first().copied())
                 .unwrap_or(1.0);
-            forest.trees.push(Tree {
-                kind,
-                location: at,
-                angle: o.angle,
-                scale,
-                sway: 0,
-            });
+            forest.trees.push(Tree::new(kind, at, o.angle, scale));
         }
         // updateSway: every tree gets 1 + GameClientRandomValue(0, MAX_SWAY_TYPES - 1).
         for t in &mut forest.trees {
             t.sway = 1 + rng.int(0, SWAY_TYPES as i32 - 1) as u32;
         }
         forest.sway = Some(Sway::new(&Breeze::default(), &mut rng));
+        forest.types = Arc::new(types);
+        forest.initial = Arc::new(forest.trees.clone());
         forest
+    }
+    /// A restarted game's untouched trees.
+    pub fn reset(&mut self) {
+        self.trees = (*self.initial).clone();
+        self.positions.clear();
+        self.revision = self.revision.wrapping_add(1);
+    }
+    /// One logic frame: `notifyTerrainObjectMoved` for each infantry or vehicle whose
+    /// integer position changed (`setTriggerAreaFlagsForChangeInPosition`), then
+    /// drawTrees' topple, sink and push-aside updates (logic frames stand in for render
+    /// frames). Returns the FX lists to play (doFXPos).
+    pub fn step(
+        &mut self,
+        core: &rsage_sim::objects::World,
+        local: Option<u32>,
+    ) -> Vec<(String, [f32; 3])> {
+        let mut fx = vec![];
+        let before = self.trees.clone();
+        let frame = core.tick();
+        let mut moved = vec![];
+        for o in core.objects() {
+            let t = &core.templates()[o.template];
+            if ["PROJECTILE", "INERT", "IMMOBILE"]
+                .iter()
+                .any(|k| t.is_kind_of(k))
+                || !(t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE"))
+            {
+                continue;
+            }
+            let at = [o.position[0] as i32, o.position[1] as i32];
+            if self
+                .positions
+                .insert(o.actor.id, at)
+                .is_some_and(|p| p != at)
+            {
+                moved.push(o.actor.id);
+            }
+        }
+        for id in moved {
+            self.unit_moved(core, id, frame, &mut fx);
+        }
+        let fogged = |at: [f32; 2]| {
+            local.is_some_and(|p| {
+                core.shroud_status(p, at) == Some(rsage_sim::shroud::Status::Fogged)
+            })
+        };
+        for i in 0..self.trees.len() {
+            self.update(i, &fogged, &mut fx);
+        }
+        if self.trees != before {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        fx
+    }
+    /// `W3DTreeBuffer::unitMoved`: trees within the unit's radius plus TREE_RADIUS_APPROX
+    /// (in 3D) topple away from a crusher (CrusherLevel > 1) when DoTopple, else get
+    /// pushed aside.
+    fn unit_moved(
+        &mut self,
+        core: &rsage_sim::objects::World,
+        id: u32,
+        frame: u32,
+        fx: &mut Vec<(String, [f32; 3])>,
+    ) {
+        let (Some(o), Some(e)) = (core.object(id), core.partition().and_then(|p| p.entry(id)))
+        else {
+            return;
+        };
+        let g = e.geometry;
+        let mut radius = g.major;
+        if g.shape == rsage_sim::partition::Shape::Box && radius > g.minor {
+            radius = g.minor;
+        }
+        radius += TREE_RADIUS;
+        let pos = o.position;
+        let crusher = core.templates()[o.template].crusher_level > 1;
+        let (sin, cos) = e.angle.sin_cos();
+        let types = self.types.clone();
+        for i in 0..self.trees.len() {
+            let t = &self.trees[i];
+            let draw = &types[t.kind].0;
+            if t.deleted || !draw.reacts() {
+                continue;
+            }
+            let d = [0, 1, 2].map(|k| t.location[k] - pos[k]);
+            if radius * radius <= d[0] * d[0] + d[1] * d[1] + d[2] * d[2] {
+                continue;
+            }
+            if crusher && draw.topple {
+                self.topple(i, [d[0], d[1]], 0.0, fx);
+            } else if draw.move_outward > 1 {
+                self.push_aside(i, pos, [cos, sin], id, frame);
+            }
+        }
+    }
+    /// `pushAsideTree`.
+    fn push_aside(
+        &mut self,
+        i: usize,
+        pusher: [f32; 3],
+        direction: [f32; 2],
+        source: u32,
+        frame: u32,
+    ) {
+        let frames = self.types[self.trees[i].kind].0.move_outward;
+        let t = &mut self.trees[i];
+        let last = t.last_frame;
+        t.last_frame = frame;
+        if t.push_source == Some(source) && t.last_frame.wrapping_sub(last) < 3 {
+            return;
+        }
+        if t.push != 0.0 {
+            return;
+        }
+        t.push_source = Some(source);
+        let d = [t.location[0] - pusher[0], t.location[1] - pusher[1]];
+        if direction[0] * d[1] - direction[1] * d[0] > 0.0 {
+            t.push_cos = -direction[1];
+            t.push_sin = direction[0];
+        } else {
+            t.push_cos = direction[1];
+            t.push_sin = -direction[0];
+        }
+        t.push_delta = 1.0 / frames as f32;
+    }
+    /// `applyTopplingForce`.
+    fn topple(
+        &mut self,
+        i: usize,
+        direction: [f32; 2],
+        speed: f32,
+        fx: &mut Vec<(String, [f32; 3])>,
+    ) {
+        let draw = &self.types[self.trees[i].kind].0;
+        let t = &mut self.trees[i];
+        if t.state != Topple::Upright {
+            return;
+        }
+        let speed = speed.max(draw.minimum_speed);
+        let len = direction[0].hypot(direction[1]);
+        t.direction = if len > 0.0 {
+            [direction[0] / len, direction[1] / len]
+        } else {
+            direction
+        };
+        t.accumulation = 0.0;
+        t.velocity = speed * draw.initial_velocity;
+        t.acceleration = speed * draw.initial_accel;
+        t.state = Topple::Falling;
+        t.rotation = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        if let Some(name) = &draw.topple_fx {
+            fx.push((name.clone(), t.location));
+        }
+    }
+    /// drawTrees' per-frame step for one tree.
+    fn update(
+        &mut self,
+        i: usize,
+        fogged: &dyn Fn([f32; 2]) -> bool,
+        fx: &mut Vec<(String, [f32; 3])>,
+    ) {
+        let draw = self.types[self.trees[i].kind].0.clone();
+        let t = &mut self.trees[i];
+        if t.deleted {
+            return;
+        }
+        match t.state {
+            Topple::Falling | Topple::Fogged => {
+                // updateTopplingTree: fogged trees wait, then land in one step.
+                if fogged([t.location[0], t.location[1]]) {
+                    t.state = Topple::Fogged;
+                    return;
+                }
+                if t.state == Topple::Fogged {
+                    t.velocity = 0.0;
+                    t.state = Topple::Down;
+                    t.fall(ANGULAR_LIMIT);
+                    if draw.kill_when_toppled {
+                        t.sink_left = 0;
+                    }
+                    return;
+                }
+                let step = t.velocity.min(ANGULAR_LIMIT - t.accumulation);
+                t.fall(step);
+                t.accumulation += step;
+                if t.accumulation >= ANGULAR_LIMIT && t.velocity > 0.0 {
+                    t.velocity *= -draw.bounce_velocity;
+                    if t.velocity.abs() < 0.01 {
+                        t.velocity = 0.0;
+                        t.state = Topple::Down;
+                        if draw.kill_when_toppled {
+                            t.sink_left = draw.sink_frames;
+                        }
+                    } else if t.velocity.abs() >= 0.03
+                        && let Some(name) = &draw.bounce_fx
+                    {
+                        fx.push((name.clone(), t.transform([0.0, 0.0, 3.0 * TREE_RADIUS])));
+                    }
+                } else {
+                    t.velocity += t.acceleration;
+                }
+            }
+            Topple::Down => {
+                if draw.kill_when_toppled {
+                    if t.sink_left == 0 {
+                        t.deleted = true;
+                    }
+                    t.sink_left = t.sink_left.wrapping_sub(1);
+                    t.location[2] -= draw.sink_distance / draw.sink_frames as f32;
+                }
+            }
+            Topple::Upright => {
+                if t.push_delta != 0.0 {
+                    t.push += t.push_delta;
+                    if t.push >= 1.0 {
+                        t.push_delta = -1.0 / draw.move_inward as f32;
+                    } else if t.push <= 0.0 {
+                        t.push_delta = 0.0;
+                        t.push = 0.0;
+                    }
+                }
+            }
+        }
     }
     /// `loadTreesInVertexAndIndexBuffers`: per type, its trees' rotated, scaled and
     /// offset vertices with clamped UVs and doLighting colors, stopping at the
     /// original buffer limits. Each type's index range draws with its own texture.
-    pub fn mesh(&self, lights: &[Light; 3]) -> (Vec<Vertex>, Vec<u32>, Vec<std::ops::Range<u32>>) {
+    pub fn mesh(&self) -> (Vec<Vertex>, Vec<u32>, Vec<std::ops::Range<u32>>) {
+        let lights = &self.lights;
         let (mut vertices, mut indices, mut ranges) = (vec![], vec![], vec![]);
-        for (kind, (_, mesh, _)) in self.types.iter().enumerate() {
+        for (kind, (draw, mesh, _)) in self.types.iter().enumerate() {
             let start = indices.len() as u32;
-            for t in self.trees.iter().filter(|t| t.kind == kind) {
+            for t in self.trees.iter().filter(|t| t.kind == kind && !t.deleted) {
                 let n = mesh.positions.len();
                 if vertices.len() + n + 2 >= MAX_VERTICES
                     || indices.len() + 3 * mesh.triangles.len() + 6 >= MAX_INDICES
@@ -282,11 +645,22 @@ impl Forest {
                 for i in 0..n {
                     let p = mesh.positions[i];
                     let (x, y) = (p[0] * t.scale, p[1] * t.scale);
-                    let world = [
-                        x * cos - y * sin + t.location[0],
-                        y * cos + x * sin + t.location[1],
-                        p[2] * t.scale + t.location[2],
-                    ];
+                    let local = [x * cos - y * sin, y * cos + x * sin, p[2] * t.scale];
+                    let world = if t.state != Topple::Upright {
+                        t.transform(local)
+                    } else {
+                        let push = p[2] * t.push * draw.outward_distance;
+                        let (px, py) = if t.push > 0.0 {
+                            (push * t.push_cos, push * t.push_sin)
+                        } else {
+                            (0.0, 0.0)
+                        };
+                        [
+                            local[0] + px + t.location[0],
+                            local[1] + py + t.location[1],
+                            local[2] + t.location[2],
+                        ]
+                    };
                     let normal = mesh.normals.get(i).map_or([0.0, 0.0, 1.0], |n| {
                         [n[0] * cos - n[1] * sin, n[1] * cos + n[0] * sin, n[2]]
                     });
@@ -296,8 +670,7 @@ impl Forest {
                         position: [world[0], world[2], world[1]],
                         color: light(normal, lights, mesh.emissive, color),
                         uv: uv.map(|c| c.clamp(0.0, 1.0)),
-                        // pushAside is not ported, so DarkeningFactor scales by 1.
-                        sway: [t.sway as f32, 1.0, t.location[2]],
+                        sway: [t.sway as f32, 1.0 - draw.darkening * t.push, t.location[2]],
                     });
                 }
                 for tri in &mesh.triangles {
@@ -414,19 +787,6 @@ mod tests {
                 .and_then(|t| t.sample(x, y).ok())
                 .map_or(0.0, |s| s.height)
         };
-        let forest = Forest::load(&catalog, &map.terrain.world.objects, &ground, &mut |d| {
-            load_type(vfs, d)
-        });
-        // TreeDogwood3/8/1/4, TreeMaple06, palms, bushes and the arbor vitae.
-        assert!(forest.trees.len() > 300, "{}", forest.trees.len());
-        let names: Vec<&str> = forest.types.iter().map(|t| t.0.model.as_str()).collect();
-        assert!(names.contains(&"PTDogwod03"), "{names:?}");
-        assert!(names.contains(&"PTBush11"), "{names:?}");
-        for (draw, mesh, image) in &forest.types {
-            assert!(image.is_some(), "{} texture", draw.texture);
-            assert!(!mesh.triangles.is_empty() && mesh.uvs.len() == mesh.positions.len());
-        }
-        assert!(forest.trees.iter().all(|t| (1..=10).contains(&t.sway)));
         let lights = *map
             .terrain
             .world
@@ -436,7 +796,24 @@ mod tests {
             .current()
             .unwrap()
             .1;
-        let (v, i, ranges) = forest.mesh(&lights);
+        let forest = Forest::load(
+            &catalog,
+            &map.terrain.world.objects,
+            &ground,
+            lights,
+            &mut |d| load_type(vfs, d),
+        );
+        // TreeDogwood3/8/1/4, TreeMaple06, palms, bushes and the arbor vitae.
+        assert!(forest.trees.len() > 300, "{}", forest.trees.len());
+        let names: Vec<&str> = forest.types.iter().map(|t| t.0.model.as_str()).collect();
+        assert!(names.contains(&"PTDogwod03"), "{names:?}");
+        assert!(names.contains(&"PTBush11"), "{names:?}");
+        for (draw, mesh, image) in forest.types.iter() {
+            assert!(image.is_some(), "{} texture", draw.texture);
+            assert!(!mesh.triangles.is_empty() && mesh.uvs.len() == mesh.positions.len());
+        }
+        assert!(forest.trees.iter().all(|t| (1..=10).contains(&t.sway)));
+        let (v, i, ranges) = forest.mesh();
         assert!(v.len() < MAX_VERTICES && i.len() < MAX_INDICES);
         assert_eq!(ranges.len(), forest.types.len());
         assert_eq!(ranges.last().unwrap().end as usize, i.len());
@@ -454,6 +831,193 @@ mod tests {
         assert!(
             v.iter()
                 .all(|p| p.color.iter().all(|c| (0.0..=1.0).contains(c)))
+        );
+    }
+
+    fn forest(draw: TreeDraw) -> Forest {
+        let mesh = Mesh {
+            positions: vec![[0.0, 0.0, 0.0], [0.0, 0.0, 20.0], [1.0, 0.0, 0.0]],
+            normals: vec![],
+            uvs: vec![[0.0; 2]; 3],
+            colors: vec![],
+            triangles: vec![[0, 1, 2]],
+            emissive: [0.0; 3],
+        };
+        Forest {
+            types: Arc::new(vec![(draw, mesh, None)]),
+            trees: vec![Tree::new(0, [100.0, 100.0, 5.0], 0.0, 1.0)],
+            lights: sun(),
+            ..Default::default()
+        }
+    }
+    fn draw() -> TreeDraw {
+        TreeDraw::parse(&[])
+    }
+
+    /// Source-derived applyTopplingForce/updateTopplingTree: MinimumToppleSpeed 0.5 at
+    /// 20% start velocity and 1% acceleration falls away from the crusher until just
+    /// under 90 degrees, bounces back by 30% (BounceFX past 0.03), settles, then sinks
+    /// SinkDistance over SinkTime and is removed.
+    #[test]
+    fn toppled_tree_falls_away_bounces_settles_sinks_and_goes() {
+        let mut d = draw();
+        d.topple = true;
+        d.topple_fx = Some("Topple".into());
+        d.bounce_fx = Some("Bounce".into());
+        d.sink_frames = 10;
+        let mut f = forest(d);
+        let mut fx = vec![];
+        f.topple(0, [10.0, 0.0], 0.0, &mut fx);
+        assert_eq!(fx, [("Topple".to_owned(), [100.0, 100.0, 5.0])]);
+        assert!((f.trees[0].velocity - 0.1).abs() < 1e-6);
+        let clear = |_: [f32; 2]| false;
+        let mut frames = 0;
+        while f.trees[0].state == Topple::Falling && frames < 1000 {
+            f.update(0, &clear, &mut fx);
+            frames += 1;
+        }
+        assert_eq!(f.trees[0].state, Topple::Down, "{frames}");
+        assert!(fx.iter().any(|(n, _)| n == "Bounce"));
+        // Fallen along +x: the top of the trunk lies on the ground to the east.
+        let top = f.trees[0].transform([0.0, 0.0, 20.0]);
+        assert!(top[0] > 119.0 && (top[2] - 5.0).abs() < 2.0, "{top:?}");
+        for _ in 0..10 {
+            f.update(0, &clear, &mut fx);
+        }
+        assert!(!f.trees[0].deleted);
+        assert!((f.trees[0].location[2] - (5.0 - 20.0)).abs() < 1e-4);
+        f.update(0, &clear, &mut fx);
+        assert!(f.trees[0].deleted);
+        assert!(f.mesh().1.is_empty());
+        // A tree falling in the fog lands at once when seen again.
+        let mut d = draw();
+        d.topple = true;
+        let mut g = forest(d);
+        g.topple(0, [0.0, 1.0], 0.0, &mut fx);
+        g.update(0, &|_| true, &mut fx);
+        assert_eq!(g.trees[0].state, Topple::Fogged);
+        g.update(0, &clear, &mut fx);
+        assert_eq!(g.trees[0].state, Topple::Down);
+        assert_eq!(g.trees[0].sink_left, 0);
+    }
+
+    /// Source-derived pushAsideTree: a bush leans away from the pusher's side of its
+    /// path over MoveOutwardTime, darkened by DarkeningFactor, then returns over
+    /// MoveInwardTime; the same pusher does not restart it within 3 frames.
+    #[test]
+    fn pushed_bush_leans_aside_darkens_and_returns() {
+        let mut d = draw();
+        d.move_outward = 4;
+        d.move_inward = 2;
+        d.darkening = 0.5;
+        d.outward_distance = 0.5;
+        let mut f = forest(d);
+        // Driving +x, passing south of the bush: it leans north.
+        f.push_aside(0, [100.0, 95.0, 5.0], [1.0, 0.0], 9, 1);
+        assert_eq!((f.trees[0].push_cos, f.trees[0].push_sin), (-0.0, 1.0));
+        let mut fx = vec![];
+        let clear = |_: [f32; 2]| false;
+        let mut pushes = vec![];
+        for _ in 0..7 {
+            f.update(0, &clear, &mut fx);
+            pushes.push(f.trees[0].push);
+        }
+        assert_eq!(pushes, [0.25, 0.5, 0.75, 1.0, 0.5, 0.0, 0.0]);
+        f.trees[0].push = 0.5;
+        let (v, _, _) = f.mesh();
+        // The top vertex (model z 20) moves 20 * 0.5 * 0.5 north; color darkens by half.
+        assert!((v[1].position[2] - (100.0 + 5.0)).abs() < 1e-4);
+        assert!((v[1].sway[1] - 0.75).abs() < 1e-6);
+        f.trees[0].push = 0.0;
+        f.push_aside(0, [100.0, 95.0, 5.0], [1.0, 0.0], 9, 2);
+        assert_eq!(f.trees[0].push_delta, 0.0, "same pusher within 3 frames");
+    }
+
+    /// Local integration on Tournament Desert: a Crusader (CrusherLevel 2) driven
+    /// through a dogwood (DoTopple) topples it with ToppleFX, and the tree later sinks
+    /// and goes.
+    #[test]
+    fn stock_crusader_topples_a_tournament_desert_dogwood() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let lights = *map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .unwrap()
+            .current()
+            .unwrap()
+            .1;
+        let probe = Forest::load(
+            &catalog,
+            &map.terrain.world.objects,
+            &|_, _| 0.0,
+            lights,
+            &mut |d| load_type(vfs, d),
+        );
+        let target = probe
+            .trees
+            .iter()
+            .find(|t| probe.types[t.kind].0.model == "PTDogwod03")
+            .unwrap()
+            .location;
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 900,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaTankCrusader",
+                "position": [target[0] - 60.0, target[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_move_to",
+                    "position": [target[0] + 60.0, target[1], 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let core = player.world.core();
+        let ground = |x: f32, y: f32| {
+            core.terrain()
+                .and_then(|t| t.sample(x, y).ok())
+                .map_or(0.0, |s| s.height)
+        };
+        player.forest = Forest::load(
+            &catalog,
+            &map.terrain.world.objects,
+            &ground,
+            lights,
+            &mut |d| load_type(vfs, d),
+        );
+        let i = player
+            .forest
+            .trees
+            .iter()
+            .position(|t| (t.location[0], t.location[1]) == (target[0], target[1]))
+            .unwrap();
+        let mut fell = None;
+        for _ in 0..900 {
+            player.single_step();
+            let t = &player.forest.trees[i];
+            if fell.is_none() && t.state != Topple::Upright {
+                fell = Some(player.world.tick());
+            }
+            if t.deleted {
+                break;
+            }
+        }
+        assert!(fell.is_some(), "the Crusader crushes through the dogwood");
+        assert!(
+            player.forest.trees[i].deleted,
+            "KillWhenFinishedToppling: it sinks and goes"
         );
     }
 }

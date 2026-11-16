@@ -1243,12 +1243,23 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             .map_or(0.0, |s| s.height)
     };
     terrain.roads = road::load(&catalog, vfs, &terrain.map.terrain);
+    let object_lights = terrain
+        .map
+        .terrain
+        .world
+        .lighting
+        .as_ref()
+        .and_then(|l| l.current())
+        .map(|(_, objects)| *objects)
+        .unwrap_or_default();
     terrain.forest = tree::Forest::load(
         &catalog,
         &terrain.map.terrain.world.objects,
         &ground,
+        object_lights,
         &mut |d| tree::load_type(vfs, d),
     );
+    player.forest = terrain.forest.clone();
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();

@@ -944,7 +944,7 @@ fn transform_point(m: &Matrix, p: [f32; 3]) -> [f32; 3] {
     let t = m.translation();
     add(r, t)
 }
-fn set_translation(m: &mut Matrix, p: [f32; 3]) {
+pub(crate) fn set_translation(m: &mut Matrix, p: [f32; 3]) {
     for (row, v) in m.0.iter_mut().zip(p) {
         row[3] = v;
     }

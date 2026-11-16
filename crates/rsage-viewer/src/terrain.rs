@@ -1191,6 +1191,7 @@ impl View {
                 .map_or([[0.0; 4]; crate::tree::SWAY_TYPES + 1], |s| {
                     s.uniform(player.world.tick())
                 }),
+            forest: &player.forest,
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1528,6 +1529,8 @@ pub struct ModelFrame<'a> {
     heights: &'a HeightMap,
     /// This frame's tree sway (`drawTrees`), frozen while paused.
     sway: crate::tree::SwayUniform,
+    /// The live trees (pushed, toppled, sunk).
+    forest: &'a crate::tree::Forest,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1556,6 +1559,7 @@ pub struct Gpu {
     tree_indices: wgpu::Buffer,
     /// Per tree type: its texture's bind group and index range.
     tree_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
+    tree_revision: u32,
     road_vertices: wgpu::Buffer,
     road_indices: wgpu::Buffer,
     /// Road types in drawRoads order: texture bind group and index range.
@@ -1987,16 +1991,7 @@ impl Gpu {
             "terrain scorch marks",
             &scorch_texture.create_view(&Default::default()),
         );
-        let object_lights = view
-            .map
-            .terrain
-            .world
-            .lighting
-            .as_ref()
-            .and_then(|l| l.current())
-            .map(|(_, objects)| *objects)
-            .unwrap_or_default();
-        let (tree_vertices, tree_indices, tree_ranges) = view.forest.mesh(&object_lights);
+        let (tree_vertices, tree_indices, tree_ranges) = view.forest.mesh();
         let tree_draws: Vec<_> = view
             .forest
             .types
@@ -2010,29 +2005,21 @@ impl Gpu {
                 )
             })
             .collect();
-        let tree_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let tree_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tree vertices"),
-            contents: bytemuck::cast_slice(if tree_vertices.is_empty() {
-                &[crate::tree::Vertex {
-                    position: [0.0; 3],
-                    color: [0.0; 3],
-                    uv: [0.0; 2],
-                    sway: [0.0; 3],
-                }][..]
-            } else {
-                &tree_vertices
-            }),
-            usage: wgpu::BufferUsages::VERTEX,
+            size: (crate::tree::MAX_VERTICES * std::mem::size_of::<crate::tree::Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
-        let tree_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let tree_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tree indices"),
-            contents: bytemuck::cast_slice(if tree_indices.is_empty() {
-                &[0u32; 3][..]
-            } else {
-                &tree_indices
-            }),
-            usage: wgpu::BufferUsages::INDEX,
+            size: (crate::tree::MAX_INDICES * 4) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        queue.write_buffer(&tree_vertex_buffer, 0, bytemuck::cast_slice(&tree_vertices));
+        queue.write_buffer(&tree_index_buffer, 0, bytemuck::cast_slice(&tree_indices));
+        let (tree_vertices, tree_indices) = (tree_vertex_buffer, tree_index_buffer);
         let (mut road_vertices, mut road_indices, mut road_draws) = (vec![], vec![], vec![]);
         let (roads, road_images) = &view.roads;
         for t in roads.draw_order() {
@@ -2246,6 +2233,7 @@ impl Gpu {
             tree_vertices,
             tree_indices,
             tree_draws,
+            tree_revision: view.forest.revision,
             road_vertices,
             road_indices,
             road_draws,
@@ -2300,6 +2288,7 @@ impl Gpu {
             scorches: (scorch_revision, marks),
             heights,
             sway,
+            forest,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2311,6 +2300,15 @@ impl Gpu {
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
         queue.write_buffer(&self.sway_uniform, 0, bytemuck::cast_slice(&sway));
+        if forest.revision != self.tree_revision && forest.types.len() == self.tree_draws.len() {
+            let (vertices, indices, ranges) = forest.mesh();
+            queue.write_buffer(&self.tree_vertices, 0, bytemuck::cast_slice(&vertices));
+            queue.write_buffer(&self.tree_indices, 0, bytemuck::cast_slice(&indices));
+            for ((_, range), new) in self.tree_draws.iter_mut().zip(ranges) {
+                *range = new;
+            }
+            self.tree_revision = forest.revision;
+        }
         if scorch_revision != self.scorch_revision {
             let (vertices, indices) = crate::scorch::mesh(marks, heights);
             let vertices: Vec<Vertex> = vertices

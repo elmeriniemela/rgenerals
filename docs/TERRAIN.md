@@ -306,12 +306,34 @@ shroud maps the unswayed position. `detailAlphaShader` draws after the scorches:
 texture times color, alpha tested at 0x60, alpha blended with depth writes and
 less-or-equal depth, times the shroud. Back faces are drawn, as for models.
 
-Synthetic `tree::tests` check `doLighting` and the sway table and wrap.
-`stock_tournament_desert_trees_and_bushes_load_with_textures` loads Tournament
-Desert's 300+ trees and bushes, their types, textures, buffer limits and ground
-placement. Not ported: push-aside, toppling, sinking and ToppleFX/BounceFX when
-units crush trees, removal of trees under new construction, decal shadows
-(DoShadow), the breeze script action and camera-distance sort order.
+Units disturb the trees as the client does. `Object::setTriggerAreaFlagsForChangeInPosition`
+notifies the terrain whenever an infantry or vehicle (not a projectile, inert or
+immobile object) changes integer x/y position. `W3DTreeBuffer::unitMoved` then takes
+the unit's major radius (the smaller of a box's radii) plus 7 and finds trees within
+that 3D distance that can react (MoveOutwardTime over 2 frames, or DoTopple). A
+crusher (CrusherLevel over 1) topples a DoTopple tree away from itself
+(`applyTopplingForce`: MinimumToppleSpeed, InitialVelocityPercent and
+InitialAccelPercent, ToppleFX at the tree). Otherwise `pushAsideTree` leans the tree
+away from the side of the unit's path over MoveOutwardTime, and back over
+MoveInwardTime; the same pusher cannot restart it within 3 frames. Push-aside offsets
+each vertex by its model height times MoveOutwardDistanceFactor and darkens by
+DarkeningFactor. `updateTopplingTree` rotates a falling tree about its base by the
+angular velocity until just under 90°, then bounces back by BounceVelocityPercent
+(BounceFX at the top when faster than 0.03) or settles below 0.01. A tree falling in
+the local player's fog waits and lands at once when seen. A settled
+KillWhenFinishedToppling tree sinks SinkDistance over SinkTime and is removed. These
+updates run each logic frame after the units move, and the tree buffer reloads when
+anything changed.
+
+Synthetic `tree::tests` check `doLighting`, the sway table and wrap, a topple's fall,
+bounce, settle, sink and removal, a fogged landing, and push-aside timing, offset and
+darkening. `stock_tournament_desert_trees_and_bushes_load_with_textures` loads
+Tournament Desert's 300+ trees and bushes, their types, textures, buffer limits and
+ground placement. `stock_crusader_topples_a_tournament_desert_dogwood` drives a
+Crusader through a dogwood until it topples, sinks and goes. Not ported: removal of
+trees under new construction, decal shadows (DoShadow), the breeze script action,
+camera-distance sort order, logic-side topple forces (`W3D_TOPPLE_OPTIONS`) and the
+Z offset of an HLOD's bone under a non-unit Scale.
 
 ## Roads
 
@@ -355,7 +377,7 @@ original), bridges (Tournament Desert has none) and view-window road culling.
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-bridges, tree toppling, shadows, tread tracks, props and complete map semantics remain open.
+bridges, shadows, tread tracks, props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 

@@ -11,26 +11,25 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is trees reacting to units: push-aside of bushes and
-toppling, sinking and removal of trees that USA vehicles crush; shadows, tread
-tracks and the remaining terrain and USA gaps follow.
+The immediate task is the tread and tire tracks USA vehicles leave on the
+terrain; shadows and the remaining terrain and USA gaps follow.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- Original `W3DTreeBuffer::unitMoved`, `pushAsideTree`, `applyTopplingForce`,
-  `updateTopplingTree`, the sink and kill logic in `drawTrees`, and the W3DTreeDraw
-  topple fields (ToppleFX, BounceFX, InitialVelocityPercent, SinkTime ...), via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
-- The viewer's `tree.rs` forest, the sim's crusher objects and positions, and FX
-  playback. Keep source content read-only.
+- Original `TerrainTracksRenderObjClassSystem` and `TerrainTracksRenderObjClass`
+  (`addCapEdgeToTrack`, `addEdgeToTrack`, `update`, `flush`), the W3DModelDraw
+  TrackMarks/TrackMarksLeftBone fields and `W3DModelDraw::doDrawModule`'s track
+  updates, via [SOURCE_INDEX](SOURCE_INDEX.md).
+- Stock USA vehicle draw modules, the sim's moving objects and the viewer's terrain
+  draw path. Keep source content read-only.
 
 ## Acceptance
 
-- Port push-aside, toppling (direction, speeds, bounce, FX), sinking and removal as
-  the original client does for each moving unit. Keep graphics and client state
-  outside the authoritative core.
+- Port track creation, edge spacing, fading, the track limits and the draw pass as
+  the original client does for each moving USA vehicle. Keep graphics and client
+  state outside the authoritative core.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

@@ -26,6 +26,8 @@ pub struct Playback {
     pub particles: Option<crate::particles::Particles>,
     /// Terrain cloud animation follows the unfrozen client frame, outside World.
     pub clouds: crate::terrain::Clouds,
+    /// The map's trees as units push and topple them (presentation only).
+    pub forest: crate::tree::Forest,
     initial: World,
     credit: u128,
     speed: usize,
@@ -54,6 +56,7 @@ impl Playback {
             cues: vec![],
             particles: None,
             clouds: Default::default(),
+            forest: Default::default(),
             rifle: None,
             static_anim: vec![],
             templates: prepared.templates,
@@ -86,6 +89,7 @@ impl Playback {
         self.recent.clear();
         self.cues.clear();
         self.clouds = Default::default();
+        self.forest.reset();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -132,12 +136,19 @@ impl Playback {
                 .into_iter()
                 .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
         );
+        let tree_fx = self.forest.step(self.world.core(), self.local);
         if let Some(particles) = &mut self.particles {
-            particles.step(&crate::particles::Scene {
+            let scene = crate::particles::Scene {
                 core: self.world.core(),
                 local: self.local,
                 reveal: false,
-            });
+            };
+            for (fx, at) in &tree_fx {
+                let mut m = rsage_sim::matrix::IDENTITY;
+                crate::particles::set_translation(&mut m, *at);
+                particles.fx_at(fx, *at, &m, &scene);
+            }
+            particles.step(&scene);
         }
         if let Some(rifle) = &mut self.rifle
             && let Some(conditions) = self.world.conditions()
