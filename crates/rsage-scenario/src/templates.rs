@@ -2320,6 +2320,31 @@ impl Store {
     pub fn definitions(&self, name: &str) -> Result<Definitions> {
         definitions::load_named(&self.catalog, self.thing(name)?)
     }
+    /// Why the factory cannot represent the template's weapons or armor: weapon
+    /// definitions only matter when the default WeaponSet names a weapon (upgrade
+    /// sets load through `upgraded_template`), and the default armor only when the
+    /// template has an ArmorSet (`factory::template`'s fallback).
+    pub fn definition_failure(&self, name: &str) -> Result<Option<String>> {
+        let thing = self.thing(name)?;
+        let Err(e) = definitions::load_named(&self.catalog, thing) else {
+            return Ok(None);
+        };
+        let armed = definitions::default_set(&thing.weapon_sets, "WeaponSet").map_or(true, |set| {
+            set.iter().any(|e| {
+                e.token == "Weapon"
+                    && !matches!(&e.value, Value::Slot(_, n) if n.eq_ignore_ascii_case("None"))
+            })
+        });
+        Ok(if armed {
+            Some(e.0)
+        } else if thing.armor_sets.is_empty() {
+            None
+        } else {
+            definitions::default_armor(&self.catalog, thing)
+                .err()
+                .map(|e| format!("armor: {}", e.0))
+        })
+    }
 }
 fn token(value: &Value) -> Option<&str> {
     match value {

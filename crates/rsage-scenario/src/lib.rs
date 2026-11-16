@@ -854,7 +854,8 @@ pub struct FactoryReport {
     pub templates: usize,
     pub objects: usize,
     pub failures: Vec<(String, String)>,
-    /// Why a template's weapons and armor are not representable -> those templates.
+    /// Why an armed or armored template's weapons or armor are not representable ->
+    /// those templates.
     pub definition_failures: BTreeMap<String, Vec<String>>,
     /// Module name -> [ported, stub] instance counts (helpers included).
     pub modules: BTreeMap<String, [usize; 2]>,
@@ -871,9 +872,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let mut failures = vec![];
     let mut definition_failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in &names {
-        if let Err(e) = store.definitions(name) {
+        if let Some(why) = store.definition_failure(name)? {
             definition_failures
-                .entry(e.0)
+                .entry(why)
                 .or_default()
                 .push(name.clone());
         }

@@ -20,7 +20,7 @@ fn index_name(parser_names: &str, value: &Value) -> Option<&'static str> {
     }
 }
 /// The one set whose Conditions are None (WeaponSet/ArmorSet).
-fn default_set<'a>(sets: &'a [Vec<Entry>], kind: &str) -> Result<&'a [Entry]> {
+pub(crate) fn default_set<'a>(sets: &'a [Vec<Entry>], kind: &str) -> Result<&'a [Entry]> {
     let found: Vec<_> = sets
         .iter()
         .filter(|set| {

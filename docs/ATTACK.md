@@ -498,8 +498,9 @@ recentering before packing (ALIGNING_TURRETS), and the manual deploy animation f
 
 ## Weapon coverage
 
-`rsage sim factory --json` reports `definition_failures`: templates whose weapons stay unrepresented
-and why. A missing `Conditions` line is the empty mask (a default set). Weapons without a projectile
+`rsage sim factory --json` reports `definition_failures`: templates whose default WeaponSet names
+a weapon, or whose ArmorSet has no usable default, that load unrepresented, and why. Unarmed
+templates and weapons only in PLAYER_UPGRADE sets (`upgraded_template`) are not failures. A missing `Conditions` line is the empty mask (a default set). Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
