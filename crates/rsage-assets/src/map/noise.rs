@@ -179,8 +179,8 @@ mod tests {
         {
             let side = 256 >> level;
             assert_eq!(pixels.len(), side * side * 4);
-            assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
-            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [255; 3]));
+            assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[..3] != [255; 3]));
         }
     }
 
@@ -208,8 +208,8 @@ mod tests {
         {
             let side = 128 >> level;
             assert_eq!(pixels.len(), side * side * 4);
-            assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
-            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [255; 3]));
+            assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[..3] != [255; 3]));
         }
         let night = load(&vfs, Some(4)).unwrap();
         assert!(night.clouds.is_none());

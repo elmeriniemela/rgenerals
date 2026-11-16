@@ -3551,7 +3551,7 @@ mod tests {
         let classes = &map.terrain.blend.as_ref().unwrap().classes;
         assert!(!classes.is_empty());
         for (level, (width, _, rgba)) in mips.iter().enumerate() {
-            for p in rgba.chunks_exact(4) {
+            for p in rgba.as_chunks::<4>().0 {
                 for &v in &p[..3] {
                     assert_eq!(v, ((v >> 3) << 3) | ((v >> 3) >> 2));
                 }
@@ -3560,7 +3560,7 @@ mod tests {
             let pixel = |x: usize, y: usize| &rgba[(y * *width as usize + x) * 4..][..4];
             for class in classes {
                 let [x, y] = class.origin.map(|v| v >> level);
-                let side = class.width * 64 >> level;
+                let side = (class.width * 64) >> level;
                 let border = 4 >> level;
                 for d in 0..border {
                     for offset in 0..side {

@@ -335,7 +335,13 @@ mod tests {
                 assert_eq!(pixels.len(), side * side * 4);
                 let [r, g, b] = expected[level];
                 let alpha = if dxt5 { 64 + level as u8 } else { 255 };
-                assert!(pixels.chunks_exact(4).all(|p| p == [r, g, b, alpha]));
+                assert!(
+                    pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|p| *p == [r, g, b, alpha])
+                );
             }
         }
     }
