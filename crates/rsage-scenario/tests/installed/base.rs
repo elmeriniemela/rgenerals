@@ -85,6 +85,29 @@ fn dozer_structures() {
     }));
 }
 
+/// A dozer repairs a damaged power plant: the structure shows the repair wrench while
+/// it gains health, and the icon goes away once the plant is whole again.
+#[test]
+fn dozer_repair_shows_the_wrench() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleDozer", [500.0, 400.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [600.0, 500.0, 40.0]],
+        ],
+        "initial_health": [[2, 50]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_repair", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 60, "object": 2, "see": "No wrench before any repair", "healing_icon": false},
+            {"tick": 150, "object": 2, "see": "The plant shows the wrench while the dozer repairs it", "healing_icon": true},
+            {"tick": 1200, "object": 2, "see": "Fully repaired, the wrench is gone", "health": 800, "healing_icon": false},
+        ],
+    }));
+}
+
 /// Bomb Trucks blow up a GLA Barracks: a hole remains, and after 20 seconds a Worker
 /// rises from it and rebuilds the Barracks.
 #[test]

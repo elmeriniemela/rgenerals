@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SIZE: u32 = 2048;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,
-/// `W3DRadar::drawHeroIcon`).
-const FIXED: [&str; 14] = [
+/// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`).
+const FIXED: [&str; 16] = [
     "Cameo_hilited",
     "Cameo_push",
     "PowerPointY",
@@ -21,7 +21,64 @@ const FIXED: [&str; 14] = [
     "SSChevron3L",
     "BlackSquare",
     "HeroReticle",
+    "SCPAmmoFull",
+    "SCPAmmoEmpty",
 ];
+/// `Drawable::initStaticImages`' healing icon animations (`TheDrawableIconNames`).
+pub const HEAL_ICONS: [&str; 3] = ["DefaultHeal", "StructureHeal", "VehicleHeal"];
+/// One stock `Animation` (Anim2DTemplate): its frame images, `AnimationMode`
+/// (Anim2DModeNames index), `AnimationDelay` in logic frames and
+/// `RandomizeStartFrame`.
+pub struct Anim<'a> {
+    pub images: Vec<&'a str>,
+    pub mode: i32,
+    pub delay: u32,
+    pub randomize: bool,
+}
+impl<'a> Anim<'a> {
+    pub fn of(bar: &'a ControlBar, name: &str) -> Option<Self> {
+        let fields = bar.anims.get(name)?;
+        let mut anim = Anim {
+            images: vec![],
+            mode: 0,
+            delay: 0,
+            randomize: false,
+        };
+        for e in fields {
+            match (e.token.as_str(), &e.value) {
+                ("Image", Value::Tokens(t)) => anim.images.extend(t.first().map(String::as_str)),
+                ("AnimationMode", Value::Index(i)) => anim.mode = *i,
+                ("AnimationDelay", Value::UInt(f)) => anim.delay = *f,
+                ("RandomizeStartFrame", Value::Bool(b)) => anim.randomize = *b,
+                _ => {}
+            }
+        }
+        (!anim.images.is_empty()).then_some(anim)
+    }
+    /// `Anim2D::tryNextFrame` stepping once every `delay` logic frames for `steps`
+    /// steps from `start`: ONCE stops at the end, LOOP wraps and PING_PONG reverses
+    /// at either end (the BACKWARDS modes run the same sequence reversed).
+    pub fn frame(&self, start: usize, steps: u32) -> usize {
+        let n = self.images.len();
+        let last = n - 1;
+        let backwards = matches!(self.mode, 2 | 4 | 6);
+        let pos = if backwards {
+            last - start.min(last)
+        } else {
+            start.min(last)
+        };
+        let steps = steps as usize;
+        let i = match self.mode {
+            1 | 2 => (pos + steps).min(last),
+            5 | 6 if n > 1 => {
+                let p = (pos + steps) % (2 * last);
+                if p <= last { p } else { 2 * last - p }
+            }
+            _ => (pos + steps) % n,
+        };
+        if backwards { last - i } else { i }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Region {
     pub uv: [f32; 4],
@@ -52,6 +109,9 @@ impl Art {
         let mut art = Self::default();
         let mut names: BTreeSet<&str> = bar.button_images.values().map(String::as_str).collect();
         names.extend(FIXED);
+        for icon in HEAL_ICONS {
+            names.extend(Anim::of(bar, icon).map_or(vec![], |a| a.images));
+        }
         for map in [&bar.portraits, &bar.template_images, &bar.upgrade_images] {
             names.extend(map.values().map(String::as_str));
         }
@@ -205,5 +265,64 @@ impl Art {
             row_height = row_height.max(h);
         }
         Ok(art)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived `Anim2D::tryNextFrame`: LOOP wraps, PING_PONG turns back at
+    /// either end without repeating the end frame, ONCE holds the last frame.
+    #[test]
+    fn anim2d_frames_loop_ping_pong_and_hold() {
+        let anim = |mode| Anim {
+            images: vec!["a", "b", "c", "d"],
+            mode,
+            delay: 2,
+            randomize: false,
+        };
+        let run = |a: &Anim, start| (0..8).map(|s| a.frame(start, s)).collect::<Vec<_>>();
+        assert_eq!(run(&anim(3), 0), [0, 1, 2, 3, 0, 1, 2, 3]);
+        assert_eq!(run(&anim(5), 0), [0, 1, 2, 3, 2, 1, 0, 1]);
+        assert_eq!(run(&anim(5), 2), [2, 3, 2, 1, 0, 1, 2, 3]);
+        assert_eq!(run(&anim(1), 1), [1, 2, 3, 3, 3, 3, 3, 3]);
+        assert_eq!(run(&anim(4), 1), [1, 0, 3, 2, 1, 0, 3, 2]);
+    }
+
+    /// Local integration: the stock StructureHeal and VehicleHeal icons ping-pong the
+    /// ten wrench frames every two logic frames (60 ms) from a random start, and the
+    /// 5 x 10 ammo pips and every wrench frame are packed for the HUD.
+    #[test]
+    fn stock_heal_icon_and_ammo_pip_art() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleDozer",
+                "position": [600.0, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let bar = &prepared.control_bar;
+        for name in ["StructureHeal", "VehicleHeal"] {
+            let anim = Anim::of(bar, name).unwrap();
+            assert_eq!(anim.images.len(), 10, "{name}");
+            assert_eq!(anim.images[0], "SCPWrench000");
+            assert_eq!((anim.mode, anim.delay, anim.randomize), (5, 2, true));
+        }
+        assert_eq!(Anim::of(bar, "DefaultHeal").unwrap().images.len(), 16);
+        assert_eq!(bar.ammo_pip_offsets, ([0.0, 0.0, 10.0], [-1.0, 0.0]));
+        let art = Art::load(vfs, bar, None).unwrap();
+        assert_eq!(art.regions["SCPAmmoFull"].size, [5.0, 10.0]);
+        assert_eq!(art.regions["SCPAmmoEmpty"].size, [5.0, 10.0]);
+        assert!(art.regions.contains_key("SCPWrench009"));
     }
 }

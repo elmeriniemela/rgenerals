@@ -34,6 +34,12 @@ pub struct Expectation {
     /// Shots fired is at least this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_shots: Option<u32>,
+    /// `Drawable::drawHealing` shows the healing (repair wrench) icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub healing_icon: Option<bool>,
+    /// `getAmmoPipShowingInfo`: [clip size, remaining] of the ShowsAmmoPips weapon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ammo_pips: Option<[u32; 2]>,
     /// The current weapon slot (0 primary).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<usize>,
@@ -254,6 +260,11 @@ impl Checker {
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.slot.is_none_or(|s| object.current_slot() == s)
+                    && e.healing_icon
+                        .is_none_or(|h| world.core().healing_icon(e.object) == h)
+                    && e.ammo_pips.is_none_or(|[total, full]| {
+                        world.core().ammo_pips(e.object) == Some((total, full))
+                    })
                     && e.dead.is_none_or(|d| dead == d)
                     && e.defeated
                         .is_none_or(|d| world.core().player_defeated(actor.player) == d)
@@ -282,6 +293,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.shots.is_some()
                 || e.min_shots.is_some()
                 || e.slot.is_some()
+                || e.ammo_pips.is_some()
+                || e.healing_icon.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()
                 || e.construction.is_some()

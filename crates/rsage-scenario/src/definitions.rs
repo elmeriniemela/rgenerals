@@ -209,6 +209,7 @@ pub fn load_weapon_set(
         auto_reload_when_idle: 0,
         aim_delta: 0.0,
         return_to_base: false,
+        shows_ammo_pips: false,
         damage_status: None,
         extra_weapons: [None, None],
         weapon_lock_shared: weapon_set
@@ -249,6 +250,7 @@ pub fn load_weapon_set(
         w.auto_reload_when_idle = 0;
         w.aim_delta = 0.0;
         w.return_to_base = false;
+        w.shows_ammo_pips = false;
         w.damage_status = None;
         w.attack_garrisoned = false;
         w.weapon = name.clone();
@@ -581,6 +583,7 @@ fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions)
             "DamageDealtAtSelfPosition" => d.blast_at_self = matches!(v, Value::Bool(true)),
             "ProjectileDetonationOCL" => detonation_ocl = v.str().map(str::to_owned),
             "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
+            "ShowsAmmoPips" => d.shows_ammo_pips = matches!(v, Value::Bool(true)),
             "AutoReloadWhenIdle" => match v {
                 Value::UInt(frames) => d.auto_reload_when_idle = *frames,
                 _ => return Err(Error(format!("unsupported {}", e.token))),
@@ -642,7 +645,6 @@ fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions)
             | "VeterancyFireFX"
             | "FireSound"
             | "FireSoundLoopTime"
-            | "ShowsAmmoPips"
             | "LaserName"
             | "LaserBoneName"
             | "ProjectileStreamName"

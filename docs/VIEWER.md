@@ -204,7 +204,18 @@ shelf-packed tallest first into one bounded atlas uploaded once; overflow reject
 explicitly. Selected and moused-over objects draw `Drawable::drawHealthBar`: a 3-pixel
 box 10 above the geometry, twice the summed radii wide (20–150 each, divided by zoom),
 outlined at half colour, green to red with the DAMAGED/REALLY_DAMAGED tint, blue to cyan
-while under construction or disabled. Selected units in a control group draw its
+while under construction or disabled. Every drawn, living object healed in the last three
+seconds (`ActiveBody::attemptHealing`'s `m_lastHealingTimestamp`; not in the first three
+seconds of play, damaged objects only, never NO_HEAL_ICON or sold ones) draws
+`Drawable::drawHealing`: the StructureHeal or VehicleHeal wrench (else DefaultHeal's cross)
+`Animation` at its own size, centered at three quarters of the health box and standing
+on it, stepping per `AnimationDelay` in its `AnimationMode`; the random start frame is
+the object ID. The local player's selected or moused-over units then draw
+`Drawable::drawAmmo`: one `SCPAmmoFull`/`SCPAmmoEmpty` pip per clip round of their
+first ShowsAmmoPips weapon, left-aligned with the health box and one pixel apart, at
+GameData's AmmoPipWorldOffset and AmmoPipScreenOffset; a returning aircraft's pips refill
+as JetOrHeliReloadAmmoState reloads. `ui_art::tests` and the `dozer_repair_shows_the_wrench`
+and `raptor_sortie` gameplay tests cover them. Selected units in a control group draw its
 `Drawable::drawUIText` numeral above the bar's left end (DrawGroupInfo: -20% of the bar
 width, -10 pixels, white with a black drop shadow); assigning a group moves members out
 of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECOLOR`

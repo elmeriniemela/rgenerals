@@ -498,6 +498,8 @@ impl World {
             let (before, maximum) = (o.actor.health, o.max_health);
             let amount = HEAL_RATE as f32 * o.max_health * rate;
             o.actor.health = (o.actor.health + amount).min(o.max_health);
+            // BaseRegenerateUpdate's attemptHealing.
+            o.last_healing_frame = now;
             self.body_state_changed(index, before, maximum);
         }
         HEAL_RATE

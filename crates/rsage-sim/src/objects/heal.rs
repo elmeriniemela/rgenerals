@@ -239,6 +239,7 @@ impl World {
             o.last_damage_source = Some(source);
             o.last_damage_frame = now;
             o.last_damage_cleared.set(false);
+            o.last_healing_frame = now;
             let maximum = o.max_health;
             if o.actor.health > before {
                 self.poison_on_healing(index);

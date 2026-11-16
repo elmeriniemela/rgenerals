@@ -1108,8 +1108,13 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         ids.push(id);
     }
+    // Drawable::drawIconUI order: health bar, healing icon, then ammo pips.
     for &id in &ids {
         health_bar(c, player, view, id);
+    }
+    healing_icons(c, hud, view);
+    for &id in &ids {
+        ammo_pips(c, hud, view, id);
     }
     // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
     for id in crate::input::selection(player) {
@@ -1243,6 +1248,107 @@ fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
         rect(1.0, 1.0, (width - 2.0) * ratio, 1.0),
         [color[0], color[1], color[2], 1.0],
     );
+}
+/// `Drawable::drawHealing` for every drawn, living object: its `TheDrawableIconNames`
+/// animation (StructureHeal, VehicleHeal or DefaultHeal, the wrench or cross) at the
+/// frame's own size (SCALE_ICONS_WITH_ZOOM_ML is off), centered at three quarters of
+/// the health box width and standing on it. The randomized start frame is the
+/// object's ID rather than a client random draw.
+fn healing_icons(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    for o in core.objects() {
+        let id = o.actor.id;
+        if o.actor.health <= 0.0
+            || !core.healing_icon(id)
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let t = &player.templates[o.template];
+        let name = if t.is_kind_of("STRUCTURE") {
+            "StructureHeal"
+        } else if t.is_kind_of("VEHICLE") {
+            "VehicleHeal"
+        } else {
+            "DefaultHeal"
+        };
+        let (Some(anim), Some((origin, width, scale))) = (
+            crate::ui_art::Anim::of(&player.control_bar, name),
+            health_region(player, view, id),
+        ) else {
+            continue;
+        };
+        let start = if anim.randomize {
+            id as usize % anim.images.len()
+        } else {
+            0
+        };
+        let frame = anim.frame(start, tick / anim.delay.max(1));
+        let Some(region) = hud.art(anim.images[frame]) else {
+            continue;
+        };
+        let [w, h] = region.size;
+        let x = origin[0] + width * 0.75 - w * 0.5;
+        let y = origin[1] - h;
+        c.image(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0; 3],
+        );
+    }
+}
+/// `Drawable::drawAmmo` for the local player's selected or moused-over object: one
+/// `SCPAmmoFull` pip per remaining shot and `SCPAmmoEmpty` for the rest of the clip of
+/// its ShowsAmmoPips weapon, left-aligned with the health box, one pixel apart, at
+/// GameData's AmmoPipWorldOffset above the object's top and AmmoPipScreenOffset
+/// (times the bounding sphere) below it, at the images' own size.
+fn ammo_pips(c: &mut Canvas, hud: &Hud, view: &View, id: u32) {
+    let player = hud.player;
+    let core = player.world.core();
+    let (Some(o), Some((origin, _, scale)), Some((total, full))) = (
+        core.object(id),
+        health_region(player, view, id),
+        core.ammo_pips(id),
+    ) else {
+        return;
+    };
+    if player.local != Some(o.actor.player) || o.actor.health <= 0.0 {
+        return;
+    }
+    let (Some(full_image), Some(empty_image), Some(g)) = (
+        hud.art("SCPAmmoFull"),
+        hud.art("SCPAmmoEmpty"),
+        core.partition()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.geometry),
+    ) else {
+        return;
+    };
+    let (world, screen) = player.control_bar.ammo_pip_offsets;
+    let height = core.object_height(id).unwrap_or(0.0);
+    let Some(center) = view.camera.project([
+        o.position[0] + world[0],
+        o.position[2] + world[2] + height,
+        o.position[1] + world[1],
+    ]) else {
+        return;
+    };
+    let sphere = rsage_sim::projectile::bounds(g.shape, g.major, g.minor, height).sphere;
+    let [w, h] = empty_image.size;
+    let mut x = origin[0];
+    let y = center[1] / scale[1] + (screen[1] * sphere).trunc() + 1.0;
+    for i in 0..total {
+        let region = if i < full { full_image } else { empty_image };
+        c.image(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0; 3],
+        );
+        x += w + 1.0;
+    }
 }
 /// `W3DLeftHUDDraw` and `W3DRadar::draw` inside LeftHUD's one-pixel frame while the
 /// player has a radar (`Player::hasRadar`): map-aspect bars, the terrain image, object

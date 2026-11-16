@@ -60,6 +60,11 @@ pub struct ControlBar {
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
     pub move_hint: Option<String>,
+    /// Stock `Animation` (Anim2DTemplate) definitions, retained as presentation-only
+    /// fields: the drawable icons' frames.
+    pub anims: BTreeMap<String, Vec<Entry>>,
+    /// GameData `AmmoPipWorldOffset` (X, Y, Z) and `AmmoPipScreenOffset` (X, Y).
+    pub ammo_pip_offsets: ([f32; 3], [f32; 2]),
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
 const INTERFACE_TEXT: [&str; 12] = [
@@ -1172,6 +1177,27 @@ impl Store {
             bar.images
                 .insert(block.name().to_owned(), block.fields.clone());
         }
+        for block in self.catalog.of_kind("Animation") {
+            bar.anims
+                .insert(block.name().to_owned(), block.fields.clone());
+        }
+        let reals = |key| {
+            self.catalog
+                .of_kind("GameData")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .and_then(|e| match &e.value {
+                    Value::Reals(v) => Some(v.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        };
+        let (world, screen) = (reals("AmmoPipWorldOffset"), reals("AmmoPipScreenOffset"));
+        bar.ammo_pip_offsets = (
+            std::array::from_fn(|i| world.get(i).copied().unwrap_or(0.0)),
+            std::array::from_fn(|i| screen.get(i).copied().unwrap_or(0.0)),
+        );
         for block in self.catalog.of_kind("CommandButton") {
             if let Some(image) = block
                 .fields

@@ -62,6 +62,9 @@ pub struct Definitions {
     /// `AutoReloadsClip = RETURN_TO_BASE`: an empty clip stays OUT_OF_AMMO.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub return_to_base: bool,
+    /// `ShowsAmmoPips`: the client draws this weapon's clip as pips.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_ammo_pips: bool,
     /// `DamageStatusType`: the object status a STATUS hit sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_status: Option<String>,
@@ -109,6 +112,8 @@ pub struct SlotWeapon {
     pub aim_delta: f32,
     pub return_to_base: bool,
     #[serde(default)]
+    pub shows_ammo_pips: bool,
+    #[serde(default)]
     pub damage_status: Option<String>,
 }
 impl SlotWeapon {
@@ -136,6 +141,7 @@ impl SlotWeapon {
             auto_reload_when_idle: d.auto_reload_when_idle,
             aim_delta: d.aim_delta,
             return_to_base: d.return_to_base,
+            shows_ammo_pips: d.shows_ammo_pips,
             damage_status: d.damage_status.clone(),
         }
     }

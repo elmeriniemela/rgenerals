@@ -236,7 +236,7 @@ fn selling_airfield_clears_parking_and_refunds_queue() {
 }
 
 /// A Raptor sortie: it takes off, fires its missiles at the enemy power plant, flies back
-/// when empty, lands, taxis to its space and reloads.
+/// when empty, lands, taxis to its space and reloads. Its four ammo pips empty and refill.
 #[test]
 fn raptor_sortie() {
     play(json!({
@@ -254,8 +254,10 @@ fn raptor_sortie() {
             [781, 1, {"type": "do_attack_object", "target": 3}],
         ],
         "expect": [
+            {"tick": 780, "object": 4, "see": "Parked with four full missile pips", "ammo_pips": [4, 4]},
             {"tick": 1100, "object": 3, "see": "The missiles hit the power plant", "health": 400},
-            {"tick": 1900, "object": 4, "see": "Rearmed and parked in its space, ready for another order", "state": "AI_IDLE", "near": [429, 523], "within": 10},
+            {"tick": 1100, "object": 4, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
+            {"tick": 1900, "object": 4, "see": "Rearmed and parked in its space, ready for another order", "state": "AI_IDLE", "near": [429, 523], "within": 10, "ammo_pips": [4, 4]},
         ],
     }));
 }

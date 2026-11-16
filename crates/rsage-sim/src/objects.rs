@@ -1191,6 +1191,9 @@ pub struct Object {
     last_damage_source: Option<u32>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
+    /// ActiveBody `m_lastHealingTimestamp` (0xFFFFFFFF until healed): the frame of the
+    /// last `attemptHealing` that added health, which the healing icon reads.
+    last_healing_frame: u32,
     /// SpecialPowerCompletionDie::setCreator: set once (None: not yet set).
     power_creator: Option<Option<u32>>,
     /// OBJECT_STATUS_SOLD.
@@ -2615,6 +2618,7 @@ impl World {
             last_damage_source: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
+            last_healing_frame: u32::MAX,
             power_creator: None,
             sold: false,
             healer: None,
@@ -4065,6 +4069,34 @@ impl World {
         {
             self.redeploy_occupants(id);
         }
+    }
+    /// `Object::getAmmoPipShowingInfo`: (clip size, remaining ammo) of the first
+    /// weapon slot whose weapon `ShowsAmmoPips` (`findAmmoPipShowingWeapon`).
+    pub fn ammo_pips(&self, id: u32) -> Option<(u32, u32)> {
+        let o = self.object(id)?;
+        let d = o.weapons(&self.templates)?;
+        (0..3).find_map(|slot| {
+            let w = d.slot(slot).filter(|w| w.shows_ammo_pips)?;
+            let remaining = if slot == 0 {
+                o.actor.ammo
+            } else {
+                o.slots[slot - 1].ammo
+            };
+            Some((w.clip_size, remaining.min(w.clip_size)))
+        })
+    }
+    /// `Drawable::drawHealing`'s showHealing: a damaged object healed within the last
+    /// three seconds (`HEALING_ICON_DISPLAY_TIME`), never in the first three seconds,
+    /// nor for KINDOF_NO_HEAL_ICON or sold objects.
+    pub fn healing_icon(&self, id: u32) -> bool {
+        const HEALING_ICON_DISPLAY_TIME: u32 = 30 * 3;
+        self.object(id).is_some_and(|o| {
+            !self.templates[o.template].is_kind_of("NO_HEAL_ICON")
+                && !o.sold
+                && o.actor.health != o.max_health
+                && self.tick > HEALING_ICON_DISPLAY_TIME
+                && self.tick.wrapping_sub(o.last_healing_frame) <= HEALING_ICON_DISPLAY_TIME
+        })
     }
     /// `getOrientation`: the partition yaw, or a rider's stored orientation.
     pub fn orientation(&self, id: u32) -> Option<f32> {
