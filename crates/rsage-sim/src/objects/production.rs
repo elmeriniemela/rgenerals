@@ -332,6 +332,10 @@ impl World {
                         .completed_upgrades
                         .push((player, name.clone(), producer));
                 }
+                self.notices.push(Notice::UpgradeComplete {
+                    object: producer,
+                    upgrade: name.clone(),
+                });
                 self.complete_upgrade(player, producer, &name);
             }
             return SLEEP_NONE;
@@ -407,7 +411,7 @@ impl World {
                 .map(|o| o.actor.id)
                 .max();
             if let Some(object) = object {
-                self.produced.push(Produced { object, first });
+                self.notices.push(Notice::Produced { object, first });
             }
             let e = &mut self.queue_mut(producer).entries[0];
             e.exit_door = prod::DOOR_NONE_AVAILABLE;
@@ -438,11 +442,16 @@ impl World {
         let Some(finder) = &self.pathfinder else {
             return;
         };
-        if position
+        let set = !position
             .iter()
             .any(|v| !v.is_finite() || v.abs() > 100_000.0)
-            || !finder.quick_does_path_exist(surfaces, from, position)
-        {
+            && finder.quick_does_path_exist(surfaces, from, position);
+        self.notices.push(Notice::RallyPoint {
+            object: producer,
+            position,
+            set,
+        });
+        if !set {
             return;
         }
         if let Some(q) = self

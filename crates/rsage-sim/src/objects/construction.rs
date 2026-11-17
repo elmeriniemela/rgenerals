@@ -974,6 +974,9 @@ impl World {
                                 .is_some_and(|h| h.reconstructing == task.target)
                         });
                         self.score_structure_complete(task.target, rebuild);
+                        self.notices.push(Notice::StructureComplete {
+                            object: task.target,
+                        });
                         self.ai_structure_produced(task.target);
                         // handlePartitionCellMaintenance: the finished building looks
                         // with its full ShroudClearingRange.

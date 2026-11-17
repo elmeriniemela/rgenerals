@@ -377,6 +377,11 @@ impl World {
         if let Some(location) = location {
             self.create_view_object(id, power, location);
         }
+        self.notices.push(Notice::PowerTriggered {
+            object: id,
+            power: power.to_owned(),
+            location,
+        });
         self.start_power_recharge(id, slot, power);
     }
     /// `SpecialPowerModule::createViewObject`: the SpecialPowerViewObject of the

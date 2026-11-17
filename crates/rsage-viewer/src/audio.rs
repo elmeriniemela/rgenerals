@@ -156,7 +156,7 @@ fn text(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-fn tokens(value: &Value) -> Vec<String> {
+pub fn tokens(value: &Value) -> Vec<String> {
     match value {
         Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
         Value::Tokens(t) | Value::Strings(t) | Value::Flags(t) => t.clone(),
@@ -747,6 +747,14 @@ impl<'a> Audio<'a> {
             check: false,
         });
         handle
+    }
+    /// `ThePlayerList->getLocalPlayer()` for the sounds added before the next update.
+    pub fn set_local(&mut self, local: Option<u32>) {
+        self.local = local;
+    }
+    /// GameClientRandomValue (the client's stream, here the audio one).
+    pub fn random_int(&mut self, low: i32, high: i32) -> i32 {
+        self.random.int(low, high)
     }
     /// `AudioManager::removeAudioEvent`.
     pub fn remove(&mut self, handle: u32) {
@@ -1425,7 +1433,7 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn info(name: &str, types: u32, control: u32, priority: u8, limit: usize) -> Arc<Info> {
@@ -1447,6 +1455,10 @@ mod tests {
             infos: infos.into_iter().map(|i| (i.name.clone(), i)).collect(),
             settings: Settings::load(&Catalog::empty()),
         };
+        toned(vfs, bank)
+    }
+    /// A silent manager whose every effect file is a 100-frame tone.
+    pub(crate) fn toned(vfs: &VirtualFileSystem, bank: Bank) -> Audio<'_> {
         let mut audio = Audio::new(vfs, bank, false);
         let tone = Pcm {
             rate: crate::mixer::RATE,
@@ -1457,7 +1469,7 @@ mod tests {
         audio.pcm.insert(path, Some(Arc::new(tone)));
         audio
     }
-    fn render(audio: &Audio, frames: usize) {
+    pub(crate) fn render(audio: &Audio, frames: usize) {
         audio.mixer.render(&mut vec![0.0; frames * 2]);
     }
 

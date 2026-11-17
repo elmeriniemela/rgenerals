@@ -181,8 +181,8 @@ impl Playback {
         if s.fx.len() > 256 {
             s.fx.drain(..s.fx.len() - 256);
         }
-        if s.produced.len() > 64 {
-            s.produced.drain(..s.produced.len() - 64);
+        if s.notices.len() > 1024 {
+            s.notices.drain(..s.notices.len() - 1024);
         }
         if let Some(checksums) = &mut self.checksums {
             checksums.push(self.world.checksum());

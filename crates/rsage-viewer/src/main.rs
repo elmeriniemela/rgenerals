@@ -2,6 +2,7 @@ mod audio;
 mod cursor;
 mod decal;
 mod draw_state;
+mod eva;
 mod font;
 mod ghost;
 mod input;
@@ -159,23 +160,41 @@ impl App<'_> {
             Action::Slot(slot) => {
                 let slots = input::command_slots(&self.player);
                 if let Some(slot) = slots.iter().find(|s| s.slot == slot) {
-                    self.press_slot(slot);
+                    // A disabled button answers GUIClickDisabled; an enabled command
+                    // button GUICommandBarClick, then its UnitSpecificSound.
+                    if slot.availability != rsage_sim::command::Availability::Ready {
+                        self.ui("GUIClickDisabled");
+                    } else {
+                        self.ui("GUICommandBarClick");
+                        self.press_slot(slot);
+                        let core = self.player.world.core();
+                        let local = self.player.local;
+                        let name = &slot.button.name;
+                        self.triggers.button(&mut self.audio, core, name, local);
+                    }
                 }
             }
             Action::Queue(row) => {
                 if let Some(entry) = input::queue_rows(&self.player).get(row) {
+                    self.ui("GUICommandBarClick");
                     self.send(entry.cancel.clone());
                 }
             }
             Action::Look(at) => self.terrain.camera.set_look_at(at),
-            Action::Generals => self.generals = !self.generals,
+            Action::Generals => {
+                self.ui("GUIClick");
+                self.generals = !self.generals;
+            }
             Action::Purchase(index) => {
                 let slots = input::purchase_slots(&self.player);
                 if let Some(message) = slots
                     .get(index)
                     .and_then(|(_, slot)| input::purchase_message(&self.player, slot))
                 {
+                    self.ui("GUICommandBarClick");
                     self.send(message);
+                } else if index < slots.len() {
+                    self.ui("GUIClickDisabled");
                 }
             }
             Action::Panel => {}
@@ -199,7 +218,9 @@ impl App<'_> {
     fn hear(&mut self) {
         let pending = std::mem::take(&mut self.player.sounds);
         let core = self.player.world.core();
-        self.triggers.frame(&mut self.audio, core, pending);
+        let local = self.player.local;
+        self.audio.set_local(local);
+        self.triggers.frame(&mut self.audio, core, pending, local);
         self.audio.music(core);
         let listener = self.listener();
         self.audio.update(core, &listener);
@@ -212,6 +233,12 @@ impl App<'_> {
             camera: view(self.terrain.camera.eye()),
             local: self.player.local,
         }
+    }
+    /// An interface sound of the local player.
+    fn ui(&mut self, name: &str) {
+        let core = self.player.world.core();
+        let local = self.player.local;
+        self.triggers.ui(&mut self.audio, core, name, local);
     }
     /// `pickAndPlayUnitVoiceResponse` for an accepted command.
     fn voice(&mut self, message: &rsage_sim::objects::Message) {
@@ -287,11 +314,27 @@ impl App<'_> {
     fn left_release(&mut self, moved: f32) {
         if let input::Mode::Place {
             unit,
+            builder,
             angle,
             anchor: Some(position),
-            ..
         } = self.mode.clone()
         {
+            // PlaceEventTranslator: the money is checked again, then the location.
+            let core = self.player.world.core();
+            let player = core.object(builder).map(|o| o.actor.player);
+            if player.is_some_and(|p| !core.can_afford_build(p, &unit)) {
+                self.triggers.eva.set("InsufficientFunds");
+                self.mode = input::Mode::Normal;
+                return;
+            }
+            if !core.placement_legal(builder, &unit, position, angle) {
+                // The builder says it cannot build there; the anchor is let go.
+                self.triggers.no_build(&mut self.audio, core, builder);
+                if let input::Mode::Place { anchor, .. } = &mut self.mode {
+                    *anchor = None;
+                }
+                return;
+            }
             self.mode = input::Mode::Normal;
             self.send(rsage_sim::objects::Message::DozerConstruct {
                 unit,

@@ -11,13 +11,12 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next continue the audio port ([VIEWER](VIEWER.md#audio) not-ported list): EVA
-speech (`Eva` checks from Eva.ini, played as the local player's side sounds) and the
-MiscAudio/UI sounds (GUI clicks, NoCanDo, radar under attack, money, building
-placement, rally point, unit promoted). Then drawable ambient, locomotor move,
-damage/fear, turret, dozer, jet, contain and upgrade research sounds. Play-test reports
-within the [milestone 6 checklist](PLAN.md#milestones) take precedence. Linked
-two-turret and AltTurret AI stay reported boundaries for 7a.
+Next finish the audio port ([VIEWER](VIEWER.md#audio) not-ported list): drawable
+ambient sounds (`Drawable` AmbientSound and TimeBetweenDrawableSounds), locomotor move
+sounds (AIStates SoundMoveStart/SoundMoveLoop and their damaged variants), ActiveBody
+damage and fear voices, turret rotation, dozer building, jet and contain enter/exit
+sounds. Play-test reports within the [milestone 6 checklist](PLAN.md#milestones) take
+precedence. Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 

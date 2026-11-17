@@ -1627,12 +1627,42 @@ pub struct Transition {
     pub new: body::BodyDamage,
     pub transform: crate::matrix::Matrix,
 }
-/// One ProductionUpdate exit: the new object.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Produced {
-    pub object: u32,
-    /// The first object of its queue entry (a quantity entry makes several).
-    pub first: bool,
+/// Client feedback that the original's logic code starts (`addAudioEvent`,
+/// `Eva::setShouldPlay`, radar events); the client decides whether its local player
+/// hears it. Nothing here feeds back into the world.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// ProductionUpdate brought a unit out; `first` is the first object of its queue
+    /// entry (a quantity entry makes several).
+    Produced { object: u32, first: bool },
+    /// `Object::attemptDamage` dealt actual damage or killed (`onDie`), with the victim
+    /// as it was.
+    Damaged {
+        object: u32,
+        template: usize,
+        player: u32,
+        position: [f32; 3],
+        source_player: Option<u32>,
+        damage_type: crate::damage_types::DamageType,
+        died: bool,
+        self_inflicted: bool,
+    },
+    /// ProductionUpdate finished researching an upgrade.
+    UpgradeComplete { object: u32, upgrade: String },
+    /// `Player::onStructureConstructionComplete`.
+    StructureComplete { object: u32 },
+    /// `SpecialPowerModule::aboutToDoSpecialPower`.
+    PowerTriggered {
+        object: u32,
+        power: String,
+        location: Option<[f32; 3]>,
+    },
+    /// MSG_SET_RALLY_POINT: set, or refused for want of a path.
+    RallyPoint {
+        object: u32,
+        position: [f32; 3],
+        set: bool,
+    },
 }
 /// One `fireWeaponTemplate` call: who fired which slot at where.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1695,8 +1725,8 @@ pub struct World {
     effects: Vec<Effect>,
     /// This frame's weapon shots, for the client's FireFX.
     shots: Vec<Shot>,
-    /// This frame's ProductionUpdate exits, for the client's creation voices.
-    produced: Vec<Produced>,
+    /// This frame's client feedback started by logic code (sounds, EVA).
+    notices: Vec<Notice>,
     /// This frame's body damage state changes.
     transitions: Vec<Transition>,
     veterancy: Option<crate::veterancy::Rules>,
@@ -2479,7 +2509,7 @@ impl World {
             projectiles: None,
             effects: vec![],
             shots: vec![],
-            produced: vec![],
+            notices: vec![],
             transitions: vec![],
             veterancy: None,
             pending_destroy: vec![],
@@ -5475,7 +5505,7 @@ impl World {
         }
         self.effects.clear();
         self.shots.clear();
-        self.produced.clear();
+        self.notices.clear();
         self.transitions.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
@@ -6914,9 +6944,15 @@ impl World {
     pub fn shots(&self) -> &[Shot] {
         &self.shots
     }
-    /// The units ProductionUpdate brought out this frame.
-    pub fn produced(&self) -> &[Produced] {
-        &self.produced
+    /// The client feedback the logic started this frame.
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
+    }
+    /// The object's special power templates.
+    pub fn special_powers_of(&self, id: u32) -> impl Iterator<Item = &str> {
+        self.object(id)
+            .into_iter()
+            .flat_map(|o| o.special_powers.iter().map(|t| t.power.as_str()))
     }
     /// The FX lists the logic played this frame.
     pub fn effects(&self) -> &[Effect] {
@@ -7688,6 +7724,21 @@ impl World {
             health,
             died,
         });
+        if before > health || died {
+            let o = self.objects[j].as_ref().unwrap();
+            let object = o.actor.id;
+            let notice = Notice::Damaged {
+                object,
+                template: o.template,
+                player: o.actor.player,
+                position: o.position,
+                source_player: self.object(source).map(|s| s.actor.player),
+                damage_type,
+                died,
+                self_inflicted: source == object,
+            };
+            self.notices.push(notice);
+        }
         if damage_type == crate::damage_types::DamageType::KillGarrisoned {
             self.kill_garrisoned(source, j, damage);
         }

@@ -235,6 +235,18 @@ impl World {
                 .legal_build(o.actor.player, Some(builder), template, p, angle)
                 .is_ok()
     }
+    /// BuildAssistant::canMakeUnit's money test: CANMAKE_NO_MONEY when the player has
+    /// less than the build cost.
+    pub fn can_afford_build(&self, player: u32, unit: &str) -> bool {
+        let Some(c) = &self.construction else {
+            return false;
+        };
+        let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
+            return false;
+        };
+        let money = c.report.players.get(&player).map_or(0, |p| p.money);
+        c.specs[template].cost as u32 <= money
+    }
     /// doTeamUseCommandButtonAbility: every member of the team presses the button.
     pub(super) fn team_use_command_button(&mut self, engine: &Engine, team: &str, ability: &str) {
         let Some(instance) = self.script_team(engine, team) else {

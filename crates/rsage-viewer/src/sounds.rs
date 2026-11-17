@@ -1,9 +1,14 @@
 //! Where sounds start (presentation only, docs/VIEWER.md#audio): the original
-//! `addAudioEvent` call sites the viewer observes through each logic frame's outputs
-//! and the local player's accepted commands, played through `audio::Audio`.
-use crate::audio::{Audio, Event, last, sound};
+//! `addAudioEvent` and `Eva::setShouldPlay` call sites, observed through each logic
+//! frame's outputs (shots, notices, FX), the state the client reads each frame (power,
+//! money, rank, veterancy, disabled state, superweapon timers) and the local player's
+//! interface actions, played through `audio::Audio` and `eva::Eva`.
+use crate::audio::{Audio, Event, Owner, last, sound};
+use crate::eva::Eva;
 use crate::particles::FxSound;
 use rsage_assets::data::{Catalog, Things, Value};
+use rsage_sim::objects::{Notice, World};
+use rsage_sim::players::Relationship;
 use std::collections::HashMap;
 
 /// A weapon's FireSound and FireSoundLoopTime (frames).
@@ -26,7 +31,7 @@ pub struct Shot {
 #[derive(Debug, Clone, Default)]
 pub struct Pending {
     pub shots: Vec<Shot>,
-    pub produced: Vec<rsage_sim::objects::Produced>,
+    pub notices: Vec<Notice>,
     pub fx: Vec<FxSound>,
 }
 impl Pending {
@@ -43,7 +48,7 @@ impl Pending {
                 });
             }
         }
-        self.produced.extend_from_slice(core.produced());
+        self.notices.extend_from_slice(core.notices());
     }
 }
 
@@ -64,9 +69,104 @@ pub struct Triggers {
     per_unit: Vec<HashMap<String, String>>,
     /// Per template index, weapon set and slot.
     fire: Vec<Vec<[Fire; 3]>>,
+    /// Per template index: whether its RadarPriority puts it on the radar (radar data).
+    on_radar: Vec<bool>,
     events: HashMap<(usize, Voice), Event>,
     /// FiringTracker: per object, the looping fire sound's handle and stop frame.
     looping: HashMap<u32, (u32, u32)>,
+    /// MiscAudio by field.
+    misc: HashMap<String, String>,
+    /// Per upgrade: whether it has a DisplayName, ResearchSound and UnitSpecificSound.
+    upgrades: HashMap<String, (bool, Option<String>, Option<String>)>,
+    /// Per SpecialPower template.
+    powers: HashMap<String, Power>,
+    /// Per CommandButton: its UnitSpecificSound.
+    buttons: HashMap<String, String>,
+    /// The static events of the call sites that keep one (`static AudioEventRTS`).
+    statics: HashMap<&'static str, Event>,
+    pub eva: Eva,
+    radar: Radar,
+    seen: Seen,
+}
+
+/// A SpecialPower template's type (`Enum`), initiate sounds and PublicTimer.
+#[derive(Debug, Clone, Default)]
+struct Power {
+    kind: String,
+    initiate: Option<String>,
+    at_location: Option<String>,
+    public_timer: bool,
+}
+impl Power {
+    /// The EVA superweapon family of the original's type tests.
+    fn superweapon(&self) -> Option<&'static str> {
+        match self.kind.as_str() {
+            "SPECIAL_PARTICLE_UPLINK_CANNON"
+            | "SUPW_SPECIAL_PARTICLE_UPLINK_CANNON"
+            | "LAZR_SPECIAL_PARTICLE_UPLINK_CANNON" => Some("PARTICLECANNON"),
+            "SPECIAL_NEUTRON_MISSILE"
+            | "NUKE_SPECIAL_NEUTRON_MISSILE"
+            | "SUPW_SPECIAL_NEUTRON_MISSILE" => Some("NUKE"),
+            "SPECIAL_SCUD_STORM" => Some("SCUDSTORM"),
+            _ => None,
+        }
+    }
+    /// SpecialPowerModule::aboutToDoSpecialPower's launched messages.
+    fn launched(&self) -> Option<&'static str> {
+        self.superweapon().or(match self.kind.as_str() {
+            "SPECIAL_GPS_SCRAMBLER" | "SLTH_SPECIAL_GPS_SCRAMBLER" => Some("GPS_SCRAMBLER"),
+            "SPECIAL_SNEAK_ATTACK" => Some("SNEAK_ATTACK"),
+            _ => None,
+        })
+    }
+}
+
+/// `RadarEventType` values the sounds compare.
+const RADAR_UNDER_ATTACK: u8 = 2;
+const RADAR_UPGRADE: u8 = 5;
+const RADAR_FAKE: u8 = 9;
+/// `Radar::m_event`: the last MAX_RADAR_EVENTS events (type, frame, where).
+#[derive(Default)]
+struct Radar {
+    events: Vec<(u8, u32, [f32; 3])>,
+    next: usize,
+}
+impl Radar {
+    fn create(&mut self, kind: u8, frame: u32, at: [f32; 3]) {
+        if self.events.len() < 64 {
+            self.events.push((kind, frame, at));
+        } else {
+            self.events[self.next] = (kind, frame, at);
+        }
+        self.next = (self.next + 1) % 64;
+    }
+    /// `Radar::tryEvent`: no new event while one of the type is recent and close. The
+    /// original's distance lacks parentheses (`a.x - p.x * a.x - p.x + ...`), so on
+    /// stock coordinates any recent event of the type counts as close.
+    fn try_event(&mut self, kind: u8, frame: u32, p: [f32; 3]) -> bool {
+        for &(k, created, a) in &self.events {
+            if k != kind {
+                continue;
+            }
+            let d = a[0] - p[0] * a[0] - p[0] + a[1] - p[1] * a[1] - p[1];
+            if d <= 250.0 * 250.0 && frame.wrapping_sub(created) < 300 {
+                return false;
+            }
+        }
+        self.create(kind, frame, p);
+        true
+    }
+}
+
+/// What the client last read (the edges it reports on).
+#[derive(Default)]
+struct Seen {
+    money: Option<u32>,
+    rank: Option<i32>,
+    levels: HashMap<u32, u8>,
+    disabled: HashMap<u32, bool>,
+    /// Superweapon timers: whether EVA announced each one ready (`m_evaReadyPlayed`).
+    ready: HashMap<(u32, String), bool>,
 }
 impl Triggers {
     pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
@@ -85,8 +185,12 @@ impl Triggers {
         let mut fields = vec![];
         let mut per_unit = vec![];
         let mut fire = vec![];
+        let mut on_radar = vec![];
         for t in templates {
             let thing = things.as_ref().and_then(|th| th.get(&t.name));
+            // isPriorityVisible: STRUCTURE, UNIT and LOCAL_UNIT_ONLY.
+            let priority = thing.and_then(|th| th.field("RadarPriority"));
+            on_radar.push(matches!(priority, Some(Value::Index(p)) if *p >= 2));
             fields.push(
                 thing
                     .map(|th| {
@@ -120,14 +224,91 @@ impl Triggers {
                     .collect(),
             );
         }
+        let blocks = |kind: &'static str| {
+            catalog
+                .of_kind(kind)
+                .map(|b| (b.name().to_owned(), &b.fields))
+                .collect::<Vec<_>>()
+        };
+        let misc = catalog
+            .of_kind("MiscAudio")
+            .flat_map(|b| &b.fields)
+            .filter_map(|e| Some((e.token.clone(), sound(Some(&e.value))?)))
+            .collect();
+        let upgrades = blocks("Upgrade")
+            .into_iter()
+            .map(|(name, f)| {
+                let label = last(f, "DisplayName").is_some_and(|v| match v {
+                    Value::Str(s) => !s.is_empty(),
+                    _ => true,
+                });
+                let sounds = (
+                    label,
+                    sound(last(f, "ResearchSound")),
+                    sound(last(f, "UnitSpecificSound")),
+                );
+                (name, sounds)
+            })
+            .collect();
+        let kinds = rsage_assets::data::table::names("SpecialPowerMaskType::getBitNames()");
+        let powers = blocks("SpecialPower")
+            .into_iter()
+            .map(|(name, f)| {
+                let kind = match last(f, "Enum") {
+                    Some(Value::Index(i)) => kinds
+                        .and_then(|k| k.get(*i as usize))
+                        .map_or(String::new(), |k| (*k).to_owned()),
+                    Some(v) => crate::audio::tokens(v).join(""),
+                    None => String::new(),
+                };
+                let power = Power {
+                    kind,
+                    initiate: sound(last(f, "InitiateSound")),
+                    at_location: sound(last(f, "InitiateAtLocationSound")),
+                    public_timer: matches!(last(f, "PublicTimer"), Some(Value::Bool(true))),
+                };
+                (name, power)
+            })
+            .collect();
+        let buttons = blocks("CommandButton")
+            .into_iter()
+            .filter_map(|(name, f)| Some((name, sound(last(f, "UnitSpecificSound"))?)))
+            .collect();
         Triggers {
             fields,
             per_unit,
             fire,
+            on_radar,
             events: HashMap::new(),
             looping: HashMap::new(),
+            misc,
+            upgrades,
+            powers,
+            buttons,
+            statics: HashMap::new(),
+            eva: Eva::load(catalog),
+            radar: Radar::default(),
+            seen: Seen::default(),
         }
     }
+    /// A MiscAudio event.
+    fn misc(&self, field: &str) -> Option<Event> {
+        self.misc.get(field).map(|n| Event::new(n))
+    }
+    /// A call site's static event (it keeps its last sound between plays).
+    fn statically(
+        &mut self,
+        audio: &mut Audio,
+        world: &World,
+        site: &'static str,
+        name: &str,
+        set: impl FnOnce(&mut Event),
+    ) {
+        let event = self.statics.entry(site).or_insert_with(|| Event::new(name));
+        set(event);
+        audio.add(event, world);
+    }
+
     /// The template's sound for a voice, if it has one.
     pub fn sound(&self, template: usize, voice: Voice) -> Option<&str> {
         match voice {
@@ -153,8 +334,10 @@ impl Triggers {
         event.owner = crate::audio::Owner::Object(object);
         Some(audio.add(event, world))
     }
-    /// One logic frame's sounds, in the original's order within the frame.
-    pub fn frame(&mut self, audio: &mut Audio, world: &rsage_sim::objects::World, p: Pending) {
+    /// One client frame's sounds: the logic frames' call sites in order, then what the
+    /// client reads (power, money, rank, veterancy, disabled state, superweapon timers)
+    /// and EVA.
+    pub fn frame(&mut self, audio: &mut Audio, world: &World, p: Pending, local: Option<u32>) {
         for s in p.shots {
             self.shot_fired(audio, world, &s);
         }
@@ -171,30 +354,342 @@ impl Triggers {
         for handle in stop {
             audio.remove(handle);
         }
-        for made in p.produced {
-            let Some(o) = world.object(made.object) else {
-                continue;
-            };
-            // ProductionUpdate::update: VoiceCreated, then the first object's
-            // UnitSpecificSounds VoiceCreate.
-            let template = o.template;
-            self.play(
-                audio,
-                world,
-                template,
-                Voice::Field("VoiceCreated"),
-                made.object,
-            );
-            if made.first {
-                let v = Voice::PerUnit("VoiceCreate");
-                self.play(audio, world, template, v, made.object);
-            }
+        for notice in p.notices {
+            self.notice(audio, world, notice, local);
         }
         // SoundFXNugget::doFXPos/doFXObj.
         for fx in p.fx {
             let mut event = Event::at(&fx.name, fx.at);
             event.player = fx.player;
             audio.add(&mut event, world);
+        }
+        self.observe(audio, world, local);
+        let side = local
+            .and_then(|l| world.players()?.player(l))
+            .map(|p| p.side.clone());
+        let low_power = local.is_some_and(|l| {
+            world
+                .construction_report()
+                .and_then(|r| r.players.get(&l))
+                .is_some_and(|p| p.production < p.consumption)
+        });
+        let local = local.zip(side.as_deref());
+        self.eva.update(audio, world, local, low_power);
+    }
+    /// The relation word of the superweapon messages: the local player's own, an ally
+    /// (NEUTRAL counts as one), else an enemy.
+    fn whose(world: &World, local: u32, owner: u32) -> &'static str {
+        let relation = world.players().and_then(|r| r.relationship(local, owner));
+        if owner == local {
+            "OWN"
+        } else if relation != Some(Relationship::Enemies) {
+            "ALLY"
+        } else {
+            "ENEMY"
+        }
+    }
+    /// One logic call site.
+    fn notice(&mut self, audio: &mut Audio, world: &World, notice: Notice, local: Option<u32>) {
+        let frame = world.tick();
+        match notice {
+            Notice::Produced { object, first } => {
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                // ProductionUpdate::update: VoiceCreated, then the first object's
+                // UnitSpecificSounds VoiceCreate.
+                let template = o.template;
+                self.play(audio, world, template, Voice::Field("VoiceCreated"), object);
+                if first {
+                    let v = Voice::PerUnit("VoiceCreate");
+                    self.play(audio, world, template, v, object);
+                }
+            }
+            Notice::Damaged {
+                template,
+                player,
+                position,
+                source_player,
+                damage_type,
+                died,
+                self_inflicted,
+                ..
+            } => {
+                use rsage_sim::damage_types::DamageType;
+                if Some(player) != local {
+                    return;
+                }
+                let t = &world.templates()[template];
+                // Object::onDie: isLocallyControlled and not self-inflicted.
+                if died && !self_inflicted {
+                    if t.is_kind_of("STRUCTURE") && t.is_kind_of("MP_COUNT_FOR_VICTORY") {
+                        self.eva.set("BuildingLost");
+                    } else if t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE") {
+                        self.eva.set("UnitLost");
+                        self.radar.try_event(RADAR_FAKE, frame, position);
+                    }
+                }
+                // Object::attemptDamage: actual damage from another player to an
+                // object with radar data.
+                if !matches!(damage_type, DamageType::Penalty | DamageType::Healing)
+                    && source_player != Some(player)
+                    && self.on_radar.get(template).copied().unwrap_or(false)
+                {
+                    self.under_attack(audio, world, template, position, local);
+                }
+            }
+            Notice::UpgradeComplete { object, upgrade } => {
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                let (label, research, unit) =
+                    self.upgrades.get(&upgrade).cloned().unwrap_or_default();
+                if Some(o.actor.player) != local || !label {
+                    return;
+                }
+                self.radar.create(RADAR_UPGRADE, frame, o.position);
+                if let Some(name) = research.filter(|n| audio.bank.info(n).is_some()) {
+                    audio.add(&mut Event::object(&name, object), world);
+                } else {
+                    self.eva.set("UpgradeComplete");
+                }
+                if let Some(name) = unit {
+                    audio.add(&mut Event::object(&name, object), world);
+                }
+            }
+            Notice::StructureComplete { object } => {
+                let (Some(o), Some(local)) = (world.object(object), local) else {
+                    return;
+                };
+                let whose = Self::whose(world, local, o.actor.player);
+                // onStructureConstructionComplete: each superweapon family once.
+                let families: Vec<&str> = world
+                    .special_powers_of(object)
+                    .filter_map(|p| self.powers.get(p)?.superweapon())
+                    .collect();
+                for family in ["PARTICLECANNON", "NUKE", "SCUDSTORM"] {
+                    if families.contains(&family) {
+                        self.eva
+                            .set(&format!("SUPERWEAPONDETECTED_{whose}_{family}"));
+                    }
+                }
+            }
+            Notice::PowerTriggered {
+                object,
+                power,
+                location,
+            } => {
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                let player = o.actor.player;
+                let Some(p) = self.powers.get(&power).cloned() else {
+                    return;
+                };
+                if let (Some(local), Some(family)) = (local, p.launched()) {
+                    let whose = Self::whose(world, local, player);
+                    self.eva
+                        .set(&format!("SUPERWEAPONLAUNCHED_{whose}_{family}"));
+                }
+                if let Some(name) = p.initiate {
+                    audio.add(&mut Event::object(&name, object), world);
+                }
+                if let (Some(name), Some(at)) = (p.at_location, location) {
+                    let mut event = Event::at(&name, at);
+                    event.player = Some(player);
+                    audio.add(&mut event, world);
+                }
+            }
+            Notice::RallyPoint {
+                object,
+                position,
+                set,
+            } => {
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                let player = o.actor.player;
+                if Some(player) != local {
+                    return;
+                }
+                if set {
+                    self.statically(audio, world, "rallyPointSet", "RallyPointSet", |e| {
+                        e.owner = Owner::Position(position);
+                        e.player = Some(player);
+                    });
+                } else {
+                    let name = "UnableToSetRallyPoint";
+                    self.statically(audio, world, "rallyNotSet", name, |e| {
+                        e.owner = Owner::Position(position);
+                    });
+                }
+            }
+        }
+    }
+    /// `Radar::tryUnderAttackEvent` for a local object.
+    fn under_attack(
+        &mut self,
+        audio: &mut Audio,
+        world: &World,
+        template: usize,
+        position: [f32; 3],
+        local: Option<u32>,
+    ) {
+        if !self
+            .radar
+            .try_event(RADAR_UNDER_ATTACK, world.tick(), position)
+        {
+            return;
+        }
+        let t = &world.templates()[template];
+        let structure = "RadarNotifyStructureUnderAttackSound";
+        if t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE") {
+            // The original plays the structure sound for units other than harvesters.
+            let field = if t.is_kind_of("HARVESTER") {
+                "RadarNotifyHarvesterUnderAttackSound"
+            } else {
+                structure
+            };
+            if let Some(mut e) = self.misc(field) {
+                e.player = local;
+                audio.add(&mut e, world);
+            }
+            return;
+        }
+        let site = if t.is_kind_of("STRUCTURE") && t.is_kind_of("MP_COUNT_FOR_VICTORY") {
+            self.eva.set("BaseUnderAttack");
+            "structureAttackSound"
+        } else {
+            "underAttackSound"
+        };
+        if let Some(name) = self.misc.get(structure).cloned() {
+            self.statically(audio, world, site, &name, |e| e.player = local);
+        }
+    }
+    /// The client's reads each frame and the sounds of their edges.
+    fn observe(&mut self, audio: &mut Audio, world: &World, local: Option<u32>) {
+        let frame = world.tick();
+        if let Some(local) = local {
+            // Money::deposit/withdraw: the local player's balance going up or down.
+            let money = world
+                .construction_report()
+                .and_then(|r| r.players.get(&local))
+                .map(|p| p.money);
+            if let (Some(old), Some(new)) = (self.seen.money, money)
+                && old != new
+            {
+                let field = if new > old {
+                    "MoneyDepositSound"
+                } else {
+                    "MoneyWithdrawSound"
+                };
+                if let Some(mut e) = self.misc(field) {
+                    e.player = Some(local);
+                    audio.add(&mut e, world);
+                }
+            }
+            self.seen.money = money;
+            // Player::setRankLevel: the local general's new rank.
+            let rank = world.rank_of(local).map(|r| r.level);
+            if self.seen.rank.is_some() && rank != self.seen.rank {
+                self.eva.set("GeneralLevelUp");
+            }
+            self.seen.rank = rank;
+        }
+        let construction = world.construction_report();
+        let mut levels = HashMap::new();
+        let mut disabled = HashMap::new();
+        for o in world.objects() {
+            let id = o.actor.id;
+            let t = &world.templates()[o.template];
+            // Object::onVeterancyLevelChanged: UnitPromoted for a level gained.
+            let old = self.seen.levels.get(&id).copied().unwrap_or(0);
+            let level = world.veterancy_of(id).map_or(0, |v| v.1);
+            if level > old
+                && !t.is_kind_of("IGNORED_IN_GUI")
+                && let Some(mut e) = self.misc("UnitPromoted")
+            {
+                e.owner = Owner::Object(id);
+                audio.add(&mut e, world);
+            }
+            levels.insert(id, level);
+            // Object::setDisabled/clearDisabled for power, EMP, subdual or hacking.
+            let d = o.disabled_types(frame);
+            let now = d.underpowered || d.emp || d.subdued || d.hacked;
+            let was = self.seen.disabled.get(&id).copied().unwrap_or(false);
+            let kind = if t.is_kind_of("STRUCTURE") {
+                Some("Building")
+            } else if t.is_kind_of("VEHICLE") {
+                Some("Vehicle")
+            } else {
+                None
+            };
+            if now != was
+                && let Some(kind) = kind
+            {
+                let field = format!("{kind}{}", if now { "Disabled" } else { "Reenabled" });
+                if let Some(mut e) = self.misc(&field) {
+                    e.owner = Owner::Position(o.position);
+                    audio.add(&mut e, world);
+                }
+            }
+            disabled.insert(id, now);
+            // InGameUI's superweapon timers: EVA once a public timer turns ready.
+            let built = !construction
+                .and_then(|r| r.sites.get(&id))
+                .is_some_and(|s| s.under_construction);
+            if !t.is_kind_of("STRUCTURE") || !built {
+                continue;
+            }
+            for power in world.special_powers_of(id) {
+                let Some(p) = self.powers.get(power).filter(|p| p.public_timer) else {
+                    continue;
+                };
+                let Some((ready, _)) = world.special_power_status(id, power) else {
+                    continue;
+                };
+                let played = self.seen.ready.entry((id, power.to_owned())).or_default();
+                if ready && !*played {
+                    if frame > 0
+                        && let (Some(local), Some(family)) = (local, p.superweapon())
+                    {
+                        let whose = Self::whose(world, local, o.actor.player);
+                        self.eva.set(&format!("SUPERWEAPONREADY_{whose}_{family}"));
+                    }
+                    *played = true;
+                } else if !ready {
+                    *played = false;
+                }
+            }
+        }
+        self.seen.levels = levels;
+        self.seen.disabled = disabled;
+    }
+    /// An interface sound of the local player (button clicks).
+    pub fn ui(&mut self, audio: &mut Audio, world: &World, name: &str, local: Option<u32>) {
+        let mut e = Event::new(name);
+        e.player = local;
+        audio.add(&mut e, world);
+    }
+    /// A refused placement: the builder's VoiceNoBuild, then PlaceEventTranslator's
+    /// static NoCanDoSound.
+    pub fn no_build(&mut self, audio: &mut Audio, world: &World, builder: u32) {
+        if let Some(o) = world.object(builder) {
+            let template = o.template;
+            self.play(
+                audio,
+                world,
+                template,
+                Voice::PerUnit("VoiceNoBuild"),
+                builder,
+            );
+        }
+        self.statically(audio, world, "noCanDoSound", "NoCanDoSound", |_| {});
+    }
+    /// A command button's UnitSpecificSound (`processCommandUI`).
+    pub fn button(&mut self, audio: &mut Audio, world: &World, name: &str, local: Option<u32>) {
+        if let Some(sound) = self.buttons.get(name).cloned() {
+            self.ui(audio, world, &sound, local);
         }
     }
     /// `FiringTracker::shotFired`.
@@ -246,6 +741,9 @@ impl Triggers {
     }
     pub fn reset(&mut self) {
         self.looping.clear();
+        self.eva.reset();
+        self.radar = Radar::default();
+        self.seen = Seen::default();
     }
 }
 
@@ -253,10 +751,81 @@ impl Triggers {
 mod tests {
     use super::*;
 
-    /// Stock data: the Crusader's voices, gun and death resolve to stock WAV files that
-    /// decode, and the voice of a non-random event plays its sounds in turn.
+    /// Synthetic, source-derived: Object::attemptDamage's radar test and
+    /// Radar::tryUnderAttackEvent. The local Ranger under fire makes one under-attack
+    /// event and one radar sound however many hits land; the original's unparenthesized
+    /// distance makes a far event within ten seconds count as close.
     #[test]
-    fn stock_crusader_sounds_resolve_and_decode() {
+    fn under_attack_sounds_follow_the_radar_events() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioEvent Attack
+  Sounds = tone
+  Type = ui player
+End
+MiscAudio
+  RadarNotifyStructureUnderAttackSound = Attack
+End
+Object AmericaInfantryRanger
+  RadarPriority = UNIT
+  KindOf = INFANTRY
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic2.ini")
+            .unwrap();
+        let mut player = crate::playback::tests::playback();
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let bank = crate::audio::Bank::load(&catalog);
+        let mut audio = crate::audio::tests::toned(&vfs, bank);
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(2),
+        };
+        for _ in 0..60 {
+            player.single_step();
+        }
+        let pending = std::mem::take(&mut player.sounds);
+        let hits = pending
+            .notices
+            .iter()
+            .filter(|n| matches!(n, Notice::Damaged { object: 7, .. }))
+            .count();
+        assert!(hits > 1, "{:?}", pending.notices);
+        let world = player.world.core();
+        audio.set_local(Some(2));
+        triggers.frame(&mut audio, world, pending, Some(2));
+        audio.update(world, &listener);
+        assert_eq!(audio.playing_2d(), ["Attack"]);
+        let attacks = |t: &Triggers| {
+            t.radar
+                .events
+                .iter()
+                .filter(|e| e.0 == RADAR_UNDER_ATTACK)
+                .count()
+        };
+        assert_eq!(attacks(&triggers), 1);
+        let frame = world.tick();
+        let far = [3000.0, 3000.0, 0.0];
+        assert!(
+            !triggers
+                .radar
+                .try_event(RADAR_UNDER_ATTACK, frame + 299, far)
+        );
+        assert!(
+            triggers
+                .radar
+                .try_event(RADAR_UNDER_ATTACK, frame + 300, far)
+        );
+    }
+
+    /// Stock data: the Crusader's voices and gun, Eva.ini's USA messages, MiscAudio
+    /// and the Particle Cannon's timer resolve; the owner alone hears a selection voice
+    /// and script music streams.
+    #[test]
+    fn stock_sounds_resolve_and_play() {
         let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
@@ -285,7 +854,28 @@ mod tests {
             triggers.fire[crusader][0][0].sound.as_deref(),
             Some("CrusaderTankWeapon")
         );
+        // Eva.ini: UnitLost rests 15 s and expires after 5 s; the USA side's sound.
+        let eva = &triggers.eva;
+        let lost = eva.info("UnitLost").unwrap();
+        assert_eq!((lost.priority, lost.between, lost.expire), (1, 450, 150));
+        let usa = lost.sides.iter().find(|(s, _)| s == "America").unwrap();
+        assert_eq!(usa.1, ["EvaUSA_UnitLost"]);
+        let attack = triggers.misc.get("RadarNotifyStructureUnderAttackSound");
+        assert_eq!(
+            attack.map(String::as_str),
+            Some("RadarNotifyStructureUnderAttack")
+        );
+        let cannon = &triggers.powers["SuperweaponParticleUplinkCannon"];
+        assert!(cannon.public_timer);
+        assert_eq!(cannon.superweapon(), Some("PARTICLECANNON"));
         let bank = crate::audio::Bank::load(&catalog);
+        for name in [
+            "EvaUSA_UnitLost",
+            "RadarNotifyStructureUnderAttack",
+            "GUICommandBarClick",
+        ] {
+            assert!(bank.info(name).is_some(), "{name}");
+        }
         let gun = bank.info("CrusaderTankWeapon").unwrap();
         assert_eq!(gun.sounds, ["vcruweaa", "vcruweab", "vcruweac"]);
         assert_eq!((gun.limit, gun.volume), (2, 0.9));

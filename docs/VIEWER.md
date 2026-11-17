@@ -310,23 +310,34 @@ sites.
 | 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
+| Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, finished research, `onStructureConstructionComplete`, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT); the client decides from its local player | `World::notices`, `Triggers::notice` |
+| EVA | `Eva::update`/`processPlayingMessages` over Eva.ini: checks start from `setShouldPlay` (LowPower from the player's power), the highest priority plays a random sound of the local side when no EVA speech plays, TimeBetweenChecksMS rest, ExpirationTimeMS expiry, nothing before frame 2. Requests: UnitLost/BuildingLost (not self-inflicted), BaseUnderAttack, GeneralLevelUp, UpgradeComplete (without a ResearchSound), InsufficientFunds at placement, superweapon detected, launched and ready (public timers) as own, ally or enemy | `eva::Eva` |
+| Radar | `Radar::tryEvent` over the last 64 events, with the original's unparenthesized distance (any recent same-type event counts as close, so one under-attack event per ten seconds); `tryUnderAttackEvent`'s sounds for actual damage from another player to a local object with a visible RadarPriority (units other than harvesters use the structure sound, as the original does) | `sounds::Radar`, `Triggers::under_attack` |
+| Feedback | RallyPointSet/UnableToSetRallyPoint; ResearchSound and the upgrade's UnitSpecificSound; InitiateSound and InitiateAtLocationSound; MiscAudio money deposit/withdraw, UnitPromoted, Building/Vehicle Disabled/Reenabled for power, EMP, subdual and hacking | `Triggers::notice`, `Triggers::observe` |
+| Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
 Approximations: the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
 sample; `processPlayingList` runs once per rendered frame; random choices use a
 viewer-local generator, not the audio random stream; streams ignore PitchShift as Miles
 does. Enter answers VoiceEnter without the heal-pad, garrison and hostile variants, and
-attack voices ignore VoiceAttackAir and the damage-type voices.
+attack voices ignore VoiceAttackAir and the damage-type voices. Money, rank, veterancy,
+disabled state and superweapon timers are read once per rendered frame, so a deposit and
+a withdrawal in the same frame sound as their net change; promotions ignore stealth;
+radar events of other kinds (construction, information) are not in the ring.
 
-Not ported: EVA speech, MiscAudio and UI sounds (clicks, NoCanDo, radar, money,
-placement, promotion), drawable ambient sounds, locomotor move sounds, damage and fear
-voices, turret, dozer, jet and contain sounds, upgrade research sounds, the options'
-volume sliders, LowPassCutoff occlusion and TimeBetweenDrawableSounds.
+Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; radar
+online/offline (radar is not modelled); crate, defector, lock-on and cheer sounds; the
+radar's visual events; drawable ambient sounds, locomotor move sounds, damage and fear
+voices, turret, dozer, jet and contain sounds, the options' volume sliders,
+LowPassCutoff occlusion and TimeBetweenDrawableSounds.
 
 Evidence: synthetic `audio::tests` (limits, priorities, rolloff, loops),
-`mixer::tests` and `playback::tests::ticks_collect_shot_sounds`; local integration
-`sounds::tests::stock_crusader_sounds_resolve_and_decode`, which resolves the Crusader's
-voices and gun, plays its selection voice for the owner only and streams Game_USA_01
-without a device; stock-data gameplay
+`mixer::tests`, `eva::tests` (priority, waiting, expiry, rest, low power),
+`sounds::tests::under_attack_sounds_follow_the_radar_events` and
+`playback::tests::ticks_collect_shot_sounds`; local integration
+`sounds::tests::stock_sounds_resolve_and_play`, which resolves the Crusader's voices and
+gun, Eva.ini's USA messages, MiscAudio and the Particle Cannon's timer, plays a
+selection voice for its owner only and streams Game_USA_01 without a device; stock-data gameplay
 `skirmish::skirmish_music_scripts_follow_the_usa_playlist` for the scripted playlist.
 
 ## Particles
