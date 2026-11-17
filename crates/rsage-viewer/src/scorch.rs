@@ -99,13 +99,29 @@ pub struct Vertex {
     pub uv: [f32; 2],
 }
 
+/// `getFlipState(x, y)` over the load-time table of grid cells (`atlas.cell_flips`);
+/// samples outside the table read false.
+pub fn flipped(flips: &[bool], width: i32, x: i32, y: i32) -> bool {
+    x >= 0 && y >= 0 && x < width - 1 && flips.get((y * (width - 1) + x) as usize) == Some(&true)
+}
+/// One grid cell's triangles from vertex `v` in rows of `row`: flipped cells share
+/// corners 1 and 3, as `updateScorches` and the decal shadow batch write them.
+pub fn quad(v: u32, row: u32, flip: bool) -> [u32; 6] {
+    if flip {
+        [v + 1, v + row, v, v + 1, v + 1 + row, v + row]
+    } else {
+        [v, v + 1 + row, v + row, v, v + 1, v + 1 + row]
+    }
+}
+
 /// `updateScorches`: newest mark first, a vertex on every height sample from
 /// floor((x - r) / 10) to ceil((x + r) / 10) + 1 (exclusive, within the map's border),
 /// floated MAP_HEIGHT_SCALE / 10 above the clipped height, with the mark's cell of
-/// the 3x3 sheet spaced 1.5 apart. Cells split on the unflipped diagonal: the
-/// HeightMapRenderObjClass path never sets `getFlipState`. The build stops at the
-/// buffer limits.
-pub fn mesh(marks: &[Mark], map: &HeightMap) -> (Vec<Vertex>, Vec<u32>) {
+/// the 3x3 sheet spaced 1.5 apart. Each cell splits on its `getFlipState` diagonal:
+/// `flips` is the terrain's load-time table (`getTerrainTexture` fills it from
+/// `getAlphaUVData`), one per grid cell; cells outside it stay unflipped. The build
+/// stops at the buffer limits.
+pub fn mesh(marks: &[Mark], map: &HeightMap, flips: &[bool]) -> (Vec<Vertex>, Vec<u32>) {
     let (mut vertices, mut indices) = (vec![], vec![]);
     let border = map.border as i32;
     let (w, h) = (map.width as i32, map.height as i32);
@@ -152,8 +168,13 @@ pub fn mesh(marks: &[Mark], map: &HeightMap) -> (Vec<Vertex>, Vec<u32>) {
                 if indices.len() + 6 > MAX_INDICES {
                     return (vertices, indices);
                 }
-                let v = start + j * row + i;
-                indices.extend([v, v + 1 + row, v + row, v, v + 1, v + 1 + row]);
+                let flip = flipped(
+                    flips,
+                    w,
+                    i as i32 + min_x + border,
+                    j as i32 + min_y + border,
+                );
+                indices.extend(quad(start + j * row + i, row, flip));
             }
         }
     }
@@ -175,6 +196,69 @@ mod tests {
             polygons: None,
             world: Default::default(),
         }
+    }
+
+    /// Source-derived updateScorches: a cell flagged in the `getFlipState` table
+    /// splits (v+1, v+row, v), (v+1, v+1+row, v+row), sharing corners 1 and 3;
+    /// cells past the table stay unflipped.
+    #[test]
+    fn scorch_cells_follow_the_terrain_flip_table() {
+        let map = flat(40, 40, 2, 16);
+        let mark = [Mark {
+            location: [100.0, 100.0, 0.0],
+            radius: 15.0,
+            kind: 2,
+        }];
+        // The first scorch cell is sample (8 + 2, 8 + 2); rows hold 5 samples.
+        let mut flips = vec![false; 39 * 39];
+        flips[10 * 39 + 10] = true;
+        let (_, i) = mesh(&mark, &map, &flips);
+        assert_eq!(i[..6], [1, 5, 0, 1, 6, 5]);
+        assert_eq!(i[6..12], [1, 7, 6, 1, 2, 7]);
+        let (_, i) = mesh(&mark, &map, &flips[..10 * 39 + 10]);
+        assert_eq!(i[..6], [0, 6, 5, 0, 1, 6]);
+    }
+
+    /// Local integration: on Tournament Desert a scorch over a cliff-stretched,
+    /// flipped cell shares the terrain's 1–3 diagonal.
+    #[test]
+    fn stock_scorch_follows_a_cliff_cell_diagonal() {
+        use rsage_assets::map::tiles;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let atlas = map.terrain_texture.as_ref().unwrap();
+        let (t, blend) = (&map.terrain, map.terrain.blend.as_ref().unwrap());
+        let (w, b) = (t.width as usize, t.border as usize);
+        let cell = (0..atlas.cell_flips.len())
+            .find(|&cell| {
+                let (x, y) = (cell % (w - 1), cell / (w - 1));
+                let tile = blend.indices[y * w + x];
+                let plain = tiles::uv(
+                    tile,
+                    blend.positions[tile as usize >> 2],
+                    blend.atlas_height,
+                    false,
+                );
+                atlas.cell_flips[cell] && atlas.cell_uvs[cell] != plain && x >= b && y >= b
+            })
+            .expect("a flipped cliff cell");
+        let (x, y) = ((cell % (w - 1) - b) as f32, (cell / (w - 1) - b) as f32);
+        let mark = [Mark {
+            location: [x * 10.0 + 5.0, y * 10.0 + 5.0, 0.0],
+            radius: 5.0,
+            kind: 0,
+        }];
+        let (v, i) = mesh(&mark, t, &atlas.cell_flips);
+        assert_eq!(v[0].position[..2], [x * 10.0, y * 10.0]);
+        assert_eq!(v.len(), 4, "one cell: two samples per row");
+        assert_eq!(i[..6], [1, 2, 0, 1, 3, 2]);
+        let (_, i) = mesh(&mark, t, &[]);
+        assert_eq!(i[..6], [0, 3, 2, 0, 1, 3]);
     }
 
     /// Source-derived addScorch: a mark within a quarter radius of an existing one
@@ -209,6 +293,7 @@ mod tests {
                 kind: 2,
             }],
             &map,
+            &[],
         );
         assert_eq!(v.len(), 5 * 5);
         assert_eq!(i.len(), 4 * 4 * 6);
@@ -235,6 +320,7 @@ mod tests {
                 },
             ],
             &map,
+            &[],
         );
         assert_eq!(v[0].position[..2], [180.0, 180.0]);
         assert!((v[25 + 12].uv[0] - 0.5 / 4.0).abs() < 1e-6);
@@ -252,6 +338,7 @@ mod tests {
                 kind: 0,
             }],
             &map,
+            &[],
         );
         // -2 .. min(ceil(5) + 1, 18) = 6 on each axis.
         assert_eq!(v.len(), 8 * 8);
@@ -264,7 +351,7 @@ mod tests {
                 kind: 3,
             })
             .collect();
-        let (v, i) = mesh(&marks, &big);
+        let (v, i) = mesh(&marks, &big, &[]);
         assert_eq!(v.len(), MAX_VERTICES);
         assert!(i.len() <= MAX_INDICES);
     }

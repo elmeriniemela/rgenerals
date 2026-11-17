@@ -464,14 +464,14 @@ addressing and no mips. A zero ShadowSize uses the model's bounding box. The V s
 stored negative and ShadowOffset in texture units. Each frame `queueDecal` covers the
 height samples under the rotated box (along the owner's x axis, v at -90°, at most 104
 samples a side) 0.1 above the ground, projects UVs from the owner and splits cells on
-the unflipped diagonal. `flushDecals` multiplies the frame by the texture
+the terrain's load-time `getFlipState` diagonals ([TERRAIN](TERRAIN.md#scorch-marks)). `flushDecals` multiplies the frame by the texture
 (`_PresetMultiplicativeShader`). Hidden and fogged owners cast none
 (`enableShadowInvisible`). DoShadow trees (`drawTrees`) add `shadow.tga` decals sized by
 their model box's X plus Y extents, except while falling or down. Decals draw after the
 terrain passes and before trees and objects.
 
 Source-derived synthetic `decal::tests` check the sample coverage, height, UVs at two
-facings and the size and offset storage. `stock_ranger_decal_and_tree_shadow_settings`
+facings, flipped cells and the size and offset storage. `stock_ranger_decal_and_tree_shadow_settings`
 checks the stock Ranger and dogwood settings and textures.
 
 `Shadow = SHADOW_VOLUME` templates (most USA vehicles, aircraft and structures) get

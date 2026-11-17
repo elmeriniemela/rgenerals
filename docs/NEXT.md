@@ -11,27 +11,25 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next give scorch marks the original per-cell diagonals: `getTerrainTexture` fills
-`m_cellFlipState` from `getAlphaUVData` at load, and `updateScorches` splits cells
-by `getFlipState`. Then address play-test reports within the
-[milestone 6 checklist](PLAN.md#milestones).
+Next address play-test reports within the
+[milestone 6 checklist](PLAN.md#milestones); without new reports, take the next
+remaining terrain item that Tournament Desert shows (TERRAIN remaining scope).
 Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- `WorldHeightMap::getTerrainTexture`, `BaseHeightMapRenderObjClass::updateScorches` and
-  `getFlipState` via [SOURCE_INDEX](SOURCE_INDEX.md), then `viewer/src/scorch.rs`
-  and the atlas `cell_flips`. Keep source content read-only.
+- The user's latest play-test notes and `artifacts/sessions/perf.log`, then the
+  original source for the reported behavior via [SOURCE_INDEX](SOURCE_INDEX.md).
+  Keep source content read-only.
 
 ## Acceptance
 
-- Scorch cells split on the load-time flip table (blend and cliff diagonals),
-  which flattening does not update; the logical ground provider stays independent.
-- Verify a synthetic flipped cell and a stock Tournament Desert scorch headlessly
-  with focused tests, formatting and Clippy; update the scorch section of
-  [TERRAIN](TERRAIN.md#scorch-marks).
+- Each reported difference matches the original source, with a focused unit or
+  stock-data gameplay test; the logical ground provider stays independent.
+- Verify headlessly with focused tests, formatting and Clippy; update the owning
+  feature docs and their remaining boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain
   and USA functionality. Defer other factions, additional map coverage and milestone
   7 until the user redirects the work. Never launch a graphical viewer as an agent.

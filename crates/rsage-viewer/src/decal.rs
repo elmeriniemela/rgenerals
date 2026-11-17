@@ -98,10 +98,11 @@ pub struct Vertex {
 
 /// `queueDecal` for a decal at `at` facing `angle` (the owner's x axis; v runs at -90
 /// degrees): the height samples under its rotated box (at most 104 a side, clipped to
-/// the drawn map), 0.1 above the ground, with UVs projected from the owner and the
-/// unflipped cell split.
+/// the drawn map), 0.1 above the ground, with UVs projected from the owner. Cells
+/// split on the load-time `getFlipState` table, as the shadow decal batch does.
 pub fn queue(
     map: &HeightMap,
+    flips: &[bool],
     decal: &Decal,
     at: [f32; 2],
     angle: f32,
@@ -171,8 +172,9 @@ pub fn queue(
     let row = row as u32;
     for j in 0..(column - 1) as u32 {
         for i in 0..row - 1 {
-            let k = base + j * row + i;
-            indices.extend([k, k + 1 + row, k + row, k, k + 1, k + 1 + row]);
+            let (x, y) = (sx + i as i32, sy + j as i32);
+            let flip = crate::scorch::flipped(flips, map.width as i32, x, y);
+            indices.extend(crate::scorch::quad(base + j * row + i, row, flip));
         }
     }
 }
@@ -194,6 +196,19 @@ mod tests {
         }
     }
 
+    /// Source-derived W3DProjectedShadowManager decal batch: a cell set in the
+    /// `getFlipState` table shares corners 1 and 3; the rest keep the 0–2 split.
+    #[test]
+    fn decal_shadow_cells_follow_the_terrain_flip_table() {
+        let d = Decal::new("ShadowI", [14.0, 14.0], [0.0; 2], [0.0; 2]);
+        let mut flips = vec![false; 39 * 39];
+        flips[9 * 39 + 9] = true; // the first covered cell, sample (9, 9)
+        let (mut v, mut i) = (vec![], vec![]);
+        queue(&flat(), &flips, &d, [100.0, 100.0], 0.0, &mut v, &mut i);
+        assert_eq!(i[..6], [1, 3, 0, 1, 4, 3]);
+        assert_eq!(i[6..12], [1, 5, 4, 1, 2, 5]);
+    }
+
     /// Source-derived addShadow/queueDecal: a 14 x 14 ShadowI decal at (100, 100)
     /// covers samples 9..11 on each axis 0.1 above the ground; its UVs put the texture
     /// center under the owner, V running against the owner's -90 degree axis.
@@ -204,7 +219,7 @@ mod tests {
         // addShadow stores 1 / (1 / size), as the original does.
         assert!((d.size[0] - 14.0).abs() < 1e-5 && (d.size[1] + 14.0).abs() < 1e-5);
         let (mut v, mut i) = (vec![], vec![]);
-        queue(&flat(), &d, [100.0, 100.0], 0.0, &mut v, &mut i);
+        queue(&flat(), &[], &d, [100.0, 100.0], 0.0, &mut v, &mut i);
         assert_eq!(v.len(), 9);
         assert_eq!(i.len(), 4 * 6);
         let center = v[4];
@@ -217,6 +232,7 @@ mod tests {
         let (mut v, mut i) = (vec![], vec![]);
         queue(
             &flat(),
+            &[],
             &d,
             [100.0, 100.0],
             std::f32::consts::FRAC_PI_2,

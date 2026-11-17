@@ -152,8 +152,7 @@ Tournament Desert has no saved cliff records; 97 cells stretch their base tiles.
 Synthetic `cliff_uvs_follow_the_original_stretch_rules` checks each branch's corners
 and flips against hand-worked source arithmetic. Local-integration
 `stock_cliff_uvs_follow_heights_after_flattening` checks the stock flag and stretched
-cells. It also checks that retexturing flattened rows matches a fresh build. The
-original `getFlipState` table (scorches, projected shadows) is not used.
+cells. It also checks that retexturing flattened rows matches a fresh build.
 
 One draw samples the base atlas twice and mixes
 `base * (1 - alpha) + blend * alpha`, the effective result of
@@ -205,15 +204,19 @@ and size) of an existing one of the same type, and past 500 marks the oldest goe
 vertex floats `MAP_HEIGHT_SCALE / 10` above the clipped height, and its UV maps the
 mark's cell of `EXScorch01.tga`'s 3x3 sheet, spaced 1.5 apart in a 4-unit square.
 Out-of-range types use the first cell, and the build stops at 8,194 vertices or
-6 × 8,194 indices. Cells split on the unflipped diagonal, because
-`HeightMapRenderObjClass` never sets `getFlipState`. `drawScorches` follows the extra
+6 × 8,194 indices. Each cell splits on its `getFlipState` diagonal. That table is
+filled once by `getTerrainTexture` from `getAlphaUVData`, so it holds the load-time
+blend and cliff diagonals; flattening does not update it. Decal shadows split the
+same way. `drawScorches` follows the extra
 blends with `_PresetAlphaShader`: texture alpha, SRCALPHA/INVSRCALPHA, less-or-equal
 depth, no depth writes. Its color is the texture times one diffuse, the first terrain
 light's ambient plus half its diffuse, clamped here (the original packs it unclamped).
 `ScorchTextureClass::Apply` uses the terrain's bilinear/trilinear filters and clamp
 addressing. There are no cloud or macro-noise stages, but the shroud still darkens the
 marks. Synthetic `scorch::tests` check the duplicate rule, the cap, the grid, UVs,
-triangulation, border clipping and buffer limits. The local-integration
+triangulation, flipped cells, border clipping and buffer limits. Local-integration
+`stock_scorch_follows_a_cliff_cell_diagonal` checks a scorch over a stock cliff cell.
+The local-integration
 `stock_patriot_and_crusader_fire_explode_damage_and_kill` finds the Crusader's death
 scorch and the stock texture. Scorches from logic modules (`ParticleUplinkCannonUpdate`,
 `FirestormDynamicGeometryInfoUpdate`, `NeutronMissileSlowDeathUpdate`) are not ported.
@@ -438,7 +441,7 @@ height offset, rebinding after the pool fills, the TrackMarks LOD switch
 
 ## Remaining scope
 
-Custom blend edges, the `getFlipState` diagonals of scorches, dynamic lights on models, water,
+Custom blend edges, dynamic lights on models, water,
 bridges, props (W3DPropDraw) and complete map semantics remain open; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the

@@ -1777,6 +1777,11 @@ impl View {
                 .as_ref()
                 .map_or((0, &[][..]), |p| (p.scorches.revision, &p.scorches.marks)),
             heights: &self.map.terrain,
+            flips: self
+                .map
+                .terrain_texture
+                .as_ref()
+                .map_or(&[][..], |a| &a.cell_flips),
             sway: self
                 .forest
                 .sway
@@ -1825,6 +1830,11 @@ impl View {
         let mut groups: std::collections::BTreeMap<String, (Vec<crate::decal::Vertex>, Vec<u32>)> =
             Default::default();
         let map = &self.map.terrain;
+        let flips = self
+            .map
+            .terrain_texture
+            .as_ref()
+            .map_or(&[][..], |a| &a.cell_flips);
         for o in core.objects() {
             let Some(Some(d)) = self.decals.get(o.template) else {
                 continue;
@@ -1841,6 +1851,7 @@ impl View {
             let g = groups.entry(d.texture.clone()).or_default();
             crate::decal::queue(
                 map,
+                flips,
                 d,
                 [o.position[0], o.position[1]],
                 angle,
@@ -1868,6 +1879,7 @@ impl View {
             let g = groups.entry(d.texture.clone()).or_default();
             crate::decal::queue(
                 map,
+                flips,
                 &d,
                 [t.location[0], t.location[1]],
                 0.0,
@@ -2469,6 +2481,8 @@ pub struct ModelFrame<'a> {
     /// The scorch list's revision and marks, over these heights.
     scorches: (u32, &'a [crate::scorch::Mark]),
     heights: &'a HeightMap,
+    /// The load-time cell diagonals (`getFlipState`) scorches split on.
+    flips: &'a [bool],
     /// This frame's tree sway (`drawTrees`), frozen while paused.
     sway: crate::tree::SwayUniform,
     /// The live trees (pushed, toppled, sunk).
@@ -3556,6 +3570,7 @@ impl Gpu {
             pulses,
             scorches: (scorch_revision, marks),
             heights,
+            flips,
             sway,
             forest,
             tracks,
@@ -3606,7 +3621,7 @@ impl Gpu {
             self.tree_revision = forest.revision;
         }
         if scorch_revision != self.scorch_revision {
-            let (vertices, indices) = crate::scorch::mesh(marks, heights);
+            let (vertices, indices) = crate::scorch::mesh(marks, heights, flips);
             let vertices: Vec<Vertex> = vertices
                 .iter()
                 .map(|v| Vertex {
