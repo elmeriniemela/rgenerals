@@ -725,6 +725,9 @@ impl ApplicationHandler for App<'_> {
                 self.log.observe(&self.player);
                 self.laps.lap("hear/log");
                 let t = &mut self.terrain;
+                if let Some(particles) = &mut self.player.particles {
+                    particles.camera_shake(&mut t.camera);
+                }
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
                 if self.options.is_none()
@@ -1320,7 +1323,7 @@ fn attach_model_states(
         .lighting
         .as_ref()
         .is_some_and(|l| l.time_of_day == 4);
-    let inputs = draw_state::Inputs::new(&player.world);
+    let inputs = draw_state::Inputs::new(&player.world, player.local);
     for (unit, metrics) in metrics {
         let parent = unit.split(':').next().unwrap_or(&unit);
         let indices: Vec<_> = (0..templates.len())
@@ -1392,7 +1395,11 @@ fn prepare_model_anim(
             .condition_models
             .iter()
             .chain(&draw.transitions)
-            .any(|s| !s.animations.is_empty() || !s.hide_show.is_empty());
+            .any(|s| {
+                !s.animations.is_empty()
+                    || !s.hide_show.is_empty()
+                    || s.muzzle.iter().chain(&s.recoil).any(|n| !n.is_empty())
+            });
     if !needs_pose {
         return None;
     }
@@ -1455,7 +1462,9 @@ fn present(
     terrain.scorch_image = rsage_assets::texture::load_mipmapped(vfs, scorch::TEXTURE)
         .ok()
         .map(|t| t.image);
-    player.particles = Some(particles::Particles::new(Arc::new(library)));
+    let mut particles = particles::Particles::new(Arc::new(library));
+    particles.prepare_models(vfs, &player.model_states);
+    player.particles = Some(particles);
     let core = player.world.core();
     let ground = |x: f32, y: f32| {
         core.terrain()
@@ -1934,7 +1943,7 @@ mod installed_team_preparation {
                     player: &crate::playback::Playback| {
             binding.step(
                 &player.world,
-                &crate::draw_state::Inputs::new(&player.world),
+                &crate::draw_state::Inputs::new(&player.world, player.local),
             );
             binding.tracks.iter().find(|t| t.id == 4).unwrap().frame
         };
@@ -3661,7 +3670,7 @@ mod installed_team_preparation {
         );
         let step = |player: &mut crate::playback::Playback| {
             player.world.step(|_| {});
-            let inputs = crate::draw_state::Inputs::new(&player.world);
+            let inputs = crate::draw_state::Inputs::new(&player.world, player.local);
             for (_, binding) in &mut player.model_states {
                 binding.step(&player.world, &inputs);
             }

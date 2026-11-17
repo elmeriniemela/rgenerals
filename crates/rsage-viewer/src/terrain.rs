@@ -35,6 +35,9 @@ fn normalized(a: [f32; 3]) -> [f32; 3] {
 }
 #[derive(Clone)]
 pub struct Camera {
+    pub shake_intensity: f32,
+    pub shake_direction: [f32; 2],
+    shake_offset: [f32; 2],
     target: [f32; 3],
     distance: f32,
     yaw: f32,
@@ -61,6 +64,9 @@ impl Camera {
         let min = *map.samples.iter().min().unwrap() as f32 * HEIGHT_SCALE;
         let max = *map.samples.iter().max().unwrap() as f32 * HEIGHT_SCALE;
         Self {
+            shake_intensity: 0.0,
+            shake_direction: [0.0; 2],
+            shake_offset: [0.0; 2],
             target: [
                 ((map.width - 1) as f32 / 2.0 - map.border as f32) * XY_SCALE,
                 (min + max) / 2.0,
@@ -91,6 +97,14 @@ impl Camera {
         self.keys = [false; 6];
     }
     pub fn advance(&mut self, seconds: f32) {
+        if self.shake_intensity > 0.01 {
+            self.shake_offset = self.shake_direction.map(|x| x * self.shake_intensity);
+            self.shake_intensity *= 0.75;
+            self.shake_direction = self.shake_direction.map(|x| -x);
+        } else {
+            self.shake_intensity = 0.0;
+            self.shake_offset = [0.0; 2];
+        }
         let dt = seconds.min(0.1);
         let x = i32::from(self.keys[0]) - i32::from(self.keys[1]);
         let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
@@ -166,12 +180,17 @@ impl Camera {
         [0, 1, 2].map(|i| [v[i][0], v[i][1], v[i][2]])
     }
     pub fn vectors(&self) -> [[f32; 4]; 5] {
-        let eye = [
-            self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
-            self.target[1] + self.distance * self.elevation.sin(),
-            self.target[2] + self.distance * self.yaw.sin() * self.elevation.cos(),
+        let target = [
+            self.target[0] + self.shake_offset[0],
+            self.target[1],
+            self.target[2] + self.shake_offset[1],
         ];
-        let forward = normalized(sub(self.target, eye));
+        let eye = [
+            target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
+            target[1] + self.distance * self.elevation.sin(),
+            target[2] + self.distance * self.yaw.sin() * self.elevation.cos(),
+        ];
+        let forward = normalized(sub(target, eye));
         // View space is game (x, z, y), a left-handed frame: this keeps game +x on the
         // right when looking toward +y, as in the game and on the radar.
         let right = normalized(cross([0.0, 1.0, 0.0], forward));
@@ -725,6 +744,17 @@ pub fn hidden_meshes<'a>(
                 mask[i] = *hide;
             }
         }
+    }
+    mask
+}
+fn effect_visibility(
+    model: &LoadedModel,
+    binding: &crate::draw_state::Binding,
+    track: &crate::draw_state::Track,
+) -> Vec<bool> {
+    let mut mask = hidden_meshes(model, track.visibility());
+    if let Some(state) = binding.state(track) {
+        track.muzzle_visibility(model, state, &mut mask);
     }
     mask
 }
@@ -1608,10 +1638,13 @@ impl View {
                     .clip(track)
                     .and_then(|name| anim.clips.get(name))
                     .map_or(&anim.bind, |c| &c.clip);
-                let controls = anim
+                let mut controls = anim
                     .turret
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
+                if let Some(state) = binding.state(track) {
+                    controls.extend(track.recoil_controls(&m.model, state));
+                }
                 let (workspace, pose) = &mut anim.samples[index];
                 rsage_assets::w3d::animation::sample_controlled_into(
                     &m.model,
@@ -1628,7 +1661,7 @@ impl View {
                 self.pose_revisions[slot] = self.pose_epoch;
                 crate::model::apply_visibility(
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
-                    &hidden_meshes(&m.model, track.visibility()),
+                    &effect_visibility(&m.model, binding, track),
                 );
                 anim.keys[index] = Some(key);
             }
@@ -1689,10 +1722,13 @@ impl View {
                 }
                 let loaded = binding.clip(track).and_then(|name| anim.clips.get(name));
                 let clip = loaded.map_or(&anim.bind, |c| &c.clip);
-                let controls = anim
+                let mut controls = anim
                     .turret
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
+                if let Some(state) = binding.state(track) {
+                    controls.extend(track.recoil_controls(model, state));
+                }
                 let (workspace, pose) = &mut anim.samples[index];
                 rsage_assets::w3d::animation::sample_controlled_into(
                     model,
@@ -1704,7 +1740,7 @@ impl View {
                 )?;
                 let region = &mut self.actor_vertices[index * vertices..(index + 1) * vertices];
                 crate::model::write_pose(region, pose);
-                crate::model::apply_visibility(region, &hidden_meshes(model, track.visibility()));
+                crate::model::apply_visibility(region, &effect_visibility(model, binding, track));
                 self.actor_poses[index] = crate::rifle::PoseReport {
                     id: track.id,
                     clip: loaded.map_or_else(String::new, |c| c.path.clone()),
@@ -4233,6 +4269,9 @@ mod tests {
         for yaw in [0.0, 0.8, 1.45, 3.0, -1.5] {
             for (key, expected_sign) in [(KeyCode::KeyA, 1.0), (KeyCode::KeyD, -1.0)] {
                 let mut camera = Camera {
+                    shake_intensity: 0.0,
+                    shake_direction: [0.0; 2],
+                    shake_offset: [0.0; 2],
                     target: [0.0; 3],
                     distance: 150.0,
                     yaw,
@@ -4260,6 +4299,9 @@ mod tests {
     #[test]
     fn the_stock_camera_looks_north_with_east_on_the_right() {
         let mut camera = Camera {
+            shake_intensity: 0.0,
+            shake_direction: [0.0; 2],
+            shake_offset: [0.0; 2],
             target: [500.0, 0.0, 500.0],
             distance: 1.0,
             yaw: 0.0,

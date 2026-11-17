@@ -103,7 +103,7 @@ impl Playback {
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
-        let inputs = crate::draw_state::Inputs::new(&self.world);
+        let inputs = crate::draw_state::Inputs::new(&self.world, self.local);
         for (_, binding) in &mut self.model_states {
             binding.reset();
             binding.step(&self.world, &inputs);
@@ -149,7 +149,13 @@ impl Playback {
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);
         self.laps.lap("tracks");
+        let inputs = crate::draw_state::Inputs::new(&self.world, self.local);
+        for (_, binding) in &mut self.model_states {
+            binding.step(&self.world, &inputs);
+        }
+        self.laps.lap("states");
         if let Some(particles) = &mut self.particles {
+            particles.model_frame(&self.model_states, self.world.core());
             let scene = crate::particles::Scene {
                 core: self.world.core(),
                 local: self.local,
@@ -164,11 +170,7 @@ impl Playback {
             self.sounds.fx.append(&mut particles.sounds);
         }
         self.laps.lap("particles");
-        let inputs = crate::draw_state::Inputs::new(&self.world);
-        for (_, binding) in &mut self.model_states {
-            binding.step(&self.world, &inputs);
-        }
-        self.laps.lap("states");
+
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
             self.recent.drain(..self.recent.len() - 12);

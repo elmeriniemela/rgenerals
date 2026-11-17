@@ -2,6 +2,7 @@
 use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
 mod doors;
+pub mod effects;
 mod weapons;
 /// BuildAssistant's TOTAL_FRAMES_TO_SELL_OBJECT / 2.
 const SELL_ANIMATION_FRAMES: u32 = 45;
@@ -52,6 +53,9 @@ pub struct Track {
     random: u32,
     sell_phase: u8,
     pre_attack_slot: Option<usize>,
+    plan_phase: Option<(u8, rsage_sim::objects::battle_plan::Status)>,
+    pub recoils: [Vec<effects::Recoil>; 3],
+    fx_frame: u32,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -74,6 +78,9 @@ impl Track {
             random: id.wrapping_add(0x9e3779b9).max(1),
             sell_phase: 0,
             pre_attack_slot: None,
+            plan_phase: None,
+            recoils: Default::default(),
+            fx_frame: 0,
         }
     }
     pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
@@ -98,10 +105,12 @@ pub struct Inputs {
     conditions: Vec<rsage_sim::objects::Conditions>,
     motion: Vec<(bool, f32)>,
     selling: BTreeMap<u32, f32>,
+    local: Option<u32>,
 }
 impl Inputs {
-    pub fn new(world: &rsage_scenario::World) -> Self {
+    pub fn new(world: &rsage_scenario::World, local: Option<u32>) -> Self {
         Self {
+            local,
             conditions: world.conditions().unwrap_or_default(),
             motion: crate::rifle::motion_inputs(world),
             selling: world.core().selling().into_iter().collect(),
@@ -249,6 +258,7 @@ impl Binding {
             track.playing = None;
             track.frame = 0.0;
             track.complete = self.states[requested].model.is_empty();
+            track.recoils = Default::default();
         }
         for (name, hidden) in &self.states[requested].hide_show {
             track.visibility.retain(|(n, _)| n != name);
@@ -432,6 +442,7 @@ impl Binding {
             conditions,
             motion,
             selling,
+            local,
         } = inputs;
         let mut tracks = std::mem::take(&mut self.tracks);
         tracks.retain(|t| {
@@ -469,6 +480,17 @@ impl Binding {
                 rsage_sim::objects::body::BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
                 rsage_sim::objects::body::BodyDamage::Rubble => flags.push("RUBBLE"),
             }
+            // GarrisonContain::setModelGarrisoned: a hidden, stealthed garrison
+            // only changes the model for its allies.
+            if core.garrisonable(actor.id) {
+                let riders = core.riders(actor.id);
+                if !riders.is_empty()
+                    && (local.is_none_or(|p| core.player_allies(p, actor.player))
+                        || riders.iter().any(|id| !core.stealthed_undetected(*id)))
+                {
+                    flags.push("GARRISONED");
+                }
+            }
             if self.night {
                 flags.push("NIGHT");
             }
@@ -505,6 +527,32 @@ impl Binding {
                     } else if d.closed != 0 {
                         flags.push(doors::FLAGS[2][i]);
                     }
+                }
+            }
+            let plan = core.battle_plan_state(actor.id);
+            let plan_phase = plan.map(|(s, _)| (s.current, s.status));
+            let plan_flag = plan.and_then(|(s, _)| {
+                use rsage_sim::objects::battle_plan::Status::*;
+                let row = match s.status {
+                    Idle => return None,
+                    Unpacking => 0,
+                    Active => 1,
+                    Packing => 2,
+                };
+                doors::PLANS[row]
+                    .get(usize::from(s.current.checked_sub(1)?))
+                    .copied()
+            });
+            if let Some(flag) = plan_flag {
+                flags.push(flag);
+            }
+            if let Some((status, _)) = core.particle_cannon_state(actor.id) {
+                use rsage_sim::objects::payload::CannonStatus::*;
+                match status {
+                    Preparing => flags.push("UNPACKING"),
+                    AlmostReady | Ready | Firing | Postfire => flags.push("DEPLOYED"),
+                    Packing => flags.push("PACKING"),
+                    _ => {}
                 }
             }
             if let Some(c) = conditions.get(index) {
@@ -572,6 +620,16 @@ impl Binding {
             let duration =
                 if pre_attack_slot.is_some() && pre_attack_slot != tracks[at].pre_attack_slot {
                     conditions.get(index).and_then(|c| c.pre_attack_frames)
+                } else if plan_phase != tracks[at].plan_phase
+                    && plan.is_some_and(|(s, _)| {
+                        matches!(
+                            s.status,
+                            rsage_sim::objects::battle_plan::Status::Unpacking
+                                | rsage_sim::objects::battle_plan::Status::Packing
+                        )
+                    })
+                {
+                    plan.map(|(_, duration)| duration)
                 } else if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
                     Some(SELL_ANIMATION_FRAMES)
                 } else {
@@ -590,8 +648,10 @@ impl Binding {
                     std::array::from_fn(|slot| core.weapon_clip(actor.id, slot)),
                 );
             }
+            tracks[at].step_recoil(core.shots(), core.tick(), self.draw.recoil);
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
+            tracks[at].plan_phase = plan_phase;
         }
         // Mesh instance regions use actor order, even after a deletion or production.
         tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));

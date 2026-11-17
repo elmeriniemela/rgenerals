@@ -1,0 +1,227 @@
+//! ActiveBody::doDamageFX and logic-started aircraft particle systems.
+use super::*;
+use rsage_sim::{damage_types::DamageType, objects::Notice};
+#[derive(Clone, Debug, Default)]
+struct Hit {
+    amount: f32,
+    major: String,
+    minor: String,
+    throttle: u32,
+}
+#[derive(Debug, Default)]
+pub struct Library {
+    damage: HashMap<String, Vec<[Hit; 4]>>,
+    armor: Vec<Vec<String>>,
+    aircraft: Vec<(String, String, [f32; 3], String)>,
+}
+impl Library {
+    pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
+        let mut out = Self::default();
+        for block in catalog.of_kind("DamageFX") {
+            let mut table = vec![std::array::from_fn(|_| Hit::default()); DamageType::ALL.len()];
+            for e in &block.fields {
+                let values = tokens(&e.value);
+                let mut i = 0;
+                let levels: Vec<usize> = if e.token.starts_with("Veterancy") {
+                    i += 1;
+                    ["REGULAR", "VETERAN", "ELITE", "HEROIC"]
+                        .iter()
+                        .position(|n| values.first().is_some_and(|v| v.eq_ignore_ascii_case(n)))
+                        .into_iter()
+                        .collect()
+                } else {
+                    (0..4).collect()
+                };
+                let Some(kind) = values.get(i) else {
+                    continue;
+                };
+                let kinds: Vec<usize> = if kind.eq_ignore_ascii_case("DEFAULT") {
+                    (0..table.len()).collect()
+                } else {
+                    DamageType::from_name(kind)
+                        .map(|t| t as usize)
+                        .into_iter()
+                        .collect()
+                };
+                let Some(value) = values.get(i + 1) else {
+                    continue;
+                };
+                for k in kinds {
+                    for &l in &levels {
+                        let hit = &mut table[k][l];
+                        match e.token.trim_start_matches("Veterancy") {
+                            "AmountForMajorFX" => hit.amount = value.parse().unwrap_or(0.0),
+                            "MajorFX" => hit.major = value.clone(),
+                            "MinorFX" => hit.minor = value.clone(),
+                            // parseTime uses duration in milliseconds, rounded upward to frames.
+                            "ThrottleTime" => {
+                                hit.throttle =
+                                    (value.parse::<f32>().unwrap_or(0.0) * 0.03).ceil() as u32
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            out.damage.insert(block.name().to_owned(), table);
+        }
+        let Ok(things) = rsage_assets::data::Things::build(catalog) else {
+            return out;
+        };
+        for t in templates {
+            let thing = things.get(&t.name);
+            out.armor.push(
+                thing
+                    .map(|t| {
+                        t.armor_sets
+                            .iter()
+                            .map(|f| {
+                                last(f, "DamageFX")
+                                    .and_then(text)
+                                    .unwrap_or_default()
+                                    .to_owned()
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            );
+            let fields = |module| {
+                thing
+                    .and_then(|t| t.behaviors.iter().find(|m| m.module.name == module))
+                    .map(|m| m.module.fields.as_slice())
+                    .unwrap_or_default()
+            };
+            let heli = fields("HelicopterSlowDeathBehavior");
+            let coord = last(heli, "AttachParticleLoc")
+                .map(reals)
+                .unwrap_or_default();
+            out.aircraft.push((
+                last(heli, "AttachParticle")
+                    .and_then(text)
+                    .unwrap_or_default()
+                    .to_owned(),
+                last(heli, "AttachParticleBone")
+                    .and_then(text)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase(),
+                std::array::from_fn(|i| coord.get(i).copied().unwrap_or(0.0)),
+                last(
+                    fields("SpectreGunshipUpdate"),
+                    "GattlingStrafeFXParticleSystem",
+                )
+                .and_then(text)
+                .unwrap_or_default()
+                .to_owned(),
+            ));
+        }
+        out
+    }
+}
+impl Particles {
+    pub(super) fn hit_effects(&mut self, scene: &Scene) {
+        let lib = self.lib.clone();
+        let now = scene.core.tick();
+        for notice in scene.core.notices() {
+            match notice {
+                Notice::Damaged {
+                    object,
+                    template,
+                    position,
+                    player,
+                    amount,
+                    armor_set,
+                    source_level,
+                    source_position,
+                    transform,
+                    damage_type,
+                    ..
+                } => {
+                    let Some(name) = lib
+                        .hits
+                        .armor
+                        .get(*template)
+                        .and_then(|a| armor_set.and_then(|i| a.get(i)))
+                    else {
+                        continue;
+                    };
+                    let Some(hit) = lib
+                        .hits
+                        .damage
+                        .get(name)
+                        .map(|t| &t[*damage_type as usize][usize::from(*source_level).min(3)])
+                    else {
+                        continue;
+                    };
+                    if self
+                        .hit_times
+                        .get(object)
+                        .is_some_and(|(kind, next)| kind == damage_type && now < *next)
+                    {
+                        continue;
+                    }
+                    self.hit_times
+                        .insert(*object, (*damage_type, now + hit.throttle));
+                    if *amount == 0.0 {
+                        continue;
+                    }
+                    let fx = if *amount >= hit.amount {
+                        &hit.major
+                    } else {
+                        &hit.minor
+                    };
+                    let mut m = *transform;
+                    set_translation(&mut m, *position);
+                    self.fx_context(
+                        fx,
+                        *position,
+                        &m,
+                        scene,
+                        Some(*player),
+                        FxContext {
+                            object: Some(*object),
+                            secondary: *source_position,
+                            ..Default::default()
+                        },
+                    );
+                }
+                Notice::HelicopterCrash { object } => {
+                    let Some(o) = scene.core.object(*object) else {
+                        continue;
+                    };
+                    let Some((system, bone, fallback, _)) = lib.hits.aircraft.get(o.template)
+                    else {
+                        continue;
+                    };
+                    let local = self
+                        .models
+                        .poses
+                        .get(object)
+                        .and_then(|b| b.get(bone))
+                        .map_or(*fallback, |m| m.translation());
+                    if let Some(id) = self.attach(system, *object) {
+                        let i = self.index(id).unwrap();
+                        self.systems[i].set_position(local);
+                    }
+                }
+                Notice::SpectreStrafe { object, position } => {
+                    let Some(o) = scene.core.object(*object) else {
+                        continue;
+                    };
+                    if scene.object_fogged(o.position) {
+                        continue;
+                    }
+                    let Some((_, _, _, name)) = lib.hits.aircraft.get(o.template) else {
+                        continue;
+                    };
+                    if let Some(id) = self.create(name, true) {
+                        let i = self.index(id).unwrap();
+                        self.systems[i].set_position(*position);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.hit_times
+            .retain(|id, _| scene.core.object(*id).is_some());
+    }
+}

@@ -10,6 +10,11 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
+mod hits;
+mod models;
+mod special;
+mod traces;
+
 const MAX_KEYFRAMES: usize = 8;
 /// ParticleSys.h MAX_SIZE_BONUS.
 const MAX_SIZE_BONUS: f32 = 50.0;
@@ -259,6 +264,8 @@ pub struct Nugget {
     orient: bool,
     attach: bool,
     ground: bool,
+    ricochet: bool,
+    callers_radius: bool,
 }
 impl Nugget {
     fn parse(fields: &[Entry]) -> Option<Self> {
@@ -273,6 +280,8 @@ impl Nugget {
             orient: false,
             attach: false,
             ground: false,
+            ricochet: false,
+            callers_radius: false,
         };
         for e in fields {
             let r = reals(&e.value);
@@ -292,6 +301,8 @@ impl Nugget {
                 "OrientToObject" => n.orient = flag,
                 "AttachToObject" => n.attach = flag,
                 "CreateAtGroundHeight" => n.ground = flag,
+                "Ricochet" => n.ricochet = flag,
+                "UseCallersRadius" => n.callers_radius = flag,
                 _ => {}
             }
         }
@@ -307,6 +318,9 @@ pub struct WeaponFx {
     pub fire: [Option<String>; 4],
     /// `isContactWeapon`: AttackRange less a quarter cell under one cell.
     pub contact: bool,
+    pub speed: f32,
+    pub radius: f32,
+    pub play_stealthed: bool,
 }
 
 /// One TransitionDamageFX slot (`FXDamageFXListInfo` or `FXDamageParticleSystemInfo`).
@@ -319,6 +333,8 @@ pub struct Transition {
     pub name: String,
     /// `getLocalEffectPos` candidates: the bone, the numbered random bones, or the Loc.
     pub at: Vec<[f32; 3]>,
+    pub bone: Option<(String, bool)>,
+    pub types: u64,
 }
 impl Transition {
     /// `parseFXLocInfo` and the `FXList:`/`PSys:` name, against the model's pristine
@@ -344,10 +360,12 @@ impl Transition {
             .filter(|t| !t.is_empty())
             .collect();
         let mut at = vec![[0.0; 3]];
+        let mut attachment = None;
         let mut i = 0;
         if t.first()?.eq_ignore_ascii_case("bone") {
             let bone = t.get(1)?.to_ascii_lowercase();
             let random = t.get(3).is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+            attachment = Some((bone.clone(), random));
             let bones = bones();
             let find = |n: &str| bones.iter().find(|(b, _)| b == n).map(|(_, p)| *p);
             let found: Vec<[f32; 3]> = if random {
@@ -373,6 +391,8 @@ impl Transition {
             system,
             name,
             at,
+            bone: attachment,
+            types: u64::MAX,
         })
     }
 }
@@ -536,6 +556,12 @@ pub struct Library {
     /// Per FXList: its Sound nuggets' event names (SoundFXNugget).
     pub sounds: HashMap<String, Vec<String>>,
     pub weapons: HashMap<String, WeaponFx>,
+    traces: HashMap<String, Vec<traces::Data>>,
+    shakes: HashMap<String, Vec<usize>>,
+    bone_fx: HashMap<String, Vec<(String, String)>>,
+    shake: traces::ShakeData,
+    special: special::Library,
+    hits: hits::Library,
     /// Per ThingTemplate index and weapon set: the weapon of each slot.
     pub slots: Vec<Vec<[Option<String>; 3]>>,
     /// Per ThingTemplate index and slot: the pristine `WeaponFireFXBone` of each barrel
@@ -575,7 +601,33 @@ impl Library {
             let t = Template::parse(block.name(), &block.fields);
             lib.templates.insert(block.name().to_owned(), Arc::new(t));
         }
+        lib.shake = traces::ShakeData::parse(catalog);
+        lib.special = special::Library::load(catalog, templates, vfs);
+        lib.hits = hits::Library::load(catalog, templates);
         for block in catalog.of_kind("FXList") {
+            lib.bone_fx.insert(
+                block.name().to_owned(),
+                block
+                    .fields
+                    .iter()
+                    .filter(|e| e.token == "FXListAtBonePos")
+                    .filter_map(|e| {
+                        let Value::Block { fields, .. } = &e.value else {
+                            return None;
+                        };
+                        Some((
+                            last(fields, "FX").and_then(text)?.to_owned(),
+                            last(fields, "BoneName")
+                                .and_then(text)?
+                                .to_ascii_lowercase(),
+                        ))
+                    })
+                    .collect(),
+            );
+            lib.traces
+                .insert(block.name().to_owned(), traces::Data::parse(&block.fields));
+            lib.shakes
+                .insert(block.name().to_owned(), traces::shakes(&block.fields));
             let nuggets = block
                 .fields
                 .iter()
@@ -649,6 +701,13 @@ impl Library {
                     "VeterancyProjectileDetonationFX" => per(&mut fx.detonation),
                     "FireFX" => all(&mut fx.fire),
                     "VeterancyFireFX" => per(&mut fx.fire),
+                    "PrimaryDamageRadius" => {
+                        fx.radius = reals(&e.value).first().copied().unwrap_or(0.0)
+                    }
+                    "PlayFXWhenStealthed" => {
+                        fx.play_stealthed = matches!(e.value, Value::Bool(true))
+                    }
+                    "WeaponSpeed" => fx.speed = reals(&e.value).first().copied().unwrap_or(0.0),
                     "AttackRange" => {
                         fx.contact = reals(&e.value).first().is_some_and(|r| r - 2.5 < 10.0)
                     }
@@ -832,12 +891,39 @@ impl Library {
                     .filter(|m| m.module.name == "TransitionDamageFX")
                     .enumerate()
                 {
+                    let mask = |name| {
+                        let mut mask = u64::MAX;
+                        for e in module.module.fields.iter().filter(|e| e.token == name) {
+                            mask = u64::MAX;
+                            for token in tokens(&e.value) {
+                                let remove = token.starts_with('-');
+                                let t = token.trim_start_matches(['+', '-']);
+                                if t.eq_ignore_ascii_case("ALL") {
+                                    mask = u64::MAX;
+                                } else if t.eq_ignore_ascii_case("NONE") {
+                                    mask = 0;
+                                } else if let Some(t) =
+                                    rsage_sim::damage_types::DamageType::from_name(t)
+                                {
+                                    if remove {
+                                        mask &= !(1 << t as usize);
+                                    } else {
+                                        mask |= 1 << t as usize;
+                                    }
+                                }
+                            }
+                        }
+                        mask
+                    };
+                    let fx_types = mask("DamageFXTypes");
+                    let particle_types = mask("DamageParticleTypes");
                     for e in &module.module.fields {
                         let digits = e.token.trim_start_matches(|c: char| !c.is_ascii_digit());
                         let Ok(n) = digits.parse::<usize>() else {
                             continue;
                         };
-                        if let Some(tr) = Transition::parse(&e.token, &e.value, &mut bones) {
+                        if let Some(mut tr) = Transition::parse(&e.token, &e.value, &mut bones) {
+                            tr.types = if tr.system { particle_types } else { fx_types };
                             slots.push(((m, n, tr.system), tr));
                         }
                     }
@@ -1481,6 +1567,13 @@ impl Scene<'_> {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct FxContext {
+    object: Option<u32>,
+    secondary: Option<[f32; 3]>,
+    radius: f32,
+}
+
 /// One tracked projectile: its weapon and the exhaust system attached to it.
 struct Tracked {
     weapon: Option<String>,
@@ -1517,6 +1610,11 @@ pub struct Particles {
     damage: HashMap<u32, [Vec<u32>; 4]>,
     /// Per object and bone draw: the current condition state and its systems.
     bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
+    models: models::Models,
+    special: special::State,
+    traces: Vec<traces::Tracer>,
+    pub shakes: Vec<([f32; 3], usize)>,
+    hit_times: HashMap<u32, (rsage_sim::damage_types::DamageType, u32)>,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1533,6 +1631,11 @@ impl Particles {
             sounds: vec![],
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
+            models: Default::default(),
+            special: Default::default(),
+            traces: vec![],
+            shakes: vec![],
+            hit_times: HashMap::new(),
         }
     }
     pub fn reset(&mut self) {
@@ -1543,6 +1646,13 @@ impl Particles {
         self.sounds.clear();
         self.damage.clear();
         self.bone_systems.clear();
+        self.models.poses.clear();
+        self.models.previous.clear();
+        self.models.fire.clear();
+        self.special = Default::default();
+        self.traces.clear();
+        self.shakes.clear();
+        self.hit_times.clear();
     }
     fn index(&self, id: u32) -> Option<usize> {
         self.systems.iter().position(|s| s.id == id)
@@ -1573,8 +1683,7 @@ impl Particles {
         }
     }
     /// `FXList::doFXPos` for the ParticleSystem, LightPulse, TerrainScorch and Sound
-    /// nuggets; `doFXObj` gives the sounds the object's player. A LightPulse uses its
-    /// Radius; RadiusAsPercentOfObjectSize (doFXObj) is not reached by a played list.
+    /// nuggets. Object calls supply ownership, radius and current client bones.
     pub fn fx_at(
         &mut self,
         fx: &str,
@@ -1583,6 +1692,18 @@ impl Particles {
         scene: &Scene,
         player: Option<u32>,
     ) {
+        self.fx_context(fx, at, mtx, scene, player, FxContext::default());
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn fx_context(
+        &mut self,
+        fx: &str,
+        at: [f32; 3],
+        mtx: &Matrix,
+        scene: &Scene,
+        player: Option<u32>,
+        context: FxContext,
+    ) {
         let lib = self.lib.clone();
         let (nuggets, pulses, scorches, sounds) = (
             lib.fx.get(fx),
@@ -1590,9 +1711,6 @@ impl Particles {
             lib.scorches.get(fx),
             lib.sounds.get(fx),
         );
-        if nuggets.is_none() && pulses.is_none() && scorches.is_none() && sounds.is_none() {
-            return;
-        }
         if let Some(p) = scene.local.filter(|_| !scene.reveal)
             && scene
                 .core
@@ -1601,6 +1719,13 @@ impl Particles {
         {
             return;
         }
+        self.shakes.extend(
+            lib.shakes
+                .get(fx)
+                .into_iter()
+                .flatten()
+                .map(|kind| (at, *kind)),
+        );
         for name in sounds.into_iter().flatten() {
             self.sounds.push(FxSound {
                 name: name.clone(),
@@ -1609,7 +1734,13 @@ impl Particles {
             });
         }
         for pulse in pulses.into_iter().flatten() {
-            self.lights.pulse(at, pulse, pulse.radius);
+            let radius = context
+                .object
+                .and_then(|id| scene.core.object(id))
+                .and_then(|o| scene.core.bounding_circle_radius(o.template))
+                .filter(|_| pulse.object_pct != 0.0)
+                .map_or(pulse.radius, |r| r * pulse.object_pct);
+            self.lights.pulse(at, pulse, radius);
         }
         for scorch in scorches.into_iter().flatten() {
             // RANDOM: GameClientRandomValue(SCORCH_1, SCORCH_4).
@@ -1620,10 +1751,36 @@ impl Particles {
             };
             self.scorches.add(at, scorch.radius, kind);
         }
-        let Some(nuggets) = nuggets else {
-            return;
-        };
-        for n in nuggets {
+        if let Some(object) = context.object {
+            for (child, bone) in lib.bone_fx.get(fx).into_iter().flatten() {
+                // Logic can clear a garrison before the client replaces its
+                // render object. Keep that last client pose for this frame's FX.
+                let bone_at = |name: &str| {
+                    self.models
+                        .poses
+                        .get(&object)
+                        .and_then(|p| p.get(name))
+                        .or_else(|| self.models.previous.get(&object).and_then(|p| p.get(name)))
+                };
+                let points: Vec<_> = bone_at(bone)
+                    .into_iter()
+                    .chain((1..=40).map_while(|i| bone_at(&format!("{bone}{i:02}"))))
+                    .map(|b| Matrix::mul(mtx, b))
+                    .collect();
+                for m in points {
+                    self.fx_at(child, m.translation(), &m, scene, None);
+                }
+            }
+        }
+        for n in nuggets.into_iter().flatten() {
+            let mut oriented = *mtx;
+            if n.ricochet
+                && let Some(secondary) = context.secondary
+            {
+                oriented = IDENTITY;
+                oriented.rotate_z((at[1] - secondary[1]).atan2(at[0] - secondary[0]));
+            }
+            let mtx = &oriented;
             let offset = mtx.rotate_vector(n.offset);
             for _ in 0..n.count {
                 let Some(id) = self.create(&n.name, true) else {
@@ -1658,7 +1815,17 @@ impl Particles {
                         s.local_identity = false;
                     }
                 }
-                s.set_position(pos);
+                if n.attach && context.object.is_some() {
+                    s.attached = context.object;
+                } else {
+                    s.set_position(pos);
+                }
+                if n.callers_radius
+                    && context.radius != 0.0
+                    && matches!(s.template.volume_type, 4 | 5)
+                {
+                    s.volume[0] = context.radius;
+                }
                 if delay >= 0.0 {
                     // REAL_TO_INT_CEIL(ConvertDurationFromMsecsToFrames).
                     s.delay_left = (delay * 30.0 / 1000.0).ceil() as u32;
@@ -1677,7 +1844,9 @@ impl Particles {
     /// the render frame's dynamic light updates (logic frames stand in for client frames).
     pub fn step(&mut self, scene: &Scene) {
         self.frame = scene.core.tick();
+        self.traces.retain(|t| self.frame < t.death);
         self.lights.end_frame();
+        self.special_frame(scene);
         self.hooks(scene);
         self.update(scene);
         self.lights.frame();
@@ -1726,6 +1895,15 @@ impl Particles {
             let Some(fx) = lib.weapons.get(weapon) else {
                 continue;
             };
+            if !scene.reveal
+                && scene.local != Some(o.actor.player)
+                && core.stealthed_undetected(shot.source)
+                && core.disguised_as(shot.source).is_none()
+                && !core.templates()[o.template].is_kind_of("MINE")
+                && !fx.play_stealthed
+            {
+                continue;
+            }
             let level = core
                 .veterancy_of(shot.source)
                 .map_or(0, |(_, l)| usize::from(l).min(3));
@@ -1733,31 +1911,68 @@ impl Particles {
             else {
                 continue;
             };
-            // The fired barrel's bone, carried by the turned turret.
-            let bone = lib.fire_bones.get(o.template).and_then(|b| {
-                let list = &b[shot.slot];
-                list.get(shot.barrel as usize).or(list.first()).copied()
-            });
-            let bone = bone.map(|p| match lib.turrets.get(o.template).copied().flatten() {
-                Some(t) => {
-                    let ai = o.ai();
-                    let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
-                    let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
-                    t.apply(p, angle, pitch)
-                }
-                None => p,
-            });
-            let pos = match bone {
-                Some(local) => {
-                    let r = m.rotate_vector(local);
-                    [at[0] + r[0], at[1] + r[1], at[2] + r[2]]
-                }
-                None if fx.contact => shot.target,
-                None => at,
-            };
-            let mut m = m;
-            set_translation(&mut m, pos);
-            self.fx_at(name, pos, &m, scene, None);
+            if let Some(bone) = self
+                .models
+                .fire
+                .get(&(shot.source, shot.slot, shot.barrel))
+                .or_else(|| self.models.fire.get(&(shot.source, shot.slot, 0)))
+            {
+                let m = Matrix::mul(&m, bone);
+                self.fx_context(
+                    name,
+                    m.translation(),
+                    &m,
+                    scene,
+                    None,
+                    FxContext {
+                        secondary: Some(shot.target),
+                        radius: fx.radius,
+                        ..Default::default()
+                    },
+                );
+                self.tracers(name, m.translation(), shot.target, fx.speed);
+            } else {
+                // The fired barrel's bone, carried by the turned turret.
+                let bone = (!self.models.active)
+                    .then(|| lib.fire_bones.get(o.template))
+                    .flatten()
+                    .and_then(|b| {
+                        let list = &b[shot.slot];
+                        list.get(shot.barrel as usize).or(list.first()).copied()
+                    });
+                let bone = bone.map(|p| match lib.turrets.get(o.template).copied().flatten() {
+                    Some(t) => {
+                        let ai = o.ai();
+                        let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                        let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
+                        t.apply(p, angle, pitch)
+                    }
+                    None => p,
+                });
+                let pos = match bone {
+                    Some(local) => {
+                        let r = m.rotate_vector(local);
+                        [at[0] + r[0], at[1] + r[1], at[2] + r[2]]
+                    }
+                    None if fx.contact => shot.target,
+                    None => at,
+                };
+                let mut m = m;
+                set_translation(&mut m, pos);
+                self.fx_context(
+                    name,
+                    pos,
+                    &m,
+                    scene,
+                    None,
+                    FxContext {
+                        secondary: Some(shot.target),
+                        radius: fx.radius,
+                        ..Default::default()
+                    },
+                );
+                self.tracers(name, pos, shot.target, fx.speed);
+            }
         }
         for &(id, at) in core.detonations() {
             let Some(t) = self.tracked.get(&id) else {
@@ -1769,18 +1984,47 @@ impl Particles {
                 .and_then(|w| lib.weapons.get(w)?.detonation[t.level].clone());
             let m = scene.object(id).map_or(IDENTITY, |(m, _)| m);
             if let Some(fx) = fx {
-                self.fx_at(&fx, at, &m, scene, None);
+                let radius = t
+                    .weapon
+                    .as_ref()
+                    .and_then(|w| lib.weapons.get(w))
+                    .map_or(0.0, |w| w.radius);
+                self.fx_context(
+                    &fx,
+                    at,
+                    &m,
+                    scene,
+                    None,
+                    FxContext {
+                        radius,
+                        ..Default::default()
+                    },
+                );
             }
         }
+        self.hit_effects(scene);
         self.damage_transitions(scene);
-        self.bone_particles(scene);
+        if !self.models.active {
+            self.bone_particles(scene);
+        }
         // Death modules' FXList::doFXObj (the object's facing) or doFXPos.
         for e in core.effects() {
             let mut m = IDENTITY;
             if let Some(angle) = e.angle {
                 m.rotate_z(angle);
             }
-            self.fx_at(&e.fx, e.position, &m, scene, e.player);
+            set_translation(&mut m, e.position);
+            self.fx_context(
+                &e.fx,
+                e.position,
+                &m,
+                scene,
+                e.player,
+                FxContext {
+                    object: e.object,
+                    ..Default::default()
+                },
+            );
         }
         let now = core.tick();
         let ids: Vec<u32> = self.tracked.keys().copied().collect();
@@ -1844,13 +2088,34 @@ impl Particles {
                 if usize::from(t.state) != new {
                     continue;
                 }
-                // GameLogicRandomValue(0, boneCount - 1) for a random bone.
-                let pick = if t.at.len() > 1 {
-                    (self.rng.real(0.0, t.at.len() as f32) as usize).min(t.at.len() - 1)
-                } else {
-                    0
-                };
-                let local = t.at[pick];
+                if tr
+                    .damage_type
+                    .is_some_and(|kind| t.types & (1 << kind as usize) == 0)
+                {
+                    continue;
+                }
+                let mut positions = t.at.clone();
+                if self.models.active
+                    && let Some((bone, random)) = &t.bone
+                {
+                    let bones = self.models.poses.get(&tr.object);
+                    let find =
+                        |name: &str| bones.and_then(|b| b.get(name)).map(Matrix::translation);
+                    positions = if *random {
+                        (1..=32)
+                            .map_while(|i| find(&format!("{bone}{i:02}")))
+                            .collect()
+                    } else {
+                        find(bone).into_iter().collect()
+                    };
+                    if positions.is_empty() {
+                        positions.push([0.0; 3]);
+                    }
+                }
+                // GameLogicRandomValue(0, boneCount - 1), using client randomness.
+                let pick =
+                    (self.rng.real(0.0, positions.len() as f32) as usize).min(positions.len() - 1);
+                let local = positions[pick];
                 if t.system {
                     if let Some(s) = self.attach(&t.name, tr.object) {
                         let i = self.index(s).unwrap();
@@ -2447,6 +2712,8 @@ pub fn geometry(
             }),
         }
     }
+    traces::geometry(particles, eye, lift, &mut vertices, &mut batches);
+    special::geometry(particles, eye, lift, &mut vertices, &mut batches);
     (vertices, batches)
 }
 
@@ -2462,7 +2729,8 @@ pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) 
     let mut names = lib.textures();
     names.push(WAYPOINT_LINE_TEXTURE.into());
     names.push(GUARD_DECAL_TEXTURE.into());
-    names
+    names.extend(lib.special.textures());
+    let mut images: Vec<_> = names
         .into_iter()
         .filter_map(|name| {
             let t = rsage_assets::texture::load(vfs, &name).ok()?;
@@ -2473,7 +2741,14 @@ pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) 
                 rgba: t.image.rgba,
             })
         })
-        .collect()
+        .collect();
+    images.push(Image {
+        name: "vfx-white".into(),
+        width: 1,
+        height: 1,
+        rgba: vec![255; 4],
+    });
+    images
 }
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
@@ -2712,6 +2987,55 @@ impl Gpu {
 mod tests {
     use super::*;
 
+    // Local integration: use the same draw bindings, animation metadata and bone
+    // preparation as the viewer, without a renderer or window.
+    pub(super) fn bind_models(
+        player: &mut crate::playback::Playback,
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+    ) {
+        let templates: std::collections::BTreeSet<_> =
+            player.world.core().objects().map(|o| o.template).collect();
+        for i in templates {
+            let t = &player.templates[i];
+            let mut draws = vec![];
+            if let Some(draw) = &t.draw {
+                draws.push((t.name.clone(), draw));
+            }
+            if let Some(extra) = player.control_bar.additional_draws.get(&t.name) {
+                for (index, draw) in extra.iter().enumerate() {
+                    draws.push((format!("{}:DRAW{index}", t.name), draw));
+                }
+            }
+            if let Some(draw) = player.control_bar.scaffolds.get(&t.name) {
+                draws.push((format!("{}:SCAFFOLD", t.name), draw));
+            }
+            for (key, draw) in draws {
+                let mut metrics = std::collections::BTreeMap::new();
+                let names: std::collections::BTreeSet<_> = draw
+                    .condition_models
+                    .iter()
+                    .chain(&draw.transitions)
+                    .map(|s| s.model.to_ascii_lowercase())
+                    .collect();
+                for name in names {
+                    if let Ok(model) = rsage_assets::w3d::load(vfs, &format!("art/w3d/{name}.w3d"))
+                    {
+                        crate::prepare_model_anim(vfs, &model, draw, &mut metrics, false);
+                    }
+                }
+                player.model_states.push((
+                    key,
+                    crate::draw_state::Binding::new(draw.clone(), metrics, vec![i], false),
+                ));
+            }
+        }
+        player
+            .particles
+            .as_mut()
+            .unwrap()
+            .prepare_models(vfs, &player.model_states);
+    }
+
     /// Stock data: a powered Patriot's missiles trail MissileExhaust (with its MissileLenzflare
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
@@ -2815,6 +3139,9 @@ mod tests {
         let mut deaths = vec![];
         let mut smoked = false;
         let mut flashed = false;
+        bind_models(&mut player, vfs);
+        let mut posed_muzzle = false;
+        let mut recoiled = false;
         for _ in 0..900 {
             player.single_step();
             let core = player.world.core();
@@ -2826,6 +3153,25 @@ mod tests {
             }
             deaths.extend(core.effects().iter().map(|e| (core.tick(), e.fx.clone())));
             let ps = player.particles.as_ref().unwrap();
+            if core.shots().iter().any(|s| s.source == 2) {
+                posed_muzzle |= ps.models.fire.contains_key(&(2, 0, 0));
+                let binding = player
+                    .model_states
+                    .iter()
+                    .find(|(n, _)| n == "AmericaTankCrusader")
+                    .unwrap();
+                let track = binding.1.tracks.iter().find(|t| t.id == 2).unwrap();
+                let state = binding.1.state(track).unwrap();
+                let model = rsage_assets::w3d::load(
+                    vfs,
+                    &format!("art/w3d/{}.w3d", state.model.to_ascii_lowercase()),
+                )
+                .unwrap();
+                recoiled |= track
+                    .recoil_controls(&model, state)
+                    .iter()
+                    .any(|(_, m)| m[0][3] < 0.0);
+            }
             let live = |name: &str| {
                 ps.systems
                     .iter()
@@ -2840,6 +3186,14 @@ mod tests {
         assert!(exploded, "a detonation plays its explosion");
         assert!(smoked, "a really damaged Crusader smokes");
         assert!(flashed, "the Crusader's gun plays its FireFX");
+        assert!(
+            posed_muzzle,
+            "FireFX uses the selected model's sampled muzzle"
+        );
+        assert!(
+            recoiled,
+            "the shot drives the visible barrel's recoil control"
+        );
         // One of the Crusader's two SlowDeathBehaviors: INITIAL then FINAL FX.
         let names: Vec<&str> = deaths.iter().map(|(_, n)| n.as_str()).collect();
         assert!(
@@ -2874,6 +3228,213 @@ mod tests {
             batches.last().map_or(0, |b| b.range.end) as usize,
             vertices.len()
         );
+    }
+
+    /// Local integration: all three stock BattlePlanUpdate animations use their
+    /// seven-second duration, and the active plan reveals the matching equipment.
+    #[test]
+    fn stock_strategy_center_plans_animate_auxiliary_draws() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, y| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [1000.0, y, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let messages: Vec<_> =
+            std::iter::once(serde_json::json!({"tick": 0, "player": 1, "message": {
+                "type": "create_selected_group", "new_group": true, "objects": [1]}
+            }))
+            .chain(
+                [(10, 2), (400, 1), (1100, 3)]
+                    .into_iter()
+                    .map(|(tick, option)| {
+                        serde_json::json!({"tick": tick, "player": 1, "message": {
+                "type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans",
+                "source": null, "option": option}})
+                    }),
+            )
+            .collect();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1600,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaStrategyCenter", 1000.0), object(2, "AmericaPowerPlant", 1200.0)],
+            "messages": messages,
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        bind_models(&mut player, vfs);
+        let anchors = [
+            (111, "DOOR_2_OPENING", "ABStrategy_A7", true),
+            (300, "DOOR_2_WAITING_TO_CLOSE", "ABStrategy_A7", false),
+            (501, "DOOR_2_CLOSING", "ABStrategy_A7", true),
+            (712, "DOOR_1_OPENING", "ABStrategy_A1", true),
+            (900, "DOOR_1_WAITING_TO_CLOSE", "ABStrategy_A8", false),
+            (1210, "DOOR_1_CLOSING", "ABStrategy_A1", true),
+            (1421, "DOOR_3_OPENING", "ABStrategy_A2", true),
+            (1600, "DOOR_3_WAITING_TO_CLOSE", "ABStrategy_A3", false),
+        ];
+        let mut checked = 0;
+        for _ in 0..1600 {
+            player.single_step();
+            let now = player.world.core().tick();
+            let Some((_, flag, model, animated)) = anchors.iter().find(|(tick, ..)| *tick == now)
+            else {
+                continue;
+            };
+            let (binding, track) = player
+                .model_states
+                .iter()
+                .flat_map(|(_, b)| b.tracks.iter().filter(|t| t.id == 1).map(move |t| (b, t)))
+                .find(|(b, t)| {
+                    b.state(t).is_some_and(|s| {
+                        s.model.eq_ignore_ascii_case(model)
+                            && s.flags.iter().flatten().any(|f| f == flag)
+                    })
+                })
+                .unwrap_or_else(|| panic!("tick {now}: missing {model} for {flag}"));
+            if *animated {
+                let m = binding.metrics[binding.clip(track).unwrap()];
+                let fraction = track.frame / m.frames as f32;
+                assert!(
+                    (0.4..0.6).contains(&fraction),
+                    "tick {now}: seven-second animation fraction {fraction}"
+                );
+            } else if *model == "ABStrategy_A8" {
+                assert!(
+                    track
+                        .visibility()
+                        .any(|(name, hidden)| name.eq_ignore_ascii_case("Chassis") && !hidden)
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, anchors.len());
+    }
+
+    /// Local integration: a flashbang clears the bunker, then the projectile's
+    /// GarrisonHitKillFX fans out over FIREPOINT bones and scales its pulse.
+    #[test]
+    fn stock_flashbang_effect_reaches_garrison_bones() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let rows = serde_json::json!([
+            [1, 1, "AmericaBarracks", [400.0, 900.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [500.0, 560.0, 40.0]],
+            [3, 1000, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [690.0, 540.0, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [690.0, 580.0, 40.0]],
+            [6, 2, "AmericaInfantryRanger", [710.0, 580.0, 40.0]]
+        ]);
+        let orders = serde_json::json!([
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaRangerFlashBangGrenade"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [4, 5, 6]}],
+            [4, 2, {"type": "enter", "target": 3}],
+            [1100, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1101, 1, {"type": "switch_weapons", "slot": 1}],
+            [1102, 1, {"type": "do_attack_object", "target": 3}]]);
+        let objects: Vec<_> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r[0], "player": r[1], "unit": r[2], "position": r[3], "module_tags": null,
+                    "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+                })
+            })
+            .collect();
+        let messages: Vec<_> = orders
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "tick": r[0], "player": r[1], "message": r[2]
+                })
+            })
+            .collect();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1500,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": objects, "messages": messages,
+            "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        bind_models(&mut player, vfs);
+        let mut hit = false;
+        for _ in 0..1500 {
+            player.single_step();
+            if player
+                .world
+                .core()
+                .effects()
+                .iter()
+                .any(|e| e.fx == "FX_FlashBangGarrisonBuildingHit")
+            {
+                let p = player.particles.as_ref().unwrap();
+                let bones = p
+                    .models
+                    .poses
+                    .get(&3)
+                    .or_else(|| p.models.previous.get(&3))
+                    .unwrap();
+                let points = bones.keys().filter(|n| n.starts_with("firepoint")).count();
+                assert!(points > 1);
+                let names: Vec<_> = p.lib.fx["FX_FlashBangBuilding"]
+                    .iter()
+                    .map(|n| &n.name)
+                    .collect();
+                let systems: Vec<_> = p
+                    .systems
+                    .iter()
+                    .filter(|s| names.contains(&&s.template.name))
+                    .collect();
+                assert!(
+                    systems.len() >= points,
+                    "{} systems for {points} fire points: {:?}",
+                    systems.len(),
+                    bones
+                        .keys()
+                        .filter(|n| n.starts_with("firepoint"))
+                        .collect::<Vec<_>>()
+                );
+                let core = player.world.core();
+                let radius = core
+                    .bounding_circle_radius(core.object(3).unwrap().template)
+                    .unwrap();
+                // The 150% object radius pulse has already had its first of
+                // sixty decay frames when the client presents this hit.
+                let end = (1.0 + radius * 1.5) * 59.0 / 60.0;
+                assert!(
+                    p.lights.list.iter().any(|l| {
+                        l.position == core.object(3).unwrap().position && (l.end - end).abs() < 0.01
+                    }),
+                    "building pulse must scale with its bounding circle"
+                );
+                hit = true;
+            }
+        }
+        assert!(hit);
+        assert_eq!(player.world.core().object(3).unwrap().actor.player, 1000);
+        assert!(player.world.core().object(4).is_none());
     }
 
     /// Local integration on Tournament Desert: the Humvee's FireFX

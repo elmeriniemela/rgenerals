@@ -11,16 +11,18 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next address USA play-test differences within the [milestone 6 checklist](PLAN.md#milestones),
-including the listening experience described in [VIEWER](VIEWER.md#audio), then continue
-terrain parity and remaining USA functionality. Have the user assess sound balance,
-loop overlap and missing or intrusive cues during a USA skirmish; reproduce reported
-issues headlessly and trace their original call sites before changing behavior.
+Next address USA play-test differences within the
+[milestone 6 checklist](PLAN.md#milestones), including the visual effects and
+listening experience described in [VIEWER](VIEWER.md), then continue terrain parity
+and remaining USA functionality. Have the user assess muzzle flashes/recoil, damage
+and crash effects, Particle Cannon beams, sound balance, loop overlap and missing or
+intrusive cues during a USA skirmish; reproduce reported issues headlessly and trace
+their original call sites before changing behavior.
 Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 
-- [STATUS](STATUS.md), [VIEWER](VIEWER.md#audio) and
+- [STATUS](STATUS.md), [VIEWER](VIEWER.md#particles), [MODELS](MODELS.md#condition-models) and
   [WORKFLOW](WORKFLOW.md#verification).
 - The user's latest play-test notes and `artifacts/sessions/perf.log`, then the
   original source for the reported behavior via [SOURCE_INDEX](SOURCE_INDEX.md).

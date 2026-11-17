@@ -52,6 +52,8 @@ pub struct Data {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GarrisonHitKill {
+    #[serde(default)]
+    pub fx: Option<String>,
     pub count: u32,
     pub required: Vec<String>,
     pub forbidden: Vec<String>,

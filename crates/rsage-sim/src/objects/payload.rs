@@ -116,9 +116,9 @@ pub struct CannonData {
     pub swath_amplitude: f32,
     pub remnant: Option<String>,
 }
-/// ParticleUplinkCannonUpdate's logical status (sound transitions).
+/// ParticleUplinkCannonUpdate's logical status for client effects and sound.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(super) enum CannonStatus {
+pub enum CannonStatus {
     #[default]
     Idle,
     Charging,
@@ -528,6 +528,14 @@ impl World {
             self.body_state_changed(index, before, maximum);
         }
         HEAL_RATE
+    }
+    /// ParticleUplinkCannonUpdate presentation state; this never accepts client input.
+    pub fn particle_cannon_state(&self, id: u32) -> Option<(CannonStatus, Option<Beam>)> {
+        let o = self.object(id)?;
+        o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::ParticleCannon { .. }))
+            .then_some((o.cannon_status, o.beam))
     }
     /// Beam ground points in flight, for the viewer.
     pub fn beams(&self) -> Vec<[f32; 3]> {

@@ -2387,7 +2387,8 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
                         };
                     }
                 }
-                "WeaponLaunchBone" | "WeaponHideShowBone" => {
+                "WeaponLaunchBone" | "WeaponHideShowBone" | "WeaponFireFXBone"
+                | "WeaponRecoilBone" | "WeaponMuzzleFlash" => {
                     let values = flag_names(&f.value);
                     if let [slot, name] = values.as_slice()
                         && let Some(index) = rsage_assets::data::table::names(
@@ -2395,16 +2396,28 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
                         )
                         .and_then(|names| names.iter().position(|n| n.eq_ignore_ascii_case(slot)))
                     {
-                        let bones = if f.token == "WeaponLaunchBone" {
-                            &mut state.projectile_launch
-                        } else {
-                            &mut state.projectile_hide_show
+                        let bones = match f.token.as_str() {
+                            "WeaponLaunchBone" => &mut state.projectile_launch,
+                            "WeaponHideShowBone" => &mut state.projectile_hide_show,
+                            "WeaponFireFXBone" => &mut state.fire_fx,
+                            "WeaponRecoilBone" => &mut state.recoil,
+                            _ => &mut state.muzzle,
                         };
                         bones[index] = if name.eq_ignore_ascii_case("None") {
                             String::new()
                         } else {
                             name.to_ascii_lowercase()
                         };
+                    }
+                }
+                "ParticleSysBone" => {
+                    let values = flag_names(&f.value);
+                    if let [bone, system] = values.as_slice()
+                        && !system.eq_ignore_ascii_case("None")
+                    {
+                        state
+                            .particles
+                            .push((bone.to_ascii_lowercase(), system.clone()));
                     }
                 }
                 "Animation" | "IdleAnimation" => {
@@ -2552,6 +2565,17 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     });
     Ok(DrawData {
         projectile_feedback,
+        animated_particles: crate::factory::boolean(
+            fields,
+            "ParticlesAttachedToAnimatedBones",
+            false,
+        ),
+        recoil: rsage_sim::objects::DrawRecoil {
+            initial: crate::factory::real(fields, "InitialRecoilSpeed", 2.0),
+            maximum: crate::factory::real(fields, "MaxRecoilDistance", 3.0),
+            damping: crate::factory::real(fields, "RecoilDamping", 0.4),
+            settle: crate::factory::real(fields, "RecoilSettleSpeed", 0.065),
+        },
         animations_require_power: crate::factory::boolean(fields, "AnimationsRequirePower", true),
         model,
         condition_models,
@@ -2593,6 +2617,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let DrawData {
         animations_require_power,
         projectile_feedback,
+        recoil,
+        animated_particles,
         condition_models,
         transitions,
         ignore_conditions,
@@ -2752,6 +2778,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     Ok(model.map(|model| DrawData {
         animations_require_power,
         projectile_feedback,
+        recoil,
+        animated_particles,
         turret,
         model,
         primary_animation: animation,

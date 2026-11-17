@@ -142,6 +142,20 @@ impl World {
             .any(|m| matches!(m, ModuleData::BattlePlan { .. }))
             .then_some(o.battle_plan.desired)
     }
+    /// BattlePlanUpdate's current animation phase and configured loop duration.
+    pub fn battle_plan_state(&self, id: u32) -> Option<(State, u32)> {
+        let o = self.object(id)?;
+        if Self::effectively_dead(o) {
+            return None;
+        }
+        o.modules.iter().find_map(|m| match m {
+            ModuleData::BattlePlan { data, .. } => Some((
+                o.battle_plan,
+                data.animation[usize::from(o.battle_plan.current.max(1)) - 1],
+            )),
+            _ => None,
+        })
+    }
     /// `initiateIntentToDoSpecialPower`: OPTION_ONE..THREE choose the plan.
     pub(super) fn choose_battle_plan(&mut self, id: u32, power: &str, option: u8) {
         let Some(index) = self.index(id) else { return };

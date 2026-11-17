@@ -25,8 +25,8 @@ The local model contains a 172-vertex / 155-triangle skinned body and a
 12-vertex / 6-triangle rigid muzzle-effect mesh, with 16 skeleton pivots. The
 collision `PICKBOX` is inventoried and omitted from drawing. Original Ranger
 materials and textures are supported as described below. The muzzle mesh shows
-during the shot indicator; this timing is diagnostic, not original draw-module/recoil
-timing. The idle clip uses the original animation data below.
+using the draw module's firing and recoil controls. The idle clip uses the original
+animation data below.
 
 ## CLI inspection
 
@@ -136,10 +136,9 @@ headless and graphical paths; opaque batches precede additive batches and preser
 original face order within each run. Health zero tints the model gray; house-color
 meshes use the player's color ([VIEWER](VIEWER.md#stock-interface)). Original ambient
 lighting, specular, anisotropy/mip filtering, palette texture remapping, culling and
-complete draw-state visibility remain outside this subset. The muzzle mesh appears
-on the observed shot frame, including projectile launches and misses, following
-`W3DModelDraw::doWeaponFireFX`'s one-client-frame visibility. Recoil and weapon FX
-remain unported; no substitute shot lines or hit-color flashes are drawn.
+complete draw-state visibility remain outside this subset. Muzzle visibility and
+barrel recoil follow [weapon draw controls](#condition-models); weapon FX use the
+[particle pipeline](VIEWER.md#particles).
 
 The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
 ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
@@ -216,7 +215,7 @@ LOOP branch are ported from the source. The main turret's default-state `Turret`
 Z by the AI angle plus `TurretArtAngle`, Y by `-(pitch + TurretArtPitch)`.
 Controls postmultiply each pivot and carry its children, including
 on models without clips via a bind pose. Alternate turrets, condition-specific
-turret bones, recoil and scale changes remain unported.
+turret bones and scale changes remain unported.
 Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
@@ -293,8 +292,8 @@ are retained by actor ID through deletion and production. Decoded clips, texture
 indices and materials are shared, while each actor has its own pose vertex region
 and matching instance index. Inactive model variants retain off-screen placeholders
 so switching a damaged model cannot shift another actor's vertex region.
-`actor_poses` describes sampled primary-model poses. Recoil, animation visibility
-channels, condition particle systems and death-animation callbacks remain open.
+`actor_poses` describes sampled primary-model poses. Animation visibility channels
+and death-animation callbacks remain open.
 
 ## Run animation
 
@@ -384,6 +383,12 @@ and sampler, with independent tracks and per-model actor regions. An invisible
 default still retains its conditions/transition keys so erection and teardown can
 run before changing geometry. Auxiliary production doors/cranes replace static
 attachments; control rods retain their existing specialized extension path.
+`BattlePlanUpdate` supplies the Strategy Center's three sets of door conditions and
+its pack/unpack duration to the auxiliary animations. `ParticleUplinkCannonUpdate`
+supplies UNPACKING, DEPLOYED and PACKING for the dish. `GarrisonContain` supplies
+GARRISONED for occupied buildings, hiding fully stealthed garrisons from enemies.
+`stock_strategy_center_plans_animate_auxiliary_draws` is local integration evidence
+for the three plans' unpack, active and pack geometry and seven-second animations.
 
 `parseShowHideSubObject` uses case-insensitive names, replaces repeated names in
 place, and clears inherited operations for None. `doHideShowSubObjs` propagates a
@@ -403,6 +408,19 @@ condition-specific and alternate turret bones remain boundaries. Shared bindings
 also consume [transport/rappel](TRANSPORT.md#lifecycle) and
 [parachute](AIRCRAFT.md#payload-delivery) conditions. Cliff-climbing/rappelling
 and physical freefall after canopy destruction remain boundaries.
+
+`WeaponFireFXBone`, `WeaponRecoilBone` and `WeaponMuzzleFlash` inherit per slot,
+like WeaponLaunchBone. `W3DModelDraw::validateWeaponBarrelInfo` combines numbered
+barrels across those fields, retains a preceding FX bone for a muzzle-only barrel,
+and falls back to bare names. Per-step shots drive `handleClientRecoil`: initial
+rate, damping, maximum travel and settle speed use the draw module's INI fields.
+Recoil translates the controlled bone on local negative X; muzzle subobjects flash
+during recoil, or for the firing frame when no recoil bone exists. A model change
+resets these controls. The visible geometry and [particle hooks](VIEWER.md#particles)
+share the current pose, including recoil, turret and animation controls.
+`draw_state::effects::tests::recoil_impulse_flash_and_settle` is source-derived
+synthetic evidence for impulse restart, flash lifetime and settling; the stock
+Patriot/Crusader particle test exercises the connected live firing path headlessly.
 
 `Drawable::updateDrawableClipStatus` feeds each installed weapon slot's
 `Weapon::getRemainingAmmo`/`getClipSize` into every primary and plain auxiliary

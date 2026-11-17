@@ -111,6 +111,7 @@ impl World {
         transform.0[1][3] = o.position[1];
         transform.0[2][3] = o.position[2];
         self.transitions.push(Transition {
+            damage_type: o.last_damage_type,
             object: id,
             template,
             old,

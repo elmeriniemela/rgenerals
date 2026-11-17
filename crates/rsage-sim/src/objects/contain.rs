@@ -361,6 +361,11 @@ impl World {
             self.kill_object(rider);
             killed += 1;
         }
+        if killed > 0
+            && let Some(fx) = &spec.fx
+        {
+            self.death_fx(other, fx, true);
+        }
         killed > 0
     }
     /// `BunkerBusterBehavior::bustTheBunker` (on death): without UpgradeRequired nothing

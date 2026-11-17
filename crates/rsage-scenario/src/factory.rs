@@ -282,6 +282,10 @@ fn garrison_hit_kill(fields: &[Entry]) -> Option<rsage_sim::projectile::Garrison
     let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
     let count = uint(fields, "GarrisonHitKillCount", 0);
     (count > 0).then(|| rsage_sim::projectile::GarrisonHitKill {
+        fx: last(fields, "GarrisonHitKillFX")
+            .and_then(Value::str)
+            .filter(|s| !s.eq_ignore_ascii_case("None"))
+            .map(str::to_owned),
         count,
         required: flags(fields, "GarrisonHitKillRequiredKindOf", kinds, &[]),
         forbidden: flags(fields, "GarrisonHitKillForbiddenKindOf", kinds, &[]),

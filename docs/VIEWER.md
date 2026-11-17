@@ -235,7 +235,7 @@ of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECO
 meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with the stock `ColorBlue` for you and
 `ColorRed` for other skirmish players; map players keep their materials, `ZHC` palette
 textures are not remapped, and selection still brightens the whole model.
-Particle Cannon beams use a column until their weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
+`GUI:Victory`/`GUI:Defeat`
 shows once the local player's match is decided.
 
 The radar follows `W3DRadar`. Its 128x128 terrain image is built once per map
@@ -379,30 +379,42 @@ the world and never feed back into it.
 | Step | Original source | Rust |
 |---|---|---|
 | Templates | `ParticleSystemTemplate::m_fieldParseTable` in field order (the emission velocity and volume unions keep the last write); `parseRandomKeyframe`, `parseRGBColorKeyframe`; ColorScale / 255 | `particles::Template` |
-| FX lists | `ParticleSystemFXNugget`: Name, Count, Offset, Radius, Height, InitialDelay, RotateX/Y/Z, OrientToObject, AttachToObject, CreateAtGroundHeight; `FXList::doFXPos` skips cells not clear to the local player | `Particles::fx_at` |
+| FX lists | `ParticleSystemFXNugget`: Name, Count, Offset, Radius, Height, InitialDelay, RotateX/Y/Z, OrientToObject, AttachToObject, CreateAtGroundHeight, Ricochet and UseCallersRadius; `FXListAtBonePos` fans out over current bones; `FXList::doFXPos` skips cells not clear to the local player | `Particles::fx_context` |
 | Systems | `ParticleSystem::update`: initial delay, wind motion, attached-object transform with inter-frame emission adjustment, control particle, bursts, slave particles (`mergeRelatedParticleSystems` with SlavePosOffset), PerParticleAttachedSystem, gravity, system lifetime, destroy-after-particles | `Particles::update_system` |
 | Particles | `Particle::update` (drift, damping, wind, up-towards-emitter, size, alpha keys except ADDITIVE, color keys with ColorScale, the green clamp quirk) and `isInvisible`; `computeParticleVelocity`/`Position` including the hollow BOX fall-through into LINE | `Particle::update`, `Emitter::info` |
 | Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
-| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the fired barrel's `WeaponFireFXBone`, transformed by main turret angle and pitch, else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
-| Damage | `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step `transitions` (recorded by attemptDamage/attemptHealing with the object's transform, so construction's `internalChangeHealth` plays nothing and an object removed that frame still plays its FX lists): the old state's systems are destroyed; a worse state plays its FXList slots at `getLocalEffectPos` (bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `Transition::parse`, `Particles::damage_transitions` |
-| Bones | `W3DModelDrawModuleData::parseConditionState` (normal states copy the DefaultConditionState, AliasConditionState, IgnoreConditionStates, ParticleSysBone at the state model's pristine bone with its Z rotation); `SparseMatchFinder::findBestInfoSlow` over the known flags (DAMAGED, REALLYDAMAGED, RUBBLE, AWAITING/PARTIALLY/ACTIVELY_BEING_CONSTRUCTED, POWER_PLANT_UPGRADED); `recalcBonesForClientParticleSystems` on each state change | `BoneDraw`, `Particles::bone_particles` |
+| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the fired barrel's current `WeaponFireFXBone`, sampled with animation, main turret controls and recoil, else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
+| Damage | `ActiveBody::doDamageFX` selects the current armor set's DamageFX by damage type, attacker veterancy and actual amount, throttled per victim/type; `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step `transitions` (recorded by attemptDamage/attemptHealing with the object's transform, so construction's `internalChangeHealth` plays nothing and an object removed that frame still plays its FX lists): the old state's systems are destroyed; a worse state plays its FXList slots with DamageFXTypes/DamageParticleTypes filtering at `getLocalEffectPos` (current bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `particles::hits`, `Particles::damage_transitions` |
+| Bones | `W3DModelDrawModuleData::parseConditionState` inherits ParticleSysBone; the same primary and auxiliary bindings as visible models select condition/transition states, sample their current animation and main turret/recoil controls, and replace attached systems on state changes; `ParticlesAttachedToAnimatedBones` resamples attachments each logic frame | `particles::models` |
+| Aircraft | `HelicopterSlowDeathBehavior::beginSlowDeath` AttachParticle at AttachParticleBone/Loc; `SpectreGunshipUpdate` emits GattlingStrafeFXParticleSystem when advancing its gunner target | `particles::hits`, logic notices |
+| Particle Cannon | `ParticleUplinkCannonUpdate` charging/ready/firing/postfire node flares, connector lasers, source/orbital beam growth and decay, launch/ground FX and scorch cadence; `W3DLaserDraw` nested beam widths/colors, texture aspect, tiling and scroll | `particles::special`, published logical cannon state |
+| Tracers and shake | FXList Tracer probability, weapon-speed fallback, length and decay (`W3DTracerDraw`); ViewShake distance falloff, intensity cap quirk and oscillating decay (`W3DView::shake`) | `particles::traces`, `Camera` |
 | Drawing | `W3DParticleSystemManager::doParticles`: PointGroupClass QUADS (full width = size, uint8 angle; flat when IsGroundAligned) and StreakLineClass through the particles (u across the width); additive, alpha, alpha-test and multiplicative sprite shaders, depth tested without writes | `particles::geometry`, `particles::Gpu` |
 
-Approximations: damage transitions ignore DamageFXTypes/DamageParticleTypes, read bones
-from the default model rather than the current condition state's, and pick random
-bones with the viewer-local generator rather than GameLogicRandomValue. FireFX bones
-come from the default model's pristine pose with main turret controls and the hull's
-transform; a missing barrel bone falls back to the first. FireFX plays for stealthed
-shooters and during SuspendFXDelay. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
-without the StreakRenderer's intersection merging.
+GarrisonHitKillFX is published by the projectile only when it kills occupants.
+The Ranger flashbang's FXListAtBonePos plays FX_FlashBangBuilding at each FIREPOINT;
+LightPulse RadiusAsPercentOfObjectSize uses the building's bounding circle.
+Enemy undetected stealth suppresses FireFX unless the weapon opts in, the source
+is disguised or it is a mine, following `WeaponTemplate::fireWeaponTemplate`.
+
+Approximations: presentation advances at logic-frame boundaries; random choices use
+a viewer-local generator. Tracers and lasers are camera-facing ribbons; streaks
+lack the StreakRenderer's intersection merging. Beam heights use the source's
+500-unit vertical segments. Missing model bones fall back to the object's origin.
 
 Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,
-particle priorities' LOD skipping, BoneFX, condition flags other than those listed
-(NIGHT, SNOW, moving, firing and the rest select no ParticleSysBone state), crate and special power FX, WeaponMuzzleFlash sub-objects and recoil, Ricochet and UseCallersRadius, the remaining FX
-nuggets (sound aside) and the stock textures missing from the install.
+particle priorities' LOD skipping, BoneFX modules, arbitrary script/map FX, crate FX,
+other factions' specialized draw modules, SuspendFXDelay (the stock toxin weapon),
+and textures missing from the install. Visual equivalence still requires user
+play-testing; headless tests do not assess the rendered appearance.
 
-Evidence: synthetic `particles::tests` (parse table, keyframes, invisibility) and local
-integration `stock_patriot_and_crusader_fire_explode_damage_and_kill`, in which a powered
-Patriot's missiles trail MissileExhaust with MissileLenzflare and explode with
-BuggyMissileExplosion at the Crusader, whose gun flashes its FireFX at TurretMS and which smokes from a random bone while really
-damaged and then plays one SlowDeathBehavior's INITIAL and FINAL FX lists.
+Evidence is source-derived and local integration. The synthetic tracer test checks
+travel, length and additive fading. `stock_patriot_and_crusader_fire_explode_damage_and_kill`
+uses live model bindings for sampled muzzle positions and visible barrel recoil,
+missile exhaust/detonation, damage smoke and death effects.
+`stock_flashbang_effect_reaches_garrison_bones` clears a held bunker and checks its
+bone-distributed FX using the last client pose when the garrison clears.
+`stock_cannon_charges_connects_fires_and_decays` checks the
+full stock charge/fire cycle, sampled attachment locations, beam geometry and
+scorching through teardown on Tournament Desert. Existing stock-data gameplay tests
+cover the corresponding authoritative cannon, flashbang and aircraft lifecycles.

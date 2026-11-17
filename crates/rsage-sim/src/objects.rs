@@ -767,6 +767,10 @@ pub struct DrawData {
     /// W3DModelDraw projectile feedback, indexed by WeaponSlotType.
     #[serde(default)]
     pub projectile_feedback: [bool; 3],
+    #[serde(default)]
+    pub recoil: DrawRecoil,
+    #[serde(default)]
+    pub animated_particles: bool,
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
@@ -817,6 +821,8 @@ impl Default for DrawData {
         Self {
             animations_require_power: true,
             projectile_feedback: [false; 3],
+            recoil: DrawRecoil::default(),
+            animated_particles: false,
             model: String::new(),
             primary_animation: None,
             primary_mode: None,
@@ -832,6 +838,25 @@ impl Default for DrawData {
             ignore_conditions: vec![],
             attachments: vec![],
             turret: None,
+        }
+    }
+}
+/// W3DModelDraw's client recoil distances and per-frame rates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DrawRecoil {
+    pub initial: f32,
+    pub maximum: f32,
+    pub damping: f32,
+    pub settle: f32,
+}
+impl Default for DrawRecoil {
+    fn default() -> Self {
+        Self {
+            initial: 2.0,
+            maximum: 3.0,
+            damping: 0.4,
+            settle: 0.065,
         }
     }
 }
@@ -858,6 +883,10 @@ pub struct ConditionModel {
     /// Lowercase WeaponLaunchBone prefixes and optional WeaponHideShowBone names.
     pub projectile_launch: [String; 3],
     pub projectile_hide_show: [String; 3],
+    pub fire_fx: [String; 3],
+    pub recoil: [String; 3],
+    pub muzzle: [String; 3],
+    pub particles: Vec<(String, String)>,
     pub animations: Vec<DrawAnimation>,
     pub animation_mode: String,
     pub animation_flags: Vec<String>,
@@ -874,6 +903,10 @@ impl Default for ConditionModel {
             hide_show: vec![],
             projectile_launch: Default::default(),
             projectile_hide_show: Default::default(),
+            fire_fx: Default::default(),
+            recoil: Default::default(),
+            muzzle: Default::default(),
+            particles: vec![],
             animations: vec![],
             animation_mode: "ONCE".into(),
             animation_flags: vec![],
@@ -1265,6 +1298,7 @@ pub struct Object {
     /// (0xFFFFFFFF until damaged); `m_lastDamageCleared` is cleared by AI callbacks
     /// that only see a read-only world.
     last_damage_source: Option<u32>,
+    last_damage_type: Option<crate::damage_types::DamageType>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
     /// ActiveBody `m_lastHealingTimestamp` (0xFFFFFFFF until healed): the frame of the
@@ -1620,6 +1654,7 @@ impl Object {
 /// An FXList the logic plays this frame; the client draws its particles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Effect {
+    pub object: Option<u32>,
     pub fx: String,
     pub position: [f32; 3],
     /// The object's facing for `doFXObj`; `None` for `doFXPos`.
@@ -1630,6 +1665,7 @@ pub struct Effect {
 /// One `onBodyDamageStateChange`, with the object's transform at the time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transition {
+    pub damage_type: Option<crate::damage_types::DamageType>,
     pub object: u32,
     pub template: usize,
     pub old: body::BodyDamage,
@@ -1641,12 +1677,21 @@ pub struct Transition {
 /// hears it. Nothing here feeds back into the world.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
+    /// HelicopterSlowDeathBehavior::beginSlowDeath attaches its crash trail.
+    HelicopterCrash { object: u32 },
+    /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
+    SpectreStrafe { object: u32, position: [f32; 3] },
     /// ProductionUpdate brought a unit out; `first` is the first object of its queue
     /// entry (a quantity entry makes several).
     Produced { object: u32, first: bool },
     /// `Object::attemptDamage` dealt actual damage or killed (`onDie`), with the victim
     /// as it was.
     Damaged {
+        amount: f32,
+        armor_set: Option<usize>,
+        source_level: u8,
+        source_position: Option<[f32; 3]>,
+        transform: crate::matrix::Matrix,
         object: u32,
         template: usize,
         player: u32,
@@ -2868,6 +2913,7 @@ impl World {
                 .then_some(self.tick),
             debris_model: None,
             last_damage_source: None,
+            last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
             last_healing_frame: u32::MAX,
@@ -4478,7 +4524,7 @@ impl World {
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
     /// for armed templates (every set shares the geometry), else from the partition.
-    fn bounding_circle_radius(&self, template: usize) -> Option<f32> {
+    pub fn bounding_circle_radius(&self, template: usize) -> Option<f32> {
         if let Some(r) = self.templates[template]
             .weapon_sets
             .iter()
@@ -6788,6 +6834,7 @@ impl World {
         // The death loop (SoundDeathLoop) until the ground is hit.
         let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
         self.sound_loop(id, source, true);
+        self.notices.push(Notice::HelicopterCrash { object: id });
         if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
             state.heli = Some(death::HeliState {
                 orbit: 1,
@@ -7123,6 +7170,7 @@ impl World {
             .and_then(|p| p.entry(id))
             .map(|e| e.angle);
         self.effects.push(Effect {
+            object: orient.then_some(id),
             fx: fx.to_owned(),
             position,
             angle: angle.filter(|_| orient),
@@ -7868,7 +7916,12 @@ impl World {
     /// ActiveBody::attemptDamage's `m_lastDamageInfo` bookkeeping: damage in the same
     /// or the next frame keeps the earlier record unless the new source is a vehicle,
     /// infantry or faction structure (or the old source is gone).
-    fn record_damage(&mut self, j: usize, source: u32) {
+    fn record_damage(
+        &mut self,
+        j: usize,
+        source: u32,
+        damage_type: crate::damage_types::DamageType,
+    ) {
         let tick = self.tick;
         let victim = self.objects[j].as_ref().unwrap();
         let record = if victim.last_damage_frame != tick
@@ -7891,6 +7944,7 @@ impl World {
         if record {
             let victim = self.objects[j].as_mut().unwrap();
             victim.last_damage_source = Some(source);
+            victim.last_damage_type = Some(damage_type);
             victim.last_damage_frame = tick;
             victim.last_damage_cleared.set(false);
         }
@@ -7925,6 +7979,13 @@ impl World {
             let o = self.objects[j].as_ref().unwrap();
             let object = o.actor.id;
             let notice = Notice::Damaged {
+                amount: damage,
+                armor_set: o.armor_set,
+                source_level: self.object(source).map_or(0, |s| s.level),
+                source_position: self.object(source).map(|s| s.position),
+                transform: self
+                    .object_transform(object)
+                    .unwrap_or(crate::matrix::IDENTITY),
                 object,
                 template: o.template,
                 player: o.actor.player,
@@ -7940,7 +8001,20 @@ impl World {
             self.kill_garrisoned(source, j, damage);
         }
         if damage > 0.0 {
-            self.record_damage(j, source);
+            self.record_damage(j, source, damage_type);
+            // hit records the health transition before this source-priority
+            // bookkeeping. Publish the same lastDamageInfo the original callback
+            // reads, including when another hit retained the previous source.
+            let o = self.objects[j].as_ref().unwrap();
+            if self.calc_damage_state(before, maximum) != self.damage_state(o)
+                && let Some(t) = self
+                    .transitions
+                    .iter_mut()
+                    .rev()
+                    .find(|t| t.object == o.actor.id)
+            {
+                t.damage_type = o.last_damage_type;
+            }
         }
         self.helix_damage_state_changed(j, before, maximum);
         // BodyModule onDamage reaches the damage modules (AutoHealBehavior).

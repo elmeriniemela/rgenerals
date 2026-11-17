@@ -1,0 +1,208 @@
+//! Bone-only sampling of the visible draw state. No skinned vertex work is needed.
+use super::*;
+use crate::draw_state::Binding;
+use rsage_assets::w3d::{self, animation};
+
+pub struct Model {
+    pub model: w3d::LoadedModel,
+    bind: animation::Clip,
+    clips: HashMap<String, animation::LoadedClip>,
+}
+#[derive(Default)]
+pub struct Models {
+    assets: HashMap<String, Model>,
+    pub poses: HashMap<u32, HashMap<String, Matrix>>,
+    pub previous: HashMap<u32, HashMap<String, Matrix>>,
+    pub fire: HashMap<(u32, usize, u32), Matrix>,
+    pub active: bool,
+}
+impl Models {
+    pub fn prepare(
+        &mut self,
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        bindings: &[(String, Binding)],
+    ) {
+        for (_, binding) in bindings {
+            for state in &binding.states {
+                let key = state.model.to_ascii_lowercase();
+                if key.is_empty() {
+                    continue;
+                }
+                if !self.assets.contains_key(&key) {
+                    let Ok(model) = w3d::load(vfs, &format!("art/w3d/{key}.w3d")) else {
+                        continue;
+                    };
+                    let Ok(bind) = animation::bind_clip(&model) else {
+                        continue;
+                    };
+                    self.assets.insert(
+                        key.clone(),
+                        Model {
+                            model,
+                            bind,
+                            clips: HashMap::new(),
+                        },
+                    );
+                }
+                let m = self.assets.get_mut(&key).unwrap();
+                for a in &state.animations {
+                    if m.clips.contains_key(&a.name) {
+                        continue;
+                    }
+                    if let Ok(loaded) = crate::rifle::clip_path(&a.name)
+                        .and_then(|p| animation::load(vfs, &p, &m.model))
+                    {
+                        m.clips.insert(a.name.clone(), loaded);
+                    }
+                }
+            }
+        }
+    }
+}
+impl Particles {
+    pub fn prepare_models(
+        &mut self,
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        bindings: &[(String, Binding)],
+    ) {
+        self.models.prepare(vfs, bindings);
+    }
+    /// Called after the draw bindings advance, before particle emission. State
+    /// changes destroy old emitters; animated attachments move existing emitters.
+    pub fn model_frame(
+        &mut self,
+        bindings: &[(String, Binding)],
+        core: &rsage_sim::objects::World,
+    ) {
+        self.models.active = !self.models.assets.is_empty();
+        if !self.models.active {
+            return;
+        }
+        self.models.previous = std::mem::take(&mut self.models.poses);
+        self.models.fire.clear();
+        let mut alive = std::collections::HashSet::new();
+        let mut workspace = animation::Workspace::default();
+        for (d, (_, binding)) in bindings.iter().enumerate() {
+            for track in &binding.tracks {
+                let Some(state) = binding.state(track) else {
+                    continue;
+                };
+                let Some(asset) = self.models.assets.get(&state.model.to_ascii_lowercase()) else {
+                    continue;
+                };
+                let Some(o) = core.object(track.id) else {
+                    continue;
+                };
+                let mut controls = vec![];
+                if let Some(t) = &binding.draw.turret {
+                    let pivot = |b: &Option<String>| {
+                        b.as_deref()
+                            .map_or(0, |n| animation::bone_index(&asset.model, n))
+                    };
+                    let ai = o.ai();
+                    controls.extend(
+                        crate::terrain::TurretPose {
+                            angle_pivot: pivot(&t.angle_bone),
+                            pitch_pivot: pivot(&t.pitch_bone),
+                            art_angle: t.art_angle,
+                            art_pitch: t.art_pitch,
+                        }
+                        .controls(
+                            ai.and_then(|a| a.turret_angle()).unwrap_or(0.0),
+                            ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0),
+                        ),
+                    );
+                }
+                controls.extend(track.recoil_controls(&asset.model, state));
+                let clip = binding
+                    .clip(track)
+                    .and_then(|n| asset.clips.get(n))
+                    .map_or(&asset.bind, |c| &c.clip);
+                let Ok(tree) = animation::hierarchy(&asset.model) else {
+                    continue;
+                };
+                if animation::transforms_into(clip, tree, track.frame, &controls, &mut workspace)
+                    .is_err()
+                {
+                    continue;
+                }
+                let bones: HashMap<String, Matrix> = tree
+                    .pivots
+                    .iter()
+                    .zip(&workspace.transforms)
+                    .map(|(p, m)| (p.name.to_ascii_lowercase(), Matrix(*m)))
+                    .collect();
+                // Drawable searches its draw modules in order; auxiliary models
+                // (including the Particle Cannon dish) also own effect bones.
+                let pose = self.models.poses.entry(track.id).or_default();
+                for (name, matrix) in &bones {
+                    pose.entry(name.clone()).or_insert(*matrix);
+                }
+                for slot in 0..3 {
+                    let barrels = crate::draw_state::effects::barrels(&asset.model, state, slot);
+                    for (index, barrel) in barrels.iter().enumerate().filter(|(_, b)| b.fx != 0) {
+                        self.models
+                            .fire
+                            .entry((track.id, slot, index as u32))
+                            .or_insert(Matrix(workspace.transforms[barrel.fx]));
+                    }
+                }
+                if core.missile(track.id).is_some_and(|m| m.hidden)
+                    || (core.contained_by(track.id).is_some() && !core.parachuting(track.id))
+                {
+                    continue;
+                }
+                let key = (track.id, d);
+                alive.insert(key);
+                let state_key = track.current.unwrap_or(usize::MAX);
+                if self
+                    .bone_systems
+                    .get(&key)
+                    .is_none_or(|(s, _)| *s != state_key)
+                {
+                    if let Some((_, systems)) = self.bone_systems.remove(&key) {
+                        for id in systems {
+                            self.destroy(id);
+                        }
+                    }
+                    let mut systems = vec![];
+                    for (bone, name) in &state.particles {
+                        if let Some(id) = self.attach(name, track.id) {
+                            let i = self.index(id).unwrap();
+                            let m = bones.get(bone).copied().unwrap_or(IDENTITY);
+                            self.systems[i].set_position(m.translation());
+                            self.systems[i].local.rotate_z(m.0[1][0].atan2(m.0[0][0]));
+                            systems.push(id);
+                        } else {
+                            systems.push(0);
+                        }
+                    }
+                    self.bone_systems.insert(key, (state_key, systems));
+                } else if binding.draw.animated_particles {
+                    let systems = &self.bone_systems[&key].1;
+                    for ((bone, _), id) in state.particles.iter().zip(systems) {
+                        if let Some(i) = self.index(*id) {
+                            let m = bones.get(bone).copied().unwrap_or(IDENTITY);
+                            self.systems[i].local = IDENTITY;
+                            self.systems[i].set_position(m.translation());
+                            self.systems[i].local.rotate_z(m.0[1][0].atan2(m.0[0][0]));
+                        }
+                    }
+                }
+            }
+        }
+        let gone: Vec<_> = self
+            .bone_systems
+            .keys()
+            .filter(|k| !alive.contains(k))
+            .copied()
+            .collect();
+        for key in gone {
+            if let Some((_, systems)) = self.bone_systems.remove(&key) {
+                for id in systems {
+                    self.destroy(id);
+                }
+            }
+        }
+    }
+}

@@ -449,6 +449,10 @@ impl World {
                             *p += change / distance * d.strafe_increment;
                         }
                     }
+                    self.notices.push(super::Notice::SpectreStrafe {
+                        object: id,
+                        position: run.gunner_target,
+                    });
                 }
             }
         } else if run.state == State::Departing && self.spectre_off_map(position) {

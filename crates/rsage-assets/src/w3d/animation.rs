@@ -324,7 +324,7 @@ pub fn transforms(clip: &Clip, tree: &Hierarchy, frame: f32) -> Result<(i32, Vec
     let sampled = transforms_into(clip, tree, frame, &[], &mut workspace)?;
     Ok((sampled, workspace.transforms))
 }
-fn transforms_into(
+pub fn transforms_into(
     clip: &Clip,
     tree: &Hierarchy,
     frame: f32,
