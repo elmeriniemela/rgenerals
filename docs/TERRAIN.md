@@ -45,9 +45,9 @@ visual comparison.
 Map inspection now also loads `BlendTileData` versions 7–8. This preserves signed
 16-bit tile/blend/cliff references, texture-class order, and version 7's short cliff
 bitmask row. Unsupported versions, malformed references, missing textures, class
-dimensions and atlas overflow fail explicitly. Blend/extra/cliff records are
-validated and counted. Primary and extra references feed the overlays below;
-cliff UV replacement stays out of the base atlas.
+dimensions and atlas overflow fail explicitly. Blend/extra records are validated
+and counted; cliff records keep their saved UVs and flip byte. Primary, extra and
+cliff references feed the overlays and the cliff UV adjustment below.
 
 Terrain names resolve through `Data/INI/Terrain.ini`. Original repeated Terrain
 blocks reuse the named type and later Texture fields overwrite earlier fields.
@@ -115,10 +115,9 @@ verification.
 tile, horizontal, vertical and diagonal flags, inverted and long-diagonal bits,
 and custom-edge class. Stock `Use3WayTerrainBlends` is 1, so `FLIPPED_MASK`
 remains on the inverted byte. `getAlphaUVData` writes corner alpha and takes
-second-tile UVs from the base `getUVForTileIndex` branch. Stock
-`AdjustCliffTextures` is off, so cliff height stretch and cliff UV replacement
-do not run. A custom edge clears alpha and the flip; the cell still stores the
-blend-tile UVs and draws the base tile only.
+second-tile UVs from `getUVForTileIndex`, including the
+[cliff adjustment](#cliff-uv-adjustment). A custom edge clears alpha and the flip;
+the cell still stores the blend-tile UVs and draws the base tile only.
 
 When `FLIP_TRIANGLES` requests a flip, the four vertices rotate in the
 `HeightMap.cpp` order. Position, normal, base UV, blend UV and alpha stay
@@ -127,6 +126,34 @@ share corner 1–3. `terrain_saddle_and_boundary_normals_follow_heightmap_vb` ch
 synthetic saddle and boundary normals against the source. The local-integration
 `stock_terrain_blend_flips_preserve_original_slopes` checks both diagonals on
 Tournament Desert's nonplanar cells and keeps their UVs and alpha with each corner.
+
+### Cliff UV adjustment
+
+`GlobalData::m_adjustCliffTextures` starts false; stock `GameData.ini` sets
+`AdjustCliffTextures = Yes`. `getUVForTileIndex` then adjusts base, primary-blend and
+extra-blend UVs per cell. A cell with a saved `TCliffInfo` record whose tile shares
+the cell tile's texture class uses the saved UVs. U is offset by the class's left
+edge, and V is scaled by the integer `2048 / atlas height` and offset by the class's
+top. Otherwise the `DO_OLD_UV` path reads the four raw heights.
+- Cells rising less than 1.5 (height × 0.0625) keep their quarter tile.
+- Diamond-shaped cells keep it below 2.4.
+- A single low or high corner moves its V by the class span divided by
+  `clamp(4 / rise, 1, 4)`.
+- Two up and two down, below 2.0, keep the quarter. Above it, the edges stretch by
+  `min(sqrt(1 + d²), 4)` when that reaches 1.5.
+- Finally the corners shift back inside the texture class.
+
+A stretched result (or a saved record's flip byte) makes the cell split on the
+shorter height diagonal (`|h0 - h2| > |h1 - h3|` flips), overriding blend flips and
+custom edges. Extra blends only gain that flip (`renderExtraBlendTiles`). As in
+`updateBlock`, a flattened footprint retextures its cell rows from the new heights.
+Tournament Desert has no saved cliff records; 97 cells stretch their base tiles.
+
+Synthetic `cliff_uvs_follow_the_original_stretch_rules` checks each branch's corners
+and flips against hand-worked source arithmetic. Local-integration
+`stock_cliff_uvs_follow_heights_after_flattening` checks the stock flag and stretched
+cells. It also checks that retexturing flattened rows matches a fresh build. The
+original `getFlipState` table (scorches, projected shadows) is not used.
 
 One draw samples the base atlas twice and mixes
 `base * (1 - alpha) + blend * alpha`, the effective result of
@@ -192,8 +219,8 @@ scorch and the stock texture. Scorches from logic modules (`ParticleUplinkCannon
 `FirestormDynamicGeometryInfoUpdate`, `NeutronMissileSlowDeathUpdate`) are not ported.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
-flip bit and custom edges; Tournament Desert has 4,058 flipped cells and 0
-custom-edge cells.
+flip bit and custom edges; Tournament Desert has 4,105 flipped cells (including
+cliff diagonals) and 0 custom-edge cells.
 
 ## Extra blend overlays
 
@@ -411,7 +438,7 @@ height offset, rebinding after the pool fills, the TrackMarks LOD switch
 
 ## Remaining scope
 
-Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
+Custom blend edges, the `getFlipState` diagonals of scorches, dynamic lights on models, water,
 bridges, props (W3DPropDraw) and complete map semantics remain open; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the

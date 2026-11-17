@@ -31,6 +31,13 @@ pub struct BlendTile {
     pub long_diagonal: u8,
     pub custom_edge: i32,
 }
+/// TCliffInfo: saved per-cell UVs, relative to the tile's texture class.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CliffInfo {
+    pub tile: i32,
+    pub uv: [[f32; 2]; 4],
+    pub flip: bool,
+}
 #[derive(Debug, Serialize)]
 pub struct Blend {
     /// Original packed gameplay cliff bits, expanded to the corrected row stride.
@@ -53,6 +60,12 @@ pub struct Blend {
     pub extra_blend_indices: Vec<i16>,
     #[serde(skip)]
     pub records: Vec<BlendTile>,
+    /// `m_cliffInfoNdxes`: per sample, 0 or an index into `cliff_info`.
+    #[serde(skip)]
+    pub cliff_indices: Vec<i16>,
+    /// `m_cliffInfo`; record 0 is the unused default.
+    #[serde(skip)]
+    pub cliff_info: Vec<CliffInfo>,
     #[serde(skip)]
     pub positions: Vec<[usize; 2]>,
     pub atlas_height: usize,
@@ -175,14 +188,26 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
             return Err(Error("invalid terrain blend record sentinel".into()));
         }
     }
-    for _ in 1..cliff_records {
-        r.i32()?;
-        for _ in 0..8 {
-            if !f32::from_bits(r.u32()?).is_finite() {
-                return Err(Error("nonfinite cliff UV".into()));
+    let mut cliff_info = vec![
+        CliffInfo {
+            tile: 0,
+            uv: [[0.0; 2]; 4],
+            flip: false,
+        };
+        cliff_records.max(1)
+    ];
+    for info in cliff_info.iter_mut().skip(1) {
+        info.tile = r.i32()?;
+        for corner in &mut info.uv {
+            for value in corner {
+                *value = f32::from_bits(r.u32()?);
+                if !value.is_finite() {
+                    return Err(Error("nonfinite cliff UV".into()));
+                }
             }
         }
-        r.take(2)?;
+        info.flip = r.byte()? != 0;
+        r.byte()?; // mutant
     }
     if !r.done() {
         return Err(Error("trailing BlendTileData".into()));
@@ -215,6 +240,8 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
         blended_cells: blend.iter().filter(|&&i| i != 0).count(),
         extra_blended_cells: extra.iter().filter(|&&i| i != 0).count(),
         cliff_cells: cliff.iter().filter(|&&i| i != 0).count(),
+        cliff_indices: cliff,
+        cliff_info,
         indices,
         blend_indices: blend,
         extra_blend_indices: extra,
@@ -275,7 +302,7 @@ pub fn pack(classes: &mut [Class], tiles: usize) -> Result<(Vec<[usize; 2]>, usi
     }
     Ok((positions, height.next_power_of_two()))
 }
-/// Original getUVForNdx + base getUVForTileIndex corner order (no cliff stretch).
+/// Original getUVForNdx + base getUVForTileIndex corner order, before cliff fixes.
 pub fn uv(index: i16, position: [usize; 2], height: usize, full: bool) -> [[f32; 2]; 4] {
     let [x, y] = position;
     let mut lo = [x as f32 / ATLAS_WIDTH as f32, y as f32 / height as f32];
@@ -318,39 +345,202 @@ pub struct Overlay {
     pub flip: bool,
     pub custom_edge: bool,
 }
-/// getAlphaUVData with the stock base getUVForTileIndex branch. Cliff stretch
-/// stays false because AdjustCliffTextures is off. Flag tests are separate ifs.
-pub fn primary_blend(blend: &Blend, sample: usize, full: bool) -> Overlay {
+/// The heights and GameData switch that getUVForTileIndex's cliff branch reads.
+#[derive(Debug, Clone, Copy)]
+pub struct Relief<'a> {
+    pub samples: &'a [u8],
+    pub width: usize,
+    /// GlobalData `AdjustCliffTextures` (stock GameData.ini enables it).
+    pub adjust_cliffs: bool,
+}
+impl Relief<'_> {
+    /// The cell's corner heights in getUVForTileIndex order: (x, y), (x+1, y),
+    /// (x+1, y+1), (x, y+1).
+    fn corners(&self, sample: usize) -> [i32; 4] {
+        let w = self.width;
+        [sample, sample + 1, sample + w + 1, sample + w].map(|i| i32::from(self.samples[i]))
+    }
+}
+/// getUVForTileIndex: the tile's quarter, then with AdjustCliffTextures the cell's
+/// saved cliff UVs or the height-derived stretch fix (`DO_OLD_UV`). Returns the
+/// corners and whether the cell counts as stretched for a cliff.
+pub fn tile_uv(
+    blend: &Blend,
+    relief: Relief<'_>,
+    sample: usize,
+    tile: i16,
+    full: bool,
+) -> ([[f32; 2]; 4], bool) {
+    let mut c = uv(
+        tile,
+        blend.positions[tile as usize >> 2],
+        blend.atlas_height,
+        full,
+    );
+    if !relief.adjust_cliffs || c[0][0] == 0.0 || full {
+        return (c, false);
+    }
+    let class_of = |tile: i32| {
+        let base = tile as usize >> 2;
+        blend
+            .classes
+            .iter()
+            .position(|k| (k.first_tile..k.first_tile + k.num_tiles).contains(&base))
+    };
+    let atlas_width = ATLAS_WIDTH as f32;
+    let atlas_height = blend.atlas_height as f32;
+    let info = blend.cliff_info[blend.cliff_indices[sample] as usize];
+    if blend.cliff_indices[sample] != 0
+        && let Some(class) = class_of(i32::from(tile))
+        && class_of(info.tile) == Some(class)
+    {
+        let k = &blend.classes[class];
+        let min_u = k.origin[0] as f32 / atlas_width;
+        let max_v = (k.origin[1] + k.width * TILE) as f32 / atlas_height;
+        // Integer division in the original.
+        let v_factor = (ATLAS_WIDTH / blend.atlas_height) as f32;
+        let uv = info.uv.map(|[u, v]| [u + min_u, v * v_factor + max_v]);
+        return (uv, info.flip);
+    }
+    const STRETCH_LIMIT: f32 = 1.5;
+    const TILE_LIMIT: f32 = 4.0;
+    const TALL_STRETCH_LIMIT: f32 = 2.0;
+    const DIAMOND_STRETCH_LIMIT: f32 = 2.4;
+    const HEIGHT_SCALE: f32 = 0.625 / 10.0;
+    if sample >= relief.samples.len() - relief.width - 1 {
+        return (c, true);
+    }
+    let h = relief.corners(sample);
+    let (min, max) = (*h.iter().min().unwrap(), *h.iter().max().unwrap());
+    let delta = max - min;
+    let below_limit = min + (2 * delta + 1) / 3;
+    let above_limit = min + (delta + 1) / 3;
+    let below = h.iter().filter(|&&x| x < below_limit).count();
+    let above = h.iter().filter(|&&x| x > above_limit).count();
+    let stretch = delta as f32 * HEIGHT_SCALE;
+    if stretch < STRETCH_LIMIT {
+        return (c, false);
+    }
+    let Some(class) = class_of(i32::from(tile)) else {
+        return (c, false);
+    };
+    let k = &blend.classes[class];
+    let span = (k.width * TILE) as f32;
+    let (left, top) = (k.origin[0] as f32, k.origin[1] as f32);
+    let (lo_vb, hi_ub, hi_vb) = (
+        top / atlas_height,
+        (left + span) / atlas_width,
+        (top + span) / atlas_height,
+    );
+    let divisor = (TILE_LIMIT / stretch).clamp(1.0, TILE_LIMIT);
+    let delta_v = hi_vb - lo_vb;
+    let (nu, xu, nv, xv) = (c[0][0], c[1][0], c[2][1], c[0][1]);
+    if above != 1 && below != 1 && (above != 2 || below != 2) && stretch < DIAMOND_STRETCH_LIMIT {
+        // Diamond shaped: the fix is not much better unless badly stretched.
+        return (c, false);
+    }
+    // One low (or high) corner moves its V toward the far edge.
+    let lift = |c: &mut [[f32; 2]; 4], target: i32| {
+        if h[0] == target {
+            c[0][1] = nv + delta_v / divisor;
+        } else if h[1] == target {
+            c[1][1] = nv + delta_v / divisor;
+        } else if h[2] == target {
+            c[2][1] = xv - delta_v / divisor;
+        } else if h[3] == target {
+            c[3][1] = xv - delta_v / divisor;
+        }
+    };
+    if below == 1 || above > below {
+        lift(&mut c, min);
+    } else if above == 1 || below > above {
+        lift(&mut c, max);
+    } else {
+        // Two up and two down.
+        if stretch < TALL_STRETCH_LIMIT {
+            return (c, false);
+        }
+        let side = |a: i32, b: i32| {
+            let d = (a - b) as f32 * HEIGHT_SCALE;
+            let d = (1.0 + d * d).sqrt();
+            // No seam unless greatly stretched; never past the texture edge.
+            let d = if d < STRETCH_LIMIT { 1.0 } else { d };
+            d.min(TILE_LIMIT)
+        };
+        let dx = side(h[3], h[2]) * (xu - nu);
+        let dy = side(h[3], h[0]) * (xv - nv);
+        c = [[nu, nv + dy], [nu + dx, nv + dy], [nu + dx, nv], [nu, nv]];
+        // Recalculated for corner 1.
+        let dx = side(h[1], h[0]) * (xu - nu);
+        let dy = side(h[2], h[1]) * (xv - nv);
+        c[1][0] = c[0][0] + dx;
+        c[1][1] = c[3][1] + dy;
+    }
+    // Keep the corners inside the texture class.
+    let adj_v = c.iter().fold(0.0f32, |a, p| a.max(lo_vb - p[1]));
+    for p in &mut c {
+        p[1] += adj_v;
+    }
+    let adj_u = c.iter().fold(0.0f32, |a, p| a.max(p[0] - hi_ub));
+    let adj_v = c.iter().fold(0.0f32, |a, p| a.max(p[1] - hi_vb));
+    for p in &mut c {
+        p[0] -= adj_u;
+        p[1] -= adj_v;
+    }
+    (c, true)
+}
+/// Stretched cells split on the shorter height diagonal: getAlphaUVData's
+/// `dz1 > dz2` override and renderExtraBlendTiles's forced flip.
+fn cliff_flip(relief: Relief<'_>, sample: usize) -> bool {
+    let h = relief.corners(sample);
+    (h[0] - h[2]).abs() > (h[1] - h[3]).abs()
+}
+/// getAlphaUVData. Flag tests are separate ifs; a cliff stretch then chooses the
+/// diagonal from the heights, even over a custom edge.
+pub fn primary_blend(blend: &Blend, relief: Relief<'_>, sample: usize, full: bool) -> Overlay {
     let base = blend.indices[sample];
     let mut blend_index = blend.blend_indices[sample];
     if full {
         blend_index = 0;
     }
-    let corners = |index: i16| {
-        uv(
-            index,
-            blend.positions[index as usize >> 2],
-            blend.atlas_height,
-            full,
-        )
-    };
-    if blend_index == 0 {
-        return Overlay {
-            uv: corners(base),
+    let mut overlay = if blend_index == 0 {
+        Overlay {
+            uv: [[0.0; 2]; 4],
             alpha: [0; 4],
             flip: false,
             custom_edge: false,
-        };
+        }
+    } else {
+        record_overlay(blend, blend_index)
+    };
+    let tile = if blend_index == 0 {
+        base
+    } else {
+        blend.records[blend_index as usize].tile as i16
+    };
+    let (uv, stretched) = tile_uv(blend, relief, sample, tile, full);
+    overlay.uv = uv;
+    if stretched {
+        overlay.flip = cliff_flip(relief, sample);
     }
-    record_overlay(blend, blend_index, full)
+    overlay
 }
 /// getExtraAlphaUVData uses independent references and the same corner-alpha
 /// rules as getAlphaUVData. A zero reference omits the third-layer draw entirely.
-pub fn extra_blend(blend: &Blend, sample: usize) -> Option<Overlay> {
+/// A cliff stretch can only force the flip on.
+pub fn extra_blend(blend: &Blend, relief: Relief<'_>, sample: usize) -> Option<Overlay> {
     let index = blend.extra_blend_indices[sample];
-    (index != 0).then(|| record_overlay(blend, index, false))
+    (index != 0).then(|| {
+        let mut overlay = record_overlay(blend, index);
+        let tile = blend.records[index as usize].tile as i16;
+        let (uv, stretched) = tile_uv(blend, relief, sample, tile, false);
+        overlay.uv = uv;
+        overlay.flip |= stretched && cliff_flip(relief, sample);
+        overlay
+    })
 }
-fn record_overlay(blend: &Blend, blend_index: i16, full: bool) -> Overlay {
+/// Corner alpha and flip of a blend record; UVs come from `tile_uv`.
+fn record_overlay(blend: &Blend, blend_index: i16) -> Overlay {
     let record = &blend.records[blend_index as usize];
     let mut alpha = [0; 4];
     let mut flip = false;
@@ -413,12 +603,7 @@ fn record_overlay(blend: &Blend, blend_index: i16, full: bool) -> Overlay {
         flip = false;
     }
     Overlay {
-        uv: uv(
-            record.tile as i16,
-            blend.positions[record.tile as usize >> 2],
-            blend.atlas_height,
-            full,
-        ),
+        uv: [[0.0; 2]; 4],
         alpha,
         flip,
         custom_edge,
@@ -451,6 +636,10 @@ pub struct Atlas {
     pub height: usize,
     pub flipped_cells: usize,
     pub custom_edge_cells: usize,
+    /// GlobalData `AdjustCliffTextures`, applied by `tile_uv`.
+    pub adjust_cliffs: bool,
+    /// Cells whose base tile UVs the cliff fix replaced or stretched.
+    pub stretched_cells: usize,
     pub extra_blend_cells: usize,
     pub textures: Vec<TerrainTexture>,
     /// HeightMapRenderObjClass's optional static ground-lighting modulation.
@@ -645,6 +834,13 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             level[0]
         })
         .collect();
+    let noise = super::noise::load(vfs, map.world.lighting.as_ref().map(|l| l.time_of_day))?;
+    let relief = Relief {
+        samples: &map.samples,
+        width: map.width as usize,
+        adjust_cliffs: noise.adjust_cliffs,
+    };
+    let mut stretched_cells = 0;
     let mut cell_uvs = vec![];
     let mut cell_blend_uvs = vec![];
     let mut cell_blend_alpha = vec![];
@@ -672,18 +868,20 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
                     return Err(Error("terrain cell references missing blend tile".into()));
                 }
             }
-            let overlay = primary_blend(blend, sample, false);
+            let overlay = primary_blend(blend, relief, sample, false);
             if overlay.flip {
                 flipped_cells += 1;
             }
             if overlay.custom_edge {
                 custom_edge_cells += 1;
             }
-            cell_uvs.push(uv(index, position, blend.atlas_height, false));
+            let (base_uv, stretched) = tile_uv(blend, relief, sample, index, false);
+            stretched_cells += usize::from(stretched);
+            cell_uvs.push(base_uv);
             cell_blend_uvs.push(overlay.uv);
             cell_blend_alpha.push(overlay.alpha.map(|a| f32::from(a) / 255.0));
             cell_flips.push(overlay.flip);
-            if let Some(overlay) = extra_blend(blend, sample) {
+            if let Some(overlay) = extra_blend(blend, relief, sample) {
                 extra_blends.push(ExtraBlend {
                     cell: (y * (map.width - 1) + x) as usize,
                     overlay,
@@ -691,18 +889,19 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             }
         }
     }
-    let noise = super::noise::load(vfs, map.world.lighting.as_ref().map(|l| l.time_of_day))?;
     Ok(Atlas {
         width: ATLAS_WIDTH,
         height: blend.atlas_height,
         flipped_cells,
         custom_edge_cells,
+        adjust_cliffs: noise.adjust_cliffs,
+        stretched_cells,
         extra_blend_cells: extra_blends.len(),
         textures,
         macro_noise: noise.macro_noise,
         clouds: noise.clouds,
         filtering: noise.filtering,
-        coverage: "primary and extra blend overlays on base tiles; custom edges and cliff UV/stretch excluded; three A1R5G5B5 box-filtered atlas levels in viewer",
+        coverage: "primary and extra blend overlays on base tiles with cliff UV adjustment; custom edges excluded; three A1R5G5B5 box-filtered atlas levels in viewer",
         rgba,
         tile_colors,
         cell_uvs,
@@ -716,11 +915,15 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
 #[cfg(test)]
 mod tests {
     use super::*;
+    const FLAT: Relief<'static> = Relief {
+        samples: &[0; 4],
+        width: 2,
+        adjust_cliffs: true,
+    };
 
-    /// Synthetic BlendTileData v8: independent primary/extra references, with
-    /// corner expectations from getAlphaUVData and getExtraAlphaUVData.
-    #[test]
-    fn extra_blend_keeps_independent_references_and_corner_rules() {
+    /// BlendTileData v8 with one 1x1 class (tile 0 at atlas [4, 4], height 128),
+    /// primary reference 1 and extra reference 2.
+    fn one_cell() -> (HeightMap, Vec<u8>) {
         let map = HeightMap {
             width: 2,
             height: 2,
@@ -750,40 +953,129 @@ mod tests {
             bytes.extend((-1i32).to_le_bytes());
             bytes.extend(0x7ada0000u32.to_le_bytes());
         }
+        (map, bytes)
+    }
+
+    /// Source-derived synthetic getUVForTileIndex/getAlphaUVData cases on tile 0's
+    /// quarter (U 4..36/2048, V 36..68/128) in its class (V 4..68/128). Expected
+    /// corners are worked by hand from the original arithmetic.
+    #[test]
+    fn cliff_uvs_follow_the_original_stretch_rules() {
+        let (map, bytes) = one_cell();
+        let mut blend = decode(&bytes, 8, &map).unwrap();
+        let at = |samples: &'static [u8; 4], adjust_cliffs| Relief {
+            samples,
+            width: 2,
+            adjust_cliffs,
+        };
+        let px = |u: f32, v: f32| [u / 2048.0, v / 128.0];
+        let quarter = [px(4.0, 68.0), px(36.0, 68.0), px(36.0, 36.0), px(4.0, 36.0)];
+        // Below STRETCH_LIMIT (20 * 0.0625 < 1.5), or AdjustCliffTextures off.
+        let gentle = at(&[0, 0, 20, 0], true);
+        assert_eq!(tile_uv(&blend, gentle, 0, 0, false), (quarter, false));
+        let low_corner = at(&[0, 64, 64, 64], true);
+        assert_eq!(
+            tile_uv(&blend, at(&[0, 64, 64, 64], false), 0, 0, false),
+            (quarter, false)
+        );
+        // A small diamond under DIAMOND_STRETCH_LIMIT keeps its UVs.
+        let diamond = at(&[0, 20, 36, 20], true);
+        assert_eq!(tile_uv(&blend, diamond, 0, 0, false), (quarter, false));
+        // One low corner: V0 moves a whole class span (divisor 1), then every V
+        // shifts back inside the class.
+        let one_low = [px(4.0, 68.0), px(36.0, 36.0), px(36.0, 4.0), px(4.0, 4.0)];
+        assert_eq!(tile_uv(&blend, low_corner, 0, 0, false), (one_low, true));
+        // Two up, two down: the left edge stretches by min(sqrt(1 + 4^2), 4).
+        let wall = at(&[0, 0, 64, 64], true);
+        let tall = [
+            px(4.0, 68.0),
+            px(36.0, 68.0),
+            px(36.0, -60.0),
+            px(4.0, -60.0),
+        ];
+        assert_eq!(tile_uv(&blend, wall, 0, 0, false), (tall, true));
+
+        // A stretched cell takes the shorter height diagonal, even over the
+        // record's own flip or a custom edge; extra layers can only gain a flip.
+        let primary = primary_blend(&blend, low_corner, 0, false);
+        assert_eq!(primary.uv, one_low);
+        assert!(primary.flip, "|h0 - h2| = 64 > |h1 - h3| = 0");
+        blend.records[1].custom_edge = 0;
+        assert!(primary_blend(&blend, low_corner, 0, false).flip);
+        assert!(
+            !primary_blend(&blend, wall, 0, false).flip,
+            "64 is not > 64"
+        );
+        assert!(extra_blend(&blend, wall, 0).unwrap().flip);
+        blend.records[2].right_diagonal = 0;
+        assert!(!extra_blend(&blend, wall, 0).unwrap().flip);
+        assert!(extra_blend(&blend, low_corner, 0).unwrap().flip);
+
+        // Saved TCliffInfo UVs replace the quarter when both tiles share a
+        // class: U + class U, V * (2048 / 128) + class top; the record's flip
+        // byte decides whether the heights choose the diagonal.
+        blend.cliff_indices[0] = 1;
+        blend.cliff_info.push(CliffInfo {
+            tile: 2,
+            uv: [
+                [0.0, 0.0],
+                [0.015625, 0.0],
+                [0.015625, -0.03125],
+                [0.0, -0.03125],
+            ],
+            flip: false,
+        });
+        let saved = [px(4.0, 68.0), px(36.0, 68.0), px(36.0, 4.0), px(4.0, 4.0)];
+        assert_eq!(tile_uv(&blend, gentle, 0, 0, false), (saved, false));
+        blend.cliff_info[1].flip = true;
+        assert_eq!(tile_uv(&blend, gentle, 0, 0, false), (saved, true));
+        // Samples are row-major, so corner 3 is sample 2: |0 - 0| is not > |0 - 20|.
+        assert!(!primary_blend(&blend, gentle, 0, false).flip);
+        // Another class's record falls back to the height rules.
+        blend.cliff_info[1].tile = 4;
+        assert_eq!(tile_uv(&blend, low_corner, 0, 0, false), (one_low, true));
+        assert!(!tile_uv(&blend, gentle, 0, 0, true).1);
+    }
+
+    /// Synthetic BlendTileData v8: independent primary/extra references, with
+    /// corner expectations from getAlphaUVData and getExtraAlphaUVData.
+    #[test]
+    fn extra_blend_keeps_independent_references_and_corner_rules() {
+        let (map, mut bytes) = one_cell();
         let mut blend = decode(&bytes, 8, &map).unwrap();
         assert_eq!(blend.extra_blend_indices, [2, 0, 0, 0]);
         assert_eq!(blend.extra_blended_cells, 1);
-        let primary = primary_blend(&blend, 0, false);
-        let extra = extra_blend(&blend, 0).unwrap();
+        let primary = primary_blend(&blend, FLAT, 0, false);
+        let extra = extra_blend(&blend, FLAT, 0).unwrap();
         assert_eq!(primary.alpha, [0, 255, 255, 0]);
         assert!(!primary.flip);
         assert_eq!(extra.alpha, [0, 0, 255, 0]);
         assert!(extra.flip);
         assert_ne!(extra.uv, primary.uv);
-        assert!(extra_blend(&blend, 1).is_none());
-        assert_eq!(primary_blend(&blend, 0, true).alpha, [0; 4]);
-        assert_eq!(extra_blend(&blend, 0), Some(extra));
+        assert!(extra_blend(&blend, FLAT, 1).is_none());
+        assert_eq!(primary_blend(&blend, FLAT, 0, true).alpha, [0; 4]);
+        assert_eq!(extra_blend(&blend, FLAT, 0), Some(extra));
 
         // Inverted long diagonals and forced horizontal flips are independent
         // of the primary layer; custom edges suppress their alpha and flip.
         blend.records[2].long_diagonal = 1;
         blend.records[2].inverted = 1;
-        let extra = extra_blend(&blend, 0).unwrap();
+        let extra = extra_blend(&blend, FLAT, 0).unwrap();
         assert_eq!(extra.alpha, [255, 255, 255, 0]);
         assert!(!extra.flip);
         blend.records[2].right_diagonal = 0;
         blend.records[2].left_diagonal = 1;
-        let extra = extra_blend(&blend, 0).unwrap();
+        let extra = extra_blend(&blend, FLAT, 0).unwrap();
         assert_eq!(extra.alpha, [255, 255, 0, 255]);
         assert!(extra.flip);
         blend.records[2].left_diagonal = 0;
         blend.records[2].horiz = 1;
         blend.records[2].inverted = 3;
-        let extra = extra_blend(&blend, 0).unwrap();
+        let extra = extra_blend(&blend, FLAT, 0).unwrap();
         assert_eq!(extra.alpha, [255, 0, 0, 255]);
         assert!(extra.flip);
         blend.records[2].custom_edge = 0;
-        let extra = extra_blend(&blend, 0).unwrap();
+        let extra = extra_blend(&blend, FLAT, 0).unwrap();
         assert_eq!(extra.alpha, [0; 4]);
         assert!(!extra.flip);
 

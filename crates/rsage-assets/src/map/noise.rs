@@ -32,6 +32,8 @@ pub(super) struct Layers {
     pub macro_noise: Option<Texture>,
     pub clouds: Option<Texture>,
     pub filtering: super::tiles::Filtering,
+    /// GlobalData `AdjustCliffTextures`, false until GameData sets it.
+    pub adjust_cliffs: bool,
 }
 
 pub(super) fn load(vfs: &VirtualFileSystem, time_of_day: Option<i32>) -> Result<Layers> {
@@ -58,6 +60,7 @@ pub(super) fn load(vfs: &VirtualFileSystem, time_of_day: Option<i32>) -> Result<
         macro_noise,
         clouds,
         filtering: filtering(&catalog),
+        adjust_cliffs: enabled(&catalog, "AdjustCliffTextures"),
     })
 }
 

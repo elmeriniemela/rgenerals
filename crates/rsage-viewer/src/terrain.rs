@@ -236,11 +236,80 @@ pub struct Plan {
     indices: Vec<u32>,
     #[serde(skip)]
     base_index_count: usize,
+    /// Each grid cell's current diagonal (its vertices' rotation).
+    #[serde(skip)]
+    flips: Vec<bool>,
+    /// Each extra blend draw after the grid: its cell and current diagonal.
+    #[serde(skip)]
+    extras: Vec<(usize, bool)>,
+}
+/// Writes a cell's four corners in the rotation `flip` selects.
+fn place(slots: &mut [Vertex], flip: bool, corner: impl Fn(usize) -> Vertex) {
+    for (slot, i) in slots
+        .iter_mut()
+        .zip(rsage_assets::map::tiles::upload_order(flip))
+    {
+        *slot = corner(i);
+    }
+}
+/// A cell's corners in original order, undoing the rotation `flip` selected.
+fn corners(slots: &[Vertex], flip: bool) -> [Vertex; 4] {
+    let order = rsage_assets::map::tiles::upload_order(flip);
+    std::array::from_fn(|corner| slots[order.iter().position(|&i| i == corner).unwrap()])
+}
+impl Plan {
+    /// HeightMapRenderObjClass::updateBlock re-reads getUVData/getAlphaUVData and the
+    /// extra blends from the current heights: refresh the textures and diagonals of
+    /// these cell rows, keeping each corner's position, normal and classification.
+    fn retexture(
+        &mut self,
+        blend: &rsage_assets::map::tiles::Blend,
+        relief: rsage_assets::map::tiles::Relief<'_>,
+        rows: std::ops::Range<usize>,
+    ) {
+        use rsage_assets::map::tiles;
+        let cells = relief.width - 1;
+        let sample = |cell: usize| cell / cells * relief.width + cell % cells;
+        for cell in rows.start * cells..rows.end * cells {
+            let s = sample(cell);
+            let slots = &mut self.vertices[cell * 4..cell * 4 + 4];
+            let old = corners(slots, self.flips[cell]);
+            let (uv, _) = tiles::tile_uv(blend, relief, s, blend.indices[s], false);
+            let overlay = tiles::primary_blend(blend, relief, s, false);
+            place(slots, overlay.flip, |i| Vertex {
+                uv: uv[i],
+                blend_uv: overlay.uv[i],
+                blend_alpha: f32::from(overlay.alpha[i]) / 255.0,
+                ..old[i]
+            });
+            self.flips[cell] = overlay.flip;
+        }
+        let grid = self.flips.len() * 4;
+        for (i, (cell, flip)) in self.extras.iter_mut().enumerate() {
+            if !(rows.start * cells..rows.end * cells).contains(cell) {
+                continue;
+            }
+            let Some(overlay) = tiles::extra_blend(blend, relief, sample(*cell)) else {
+                continue;
+            };
+            let slots = &mut self.vertices[grid + i * 4..grid + i * 4 + 4];
+            let old = corners(slots, *flip);
+            place(slots, overlay.flip, |i| Vertex {
+                uv: overlay.uv[i],
+                blend_uv: overlay.uv[i],
+                blend_alpha: f32::from(overlay.alpha[i]) / 255.0,
+                ..old[i]
+            });
+            *flip = overlay.flip;
+        }
+    }
 }
 fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas>) -> Plan {
     let count = (heights.width as usize - 1) * (heights.height as usize - 1);
     let mut vertices = Vec::with_capacity(count * 4);
     let mut indices = Vec::with_capacity(count * 6);
+    let mut flips = Vec::with_capacity(count);
+    let mut extras = vec![];
     let sample = |x: u32, y: u32| {
         f32::from(heights.samples[(y * heights.width + x) as usize]) * HEIGHT_SCALE
     };
@@ -250,8 +319,9 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
             let uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_uvs[cell]);
             let blend_uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_blend_uvs[cell]);
             let blend_alpha = texture.map_or([0.0; 4], |a| a.cell_blend_alpha[cell]);
-            let order =
-                rsage_assets::map::tiles::upload_order(texture.is_some_and(|a| a.cell_flips[cell]));
+            let flip = texture.is_some_and(|a| a.cell_flips[cell]);
+            let order = rsage_assets::map::tiles::upload_order(flip);
+            flips.push(flip);
             let base = vertices.len() as u32;
             let mut corners = Vec::with_capacity(4);
             for (i, (cx, cy)) in [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
@@ -290,23 +360,22 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
     let base_index_count = indices.len();
     if let Some(atlas) = texture {
         for extra in &atlas.extra_blends {
-            let primary_order =
-                rsage_assets::map::tiles::upload_order(atlas.cell_flips[extra.cell]);
             // Recover the original corners before applying the third layer's own
             // diagonal. getStaticDiffuse uses the same normals as the base mesh.
-            let corners: [Vertex; 4] = std::array::from_fn(|corner| {
-                let slot = primary_order.iter().position(|&i| i == corner).unwrap();
-                vertices[extra.cell * 4 + slot]
-            });
+            let primary = corners(
+                &vertices[extra.cell * 4..extra.cell * 4 + 4],
+                flips[extra.cell],
+            );
             let base = vertices.len() as u32;
-            for corner in rsage_assets::map::tiles::upload_order(extra.overlay.flip) {
-                vertices.push(Vertex {
-                    uv: extra.overlay.uv[corner],
-                    blend_uv: extra.overlay.uv[corner],
-                    blend_alpha: f32::from(extra.overlay.alpha[corner]) / 255.0,
-                    ..corners[corner]
-                });
-            }
+            let overlay = &extra.overlay;
+            vertices.extend([primary[0]; 4]);
+            place(&mut vertices[base as usize..], overlay.flip, |i| Vertex {
+                uv: overlay.uv[i],
+                blend_uv: overlay.uv[i],
+                blend_alpha: f32::from(overlay.alpha[i]) / 255.0,
+                ..primary[i]
+            });
+            extras.push((extra.cell, overlay.flip));
             indices.extend([base, base + 2, base + 3, base, base + 1, base + 2]);
         }
     }
@@ -317,10 +386,12 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
         flipped_cells: texture.map(|a| a.flipped_cells),
         custom_edge_cells: texture.map(|a| a.custom_edge_cells),
         extra_blend_cells: texture.map_or(0, |a| a.extra_blend_cells),
-        coverage: "original cell diagonals, normals and map lighting; primary and extra blends; custom edges and cliff UV/stretch excluded",
+        coverage: "original cell diagonals, normals and map lighting; primary and extra blends with cliff UV adjustment; custom edges excluded",
         vertices,
         indices,
         base_index_count,
+        flips,
+        extras,
     }
 }
 
@@ -1421,17 +1492,32 @@ impl View {
                 let partial = self.heights.len() == terrain.samples().len()
                     && self.heights.len() == w * h
                     && self.plan.vertices.len() >= grid;
-                let ranges = if partial {
+                let rows = if partial {
                     let changed: Vec<usize> = (0..h)
                         .filter(|&y| {
                             let row = y * w..(y + 1) * w;
                             self.heights[row.clone()] != terrain.samples()[row]
                         })
                         .collect();
-                    let rows = match (changed.first(), changed.last()) {
+                    match (changed.first(), changed.last()) {
                         (Some(&a), Some(&b)) => a.saturating_sub(3)..(b + 3).min(h - 1),
                         _ => 0..0,
+                    }
+                } else {
+                    0..h - 1
+                };
+                // Cliff UVs and diagonals follow the new heights, as updateBlock does.
+                if let (Some(blend), Some(atlas)) = (&map.blend, &self.map.terrain_texture)
+                    && terrain.samples().len() == w * h
+                {
+                    let relief = rsage_assets::map::tiles::Relief {
+                        samples: terrain.samples(),
+                        width: w,
+                        adjust_cliffs: atlas.adjust_cliffs,
                     };
+                    self.plan.retexture(blend, relief, rows.clone());
+                }
+                let ranges = if partial {
                     vec![
                         rows.start * (w - 1) * 4..rows.end * (w - 1) * 4,
                         grid..self.plan.vertices.len(),
@@ -3843,6 +3929,104 @@ mod tests {
         assert_eq!(
             view.frame(&player, &[], &[]).cloud_offset,
             player.clouds.offset
+        );
+    }
+
+    /// Local integration: stock GameData enables AdjustCliffTextures, so Tournament
+    /// Desert's steep cells take the original stretch fix and height diagonals.
+    /// Retexturing flattened rows matches a fresh build from the flattened heights.
+    #[test]
+    fn stock_cliff_uvs_follow_heights_after_flattening() {
+        use rsage_assets::map::tiles;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let mut map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let atlas = map.terrain_texture.as_ref().unwrap();
+        assert!(atlas.adjust_cliffs);
+        let (w, h) = (map.terrain.width as usize, map.terrain.height as usize);
+        let blend = map.terrain.blend.as_ref().unwrap();
+        let unadjusted = |sample: usize| {
+            let tile = blend.indices[sample];
+            tiles::uv(
+                tile,
+                blend.positions[tile as usize >> 2],
+                blend.atlas_height,
+                false,
+            )
+        };
+        let cells = (0..h - 1).flat_map(|y| (0..w - 1).map(move |x| (y * (w - 1) + x, y * w + x)));
+        let stretched: Vec<usize> = cells
+            .clone()
+            .filter(|&(cell, sample)| atlas.cell_uvs[cell] != unadjusted(sample))
+            .map(|(cell, _)| cell)
+            .collect();
+        eprintln!(
+            "stretched {} reported {} flipped {}",
+            stretched.len(),
+            atlas.stretched_cells,
+            atlas.flipped_cells
+        );
+        assert_eq!(stretched.len(), atlas.stretched_cells);
+        assert!(!stretched.is_empty());
+        let mut plan = prepare(&map.terrain, Some(atlas));
+        let before = plan.vertices.clone();
+        // Unchanged heights retexture to the same vertices.
+        fn relief(samples: &[u8], width: usize) -> tiles::Relief<'_> {
+            tiles::Relief {
+                samples,
+                width,
+                adjust_cliffs: true,
+            }
+        }
+        plan.retexture(blend, relief(&map.terrain.samples, w), 0..h - 1);
+        let bytes = |v: &[Vertex]| bytemuck::cast_slice::<Vertex, u8>(v).to_vec();
+        assert!(bytes(&plan.vertices) == bytes(&before));
+
+        // Flatten a 6x6 sample block on the first stretched cell to its lowest height.
+        let (cx, cy) = (stretched[0] % (w - 1), stretched[0] / (w - 1));
+        let (xs, ys) = (
+            cx.saturating_sub(2)..(cx + 4).min(w),
+            cy.saturating_sub(2)..(cy + 4).min(h),
+        );
+        let low = ys
+            .clone()
+            .flat_map(|y| xs.clone().map(move |x| y * w + x))
+            .map(|i| map.terrain.samples[i])
+            .min()
+            .unwrap();
+        for y in ys.clone() {
+            for x in xs.clone() {
+                map.terrain.samples[y * w + x] = low;
+            }
+        }
+        let blend = map.terrain.blend.as_ref().unwrap();
+        let flattened = tiles::load(vfs, &map.terrain, blend).unwrap();
+        let fresh = prepare(&map.terrain, Some(&flattened));
+        plan.retexture(
+            blend,
+            relief(&map.terrain.samples, w),
+            ys.start.saturating_sub(1)..ys.end.min(h - 1),
+        );
+        let texture = |v: &Vertex| (v.uv, v.blend_uv, v.blend_alpha);
+        assert!(
+            plan.vertices
+                .iter()
+                .map(texture)
+                .eq(fresh.vertices.iter().map(texture)),
+            "retextured rows differ from a fresh build"
+        );
+        assert_eq!(plan.flips, fresh.flips);
+        assert_eq!(plan.extras, fresh.extras);
+        assert!(
+            plan.vertices
+                .iter()
+                .map(texture)
+                .ne(before.iter().map(texture)),
+            "flattening must change a cliff cell's texture"
         );
     }
 
