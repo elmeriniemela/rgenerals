@@ -28,6 +28,31 @@ fn crusader_force_fires_out_of_range_then_stops() {
     }));
 }
 
+/// The Crusader's move order starts one move sound and the arrival ends it; an attack
+/// on a target behind it keeps the TurretMoveLoop going only while the turret steps
+/// toward the target (TurretAI m_playRotSound).
+#[test]
+fn crusader_move_and_turret_sounds() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1000.0, 650.0, 40.0]],
+            [2, 1000, "GLAVehicleTechnical", [1000.0, 700.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1000.0, 800.0, 40.0]}],
+            [300, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 5, "object": 1, "see": "The move order started one move sound", "move_sounds": 1, "turret_sound": false},
+            {"tick": 299, "object": 1, "see": "The Crusader arrived", "state": "AI_IDLE", "move_sounds": 1},
+            {"tick": 315, "object": 1, "see": "The turret turns toward the Technical behind", "move_sounds": 1, "turret_sound": true},
+            {"tick": 500, "object": 1, "see": "The aimed turret fires without its rotation sound", "min_shots": 1, "turret_sound": false},
+        ],
+    }));
+}
+
 /// An instant rifle with no damage radius shoots the location without assigning
 /// its bullet to the object standing there. Stop cancels subsequent shots.
 #[test]

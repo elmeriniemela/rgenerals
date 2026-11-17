@@ -121,6 +121,8 @@ pub struct Motion {
     precise_air_movement: bool,
     /// The current locomotor's NO_SLOW_DOWN_AS_APPROACHING_DEST (contact attack paths).
     no_slow_down: bool,
+    /// AIInternalMoveToState::onEnter's startMoveSound calls (presentation only).
+    move_sounds: u32,
 }
 
 impl Motion {
@@ -159,6 +161,7 @@ impl Motion {
             ignore_collisions_until: 0,
             model_moving: false,
             is_attack_path: false,
+            move_sounds: 0,
             requested_victim: 0,
             is_approach_path: false,
             precise_air_movement: false,
@@ -352,6 +355,10 @@ impl Motion {
     }
     pub fn is_moving(&self) -> bool {
         self.moving
+    }
+    /// How many moves started their move sound (`startMoveSound`), for the client.
+    pub fn move_sounds(&self) -> u32 {
+        self.move_sounds
     }
     pub fn take_path(&mut self) -> Option<Path> {
         self.path.take()
@@ -1134,6 +1141,7 @@ impl MoveState {
         }
         m.path_extra_distance = 0.0;
         m.desired_speed = FAST_AS_POSSIBLE;
+        m.move_sounds = m.move_sounds.wrapping_add(1);
         crate::state_machine::CONTINUE
     }
     /// AIInternalMoveToState::onExit (no ultra-accurate locomotors).

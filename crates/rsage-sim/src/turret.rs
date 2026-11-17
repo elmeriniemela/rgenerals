@@ -27,6 +27,9 @@ pub struct Data {
     pub max_idle_scan_interval: u32,
     pub recenter_frames: u32,
     pub controlled_slots: u8,
+    /// `FiresWhileTurning`: a recent shot keeps the rotation sound going.
+    #[serde(default)]
+    pub fires_while_turning: bool,
     /// `AllowsPitch` turrets turn their pitch at `pitch_rate` toward `fire_pitch`
     /// while aiming and back to `natural_pitch` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +101,10 @@ pub struct Turret {
     next_idle_scan: u32,
     hold_until: u32,
     scan_angle: f32,
+    /// `m_playRotSound || m_playPitchSound` and `m_continuousFireExpirationFrame`
+    /// (presentation only).
+    sound: bool,
+    sweep_until: u32,
 }
 
 struct Bound<'a> {
@@ -113,6 +120,8 @@ struct Bound<'a> {
     input: Option<Inputs>,
     shot: bool,
     fire: Fire,
+    /// A turn or pitch step short of its goal (`m_playRotSound`/`m_playPitchSound`).
+    turning: bool,
 }
 
 fn normalize(mut angle: f32) -> f32 {
@@ -173,8 +182,10 @@ impl Bound<'_> {
         let actual = if difference.abs() < turn_rate {
             desired
         } else if difference > 0.0 {
+            self.turning = true;
             original + turn_rate
         } else {
+            self.turning = true;
             original - turn_rate
         };
         *self.angle = normalize(actual);
@@ -192,8 +203,10 @@ impl Bound<'_> {
         let actual = if difference.abs() < rate {
             desired
         } else if difference > 0.0 {
+            self.turning = true;
             actual + rate
         } else {
+            self.turning = true;
             actual - rate
         };
         *self.pitch = normalize(actual);
@@ -390,6 +403,8 @@ impl Turret {
             next_idle_scan: 0,
             hold_until: 0,
             scan_angle: 0.0,
+            sound: false,
+            sweep_until: 0,
         };
         turret.bind(now, rng, None, now, |machine, bound| {
             machine.initialize(now, bound)
@@ -420,6 +435,7 @@ impl Turret {
                 input,
                 shot: false,
                 fire: Fire::default(),
+                turning: false,
             },
         )
     }
@@ -481,12 +497,24 @@ impl Turret {
             };
         let mut shot = false;
         let mut fire = Fire::default();
+        let mut turning = false;
+        // TurretAI::updateTurretAI: the sound flags reset unless a recent shot of a
+        // FiresWhileTurning turret keeps them.
+        if !self.data.fires_while_turning || self.sweep_until <= now {
+            self.sound = false;
+        }
         let status = self.bind(now, rng, input, next_mood_check, |machine, bound| {
             let status = machine.update(now, bound);
             shot = bound.shot;
             fire = bound.fire;
+            turning = bound.turning;
             status
         });
+        self.sound |= turning;
+        if shot {
+            // ENABLE_SWEEP_FRAME_COUNT.
+            self.sweep_until = now + 3;
+        }
         fire.cancel_pre_attack |= cleared.cancel_pre_attack;
         (
             if status > 0 { status as u32 } else { 0 },
@@ -495,6 +523,10 @@ impl Turret {
         )
     }
 
+    /// Whether the TurretMoveLoop plays (`startRotOrPitchSound`).
+    pub fn sound(&self) -> bool {
+        self.sound
+    }
     /// `TurretAI::recenterTurret`.
     pub fn recenter(&mut self, now: u32, next_mood_check: u32, rng: &mut Random) {
         self.bind(now, rng, None, next_mood_check, |machine, bound| {
@@ -537,6 +569,7 @@ mod tests {
             max_idle_scan_interval: 9_999_999,
             recenter_frames: 150,
             controlled_slots: 0b111,
+            fires_while_turning: false,
             pitch: None,
         }
     }

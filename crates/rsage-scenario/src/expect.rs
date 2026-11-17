@@ -129,6 +129,12 @@ pub struct Expectation {
     /// The music track the scripts last started (MUSIC_SET_TRACK).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<String>,
+    /// Move sounds started (`AIInternalMoveToState::startMoveSound` calls).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_sounds: Option<u32>,
+    /// Whether the turret's TurretMoveLoop plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turret_sound: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -281,6 +287,11 @@ impl Checker {
                         .as_ref()
                         .is_none_or(|m| music(world).is_some_and(|t| t == m))
                     && {
+                        let s = world.core().sounding(e.object).unwrap_or_default();
+                        e.move_sounds.is_none_or(|m| s.move_sounds == m)
+                            && e.turret_sound.is_none_or(|t| s.turret == t)
+                    }
+                    && {
                         let veterancy = world.core().veterancy_of(e.object);
                         e.experience
                             .is_none_or(|x| veterancy.is_some_and(|(xp, _)| xp == x))
@@ -326,6 +337,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.level.is_some()
                 || e.defeated.is_some()
                 || e.music.is_some()
+                || e.move_sounds.is_some()
+                || e.turret_sound.is_some()
                 || e.inside.is_some()
                 || e.clear_to.is_some()
                 || e.unseen_by.is_some()
@@ -405,6 +418,12 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(track) = music(world) {
         observed.push_str(&format!(" music {track}"));
+    }
+    if let Some(s) = world.core().sounding(id) {
+        observed.push_str(&format!(
+            " move sounds {} turret sound {}",
+            s.move_sounds, s.turret
+        ));
     }
     if let Some(v) = world
         .core()

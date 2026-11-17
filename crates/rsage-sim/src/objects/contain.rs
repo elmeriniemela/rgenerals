@@ -734,6 +734,15 @@ impl World {
         for selection in self.selections.values_mut() {
             selection.retain(|&s| s != rider);
         }
+        // OpenContain::onContaining's SoundEnter and doLoadSound (ParachuteContain
+        // overrides onContaining).
+        if !self.is_parachute(container) {
+            self.notices.push(Notice::Contained {
+                container,
+                rider,
+                sounds: !self.quiet_loads,
+            });
+        }
     }
     /// `TransportContain::update` and its OpenContain door timer.
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
@@ -755,6 +764,7 @@ impl World {
             self.objects[index].as_mut().unwrap().payload_created = true;
             let o = self.objects[index].as_ref().unwrap();
             let (player, position) = (o.actor.player, o.position);
+            self.quiet_loads = true;
             for _ in 0..*count {
                 if let Some(rider) = self.new_payload_object(unit, player, position, 0.0)
                     && self.can_enter(rider, id)
@@ -762,6 +772,7 @@ impl World {
                     self.add_to_contain(id, rider);
                 }
             }
+            self.quiet_loads = false;
         }
         // OverlordContain::onObjectCreated -> createPayload (here on the first update,
         // once the carrier is in the world).
@@ -771,6 +782,7 @@ impl World {
             self.objects[index].as_mut().unwrap().payload_created = true;
             let o = self.objects[index].as_ref().unwrap();
             let (player, position, angle) = (o.actor.player, o.position, o.angle);
+            self.quiet_loads = true;
             for unit in &overlord.payload {
                 if let Some(rider) = self.new_payload_object(unit, player, position, angle) {
                     if self.valid_container_for(id, rider, true) {
@@ -780,6 +792,7 @@ impl World {
                     }
                 }
             }
+            self.quiet_loads = false;
         }
         // TunnelContain::update: TunnelTracker::healObjects, per tunnel, as the source.
         if let Some(frames) = data.tunnel {
@@ -1286,6 +1299,10 @@ impl World {
         }
         if scatter {
             self.scatter_to_nearby_position(ci, ri);
+        }
+        // doUnloadSound and OpenContain::onRemoving's SoundExit and SoundFalling.
+        if !parachute {
+            self.notices.push(Notice::Removed { container, rider });
         }
     }
     /// TransportContain::onContaining/onRemoving. OpenContain subclasses such as

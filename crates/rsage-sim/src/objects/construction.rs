@@ -976,6 +976,7 @@ impl World {
                         self.score_structure_complete(task.target, rebuild);
                         self.notices.push(Notice::StructureComplete {
                             object: task.target,
+                            builder: id,
                         });
                         self.ai_structure_produced(task.target);
                         // handlePartitionCellMaintenance: the finished building looks

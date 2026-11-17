@@ -90,15 +90,20 @@ impl World {
     /// attemptDamage/attemptHealing's `onBodyDamageStateChange` for the damage modules
     /// (TransitionDamageFX): recorded for the client when the state changed. Health
     /// changed through `internalChangeHealth` alone (construction) records nothing.
-    pub(super) fn body_state_changed(&mut self, index: usize, before: f32, maximum: f32) {
+    pub(super) fn body_state_changed(
+        &mut self,
+        index: usize,
+        before: f32,
+        maximum: f32,
+    ) -> Option<BodyDamage> {
         let o = self.objects[index].as_ref().unwrap();
         if !o.has_body {
-            return;
+            return None;
         }
         let old = self.calc_damage_state(before, maximum);
         let new = self.damage_state(o);
         if old == new {
-            return;
+            return None;
         }
         let (id, template) = (o.actor.id, o.template);
         let mut transform = self.object_transform(id).unwrap_or(crate::matrix::IDENTITY);
@@ -112,6 +117,7 @@ impl World {
             new,
             transform,
         });
+        Some(new)
     }
     /// The damage state changes of this frame.
     pub fn transitions(&self) -> &[Transition] {

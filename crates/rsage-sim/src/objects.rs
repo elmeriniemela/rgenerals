@@ -1649,8 +1649,27 @@ pub enum Notice {
     },
     /// ProductionUpdate finished researching an upgrade.
     UpgradeComplete { object: u32, upgrade: String },
-    /// `Player::onStructureConstructionComplete`.
-    StructureComplete { object: u32 },
+    /// `Player::onStructureConstructionComplete`, with the dozer that finished it.
+    StructureComplete { object: u32, builder: u32 },
+    /// ActiveBody::attemptDamage changed the body damage state.
+    DamageState {
+        object: u32,
+        state: body::BodyDamage,
+    },
+    /// ActiveBody::attemptDamage's fear roll came up (`VoiceFear`).
+    Fear {
+        object: u32,
+        position: [f32; 3],
+        player: u32,
+    },
+    /// `OpenContain::addToContain`; `sounds` is `m_loadSoundsEnabled`.
+    Contained {
+        container: u32,
+        rider: u32,
+        sounds: bool,
+    },
+    /// `OpenContain::removeFromContainViaIterator`.
+    Removed { container: u32, rider: u32 },
     /// `SpecialPowerModule::aboutToDoSpecialPower`.
     PowerTriggered {
         object: u32,
@@ -1663,6 +1682,21 @@ pub enum Notice {
         position: [f32; 3],
         set: bool,
     },
+}
+/// What the client reads each frame for an object's sounds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sounding {
+    /// AIInternalMoveToState: the move sounds started so far and whether the move is on.
+    pub move_sounds: u32,
+    pub moving: bool,
+    /// TurretAI's rotation or pitch sound.
+    pub turret: bool,
+    /// JetAIUpdate's engines (`enableAmbientSound`), for a jet not produced at a
+    /// helipad.
+    pub engines: Option<bool>,
+    /// LANDING_IN_PROGRESS, and whether the jet is at or below the ground (the
+    /// landing state's zSlop 0.25).
+    pub landing: Option<bool>,
 }
 /// One `fireWeaponTemplate` call: who fired which slot at where.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1760,6 +1794,8 @@ pub struct World {
     powers_completed: Vec<(u32, String)>,
     /// The damage type of the hit whose onDie is running is DAMAGE_CRUSH.
     dying_from_crush: bool,
+    /// `enableLoadSounds(FALSE)` while a transport creates its payload.
+    quiet_loads: bool,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -2529,6 +2565,7 @@ impl World {
             powers_triggered: vec![],
             powers_completed: vec![],
             dying_from_crush: false,
+            quiet_loads: false,
             victory: None,
             dead_players: Default::default(),
             stub_updates: 0,
@@ -6924,6 +6961,32 @@ impl World {
             .expect("bounded helicopter force");
         self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
     }
+    /// The object's sound state for the client (`Sounding`).
+    pub fn sounding(&self, id: u32) -> Option<Sounding> {
+        let o = self.object(id)?;
+        let Some(ai) = o.ai.as_ref() else {
+            return Some(Sounding::default());
+        };
+        let motion = ai.motion();
+        let moving = motion.is_some_and(|m| m.is_moving());
+        let landing = ai.jet_landing();
+        let helipad = self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD");
+        let ground = self.ground_height(o.position[0], o.position[1]);
+        Some(Sounding {
+            move_sounds: motion.map_or(0, |m| m.move_sounds()),
+            moving,
+            turret: ai.turret_sound(),
+            engines: landing.filter(|_| !helipad).map(|_| {
+                ai.jet_takeoff_or_landing()
+                    || self.significantly_above_terrain(o)
+                    || moving
+                    || motion.is_some_and(|m| m.waiting_for_path())
+            }),
+            landing: landing
+                .filter(|&l| l)
+                .map(|_| o.position[2] - 0.25 <= ground),
+        })
+    }
     /// `FXList::doFXObj` (oriented) or `doFXPos` at the object.
     fn death_fx(&mut self, id: u32, fx: &str, orient: bool) {
         let Some(o) = self.object(id) else { return };
@@ -7649,8 +7712,11 @@ impl World {
         if died {
             victim.actor.death_tick = Some(tick);
         }
-        if damage > 0.0 {
-            self.body_state_changed(j, before, maximum);
+        if damage > 0.0
+            && let Some(state) = self.body_state_changed(j, before, maximum)
+        {
+            let object = self.objects[j].as_ref().unwrap().actor.id;
+            self.notices.push(Notice::DamageState { object, state });
         }
         let victim = self.objects[j].as_ref().unwrap();
         // setCorrectDamageState: a structure turning to rubble pathfinds as rubble
@@ -7751,10 +7817,20 @@ impl World {
         if health < before && damage_type == crate::damage_types::DamageType::Poison {
             self.poison_on_damage(j, damage, death);
         }
-        // ActiveBody::attemptDamage's fear check precedes onDie; audio itself is
-        // outside the core. Exact threshold hits intentionally consume no draw.
-        if before / maximum > 0.25 && health / maximum < 0.25 && health > 0.0 {
-            self.random.logic.int(0, 99);
+        // ActiveBody::attemptDamage's fear check precedes onDie; a 25% roll plays
+        // VoiceFear. Exact threshold hits intentionally consume no draw.
+        if before / maximum > 0.25
+            && health / maximum < 0.25
+            && health > 0.0
+            && self.random.logic.int(0, 99) < 25
+        {
+            let o = self.objects[j].as_ref().unwrap();
+            let (object, position, player) = (o.actor.id, o.position, o.actor.player);
+            self.notices.push(Notice::Fear {
+                object,
+                position,
+                player,
+            });
         }
         if died {
             // ActiveBody::attemptDamage: the killer is credited before onDie.

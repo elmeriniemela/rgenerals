@@ -1877,6 +1877,14 @@ impl Ai {
         }
         self.turret = Some(turret);
     }
+    /// Whether the turret's TurretMoveLoop plays.
+    pub fn turret_sound(&self) -> bool {
+        self.turret.as_ref().is_some_and(|t| t.sound())
+    }
+    /// LANDING_IN_PROGRESS, for a JetAIUpdate.
+    pub fn jet_landing(&self) -> Option<bool> {
+        self.s.jet.as_ref().map(|j| j.landing)
+    }
     /// `TurretAI::getTurretAngle` of the (single) turret, when present.
     pub fn turret_angle(&self) -> Option<f32> {
         self.turret.as_ref().map(|t| t.snapshot().angle)

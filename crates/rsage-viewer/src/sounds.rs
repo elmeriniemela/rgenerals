@@ -7,9 +7,10 @@ use crate::audio::{Audio, Event, Owner, last, sound};
 use crate::eva::Eva;
 use crate::particles::FxSound;
 use rsage_assets::data::{Catalog, Things, Value};
+use rsage_sim::objects::body::BodyDamage;
 use rsage_sim::objects::{Notice, World};
 use rsage_sim::players::Relationship;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A weapon's FireSound and FireSoundLoopTime (frames).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -66,7 +67,12 @@ pub enum Voice {
 pub struct Triggers {
     /// Per template index: its Voice*/Sound* fields and UnitSpecificSounds.
     fields: Vec<HashMap<String, String>>,
+    /// Per template index: the Voice*/Sound* fields set to NoSound (an event that
+    /// plays nothing, so no fallback applies).
+    silent: Vec<HashSet<String>>,
     per_unit: Vec<HashMap<String, String>>,
+    /// Per template index: its contain module's EnterSound and ExitSound.
+    contain: Vec<(Option<String>, Option<String>)>,
     /// Per template index, weapon set and slot.
     fire: Vec<Vec<[Fire; 3]>>,
     /// Per template index: whether its RadarPriority puts it on the radar (radar data).
@@ -87,6 +93,29 @@ pub struct Triggers {
     pub eva: Eva,
     radar: Radar,
     seen: Seen,
+    /// Per object: its drawable, move state and turret sounds.
+    units: HashMap<u32, Unit>,
+    /// Per container: OpenContain's m_lastLoadSoundFrame and m_lastUnloadSoundFrame.
+    loads: HashMap<u32, (Option<u32>, Option<u32>)>,
+}
+
+/// An object's ongoing sounds.
+#[derive(Default)]
+struct Unit {
+    /// Drawable::m_ambientSound (its event name) and its playing handle.
+    ambient: Option<String>,
+    handle: Option<u32>,
+    /// The body damage state the client last saw.
+    state: Option<BodyDamage>,
+    /// `m_ambientSoundEnabled`.
+    enabled: bool,
+    /// AIInternalMoveToState's started move sounds and `m_ambientPlayingHandle`.
+    move_sounds: u32,
+    move_loop: Option<u32>,
+    /// TurretAI::m_turretRotOrPitchSound's handle.
+    turret: Option<u32>,
+    /// JetTakeoffOrLandingState::m_landingSoundPlayed.
+    screeched: bool,
 }
 
 /// A SpecialPower template's type (`Enum`), initiate sounds and PublicTimer.
@@ -122,6 +151,7 @@ impl Power {
 }
 
 /// `RadarEventType` values the sounds compare.
+const RADAR_CONSTRUCTION: u8 = 1;
 const RADAR_UNDER_ATTACK: u8 = 2;
 const RADAR_UPGRADE: u8 = 5;
 const RADAR_FAKE: u8 = 9;
@@ -183,6 +213,8 @@ impl Triggers {
             }
         };
         let mut fields = vec![];
+        let mut silent = vec![];
+        let mut contain = vec![];
         let mut per_unit = vec![];
         let mut fire = vec![];
         let mut on_radar = vec![];
@@ -202,6 +234,32 @@ impl Triggers {
                     })
                     .unwrap_or_default(),
             );
+            silent.push(
+                thing
+                    .map(|th| {
+                        th.fields
+                            .iter()
+                            .filter(|(k, _)| k.starts_with("Voice") || k.starts_with("Sound"))
+                            .filter(|(_, v)| {
+                                crate::audio::tokens(v)
+                                    .first()
+                                    .is_some_and(|t| t.eq_ignore_ascii_case("NoSound"))
+                            })
+                            .map(|(k, _)| k.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            );
+            let module = thing.and_then(|th| {
+                th.behaviors
+                    .iter()
+                    .find(|m| m.module.name.ends_with("Contain"))
+            });
+            let module = module.map(|m| m.module.fields.as_slice()).unwrap_or(&[]);
+            contain.push((
+                sound(last(module, "EnterSound")),
+                sound(last(module, "ExitSound")),
+            ));
             per_unit.push(match thing.and_then(|th| th.field("UnitSpecificSounds")) {
                 Some(Value::Block { fields, .. }) => fields
                     .iter()
@@ -276,7 +334,9 @@ impl Triggers {
             .collect();
         Triggers {
             fields,
+            silent,
             per_unit,
+            contain,
             fire,
             on_radar,
             events: HashMap::new(),
@@ -289,6 +349,21 @@ impl Triggers {
             eva: Eva::load(catalog),
             radar: Radar::default(),
             seen: Seen::default(),
+            units: HashMap::new(),
+            loads: HashMap::new(),
+        }
+    }
+    /// A template field's event: `None` when empty, `Some(None)` for NoSound.
+    fn named(&self, template: usize, field: &str) -> Option<Option<String>> {
+        if self.silent.get(template).is_some_and(|s| s.contains(field)) {
+            return Some(None);
+        }
+        Some(Some(self.fields.get(template)?.get(field)?.clone()))
+    }
+    /// A copy of a template field's event played by an object.
+    fn once(&self, audio: &mut Audio, world: &World, template: usize, field: &str, id: u32) {
+        if let Some(Some(name)) = self.named(template, field) {
+            audio.add(&mut Event::object(&name, id), world);
         }
     }
     /// A MiscAudio event.
@@ -363,6 +438,7 @@ impl Triggers {
             event.player = fx.player;
             audio.add(&mut event, world);
         }
+        self.units(audio, world);
         self.observe(audio, world, local);
         let side = local
             .and_then(|l| world.players()?.player(l))
@@ -457,10 +533,18 @@ impl Triggers {
                     audio.add(&mut Event::object(&name, object), world);
                 }
             }
-            Notice::StructureComplete { object } => {
+            Notice::StructureComplete { object, builder } => {
                 let (Some(o), Some(local)) = (world.object(object), local) else {
                     return;
                 };
+                // DozerAIUpdate's build state: the local dozer's VoiceTaskComplete and
+                // a construction radar event.
+                if let Some(d) = world.object(builder)
+                    && d.actor.player == local
+                {
+                    self.once(audio, world, d.template, "VoiceTaskComplete", builder);
+                    self.radar.create(RADAR_CONSTRUCTION, frame, o.position);
+                }
                 let whose = Self::whose(world, local, o.actor.player);
                 // onStructureConstructionComplete: each superweapon family once.
                 let families: Vec<&str> = world
@@ -498,6 +582,72 @@ impl Triggers {
                     let mut event = Event::at(&name, at);
                     event.player = Some(player);
                     audio.add(&mut event, world);
+                }
+            }
+            Notice::DamageState { object, state } => {
+                // ActiveBody::attemptDamage: SoundOnDamaged / SoundOnReallyDamaged.
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                let field = match state {
+                    BodyDamage::Damaged => "SoundOnDamaged",
+                    BodyDamage::ReallyDamaged => "SoundOnReallyDamaged",
+                    _ => return,
+                };
+                self.once(audio, world, o.template, field, object);
+            }
+            Notice::Fear {
+                object,
+                position,
+                player,
+            } => {
+                let Some(o) = world.object(object) else {
+                    return;
+                };
+                if let Some(Some(name)) = self.named(o.template, "VoiceFear") {
+                    let mut e = Event::at(&name, position);
+                    e.player = Some(player);
+                    audio.add(&mut e, world);
+                }
+            }
+            Notice::Contained {
+                container,
+                rider: _,
+                sounds,
+            } => {
+                let Some(c) = world.object(container) else {
+                    return;
+                };
+                if !sounds {
+                    return;
+                }
+                let template = c.template;
+                // OpenContain::onContaining, then doLoadSound once a frame.
+                self.once(audio, world, template, "SoundEnter", container);
+                let last = &mut self.loads.entry(container).or_default().0;
+                if *last != Some(frame) {
+                    *last = Some(frame);
+                    if let Some(name) = self.contain.get(template).and_then(|c| c.0.clone()) {
+                        audio.add(&mut Event::object(&name, container), world);
+                    }
+                }
+            }
+            Notice::Removed { container, rider } => {
+                let Some(c) = world.object(container) else {
+                    return;
+                };
+                let template = c.template;
+                // doUnloadSound once a frame, then OpenContain::onRemoving.
+                let last = &mut self.loads.entry(container).or_default().1;
+                if *last != Some(frame) {
+                    *last = Some(frame);
+                    if let Some(name) = self.contain.get(template).and_then(|c| c.1.clone()) {
+                        audio.add(&mut Event::object(&name, container), world);
+                    }
+                }
+                self.once(audio, world, template, "SoundExit", container);
+                if let Some(r) = world.object(rider) {
+                    self.once(audio, world, r.template, "SoundFalling", rider);
                 }
             }
             Notice::RallyPoint {
@@ -565,6 +715,162 @@ impl Triggers {
         if let Some(name) = self.misc.get(structure).cloned() {
             self.statically(audio, world, site, &name, |e| e.player = local);
         }
+    }
+    /// `Drawable::startAmbientSound(dt)`: the damage state's ambient sound, else the
+    /// pristine one for DAMAGED/REALLY_DAMAGED; a global or critical sound always
+    /// starts, any other only within its maximum range of the microphone.
+    #[allow(clippy::too_many_arguments)]
+    fn start_ambient(
+        &self,
+        audio: &mut Audio,
+        world: &World,
+        u: &mut Unit,
+        id: u32,
+        template: usize,
+        state: BodyDamage,
+        only_permanent: bool,
+    ) {
+        if let Some(h) = u.handle.take() {
+            audio.remove(h);
+        }
+        let field = match state {
+            BodyDamage::Pristine => "SoundAmbient",
+            BodyDamage::Damaged => "SoundAmbientDamaged",
+            BodyDamage::ReallyDamaged => "SoundAmbientReallyDamaged",
+            BodyDamage::Rubble => "SoundAmbientRubble",
+        };
+        let chosen = match self.named(template, field) {
+            None if matches!(state, BodyDamage::Damaged | BodyDamage::ReallyDamaged) => {
+                self.named(template, "SoundAmbient")
+            }
+            chosen => chosen,
+        };
+        let Some(chosen) = chosen else {
+            return;
+        };
+        let Some(name) = chosen else {
+            u.ambient = Some("NoSound".into());
+            return;
+        };
+        let Some(info) = audio.bank.info(&name).cloned() else {
+            // The missing-sound DEBUG_CRASH path drops m_ambientSound.
+            u.ambient = None;
+            return;
+        };
+        u.ambient = Some(name.clone());
+        let permanent = info.control & crate::audio::AC_LOOP != 0 && info.loop_count == 0;
+        if only_permanent && !permanent {
+            return;
+        }
+        let near = world.object(id).is_some_and(|o| {
+            let l = audio.listener_position();
+            let d: f32 = (0..3).map(|i| (o.position[i] - l[i]).powi(2)).sum();
+            d < info.max_range * info.max_range
+        });
+        if info.has_type(crate::audio::ST_GLOBAL)
+            || info.priority == crate::audio::AP_CRITICAL
+            || near
+        {
+            u.handle = Some(audio.add(&mut Event::object(&name, id), world));
+        }
+    }
+    /// Each object's ongoing sounds: the drawable's ambient sound (created, damage
+    /// state changes, JetAIUpdate's engines and Drawable::update's restart of a
+    /// permanent sound), AIInternalMoveToState's move sounds, TurretAI's rotation
+    /// sound and the jet landing's wheel screech.
+    fn units(&mut self, audio: &mut Audio, world: &World) {
+        let mut units = std::mem::take(&mut self.units);
+        let mut seen = HashMap::new();
+        for o in world.objects() {
+            let (id, template) = (o.actor.id, o.template);
+            let mut u = units.remove(&id).unwrap_or(Unit {
+                enabled: true,
+                ..Unit::default()
+            });
+            let s = world.sounding(id).unwrap_or_default();
+            let state = world.body_damage(id).unwrap_or(BodyDamage::Pristine);
+            let enabled = s.engines.unwrap_or(true);
+            if u.state.is_none() {
+                // Drawable's constructor or onLevelStart.
+                self.start_ambient(audio, world, &mut u, id, template, state, false);
+            } else if u.state != Some(state) {
+                // reactToBodyDamageStateChange ignores the enabled flag.
+                self.start_ambient(audio, world, &mut u, id, template, state, false);
+            } else if enabled && u.enabled {
+                let playing = u.handle.is_some_and(|h| audio.is_playing(h));
+                if u.ambient.is_some() && !playing {
+                    self.start_ambient(audio, world, &mut u, id, template, state, true);
+                }
+            }
+            u.state = Some(state);
+            if enabled != u.enabled {
+                u.enabled = enabled;
+                if enabled {
+                    self.start_ambient(audio, world, &mut u, id, template, state, false);
+                } else if let Some(h) = u.handle.take() {
+                    audio.remove(h);
+                }
+            }
+            if s.move_sounds != u.move_sounds {
+                u.move_sounds = s.move_sounds;
+                if let Some(h) = u.move_loop.take() {
+                    audio.remove(h);
+                }
+                let (start, looped) = if state > BodyDamage::Damaged {
+                    ("SoundMoveStartDamaged", "SoundMoveLoopDamaged")
+                } else {
+                    ("SoundMoveStart", "SoundMoveLoop")
+                };
+                match self.named(template, start) {
+                    Some(Some(name)) => {
+                        audio.add(&mut Event::object(&name, id), world);
+                    }
+                    Some(None) => {}
+                    None => {
+                        if let Some(Some(name)) = self.named(template, looped) {
+                            u.move_loop = Some(audio.add(&mut Event::object(&name, id), world));
+                        }
+                    }
+                }
+            }
+            if !s.moving
+                && let Some(h) = u.move_loop.take()
+            {
+                audio.remove(h);
+            }
+            let turning = u.turret.is_some_and(|h| audio.is_playing(h));
+            if s.turret && !turning {
+                if let Some(name) = self.sound(template, Voice::PerUnit("TurretMoveLoop")) {
+                    u.turret = Some(audio.add(&mut Event::object(name, id), world));
+                }
+            } else if !s.turret
+                && turning
+                && let Some(h) = u.turret.take()
+            {
+                audio.remove(h);
+            }
+            match s.landing {
+                Some(true) if !u.screeched => {
+                    u.screeched = true;
+                    if let Some(mut e) = self.misc("AircraftWheelScreech") {
+                        e.owner = Owner::Position(o.position);
+                        audio.add(&mut e, world);
+                    }
+                }
+                None => u.screeched = false,
+                _ => {}
+            }
+            seen.insert(id, u);
+        }
+        // Destroyed objects: Drawable's destructor, AIInternalMoveToState::onExit and
+        // TurretAI's destructor stop their sounds.
+        for u in units.into_values() {
+            for h in [u.handle, u.move_loop, u.turret].into_iter().flatten() {
+                audio.remove(h);
+            }
+        }
+        self.units = seen;
+        self.loads.retain(|id, _| world.object(*id).is_some());
     }
     /// The client's reads each frame and the sounds of their edges.
     fn observe(&mut self, audio: &mut Audio, world: &World, local: Option<u32>) {
@@ -744,6 +1050,8 @@ impl Triggers {
         self.eva.reset();
         self.radar = Radar::default();
         self.seen = Seen::default();
+        self.units.clear();
+        self.loads.clear();
     }
 }
 
@@ -821,6 +1129,90 @@ End
         );
     }
 
+    /// Synthetic, source-derived: Drawable's ambient sound starts with each object;
+    /// OpenContain plays the container's SoundEnter per rider but its module
+    /// EnterSound once a frame, and neither while load sounds are disabled (a created
+    /// payload); ActiveBody's new DAMAGED state plays SoundOnDamaged.
+    #[test]
+    fn ambient_contain_and_damage_sounds() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioSettings
+  SampleCount2D = 16
+End
+AudioEvent Hum
+  Sounds = tone
+  Control = loop
+  Type = ui global everyone
+End
+AudioEvent Enter
+  Sounds = tone
+  Type = ui everyone
+End
+AudioEvent Load
+  Sounds = tone
+  Type = ui everyone
+End
+AudioEvent Hurt
+  Sounds = tone
+  Type = ui everyone
+End
+Object AmericaInfantryRanger
+  SoundAmbient = Hum
+  SoundEnter = Enter
+  SoundOnDamaged = Hurt
+  SoundOnReallyDamaged = NoSound
+  Behavior = TransportContain ModuleTag_T
+    EnterSound = Load
+  End
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic2.ini")
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(1),
+        };
+        audio.set_local(Some(1));
+        let world = player.world.core();
+        let mut frame = |audio: &mut Audio, notices: Vec<Notice>| {
+            let pending = Pending {
+                notices,
+                ..Pending::default()
+            };
+            triggers.frame(audio, world, pending, Some(1));
+            audio.update(world, &listener);
+            let mut names: Vec<String> =
+                audio.playing_2d().into_iter().map(str::to_owned).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(frame(&mut audio, vec![]), ["Hum", "Hum", "Hum"]);
+        let enter = |container, sounds| Notice::Contained {
+            container,
+            rider: 7,
+            sounds,
+        };
+        let damaged = |state| Notice::DamageState { object: 7, state };
+        let notices = vec![
+            enter(91, true),
+            enter(91, true),
+            enter(42, false),
+            damaged(BodyDamage::Damaged),
+            damaged(BodyDamage::ReallyDamaged),
+        ];
+        assert_eq!(
+            frame(&mut audio, notices),
+            ["Enter", "Enter", "Hum", "Hum", "Hum", "Hurt", "Load"]
+        );
+    }
+
     /// Stock data: the Crusader's voices and gun, Eva.ini's USA messages, MiscAudio
     /// and the Particle Cannon's timer resolve; the owner alone hears a selection voice
     /// and script music streams.
@@ -865,6 +1257,41 @@ End
             attack.map(String::as_str),
             Some("RadarNotifyStructureUnderAttack")
         );
+        // The unit sounds: move start, turret loop, ambient, task complete, enter and
+        // fear; the Raptor's rubble ambient is NoSound.
+        let field = |unit: &str, f: &str| {
+            let t = prepared
+                .templates
+                .iter()
+                .position(|t| t.name == unit)
+                .unwrap();
+            triggers
+                .named(t, f)
+                .map(|n| n.unwrap_or_else(|| "NoSound".into()))
+        };
+        for (unit, f, name) in [
+            (
+                "AmericaTankCrusader",
+                "SoundMoveStart",
+                "CrusaderTankMoveStart",
+            ),
+            ("AmericaJetRaptor", "SoundAmbient", "RaptorAmbientLoop"),
+            ("AmericaJetRaptor", "SoundAmbientRubble", "NoSound"),
+            (
+                "AmericaVehicleDozer",
+                "VoiceTaskComplete",
+                "DozerUSAVoiceBuildComplete",
+            ),
+            ("AmericaVehicleHumvee", "SoundEnter", "HumveeEnter"),
+            ("AmericaInfantryRanger", "VoiceFear", "RangerVoiceFear"),
+        ] {
+            assert_eq!(field(unit, f).as_deref(), Some(name), "{unit} {f}");
+        }
+        assert_eq!(
+            voice(Voice::PerUnit("TurretMoveLoop")).as_deref(),
+            Some("TurretMoveLoop")
+        );
+        assert!(triggers.misc.contains_key("AircraftWheelScreech"));
         let cannon = &triggers.powers["SuperweaponParticleUplinkCannon"];
         assert!(cannon.public_timer);
         assert_eq!(cannon.superweapon(), Some("PARTICLECANNON"));

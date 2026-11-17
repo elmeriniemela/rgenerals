@@ -159,6 +159,7 @@ fn single_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
         max_idle_scan_interval: uint(data, "MaxIdleScanInterval", 9_999_999),
         recenter_frames,
         controlled_slots,
+        fires_while_turning: boolean(data, "FiresWhileTurning", false),
         // TurretAIData: DEFAULT_PITCH_RATE is 0.01 radians per frame; pitch angles
         // default to zero.
         pitch: boolean(data, "AllowsPitch", false).then(|| rsage_sim::turret::Pitch {

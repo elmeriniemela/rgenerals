@@ -749,6 +749,10 @@ impl<'a> Audio<'a> {
         handle
     }
     /// `ThePlayerList->getLocalPlayer()` for the sounds added before the next update.
+    /// `getListenerPosition`: the microphone.
+    pub fn listener_position(&self) -> [f32; 3] {
+        self.microphone
+    }
     pub fn set_local(&mut self, local: Option<u32>) {
         self.local = local;
     }

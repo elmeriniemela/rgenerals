@@ -11,11 +11,12 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next finish the audio port ([VIEWER](VIEWER.md#audio) not-ported list): drawable
-ambient sounds (`Drawable` AmbientSound and TimeBetweenDrawableSounds), locomotor move
-sounds (AIStates SoundMoveStart/SoundMoveLoop and their damaged variants), ActiveBody
-damage and fear voices, turret rotation, dozer building, jet and contain enter/exit
-sounds. Play-test reports within the [milestone 6 checklist](PLAN.md#milestones) take
+Next port the USA-specific state sounds left in the [VIEWER](VIEWER.md#audio)
+not-ported list: the Strategy Center's BattlePlanUpdate pack/unpack/idle and
+announcement sounds, ParticleUplinkCannonUpdate's power-up, unpack, firing and
+annihilation sounds, the Comanche's and Raptor's slow-death loops
+(HelicopterSlowDeathBehavior, JetSlowDeathBehavior) and ParachuteContain's sound.
+Play-test reports within the [milestone 6 checklist](PLAN.md#milestones) take
 precedence. Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
