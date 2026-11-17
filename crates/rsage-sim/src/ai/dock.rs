@@ -229,7 +229,11 @@ impl<W: World> DockBound<'_, '_, W> {
                     return false;
                 }
                 self.with_dock(|d| d.boxes -= 1);
+                let remaining = self.with_dock(|d| d.boxes).unwrap_or(0);
                 if self.truck.as_deref_mut().unwrap().gain_one_box() {
+                    if remaining == 0 {
+                        self.depleted_voice();
+                    }
                     let destroy = self
                         .with_dock(|d| d.boxes == 0 && d.spec.delete_when_empty)
                         .unwrap();
@@ -244,6 +248,37 @@ impl<W: World> DockBound<'_, '_, W> {
                     false
                 }
             }
+        }
+    }
+    /// gainOneBox's last box: SuppliesDepletedVoice unless the best other warehouse
+    /// is within a quarter of the scan distance.
+    fn depleted_voice(&mut self) {
+        let truck = self.truck.as_deref().unwrap().clone();
+        let position = self.ctx.position;
+        let best = super::truck::find_best(
+            self.world,
+            &truck,
+            self.id,
+            position,
+            crate::supply::DockKind::Warehouse,
+        );
+        let scan = truck.spec.scan_distance
+            * if self.world.computer_controlled(self.id) {
+                2.0
+            } else {
+                1.0
+            };
+        let far = best.and_then(|b| self.world.facts(b)).is_none_or(|f| {
+            let d: f32 = (0..3).map(|i| (position[i] - f.position[i]).powi(2)).sum();
+            d.sqrt() > scan / 4.0
+        });
+        if far {
+            let source = crate::objects::SoundSource::Module {
+                module: "SupplyTruckAIUpdate|ChinookAIUpdate|WorkerAIUpdate",
+                field: "SuppliesDepletedVoice",
+                require: "SuppliesDepletedVoice",
+            };
+            self.effects.sounds.push(source);
         }
     }
     /// RepairDockUpdate::action: the rate is fixed by the first docker after the last

@@ -8,7 +8,7 @@ use crate::eva::Eva;
 use crate::particles::FxSound;
 use rsage_assets::data::{Catalog, Things, Value};
 use rsage_sim::objects::body::BodyDamage;
-use rsage_sim::objects::{Notice, World};
+use rsage_sim::objects::{Notice, SoundSource, World};
 use rsage_sim::players::Relationship;
 use std::collections::{HashMap, HashSet};
 
@@ -73,6 +73,8 @@ pub struct Triggers {
     per_unit: Vec<HashMap<String, String>>,
     /// Per template index: its contain module's EnterSound and ExitSound.
     contain: Vec<(Option<String>, Option<String>)>,
+    modules: Vec<HashMap<(String, String), String>>,
+    module_loops: HashMap<(u32, SoundSource), u32>,
     /// Per template index, weapon set and slot.
     fire: Vec<Vec<[Fire; 3]>>,
     /// Per template index: whether its RadarPriority puts it on the radar (radar data).
@@ -215,6 +217,7 @@ impl Triggers {
         let mut fields = vec![];
         let mut silent = vec![];
         let mut contain = vec![];
+        let mut modules = vec![];
         let mut per_unit = vec![];
         let mut fire = vec![];
         let mut on_radar = vec![];
@@ -246,6 +249,24 @@ impl Triggers {
                                     .is_some_and(|t| t.eq_ignore_ascii_case("NoSound"))
                             })
                             .map(|(k, _)| k.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            );
+            modules.push(
+                thing
+                    .map(|th| {
+                        th.behaviors
+                            .iter()
+                            .rev()
+                            .flat_map(|m| {
+                                m.module.fields.iter().filter_map(|e| {
+                                    Some((
+                                        (m.module.name.clone(), e.token.clone()),
+                                        sound(Some(&e.value))?,
+                                    ))
+                                })
+                            })
                             .collect()
                     })
                     .unwrap_or_default(),
@@ -337,6 +358,8 @@ impl Triggers {
             silent,
             per_unit,
             contain,
+            modules,
+            module_loops: HashMap::new(),
             fire,
             on_radar,
             events: HashMap::new(),
@@ -438,6 +461,14 @@ impl Triggers {
             event.player = fx.player;
             audio.add(&mut event, world);
         }
+        self.module_loops.retain(|(id, _), handle| {
+            if world.object(*id).is_some() {
+                true
+            } else {
+                audio.remove(*handle);
+                false
+            }
+        });
         self.units(audio, world);
         self.observe(audio, world, local);
         let side = local
@@ -464,10 +495,74 @@ impl Triggers {
             "ENEMY"
         }
     }
+    /// Resolve the event on the template that owned the logic module at the call.
+    fn source<'s>(&'s self, template: usize, source: &'s SoundSource) -> Option<&'s str> {
+        match source {
+            SoundSource::Field(f) => self.fields.get(template)?.get(*f).map(String::as_str),
+            SoundSource::PerUnit(f) => self.per_unit.get(template)?.get(*f).map(String::as_str),
+            SoundSource::Misc(f) => self.misc.get(*f).map(String::as_str),
+            SoundSource::Named(name) => Some(name.as_str()),
+            SoundSource::Module {
+                module,
+                field,
+                require,
+            } => {
+                let fields = self.modules.get(template)?;
+                module.split('|').find_map(|module| {
+                    fields
+                        .get(&(module.to_string(), require.to_string()))
+                        .filter(|s| !s.is_empty())?;
+                    fields
+                        .get(&(module.to_string(), field.to_string()))
+                        .map(String::as_str)
+                })
+            }
+        }
+    }
     /// One logic call site.
     fn notice(&mut self, audio: &mut Audio, world: &World, notice: Notice, local: Option<u32>) {
         let frame = world.tick();
         match notice {
+            Notice::Sound {
+                object,
+                template,
+                source,
+                at,
+                player,
+            } => {
+                if let Some(name) = self.source(template, &source) {
+                    let mut e =
+                        at.map_or_else(|| Event::object(name, object), |p| Event::at(name, p));
+                    e.player = player;
+                    audio.add(&mut e, world);
+                }
+            }
+            Notice::Loop {
+                object,
+                template,
+                source,
+                on,
+            } => {
+                let key = (object, source);
+                if let Some(handle) = self.module_loops.remove(&key) {
+                    audio.remove(handle);
+                }
+                if on && let Some(name) = self.source(template, &key.1) {
+                    let mut e = Event::object(name, object);
+                    // This original sound belongs to the moving orbital laser drawable.
+                    if matches!(
+                        key.1,
+                        SoundSource::Module {
+                            field: "GroundAnnihilationSoundLoop",
+                            ..
+                        }
+                    ) {
+                        e.owner = Owner::Beam(object);
+                    }
+                    let handle = audio.add(&mut e, world);
+                    self.module_loops.insert(key, handle);
+                }
+            }
             Notice::Produced { object, first } => {
                 let Some(o) = world.object(object) else {
                     return;
@@ -1047,6 +1142,7 @@ impl Triggers {
     }
     pub fn reset(&mut self) {
         self.looping.clear();
+        self.module_loops.clear();
         self.eva.reset();
         self.radar = Radar::default();
         self.seen = Seen::default();
@@ -1086,11 +1182,13 @@ End
         let mut triggers = Triggers::load(&catalog, &player.templates);
         let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
         let bank = crate::audio::Bank::load(&catalog);
+
         let mut audio = crate::audio::tests::toned(&vfs, bank);
         let listener = crate::audio::Listener {
             ground: [0.0; 3],
             camera: [0.0, 0.0, 300.0],
             local: Some(2),
+            view: None,
         };
         for _ in 0..60 {
             player.single_step();
@@ -1178,6 +1276,7 @@ End
             ground: [0.0; 3],
             camera: [0.0, 0.0, 300.0],
             local: Some(1),
+            view: None,
         };
         audio.set_local(Some(1));
         let world = player.world.core();
@@ -1211,6 +1310,71 @@ End
             frame(&mut audio, notices),
             ["Enter", "Enter", "Hum", "Hum", "Hum", "Hurt", "Load"]
         );
+    }
+
+    /// Synthetic module data: preserve the pack/unpack gate, resolve named loops,
+    /// stop them at the logic call, and clear their handles on restart.
+    #[test]
+    fn module_loops_resolve_stop_and_reset() {
+        let mut catalog = crate::eva::tests::catalog();
+        catalog
+            .load_file(
+                b"
+AudioEvent Crash
+  Sounds = tone
+  Type = ui global everyone
+  Control = loop
+End
+Object AmericaInfantryRanger
+  Behavior = JetSlowDeathBehavior CrashTag
+    DeathLoopSound = Crash
+  End
+  Behavior = BattlePlanUpdate PlanTag
+    BombardmentPlanPackSoundName = Crash
+    BombardmentPlanUnpackSoundName = NoSound
+  End
+End
+",
+                "Data/INI/SyntheticModule.ini",
+            )
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let world = player.world.core();
+        let template = world.object(7).unwrap().template;
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let gate = SoundSource::Module {
+            module: "BattlePlanUpdate",
+            field: "BombardmentPlanPackSoundName",
+            require: "BombardmentPlanUnpackSoundName",
+        };
+        assert!(triggers.source(template, &gate).is_none());
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(1),
+            view: None,
+        };
+        let notice = |on| Notice::Loop {
+            object: 7,
+            template,
+            source: SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),
+            on,
+        };
+        triggers.notice(&mut audio, world, notice(true), Some(1));
+        audio.update(world, &listener);
+        assert_eq!(audio.playing_2d(), ["Crash"]);
+        triggers.notice(&mut audio, world, notice(false), Some(1));
+        crate::audio::tests::render(&audio, 250);
+        audio.update(world, &listener);
+        assert!(audio.playing_2d().is_empty());
+        assert!(triggers.module_loops.is_empty());
+        triggers.notice(&mut audio, world, notice(true), Some(1));
+        assert_eq!(triggers.module_loops.len(), 1);
+        triggers.reset();
+        audio.reset();
+        assert!(triggers.module_loops.is_empty());
     }
 
     /// Stock data: the Crusader's voices and gun, Eva.ini's USA messages, MiscAudio
@@ -1296,6 +1460,76 @@ End
         assert!(cannon.public_timer);
         assert_eq!(cannon.superweapon(), Some("PARTICLECANNON"));
         let bank = crate::audio::Bank::load(&catalog);
+        for (unit, module, fields) in [
+            (
+                "AmericaStrategyCenter",
+                "BattlePlanUpdate",
+                &[
+                    "BombardmentPlanUnpackSoundName",
+                    "BombardmentPlanPackSoundName",
+                    "BombardmentAnnouncementName",
+                    "HoldTheLinePlanUnpackSoundName",
+                    "HoldTheLinePlanPackSoundName",
+                    "HoldTheLineAnnouncementName",
+                    "SearchAndDestroyPlanUnpackSoundName",
+                    "SearchAndDestroyPlanPackSoundName",
+                    "SearchAndDestroyPlanIdleLoopSoundName",
+                    "SearchAndDestroyAnnouncementName",
+                ][..],
+            ),
+            (
+                "AmericaParticleCannonUplink",
+                "ParticleUplinkCannonUpdate",
+                &[
+                    "PoweringUpSoundLoop",
+                    "UnpackToIdleSoundLoop",
+                    "FiringToPackSoundLoop",
+                    "GroundAnnihilationSoundLoop",
+                ][..],
+            ),
+            (
+                "AmericaVehicleComanche",
+                "HelicopterSlowDeathBehavior",
+                &["SoundDeathLoop"][..],
+            ),
+            (
+                "AmericaParachute",
+                "ParachuteContain",
+                &["ParachuteOpenSound"][..],
+            ),
+            (
+                "AmericaVehicleChinook",
+                "SupplyTruckAIUpdate|ChinookAIUpdate|WorkerAIUpdate",
+                &["SuppliesDepletedVoice"][..],
+            ),
+        ] {
+            let t = prepared
+                .templates
+                .iter()
+                .position(|t| t.name == unit)
+                .unwrap();
+            for field in fields {
+                let source = SoundSource::module(module, field);
+                let name = triggers
+                    .source(t, &source)
+                    .unwrap_or_else(|| panic!("{unit} {field}"));
+                assert!(bank.info(name).is_some(), "{unit} {field}: {name}");
+            }
+        }
+        // Stock Raptor leaves DeathLoopSound commented out; do not invent one.
+        let raptor = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaJetRaptor")
+            .unwrap();
+        assert!(
+            triggers
+                .source(
+                    raptor,
+                    &SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound")
+                )
+                .is_none()
+        );
         for name in [
             "EvaUSA_UnitLost",
             "RadarNotifyStructureUnderAttack",
@@ -1310,12 +1544,33 @@ End
         assert_eq!((gun.min_range, gun.max_range), (175.0, 800.0));
         assert_eq!(bank.settings.samples_3d, 25);
         assert_eq!(bank.settings.fade_frames, 60);
+        for name in [
+            "SliderSFXVolume",
+            "SliderVoiceVolume",
+            "SliderMusicVolume",
+            "ButtonAccept",
+            "ButtonBack",
+            "ButtonDefaults",
+            "SFXVolumeLabel",
+            "VoiceVolumeLabel",
+            "MusicVolumeLabel",
+        ] {
+            assert!(
+                prepared
+                    .control_bar
+                    .windows
+                    .iter()
+                    .any(|w| w.name == format!("OptionsMenu.wnd:{name}")),
+                "{name}"
+            );
+        }
         let world = prepared.initial.core();
         let mut audio = Audio::new(vfs, bank, false);
         let listener = crate::audio::Listener {
             ground: [0.0; 3],
             camera: [0.0, -200.0, 300.0],
             local: Some(1),
+            view: None,
         };
         audio.update(world, &listener);
         let mut select = Event::new("CrusaderTankVoiceSelect");

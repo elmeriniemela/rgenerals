@@ -76,6 +76,7 @@ pub struct Info {
     pub decay: Vec<String>,
     pub min_range: f32,
     pub max_range: f32,
+    pub low_pass_cutoff: f32,
 }
 impl Info {
     fn empty(kind: Kind) -> Info {
@@ -97,6 +98,7 @@ impl Info {
             decay: vec![],
             min_range: 0.0,
             max_range: 0.0,
+            low_pass_cutoff: 0.0,
         }
     }
     pub fn has_type(&self, bits: u32) -> bool {
@@ -123,6 +125,7 @@ impl Info {
                 "LoopCount" => self.loop_count = real.map_or(self.loop_count, |l| l as i32),
                 "MinRange" => self.min_range = real.unwrap_or(self.min_range),
                 "MaxRange" => self.max_range = real.unwrap_or(self.max_range),
+                "LowPassCutoff" => self.low_pass_cutoff = real.unwrap_or(self.low_pass_cutoff),
                 "Priority" => {
                     if let Value::Index(i) = e.value {
                         self.priority = i.clamp(0, 4) as u8;
@@ -213,6 +216,8 @@ pub struct Settings {
     pub min_volume: f32,
     /// The preferred sound, 3-D sound, speech and music volumes.
     pub volumes: [f32; 4],
+    pub relative: f32,
+    pub defaults: [f32; 3],
     pub microphone_height: f32,
     pub microphone_percent: f32,
     pub zoom_range: [f32; 2],
@@ -266,6 +271,12 @@ impl Settings {
             volumes: [
                 sound,
                 sound_3d,
+                real("DefaultSpeechVolume", 0.7),
+                real("DefaultMusicVolume", 0.55),
+            ],
+            relative,
+            defaults: [
+                real("DefaultSoundVolume", 0.8).max(real("Default3DSoundVolume", 0.8)),
                 real("DefaultSpeechVolume", 0.7),
                 real("DefaultMusicVolume", 0.55),
             ],
@@ -339,6 +350,8 @@ pub enum Owner {
     None,
     Position([f32; 3]),
     Object(u32),
+    /// The Particle Cannon laser, rather than its uplink.
+    Beam(u32),
     /// The owner died; the sound stays where it was.
     Dead([f32; 3]),
 }
@@ -435,6 +448,14 @@ impl Event {
         match self.owner {
             Owner::None => None,
             Owner::Position(p) | Owner::Dead(p) => Some(p),
+            Owner::Beam(id) => {
+                if let Some(p) = world.particle_beam_position(id) {
+                    self.last_position = p;
+                } else {
+                    self.owner = Owner::Dead(self.last_position);
+                }
+                Some(self.last_position)
+            }
             Owner::Object(id) => {
                 match world.object(id) {
                     Some(o) => self.last_position = o.position,
@@ -540,6 +561,8 @@ pub struct Listener {
     pub ground: [f32; 3],
     pub camera: [f32; 3],
     pub local: Option<u32>,
+    /// Tactical camera projection, in view coordinates.
+    pub view: Option<[[f32; 4]; 5]>,
 }
 
 /// The audio device (silent without one) and the manager state.
@@ -564,6 +587,8 @@ pub struct Audio<'a> {
     /// The listener's facing on the ground (`m_listenerOrientation`).
     facing: [f32; 2],
     local: Option<u32>,
+    view: Option<[[f32; 4]; 5]>,
+    preferences: [f32; 3],
     disallow_speech: bool,
     /// The scripts' last music request (its serial) that has been played.
     music_serial: Option<u32>,
@@ -572,6 +597,7 @@ pub struct Audio<'a> {
 impl<'a> Audio<'a> {
     pub fn new(vfs: &'a VirtualFileSystem, bank: Bank, output: bool) -> Self {
         let volumes = bank.settings.volumes;
+        let preferences = bank.settings.defaults;
         Audio {
             vfs,
             mixer: if output {
@@ -593,10 +619,44 @@ impl<'a> Audio<'a> {
             microphone: [0.0; 3],
             facing: [0.0, 1.0],
             local: None,
+            view: None,
+            preferences,
             disallow_speech: false,
             music_serial: None,
             bank,
         }
+    }
+    pub fn preferences(&self) -> [f32; 3] {
+        self.preferences
+    }
+    /// OptionsMenu apply: one SFX slider preserves Relative2DVolume's balance.
+    pub fn set_preferences(&mut self, values: [f32; 3]) {
+        self.preferences = values.map(|v| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        });
+        let [sound, voice, music] = self.preferences;
+        let relative = self.bank.settings.relative;
+        self.volumes = [
+            sound * (1.0 + relative.min(0.0)),
+            sound * (1.0 - relative.max(0.0)),
+            voice,
+            music,
+        ];
+    }
+    fn off_screen(&self, pos: [f32; 3]) -> bool {
+        let Some([eye, right, up, forward, projection]) = self.view else {
+            return false;
+        };
+        let point = [pos[0], pos[2], pos[1]];
+        let dot = |v: [f32; 4]| (0..3).map(|i| (point[i] - eye[i]) * v[i]).sum::<f32>();
+        let z = dot(forward);
+        z <= projection[2]
+            || (dot(right) * projection[0]).abs() > z
+            || (dot(up) * projection[1]).abs() > z
     }
     fn exists(&mut self, path: &str) -> bool {
         let vfs = self.vfs;
@@ -967,6 +1027,17 @@ impl<'a> Audio<'a> {
             p.event.pitch
         };
         p.voice = Some(self.mixer.start(clip, gain, pitch));
+        // Miles initFilters3D: only at sample start, and only off screen.
+        if p.channel == Channel::Sample3D
+            && p.event.info().low_pass_cutoff > 0.0
+            && p.event
+                .current_position(world)
+                .is_some_and(|pos| self.off_screen(pos))
+            && let Some(voice) = p.voice
+        {
+            self.mixer
+                .set_low_pass(voice, p.event.info().low_pass_cutoff);
+        }
         self.queue_next(p);
         true
     }
@@ -1245,6 +1316,7 @@ impl<'a> Audio<'a> {
     /// camera, to the desired height or the maximum fraction of the way; and the zoom
     /// volume of 3-D sounds (`set3DVolumeAdjustment`).
     fn listen(&mut self, l: &Listener) {
+        self.view = l.view;
         let s = &self.bank.settings;
         let to_camera = [0, 1, 2].map(|i| l.camera[i] - l.ground[i]);
         let scale = if l.camera[2] <= s.microphone_height || to_camera[2] <= 0.0 {
@@ -1477,6 +1549,104 @@ pub(crate) mod tests {
         audio.mixer.render(&mut vec![0.0; frames * 2]);
     }
 
+    /// Source-derived OptionsMenu balance and live channel gains; synthetic tones.
+    #[test]
+    fn volume_preferences_scale_live_channels() {
+        let vfs = VirtualFileSystem::empty();
+        let player = crate::playback::tests::playback();
+        let world = player.world.core();
+        let mut audio = audio(&vfs, vec![info("UI", ST_UI, AC_LOOP, 2, 0)]);
+        audio.bank.settings.relative = 0.25;
+        let listener = Listener {
+            ground: [0.0; 3],
+            camera: [0.0, -100.0, 100.0],
+            local: Some(1),
+            view: None,
+        };
+        audio.add(&mut Event::new("UI"), world);
+        audio.update(world, &listener);
+        for relative in [-0.25, 0.25] {
+            audio.bank.settings.relative = relative;
+            audio.set_preferences([0.4, 0.2, 0.1]);
+            audio.update(world, &listener);
+            let expected = if relative < 0.0 {
+                [0.3, 0.4, 0.2, 0.1]
+            } else {
+                [0.4, 0.3, 0.2, 0.1]
+            };
+            for (actual, expected) in audio.volumes.into_iter().zip(expected) {
+                assert!((actual - expected).abs() < 1e-6);
+            }
+            let mut out = [0.0; 2];
+            audio.mixer.render(&mut out);
+            assert!((out[0] - expected[0] * 0.5).abs() < 1e-6);
+            // Speech and music use separate stream gains.
+            for (kind, expected) in [(Kind::Streaming, 0.2), (Kind::Music, 0.1)] {
+                let mut p = audio.sounds.remove(0);
+                p.channel = Channel::Stream;
+                Arc::make_mut(p.event.info.as_mut().unwrap()).kind = kind;
+                assert_eq!(audio.gains(&mut p, world), [expected; 2]);
+                p.channel = Channel::Sample;
+                audio.sounds.push(p);
+            }
+        }
+        audio.set_preferences([0.0; 3]);
+        audio.update(world, &listener);
+        let mut out = [1.0; 2];
+        audio.mixer.render(&mut out);
+        assert_eq!(out, [0.0; 2]);
+    }
+
+    /// Source-derived initFilters3D admission: only off-screen positional samples
+    /// are muffled, once when they start; moving the view keeps that filter.
+    #[test]
+    fn low_pass_applies_at_off_screen_sample_start() {
+        let vfs = VirtualFileSystem::empty();
+        let player = crate::playback::tests::playback();
+        let world = player.world.core();
+        for (types, position, filtered) in [
+            (ST_WORLD, [200.0, 100.0, 0.0], true),
+            (ST_WORLD, [0.0, 100.0, 0.0], false),
+            (ST_UI, [200.0, 100.0, 0.0], false),
+        ] {
+            let mut info = info("Muffled", types, AC_LOOP, 2, 0);
+            Arc::make_mut(&mut info).low_pass_cutoff = 0.1;
+            let mut audio = audio(&vfs, vec![info]);
+            let mut listener = Listener {
+                ground: [0.0; 3],
+                camera: [0.0, -100.0, 100.0],
+                local: Some(1),
+                view: Some([
+                    [0.0; 4],
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [1.0, 1.0, 0.01, 0.0],
+                ]),
+            };
+            audio.update(world, &listener);
+            audio.add(&mut Event::at("Muffled", position), world);
+            audio.update(world, &listener);
+            let mut p = match filtered || types == ST_WORLD {
+                true => audio.sounds_3d.remove(0),
+                false => audio.sounds.remove(0),
+            };
+            let gain = audio.gains(&mut p, world)[1];
+            let mut out = [0.0; 2];
+            audio.mixer.render(&mut out);
+            let alpha = if filtered {
+                1.0 - (-std::f32::consts::PI * 0.1).exp()
+            } else {
+                1.0
+            };
+            assert!((out[1] / (0.5 * gain) - alpha).abs() < 1e-5);
+            listener.view = None;
+            audio.listen(&listener);
+            audio.mixer.render(&mut out);
+            assert!((out[1] / (0.5 * gain) - alpha * (2.0 - alpha)).abs() < 1e-5);
+        }
+    }
+
     /// Synthetic, source-derived: SoundManager::canPlayNow and MilesAudioManager's
     /// lists. An INTERRUPT event at its Limit replaces its oldest instance; a full 2-D
     /// sample set gives way to a higher priority; the 3-D volume falls off as
@@ -1500,6 +1670,7 @@ pub(crate) mod tests {
             ground: [950.0, 1350.0, 0.0],
             camera: [950.0, 1350.0, 1000.0],
             local: Some(1),
+            view: None,
         };
         audio.update(world, &listener);
         let handles: Vec<u32> = (0..3)

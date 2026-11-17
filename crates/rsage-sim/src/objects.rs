@@ -144,6 +144,10 @@ pub enum BodyLife {
     /// ARMORSET_SECOND_LIFE armor set.
     Undead { max_health: f32 },
 }
+/// CrushDieModuleData's default sound percents.
+fn crush_percents() -> [i32; 3] {
+    [100; 3]
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModuleData {
@@ -474,11 +478,14 @@ pub enum ModuleData {
         power: String,
     },
     /// CrushDie: a crush death crushes the end nearest the crusher (or all of it) and
-    /// may sound a car alarm; `sounds` tells which crush types have one.
+    /// may sound a car alarm; `sounds` tells which crush types have one and `percents`
+    /// their chance.
     CrushDie {
         tag: String,
         mux: death::DieMux,
         sounds: [bool; 3],
+        #[serde(default = "crush_percents")]
+        percents: [i32; 3],
     },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
@@ -1342,6 +1349,8 @@ pub struct Object {
     passengers_fire_upgrade: bool,
     /// ParticleUplinkCannonUpdate's beam in progress.
     beam: Option<payload::Beam>,
+    cannon_status: payload::CannonStatus,
+    cannon_beam_sound: bool,
     /// FlammableUpdate's state.
     flame: payload::FlameState,
     /// The running SpecialAbilityUpdate.
@@ -1670,6 +1679,22 @@ pub enum Notice {
     },
     /// `OpenContain::removeFromContainViaIterator`.
     Removed { container: u32, rider: u32 },
+    /// An `addAudioEvent` call site: the object (its template as it was), the sound's
+    /// source, and a position and player index when the site sets them.
+    Sound {
+        object: u32,
+        template: usize,
+        source: SoundSource,
+        at: Option<[f32; 3]>,
+        player: Option<u32>,
+    },
+    /// A call site's looping sound started or stopped (its playing handle per object).
+    Loop {
+        object: u32,
+        template: usize,
+        source: SoundSource,
+        on: bool,
+    },
     /// `SpecialPowerModule::aboutToDoSpecialPower`.
     PowerTriggered {
         object: u32,
@@ -1682,6 +1707,35 @@ pub enum Notice {
         position: [f32; 3],
         set: bool,
     },
+}
+/// Where a call site's sound comes from; the client resolves the event name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SoundSource {
+    /// A ThingTemplate Voice*/Sound* field.
+    Field(&'static str),
+    /// A UnitSpecificSounds entry.
+    PerUnit(&'static str),
+    /// A MiscAudio field.
+    Misc(&'static str),
+    /// A field of the template's first module of this name, played only when the
+    /// `require` field names an event (the original tests that field).
+    Module {
+        module: &'static str,
+        field: &'static str,
+        require: &'static str,
+    },
+    /// An event by name.
+    Named(String),
+}
+impl SoundSource {
+    /// A module field tested by itself.
+    pub fn module(module: &'static str, field: &'static str) -> Self {
+        SoundSource::Module {
+            module,
+            field,
+            require: field,
+        }
+    }
 }
 /// What the client reads each frame for an object's sounds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -2883,6 +2937,8 @@ impl World {
             locomotor_upgrade: false,
             passengers_fire_upgrade: false,
             beam: None,
+            cannon_status: payload::CannonStatus::default(),
+            cannon_beam_sound: false,
             flame: Default::default(),
             ability: None,
             hunt_button: None,
@@ -6382,15 +6438,22 @@ impl World {
                     let airborne = p[2] - self.ground_height(p[0], p[1]) > -9.0 * gravity;
                     if let Some(list) = if airborne { air } else { ground } {
                         self.create_ocl(&list, id);
+                        // EjectPilotDie: VoiceEject (the owner hears it) and SoundEject.
+                        let player = self.object(id).map(|o| o.actor.player);
+                        self.sound(id, SoundSource::PerUnit("VoiceEject"), Some(p), player);
+                        self.sound(id, SoundSource::PerUnit("SoundEject"), Some(p), None);
                     }
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
                 }
-                ModuleData::CrushDie { mux, sounds, .. }
-                    if mux.applicable(death, level, &status) && self.dying_from_crush =>
-                {
-                    self.crush_die(index, killer, sounds);
+                ModuleData::CrushDie {
+                    mux,
+                    sounds,
+                    percents,
+                    ..
+                } if mux.applicable(death, level, &status) && self.dying_from_crush => {
+                    self.crush_die(index, killer, sounds, percents);
                 }
                 ModuleData::PowerCompletionDie { mux, power, .. }
                     if mux.applicable(death, level, &status) =>
@@ -6483,7 +6546,13 @@ impl World {
     /// CrushDie::onDie with crushLocationCheck: the crush point (center, front or back
     /// at half the major radius along the victim's heading) nearest the crusher, among
     /// the uncrushed ones; a crushed end makes the other a total crush.
-    fn crush_die(&mut self, index: usize, killer: Option<u32>, sounds: [bool; 3]) {
+    fn crush_die(
+        &mut self,
+        index: usize,
+        killer: Option<u32>,
+        sounds: [bool; 3],
+        percents: [i32; 3],
+    ) {
         const TOTAL: usize = 0;
         const BACK: usize = 1;
         const FRONT: usize = 2;
@@ -6518,9 +6587,9 @@ impl World {
             }
         };
         let Some(crush) = crush else { return };
-        if sounds[crush] {
-            // The percent roll; the alarm itself plays outside the core.
-            self.random.logic.int(0, 99);
+        if sounds[crush] && self.random.logic.int(0, 99) < percents[crush] {
+            let field = ["TotalCrushSound", "BackEndCrushSound", "FrontEndCrushSound"][crush];
+            self.sound(id, SoundSource::module("CrushDie", field), None, None);
         }
         let c = &mut self.objects[index].as_mut().unwrap().conditions;
         c.front_crushed = crush == TOTAL || crush == FRONT;
@@ -6716,6 +6785,9 @@ impl World {
             .unwrap()
             .entry(id)
             .map_or(0.0, |e| e.angle);
+        // The death loop (SoundDeathLoop) until the ground is hit.
+        let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
+        self.sound_loop(id, source, true);
         if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
             state.heli = Some(death::HeliState {
                 orbit: 1,
@@ -6811,6 +6883,8 @@ impl World {
             let ground = self.ground_height(position[0], position[1]);
             if position[2] <= ground + 1.0 {
                 h.hit_ground_frame = now;
+                let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
+                self.sound_loop(id, source, false);
                 self.objects[index]
                     .as_mut()
                     .unwrap()
@@ -6854,6 +6928,11 @@ impl World {
         if let Some(ocl) = &jet.ocl_initial {
             self.create_ocl(ocl, id);
         }
+        self.sound_loop(
+            id,
+            SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),
+            true,
+        );
         if self.objects[index].as_ref().unwrap().ai.is_none() {
             return;
         }
@@ -6885,6 +6964,11 @@ impl World {
         if j.on_ground_frame == 0 {
             // Bridge layers are not ported: the height is above the terrain.
             if position[2] - self.ground_height(position[0], position[1]) <= 0.0 {
+                self.sound_loop(
+                    id,
+                    SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),
+                    false,
+                );
                 if let Some(ocl) = &jet.ocl_hit_ground {
                     self.create_ocl(ocl, id);
                 }
@@ -6960,6 +7044,48 @@ impl World {
             )
             .expect("bounded helicopter force");
         self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
+    }
+    /// An `addAudioEvent` call for the object (`Notice::Sound`).
+    pub(super) fn sound(
+        &mut self,
+        object: u32,
+        source: SoundSource,
+        at: Option<[f32; 3]>,
+        player: Option<u32>,
+    ) {
+        self.sound_of(object, object, source, at, player);
+    }
+    /// An `addAudioEvent` call for `object` with a sound of `owner`'s template.
+    pub(super) fn sound_of(
+        &mut self,
+        object: u32,
+        owner: u32,
+        source: SoundSource,
+        at: Option<[f32; 3]>,
+        player: Option<u32>,
+    ) {
+        let Some(template) = self.object(owner).map(|o| o.template) else {
+            return;
+        };
+        self.notices.push(Notice::Sound {
+            object,
+            template,
+            source,
+            at,
+            player,
+        });
+    }
+    /// A looping sound's `addAudioEvent` or `removeAudioEvent` (`Notice::Loop`).
+    pub(super) fn sound_loop(&mut self, object: u32, source: SoundSource, on: bool) {
+        let Some(template) = self.object(object).map(|o| o.template) else {
+            return;
+        };
+        self.notices.push(Notice::Loop {
+            object,
+            template,
+            source,
+            on,
+        });
     }
     /// The object's sound state for the client (`Sounding`).
     pub fn sounding(&self, id: u32) -> Option<Sounding> {
@@ -7140,6 +7266,9 @@ impl World {
     }
     /// The jet states' world changes, in the order the states make them.
     fn apply_jet_effects(&mut self, id: u32, effects: &ai::Effects) {
+        for source in &effects.sounds {
+            self.sound(id, source.clone(), None, None);
+        }
         let Some(index) = self.index(id) else { return };
         if effects.reload_countermeasures {
             self.reload_countermeasures(index);
@@ -7170,6 +7299,8 @@ impl World {
                 .unwrap()
                 .conditions
                 .jet_afterburner = on;
+            // friend_enableAfterburners: the Afterburner loop.
+            self.sound_loop(id, SoundSource::PerUnit("Afterburner"), on);
         }
         if let Some(allow) = effects.jet_air_loco {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {

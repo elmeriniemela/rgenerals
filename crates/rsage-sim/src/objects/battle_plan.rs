@@ -164,6 +164,8 @@ impl World {
         let data = data.clone();
         let mut s = o.battle_plan;
         if Self::effectively_dead(o) {
+            let id = o.actor.id;
+            self.battle_plan_sounds(id, s.status, Status::Idle, s.current);
             self.set_battle_plan(index, &data, 0);
             return SLEEP_FOREVER;
         }
@@ -171,6 +173,7 @@ impl World {
             return SLEEP_NONE;
         }
         let animation = |plan: u8| data.animation[usize::from(plan.max(1)) - 1];
+        let old = s.status;
         match s.status {
             Status::Idle => {
                 if s.desired != 0 {
@@ -221,10 +224,60 @@ impl World {
                 s.next_ready = now + data.idle;
             }
         }
+        if s.status != old {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            self.battle_plan_sounds(id, old, s.status, s.current);
+        }
         let affecting = self.objects[index].as_ref().unwrap().battle_plan.affecting;
         s.affecting = affecting;
         self.objects[index].as_mut().unwrap().battle_plan = s;
         SLEEP_NONE
+    }
+    /// `BattlePlanUpdate::setStatus`'s sounds: the old status's loop stops, the new one
+    /// starts (a pack sound plays only when the plan's unpack sound is named, as the
+    /// original tests), and unpacking announces the plan at the building.
+    fn battle_plan_sounds(&mut self, id: u32, old: Status, new: Status, plan: u8) {
+        const M: &str = "BattlePlanUpdate";
+        let [unpack, pack, announce] = match plan {
+            1 => [
+                "BombardmentPlanUnpackSoundName",
+                "BombardmentPlanPackSoundName",
+                "BombardmentAnnouncementName",
+            ],
+            2 => [
+                "HoldTheLinePlanUnpackSoundName",
+                "HoldTheLinePlanPackSoundName",
+                "HoldTheLineAnnouncementName",
+            ],
+            3 => [
+                "SearchAndDestroyPlanUnpackSoundName",
+                "SearchAndDestroyPlanPackSoundName",
+                "SearchAndDestroyAnnouncementName",
+            ],
+            _ => return,
+        };
+        let idle = "SearchAndDestroyPlanIdleLoopSoundName";
+        let pack = SoundSource::Module {
+            module: M,
+            field: pack,
+            require: unpack,
+        };
+        match old {
+            Status::Unpacking => self.sound_loop(id, SoundSource::module(M, unpack), false),
+            Status::Active if plan == 3 => self.sound_loop(id, SoundSource::module(M, idle), false),
+            Status::Packing => self.sound_loop(id, pack.clone(), false),
+            _ => {}
+        }
+        match new {
+            Status::Unpacking => {
+                self.sound_loop(id, SoundSource::module(M, unpack), true);
+                let at = self.object(id).map(|o| o.position);
+                self.sound(id, SoundSource::module(M, announce), at, None);
+            }
+            Status::Active if plan == 3 => self.sound_loop(id, SoundSource::module(M, idle), true),
+            Status::Packing => self.sound_loop(id, pack, true),
+            _ => {}
+        }
     }
     /// `BattlePlanUpdate::setBattlePlan`: remove the old plan's bonuses, paralyze the army
     /// when a plan ends, grant the new one's.

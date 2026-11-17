@@ -86,6 +86,7 @@ struct Voice {
     pitch: f32,
     gain: [f32; 2],
     ended: bool,
+    low_pass: Option<(f32, [f32; 2])>,
 }
 impl Voice {
     /// The next source frame, moving on to the queued clips.
@@ -116,8 +117,16 @@ impl Voice {
                 }
             };
             let t = self.fraction as f32;
-            o[0] += (a[0] + (b[0] - a[0]) * t) * self.gain[0];
-            o[1] += (a[1] + (b[1] - a[1]) * t) * self.gain[1];
+            let mut frame = [0, 1].map(|i| a[i] + (b[i] - a[i]) * t);
+            if let Some((alpha, state)) = &mut self.low_pass {
+                for i in 0..2 {
+                    state[i] += *alpha * (frame[i] - state[i]);
+                }
+                frame = *state;
+            }
+            for i in 0..2 {
+                o[i] += frame[i] * self.gain[i];
+            }
             let rate = self.reader.as_ref().map_or(RATE, Reader::rate);
             self.fraction += f64::from(rate) * f64::from(self.pitch) / f64::from(RATE);
             while self.fraction >= 1.0 {
@@ -190,6 +199,7 @@ impl Mixer {
             pitch,
             gain,
             ended: false,
+            low_pass: None,
         });
         id
     }
@@ -204,6 +214,12 @@ impl Mixer {
     /// Drop the queued clips; the current one plays out.
     pub fn clear_queue(&self, id: u64) {
         self.with(id, |v| v.queue.clear());
+    }
+    /// Software stand-in for Miles' occlusion filter: cutoff as a fraction of
+    /// Nyquist, with independent stereo history kept across queued loop portions.
+    pub fn set_low_pass(&self, id: u64, cutoff: f32) {
+        let alpha = 1.0 - (-std::f32::consts::PI * cutoff.clamp(0.0, 1.0)).exp();
+        self.with(id, |v| v.low_pass = Some((alpha, [0.0; 2])));
     }
     pub fn set_gain(&self, id: u64, gain: [f32; 2]) {
         self.with(id, |v| v.gain = gain);
@@ -272,6 +288,38 @@ impl Source for Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Synthetic DSP evidence: muffling reduces high-frequency energy, preserves
+    /// stereo separation, and carries its history across queued portions.
+    #[test]
+    fn low_pass_muffles_queued_stereo_samples() {
+        let clip = || {
+            Clip::Pcm(Arc::new(Pcm {
+                rate: RATE,
+                channels: 2,
+                samples: (0..200)
+                    .flat_map(|i| [if i % 2 == 0 { 0.5 } else { -0.5 }, 0.0])
+                    .collect(),
+            }))
+        };
+        let mixer = Mixer::headless();
+        let id = mixer.start(clip(), [1.0; 2], 1.0);
+        mixer.append(id, clip());
+        mixer.set_low_pass(id, 0.1);
+        let mut out = vec![0.0; 700];
+        mixer.render(&mut out);
+        assert!(out.chunks_exact(2).all(|f| f[1] == 0.0));
+        let amplitude = out
+            .chunks_exact(2)
+            .skip(100)
+            .map(|f| f[0].abs())
+            .fold(0.0, f32::max);
+        assert!(amplitude > 0.01 && amplitude < 0.1, "{amplitude}");
+        assert!(
+            (out[398] - out[402]).abs() < 1e-5,
+            "no filter reset between clips"
+        );
+    }
 
     fn tone(frames: usize, rate: u32) -> Clip {
         Clip::Pcm(Arc::new(Pcm {

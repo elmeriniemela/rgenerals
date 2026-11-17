@@ -28,7 +28,15 @@ pub fn vfs() -> Option<&'static VirtualFileSystem> {
 /// `[object, percent]` for synthetic initial damage; `allowed_boundaries` optionally
 /// rejects any reached boundary other than its listed names; `scripts` (script lists) replace
 /// the world's scripts; other keys pass through.
-pub fn play(mut setup: serde_json::Value) {
+pub fn play(setup: serde_json::Value) {
+    play_observing(setup, |_, _| {});
+}
+
+/// Observe completed logic frames without giving the observer access to the world.
+fn play_observing(
+    mut setup: serde_json::Value,
+    mut observe: impl FnMut(u32, &[rsage_sim::objects::Notice]),
+) {
     use serde_json::{Value, json};
     let Some(vfs) = vfs() else { return };
     let s = setup.as_object_mut().unwrap();
@@ -106,6 +114,7 @@ pub fn play(mut setup: serde_json::Value) {
     for _ in 0..ticks {
         world.step(|_| {});
         checker.observe(&world);
+        observe(world.core().tick(), world.core().notices());
     }
     let failures: Vec<String> = checker
         .outcomes
@@ -140,4 +149,38 @@ pub fn play(mut setup: serde_json::Value) {
             world.core().script_engine().map(|e| &e.unported)
         );
     }
+}
+
+/// Stock-data audio evidence: each module call's frame, owner, field and loop state.
+#[allow(dead_code)]
+pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bool>)> {
+    use rsage_sim::objects::{Notice, SoundSource};
+    let mut sounds = vec![];
+    let mut active = std::collections::HashSet::new();
+    play_observing(setup, |tick, notices| {
+        for n in notices {
+            let (object, source, on) = match n {
+                Notice::Sound { object, source, .. } => (*object, source, None),
+                Notice::Loop {
+                    object, source, on, ..
+                } => (*object, source, Some(*on)),
+                _ => continue,
+            };
+            if let SoundSource::Module { field, .. } = source {
+                let key = (object, *field);
+                let audible = match on {
+                    Some(true) => {
+                        active.insert(key);
+                        true
+                    }
+                    Some(false) => active.remove(&key),
+                    None => true,
+                };
+                if audible {
+                    sounds.push((tick, object, (*field).to_owned(), on));
+                }
+            }
+        }
+    });
+    sounds
 }

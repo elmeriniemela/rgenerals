@@ -3,7 +3,7 @@
 //! with ResourceGatheringManager's dock selection. Original source copyright
 //! Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: the depleted-supplies voice, WorkerAIUpdate's idle hook and
+//! Explicit boundaries: WorkerAIUpdate's idle hook and
 //! slave army behavior. Computer players use the original doubled scan radius.
 use super::{AI_DOCK, AI_IDLE, Ai, CommandSource, Effects, World};
 use crate::geometry::boundary_distance;
@@ -130,7 +130,7 @@ fn relative_cost<W: World>(
 }
 
 /// ResourceGatheringManager::findBestSupplyWarehouse / findBestSupplyCenter.
-fn find_best<W: World>(
+pub(super) fn find_best<W: World>(
     world: &W,
     truck: &Truck,
     query: u32,

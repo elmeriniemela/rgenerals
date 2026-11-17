@@ -308,17 +308,26 @@ sites.
 | Admission | `SoundManager::canPlayNow`: MaxRange and SHROUDED culls (not GLOBAL or CRITICAL), `violatesVoice`, `doesViolateLimit` with the INTERRUPT kill handle, SampleCount2D/3D, `isPlayingLowerPriority` | `Audio::can_play_now` |
 | Playing | `MilesAudioManager::processRequestList` (Delay), `playAudioEvent`, `killLowestPrioritySoundImmediately`, `processPlayingList` (3-D volume, dead owners stop, MinSampleVolume cull), `notifyOfAudioCompletion` (loops, Attack/Sound/Decay, music streams loop), `stopAudioEvent` (a stopped loop finishes its clip and decay), `processFadingList` over TimeToFadeAudio | `Audio::update` |
 | 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
+| Muffling | `MilesAudioManager::initFilters3D`: LowPassCutoff on an off-screen 3-D sample at start, retained across its queued clips | `Audio::off_screen`, `Mixer::set_low_pass` |
+| Options | `OptionsMenu` SFX, voice and music sliders; Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings; Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 | Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, ActiveBody's damage-state change and fear roll, finished research, `onStructureConstructionComplete` with its dozer, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT, OpenContain's add and remove); the client decides from its local player | `World::notices`, `Triggers::notice` |
 | Unit sounds | ActiveBody SoundOnDamaged/SoundOnReallyDamaged and the 25% VoiceFear roll (from the logic random stream); DozerAIUpdate's VoiceTaskComplete and construction radar event for the local dozer; OpenContain SoundEnter/SoundExit/SoundFalling and the contain module's EnterSound/ExitSound once a frame, silent while a transport creates its payload; AIInternalMoveToState SoundMoveStart, else SoundMoveLoop until onExit (the Damaged variants when worse than DAMAGED; a NoSound start plays no loop); TurretAI's TurretMoveLoop while a turn or pitch step falls short of its goal (FiresWhileTurning keeps it for three frames after a shot); JetTakeoffOrLandingState's AircraftWheelScreech once a landing reaches the ground | `Triggers::notice`, `Triggers::units`, `World::sounding` |
+| Module sounds | `BattlePlanUpdate::setStatus` stops the old plan loop and starts pack/unpack, announces on unpack and idles under Search and Destroy (pack is gated by the unpack field, as in the original); `ParticleUplinkCannonUpdate::setLogicalStatus` power-up/unpack/fire loops and the orbital laser's GroundAnnihilationSoundLoop at the moving beam, stopped on decay/death; `HelicopterSlowDeathBehavior` SoundDeathLoop and `JetSlowDeathBehavior` DeathLoopSound from falling to ground impact; `ParachuteContain` ParachuteOpenSound on the rider when the chute opens | `Notice::Sound`, `Notice::Loop`, `Triggers::notice`, `Owner::Beam` |
+| Other logic sounds | SupplyTruck/Chinook/WorkerAIUpdate SuppliesDepletedVoice on the last box unless another warehouse is nearby; JetAIUpdate VoiceLowFuel while circling a dead airfield and Afterburner; EjectPilotDie VoiceEject/SoundEject; DeployStyleAIUpdate Deploy/Undeploy; CrushDie's alarm with its sound percent; FlammableUpdate's BurningSoundName loop | `World::sound`, `World::sound_loop`, `ai::Effects` |
 | Ambient | Drawable `startAmbientSound` at creation and on each damage-state change (that ignores the enabled flag, as the original does): the state's SoundAmbient field, else the pristine one for DAMAGED/REALLY_DAMAGED; GLOBAL or CRITICAL sounds always start, others within MaxRange of the microphone. `Drawable::update` restarts a stopped looping-forever sound; JetAIUpdate's engines (`enableAmbientSound`) follow takeoff, landing, height, movement and path waits for jets not produced at a helipad, starting on | `Triggers::start_ambient`, `Triggers::units` |
 | EVA | `Eva::update`/`processPlayingMessages` over Eva.ini: checks start from `setShouldPlay` (LowPower from the player's power), the highest priority plays a random sound of the local side when no EVA speech plays, TimeBetweenChecksMS rest, ExpirationTimeMS expiry, nothing before frame 2. Requests: UnitLost/BuildingLost (not self-inflicted), BaseUnderAttack, GeneralLevelUp, UpgradeComplete (without a ResearchSound), InsufficientFunds at placement, superweapon detected, launched and ready (public timers) as own, ally or enemy | `eva::Eva` |
 | Radar | `Radar::tryEvent` over the last 64 events, with the original's unparenthesized distance (any recent same-type event counts as close, so one under-attack event per ten seconds); `tryUnderAttackEvent`'s sounds for actual damage from another player to a local object with a visible RadarPriority (units other than harvesters use the structure sound, as the original does) | `sounds::Radar`, `Triggers::under_attack` |
 | Feedback | RallyPointSet/UnableToSetRallyPoint; ResearchSound and the upgrade's UnitSpecificSound; InitiateSound and InitiateAtLocationSound; MiscAudio money deposit/withdraw, UnitPromoted, Building/Vehicle Disabled/Reenabled for power, EMP, subdual and hacking | `Triggers::notice`, `Triggers::observe` |
 | Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
-Approximations: the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
+The Options button opens the audio controls from OptionsMenu.wnd. Accepted volumes
+persist in `artifacts/audio-options.json`; the installed game's preferences stay read-only.
+Stock Raptor data leaves DeathLoopSound commented out, so it has no extra falling loop.
+
+Approximations: LowPassCutoff uses a software one-pole filter in place of Miles'
+occlusion curve; the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
 sample; `processPlayingList` runs once per rendered frame; random choices use a
 viewer-local generator, not the audio random stream; streams ignore PitchShift as Miles
 does. Enter answers VoiceEnter without the heal-pad, garrison and hostile variants, and
@@ -332,22 +341,27 @@ picks its sound afresh rather than continuing the template's rotation.
 
 Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; radar
 online/offline (radar is not modelled); crate, defector, lock-on and cheer sounds; the
-radar's visual events; map-customized and script-toggled ambient sounds; slow-death
-loops (helicopter and jet crashes), parachute, train, bridge, battle-plan and
-superweapon state sounds; tunnel and cave unload sounds; the options' volume sliders and
-LowPassCutoff occlusion. TimeBetweenDrawableSounds is parsed but unused by the original.
+radar's visual events; map-customized and script-toggled ambient sounds; train and
+bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 
-Evidence: synthetic `audio::tests` (limits, priorities, rolloff, loops),
+Evidence is source-derived at the call sites above, with synthetic `audio::tests`
+(limits, priorities, rolloff, loops, volume gains and off-screen filter admission),
 `mixer::tests`, `eva::tests` (priority, waiting, expiry, rest, low power),
 `sounds::tests::under_attack_sounds_follow_the_radar_events`,
-`sounds::tests::ambient_contain_and_damage_sounds` and
+`sounds::tests::ambient_contain_and_damage_sounds`,
+`sounds::tests::module_loops_resolve_stop_and_reset`,
+`scene::tests::audio_options_hit_controls_and_clamp_dragging` and
 `playback::tests::ticks_collect_shot_sounds`; local integration
 `sounds::tests::stock_sounds_resolve_and_play`, which resolves the Crusader's voices and
-gun, the USA unit sound fields, Eva.ini's USA messages, MiscAudio and the Particle
-Cannon's timer, plays a
+gun, the USA unit and module sound fields, Eva.ini's USA messages, MiscAudio, the Particle
+Cannon's timer and the stock options controls, plays a
 selection voice for its owner only and streams Game_USA_01 without a device; stock-data gameplay
 `skirmish::skirmish_music_scripts_follow_the_usa_playlist` for the scripted playlist and
 `combat::crusader_move_and_turret_sounds` for the move and turret sound state.
+Stock-data gameplay also checks tick-anchored module sound transitions in
+`base::strategy_center_plan`, `aircraft::particle_cannon`,
+`aircraft::veteran_comanche_pilot_parachutes_down` and `aircraft::raptor_shot_down`.
+Headless evidence does not assess the listening experience; that needs a user play-test.
 
 ## Particles
 

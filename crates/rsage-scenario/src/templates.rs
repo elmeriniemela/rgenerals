@@ -83,10 +83,11 @@ const INTERFACE_TEXT: [&str; 12] = [
 ];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
 /// `ControlBarPopupDescription`).
-const LAYOUTS: [&str; 3] = [
+const LAYOUTS: [&str; 4] = [
     "window/controlbar.wnd",
     "window/generalsexppoints.wnd",
     "window/controlbarpopupdescription.wnd",
+    "window/menus/optionsmenu.wnd",
 ];
 pub struct Store {
     pub(crate) catalog: Catalog,

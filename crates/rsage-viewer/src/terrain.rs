@@ -165,7 +165,7 @@ impl Camera {
         let v = self.vectors();
         [0, 1, 2].map(|i| [v[i][0], v[i][1], v[i][2]])
     }
-    fn vectors(&self) -> [[f32; 4]; 5] {
+    pub fn vectors(&self) -> [[f32; 4]; 5] {
         let eye = [
             self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
             self.target[1] + self.distance * self.elevation.sin(),

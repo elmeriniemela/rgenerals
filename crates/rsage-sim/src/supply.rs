@@ -127,7 +127,7 @@ impl Truck {
         self.boxes -= 1;
         true
     }
-    /// gainOneBox without the depleted-voice scan (audio is unported).
+    /// gainOneBox; the dock action makes the depleted-voice scan.
     pub fn gain_one_box(&mut self) -> bool {
         if self.boxes >= self.spec.max_boxes {
             return false;

@@ -333,6 +333,7 @@ End
             ground: [0.0; 3],
             camera: [0.0, 0.0, 300.0],
             local: Some(1),
+            view: None,
         };
         let local = Some((1, "America"));
         let step = |player: &mut crate::playback::Playback, audio: &mut Audio, eva: &mut Eva| {

@@ -412,7 +412,10 @@ fn supply_drop_zone() {
 /// The Particle Cannon fires across an enemy War Factory: a slow beam burns through it.
 #[test]
 fn particle_cannon() {
-    play(json!({
+    if crate::common::vfs().is_none() {
+        return;
+    }
+    let sounds = crate::common::play_sounds(json!({
         "money": [[1, 0], [2, 0]],
         "objects": [
             [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
@@ -426,8 +429,25 @@ fn particle_cannon() {
         "expect": [
             {"tick": 7300, "object": 4, "see": "The War Factory stands untouched as the cannon is ordered to fire", "health": 2000.0},
             {"tick": 7500, "object": 4, "see": "The beam has burned through the War Factory", "removed": true},
+            {"tick": 7900, "object": 4, "see": "The factory stays destroyed after the beam and firing loops finish", "removed": true},
         ],
     }));
+    assert_eq!(
+        sounds
+            .into_iter()
+            .filter(|(_, object, _, _)| *object == 1)
+            .collect::<Vec<_>>(),
+        vec![
+            (6850, 1, "PoweringUpSoundLoop".into(), Some(true)),
+            (7000, 1, "UnpackToIdleSoundLoop".into(), Some(true)),
+            (7201, 1, "PoweringUpSoundLoop".into(), Some(false)),
+            (7301, 1, "UnpackToIdleSoundLoop".into(), Some(false)),
+            (7301, 1, "FiringToPackSoundLoop".into(), Some(true)),
+            (7376, 1, "GroundAnnihilationSoundLoop".into(), Some(true)),
+            (7677, 1, "GroundAnnihilationSoundLoop".into(), Some(false)),
+            (7736, 1, "FiringToPackSoundLoop".into(), Some(false)),
+        ]
+    );
 }
 
 /// A Helix researches its napalm bomb, flies over an enemy power plant and drops a bomb
@@ -458,7 +478,10 @@ fn helix_napalm_bomb() {
 /// shot down: when its blades fly off, its veteran pilot parachutes down and lands.
 #[test]
 fn veteran_comanche_pilot_parachutes_down() {
-    play(json!({
+    if crate::common::vfs().is_none() {
+        return;
+    }
+    let sounds = crate::common::play_sounds(json!({
         "money": [[1, 0], [2, 0]],
         "objects": [
             [1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]],
@@ -483,6 +506,14 @@ fn veteran_comanche_pilot_parachutes_down() {
             {"tick": 2170, "object": 53, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1154, 477], "within": 2, "health": 120.00001},
         ],
     }));
+    assert_eq!(
+        sounds,
+        vec![
+            (1945, 1, "SoundDeathLoop".into(), Some(true)),
+            (2028, 53, "ParachuteOpenSound".into(), None),
+            (2099, 1, "SoundDeathLoop".into(), Some(false)),
+        ]
+    );
 }
 
 /// A Raptor (id 5) flies over an enemy Patriot battery and is shot down: it falls on
@@ -490,7 +521,10 @@ fn veteran_comanche_pilot_parachutes_down() {
 /// and blows up 6 frames (DelayFinalBlowUpFromHitGround) later.
 #[test]
 fn raptor_shot_down() {
-    play(json!({
+    if crate::common::vfs().is_none() {
+        return;
+    }
+    let sounds = crate::common::play_sounds(json!({
         "money": [[1, 5000], [2, 0]],
         "objects": [
             [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
@@ -515,6 +549,13 @@ fn raptor_shot_down() {
             {"tick": 1244, "object": 5, "see": "and blows up", "removed": true},
         ],
     }));
+    assert_eq!(
+        sounds,
+        vec![
+            (1187, 5, "DeathLoopSound".into(), Some(true)),
+            (1238, 5, "DeathLoopSound".into(), Some(false)),
+        ]
+    );
 }
 
 /// The Particle Cannon beam ignites the palms it sweeps; FireSpreadUpdate

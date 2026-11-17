@@ -98,6 +98,12 @@ pub(super) struct PendingBlast {
 #[serde(deny_unknown_fields)]
 pub struct CannonData {
     pub power: String,
+    #[serde(default)]
+    pub begin_charge: u32,
+    #[serde(default)]
+    pub raise_antenna: u32,
+    #[serde(default)]
+    pub ready_delay: u32,
     pub firing: u32,
     pub travel: u32,
     pub grow: u32,
@@ -109,6 +115,19 @@ pub struct CannonData {
     pub swath_distance: f32,
     pub swath_amplitude: f32,
     pub remnant: Option<String>,
+}
+/// ParticleUplinkCannonUpdate's logical status (sound transitions).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) enum CannonStatus {
+    #[default]
+    Idle,
+    Charging,
+    Preparing,
+    AlmostReady,
+    Ready,
+    Firing,
+    Postfire,
+    Packing,
 }
 /// One firing: frames of the beam's life, its aim and current ground point.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -380,6 +399,9 @@ impl World {
         if !self.burning.contains(&id) {
             self.burning.push(id);
         }
+        // FlammableUpdate::startBurningSound.
+        let source = SoundSource::module("FlammableUpdate", "BurningSoundName");
+        self.sound_loop(id, source, true);
     }
     /// `FlammableUpdate::update`: burn on a timer, mark burned, go out.
     pub(super) fn update_flames(&mut self, emit: &mut impl FnMut(Event)) {
@@ -403,6 +425,8 @@ impl World {
             }
             if now >= o.flame.aflame_end {
                 o.flame.aflame = false;
+                let source = SoundSource::module("FlammableUpdate", "BurningSoundName");
+                self.sound_loop(id, source, false);
             } else {
                 self.burning.push(id);
             }
@@ -511,6 +535,11 @@ impl World {
             .filter_map(|o| o.beam.filter(|b| self.tick >= b.birth).map(|b| b.current))
             .collect()
     }
+    /// Position of the orbital laser drawable that owns the beam sound.
+    pub fn particle_beam_position(&self, id: u32) -> Option<[f32; 3]> {
+        let b = self.object(id)?.beam?;
+        (self.tick >= b.birth && self.tick < b.death).then_some(b.current)
+    }
     /// `initiateIntentToDoSpecialPower` for the Particle Cannon.
     pub(super) fn fire_particle_cannon(&mut self, index: usize, target: [f32; 3]) {
         let now = self.tick;
@@ -535,6 +564,7 @@ impl World {
     /// The beam's swath across its target and the damage pulses
     /// (`ParticleUplinkCannonUpdate::update`). Manual driving is not ported.
     pub(super) fn update_beams(&mut self, emit: &mut impl FnMut(Event)) {
+        self.update_cannon_sounds();
         let now = self.tick;
         let firing: Vec<usize> = (0..self.objects.len())
             .filter(|&i| self.objects[i].as_ref().is_some_and(|o| o.beam.is_some()))
@@ -595,6 +625,98 @@ impl World {
             if let Some(o) = self.objects[index].as_mut() {
                 o.beam = Some(beam);
             }
+        }
+    }
+    /// `setLogicalStatus` and the orbital laser's birth/decay audio call sites.
+    fn update_cannon_sounds(&mut self) {
+        use CannonStatus::*;
+        const M: &str = "ParticleUplinkCannonUpdate";
+        const POWER: &str = "PoweringUpSoundLoop";
+        const UNPACK: &str = "UnpackToIdleSoundLoop";
+        const FIRE: &str = "FiringToPackSoundLoop";
+        const BEAM: &str = "GroundAnnihilationSoundLoop";
+        let now = self.tick;
+        let cannons: Vec<_> = self
+            .objects()
+            .filter_map(|o| {
+                o.modules.iter().find_map(|m| match m {
+                    ModuleData::ParticleCannon { data, .. } => Some((o.actor.id, data.clone())),
+                    _ => None,
+                })
+            })
+            .collect();
+        for (id, data) in cannons {
+            let o = self.object(id).unwrap();
+            if self.under_construction_site(id) {
+                continue;
+            }
+            let old = o.cannon_status;
+            let beam = o.beam;
+            let alive = !Self::effectively_dead(o) && !o.sold;
+            let completed = beam.is_some_and(|b| now >= b.death)
+                || (beam.is_none() && matches!(old, Firing | Postfire | Packing));
+            let status = if !alive || completed {
+                // The orbital laser's death calls setLogicalStatus(IDLE), stopping
+                // every loop, before the next recharge cycle.
+                Idle
+            } else if let Some(b) = beam {
+                let decay = b.birth - data.travel + data.firing;
+                if now >= decay + data.grow {
+                    Packing
+                } else if now >= decay {
+                    Postfire
+                } else {
+                    Firing
+                }
+            } else if let Some(t) = o.special_powers.iter().find(|t| t.power == data.power) {
+                let ready = t.available_on + if t.paused > 0 { now - t.paused_on } else { 0 };
+                let almost = ready.wrapping_sub(data.ready_delay);
+                let raise = almost.wrapping_sub(data.raise_antenna);
+                let charge = raise.wrapping_sub(data.begin_charge);
+                if t.paused == 0 && now >= ready {
+                    Ready
+                } else if now >= almost {
+                    AlmostReady
+                } else if now >= raise {
+                    Preparing
+                } else if now >= charge {
+                    Charging
+                } else if old == Ready {
+                    Packing
+                } else {
+                    old
+                }
+            } else {
+                Idle
+            };
+            let beam_on = alive
+                && !o.subdued
+                && !o.underpowered
+                && beam.is_some_and(|b| now >= b.birth && now <= b.death.saturating_sub(data.grow));
+            let old_beam = o.cannon_beam_sound;
+            if status != old {
+                let (start, stop): (Option<&str>, &[&str]) = match status {
+                    Idle => (None, &[POWER, UNPACK, FIRE, BEAM]),
+                    Charging => (Some(POWER), &[UNPACK, FIRE, BEAM]),
+                    Preparing => (Some(UNPACK), &[FIRE, BEAM]),
+                    Ready => (None, &[POWER, FIRE, BEAM]),
+                    Firing => (Some(FIRE), &[POWER, UNPACK, BEAM]),
+                    _ => (None, &[]),
+                };
+                for field in stop {
+                    self.sound_loop(id, SoundSource::module(M, field), false);
+                }
+                if let Some(field) = start {
+                    self.sound_loop(id, SoundSource::module(M, field), true);
+                }
+            }
+            if old_beam != beam_on {
+                self.sound_loop(id, SoundSource::module(M, BEAM), beam_on);
+            }
+            let i = self.index(id).unwrap();
+            let o = self.objects[i].as_mut().unwrap();
+            o.cannon_status = status;
+            o.cannon_beam_sound = beam_on;
         }
     }
     /// OBJECT_STATUS_AFLAME.
@@ -1490,6 +1612,7 @@ impl World {
             .start_z
             .get_or_insert(position[2].max(ground + 2.0 * PARACHUTE_OPEN_DISTANCE));
         let mut next = position;
+        let mut just_opened = false;
         if p.opened {
             next[2] -= PARACHUTE_DESCENT;
             if let Some(landing) = p.landing {
@@ -1508,9 +1631,15 @@ impl World {
             next[2] -= p.fall_speed;
             if start - next[2] >= PARACHUTE_OPEN_DISTANCE {
                 p.opened = true;
+                just_opened = true;
             }
         }
         let opened = p.opened;
+        if just_opened {
+            // ParachuteContain: the rider's ParachuteOpenSound.
+            let source = SoundSource::module("ParachuteContain", "ParachuteOpenSound");
+            self.sound_of(rider, id, source, None, None);
+        }
         if let Some(index) = self.index(id) {
             let c = &mut self.objects[index].as_mut().unwrap().conditions;
             if opened {

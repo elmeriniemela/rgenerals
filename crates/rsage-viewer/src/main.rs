@@ -73,6 +73,8 @@ struct App<'a> {
     dragging: [bool; 3],
     mode: input::Mode,
     generals: bool,
+    options: Option<[f32; 3]>,
+    volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
     groups: [Vec<u32>; 10],
     /// The last left click, for double-click detection.
@@ -109,6 +111,7 @@ impl App<'_> {
         self.focused = focused;
         if !focused {
             self.dragging = [false; 3];
+            self.volume_drag = None;
             self.terrain.camera.clear_keys();
             self.shift = false;
             self.ctrl = false;
@@ -197,6 +200,40 @@ impl App<'_> {
                     self.ui("GUIClickDisabled");
                 }
             }
+            Action::Options => {
+                self.ui("GUIClick");
+                self.options = Some(self.audio.preferences());
+                self.terrain.camera.clear_keys();
+                self.dragging = [false; 3];
+                self.shift = false;
+                self.ctrl = false;
+                self.alt = false;
+            }
+            Action::Volume(index, value) => {
+                if let Some(values) = &mut self.options {
+                    values[index] = value;
+                }
+                self.volume_drag = Some(index);
+            }
+            Action::AcceptOptions => {
+                if let Some(values) = self.options.take() {
+                    self.audio.set_preferences(values);
+                    if let Err(error) = save_audio_preferences(values) {
+                        eprintln!("Audio options: {error}");
+                    }
+                }
+                self.volume_drag = None;
+                self.ui("GUIClick");
+            }
+            Action::CancelOptions => {
+                self.options = None;
+                self.volume_drag = None;
+                self.ui("GUIClick");
+            }
+            Action::DefaultOptions => {
+                self.options = Some(self.audio.bank.settings.defaults);
+                self.ui("GUIClick");
+            }
             Action::Panel => {}
         }
         self.last = Instant::now();
@@ -232,6 +269,7 @@ impl App<'_> {
             ground: view(self.terrain.camera.target()),
             camera: view(self.terrain.camera.eye()),
             local: self.player.local,
+            view: Some(self.terrain.camera.vectors()),
         }
     }
     /// An interface sound of the local player.
@@ -487,6 +525,16 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(renderer) = &self.renderer {
                     let next = renderer.logical_position(position.x, position.y);
+                    if self.options.is_some() {
+                        self.cursor = next;
+                        if let Some(i) = self.volume_drag
+                            && let Some(value) = scene::volume_at(&self.player, i, next)
+                            && let Some(values) = &mut self.options
+                        {
+                            values[i] = value;
+                        }
+                        return;
+                    }
                     let dx = next[0] - self.cursor[0];
                     let dy = next[1] - self.cursor[1];
                     if self.dragging[2] {
@@ -517,6 +565,9 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::CursorLeft { .. } => self.cursor_inside = false,
             WindowEvent::Focused(focused) => self.window_focus(focused),
             WindowEvent::MouseWheel { delta, .. } => {
+                if self.options.is_some() {
+                    return;
+                }
                 let amount = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
@@ -525,6 +576,16 @@ impl ApplicationHandler for App<'_> {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
+                if self.options.is_some() {
+                    if button == MouseButton::Left {
+                        if down {
+                            self.action(scene::options_hit_test(&self.player, self.cursor));
+                        } else {
+                            self.volume_drag = None;
+                        }
+                    }
+                    return;
+                }
                 let index = match button {
                     MouseButton::Left => 0,
                     MouseButton::Right => 1,
@@ -569,6 +630,14 @@ impl ApplicationHandler for App<'_> {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
+                if self.options.is_some() {
+                    if down && event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                        self.action(Action::CancelOptions);
+                    } else if down && event.physical_key == PhysicalKey::Code(KeyCode::Enter) {
+                        self.action(Action::AcceptOptions);
+                    }
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if code == KeyCode::Escape && down {
                         if self.mode == input::Mode::Normal {
@@ -658,7 +727,12 @@ impl ApplicationHandler for App<'_> {
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
-                if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2] {
+                if self.options.is_none()
+                    && self.focused
+                    && self.cursor_inside
+                    && !self.dragging[1]
+                    && !self.dragging[2]
+                {
                     let dt = elapsed.as_secs_f32().min(0.1);
                     let [x, y] = self.cursor;
                     let edge = |low: bool, high: bool| {
@@ -674,22 +748,26 @@ impl ApplicationHandler for App<'_> {
                     return;
                 }
                 self.laps.lap_parts("poses", &mut t.laps);
-                let scrolling =
-                    if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2]
-                    {
-                        cursor::scroll(self.cursor)
-                    } else {
-                        None
-                    };
+                let scrolling = if self.options.is_none()
+                    && self.focused
+                    && self.cursor_inside
+                    && !self.dragging[1]
+                    && !self.dragging[2]
+                {
+                    cursor::scroll(self.cursor)
+                } else {
+                    None
+                };
                 let cursor_name = if let Some(scroll) = scrolling {
                     scroll
-                } else if scene::hit_test(
-                    &self.player,
-                    self.terrain.radar.as_ref(),
-                    self.generals,
-                    self.cursor,
-                )
-                .is_some()
+                } else if self.options.is_some()
+                    || scene::hit_test(
+                        &self.player,
+                        self.terrain.radar.as_ref(),
+                        self.generals,
+                        self.cursor,
+                    )
+                    .is_some()
                 {
                     "Arrow"
                 } else {
@@ -718,6 +796,7 @@ impl ApplicationHandler for App<'_> {
                     cursor: self.cursor,
                     drag,
                     generals: self.generals,
+                    options: self.options,
                     groups: &self.groups,
                 });
                 self.laps.lap("hud");
@@ -1441,6 +1520,16 @@ fn present(
     Ok((player, terrain, catalog))
 }
 
+/// Viewer preferences live with local artifacts, never in the installed game.
+fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all("artifacts")?;
+    std::fs::write(
+        "artifacts/audio-options.json",
+        serde_json::to_vec_pretty(&values)?,
+    )?;
+    Ok(())
+}
+
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     let path = args.scenario.clone().ok_or("a scenario path is required")?;
     let profile = args
@@ -1451,7 +1540,15 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     let vfs = session.mount(&profile)?;
     let (mut player, terrain, catalog) = present(vfs, &path)?;
     player.paused = args.paused;
-    let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog), true);
+    let mut audio = audio::Audio::new(vfs, audio::Bank::load(&catalog), true);
+    match std::fs::read("artifacts/audio-options.json") {
+        Ok(bytes) => match serde_json::from_slice::<[f32; 3]>(&bytes) {
+            Ok(values) => audio.set_preferences(values),
+            Err(error) => eprintln!("Audio options: {error}"),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => eprintln!("Audio options: {error}"),
+    }
     let triggers = sounds::Triggers::load(&catalog, &player.templates);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
@@ -1465,6 +1562,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         dragging: [false; 3],
         mode: input::Mode::Normal,
         generals: false,
+        options: None,
+        volume_drag: None,
         groups: Default::default(),
         last_click: None,
         cursor_inside: false,

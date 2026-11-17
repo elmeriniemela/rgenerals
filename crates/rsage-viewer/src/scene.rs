@@ -45,6 +45,11 @@ pub enum Action {
     Generals,
     /// A promotions button, by position in `purchase_slots`.
     Purchase(usize),
+    Options,
+    Volume(usize, f32),
+    AcceptOptions,
+    CancelOptions,
+    DefaultOptions,
     /// Inside the interface, no effect: keeps the click off the world.
     Panel,
 }
@@ -260,6 +265,9 @@ pub fn hit_test(
     {
         return Some(Action::Generals);
     }
+    if placed(player, scheme.as_ref(), "ButtonOptions").is_some_and(|r| inside(cursor, r)) {
+        return Some(Action::Options);
+    }
     if let Some(at) = radar_look(player, radar, cursor) {
         return Some(Action::Look(at));
     }
@@ -284,6 +292,7 @@ pub struct Hud<'a> {
     pub drag: Option<[f32; 2]>,
     /// The promotions window is open.
     pub generals: bool,
+    pub options: Option<[f32; 3]>,
     /// The local player's hotkey squads (`Player::m_squads`).
     pub groups: &'a [Vec<u32>; 10],
 }
@@ -296,6 +305,7 @@ impl<'a> Hud<'a> {
             cursor: [0.0; 2],
             drag: None,
             generals: false,
+            options: None,
             groups: &NO_GROUPS,
         }
     }
@@ -359,7 +369,109 @@ pub fn draw(hud: &Hud) -> Canvas {
         cursor_tooltip(&mut c, hud, view);
     }
     outcome(&mut c, player);
+    if let Some(values) = hud.options {
+        options(&mut c, hud, values);
+    }
     c
+}
+
+/// OptionsMenu slider positions and labels come from the installed WND, in SFX,
+/// voice, music order, matching Audio's preferences.
+const OPTIONS: &str = "OptionsMenu.wnd:";
+const SLIDERS: [&str; 3] = ["SliderSFXVolume", "SliderVoiceVolume", "SliderMusicVolume"];
+pub fn volume_at(player: &Playback, index: usize, cursor: [f32; 2]) -> Option<f32> {
+    let w = window(player, &format!("{OPTIONS}{}", SLIDERS.get(index)?))?;
+    let [x, _, width, _] = rect(w);
+    Some(((cursor[0] - x) / width).clamp(0.0, 1.0))
+}
+pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
+    for (i, name) in SLIDERS.iter().enumerate() {
+        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+            return Action::Volume(i, volume_at(player, i, cursor).unwrap_or(0.0));
+        }
+    }
+    for (name, action) in [
+        ("ButtonAccept", Action::AcceptOptions),
+        ("ButtonBack", Action::CancelOptions),
+        ("ButtonDefaults", Action::DefaultOptions),
+    ] {
+        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+            return action;
+        }
+    }
+    Action::Panel
+}
+fn options(c: &mut Canvas, hud: &Hud, values: [f32; 3]) {
+    let player = hud.player;
+    if let Some(w) = window(player, &format!("{OPTIONS}OptionsMenuParent")) {
+        let [x, y, width, height] = rect(w);
+        c.rect(x, y, width, height, [0.06, 0.09, 0.12]);
+        hud.image(c, w.image.as_deref(), rect(w));
+    }
+    // The audio controls and the common buttons; unmodelled options stay absent.
+    for w in player
+        .control_bar
+        .windows
+        .iter()
+        .filter(|w| w.name.starts_with(OPTIONS))
+    {
+        let name = w.name.strip_prefix(OPTIONS).unwrap();
+        let title = w
+            .text
+            .as_deref()
+            .is_some_and(|t| t == "GUI:AudioOptions" || t == "GUI:Options");
+        if !title
+            && ![
+                "ButtonAccept",
+                "ButtonBack",
+                "ButtonDefaults",
+                "AudioParent",
+                "SFXVolumeLabel",
+                "VoiceVolumeLabel",
+                "MusicVolumeLabel",
+            ]
+            .contains(&name)
+        {
+            continue;
+        }
+        let at = rect(w);
+        if name.starts_with("Button") {
+            c.rect(
+                at[0],
+                at[1],
+                at[2],
+                at[3],
+                if hud.hot(at) {
+                    [0.23, 0.34, 0.40]
+                } else {
+                    [0.15, 0.23, 0.28]
+                },
+            );
+        }
+        hud.image(c, w.image.as_deref(), at);
+        if let Some(label) = w.text.as_deref() {
+            let text = player
+                .control_bar
+                .text
+                .get(&label.to_ascii_lowercase())
+                .map(String::as_str)
+                .unwrap_or(label);
+            c.text_dropped(at[0] + 4.0, at[1] + 4.0, 14.0, text, [0.94; 3]);
+        }
+    }
+    for (i, name) in SLIDERS.iter().enumerate() {
+        if let Some(w) = window(player, &format!("{OPTIONS}{name}")) {
+            let [x, y, width, height] = rect(w);
+            c.rect(x, y + height * 0.4, width, height * 0.2, [0.3, 0.4, 0.45]);
+            c.rect(
+                x + (width - 8.0) * values[i],
+                y,
+                8.0,
+                height,
+                [0.75, 0.85, 0.9],
+            );
+        }
+    }
 }
 
 /// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
@@ -1607,6 +1719,39 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// Synthetic rectangles: slider dragging clamps at both ends and the modal
+    /// consumes clicks outside its controls.
+    #[test]
+    fn audio_options_hit_controls_and_clamp_dragging() {
+        use super::*;
+        let mut player = crate::playback::tests::playback();
+        for (i, name) in SLIDERS.iter().enumerate() {
+            let y = i as i32 * 40;
+            player.control_bar.windows.push(Window {
+                name: format!("{OPTIONS}{name}"),
+                rect: [100, y, 300, y + 20],
+                ..Window::default()
+            });
+        }
+        player.control_bar.windows.push(Window {
+            name: format!("{OPTIONS}ButtonAccept"),
+            rect: [100, 200, 200, 230],
+            ..Window::default()
+        });
+        for i in 0..3 {
+            assert_eq!(
+                options_hit_test(&player, [200.0, i as f32 * 40.0 + 10.0]),
+                Action::Volume(i, 0.5)
+            );
+            assert_eq!(volume_at(&player, i, [0.0; 2]), Some(0.0));
+            assert_eq!(volume_at(&player, i, [400.0; 2]), Some(1.0));
+        }
+        assert_eq!(
+            options_hit_test(&player, [150.0, 210.0]),
+            Action::AcceptOptions
+        );
+        assert_eq!(options_hit_test(&player, [700.0, 500.0]), Action::Panel);
+    }
     #[test]
     fn interface_strings_format_like_the_original() {
         assert_eq!(super::printf("$ %d", &[10000.0]), "$ 10000");

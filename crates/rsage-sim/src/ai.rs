@@ -570,6 +570,8 @@ pub struct Effects {
     pub jet_air_loco: Option<bool>,
     /// JetAIUpdate::friend_enableAfterburners: a persistent model condition event.
     pub jet_afterburner: Option<bool>,
+    /// The states' `addAudioEvent` calls for the owner, in order.
+    pub sounds: Vec<crate::objects::SoundSource>,
     /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
     pub reload_countermeasures: bool,
     /// JetOrHeliCirclingDeadAirfieldState: a frame of OutOfAmmoDamagePerSecond, then

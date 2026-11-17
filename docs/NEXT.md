@@ -11,13 +11,12 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next port the USA-specific state sounds left in the [VIEWER](VIEWER.md#audio)
-not-ported list: the Strategy Center's BattlePlanUpdate pack/unpack/idle and
-announcement sounds, ParticleUplinkCannonUpdate's power-up, unpack, firing and
-annihilation sounds, the Comanche's and Raptor's slow-death loops
-(HelicopterSlowDeathBehavior, JetSlowDeathBehavior) and ParachuteContain's sound.
-Play-test reports within the [milestone 6 checklist](PLAN.md#milestones) take
-precedence. Linked two-turret and AltTurret AI stay reported boundaries for 7a.
+Next address USA play-test differences within the [milestone 6 checklist](PLAN.md#milestones),
+including the listening experience described in [VIEWER](VIEWER.md#audio), then continue
+terrain parity and remaining USA functionality. Have the user assess sound balance,
+loop overlap and missing or intrusive cues during a USA skirmish; reproduce reported
+issues headlessly and trace their original call sites before changing behavior.
+Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 

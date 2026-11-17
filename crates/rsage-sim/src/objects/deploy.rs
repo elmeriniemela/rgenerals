@@ -92,12 +92,19 @@ impl World {
             _ => 0,
         };
         o.deploy = (state, wait);
+        let id = o.actor.id;
         if data.turrets_only_when_deployed {
             match state {
                 State::ReadyToAttack => o.turret_disabled = false,
                 State::Undeploy => o.turret_disabled = true,
                 _ => {}
             }
+        }
+        // DeployStyleAIUpdate::setMyState: the Deploy and Undeploy sounds.
+        match state {
+            State::Deploy => self.sound(id, SoundSource::PerUnit("Deploy"), None, None),
+            State::Undeploy => self.sound(id, SoundSource::PerUnit("Undeploy"), None, None),
+            _ => {}
         }
     }
     /// OBJECT_STATUS_DEPLOYED (the viewer's DEPLOYED condition).

@@ -285,6 +285,10 @@ impl<W: World> Bound<'_, '_, W> {
             m.set_goal_none();
         }
         self.jet().check_airfield = HOW_OFTEN_TO_CHECK;
+        // The "low fuel" voice whenever the craft circles above the airfield.
+        self.effects
+            .sounds
+            .push(crate::objects::SoundSource::PerUnit("VoiceLowFuel"));
         sm::CONTINUE
     }
     /// JetOrHeliCirclingDeadAirfieldState::update: out-of-ammo damage every frame and a

@@ -317,10 +317,13 @@ fn script_presses_a_battle_plan_button() {
 }
 
 /// A Strategy Center adopts Hold the Line (double health after the 7 s transition), then
-/// switches to Bombardment.
+/// switches through Bombardment and Search and Destroy before returning to Hold the Line.
 #[test]
 fn strategy_center_plan() {
-    play(json!({
+    if crate::common::vfs().is_none() {
+        return;
+    }
+    let sounds = crate::common::play_sounds(json!({
         "money": [[1, 5000]],
         "objects": [
             [1, "AmericaStrategyCenter", [1000.0, 1000.0, 40.0]],
@@ -330,12 +333,75 @@ fn strategy_center_plan() {
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
             [10, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 2}],
             [400, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 1}],
+            [1100, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 3}],
+            [1800, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 2}],
         ],
         "expect": [
             {"tick": 300, "object": 1, "see": "Hold the Line doubled the center's health", "health": 3000},
             {"tick": 500, "object": 1, "see": "Leaving it restored the health", "health": 1500},
+            {"tick": 2500, "object": 1, "see": "The center returned to Hold the Line after Search and Destroy", "health": 3000},
         ],
     }));
+    assert_eq!(
+        sounds,
+        vec![
+            (11, 1, "HoldTheLinePlanUnpackSoundName".into(), Some(true)),
+            (11, 1, "HoldTheLineAnnouncementName".into(), None),
+            (221, 1, "HoldTheLinePlanUnpackSoundName".into(), Some(false)),
+            (401, 1, "HoldTheLinePlanPackSoundName".into(), Some(true)),
+            (611, 1, "HoldTheLinePlanPackSoundName".into(), Some(false)),
+            (612, 1, "BombardmentPlanUnpackSoundName".into(), Some(true)),
+            (612, 1, "BombardmentAnnouncementName".into(), None),
+            (822, 1, "BombardmentPlanUnpackSoundName".into(), Some(false)),
+            (1110, 1, "BombardmentPlanPackSoundName".into(), Some(true)),
+            (1320, 1, "BombardmentPlanPackSoundName".into(), Some(false)),
+            (
+                1321,
+                1,
+                "SearchAndDestroyPlanUnpackSoundName".into(),
+                Some(true)
+            ),
+            (1321, 1, "SearchAndDestroyAnnouncementName".into(), None),
+            (
+                1531,
+                1,
+                "SearchAndDestroyPlanUnpackSoundName".into(),
+                Some(false)
+            ),
+            (
+                1531,
+                1,
+                "SearchAndDestroyPlanIdleLoopSoundName".into(),
+                Some(true)
+            ),
+            (
+                1801,
+                1,
+                "SearchAndDestroyPlanIdleLoopSoundName".into(),
+                Some(false)
+            ),
+            (
+                1801,
+                1,
+                "SearchAndDestroyPlanPackSoundName".into(),
+                Some(true)
+            ),
+            (
+                2011,
+                1,
+                "SearchAndDestroyPlanPackSoundName".into(),
+                Some(false)
+            ),
+            (2012, 1, "HoldTheLinePlanUnpackSoundName".into(), Some(true)),
+            (2012, 1, "HoldTheLineAnnouncementName".into(), None),
+            (
+                2222,
+                1,
+                "HoldTheLinePlanUnpackSoundName".into(),
+                Some(false)
+            ),
+        ]
+    );
 }
 
 /// The Strategy Center's gun mans its turret only under Bombardment: an enemy tank in

@@ -1376,6 +1376,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     };
                     rsage_sim::objects::payload::CannonData {
                         power: text("SpecialPowerTemplate").unwrap_or_default(),
+                        begin_charge: uint(fields, "BeginChargeTime", 0),
+                        raise_antenna: uint(fields, "RaiseAntennaTime", 0),
+                        ready_delay: uint(fields, "ReadyDelayTime", 0),
                         firing: uint(fields, "TotalFiringTime", 0),
                         travel: uint(fields, "BeamTravelTime", 0),
                         grow: uint(fields, "WidthGrowTime", 0),
@@ -1699,6 +1702,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 mux: die_mux(fields)?,
                 sounds: ["TotalCrushSound", "BackEndCrushSound", "FrontEndCrushSound"]
                     .map(|sound| field_text(fields, sound).is_some_and(|s| !s.is_empty())),
+                percents: [
+                    "TotalCrushSoundPercent",
+                    "BackEndCrushSoundPercent",
+                    "FrontEndCrushSoundPercent",
+                ]
+                .map(|field| int(fields, field, 100)),
             },
             "DamDie" => ModuleData::UnportedDie {
                 tag,
