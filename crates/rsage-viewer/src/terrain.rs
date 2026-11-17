@@ -188,6 +188,9 @@ impl Camera {
         ]
     }
 }
+/// The height of an off-screen placeholder instance, which keeps an actor's pose region
+/// in a model it does not currently draw.
+pub const PARKED: f32 = -100_000.0;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
@@ -2121,7 +2124,7 @@ impl View {
                             position: if shown {
                                 [p[0], FOOT + p[2] - offset, p[1]]
                             } else {
-                                [p[0], -100_000.0, p[1]]
+                                [p[0], PARKED, p[1]]
                             },
                             rotation: view_rotation(s.transform),
                             color,
@@ -2173,7 +2176,7 @@ impl View {
             if primary_actor {
                 primary.push(Instance {
                     position: if hidden || !animated {
-                        [p[0], -100_000.0, p[1]]
+                        [p[0], PARKED, p[1]]
                     } else {
                         instance.position
                     },
@@ -2189,7 +2192,7 @@ impl View {
                     }
                     extra[other_slot].push(Instance {
                         position: if hidden || animated || slot != Some(other_slot) {
-                            [p[0], -100_000.0, p[1]]
+                            [p[0], PARKED, p[1]]
                         } else {
                             instance.position
                         },
@@ -3677,12 +3680,12 @@ impl Gpu {
                 Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
                 None => instances.len(),
             };
-            m.draw(&mut pass, count as u32, vertices.is_some());
+            m.draw(&mut pass, &instances[..count], vertices.is_some());
         }
         if let Some(m) = &self.model {
             m.draw(
                 &mut pass,
-                instances.len() as u32,
+                instances,
                 animation_vertices
                     .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
             );

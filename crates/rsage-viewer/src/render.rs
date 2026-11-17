@@ -136,12 +136,20 @@ impl Canvas {
 pub fn text_width(text: &str, size: f32) -> f32 {
     text.chars().count() as f32 * 6.0 * size
 }
+/// Where frames go: the window, or (benchmarks) an offscreen texture.
+enum Target {
+    Window {
+        window: Arc<Window>,
+        surface: wgpu::Surface<'static>,
+    },
+    #[cfg(test)]
+    Texture(wgpu::Texture),
+}
 pub struct Renderer {
     instance: wgpu::Instance,
     /// The last `draw`'s phases (host timing only).
     pub laps: crate::perf::Laps,
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -160,7 +168,6 @@ impl Renderer {
                 ..Default::default()
             })
             .await?;
-        let adapter_name = adapter.get_info().name;
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rsage viewer"),
@@ -182,6 +189,69 @@ impl Renderer {
             })
             .unwrap_or(config.format);
         surface.configure(&device, &config);
+        let target = Target::Window { window, surface };
+        Ok(Self::with(
+            instance, target, &adapter, device, queue, config,
+        ))
+    }
+    /// Renders into a `width` x `height` texture instead of a window, so a benchmark
+    /// can time the real GPU path without showing anything.
+    #[cfg(test)]
+    pub async fn offscreen(width: u32, height: u32) -> Result<Self, Box<dyn Error>> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("rsage offscreen viewer"),
+                ..Default::default()
+            })
+            .await?;
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            width,
+            height,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: vec![],
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("offscreen frame"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let target = Target::Texture(texture);
+        Ok(Self::with(
+            instance, target, &adapter, device, queue, config,
+        ))
+    }
+    /// Blocks until the GPU finished every submitted frame.
+    #[cfg(test)]
+    pub fn wait(&self) {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+    }
+    fn with(
+        instance: wgpu::Instance,
+        target: Target,
+        adapter: &wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        config: wgpu::SurfaceConfiguration,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("diagnostic scene"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -242,19 +312,18 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
-        Ok(Self {
+        Self {
             laps: Default::default(),
             terrain: None,
             instance,
-            window,
-            surface,
+            target,
             device,
             queue,
             config,
             pipeline,
             hud_images,
-            adapter: adapter_name,
-        })
+            adapter: adapter.get_info().name,
+        }
     }
     pub fn set_terrain(&mut self, view: &crate::terrain::View) {
         self.hud_images = upload_art(
@@ -279,7 +348,11 @@ impl Renderer {
             }
             self.config.width = width;
             self.config.height = height;
-            self.surface.configure(&self.device, &self.config);
+            match &self.target {
+                Target::Window { surface, .. } => surface.configure(&self.device, &self.config),
+                #[cfg(test)]
+                Target::Texture(_) => {}
+            }
         }
     }
     pub fn logical_position(&self, x: f64, y: f64) -> [f32; 2] {
@@ -299,28 +372,40 @@ impl Renderer {
         models: crate::terrain::ModelFrame<'_>,
     ) -> Result<bool, Box<dyn Error>> {
         self.laps.start();
-        let acquired = self.surface.get_current_texture();
-        self.laps.lap("acquire");
-        let (frame, suboptimal) = match acquired {
-            wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface.configure(&self.device, &self.config);
-                return Ok(false);
+        let (frame, suboptimal) = match &mut self.target {
+            Target::Window { window, surface } => {
+                let acquired = surface.get_current_texture();
+                match acquired {
+                    wgpu::CurrentSurfaceTexture::Success(frame) => (Some(frame), false),
+                    wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (Some(frame), true),
+                    wgpu::CurrentSurfaceTexture::Outdated => {
+                        surface.configure(&self.device, &self.config);
+                        return Ok(false);
+                    }
+                    wgpu::CurrentSurfaceTexture::Lost => {
+                        *surface = self.instance.create_surface(window.clone())?;
+                        surface.configure(&self.device, &self.config);
+                        return Ok(false);
+                    }
+                    wgpu::CurrentSurfaceTexture::Timeout
+                    | wgpu::CurrentSurfaceTexture::Occluded => {
+                        return Ok(false);
+                    }
+                    wgpu::CurrentSurfaceTexture::Validation => {
+                        return Err("surface validation failed".into());
+                    }
+                }
             }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface = self.instance.create_surface(self.window.clone())?;
-                self.surface.configure(&self.device, &self.config);
-                return Ok(false);
-            }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(false);
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err("surface validation failed".into());
-            }
+            #[cfg(test)]
+            Target::Texture(_) => (None, false),
         };
-        let view = frame.texture.create_view(&Default::default());
+        self.laps.lap("acquire");
+        let view = match (&frame, &self.target) {
+            (Some(frame), _) => frame.texture.create_view(&Default::default()),
+            #[cfg(test)]
+            (None, Target::Texture(texture)) => texture.create_view(&Default::default()),
+            _ => unreachable!("a window frame is always acquired"),
+        };
         let buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -359,7 +444,7 @@ impl Renderer {
                 &mut self.laps,
             );
         }
-        {
+        if !canvas.vertices.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -381,12 +466,14 @@ impl Renderer {
         self.laps.lap("encode");
         self.queue.submit([encoder.finish()]);
         self.laps.lap("submit");
-        self.window.pre_present_notify();
-        frame.present();
-        self.laps.lap("present");
-        if suboptimal {
-            self.surface.configure(&self.device, &self.config);
+        if let (Some(frame), Target::Window { window, surface }) = (frame, &self.target) {
+            window.pre_present_notify();
+            frame.present();
+            if suboptimal {
+                surface.configure(&self.device, &self.config);
+            }
         }
+        self.laps.lap("present");
         Ok(true)
     }
 }

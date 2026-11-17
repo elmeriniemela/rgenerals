@@ -2567,28 +2567,10 @@ mod installed_team_preparation {
     /// presentation changes instead of a play-test; `perf.log` confirms the GPU side.
     #[test]
     fn skirmish_frames_stay_within_the_write_budget() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        const TICKS: u32 = 5400;
+        let Some((mut player, mut view)) = frame_cost_skirmish(TICKS) else {
             return;
         };
-        const TICKS: u32 = 5400;
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
-        let ai = |player| serde_json::json!({"player": player, "template": "FactionAmerica", "start": player, "ai": true});
-        let fixture = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": TICKS,
-            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-            "skirmish": {"money": 10000, "players": [ai(1), ai(2)]},
-            "objects": [], "map_objects": true, "messages": []
-        });
-        let path = root.join(format!(
-            "target/viewer-frame-budget-{}.json",
-            std::process::id()
-        ));
-        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
-        let (mut player, mut view, _) = super::present(vfs, &path).unwrap();
-        std::fs::remove_file(path).unwrap();
         let mut statics: Vec<_> = view
             .static_models
             .iter()
@@ -2598,13 +2580,11 @@ mod installed_team_preparation {
             crate::model::Uploads::new(&p.vertices)
         });
         let mut laps = crate::perf::Laps::default();
-        let (mut window, mut frames, mut bytes, mut writes) =
-            (crate::perf::Laps::default(), 0u32, 0usize, 0usize);
+        let mut report = FrameReport::default();
+        let (mut bytes, mut writes) = (0usize, 0usize);
         let (mut total_bytes, mut total_writes) = (0usize, 0usize);
         // The GPU's terrain revision and vertex bytes, as the renderer would write them.
         let mut terrain = (None, vec![]);
-        let mut worst: (std::time::Duration, u32, Vec<(&str, std::time::Duration)>) =
-            Default::default();
         while player.world.tick() < TICKS {
             player.single_step();
             laps.start();
@@ -2646,44 +2626,21 @@ mod installed_team_preparation {
                 }
             }
             laps.lap("uploads");
-            let phases: Vec<_> = player.laps.take().into_iter().chain(laps.take()).collect();
-            let spent: std::time::Duration = phases.iter().map(|p| p.1).sum();
-            if spent > worst.0 {
-                let mut top = phases.clone();
-                top.sort_by_key(|p| std::cmp::Reverse(p.1));
-                top.truncate(3);
-                worst = (spent, player.world.tick(), top);
-            }
-            for (name, d) in phases {
-                window.add(name, d);
-            }
-            (frames, bytes, writes) = (frames + 1, bytes + b, writes + w);
+            report.frame(&mut player, &mut laps);
+            (bytes, writes) = (bytes + b, writes + w);
             if player.world.tick() > 30 {
                 (total_bytes, total_writes) = (total_bytes + b, total_writes + w);
             }
-            if player.world.tick() % 900 == 0 {
-                let phases: Vec<_> = window
-                    .take()
-                    .into_iter()
-                    .filter(|(_, d)| d.as_secs_f64() * 1e3 / f64::from(frames) >= 0.05)
-                    .map(|(n, d)| format!("{n} {:.2}", d.as_secs_f64() * 1e3 / f64::from(frames)))
-                    .collect();
-                let top: Vec<_> = (worst.2.iter())
-                    .map(|(n, d)| format!("{n} {:.1}", d.as_secs_f64() * 1e3))
-                    .collect();
-                eprintln!(
-                    "T{} objects {} | ms/frame {} | written {:.0} KB/frame in {:.0} writes | worst T{} {:.1}ms: {}",
-                    player.world.tick(),
-                    player.world.core().objects().count(),
-                    phases.join(" "),
-                    bytes as f64 / 1e3 / f64::from(frames),
-                    writes as f64 / f64::from(frames),
-                    worst.1,
-                    worst.0.as_secs_f64() * 1e3,
-                    top.join(" "),
-                );
-                (frames, bytes, writes) = (0, 0, 0);
-                worst = Default::default();
+            let frames = f64::from(report.frames);
+            if report.print(
+                &player,
+                &format!(
+                    "written {:.0} KB/frame in {:.0} writes",
+                    bytes as f64 / 1e3 / frames,
+                    writes as f64 / frames,
+                ),
+            ) {
+                (bytes, writes) = (0, 0);
             }
         }
         let frames = (TICKS - 30) as usize;
@@ -2695,6 +2652,137 @@ mod installed_team_preparation {
         assert!(view.terrain_resampled(&player));
         assert!(terrain.1 == view.terrain_vertices());
         assert!(writes < 40, "{writes} writes per frame");
+    }
+
+    /// Local integration GPU frame cost: the same skirmish drawn through
+    /// `Renderer::draw` into an offscreen texture at the window's 1920x1200, waiting
+    /// for the GPU after every frame, prints CPU, encode, submit and GPU milliseconds.
+    /// Timing is printed, not asserted; without a GPU adapter it only says so.
+    #[test]
+    fn skirmish_frames_render_offscreen() {
+        const TICKS: u32 = 5400;
+        let Some((mut player, mut view)) = frame_cost_skirmish(TICKS) else {
+            return;
+        };
+        let mut renderer = match pollster::block_on(crate::render::Renderer::offscreen(1920, 1200))
+        {
+            Ok(renderer) => renderer,
+            Err(error) => return eprintln!("no GPU adapter: {error}"),
+        };
+        eprintln!("adapter {}", renderer.adapter);
+        renderer.set_terrain(&view);
+        view.camera.screen = renderer.size();
+        let canvas = crate::render::Canvas::default();
+        let mut laps = crate::perf::Laps::default();
+        let mut report = FrameReport::default();
+        while player.world.tick() < TICKS {
+            player.single_step();
+            laps.start();
+            view.update_actor_poses(&player).unwrap();
+            laps.lap_parts("poses", &mut view.laps);
+            let (instances, extra) = view.frame_instances(&player, None);
+            laps.lap("instances");
+            let [eye, right, up] = view.camera.basis();
+            let (vertices, batches) = player
+                .particles
+                .as_ref()
+                .map_or_else(Default::default, |p| {
+                    crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
+                });
+            laps.lap("geometry");
+            let mut frame = view.frame(&player, &instances, &extra);
+            frame.particles = (&vertices, &batches);
+            laps.lap("frame");
+            renderer.draw(&canvas, Some(&view.camera), frame).unwrap();
+            laps.lap_parts("draw", &mut renderer.laps);
+            renderer.wait();
+            laps.lap("gpu");
+            report.frame(&mut player, &mut laps);
+            report.print(&player, "");
+        }
+    }
+
+    /// The frame-cost benchmarks' fogged stock USA AI-versus-AI skirmish on Tournament
+    /// Desert, prepared as the viewer presents it; None without local game data.
+    fn frame_cost_skirmish(
+        ticks: u32,
+    ) -> Option<(crate::playback::Playback, crate::terrain::View)> {
+        let profile = rsage_assets::profile::local()?;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let ai = |player| serde_json::json!({"player": player, "template": "FactionAmerica", "start": player, "ai": true});
+        let fixture = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": ticks,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [ai(1), ai(2)]},
+            "objects": [], "map_objects": true, "messages": []
+        });
+        let path = root.join(format!(
+            "target/viewer-frame-cost-{}-{:?}.json",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (player, view, _) = super::present(vfs, &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        Some((player, view))
+    }
+
+    /// Per-phase milliseconds per frame and the slowest frame, every 900 ticks.
+    #[derive(Default)]
+    struct FrameReport {
+        window: crate::perf::Laps,
+        frames: u32,
+        worst: (
+            std::time::Duration,
+            u32,
+            Vec<(&'static str, std::time::Duration)>,
+        ),
+    }
+    impl FrameReport {
+        /// Ends a frame: playback's phases then `laps`.
+        fn frame(&mut self, player: &mut crate::playback::Playback, laps: &mut crate::perf::Laps) {
+            let phases: Vec<_> = player.laps.take().into_iter().chain(laps.take()).collect();
+            let spent: std::time::Duration = phases.iter().map(|p| p.1).sum();
+            if spent > self.worst.0 {
+                let mut top = phases.clone();
+                top.sort_by_key(|p| std::cmp::Reverse(p.1));
+                top.truncate(3);
+                self.worst = (spent, player.world.tick(), top);
+            }
+            for (name, d) in phases {
+                self.window.add(name, d);
+            }
+            self.frames += 1;
+        }
+        /// On every 900th tick, prints the window with `extra` and starts a new one.
+        fn print(&mut self, player: &crate::playback::Playback, extra: &str) -> bool {
+            if !player.world.tick().is_multiple_of(900) {
+                return false;
+            }
+            let frames = f64::from(self.frames);
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
+            let phases: Vec<_> = (self.window.take().into_iter())
+                .filter(|(_, d)| ms(*d) / frames >= 0.05)
+                .map(|(n, d)| format!("{n} {:.2}", ms(d) / frames))
+                .collect();
+            let top: Vec<_> = (self.worst.2.iter())
+                .map(|(n, d)| format!("{n} {:.1}", ms(*d)))
+                .collect();
+            eprintln!(
+                "T{} objects {} | ms/frame {} | {extra} | worst T{} {:.1}ms: {}",
+                player.world.tick(),
+                player.world.core().objects().count(),
+                phases.join(" "),
+                self.worst.1,
+                ms(self.worst.0),
+                top.join(" "),
+            );
+            *self = Self::default();
+            true
+        }
     }
 
     /// Local integration: in a fogged USA AI skirmish, every change to a static model's

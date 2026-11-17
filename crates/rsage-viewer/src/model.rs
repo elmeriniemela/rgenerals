@@ -169,18 +169,22 @@ pub fn prepare(model: &LoadedModel) -> Plan {
     out.batches.sort_by_key(|b| (b.alpha_blended, b.additive));
     out
 }
-/// Shared indices/materials with either one shared or one vertex region per actor.
+/// Shared indices/materials with either one shared or one vertex region per actor;
+/// per-actor regions skip parked (off-screen placeholder) instances.
 pub fn pose_draws(
     vertices: u32,
-    instances: u32,
+    instances: &[crate::terrain::Instance],
     independent: bool,
 ) -> Vec<(i32, std::ops::Range<u32>)> {
     if independent {
-        (0..instances)
+        (0..instances.len() as u32)
+            .filter(|&i| instances[i as usize].position[1] != crate::terrain::PARKED)
             .map(|i| ((i * vertices) as i32, i..i + 1))
             .collect()
+    } else if instances.is_empty() {
+        vec![]
     } else {
-        vec![(0, 0..instances)]
+        vec![(0, 0..instances.len() as u32)]
     }
 }
 struct Draw {
@@ -524,15 +528,25 @@ impl Gpu {
             queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(new));
         }
     }
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32, independent: bool) {
+    /// Draws `instances` (a prefix of the uploaded ones); records nothing without any.
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        instances: &[crate::terrain::Instance],
+        independent: bool,
+    ) {
+        let draws = pose_draws(self.vertex_count, instances, independent);
+        if draws.is_empty() {
+            return;
+        }
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for draw in &self.draws {
             pass.set_pipeline(&self.pipelines[draw.pipeline]);
             pass.set_bind_group(1, &draw.bind, &[]);
-            for (base, instances) in pose_draws(self.vertex_count, instances, independent) {
-                pass.draw_indexed(draw.indices.clone(), base, instances);
+            for (base, instances) in &draws {
+                pass.draw_indexed(draw.indices.clone(), *base, instances.clone());
             }
         }
     }
@@ -827,11 +841,21 @@ mod tests {
 mod pose_tests {
     #[test]
     fn actor_vertex_regions_and_instance_indices_stay_aligned() {
+        let at = |y: f32| {
+            let mut instance: crate::terrain::Instance = bytemuck::Zeroable::zeroed();
+            instance.position[1] = y;
+            instance
+        };
+        let two = [at(0.0), at(1.0)];
         assert_eq!(
-            super::pose_draws(250, 2, true),
+            super::pose_draws(250, &two, true),
             vec![(0, 0..1), (250, 1..2)]
         );
-        assert_eq!(super::pose_draws(250, 2, false), vec![(0, 0..2)]);
-        assert_eq!(super::pose_draws(250, 1, true), vec![(0, 0..1)]);
+        assert_eq!(super::pose_draws(250, &two, false), vec![(0, 0..2)]);
+        assert_eq!(super::pose_draws(250, &two[..1], true), vec![(0, 0..1)]);
+        // Parked placeholders keep their regions but draw nothing.
+        let parked = [at(crate::terrain::PARKED), at(1.0)];
+        assert_eq!(super::pose_draws(250, &parked, true), vec![(250, 1..2)]);
+        assert!(super::pose_draws(250, &[], false).is_empty());
     }
 }

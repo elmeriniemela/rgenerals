@@ -65,8 +65,18 @@ exceeded:
 cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
 ```
 
-Timings vary by machine and are not asserted. GPU encode/submit/present time is
-not measured headlessly; the user's `perf.log` ([VIEWER](VIEWER.md)) confirms it.
+For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
+offscreen 1920x1200 texture (no window; agents may run it), waiting for the GPU after
+every frame. It prints the CPU phases plus encode, upload, submit (which includes
+wgpu's `CommandEncoder::finish`) and gpu (the wait):
+
+```bash
+cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
+```
+
+Timings vary by machine and are not asserted. The fixed camera and empty HUD
+differ from play, and swapchain acquire/present stay unmeasured. The user's
+`perf.log` ([VIEWER](VIEWER.md)) confirms those.
 
 ## Known setup pitfalls
 

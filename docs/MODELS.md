@@ -254,7 +254,10 @@ influences. Pose upload suppresses animation-hidden meshes independently of expl
 HideSubObject state; ShowSubObject cannot override animation-hidden geometry.
 An actor samples a pose only in the condition model its state selects (the slot
 rule instances, shadows and fog ghosts share); its regions in the other condition
-models stay hidden with their last pose until selected. Pose upload skips models whose
+models keep their last pose until selected. Their instances are parked at
+`terrain::PARKED` and get no draw call, and models without instances record no
+commands (synthetic
+`model::pose_tests::actor_vertex_regions_and_instance_indices_stay_aligned`). Pose upload skips models whose
 pose revision is unchanged and otherwise writes only the 128-vertex blocks that
 changed; instance buffers are written only when they change, and the frame reuses the
 instances computed while posing (synthetic
