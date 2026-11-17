@@ -252,11 +252,15 @@ to child bones. As in `HLodClass::Update_Sub_Object_Transforms`, each mesh takes
 animation visibility from its HLOD attachment bone, independently of vertex skin
 influences. Pose upload suppresses animation-hidden meshes independently of explicit
 HideSubObject state; ShowSubObject cannot override animation-hidden geometry.
-Pose upload skips models whose pose revision is unchanged and otherwise writes only the
-per-actor vertex regions that changed; instance buffers are written only when they
-change, and the frame reuses the instances computed while posing (synthetic
+An actor samples a pose only in the condition model its state selects (the slot
+rule instances, shadows and fog ghosts share); its regions in the other condition
+models stay hidden with their last pose until selected. Pose upload skips models whose
+pose revision is unchanged and otherwise writes only the 128-vertex blocks that
+changed; instance buffers are written only when they change, and the frame reuses the
+instances computed while posing (synthetic
 `model::tests::pose_uploads_skip_unchanged_regions`; local integration
-`installed_team_preparation::pose_revisions_change_whenever_pose_vertices_do`).
+`installed_team_preparation::pose_revisions_change_whenever_pose_vertices_do`, which
+also resamples every drawn region from scratch and requires the same pose).
 
 Source-derived synthetic tests cover binary keys, quaternion interpolation,
 16-frame packet boundaries, signed deltas, per-component packets, raw defaults,

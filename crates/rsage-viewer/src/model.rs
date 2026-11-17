@@ -65,6 +65,13 @@ pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::
     assert_eq!(index, vertices.len(), "animation vertex layout mismatch");
 }
 
+/// A sentinel position no sampled pose writes.
+#[cfg(test)]
+pub fn unpose(vertices: &mut [Vertex]) {
+    for vertex in vertices {
+        vertex.position = [f32::MAX; 3];
+    }
+}
 /// Degenerate the hidden mesh's triangles within this actor's vertex region. Unlike
 /// the static instance mask this has no mesh-count limit; write_pose restores them.
 pub fn apply_visibility(vertices: &mut [Vertex], hidden: &[bool]) {
@@ -202,6 +209,8 @@ pub struct Uploads {
     /// The instances last written.
     instances: Vec<crate::terrain::Instance>,
 }
+/// Pose upload granularity in vertices: finer blocks write fewer bytes in more writes.
+const POSE_BLOCK: usize = 128;
 impl Uploads {
     pub fn new(vertices: &[Vertex]) -> Self {
         Self {
@@ -209,13 +218,12 @@ impl Uploads {
             ..Default::default()
         }
     }
-    /// The vertex ranges of this pose to write: the `region`-sized blocks (one actor's
-    /// vertices each) that differ from the last write, none when `revision` equals
-    /// the last written one.
+    /// The vertex ranges of this pose to write: the `POSE_BLOCK`-vertex blocks that
+    /// differ from the last write (an idling building moves only a few parts), none
+    /// when `revision` equals the last written one.
     pub fn pose(
         &mut self,
         vertices: &[Vertex],
-        region: usize,
         revision: Option<u64>,
     ) -> Vec<std::ops::Range<usize>> {
         if revision.is_some() && revision == self.revision {
@@ -224,7 +232,7 @@ impl Uploads {
         self.revision = revision;
         self.vertices.truncate(vertices.len());
         let kept = self.vertices.len();
-        let ranges = changed_regions(&self.vertices, vertices, region);
+        let ranges = changed_regions(&self.vertices, vertices, POSE_BLOCK);
         for range in &ranges {
             let end = range.end.min(kept);
             if range.start < end {
@@ -500,7 +508,7 @@ impl Gpu {
         vertices: &[Vertex],
         revision: Option<u64>,
     ) {
-        let ranges = self.uploads.pose(vertices, self.vertex_count(), revision);
+        let ranges = self.uploads.pose(vertices, revision);
         if vertices.len() > self.vertex_capacity {
             self.vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("independent actor pose regions"),

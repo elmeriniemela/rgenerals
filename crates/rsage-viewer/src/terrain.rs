@@ -674,6 +674,19 @@ fn draw_of<'a>(
 pub fn condition_key(key: &str, model: &str) -> String {
     format!("{key}:@{}", model.to_ascii_lowercase())
 }
+/// Whether the slot `unit` is the one a `key` actor in a state drawing `model`
+/// selects (`condition_key`, or `key` itself for the draw module's own model).
+fn selects(unit: &str, key: &str, draw_model: &str, model: &str) -> bool {
+    if model.is_empty() || model.eq_ignore_ascii_case("None") {
+        return false;
+    }
+    if model.eq_ignore_ascii_case(draw_model) {
+        return unit == key;
+    }
+    unit.strip_prefix(key)
+        .and_then(|u| u.strip_prefix(":@"))
+        .is_some_and(|u| u == model.to_ascii_lowercase())
+}
 pub struct StaticModel {
     pub unit: String,
     pub model: LoadedModel,
@@ -853,6 +866,8 @@ pub struct View {
     /// The instances `update_actor_poses` computed, without the placement ghost; the
     /// frame reuses them instead of computing them twice.
     posed: Option<(Vec<Instance>, Vec<Vec<Instance>>)>,
+    /// `update_actor_poses` phases for the frame log.
+    pub laps: crate::perf::Laps,
     pub inspect: bool,
 }
 impl View {
@@ -894,6 +909,7 @@ impl View {
             pose_revisions: vec![],
             pose_epoch: 0,
             posed: None,
+            laps: Default::default(),
             inspect: false,
         };
         view.reset_camera();
@@ -1339,15 +1355,31 @@ impl View {
         }
         self.rods = seen;
     }
+    /// Overwrites every live static pose region with an unposed sentinel and forgets
+    /// its sample, so the next `update_actor_poses` must resample whatever is drawn.
+    #[cfg(test)]
+    pub fn forget_poses(&mut self) {
+        self.pose_epoch += 1;
+        for (slot, m) in self.static_models.iter_mut().enumerate() {
+            let Some(anim) = &mut m.anim else { continue };
+            let live = anim.keys.len() * m.plan.vertices.len();
+            crate::model::unpose(&mut anim.vertices[..live]);
+            anim.keys.fill(None);
+            self.pose_revisions[slot] = self.pose_epoch;
+        }
+    }
     pub fn update_actor_poses(
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
+        self.laps.start();
         self.pose_epoch += 1;
         self.pose_revisions
             .resize(self.static_models.len(), self.pose_epoch);
         self.update_fog(player);
+        self.laps.lap("fog");
         self.update_rods(player);
+        self.laps.lap("rods");
         for vertices in self.frozen_vertices.values_mut() {
             vertices.clear();
         }
@@ -1375,11 +1407,8 @@ impl View {
         }
         for (slot, m) in self.static_models.iter_mut().enumerate() {
             let Some(anim) = &mut m.anim else { continue };
-            let Some((_, binding)) = player
-                .model_states
-                .iter()
-                .find(|(u, _)| u == m.unit.split(":@").next().unwrap_or(&m.unit))
-            else {
+            let base = m.unit.split(":@").next().unwrap_or(&m.unit);
+            let Some((_, binding)) = player.model_states.iter().find(|(u, _)| u == base) else {
                 continue;
             };
             let count = binding.tracks.len();
@@ -1402,6 +1431,15 @@ impl View {
             }
             let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
+                // An actor draws only the model its condition state selects; its
+                // regions in the other variants stay hidden, so they keep their last
+                // pose and key until it selects them again.
+                if binding
+                    .state(track)
+                    .is_some_and(|s| !selects(&m.unit, base, &binding.draw.model, &s.model))
+                {
+                    continue;
+                }
                 // AIUpdateInterface::getTurretRotAndPitch.
                 let ai = core.object(track.id).and_then(|o| o.ai());
                 let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
@@ -1439,6 +1477,7 @@ impl View {
                 anim.keys[index] = Some(key);
             }
         }
+        self.laps.lap("static poses");
         if let (Some(anim), Some(model), Some(plan)) =
             (&mut self.primary_anim, &self.model, &self.model_plan)
         {
@@ -1525,8 +1564,11 @@ impl View {
                 anim.keys[index] = Some(key);
             }
         }
+        self.laps.lap("primary poses");
         self.update_ghosts(player);
+        self.laps.lap("ghosts");
         self.upload_frozen_poses(player);
+        self.laps.lap("frozen poses");
         Ok(())
     }
     pub fn reset_camera(&mut self) {

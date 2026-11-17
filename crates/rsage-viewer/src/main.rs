@@ -611,7 +611,7 @@ impl ApplicationHandler for App<'_> {
                     self.fail(event_loop, error);
                     return;
                 }
-                self.laps.lap("poses");
+                self.laps.lap_parts("poses", &mut t.laps);
                 let scrolling =
                     if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2]
                     {
@@ -2597,7 +2597,6 @@ mod installed_team_preparation {
         let mut primary = view.model_plan.as_ref().map_or_else(Default::default, |p| {
             crate::model::Uploads::new(&p.vertices)
         });
-        let region = view.model_plan.as_ref().map_or(1, |p| p.vertices.len());
         let mut laps = crate::perf::Laps::default();
         let (mut window, mut frames, mut bytes, mut writes) =
             (crate::perf::Laps::default(), 0u32, 0usize, 0usize);
@@ -2606,7 +2605,7 @@ mod installed_team_preparation {
             player.single_step();
             laps.start();
             view.update_actor_poses(&player).unwrap();
-            laps.lap("poses");
+            laps.lap_parts("poses", &mut view.laps);
             let (instances, extra) = view.frame_instances(&player, None);
             laps.lap("instances");
             let [eye, right, up] = view.camera.basis();
@@ -2626,8 +2625,7 @@ mod installed_team_preparation {
                     (b, w) = (b + size_of_val(frame.extra[i].as_slice()), w + 1);
                 }
                 if let Some(v) = frame.extra_vertices[i] {
-                    let n = view.static_models[i].plan.vertices.len();
-                    for r in u.pose(v, n, frame.extra_revisions[i]) {
+                    for r in u.pose(v, frame.extra_revisions[i]) {
                         (b, w) = (b + size_of_val(&v[r]), w + 1);
                     }
                 }
@@ -2636,7 +2634,7 @@ mod installed_team_preparation {
                 (b, w) = (b + size_of_val(frame.instances), w + 1);
             }
             if let Some(v) = frame.vertices {
-                for r in primary.pose(v, region, None) {
+                for r in primary.pose(v, None) {
                     (b, w) = (b + size_of_val(&v[r]), w + 1);
                 }
             }
@@ -2669,13 +2667,15 @@ mod installed_team_preparation {
         let frames = (TICKS - 30) as usize;
         let (per_frame, writes) = (total_bytes / frames, total_writes / frames);
         eprintln!("average written {per_frame} bytes in {writes} writes per frame");
-        assert!(per_frame < 2_000_000, "{per_frame} bytes per frame");
+        assert!(per_frame < 1_500_000, "{per_frame} bytes per frame");
         assert!(writes < 40, "{writes} writes per frame");
     }
 
     /// Local integration: in a fogged USA AI skirmish, every change to a static model's
     /// pose vertices between frames comes with a new pose revision, so the renderer
-    /// may skip uploading models whose revision is unchanged.
+    /// may skip uploading models whose revision is unchanged. Every drawn animated
+    /// instance's region is current although actors pose only the condition model
+    /// they select: resampling all of them from scratch reproduces it.
     #[test]
     fn pose_revisions_change_whenever_pose_vertices_do() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -2731,6 +2731,37 @@ mod installed_team_preparation {
                 }
             }
             last = now;
+            if player.world.tick() % 300 == 0 {
+                let drawn = |view: &crate::terrain::View, e: &[Vec<crate::terrain::Instance>]| {
+                    let mut drawn = vec![];
+                    for (slot, m) in view.static_models.iter().enumerate() {
+                        let (Some(anim), n) = (&m.anim, m.plan.vertices.len()) else {
+                            continue;
+                        };
+                        for (i, instance) in e[slot].iter().enumerate() {
+                            if instance.position[1] > -50_000.0 {
+                                drawn.push((slot, i, anim.vertices[i * n..(i + 1) * n].to_vec()));
+                            }
+                        }
+                    }
+                    drawn
+                };
+                let before = drawn(&view, &e);
+                view.forget_poses();
+                view.update_actor_poses(&player).unwrap();
+                let (_, e) = view.frame_instances(&player, None);
+                let after = drawn(&view, &e);
+                assert!(!before.is_empty());
+                for ((slot, i, old), (_, _, new)) in before.iter().zip(&after) {
+                    assert!(
+                        bytemuck::cast_slice::<_, u8>(old) == bytemuck::cast_slice::<_, u8>(new),
+                        "{} actor {i} drew a stale pose at tick {}",
+                        view.static_models[*slot].unit,
+                        player.world.tick()
+                    );
+                }
+                assert_eq!(before.len(), after.len());
+            }
         }
         assert!(
             changed > 0 && kept > changed,

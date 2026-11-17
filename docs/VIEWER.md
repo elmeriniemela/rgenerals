@@ -39,7 +39,8 @@ The frame timing log `perf.log` sits beside it (also truncated at start). A redr
 whose work or gap since the previous redraw reaches 40 ms logs one `slow frame` line:
 ticks run, the slowest `World::step`, per-phase milliseconds (playback: sim, audio,
 forest, tracks, particles, states, history; host: hear/log, poses, cursor, hud, ghost,
-instances, geometry, decals, frame, draw; inside draw: acquire = swapchain wait, upload,
+instances, geometry, decals, frame, draw; inside poses: fog, rods, static poses,
+primary poses, ghosts, frozen poses; inside draw: acquire = swapchain wait, upload,
 encode, submit, present; events = input handling between redraws) and object,
 particle-system and particle counts. Every 10 s a `summary` line gives frame counts,
 averages per phase and worst values. Host clocks never enter the world. Synthetic
