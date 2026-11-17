@@ -331,3 +331,26 @@ fn skirmish_is_deterministic_across_runs_and_clones() {
     // The match moves: no two samples agree.
     assert!(early.windows(2).all(|w| w[0] != w[1]));
 }
+
+/// Source-derived: the human takes PlyrCivilian's music scripts. Ten seconds in, the
+/// USA playlist starts Game_USA_01; when its 197.7 s file has played once,
+/// MUSIC_TRACK_HAS_COMPLETED switches to Game_Silent until the 210 s timer starts
+/// Game_USA_02.
+#[test]
+fn skirmish_music_scripts_follow_the_usa_playlist() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "tick_limit": 6700,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1}
+        ]},
+        "objects": [[900, 1, "AmericaPowerPlant", [600.0, 500.0, 40.0]]],
+        "expect": [
+            {"tick": 320, "object": 900, "see": "The first USA track plays", "music": "Game_USA_01"},
+            {"tick": 6200, "object": 900, "see": "The first track is still in its first play", "music": "Game_USA_01"},
+            {"tick": 6260, "object": 900, "see": "The finished track gives way to silence", "music": "Game_Silent"},
+            {"tick": 6650, "object": 900, "see": "The 210 s timer starts the second track", "music": "Game_USA_02"}
+        ]
+    }));
+}

@@ -9,6 +9,8 @@ const LOGICFRAMES_PER_SECOND: u32 = 30;
 const THIS_PLAYER: &str = "<This Player>";
 const THIS_PLAYER_ENEMY: &str = "<This Player's Enemy>";
 const THIS_OBJECT: &str = "<This Object>";
+/// Scripts.h LOCAL_PLAYER.
+const LOCAL_PLAYER: &str = "<Local Player>";
 
 enum Counted {
     /// Not a cached condition.
@@ -50,6 +52,12 @@ impl World {
         }
         self.scripts = Some(Box::new(engine));
         Ok(())
+    }
+    /// The music tracks' play lengths for MUSIC_TRACK_HAS_COMPLETED (milliseconds).
+    pub fn set_music_lengths(&mut self, lengths: Vec<(String, u32)>) {
+        if let Some(engine) = &mut self.scripts {
+            engine.music_lengths = lengths;
+        }
     }
     pub fn script_engine(&self) -> Option<&Engine> {
         self.scripts.as_deref()
@@ -170,6 +178,12 @@ impl World {
         let registry = self.players.as_ref()?;
         match side {
             THIS_PLAYER => (current != 0).then_some(current),
+            // ThePlayerList->getLocalPlayer(): the human player.
+            LOCAL_PLAYER => registry
+                .players
+                .iter()
+                .find(|p| p.kind == crate::players::Kind::Human)
+                .map(|p| p.id),
             THIS_PLAYER_ENEMY => (current != 0)
                 .then(|| self.skirmish_enemy(current))
                 .flatten(),
@@ -361,6 +375,9 @@ impl World {
                 comparison,
                 value,
             } => comparison.test(engine.counter(counter).value, *value),
+            Condition::MusicCompleted { track, times } => {
+                engine.music_completed(track, *times, self.tick)
+            }
             Condition::TimerExpired { counter } => {
                 let c = engine.counter(counter);
                 c.timer && c.value < 1
@@ -696,6 +713,20 @@ impl World {
         for a in actions {
             match a {
                 Action::NoOp => {}
+                Action::MusicSetTrack {
+                    track,
+                    fade_out,
+                    fade_in,
+                } => {
+                    let serial = engine.music.as_ref().map_or(0, |m| m.serial + 1);
+                    engine.music = Some(crate::scripts::Music {
+                        track: track.clone(),
+                        start: self.tick,
+                        fade_out: *fade_out,
+                        fade_in: *fade_in,
+                        serial,
+                    });
+                }
                 Action::SetFlag { flag, value } => *engine.flag(flag) = *value,
                 Action::SetCounter { counter, value } => engine.counter(counter).value = *value,
                 Action::AddCounter { counter, value } => engine.counter(counter).value += value,

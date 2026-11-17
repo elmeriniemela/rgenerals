@@ -39,6 +39,14 @@ pub struct VirtualFileSystem {
 }
 
 impl VirtualFileSystem {
+    /// A file system without files (synthetic tests).
+    pub fn empty() -> Self {
+        Self {
+            fingerprint: String::new(),
+            files: BTreeMap::new(),
+            archives: BTreeMap::new(),
+        }
+    }
     pub fn mount(profile: &Profile) -> Result<Self> {
         profile.verify()?;
         Self::from_captured_profile(profile)
@@ -124,6 +132,28 @@ impl VirtualFileSystem {
         }
         let mut bytes = Vec::with_capacity(source.size as usize);
         self.copy_to(path, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// The first `max` bytes of a file (all of a shorter one).
+    pub fn read_head(&self, path: &str, max: u64) -> Result<Vec<u8>> {
+        let source = self.source(path)?;
+        let size = source.size.min(max);
+        let mut bytes = Vec::with_capacity(size as usize);
+        if source.kind == Kind::Archive {
+            self.archives[&source.physical].copy_to(
+                &Entry {
+                    path: normalize_path(path)?,
+                    offset: source.offset,
+                    size,
+                },
+                &mut bytes,
+            )?;
+        } else {
+            File::open(&source.physical)?
+                .take(size)
+                .read_to_end(&mut bytes)?;
+        }
         Ok(bytes)
     }
 

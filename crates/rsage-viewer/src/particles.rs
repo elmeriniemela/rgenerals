@@ -533,6 +533,8 @@ pub struct Library {
     pub pulses: HashMap<String, Vec<crate::light::Pulse>>,
     /// Per FXList: its TerrainScorch nuggets.
     pub scorches: HashMap<String, Vec<crate::scorch::Nugget>>,
+    /// Per FXList: its Sound nuggets' event names (SoundFXNugget).
+    pub sounds: HashMap<String, Vec<String>>,
     pub weapons: HashMap<String, WeaponFx>,
     /// Per ThingTemplate index and weapon set: the weapon of each slot.
     pub slots: Vec<Vec<[Option<String>; 3]>>,
@@ -607,6 +609,20 @@ impl Library {
                 .collect();
             if !scorches.is_empty() {
                 lib.scorches.insert(block.name().to_owned(), scorches);
+            }
+            let sounds: Vec<_> = block
+                .fields
+                .iter()
+                .filter(|e| e.token == "Sound")
+                .filter_map(|e| match &e.value {
+                    Value::Block { fields, .. } => {
+                        crate::audio::sound(crate::audio::last(fields, "Name"))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !sounds.is_empty() {
+                lib.sounds.insert(block.name().to_owned(), sounds);
             }
         }
         for block in catalog.of_kind("Weapon") {
@@ -1473,6 +1489,14 @@ struct Tracked {
     ignited: bool,
 }
 
+/// A SoundFXNugget played at a position, with the doFXObj object's player.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FxSound {
+    pub name: String,
+    pub at: [f32; 3],
+    pub player: Option<u32>,
+}
+
 /// `ParticleSystemManager` plus the projectile hooks.
 pub struct Particles {
     pub lib: Arc<Library>,
@@ -1486,6 +1510,8 @@ pub struct Particles {
     pub lights: crate::light::Lights,
     /// The terrain's scorch marks (TerrainScorch nuggets).
     pub scorches: crate::scorch::Scorches,
+    /// The Sound nuggets played since the host last took them.
+    pub sounds: Vec<FxSound>,
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
@@ -1504,6 +1530,7 @@ impl Particles {
             tracked: HashMap::new(),
             lights: Default::default(),
             scorches: Default::default(),
+            sounds: vec![],
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
         }
@@ -1513,6 +1540,7 @@ impl Particles {
         self.tracked.clear();
         self.lights.clear();
         self.scorches.clear();
+        self.sounds.clear();
         self.damage.clear();
         self.bone_systems.clear();
     }
@@ -1544,14 +1572,25 @@ impl Particles {
             }
         }
     }
-    /// `FXList::doFXPos` for the ParticleSystem, LightPulse and TerrainScorch
-    /// nuggets. A LightPulse uses its Radius; RadiusAsPercentOfObjectSize (doFXObj) is
-    /// not reached by a played list.
-    pub fn fx_at(&mut self, fx: &str, at: [f32; 3], mtx: &Matrix, scene: &Scene) {
+    /// `FXList::doFXPos` for the ParticleSystem, LightPulse, TerrainScorch and Sound
+    /// nuggets; `doFXObj` gives the sounds the object's player. A LightPulse uses its
+    /// Radius; RadiusAsPercentOfObjectSize (doFXObj) is not reached by a played list.
+    pub fn fx_at(
+        &mut self,
+        fx: &str,
+        at: [f32; 3],
+        mtx: &Matrix,
+        scene: &Scene,
+        player: Option<u32>,
+    ) {
         let lib = self.lib.clone();
-        let (nuggets, pulses, scorches) =
-            (lib.fx.get(fx), lib.pulses.get(fx), lib.scorches.get(fx));
-        if nuggets.is_none() && pulses.is_none() && scorches.is_none() {
+        let (nuggets, pulses, scorches, sounds) = (
+            lib.fx.get(fx),
+            lib.pulses.get(fx),
+            lib.scorches.get(fx),
+            lib.sounds.get(fx),
+        );
+        if nuggets.is_none() && pulses.is_none() && scorches.is_none() && sounds.is_none() {
             return;
         }
         if let Some(p) = scene.local.filter(|_| !scene.reveal)
@@ -1561,6 +1600,13 @@ impl Particles {
                 .is_some_and(|s| s != rsage_sim::shroud::Status::Clear)
         {
             return;
+        }
+        for name in sounds.into_iter().flatten() {
+            self.sounds.push(FxSound {
+                name: name.clone(),
+                at,
+                player,
+            });
         }
         for pulse in pulses.into_iter().flatten() {
             self.lights.pulse(at, pulse, pulse.radius);
@@ -1711,7 +1757,7 @@ impl Particles {
             };
             let mut m = m;
             set_translation(&mut m, pos);
-            self.fx_at(name, pos, &m, scene);
+            self.fx_at(name, pos, &m, scene, None);
         }
         for &(id, at) in core.detonations() {
             let Some(t) = self.tracked.get(&id) else {
@@ -1723,7 +1769,7 @@ impl Particles {
                 .and_then(|w| lib.weapons.get(w)?.detonation[t.level].clone());
             let m = scene.object(id).map_or(IDENTITY, |(m, _)| m);
             if let Some(fx) = fx {
-                self.fx_at(&fx, at, &m, scene);
+                self.fx_at(&fx, at, &m, scene, None);
             }
         }
         self.damage_transitions(scene);
@@ -1734,7 +1780,7 @@ impl Particles {
             if let Some(angle) = e.angle {
                 m.rotate_z(angle);
             }
-            self.fx_at(&e.fx, e.position, &m, scene);
+            self.fx_at(&e.fx, e.position, &m, scene, e.player);
         }
         let now = core.tick();
         let ids: Vec<u32> = self.tracked.keys().copied().collect();
@@ -1756,7 +1802,7 @@ impl Particles {
                     .object(id)
                     .and_then(|o| lib.ignition.get(o.template)?.clone());
                 if let (Some(fx), Some((m, at))) = (fx, scene.object(id)) {
-                    self.fx_at(&fx, at, &m, scene);
+                    self.fx_at(&fx, at, &m, scene, None);
                 }
                 let t = self.tracked.get_mut(&id).unwrap();
                 let name = t
@@ -1814,7 +1860,7 @@ impl Particles {
                 } else {
                     let r = m.rotate_vector(local);
                     let pos = [at[0] + r[0], at[1] + r[1], at[2] + r[2]];
-                    self.fx_at(&t.name, pos, &IDENTITY, scene);
+                    self.fx_at(&t.name, pos, &IDENTITY, scene, None);
                 }
             }
         }

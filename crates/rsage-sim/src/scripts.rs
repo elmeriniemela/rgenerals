@@ -202,6 +202,11 @@ pub enum Condition {
         player: Side,
         power: String,
     },
+    /// MUSIC_TRACK_HAS_COMPLETED: the playing track has finished `times` loops.
+    MusicCompleted {
+        track: String,
+        times: i32,
+    },
     /// Any other condition: its internal name.
     Unported {
         name: String,
@@ -212,6 +217,13 @@ pub enum Condition {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
     NoOp,
+    /// MUSIC_SET_TRACK (doMusicTrackChange): stop the music, fading it out or not,
+    /// and start the track.
+    MusicSetTrack {
+        track: String,
+        fade_out: bool,
+        fade_in: bool,
+    },
     SetRandomTimer {
         counter: String,
         low: f32,
@@ -547,6 +559,35 @@ pub struct Engine {
     pub object_counts: Vec<((u32, String), i32)>,
     /// Condition custom frame/data: (frame, value) per condition.
     pub condition_cache: Vec<(ConditionKey, (u32, bool))>,
+    /// The music the scripts last started (the client's playing music stream).
+    pub music: Option<Music>,
+    /// Each music track's play length in milliseconds (its file's MP3 frames).
+    pub music_lengths: Vec<(String, u32)>,
+}
+/// A MUSIC_SET_TRACK request: the client stops the music (fading it out when
+/// `fade_out`) and plays `track`, looping it, from frame `start`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Music {
+    pub track: String,
+    pub start: u32,
+    pub fade_out: bool,
+    pub fade_in: bool,
+    /// Counts the requests, so a restarted track is a new request.
+    pub serial: u32,
+}
+impl Engine {
+    /// MilesAudioManager::hasMusicTrackCompleted: the stream loops forever and counts
+    /// each finished play; a track without a known length never finishes.
+    pub fn music_completed(&self, track: &str, times: i32, now: u32) -> bool {
+        let Some(m) = self.music.as_ref().filter(|m| m.track == track) else {
+            return false;
+        };
+        let Some(&(_, length)) = self.music_lengths.iter().find(|(t, _)| t == track) else {
+            return false;
+        };
+        let elapsed = u64::from(now - m.start) * 1000 / 30;
+        length > 0 && elapsed / u64::from(length) >= u64::try_from(times).unwrap_or(0)
+    }
 }
 impl Engine {
     /// appendSequentialScript: behind the team's running chain, else a new chain.

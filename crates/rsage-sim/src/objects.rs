@@ -1615,6 +1615,8 @@ pub struct Effect {
     pub position: [f32; 3],
     /// The object's facing for `doFXObj`; `None` for `doFXPos`.
     pub angle: Option<f32>,
+    /// The object's controlling player for `doFXObj` (its sounds' player index).
+    pub player: Option<u32>,
 }
 /// One `onBodyDamageStateChange`, with the object's transform at the time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1624,6 +1626,13 @@ pub struct Transition {
     pub old: body::BodyDamage,
     pub new: body::BodyDamage,
     pub transform: crate::matrix::Matrix,
+}
+/// One ProductionUpdate exit: the new object.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Produced {
+    pub object: u32,
+    /// The first object of its queue entry (a quantity entry makes several).
+    pub first: bool,
 }
 /// One `fireWeaponTemplate` call: who fired which slot at where.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1686,6 +1695,8 @@ pub struct World {
     effects: Vec<Effect>,
     /// This frame's weapon shots, for the client's FireFX.
     shots: Vec<Shot>,
+    /// This frame's ProductionUpdate exits, for the client's creation voices.
+    produced: Vec<Produced>,
     /// This frame's body damage state changes.
     transitions: Vec<Transition>,
     veterancy: Option<crate::veterancy::Rules>,
@@ -2468,6 +2479,7 @@ impl World {
             projectiles: None,
             effects: vec![],
             shots: vec![],
+            produced: vec![],
             transitions: vec![],
             veterancy: None,
             pending_destroy: vec![],
@@ -5463,6 +5475,7 @@ impl World {
         }
         self.effects.clear();
         self.shots.clear();
+        self.produced.clear();
         self.transitions.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
@@ -6884,7 +6897,7 @@ impl World {
     /// `FXList::doFXObj` (oriented) or `doFXPos` at the object.
     fn death_fx(&mut self, id: u32, fx: &str, orient: bool) {
         let Some(o) = self.object(id) else { return };
-        let position = o.position;
+        let (position, player) = (o.position, o.actor.player);
         let angle = self
             .partition
             .as_ref()
@@ -6894,11 +6907,16 @@ impl World {
             fx: fx.to_owned(),
             position,
             angle: angle.filter(|_| orient),
+            player: orient.then_some(player),
         });
     }
     /// The weapon shots fired this frame.
     pub fn shots(&self) -> &[Shot] {
         &self.shots
+    }
+    /// The units ProductionUpdate brought out this frame.
+    pub fn produced(&self) -> &[Produced] {
+        &self.produced
     }
     /// The FX lists the logic played this frame.
     pub fn effects(&self) -> &[Effect] {

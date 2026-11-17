@@ -468,4 +468,9 @@ as the original does; a power note is taken once read. A power triggers when its
 recharges and completes only through `SpecialPowerCompletionDie`: the dying object's owner
 completes it when `DeliverPayloadNugget` made the object the first formation's transport,
 or the first item of a payload type in it. `TEAM_HUNT_WITH_COMMAND_BUTTON` hunts without
-the button. `MUSIC_SET_TRACK` is a no-op, so `MUSIC_TRACK_HAS_COMPLETED` stays false.
+the button. `MUSIC_SET_TRACK` records the track, its frame and the fade flags for the client
+(`ScriptEngine` music state; the viewer streams it). `MUSIC_TRACK_HAS_COMPLETED` is true
+once the track has played its file length the given number of times: the scenario
+loader reads each named track's MP3 length from its header (Xing/VBRI frame count, else
+the CBR byte count), so the condition never waits on the audio device. `<Local Player>`
+is the human player, so PlyrCivilian's skirmish playlist and music events run for them.

@@ -4,6 +4,7 @@ pub mod csf;
 pub mod data;
 pub mod ini;
 pub mod map;
+pub mod mp3;
 pub mod profile;
 pub mod texture;
 pub mod vfs;

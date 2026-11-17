@@ -11,14 +11,17 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next address play-test reports within the
-[milestone 6 checklist](PLAN.md#milestones); without new reports, take the next
-remaining terrain item that Tournament Desert shows (TERRAIN remaining scope).
-Linked two-turret and AltTurret AI stay reported boundaries for 7a.
+Next continue the audio port ([VIEWER](VIEWER.md#audio) not-ported list): EVA
+speech (`Eva` checks from Eva.ini, played as the local player's side sounds) and the
+MiscAudio/UI sounds (GUI clicks, NoCanDo, radar under attack, money, building
+placement, rally point, unit promoted). Then drawable ambient, locomotor move,
+damage/fear, turret, dozer, jet, contain and upgrade research sounds. Play-test reports
+within the [milestone 6 checklist](PLAN.md#milestones) take precedence. Linked
+two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 
-- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
+- [STATUS](STATUS.md), [VIEWER](VIEWER.md#audio) and
   [WORKFLOW](WORKFLOW.md#verification).
 - The user's latest play-test notes and `artifacts/sessions/perf.log`, then the
   original source for the reported behavior via [SOURCE_INDEX](SOURCE_INDEX.md).

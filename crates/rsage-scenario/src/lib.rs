@@ -709,7 +709,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             initial.enable_waypoints(waypoints);
         }
         if !script_lists.is_empty() {
+            let music = scripts::music_lengths(vfs, &store.catalog, &script_lists);
             initial.enable_scripts(script_lists).map_err(Error)?;
+            initial.set_music_lengths(music);
         }
         if movement {
             let docks = templates

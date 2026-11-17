@@ -292,33 +292,42 @@ unchanged.
 
 ## Audio
 
-The viewer plays a basic subset of the stock sounds through the default output device
+The viewer plays the stock sounds, speech and music through the default output device
 (`rodio`; without a device it prints `audio disabled` and stays silent). Sound is
-presentation only: it observes finished ticks and accepted commands and never feeds
-back into the world.
+presentation only: it observes finished logic frames, the script engine's music state and
+accepted commands, and never feeds back into the world. `mixer` stands in for the Miles
+device (one voice per 2-D sample, 3-D sample or stream, each a queue of clips at a pitch
+and a left/right volume); `audio` ports the manager's decisions; `sounds` holds the call
+sites.
 
 | Step | Original source | Rust |
 |---|---|---|
-| Definitions | `INI::parseAudioEventDefinition`: each AudioEvent starts as a copy of DefaultSoundEffect; Sounds, Volume, VolumeShift, PitchShift, Limit, MinRange, MaxRange, Control, Type | `audio::Bank` |
-| File | `AudioEventRTS::generateFilename`, `adjustForLocalization`: AudioRoot, SoundsFolder, the English folder first, SoundsExtension | `Bank::paths` |
-| Choice | RANDOM picks any sound of a fresh event copy, otherwise the first; `generatePlayInfo` volume and pitch shifts | `Audio::decide` |
-| Who hears | `AudioManager::shouldPlayLocally` PLAYER/ENEMIES/EVERYONE; `GameSounds` culls SHROUDED sounds outside clear cells; MinSampleVolume; Limit, with INTERRUPT stopping the oldest | `Event::plays_for`, `Audio::decide` |
-| Triggers | Weapon FireSound per shot; VoiceSelect, VoiceMove, VoiceGuard and VoiceAttack of the first selected unit; UnitSpecificSounds VoiceCreate of new units; Sound nuggets of the first SlowDeathBehavior's INITIAL FX, else an FXListDie without DeathTypes | `audio::cues`, `App::voice` |
+| Definitions | `INI::parseAudioEventDefinition`, `parseMusicTrackDefinition`, `parseDialogDefinition` over copies of DefaultSoundEffect, DefaultMusicTrack and DefaultDialog; AudioSettings with OptionPreferences' default volumes and Relative2DVolume | `audio::Bank`, `Settings` |
+| Copies | `AudioEventRTS::generateFilename` (RANDOM avoids the last pick, otherwise in turn; the pick is kept on the template's event), `generatePlayInfo` (pitch, volume shift, loop count, Attack/Decay), `adjustForLocalization` | `Audio::add` |
+| Who hears | `AudioManager::shouldPlayLocally` with player relationships; MinSampleVolume | `Audio::plays_locally` |
+| Admission | `SoundManager::canPlayNow`: MaxRange and SHROUDED culls (not GLOBAL or CRITICAL), `violatesVoice`, `doesViolateLimit` with the INTERRUPT kill handle, SampleCount2D/3D, `isPlayingLowerPriority` | `Audio::can_play_now` |
+| Playing | `MilesAudioManager::processRequestList` (Delay), `playAudioEvent`, `killLowestPrioritySoundImmediately`, `processPlayingList` (3-D volume, dead owners stop, MinSampleVolume cull), `notifyOfAudioCompletion` (loops, Attack/Sound/Decay, music streams loop), `stopAudioEvent` (a stopped loop finishes its clip and decay), `processFadingList` over TimeToFadeAudio | `Audio::update` |
+| 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
+| Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
+| Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 
-Approximations: WORLD sounds fall off linearly from MinRange to MaxRange around the
-camera target, with Default3DSoundVolume; UI sounds use DefaultSoundVolume and
-Relative2DVolume. Every other player counts as an enemy, since relationships are not
-exposed to the viewer. Random choices use a viewer-local generator, not the audio
-random stream. The death sound ignores the death type.
+Approximations: the 3-D provider's rolloff and pan are a stereo model of Miles' 3-D
+sample; `processPlayingList` runs once per rendered frame; random choices use a
+viewer-local generator, not the audio random stream; streams ignore PitchShift as Miles
+does. Enter answers VoiceEnter without the heal-pad, garrison and hostile variants, and
+attack voices ignore VoiceAttackAir and the damage-type voices.
 
-Not ported: stereo/3D panning, priorities and channel limits, Attack/Decay portions,
-loops, delays, ambient and movement sounds, weapon and detonation FX sounds other than
-FireSound, UI clicks, EVA speech, music and the options' volume sliders.
+Not ported: EVA speech, MiscAudio and UI sounds (clicks, NoCanDo, radar, money,
+placement, promotion), drawable ambient sounds, locomotor move sounds, damage and fear
+voices, turret, dozer, jet and contain sounds, upgrade research sounds, the options'
+volume sliders, LowPassCutoff occlusion and TimeBetweenDrawableSounds.
 
-Evidence: synthetic `audio::tests` and `playback::tests::ticks_collect_shot_cues`;
-local integration `stock_crusader_sounds_resolve_and_decode`, which resolves the
-Crusader's voices, gun and death sounds and decodes the stock WAV files without a
-device.
+Evidence: synthetic `audio::tests` (limits, priorities, rolloff, loops),
+`mixer::tests` and `playback::tests::ticks_collect_shot_sounds`; local integration
+`sounds::tests::stock_crusader_sounds_resolve_and_decode`, which resolves the Crusader's
+voices and gun, plays its selection voice for the owner only and streams Game_USA_01
+without a device; stock-data gameplay
+`skirmish::skirmish_music_scripts_follow_the_usa_playlist` for the scripted playlist.
 
 ## Particles
 

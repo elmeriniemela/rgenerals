@@ -19,8 +19,9 @@ pub struct Playback {
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
     pub control_bar: rsage_scenario::templates::ControlBar,
-    /// Sound cues of the ticks since the host last took them (presentation only).
-    pub cues: Vec<crate::audio::Cue>,
+    /// The sound sources of the ticks since the host last took them (presentation
+    /// only).
+    pub sounds: crate::sounds::Pending,
     /// Client particle systems, stepped after every logic frame (presentation only).
     pub particles: Option<crate::particles::Particles>,
     /// Terrain cloud animation follows the unfrozen client frame, outside World.
@@ -58,7 +59,7 @@ impl Playback {
             tick_limit: prepared.tick_limit,
             paused: false,
             recent: vec![],
-            cues: vec![],
+            sounds: Default::default(),
             particles: None,
             clouds: Default::default(),
             forest: Default::default(),
@@ -95,7 +96,7 @@ impl Playback {
         self.world = self.initial.clone();
         self.credit = 0;
         self.recent.clear();
-        self.cues.clear();
+        self.sounds = Default::default();
         self.clouds = Default::default();
         self.forest.reset();
         self.tracks.reset();
@@ -134,7 +135,6 @@ impl Playback {
         if self.finished() {
             return;
         }
-        let (start, before) = (self.world.tick(), crate::audio::seen(&self.world));
         let stepping = std::time::Instant::now();
         self.world.step(|event| self.recent.push(event));
         let spent = stepping.elapsed();
@@ -143,13 +143,7 @@ impl Playback {
         self.stepped += 1;
         self.worst_step = self.worst_step.max(spent);
         self.clouds.step();
-        let after = crate::audio::seen(&self.world);
-        // The first tick's setup objects (startNewGame) are not new units.
-        self.cues.extend(
-            crate::audio::cues(&before, &after)
-                .into_iter()
-                .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
-        );
+        self.sounds.frame(self.world.core());
         self.laps.lap("audio");
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
@@ -164,9 +158,10 @@ impl Playback {
             for (fx, at) in &tree_fx {
                 let mut m = rsage_sim::matrix::IDENTITY;
                 crate::particles::set_translation(&mut m, *at);
-                particles.fx_at(fx, *at, &m, &scene);
+                particles.fx_at(fx, *at, &m, &scene, None);
             }
             particles.step(&scene);
+            self.sounds.fx.append(&mut particles.sounds);
         }
         self.laps.lap("particles");
         let inputs = crate::draw_state::Inputs::new(&self.world);
@@ -178,8 +173,16 @@ impl Playback {
         if self.recent.len() > 12 {
             self.recent.drain(..self.recent.len() - 12);
         }
-        if self.cues.len() > 64 {
-            self.cues.drain(..self.cues.len() - 64);
+        // A host that does not listen keeps only the latest second.
+        let s = &mut self.sounds;
+        if s.shots.len() > 256 {
+            s.shots.drain(..s.shots.len() - 256);
+        }
+        if s.fx.len() > 256 {
+            s.fx.drain(..s.fx.len() - 256);
+        }
+        if s.produced.len() > 64 {
+            s.produced.drain(..s.produced.len() - 64);
         }
         if let Some(checksums) = &mut self.checksums {
             checksums.push(self.world.checksum());
@@ -319,22 +322,18 @@ pub(crate) mod tests {
     pub(crate) fn playback() -> Playback {
         object_playback(vec![])
     }
-    /// Synthetic: the attacking Ranger's shots become Fire cues for the sound host,
-    /// and restart drops pending cues.
+    /// Synthetic: the attacking Ranger's shots wait for the sound host, and restart
+    /// drops them.
     #[test]
-    fn ticks_collect_shot_cues() {
+    fn ticks_collect_shot_sounds() {
         let mut player = playback();
         for _ in 0..60 {
             player.single_step();
         }
-        let fired = |p: &Playback| {
-            p.cues
-                .iter()
-                .any(|c| matches!(c, crate::audio::Cue::Fire(s) if s.id == 91))
-        };
-        assert!(fired(&player), "{:?}", player.cues);
+        let shots = &player.sounds.shots;
+        assert!(shots.iter().any(|s| s.source == 91), "{shots:?}");
         player.restart();
-        assert!(player.cues.is_empty());
+        assert!(player.sounds.shots.is_empty());
     }
     #[test]
     fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {

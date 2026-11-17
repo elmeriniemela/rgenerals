@@ -126,6 +126,9 @@ pub struct Expectation {
     /// The object's owner has been defeated by the victory conditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub defeated: Option<bool>,
+    /// The music track the scripts last started (MUSIC_SET_TRACK).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -274,6 +277,9 @@ impl Checker {
                     && e.dead.is_none_or(|d| dead == d)
                     && e.defeated
                         .is_none_or(|d| world.core().player_defeated(actor.player) == d)
+                    && e.music
+                        .as_ref()
+                        .is_none_or(|m| music(world).is_some_and(|t| t == m))
                     && {
                         let veterancy = world.core().veterancy_of(e.object);
                         e.experience
@@ -319,6 +325,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.experience.is_some()
                 || e.level.is_some()
                 || e.defeated.is_some()
+                || e.music.is_some()
                 || e.inside.is_some()
                 || e.clear_to.is_some()
                 || e.unseen_by.is_some()
@@ -348,6 +355,11 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
         }
     }
     Ok(())
+}
+
+fn music(world: &World) -> Option<&str> {
+    let engine = world.core().script_engine()?;
+    engine.music.as_ref().map(|m| m.track.as_str())
 }
 
 /// Read-only compact observation shared by probes and expectation reports.
@@ -390,6 +402,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if defeated {
         observed.push_str(" owner defeated");
+    }
+    if let Some(track) = music(world) {
+        observed.push_str(&format!(" music {track}"));
     }
     if let Some(v) = world
         .core()

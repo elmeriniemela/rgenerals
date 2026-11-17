@@ -399,6 +399,16 @@ impl World {
                 continue;
             }
             self.exit_unit(producer, template, &spec, exit_door);
+            // The new object (the newest of this template the producer made).
+            let first = self.queue_mut(producer).entries[0].produced == 0;
+            let object = self
+                .objects()
+                .filter(|o| o.producer == producer && o.template == template)
+                .map(|o| o.actor.id)
+                .max();
+            if let Some(object) = object {
+                self.produced.push(Produced { object, first });
+            }
             let e = &mut self.queue_mut(producer).entries[0];
             e.exit_door = prod::DOOR_NONE_AVAILABLE;
             e.produced += 1;

@@ -96,8 +96,10 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             None => Condition::False,
         },
         "TIMER_EXPIRED" => Condition::TimerExpired { counter: s(0) },
-        // Music is client state: the skirmish's track never reports finishing here.
-        "MUSIC_TRACK_HAS_COMPLETED" => Condition::False,
+        "MUSIC_TRACK_HAS_COMPLETED" => Condition::MusicCompleted {
+            track: s(0),
+            times: int(1),
+        },
         "TEAM_DESTROYED" => Condition::TeamDestroyed { team: s(0) },
         "TEAM_HAS_UNITS" => Condition::TeamHasUnits { team: s(0) },
         "PLAYER_ACQUIRED_SCIENCE" => Condition::ScienceAcquired {
@@ -328,7 +330,11 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             player: s(0),
             amount: int(1),
         },
-        "MUSIC_SET_TRACK" => Action::NoOp,
+        "MUSIC_SET_TRACK" => Action::MusicSetTrack {
+            track: s(0),
+            fade_out: int(1) != 0,
+            fade_in: int(2) != 0,
+        },
         "SET_RANDOM_MSEC_TIMER" => Action::SetRandomTimer {
             counter: s(0),
             low: a.parameters[1].real,
@@ -445,6 +451,78 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         }
         name => Action::Unported { name: name.into() },
     }
+}
+
+/// The play length (milliseconds) of each music track a MUSIC_TRACK_HAS_COMPLETED
+/// waits on: the MusicTrack's Filename (DefaultMusicTrack's otherwise) under AudioRoot
+/// and MusicFolder, the localized file first (generateFilename, adjustForLocalization).
+pub fn music_lengths(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    catalog: &rsage_assets::data::Catalog,
+    lists: &[List],
+) -> Vec<(String, u32)> {
+    use rsage_assets::data::Value;
+    let setting = |token: &str, default: &str| {
+        catalog
+            .of_kind("AudioSettings")
+            .flat_map(|b| b.fields.iter().filter(|e| e.token == token))
+            .filter_map(|e| match &e.value {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+            .last()
+            .unwrap_or_else(|| default.into())
+    };
+    let folder = format!(
+        "{}/{}",
+        setting("AudioRoot", "Data\\Audio"),
+        setting("MusicFolder", "Tracks")
+    )
+    .replace('\\', "/");
+    let filename = |track: &str| {
+        ["DefaultMusicTrack", track]
+            .iter()
+            .flat_map(|n| catalog.definitions("MusicTrack", n))
+            .flat_map(|b| b.fields.iter().filter(|e| e.token == "Filename"))
+            .filter_map(|e| match &e.value {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+            .next_back()
+    };
+    let mut out: Vec<(String, u32)> = vec![];
+    for l in lists {
+        let groups = l.groups.iter().flat_map(|g| &g.scripts);
+        let conditions = l
+            .scripts
+            .iter()
+            .chain(groups)
+            .flat_map(|s| s.conditions.iter().flatten());
+        for c in conditions {
+            let Condition::MusicCompleted { track, .. } = c else {
+                continue;
+            };
+            if out.iter().any(|(t, _)| t == track) {
+                continue;
+            }
+            let Some(name) = filename(track) else {
+                continue;
+            };
+            let paths = [
+                format!("{folder}/english/{name}"),
+                format!("{folder}/{name}"),
+            ];
+            let length = paths.iter().find_map(|path| {
+                let size = vfs.source(path).ok()?.size;
+                let head = vfs.read_head(path, 16 * 1024).ok()?;
+                rsage_assets::mp3::duration_ms(&head, size)
+            });
+            if let Some(length) = length {
+                out.push((track.clone(), length));
+            }
+        }
+    }
+    out
 }
 
 /// Template names the ported actions and conditions may create or count.

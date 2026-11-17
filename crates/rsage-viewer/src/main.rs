@@ -7,6 +7,7 @@ mod ghost;
 mod input;
 mod light;
 mod log;
+mod mixer;
 mod model;
 mod particles;
 mod perf;
@@ -19,6 +20,7 @@ mod road;
 mod scene;
 mod scorch;
 mod shadow;
+mod sounds;
 mod terrain;
 mod tracks;
 mod tree;
@@ -63,6 +65,7 @@ struct Args {
 struct App<'a> {
     player: Playback,
     audio: audio::Audio<'a>,
+    triggers: sounds::Triggers,
     terrain: terrain::View,
     cursors: cursor::Bank,
     /// Buttons held over the world (left, right, middle).
@@ -137,7 +140,11 @@ impl App<'_> {
                 player.single_step();
                 self.log.line(player, "Stepped one tick");
             }
-            Action::Restart => player.restart(),
+            Action::Restart => {
+                player.restart();
+                self.audio.reset();
+                self.triggers.reset();
+            }
             // Developer keys without stock windows report on the terminal and the log.
             Action::Slower | Action::Faster => {
                 if action == Action::Slower {
@@ -187,44 +194,56 @@ impl App<'_> {
         eprintln!("{line}");
         self.log.line(&self.player, &line);
     }
-    /// Play the tick cues (presentation only).
+    /// The audio frame (presentation only): the logic frames' sounds, the scripts'
+    /// music, then the manager's update with the tactical view's microphone.
     fn hear(&mut self) {
-        let cues = std::mem::take(&mut self.player.cues);
-        let listener = audio::Listener {
-            position: self.terrain.camera.target(),
-            local: self.player.local,
-            world: &self.player.world,
-        };
-        self.audio.hear(cues, &listener);
+        let pending = std::mem::take(&mut self.player.sounds);
+        let core = self.player.world.core();
+        self.triggers.frame(&mut self.audio, core, pending);
+        self.audio.music(core);
+        let listener = self.listener();
+        self.audio.update(core, &listener);
     }
-    /// The first selected unit's voice for an accepted command.
+    fn listener(&self) -> audio::Listener {
+        // The camera works in view space ([x, height, y]); the sound world is game space.
+        let view = |v: [f32; 3]| [v[0], v[2], v[1]];
+        audio::Listener {
+            ground: view(self.terrain.camera.target()),
+            camera: view(self.terrain.camera.eye()),
+            local: self.player.local,
+        }
+    }
+    /// `pickAndPlayUnitVoiceResponse` for an accepted command.
     fn voice(&mut self, message: &rsage_sim::objects::Message) {
         use rsage_sim::objects::Message;
-        let pick: fn(&audio::Unit) -> &Option<String> = match message {
-            Message::CreateSelectedGroup { .. } => |u| &u.select,
-            Message::DoMoveTo { .. } | Message::DoAttackMoveTo { .. } => |u| &u.move_to,
-            Message::DoGuardPosition { .. } => |u| &u.guard,
-            Message::DoAttackObject { .. }
-            | Message::DoForceAttackObject { .. }
-            | Message::DoForceAttackGround { .. } => |u| &u.attack,
+        use sounds::Voice;
+        let voice = match message {
+            Message::CreateSelectedGroup { .. } => Voice::Field("VoiceSelect"),
+            Message::DoMoveTo { .. }
+            | Message::DoAttackMoveTo { .. }
+            | Message::GetRepaired { .. }
+            | Message::GetHealed { .. } => Voice::Field("VoiceMove"),
+            Message::DoGuardPosition { .. } => Voice::Field("VoiceGuard"),
+            Message::DoAttackObject { .. } | Message::DoForceAttackObject { .. } => {
+                Voice::Field("VoiceAttack")
+            }
+            Message::DoForceAttackGround { .. } => Voice::Field("VoiceAttack"),
+            Message::Dock { .. } => Voice::PerUnit("VoiceSupply"),
+            Message::Evacuate => Voice::PerUnit("VoiceUnload"),
+            Message::DoRepair { .. } => Voice::PerUnit("VoiceRepair"),
+            Message::DozerConstruct { .. } | Message::ResumeConstruction { .. } => {
+                Voice::PerUnit("VoiceBuildResponse")
+            }
+            Message::Enter { .. } => Voice::PerUnit("VoiceEnter"),
             _ => return,
         };
         // A new group takes effect next tick; other commands go to the selection.
-        let first = match message {
-            Message::CreateSelectedGroup { objects, .. } => objects.first().copied(),
-            _ => input::selection(&self.player).first().copied(),
+        let objects = match message {
+            Message::CreateSelectedGroup { objects, .. } => objects.clone(),
+            _ => input::selection(&self.player),
         };
         let core = self.player.world.core();
-        let Some(o) = first.and_then(|id| core.object(id)) else {
-            return;
-        };
-        let (template, owner) = (o.template, o.actor.player);
-        let listener = audio::Listener {
-            position: self.terrain.camera.target(),
-            local: self.player.local,
-            world: &self.player.world,
-        };
-        self.audio.voice(template, pick, owner, &listener);
+        self.triggers.voice(&mut self.audio, core, &objects, voice);
     }
     fn press_slot(&mut self, slot: &input::Slot) {
         let (message, mode) = input::press_slot(&mut self.player, slot);
@@ -1389,12 +1408,14 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     let vfs = session.mount(&profile)?;
     let (mut player, terrain, catalog) = present(vfs, &path)?;
     player.paused = args.paused;
-    let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
+    let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog), true);
+    let triggers = sounds::Triggers::load(&catalog, &player.templates);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
     let mut app = App {
         player,
         audio,
+        triggers,
         terrain,
         cursors,
         name,

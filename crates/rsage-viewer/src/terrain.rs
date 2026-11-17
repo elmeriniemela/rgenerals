@@ -47,9 +47,14 @@ pub struct Camera {
     home: f32,
 }
 impl Camera {
-    /// The ground point the camera looks at (the audio listener).
+    /// The ground point the camera looks at (the audio microphone's ground end).
     pub fn target(&self) -> [f32; 3] {
         self.target
+    }
+    /// The camera position, in view space like the target.
+    pub fn eye(&self) -> [f32; 3] {
+        let v = self.vectors()[0];
+        [v[0], v[1], v[2]]
     }
     pub fn new(map: &HeightMap) -> Self {
         let span = map.width.max(map.height) as f32 * XY_SCALE;
