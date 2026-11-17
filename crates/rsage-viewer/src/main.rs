@@ -2601,6 +2601,10 @@ mod installed_team_preparation {
         let (mut window, mut frames, mut bytes, mut writes) =
             (crate::perf::Laps::default(), 0u32, 0usize, 0usize);
         let (mut total_bytes, mut total_writes) = (0usize, 0usize);
+        // The GPU's terrain revision and vertex bytes, as the renderer would write them.
+        let mut terrain = (None, vec![]);
+        let mut worst: (std::time::Duration, u32, Vec<(&str, std::time::Duration)>) =
+            Default::default();
         while player.world.tick() < TICKS {
             player.single_step();
             laps.start();
@@ -2619,7 +2623,10 @@ mod installed_team_preparation {
             let mut frame = view.frame(&player, &instances, &extra);
             frame.particles = (&vertices, &batches);
             laps.lap("frame");
-            let (mut b, mut w) = (frame.streamed_bytes(), 0);
+            let (mut b, mut w) = (
+                frame.streamed_bytes() + frame.write_terrain(&mut terrain.0, &mut terrain.1),
+                0,
+            );
             for (i, u) in statics.iter_mut().enumerate() {
                 if u.instances(&frame.extra[i]) {
                     (b, w) = (b + size_of_val(frame.extra[i].as_slice()), w + 1);
@@ -2639,7 +2646,15 @@ mod installed_team_preparation {
                 }
             }
             laps.lap("uploads");
-            for (name, d) in player.laps.take().into_iter().chain(laps.take()) {
+            let phases: Vec<_> = player.laps.take().into_iter().chain(laps.take()).collect();
+            let spent: std::time::Duration = phases.iter().map(|p| p.1).sum();
+            if spent > worst.0 {
+                let mut top = phases.clone();
+                top.sort_by_key(|p| std::cmp::Reverse(p.1));
+                top.truncate(3);
+                worst = (spent, player.world.tick(), top);
+            }
+            for (name, d) in phases {
                 window.add(name, d);
             }
             (frames, bytes, writes) = (frames + 1, bytes + b, writes + w);
@@ -2653,21 +2668,32 @@ mod installed_team_preparation {
                     .filter(|(_, d)| d.as_secs_f64() * 1e3 / f64::from(frames) >= 0.05)
                     .map(|(n, d)| format!("{n} {:.2}", d.as_secs_f64() * 1e3 / f64::from(frames)))
                     .collect();
+                let top: Vec<_> = (worst.2.iter())
+                    .map(|(n, d)| format!("{n} {:.1}", d.as_secs_f64() * 1e3))
+                    .collect();
                 eprintln!(
-                    "T{} objects {} | ms/frame {} | written {:.0} KB/frame in {:.0} writes",
+                    "T{} objects {} | ms/frame {} | written {:.0} KB/frame in {:.0} writes | worst T{} {:.1}ms: {}",
                     player.world.tick(),
                     player.world.core().objects().count(),
                     phases.join(" "),
                     bytes as f64 / 1e3 / f64::from(frames),
                     writes as f64 / f64::from(frames),
+                    worst.1,
+                    worst.0.as_secs_f64() * 1e3,
+                    top.join(" "),
                 );
                 (frames, bytes, writes) = (0, 0, 0);
+                worst = Default::default();
             }
         }
         let frames = (TICKS - 30) as usize;
         let (per_frame, writes) = (total_bytes / frames, total_writes / frames);
         eprintln!("average written {per_frame} bytes in {writes} writes per frame");
         assert!(per_frame < 1_500_000, "{per_frame} bytes per frame");
+        // Placements flattened terrain; partial refreshes and writes match a full one.
+        assert_ne!(terrain.0.map(|t| t.0), Some(1));
+        assert!(view.terrain_resampled(&player));
+        assert!(terrain.1 == view.terrain_vertices());
         assert!(writes < 40, "{writes} writes per frame");
     }
 

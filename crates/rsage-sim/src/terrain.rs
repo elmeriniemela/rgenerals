@@ -110,6 +110,10 @@ impl Terrain {
     pub fn identity(&self) -> u32 {
         self.identity
     }
+    /// The raw height samples, `width` per row.
+    pub fn samples(&self) -> &[u8] {
+        &self.samples
+    }
     pub fn info(&self) -> Info {
         let active = self
             .boundaries

@@ -236,6 +236,13 @@ it preserves the extra blend's alpha. The sampler uses point minification, linea
 magnification and linear mip filtering. Disabling ground lighting binds white;
 the diagnostic classification overlay remains readable.
 
+When `TerrainLogic::flattenTerrain` changes heights, the viewer resamples only the
+cell rows within three rows of changed height samples, plus the extra blend
+vertices, and writes only those ranges. The pathfinder classification is
+recomputed only while the G overlay shows it. Local integration:
+`installed_team_preparation::skirmish_frames_stay_within_the_write_budget` requires
+the result to equal a full resample.
+
 Source-derived synthetic `ground_lighting_follows_last_gamedata_setting` checks
 default/overwrite and independent cloud settings. Synthetic
 `stored_dds_mips_keep_colors_alpha_and_sub_block_sizes` checks distinct stored

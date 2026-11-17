@@ -847,14 +847,19 @@ pub struct View {
     /// Templates drawn with the shared (animated) model; None draws every actor.
     pub(crate) primary_units: Option<Vec<String>>,
     terrain_identity: Option<u32>,
-    construction_sites: usize,
+    /// The core height samples `plan` was last sampled from.
+    heights: Vec<u8>,
+    /// The revision before the last and the vertices it changed (None: all).
+    terrain_dirty: Option<(u32, Vec<std::ops::Range<usize>>)>,
+    /// The terrain identity and construction-site count the classification shows.
+    classified: Option<(u32, usize)>,
     terrain_revision: u32,
     pub plan: Plan,
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
     pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
-    /// Draw the pathfinder classification (G toggles; computed once at load).
+    /// Draw the pathfinder classification (G toggles; refreshed while shown).
     pub show_grid: bool,
     pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
@@ -894,7 +899,9 @@ impl View {
             stock_camera: None,
             primary_units: None,
             terrain_identity: None,
-            construction_sites: 0,
+            heights: vec![],
+            terrain_dirty: None,
+            classified: None,
             terrain_revision: 0,
             plan,
             model_plan: model.as_ref().map(crate::model::prepare),
@@ -1355,6 +1362,20 @@ impl View {
         }
         self.rods = seen;
     }
+    /// Whether the terrain vertices equal a full resample of the core terrain.
+    #[cfg(test)]
+    pub fn terrain_resampled(&self, player: &crate::playback::Playback) -> bool {
+        let terrain = player.world.core().terrain().unwrap();
+        self.plan.vertices.iter().all(|v| {
+            let sample = terrain.sample(v.position[0], v.position[2]).unwrap();
+            v.position[1].to_bits() == sample.height.to_bits()
+                && v.normal == [sample.normal[0], sample.normal[2], sample.normal[1]]
+        })
+    }
+    #[cfg(test)]
+    pub fn terrain_vertices(&self) -> &[u8] {
+        bytemuck::cast_slice(&self.plan.vertices)
+    }
     /// Overwrites every live static pose region with an unposed sentinel and forgets
     /// its sample, so the next `update_actor_poses` must resample whatever is drawn.
     #[cfg(test)]
@@ -1387,24 +1408,65 @@ impl View {
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
             let sites = core.construction_report().unwrap().sites.len();
-            if self.terrain_identity != Some(terrain.identity()) || self.construction_sites != sites
-            {
-                for v in &mut self.plan.vertices {
-                    let sample = terrain
-                        .sample(v.position[0], v.position[2])
-                        .map_err(rsage_assets::Error)?;
-                    v.position[1] = sample.height;
-                    v.normal = [sample.normal[0], sample.normal[2], sample.normal[1]];
+            if self.terrain_identity != Some(terrain.identity()) {
+                // A placement flattens a footprint: resample only the cell rows near
+                // changed height samples (heights and normals read neighbours) and
+                // the extra blend layers after the grid.
+                let map = &self.map.terrain;
+                let (w, h) = (map.width as usize, map.height as usize);
+                let grid = (w - 1) * (h - 1) * 4;
+                let partial = self.heights.len() == terrain.samples().len()
+                    && self.heights.len() == w * h
+                    && self.plan.vertices.len() >= grid;
+                let ranges = if partial {
+                    let changed: Vec<usize> = (0..h)
+                        .filter(|&y| {
+                            let row = y * w..(y + 1) * w;
+                            self.heights[row.clone()] != terrain.samples()[row]
+                        })
+                        .collect();
+                    let rows = match (changed.first(), changed.last()) {
+                        (Some(&a), Some(&b)) => a.saturating_sub(3)..(b + 3).min(h - 1),
+                        _ => 0..0,
+                    };
+                    vec![
+                        rows.start * (w - 1) * 4..rows.end * (w - 1) * 4,
+                        grid..self.plan.vertices.len(),
+                    ]
+                } else {
+                    vec![std::ops::Range {
+                        start: 0,
+                        end: self.plan.vertices.len(),
+                    }]
+                };
+                for range in &ranges {
+                    for v in &mut self.plan.vertices[range.clone()] {
+                        let sample = terrain
+                            .sample(v.position[0], v.position[2])
+                            .map_err(rsage_assets::Error)?;
+                        v.position[1] = sample.height;
+                        v.normal = [sample.normal[0], sample.normal[2], sample.normal[1]];
+                    }
                 }
+                self.heights = terrain.samples().to_vec();
+                self.terrain_identity = Some(terrain.identity());
+                self.terrain_dirty = partial.then_some((self.terrain_revision, ranges));
+                self.terrain_revision = self.terrain_revision.wrapping_add(1);
+            }
+            // The classification is drawn only by the G overlay; rebuilding it on
+            // every placement stalled a frame.
+            let classes = (terrain.identity(), sites);
+            if self.show_grid && self.classified != Some(classes) {
                 self.enable_pathfind_grid()?;
                 if let Some(f) = core.pathfinder() {
                     self.show_obstacles(&f.obstacles());
                 }
-                self.terrain_identity = Some(terrain.identity());
-                self.construction_sites = sites;
+                self.classified = Some(classes);
+                self.terrain_dirty = None;
                 self.terrain_revision = self.terrain_revision.wrapping_add(1);
             }
         }
+        self.laps.lap("terrain");
         for (slot, m) in self.static_models.iter_mut().enumerate() {
             let Some(anim) = &mut m.anim else { continue };
             let base = m.unit.split(":@").next().unwrap_or(&m.unit);
@@ -1658,12 +1720,11 @@ impl View {
             extra_revisions: (0..self.static_models.len())
                 .map(|i| self.pose_revisions.get(i).copied())
                 .collect(),
-            terrain: self.terrain_identity.map(|_| {
-                (
-                    self.terrain_revision,
-                    self.plan.vertices.as_slice(),
-                    self.show_grid,
-                )
+            terrain: self.terrain_identity.map(|_| TerrainFrame {
+                revision: self.terrain_revision,
+                vertices: self.plan.vertices.as_slice(),
+                grid: self.show_grid,
+                dirty: self.terrain_dirty.clone(),
             }),
         }
     }
@@ -2339,7 +2400,7 @@ pub struct ModelFrame<'a> {
     /// Each static model's pose revision (`None`: unknown, compare the vertices).
     pub extra_revisions: Vec<Option<u64>>,
     pub extra: &'a [Vec<Instance>],
-    terrain: Option<(u32, &'a [Vertex], bool)>,
+    terrain: Option<TerrainFrame<'a>>,
     pub instances: &'a [Instance],
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
@@ -2347,6 +2408,20 @@ pub struct ModelFrame<'a> {
 impl ModelFrame<'_> {
     /// Bytes of the buffers written every frame regardless of change (uniforms,
     /// shadow decals and volumes, particles).
+    /// Applies this frame's terrain write to a GPU copy at `written`; its bytes.
+    pub fn write_terrain(&self, written: &mut Option<(u32, bool)>, copy: &mut Vec<u8>) -> usize {
+        let Some(t) = &self.terrain else { return 0 };
+        let bytes: &[u8] = bytemuck::cast_slice(t.vertices);
+        copy.resize(bytes.len(), 0);
+        let mut total = 0;
+        for r in t.upload(*written) {
+            let r = r.start * size_of::<Vertex>()..r.end * size_of::<Vertex>();
+            copy[r.clone()].copy_from_slice(&bytes[r.clone()]);
+            total += r.len();
+        }
+        *written = Some((t.revision, t.grid));
+        total
+    }
     pub fn streamed_bytes(&self) -> usize {
         size_of_val(&self.cloud_offset)
             + size_of_val(&self.pulses)
@@ -2355,6 +2430,27 @@ impl ModelFrame<'_> {
             + size_of_val(self.decals.1.as_slice())
             + size_of_val(self.volumes.as_slice())
             + size_of_val(self.particles.0)
+    }
+}
+/// The terrain vertices a frame shows, and what changed since the previous revision.
+pub struct TerrainFrame<'a> {
+    revision: u32,
+    vertices: &'a [Vertex],
+    grid: bool,
+    dirty: Option<(u32, Vec<std::ops::Range<usize>>)>,
+}
+impl TerrainFrame<'_> {
+    /// The vertices to write over a GPU copy of `written` (revision, grid): none when
+    /// current, the dirty ranges when one revision behind, else all.
+    pub fn upload(&self, written: Option<(u32, bool)>) -> Vec<std::ops::Range<usize>> {
+        match (written, &self.dirty) {
+            (Some(w), _) if w == (self.revision, self.grid) => vec![],
+            (Some(w), Some((base, ranges))) if w == (*base, self.grid) => ranges.clone(),
+            _ => vec![std::ops::Range {
+                start: 0,
+                end: self.vertices.len(),
+            }],
+        }
     }
 }
 pub struct Gpu {
@@ -3438,19 +3534,20 @@ impl Gpu {
             self.scorch_count = indices.len() as u32;
             self.scorch_revision = scorch_revision;
         }
-        if let Some((id, vertices, grid)) = terrain
-            && self.terrain_identity != Some((id, grid))
-        {
-            let vertices: Vec<_> = vertices
-                .iter()
-                .map(|v| Vertex {
-                    classification: if grid { v.classification } else { -1.0 },
-                    ..*v
-                })
-                .collect();
-            queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
-            self.terrain_identity = Some((id, grid));
-            self.show_grid = grid;
+        if let Some(t) = &terrain {
+            for range in t.upload(self.terrain_identity) {
+                let vertices: Vec<_> = t.vertices[range.clone()]
+                    .iter()
+                    .map(|v| Vertex {
+                        classification: if t.grid { v.classification } else { -1.0 },
+                        ..*v
+                    })
+                    .collect();
+                let offset = (range.start * size_of::<Vertex>()) as u64;
+                queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(&vertices));
+            }
+            self.terrain_identity = Some((t.revision, t.grid));
+            self.show_grid = t.grid;
         }
         if fog.revision != self.fog_revision && fog.counts == self.fog_counts {
             write_fog(queue, &self.fog_texture, fog);

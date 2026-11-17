@@ -57,8 +57,9 @@ outcomes. Determinism is rsage's own (D37).
 
 Evaluate viewer performance headlessly instead of asking for play-tests. This stock
 AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
-printing per-phase milliseconds and write volume every 30 s of game time and
-failing when the deterministic write budget is exceeded:
+printing per-phase milliseconds, write volume and the slowest frame's top phases
+every 30 s of game time, and failing when the deterministic write budget is
+exceeded:
 
 ```bash
 cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
