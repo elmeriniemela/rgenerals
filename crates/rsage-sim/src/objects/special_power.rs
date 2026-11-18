@@ -352,6 +352,7 @@ impl World {
         };
         for id in members {
             self.do_special_power(id, power, target, false);
+            self.drive_particle_beam(id);
         }
     }
     /// `Object::doSpecialPower*`; a `forced` (script) call skips canUseSpecialPower's

@@ -115,6 +115,14 @@ pub struct CannonData {
     pub swath_distance: f32,
     pub swath_amplitude: f32,
     pub remnant: Option<String>,
+    /// ManualDrivingSpeed and ManualFastDrivingSpeed (per second) and
+    /// DoubleClickToFastDriveDelay (frames).
+    #[serde(default)]
+    pub driving_speed: f32,
+    #[serde(default)]
+    pub fast_driving_speed: f32,
+    #[serde(default)]
+    pub double_click_delay: u32,
 }
 /// ParticleUplinkCannonUpdate's logical status for client effects and sound.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -138,6 +146,16 @@ pub struct Beam {
     pub next_pulse: u32,
     pub pulses: u32,
     pub current: [f32; 3],
+    /// `m_manualTargetMode`: a player drives the beam toward this destination.
+    pub driving: Option<Driving>,
+}
+/// A player-driven beam's `m_overrideTargetDestination` and its last two
+/// driving-click frames.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Driving {
+    pub destination: [f32; 3],
+    pub last_click: u32,
+    pub second_last_click: u32,
 }
 /// `FlammableUpdateModuleData`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -567,10 +585,59 @@ impl World {
             next_pulse: birth,
             pulses: 0,
             current: target,
+            driving: None,
         });
     }
+    /// `initiateIntentToDoSpecialPower` without COMMAND_FIRED_BY_SCRIPT: a human
+    /// player's beam fired this frame is driven manually from its target.
+    pub(super) fn drive_particle_beam(&mut self, id: u32) {
+        let now = self.tick;
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let Some(beam) = &mut o.beam else { return };
+        let started = o.modules.iter().any(|m| {
+            matches!(m, ModuleData::ParticleCannon { data, .. } if beam.birth == now + data.travel)
+        });
+        if started && beam.driving.is_none() {
+            beam.driving = Some(Driving {
+                destination: beam.target,
+                last_click: 0,
+                second_last_click: 0,
+            });
+        }
+    }
+    /// `doesSpecialPowerHaveOverridableDestinationActive`: PREFIRE, FIRING or POSTFIRE.
+    pub(super) fn particle_beam_overridable(&self, id: u32) -> Option<String> {
+        let o = self.object(id)?;
+        let data = o.modules.iter().find_map(|m| match m {
+            ModuleData::ParticleCannon { data, .. } => Some(data),
+            _ => None,
+        })?;
+        matches!(
+            o.cannon_status,
+            CannonStatus::Firing | CannonStatus::Postfire
+        )
+        .then(|| data.power.clone())
+    }
+    /// `ParticleUplinkCannonUpdate::setSpecialPowerOverridableDestination`.
+    pub(super) fn override_particle_beam(&mut self, id: u32, at: [f32; 3]) {
+        let now = self.tick;
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        if o.disabled(now) {
+            return;
+        }
+        if let Some(beam) = &mut o.beam {
+            let last = beam.driving.map_or(0, |d| d.last_click);
+            beam.driving = Some(Driving {
+                destination: at,
+                last_click: now,
+                second_last_click: last,
+            });
+        }
+    }
     /// The beam's swath across its target and the damage pulses
-    /// (`ParticleUplinkCannonUpdate::update`). Manual driving is not ported.
+    /// (`ParticleUplinkCannonUpdate::update`); scripted waypoint paths are not ported.
     pub(super) fn update_beams(&mut self, emit: &mut impl FnMut(Event)) {
         self.update_cannon_sounds();
         let now = self.tick;
@@ -593,15 +660,44 @@ impl World {
             if now < beam.birth {
                 continue;
             }
-            let factor = (now - beam.birth) as f32 / (beam.death - beam.birth) as f32;
-            let along = factor * data.swath_distance - data.swath_distance * 0.5;
-            let across =
-                rsage_compat::numeric::sin((factor * 2.0 * PI) - PI) * data.swath_amplitude;
-            let (dx, dy) = (beam.target[0] - position[0], beam.target[1] - position[1]);
-            let length = rsage_compat::numeric::hypot(dx, dy).max(1.0);
-            let (ux, uy) = (dx / length, dy / length);
-            let x = beam.target[0] + ux * along - uy * across;
-            let y = beam.target[1] + uy * along + ux * across;
+            let (x, y) = if let Some(d) = beam.driving {
+                // Manual driving: toward the destination at ManualDrivingSpeed, or
+                // ManualFastDrivingSpeed after a double click, never overshooting.
+                let fast = d.last_click.wrapping_sub(d.second_last_click) < data.double_click_delay;
+                let mut speed = if fast {
+                    data.fast_driving_speed
+                } else {
+                    data.driving_speed
+                } / 30.0;
+                let v = [
+                    d.destination[0] - beam.current[0],
+                    d.destination[1] - beam.current[1],
+                    d.destination[2] - beam.current[2],
+                ];
+                let distance = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                speed = speed.min(distance);
+                let scale = if distance > 0.0 {
+                    speed / distance
+                } else {
+                    0.0
+                };
+                (
+                    beam.current[0] + v[0] * scale,
+                    beam.current[1] + v[1] * scale,
+                )
+            } else {
+                let factor = (now - beam.birth) as f32 / (beam.death - beam.birth) as f32;
+                let along = factor * data.swath_distance - data.swath_distance * 0.5;
+                let across =
+                    rsage_compat::numeric::sin((factor * 2.0 * PI) - PI) * data.swath_amplitude;
+                let (dx, dy) = (beam.target[0] - position[0], beam.target[1] - position[1]);
+                let length = rsage_compat::numeric::hypot(dx, dy).max(1.0);
+                let (ux, uy) = (dx / length, dy / length);
+                (
+                    beam.target[0] + ux * along - uy * across,
+                    beam.target[1] + uy * along + ux * across,
+                )
+            };
             beam.current = [x, y, self.ground_height_clamped([x, y, 0.0])];
             if beam.next_pulse <= now {
                 beam.pulses += 1;

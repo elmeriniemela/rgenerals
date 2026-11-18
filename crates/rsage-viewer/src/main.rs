@@ -405,6 +405,17 @@ impl App<'_> {
             let pick = input::pick(&self.terrain, &self.player, self.cursor);
             if let Some(message) = input::mode_message(&self.player, &self.mode, pick) {
                 self.send(message);
+                // issueSpecialPowerCommand: a shortcut-fired power that takes driving
+                // input (Particle Cannon, Spectre) selects its source.
+                if let input::Mode::Power {
+                    source,
+                    shortcut: true,
+                    ..
+                } = self.mode
+                    && self.player.world.core().has_overridable_destination(source)
+                {
+                    self.select(vec![source]);
+                }
                 self.mode = input::Mode::Normal;
             }
             return;

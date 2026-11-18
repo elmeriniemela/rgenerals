@@ -1399,6 +1399,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         swath_distance: real(fields, "SwathOfDeathDistance", 0.0),
                         swath_amplitude: real(fields, "SwathOfDeathAmplitude", 0.0),
                         remnant: text("DamagePulseRemnantObjectName"),
+                        driving_speed: real(fields, "ManualDrivingSpeed", 0.0),
+                        fast_driving_speed: real(fields, "ManualFastDrivingSpeed", 0.0),
+                        double_click_delay: uint(fields, "DoubleClickToFastDriveDelay", 0),
                     }
                 },
             },

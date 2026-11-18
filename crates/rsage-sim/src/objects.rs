@@ -5283,7 +5283,7 @@ impl World {
                 let members = source.map_or_else(|| group.unwrap_or_default(), |id| vec![id]);
                 for id in members {
                     if self.object(id).is_some_and(|o| o.actor.player == player) {
-                        self.override_spectre(id, &power, position);
+                        self.override_destination(id, &power, position);
                     }
                 }
             }

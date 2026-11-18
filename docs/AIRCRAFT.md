@@ -302,12 +302,19 @@ same modules. `DeletionUpdate` destroys its object at the random wake. Not porte
 
 ## Particle Cannon
 
-`ParticleUplinkCannonUpdate`: firing starts the beam after BeamTravelTime; it walks the
-SwathOfDeath across the target for TotalFiringTime and WidthGrowTime, dealing TotalDamagePulses of
-DamagePerSecond's share to everything within the damage radius, and leaves the burning remnant
-object at each pulse. Subset: the charge-up states are presentation only and skipped (the power's
-own recharge gates it), the damage radius is DamageRadiusScalar times 10 (the original scales the
-beam width), there is no mouse driving, and the viewer draws a plain column.
+`ParticleUplinkCannonUpdate`: firing starts the beam after BeamTravelTime and it burns for
+TotalFiringTime and WidthGrowTime, dealing TotalDamagePulses of DamagePerSecond's share to
+everything within the damage radius and leaving the burning remnant object at each pulse. A
+player-fired beam (not COMMAND_FIRED_BY_SCRIPT) starts on its target and is driven: while the
+cannon is FIRING or POSTFIRE, MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION (right click with the
+uplink selected) moves it toward the new point at ManualDrivingSpeed, or ManualFastDrivingSpeed
+when the last two clicks came within DoubleClickToFastDriveDelay, never overshooting; a disabled
+cannon ignores the click (`aircraft::particle_cannon_beam_is_driven_onto_a_factory`). Firing it
+from the shortcut bar selects the uplink, as for the Spectre. Script- and AI-fired beams walk the
+SwathOfDeath across the target. Subset: the charge-up states are presentation only and skipped
+(the power's own recharge gates it), the damage radius is DamageRadiusScalar times 10 (the
+original scales the beam width), the right click ignores shroud, and scripted waypoint paths are
+not ported.
 
 ## Aircraft draw conditions
 

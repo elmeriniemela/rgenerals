@@ -450,6 +450,32 @@ fn particle_cannon() {
     );
 }
 
+/// A player fires the Particle Cannon at empty ground and drives the beam
+/// (setSpecialPowerOverridableDestination): a double click drives it at
+/// ManualFastDrivingSpeed onto an enemy War Factory, which it burns down.
+#[test]
+fn particle_cannon_beam_is_driven_onto_a_factory() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+            [3, 1, "AmericaPowerPlant", [800.0, 700.0, 40.0]],
+            [4, 2, "AmericaWarFactory", [1400.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+            [7310, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "source": null}],
+            [7320, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "source": null}],
+        ],
+        "expect": [
+            {"tick": 7420, "object": 4, "see": "The beam is still driving toward the War Factory", "health": 2000.0},
+            {"tick": 7700, "object": 4, "see": "Driven onto it, the beam burned the War Factory down", "removed": true},
+        ],
+    }));
+}
+
 /// A Helix researches its napalm bomb, flies over an enemy power plant and drops a bomb
 /// every ten seconds while it hovers there.
 #[test]
@@ -558,7 +584,7 @@ fn raptor_shot_down() {
     );
 }
 
-/// The Particle Cannon beam ignites the palms it sweeps; FireSpreadUpdate
+/// The player drives the Particle Cannon beam across palms and it ignites them; FireSpreadUpdate
 /// then lights the untouched palm beside them while it is still burning. The shot's
 /// SuperweaponPing reveals an enemy plant 170 away for ViewObjectDuration.
 #[test]
@@ -576,11 +602,13 @@ fn particle_beam_lights_trees() {
             [8, 2, "AmericaPowerPlant", [1400.0, 1170.0, 40.0]],
         ],
         "messages": [
-            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1300.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+            [7301, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1450.0, 1000.0, 40.0], "source": null}],
         ],
         "expect": [
-            {"tick": 7600, "object": 4, "see": "the beam set the palm alight", "aflame": true},
-            {"tick": 7600, "object": 5, "see": "the beam set the palm alight", "aflame": true},
+            {"tick": 7500, "object": 4, "see": "the driven beam set the palm alight", "aflame": true},
+            {"tick": 7550, "object": 5, "see": "and the next one", "aflame": true},
             {"tick": 7600, "object": 7, "see": "the far palm is untouched", "aflame": false, "health": 50},
             {"tick": 7700, "object": 7, "see": "fire spread to the far palm", "aflame": true, "health": 50},
             {"tick": 7299, "object": 8, "see": "the enemy plant is under the shroud", "unseen_by": 1},

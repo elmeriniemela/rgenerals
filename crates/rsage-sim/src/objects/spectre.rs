@@ -536,14 +536,36 @@ impl World {
             })
     }
 
+    /// `findSpecialPowerWithOverridableDestinationActive`: the Spectre until it
+    /// departs, the Particle Cannon while its beam fires.
     pub fn special_power_override(&self, id: u32) -> Option<String> {
+        if let Some(power) = self.particle_beam_overridable(id) {
+            return Some(power);
+        }
         let o = self.object(id)?;
         (o.spectre.as_ref()?.state != State::Departing)
             .then(|| self.spectre_data(id).unwrap().power)
     }
+    /// `findSpecialPowerWithOverridableDestination`: the object accepts driving
+    /// input once its power is active.
+    pub fn has_overridable_destination(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| {
+            o.modules.iter().any(|m| {
+                matches!(
+                    m,
+                    ModuleData::ParticleCannon { .. } | ModuleData::SpectreGunship { .. }
+                )
+            })
+        })
+    }
 
-    pub(super) fn override_spectre(&mut self, id: u32, power: &str, at: [f32; 3]) {
+    /// `AIGroup::groupOverrideSpecialPowerDestination` for one member.
+    pub(super) fn override_destination(&mut self, id: u32, power: &str, at: [f32; 3]) {
         if self.special_power_override(id).as_deref() != Some(power) {
+            return;
+        }
+        if self.particle_beam_overridable(id).is_some() {
+            self.override_particle_beam(id, at);
             return;
         }
         let tick = self.tick;

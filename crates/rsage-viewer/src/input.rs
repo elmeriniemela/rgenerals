@@ -35,6 +35,8 @@ pub enum Mode {
         power: String,
         source: u32,
         at_object: bool,
+        /// GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT.
+        shortcut: bool,
     },
     /// FIRE_WEAPON: the next click fires the slot at a location or an object.
     Weapon {
@@ -382,6 +384,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
         power,
         source,
         at_object,
+        ..
     } = mode
     {
         let core = player.world.core();
@@ -768,7 +771,7 @@ pub fn press_shortcut(shortcut: &Shortcut) -> (Option<Message>, Option<Mode>) {
     if shortcut.slot.availability != Availability::Ready {
         return (None, None);
     }
-    special_power_press(&shortcut.slot.button, shortcut.source)
+    special_power_press(&shortcut.slot.button, shortcut.source, true)
 }
 /// The science the promotions button buys next.
 pub fn purchase_message(player: &Playback, slot: &Slot) -> Option<Message> {
@@ -891,12 +894,16 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "GUARD_WITHOUT_PURSUIT" => (None, Some(Mode::Guard(1))),
         "GUARD_FLYING_UNITS_ONLY" => (None, Some(Mode::Guard(2))),
         "SET_RALLY_POINT" => (None, Some(Mode::Rally(first))),
-        "SPECIAL_POWER" => special_power_press(button, first),
+        "SPECIAL_POWER" => special_power_press(button, first, false),
         _ => (None, None),
     }
 }
 /// A SPECIAL_POWER button arms its targeting mode or fires at once from `source`.
-fn special_power_press(button: &Button, source: u32) -> (Option<Message>, Option<Mode>) {
+fn special_power_press(
+    button: &Button,
+    source: u32,
+    shortcut: bool,
+) -> (Option<Message>, Option<Mode>) {
     let Some(power) = button.special_power.clone() else {
         return (None, None);
     };
@@ -910,6 +917,7 @@ fn special_power_press(button: &Button, source: u32) -> (Option<Message>, Option
                 power,
                 source,
                 at_object,
+                shortcut,
             }),
         )
     } else {
