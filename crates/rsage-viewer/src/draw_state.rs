@@ -846,7 +846,8 @@ mod tests {
         assert_eq!(shown(&t), 0);
     }
     /// Stock data: the SupplyDock's second draw module is the W3DSupplyDraw crate
-    /// pile, whose model numbers its SUP crate bones contiguously.
+    /// pile, whose model numbers its SUP crate bones contiguously and draws per-actor
+    /// vertices.
     #[test]
     fn stock_supply_dock_draws_its_crate_pile() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -874,6 +875,10 @@ mod tests {
         let model = rsage_assets::w3d::load(vfs, "art/w3d/zbsupplydk_b.w3d").unwrap();
         let bones = count_bones(&model, "SUP");
         assert!(bones > 1, "{bones} crate bones");
+        // 64 crate meshes exceed an instance hide mask: the pile poses per actor.
+        assert!(
+            crate::prepare_model_anim(vfs, &model, pile, &mut Default::default(), false).is_some()
+        );
         assert!(
             crate::terrain::hidden_meshes(&model, &[("SUP01".to_owned(), true)])
                 .iter()

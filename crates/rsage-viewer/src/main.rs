@@ -1427,8 +1427,10 @@ fn prepare_model_anim(
         })
         .filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
     // A bind-pose model with visibility also needs one vertex region per actor.
+    // W3DSupplyDraw's crate piles have more meshes than an instance hide mask.
     let needs_pose = draw.projectile_feedback.iter().any(|enabled| *enabled)
         || upgrade_visibility
+        || draw.supply_bone_prefix.is_some()
         || turret.is_some()
         || draw
             .condition_models
