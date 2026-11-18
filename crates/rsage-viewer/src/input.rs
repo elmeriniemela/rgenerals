@@ -810,9 +810,8 @@ pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf
     let mut scenario: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     scenario["messages"] = serde_json::to_value(core.messages()).map_err(|e| e.to_string())?;
-    // A recorded session has its own outcome; the source's review contract no longer applies.
+    // A recorded session has its own outcome; the source's expectations no longer apply.
     if let Some(object) = scenario.as_object_mut() {
-        object.remove("review");
         object.remove("expect");
     }
     if let Some(parent) = output.parent() {

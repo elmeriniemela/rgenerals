@@ -26,14 +26,9 @@
   phase/frame ordering and wake quirks without adding stable-ID ties. Full
   Behavior registration and AI sleep providers remain open.
 
-- **D16 — Explicit raw idle clip.** Preserve Generals' raw-animation dispatch to the
-  specialized HTree overload: nearest-even whole frames, no interpolation and literal
-  base/translation/quaternion composition. The viewer plays one explicit stock idle clip
-  with the original LOOP wrap; original ONCE/random idle reselection is not ported.
-
 - **D22 — Follow the active milestone priority.** New tasks follow
-  [PLAN](PLAN.md#milestones), whose bounded USA presentation checklist comes before
-  expanding the roster; that checklist overrides the parking below for USA on
+  [PLAN](PLAN.md#milestones), whose USA play-test fixes come before
+  expanding the roster; they override the parking below for USA on
   Tournament Desert. Otherwise park the terrain index order, custom blend edges, extra
   blends, cliff UV, water rendering, props and further animation/material work until
   milestone 7c, a gameplay task that needs them, or the user asks. Bridges, grid water and railroads are gameplay (pathfinding layers, map
@@ -83,8 +78,7 @@
 
 - **D29 — One viewer; the scenario chooses the view.** The viewer has a single world
   view chosen only by the scenario: its own map, its units' model and
-  condition-driven clips, without standalone inspections or launch flags (the D16 idle
-  clip stays explicit). [VIEWER](VIEWER.md) owns the controls.
+  condition-driven clips, without standalone inspections or launch flags. [VIEWER](VIEWER.md) owns the controls.
 
 - **D30 — `cargo test` is the only verification harness.** No wrapper scripts or host
   batch modes. Installed-content checks are Rust tests that call the libraries
@@ -118,8 +112,8 @@
   viewer nor `rsage sim run` checks expectations. No test loads `scenarios/*.json`,
   apart from the viewer's skirmish preparation test.
 
-- **D36 — Commit messages are the change log.** NEXT holds only the following task,
-  and no document tracks finished work or review state. The user plays the playable
+- **D36 — Commit messages are the change log.** NEXT holds only the following task
+  (rewritten when it changes), and no document tracks finished work or review state. The user plays the playable
   skirmishes and reports problems as tasks.
 
 - **D37 — rsage pins its own determinism.** There are no C++ oracles or recorded

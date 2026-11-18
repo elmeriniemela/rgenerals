@@ -39,14 +39,6 @@ impl Session {
     }
 }
 
-/// Objects created during play that headless presentation acceptance must see.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Presented {
-    pub unit: String,
-    pub ids: Vec<u32>,
-}
-
 pub struct Prepared {
     pub tick_limit: u32,
     pub initial: World,
@@ -54,10 +46,7 @@ pub struct Prepared {
     pub templates: Arc<[rsage_sim::objects::ThingTemplate]>,
     /// Logical terrain map; scenarios without one are headless-only.
     pub map: Option<String>,
-    /// What the user should watch for in the viewer.
-    pub review: String,
     pub expect: Vec<expect::Expectation>,
-    pub presented: Vec<Presented>,
     /// Objects spawned from the map's ObjectsList (they take the first object IDs).
     pub map_objects: u32,
     pub control_bar: templates::ControlBar,
@@ -132,11 +121,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
 
 /// A scenario already parsed as JSON (installed gameplay tests build them inline).
 pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Result<Prepared> {
-    // Host-level review fields; the simulation scenario never sees them.
-    let review = match header.as_object_mut().and_then(|o| o.remove("review")) {
-        Some(v) => serde_json::from_value(v)?,
-        None => String::new(),
-    };
+    // Host-level expectations; the simulation scenario never sees them.
     let expectations: Vec<expect::Expectation> =
         match header.as_object_mut().and_then(|o| o.remove("expect")) {
             Some(v) => serde_json::from_value(v)?,
@@ -147,22 +132,6 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         Some(v) => Some(serde_json::from_value(v)?),
         None => None,
     };
-    let presented: Vec<Presented> = match header.as_object_mut().and_then(|o| o.remove("presented"))
-    {
-        Some(v) => serde_json::from_value(v)?,
-        None => vec![],
-    };
-    let mut ids = std::collections::BTreeSet::new();
-    for group in &presented {
-        if group.unit.is_empty()
-            || group.ids.is_empty()
-            || group.ids.iter().any(|&id| id == 0 || !ids.insert(id))
-        {
-            return Err(Error(
-                "presented requires a unit and unique positive object IDs".into(),
-            ));
-        }
-    }
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) != Some(2) {
         return Err(Error("scenarios are schema-2 object worlds".into()));
@@ -817,9 +786,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             fingerprint: vfs.fingerprint.clone(),
             templates,
             map: source.terrain.map(|t| t.map),
-            review,
             expect: expectations,
-            presented,
             map_objects: map_count,
             control_bar,
             player_templates,

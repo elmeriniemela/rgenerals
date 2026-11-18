@@ -26,7 +26,5 @@
   "objects": [],
   "map_objects": true,
   "tick_limit": 432000,
-  "messages": [],
-  "review": "Play USA against the stock USA AI on Green Pastures, a green afternoon map. Build with the Dozer's command bar, gather supplies, train units and destroy the enemy base. Controls and boundaries: docs/VIEWER.md.",
-  "expect": []
+  "messages": []
 }

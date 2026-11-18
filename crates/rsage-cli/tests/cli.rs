@@ -74,19 +74,6 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     assert!(notes.status.success());
     let notes = String::from_utf8_lossy(&notes.stdout);
     assert!(notes.contains("NOTE tick 0 object 1:"));
-    scenario["presented"] = serde_json::json!([{"unit": "AmericaInfantryRanger", "ids": [1]}]);
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert!(invoke().status.success());
-    for ids in [
-        serde_json::json!([]),
-        serde_json::json!([0]),
-        serde_json::json!([1, 1]),
-    ] {
-        scenario["presented"][0]["ids"] = ids;
-        fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-        assert_eq!(invoke().status.code(), Some(2));
-    }
-    scenario.as_object_mut().unwrap().remove("presented");
     scenario["content_fingerprint"] = "mismatch".into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(invoke().status.code(), Some(2));

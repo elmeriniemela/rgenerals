@@ -22,9 +22,16 @@ Installed-content tests return early when `profile::local()` returns `None`, so
 CI without game data skips them. When a profile exists, loading and mount failures
 must still fail the test.
 Before committing Rust changes, run `cargo fmt --all --check` and
-`cargo clippy --locked -p <crate> --lib -- -D warnings`, selecting `--bin <name>`
-or `--test <name>` instead of `--lib` for changed binaries or integration tests.
-Repeat only checks affected by later changes or failures.
+`cargo clippy --locked -p <crate> --all-targets -- -D warnings` for each changed
+crate; `--all-targets` also lints test modules, as CI does. Repeat only checks
+affected by later changes or failures.
+
+Agents never run the whole `installed` binary. Until CI runs with game data,
+the user runs it when reviewing a batch of commits:
+
+```bash
+cargo test --profile checked --locked -p rsage-scenario --test installed
+```
 
 For documentation-only edits, run these individual checks:
 
@@ -83,8 +90,8 @@ differ from play, and swapchain acquire/present stay unmeasured. The user's
 - Query terrain and set building Z to its height (40 on the Tournament Desert plateau).
 - Before adding a struct field, search `Name {` across `crates/`. Use `Default`
   struct updates in tests; defaults do not relax JSON schemas.
-- Object scenarios deny unknown fields; the loader strips host-only `review`,
-  `expect` and `presented` before core deserialization.
+- Object scenarios deny unknown fields; the loader strips the host-only `expect`
+  before core deserialization.
 - IDs created during `play` need construction enabled (`money`, `expect::validate`).
 - Step clone lockstep worlds equally.
 - Boundary notes are static strings naming gameplay; client FX/sounds are not boundaries.
@@ -103,7 +110,8 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 1. Read the relevant original source and implement the behavior in the active path.
 2. Add focused tests for changed behavior and applicable failure, interruption,
    removal and accounting cases. Run the specific checks above.
-3. Update the owning documents and NEXT; keep history in the commit message.
+3. Update the owning documents, and NEXT when the following task changes; keep
+   history in the commit message.
 
 ## Documentation ownership
 
@@ -116,7 +124,7 @@ placement, local links and the STATUS/NEXT budgets.
 | Owner | Owns | A task changes it |
 |---|---|---|
 | Commit message | Change log: what now plays differently, ported source, boundaries left | Every commit |
-| NEXT | The following task: outcome, first reads, acceptance; no finished work | Rewritten in every commit |
+| NEXT | The following task: outcome, first reads, acceptance; no finished work | Rewritten when the following task changes |
 | STATUS | One row per capability: status, evidence, owning doc | Only when a capability or its status changes |
 | Feature docs | Current behavior, boundaries, lifecycle tables, evidence | When that feature changes |
 | SOURCE_INDEX | One row per subsystem: original files, Rust modules, doc | When a subsystem is added |
@@ -124,7 +132,6 @@ placement, local links and the STATUS/NEXT budgets.
 | PLAN | Milestones and long-term requirements | When the roadmap changes |
 | README | Setup, build, play and test commands | When setup changes |
 | CLI | Every command-line tool: usage and purpose | When a command or flag changes |
-| CI | The self-hosted runner and its workflow | When the CI setup changes |
 
 Default `rg` excludes the reference trees through `.rgignore`;
 explicitly use `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted

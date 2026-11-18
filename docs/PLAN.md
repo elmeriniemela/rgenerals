@@ -63,12 +63,8 @@ installed tests reach no unlisted boundary.
    inventory; gameplay tests must also cover behavior and lifecycle limits recorded
    in the owning feature docs.
    **Active priority:** stay with USA versus the stock USA AI on Tournament Desert
-   and close its remaining presentation checklist in [NEXT](NEXT.md): upgrade
-   sub-object visibility, animation power/disabled pauses, frozen fog poses,
-   transport/parachute/freefall draw conditions, skirmish difficulty and lobby
-   alliances, plus differences the user reports from play-testing (D32). The
-   milestone closes when that list is empty and the user signs off after
-   play-testing; milestone 7a starts then.
+   and fix the differences the user reports from play-testing (D32). The milestone
+   closes when the user signs off after play-testing; milestone 7a starts then.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. Entry criterion: combat

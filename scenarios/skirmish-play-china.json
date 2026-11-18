@@ -26,7 +26,5 @@
   "objects": [],
   "map_objects": true,
   "tick_limit": 432000,
-  "messages": [],
-  "review": "Play China against the stock USA AI on Tournament Desert. Controls and boundaries: docs/VIEWER.md.",
-  "expect": []
+  "messages": []
 }

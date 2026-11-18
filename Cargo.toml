@@ -19,8 +19,10 @@ inherits = "release"
 debug = 2
 strip = false
 
-# Tests: release speed with debug assertions and integer-overflow panics kept on.
+# Tests: release speed with debug assertions and integer-overflow panics kept on;
+# incremental, so an edit rebuilds only what changed.
 [profile.checked]
 inherits = "release"
+incremental = true
 debug-assertions = true
 overflow-checks = true

@@ -27,6 +27,15 @@ mkdir -p artifacts
 rsage finds `artifacts/stock.json` from the current directory upwards; `--profile <file>`
 uses another one.
 
+`assets/Generals.sha256` and `assets/ZeroHour.sha256` catalog the expected game files:
+every file of the installations rsage is developed against, with its SHA-256. To compare
+yours, run `sha256sum -c` from a directory holding them as `Generals/` and `ZeroHour/`
+(for example `assets/`, where both are git-ignored):
+
+```bash
+cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256
+```
+
 ## Play
 
 ```bash

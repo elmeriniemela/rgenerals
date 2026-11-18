@@ -88,8 +88,7 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
   per-call XferCRC padding; it is not CRC32 or a complete original world snapshot.
 - The pinned values were recorded under Linux x86_64 GCC/x87 24-bit settings; full
   x87 exponent/Windows CRT behavior and stock-executable agreement are not goals (D32).
-- CI initializes the pinned original-source submodule for the table generators'
-  staleness tests. It does not need proprietary content, Wine or a display.
+- CI needs no original source, proprietary content, Wine or a display.
 
 The supplied local profile `artifacts/stock.json` records 38 archives, 26,268 archive
 entries and 353 loose files. Its audit reported 959 overridden paths and no

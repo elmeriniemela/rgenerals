@@ -1,8 +1,8 @@
 # Next: USA terrain rendering parity
 
 Stay on USA versus the stock USA AI on Tournament Desert in milestone 6
-([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Every commit rewrites
-this file for the following task.
+([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Rewrite this file when
+the following task changes.
 
 ## Outcome
 
@@ -32,7 +32,7 @@ to a human player (D32 in [DECISIONS](DECISIONS.md)).
 - Integrate source-derived behavior into the live skirmish path, with focused
   synthetic tests and individual stock-data integration checks for the changes.
 - Verify headlessly with exact tests, formatting and Clippy. Use the documented
-  windowless frame-cost benchmarks for changed GPU paths; never launch a window.
+  windowless frame-cost benchmarks for changed GPU paths.
 - Update the owning feature docs and retain explicit unsupported boundaries.
   Defer other factions and milestone 7, including linked two-turret and AltTurret
   AI, until the user redirects the work.

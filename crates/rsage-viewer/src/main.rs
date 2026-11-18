@@ -3233,7 +3233,7 @@ mod installed_team_preparation {
                 {"tick":0,"player":1,"message":{"type":"create_selected_group","new_group":true,"objects":[1]}},
                 {"tick":1,"player":1,"message":{"type":"queue_upgrade","upgrade":"Upgrade_AmericaAdvancedControlRods"}}],
             "construction":{"players":[{"player":1,"money":5000}],"shroud_disabled":true},
-            "review":"Synthetic installed-data control rods","expect":[]
+            "expect":[]
         });
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
         let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
@@ -3290,7 +3290,7 @@ mod installed_team_preparation {
             "seed":7,"tick_limit":30,"objects":[],"messages":[],"map_objects":true,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             "skirmish":{"money":10000,"players":[{"player":1,"template":"FactionAmerica","start":1},{"player":2,"template":"FactionAmerica","start":2,"ai":true}]},
-            "review":"Synthetic installed-data team preparation contract","expect":[]
+            "expect":[]
         });
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
         let expected = rsage_scenario::load_with_vfs(vfs, &path).unwrap();

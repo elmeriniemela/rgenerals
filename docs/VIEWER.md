@@ -169,22 +169,7 @@ owns the first non-map object. P writes the session scenario (default
 expectations; replay one with
 `target/release/rsage sim run artifacts/sessions/session.json`.
 
-## Automated headless verification
-
-AI agents run only automated headless tests; they never open a window (the one GPU
-test is the offscreen frame-cost benchmark in [WORKFLOW](WORKFLOW.md#viewer-frame-cost)). Gameplay is
-checked by `rsage-scenario`'s installed gameplay tests alone (D35); neither `sim run`
-nor the viewer checks expectations. The viewer's own tests prepare HUD, playback,
-poses and draw data without an event loop, window or GPU, and both WGSL shaders
-validate through Naga; this is not GPU execution, visual fidelity or
-stock-executable compatibility.
-
-## Animation
-
-Each template with `SKL.ANIM` clips animates per actor from its conditions (DYING, then
-USING_WEAPON_A, then MOVING, else the first default idle clip). Main turret angle
-and pitch also pose models without clips; [MODELS](MODELS.md#original-raw-idle-animation-subset)
-owns the bone controls and limits. Random idle selection and transitions are not ported.
+Model animation and condition states: [MODELS](MODELS.md#condition-models).
 
 ## Stock interface
 

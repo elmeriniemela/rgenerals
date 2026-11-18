@@ -48,9 +48,7 @@ A W3D file with meshes but no HLOD (the tank shell `AVTankShel`) loads as a bare
 on the identity pivot, as `Create_Render_Obj` builds it. Tank tread mappers
 (`AVLeopard`) scroll using the original rates and synchronized W3D time.
 
-Agents never launch a window; the user assesses appearance in the viewer. The
-[windowless frame-cost benchmark](WORKFLOW.md#viewer-frame-cost) exercises GPU
-execution separately. Source-derived rendering and local integration evidence do
+The user assesses appearance in the viewer. Source-derived rendering and local integration evidence do
 not establish full runtime compatibility with the original executable.
 
 ## Supported format and limits
