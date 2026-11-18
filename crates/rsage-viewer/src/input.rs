@@ -650,6 +650,126 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
     }
     out
 }
+/// One shown special power shortcut (`ControlBar::populateSpecialPowerShortcut`).
+#[derive(Debug, Clone)]
+pub struct Shortcut {
+    /// `<layout>:ButtonCommand<n>` and `ButtonParent<n>`; shown buttons fill 1 upward.
+    pub window: String,
+    pub parent: String,
+    pub slot: Slot,
+    /// `findMostReadyShortcutSpecialPowerOfType`: the object that fires it.
+    pub source: u32,
+    /// The button whose image and text it shows: `copyImagesFrom` the PURCHASE_SCIENCE
+    /// button of the last owned science in its `Science` list, else its own.
+    pub art: String,
+    /// `countReadyShortcutSpecialPowersOfType`, drawn top left when above one.
+    pub ready: usize,
+    /// `getPercentReady` while recharging (`GadgetButtonDrawInverseClock`).
+    pub percent: Option<f32>,
+}
+/// MAX_SPECIAL_POWER_SHORTCUTS.
+const MAX_SHORTCUTS: usize = 11;
+/// The local player's special power shortcut bar: `populateSpecialPowerShortcut` keeps
+/// the buttons whose upgrade, power source and required science the player has, and
+/// `updateSpecialPowerShortcut` shows the bar only while the player owns any
+/// ShortcutPower module (`hasAnyShortcutSpecialPower`).
+pub fn shortcut_slots(player: &Playback) -> Vec<Shortcut> {
+    let (Some(local), Some(template)) = (player.local, &player.local_template) else {
+        return vec![];
+    };
+    let Some(bar) = player.control_bar.shortcut_bars.get(template) else {
+        return vec![];
+    };
+    let core = player.world.core();
+    if core.most_ready_shortcut_power(local, None).is_none() {
+        return vec![];
+    }
+    let mut out = vec![];
+    for index in 0..bar.count.min(MAX_SHORTCUTS) {
+        let Some((_, name)) = bar.slots.iter().find(|(slot, _)| *slot == index + 1) else {
+            continue;
+        };
+        let Some(button) = core.command_button(name).cloned() else {
+            continue;
+        };
+        // Shortcuts that need an upgrade the player lacks are not shown.
+        if button.has_option("NEED_UPGRADE")
+            && let Some(upgrade) = &button.upgrade
+            && !core
+                .upgrades_of(local)
+                .is_some_and(|u| u.completed.contains(upgrade))
+        {
+            continue;
+        }
+        let Some(power) = button.special_power.clone() else {
+            continue;
+        };
+        let Some(source) = core.most_ready_shortcut_power(local, Some(&power)) else {
+            continue;
+        };
+        let mut art = name.clone();
+        if button.has_option("NEED_SPECIAL_POWER_SCIENCE") {
+            if core.special_power_locked(local, &power) {
+                continue;
+            }
+            let best = button
+                .sciences
+                .iter()
+                .take_while(|s| core.has_science(local, s))
+                .last();
+            if let Some(science) = best {
+                let purchase = player
+                    .control_bar
+                    .purchase_sets
+                    .get(template)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|(_, n)| n)
+                    .find(|n| {
+                        core.command_button(n).is_some_and(|b| {
+                            b.command == "PURCHASE_SCIENCE" && b.sciences.first() == Some(science)
+                        })
+                    });
+                if let Some(purchase) = purchase {
+                    art.clone_from(purchase);
+                }
+            }
+        }
+        let availability = core.command_availability(source, &button);
+        let percent = (availability == Availability::NotReady)
+            .then(|| core.special_power_status(source, &power))
+            .flatten()
+            .map(|(_, fraction)| (fraction * 100.0).floor());
+        let (label, hotkey) = split_label(player.control_bar.labels.get(&art).map_or(&art, |s| s));
+        let n = out.len() + 1;
+        out.push(Shortcut {
+            window: format!("{}:ButtonCommand{n}", bar.layout),
+            parent: format!("{}:ButtonParent{n}", bar.layout),
+            slot: Slot {
+                slot: index + 1,
+                button,
+                label,
+                hotkey,
+                availability,
+                cost: None,
+                rider: None,
+            },
+            source,
+            art,
+            ready: core.count_ready_shortcut_powers(local, &power),
+            percent,
+        });
+    }
+    out
+}
+/// GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT: SPECIAL_POWER from the most ready source.
+pub fn press_shortcut(shortcut: &Shortcut) -> (Option<Message>, Option<Mode>) {
+    if shortcut.slot.availability != Availability::Ready {
+        return (None, None);
+    }
+    special_power_press(&shortcut.slot.button, shortcut.source)
+}
 /// The science the promotions button buys next.
 pub fn purchase_message(player: &Playback, slot: &Slot) -> Option<Message> {
     let local = player.local?;
@@ -771,34 +891,36 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "GUARD_WITHOUT_PURSUIT" => (None, Some(Mode::Guard(1))),
         "GUARD_FLYING_UNITS_ONLY" => (None, Some(Mode::Guard(2))),
         "SET_RALLY_POINT" => (None, Some(Mode::Rally(first))),
-        "SPECIAL_POWER" => {
-            let Some(power) = button.special_power.clone() else {
-                return (None, None);
-            };
-            let at_object = button.has_option("NEED_TARGET_ENEMY_OBJECT")
-                || button.has_option("NEED_TARGET_NEUTRAL_OBJECT")
-                || button.has_option("NEED_TARGET_ALLY_OBJECT");
-            if at_object || button.has_option("NEED_TARGET_POS") {
-                (
-                    None,
-                    Some(Mode::Power {
-                        power,
-                        source: first,
-                        at_object,
-                    }),
-                )
-            } else {
-                (
-                    Some(Message::DoSpecialPower {
-                        power,
-                        source: Some(first),
-                        option: button.option(),
-                    }),
-                    None,
-                )
-            }
-        }
+        "SPECIAL_POWER" => special_power_press(button, first),
         _ => (None, None),
+    }
+}
+/// A SPECIAL_POWER button arms its targeting mode or fires at once from `source`.
+fn special_power_press(button: &Button, source: u32) -> (Option<Message>, Option<Mode>) {
+    let Some(power) = button.special_power.clone() else {
+        return (None, None);
+    };
+    let at_object = button.has_option("NEED_TARGET_ENEMY_OBJECT")
+        || button.has_option("NEED_TARGET_NEUTRAL_OBJECT")
+        || button.has_option("NEED_TARGET_ALLY_OBJECT");
+    if at_object || button.has_option("NEED_TARGET_POS") {
+        (
+            None,
+            Some(Mode::Power {
+                power,
+                source,
+                at_object,
+            }),
+        )
+    } else {
+        (
+            Some(Message::DoSpecialPower {
+                power,
+                source: Some(source),
+                option: button.option(),
+            }),
+            None,
+        )
     }
 }
 

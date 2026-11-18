@@ -16,6 +16,8 @@ pub struct ControlBar {
     pub named_sets: BTreeMap<String, Vec<(usize, String)>>,
     /// Per player template name: the Rank 1, 3 and 8 PURCHASE_SCIENCE sets.
     pub purchase_sets: BTreeMap<String, Vec<Vec<(usize, String)>>>,
+    /// Per player template name: its special power shortcut bar.
+    pub shortcut_bars: BTreeMap<String, ShortcutBar>,
     /// Button name -> translated label, with the `&` hotkey mark.
     pub labels: BTreeMap<String, String>,
     /// Button name -> stock MappedImage name.
@@ -98,6 +100,14 @@ pub struct Store {
     things: Things,
     globals: factory::Globals,
     templates: BTreeMap<String, ThingTemplate>,
+}
+/// `SpecialPowerShortcutWinName`, `SpecialPowerShortcutButtonCount` and the slots of
+/// `SpecialPowerShortcutCommandSet` (`ControlBar::initSpecialPowershortcutBar`).
+#[derive(Debug, Clone, Default)]
+pub struct ShortcutBar {
+    pub layout: String,
+    pub count: usize,
+    pub slots: Vec<(usize, String)>,
 }
 /// Exit-path (start, end) bone pairs and fire-point positions of a container model.
 pub type ContainBones = (Vec<([f32; 3], [f32; 3])>, Vec<[f32; 3]>);
@@ -578,6 +588,10 @@ impl Store {
                         Some(Value::UInt(v)) => *v,
                         _ => 0,
                     },
+                    shortcut: matches!(
+                        find("ShortcutPower").map(|e| &e.value),
+                        Some(Value::Bool(true))
+                    ),
                     science: find("RequiredScience").and_then(|e| match &e.value {
                         Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),
                         Value::Tokens(t) => t.first().filter(|s| *s != "None").cloned(),
@@ -610,6 +624,11 @@ impl Store {
                     _ => None,
                 })
                 .unwrap_or_default();
+            spec.script_only.push(crate::factory::boolean(
+                fields,
+                "ScriptedSpecialPowerOnly",
+                false,
+            ));
             spec.kinds.push(match m.module.name.as_str() {
                 "OCLSpecialPower" => {
                     let text = |e: &Entry| match &e.value {
@@ -1086,6 +1105,51 @@ impl Store {
             }
             bar.purchase_sets
                 .insert(name.clone(), self.purchase_sets(&name));
+            if let (Some(set), Some(layout)) = (
+                last(&block.fields, "SpecialPowerShortcutCommandSet"),
+                last(&block.fields, "SpecialPowerShortcutWinName"),
+            ) {
+                let count = match block
+                    .fields
+                    .iter()
+                    .rev()
+                    .find(|e| e.token == "SpecialPowerShortcutButtonCount")
+                    .map(|e| &e.value)
+                {
+                    Some(Value::Int(n)) => (*n).max(0) as usize,
+                    Some(Value::UInt(n)) => *n as usize,
+                    _ => 0,
+                };
+                let mut slots: BTreeMap<usize, String> = BTreeMap::new();
+                for e in self
+                    .catalog
+                    .definitions("CommandSet", &set)
+                    .iter()
+                    .flat_map(|b| &b.fields)
+                {
+                    if let (Ok(slot), Some(button)) = (e.token.parse::<usize>(), text(&e.value)) {
+                        slots.insert(slot, button);
+                    }
+                }
+                let loaded = bar
+                    .windows
+                    .iter()
+                    .any(|w| w.name.starts_with(&format!("{layout}:")));
+                if !loaded
+                    && let Ok(bytes) = vfs.read(&format!("window/{}", layout.to_ascii_lowercase()))
+                    && let Ok(windows) = rsage_assets::wnd::parse(&String::from_utf8_lossy(&bytes))
+                {
+                    bar.windows.extend(windows);
+                }
+                bar.shortcut_bars.insert(
+                    name.clone(),
+                    ShortcutBar {
+                        layout,
+                        count,
+                        slots: slots.into_iter().collect(),
+                    },
+                );
+            }
         }
         for t in templates {
             let Ok(thing) = self.thing(&t.name) else {

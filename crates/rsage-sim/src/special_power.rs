@@ -24,6 +24,9 @@ pub struct Template {
     pub view_range: f32,
     #[serde(default)]
     pub view_duration: u32,
+    /// `ShortcutPower`: the side-bar shortcut may fire it.
+    #[serde(default)]
+    pub shortcut: bool,
 }
 
 /// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).
@@ -37,6 +40,9 @@ pub struct Spec {
     /// What each module (same order as `modules`) does when fired.
     #[serde(default)]
     pub kinds: Vec<Kind>,
+    /// Each module's `ScriptedSpecialPowerOnly` (same order as `modules`).
+    #[serde(default)]
+    pub script_only: Vec<bool>,
 }
 
 /// `OCLSpecialPowerModuleData::m_createLoc`.

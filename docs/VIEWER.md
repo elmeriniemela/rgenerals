@@ -177,8 +177,9 @@ Model animation and condition states: [MODELS](MODELS.md#condition-models).
 The HUD draws only stock windows on the 800x600 creation-resolution canvas
 (`CREATIONRESOLUTION`), stretched to the window (1920x1200 at start) as the original
 scales layouts to the display; picking shares it.
-Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd` and
-`ControlBarPopupDescription.wnd` (`rsage_assets::wnd`); the local side's
+Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd`,
+`ControlBarPopupDescription.wnd` and each PlayerTemplate's `SpecialPowerShortcutWinName`
+(`rsage_assets::wnd`); the local side's
 `ControlBarScheme` (largest `ScreenCreationRes`) supplies the frame `ImagePart`s by
 layer (5-3 behind the windows, 2-0 in front), button images, border and clock colors,
 and moves the options, idle worker, beacon, communicator, money, power, general,
@@ -194,6 +195,7 @@ minimize and under-attack windows to its corners (`ControlBarScheme::init`).
 | MoneyDisplay, PowerWindow | `GUI:ControlBarMoneyDisplay`; log-scale power bar and consumption slider | `InGameUI::update`, `W3DPowerDraw` |
 | GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window | `W3DCommandBarGenExpDraw` |
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions | `populatePurchaseScience` |
+| GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The slide-in animation and SELECT_ALL_UNITS_OF_TYPE shortcuts are not ported | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
 | ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels | `populateBuildTooltipLayout` |
 | Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse` | `InGameUI` mouse-over, `Mouse::drawTooltip` |
 

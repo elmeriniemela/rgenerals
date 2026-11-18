@@ -179,6 +179,23 @@ impl App<'_> {
                     }
                 }
             }
+            Action::Shortcut(index) => {
+                if let Some(shortcut) = input::shortcut_slots(&self.player).get(index) {
+                    // GadgetButtonSetAltSound: shortcut buttons click GUIGenShortcutClick.
+                    if shortcut.slot.availability != rsage_sim::command::Availability::Ready {
+                        self.ui("GUIClickDisabled");
+                    } else {
+                        self.ui("GUIGenShortcutClick");
+                        let (message, mode) = input::press_shortcut(shortcut);
+                        if let Some(message) = message {
+                            self.send(message);
+                        }
+                        if let Some(mode) = mode {
+                            self.mode = mode;
+                        }
+                    }
+                }
+            }
             Action::Queue(row) => {
                 if let Some(entry) = input::queue_rows(&self.player).get(row) {
                     self.ui("GUICommandBarClick");
@@ -3920,6 +3937,25 @@ mod installed_team_preparation {
                 .find(|s| s.button.special_power.as_deref() == Some("SpecialPowerSpyDrone"))
         };
         assert!(drone(&player).is_none());
+        let shortcut = |player: &crate::playback::Playback| {
+            input::shortcut_slots(player)
+                .into_iter()
+                .find(|s| s.slot.button.special_power.as_deref() == Some("SpecialPowerSpyDrone"))
+        };
+        // The Command Center's science-free Spy Satellite Scan is on the bar from the start.
+        let names = |player: &crate::playback::Playback| {
+            input::shortcut_slots(player)
+                .into_iter()
+                .map(|s| (s.window.clone(), s.slot.button.name))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&player),
+            [(
+                "GenPowersShortcutBarUS.wnd:ButtonCommand1".to_owned(),
+                "Command_SpySatelliteScanFromShortcut".to_owned()
+            )]
+        );
         let slots = input::purchase_slots(&player);
         let (_, buy) = slots
             .iter()
@@ -3930,6 +3966,29 @@ mod installed_team_preparation {
         player.single_step();
         let button = drone(&player).expect("the bought power shows on the Command Center");
         assert_eq!(button.availability, rsage_sim::command::Availability::Ready);
+        let side = shortcut(&player).expect("and on the side bar's first button");
+        assert_eq!(side.window, "GenPowersShortcutBarUS.wnd:ButtonCommand1");
+        assert_eq!(
+            names(&player)[1].0,
+            "GenPowersShortcutBarUS.wnd:ButtonCommand2"
+        );
+        assert_eq!(side.source, center);
+        assert_eq!(
+            side.slot.availability,
+            rsage_sim::command::Availability::Ready
+        );
+        assert!(
+            player
+                .control_bar
+                .windows
+                .iter()
+                .any(|w| w.name == side.parent && w.image.as_deref() == Some("SATraySmall"))
+        );
+        let (_, side_mode) = input::press_shortcut(&side);
+        assert!(
+            matches!(side_mode, Some(input::Mode::Power { source, .. }) if source == center),
+            "the shortcut arms the power from the Command Center"
+        );
         let (message, mode) = input::press_slot(&mut player, &button);
         assert!(message.is_none());
         let mode = mode.unwrap();
@@ -3948,6 +4007,12 @@ mod installed_team_preparation {
             drone(&player).unwrap().availability,
             rsage_sim::command::Availability::NotReady
         );
+        let side = shortcut(&player).unwrap();
+        assert_eq!(
+            side.slot.availability,
+            rsage_sim::command::Availability::NotReady
+        );
+        assert!(side.percent.is_some_and(|p| p < 1.0), "{:?}", side.percent);
         aircraft_powers_deliver(player, center);
     }
 }

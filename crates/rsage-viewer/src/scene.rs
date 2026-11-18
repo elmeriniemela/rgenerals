@@ -45,6 +45,8 @@ pub enum Action {
     Generals,
     /// A promotions button, by position in `purchase_slots`.
     Purchase(usize),
+    /// A special power shortcut, by position in `shortcut_slots`.
+    Shortcut(usize),
     Options,
     Volume(usize, f32),
     AcceptOptions,
@@ -234,6 +236,15 @@ pub fn hit_test(
             return Some(Action::Panel);
         }
     }
+    for (index, shortcut) in crate::input::shortcut_slots(player).iter().enumerate() {
+        if window(player, &shortcut.window).is_some_and(|w| inside(cursor, rect(w))) {
+            return Some(Action::Shortcut(index));
+        }
+        // ButtonParent's GameWinBlockInput keeps the tray's clicks off the world.
+        if window(player, &shortcut.parent).is_some_and(|w| inside(cursor, rect(w))) {
+            return Some(Action::Panel);
+        }
+    }
     match context(player) {
         Context::UnderConstruction(_) => {
             if window(player, &format!("{BAR}ButtonCancelConstruction"))
@@ -360,6 +371,7 @@ pub fn draw(hud: &Hud) -> Canvas {
     general_button(&mut c, hud, scheme.as_ref());
     money(&mut c, hud, scheme.as_ref());
     power(&mut c, hud, scheme.as_ref());
+    shortcuts(&mut c, hud, scheme.as_ref(), &mut tooltip);
     if hud.generals {
         promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
     }
@@ -633,6 +645,60 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
         );
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, false));
+        }
+    }
+}
+
+/// GenPowersShortcutBar (`populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`):
+/// each shown button's ButtonParent tray, then its cameo with the recharge clock and,
+/// for more than one ready source, the count top left (`drawSpecialPowerShortcutMultiplierText`).
+fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Option<Tooltip>) {
+    let player = hud.player;
+    let clock = scheme
+        .and_then(|s| s.color("BuildUpClockColor"))
+        .unwrap_or([0.0, 0.0, 0.0, 160.0 / 255.0]);
+    for shortcut in crate::input::shortcut_slots(player) {
+        let Some(w) = window(player, &shortcut.window) else {
+            continue;
+        };
+        if let Some(parent) = window(player, &shortcut.parent) {
+            hud.image(c, parent.image.as_deref(), rect(parent));
+        }
+        if shortcut.slot.availability == Availability::Hidden {
+            continue;
+        }
+        let at = rect(w);
+        let image = player
+            .control_bar
+            .button_images
+            .get(&shortcut.art)
+            .map(String::as_str);
+        cameo(
+            c,
+            hud,
+            at,
+            image,
+            shortcut.slot.availability,
+            border_color(scheme, player, &shortcut.slot.button.name),
+            shortcut.percent.map(|p| (p, clock)),
+        );
+        if shortcut.ready > 1 {
+            // Arial 12 bold in ENABLED text color 255 212 0, drawn at origin + (2, 0).
+            let color = [1.0, 212.0 / 255.0, 0.0];
+            c.text_dropped(
+                at[0] + 2.0,
+                at[1],
+                SMALL,
+                &shortcut.ready.to_string(),
+                color,
+            );
+        }
+        if hud.hot(at) {
+            let mut tip = slot_tooltip(player, &shortcut.slot, false);
+            if let Some(description) = player.control_bar.descriptions.get(&shortcut.art) {
+                tip.description.clone_from(description);
+            }
+            *tooltip = Some(tip);
         }
     }
 }

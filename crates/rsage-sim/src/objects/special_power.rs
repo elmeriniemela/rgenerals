@@ -129,6 +129,116 @@ impl World {
             1.0 - left / (template.reload.max(1) as f32),
         ))
     }
+    /// `Player::findMostReadyShortcutSpecialPowerOfType` (`doFindSpecialPowerSourceObject`):
+    /// the player's first object whose first module of the power's SpecialPowerType is
+    /// ready, else the one ready soonest; a disabled one only as a last resort. A `None`
+    /// type is `hasAnyShortcutSpecialPower` (any ShortcutPower module).
+    pub fn most_ready_shortcut_power(&self, player: u32, power: Option<&str>) -> Option<u32> {
+        let kind = match power {
+            Some(p) => Some(self.retained.special_powers.get(p)?.kind.clone()),
+            None => None,
+        };
+        let (mut best, mut lowest) = (None, u32::MAX);
+        for (index, o) in self.objects.iter().enumerate() {
+            let Some(o) = o else { continue };
+            if lowest == 0 {
+                break;
+            }
+            if !self.shortcut_candidate(o) || o.actor.player != player {
+                continue;
+            }
+            let Some(slot) = self.shortcut_module(index, kind.as_deref()) else {
+                continue;
+            };
+            if kind.is_none() {
+                return Some(o.actor.id);
+            }
+            let frame = self.shortcut_ready_frame(o, slot);
+            if frame < self.tick {
+                return Some(o.actor.id);
+            } else if frame < lowest {
+                (best, lowest) = (Some(o.actor.id), frame);
+            }
+        }
+        best
+    }
+    /// `Player::countReadyShortcutSpecialPowersOfType`; a shared power counts once.
+    pub fn count_ready_shortcut_powers(&self, player: u32, power: &str) -> usize {
+        let Some(kind) = self
+            .retained
+            .special_powers
+            .get(power)
+            .map(|t| t.kind.clone())
+        else {
+            return 0;
+        };
+        let mut ready = 0;
+        for (index, o) in self.objects.iter().enumerate() {
+            let Some(o) = o else { continue };
+            if !self.shortcut_candidate(o) || o.actor.player != player {
+                continue;
+            }
+            let Some(slot) = self.shortcut_module(index, Some(&kind)) else {
+                continue;
+            };
+            let shared = self
+                .retained
+                .special_powers
+                .get(&o.special_powers[slot].power)
+                .is_some_and(|t| t.shared);
+            if shared && ready == 1 {
+                return ready;
+            }
+            if self.shortcut_ready_frame(o, slot) < self.tick {
+                ready += 1;
+            }
+        }
+        ready
+    }
+    /// Not under construction, sold or effectively dead.
+    fn shortcut_candidate(&self, o: &Object) -> bool {
+        !self.under_construction(o.actor.id)
+            && !self.selling().iter().any(|(id, _)| *id == o.actor.id)
+            && !Self::effectively_dead(o)
+    }
+    /// `findSpecialPowerModuleInterface(type)` (or the first ShortcutPower module for
+    /// no type), unless it is ScriptedSpecialPowerOnly.
+    fn shortcut_module(&self, index: usize, kind: Option<&str>) -> Option<usize> {
+        let o = self.objects[index].as_ref()?;
+        let spec = self.retained.special_power_specs.get(o.template)?;
+        let slot = o.special_powers.iter().position(|t| {
+            self.retained
+                .special_powers
+                .get(&t.power)
+                .is_some_and(|p| kind.map_or(p.shortcut, |k| p.kind == k))
+        })?;
+        (!spec.script_only.get(slot).copied().unwrap_or(false)).then_some(slot)
+    }
+    /// `SpecialPowerModule::getReadyFrame`, with a disabled object at UINT_MAX - 10.
+    fn shortcut_ready_frame(&self, o: &Object, slot: usize) -> u32 {
+        if o.disabled(self.tick) || o.held {
+            return u32::MAX - 10;
+        }
+        let t = &o.special_powers[slot];
+        if self
+            .retained
+            .special_powers
+            .get(&t.power)
+            .is_some_and(|p| p.shared)
+        {
+            // getOrStartSpecialPowerReadyFrame: an unstarted timer is ready this frame.
+            return self
+                .shared_power_timers
+                .iter()
+                .find(|(p, n, _)| *p == o.actor.player && *n == t.power)
+                .map_or(self.tick, |t| t.2);
+        }
+        if t.paused > 0 {
+            t.available_on + (self.tick - t.paused_on)
+        } else {
+            t.available_on
+        }
+    }
     /// The power's `RequiredScience`, when the player lacks it.
     pub fn special_power_locked(&self, player: u32, power: &str) -> bool {
         self.retained

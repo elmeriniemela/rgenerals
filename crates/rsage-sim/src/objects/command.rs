@@ -162,7 +162,8 @@ impl World {
                     Availability::Ready
                 }
             }
-            "SPECIAL_POWER" => {
+            // A shortcut is evaluated on findMostReadyShortcutSpecialPowerOfType's object.
+            "SPECIAL_POWER" | "SPECIAL_POWER_FROM_SHORTCUT" => {
                 let Some(power) = &button.special_power else {
                     return Availability::Hidden;
                 };
