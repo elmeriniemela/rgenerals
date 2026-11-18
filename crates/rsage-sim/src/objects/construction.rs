@@ -505,6 +505,12 @@ impl World {
         for dead in removable {
             self.queue_destroy(dead);
         }
+        self.notices.push(Notice::ClearScenery {
+            position: p,
+            geometry: spec.geometry,
+            height: spec.height,
+            angle,
+        });
         self.move_objects_for_construction(id, player, p, angle, spec.geometry, spec.height);
         // Constructor order/RNG/wake frames come from the same ThingFactory path.
         let setup = Setup {

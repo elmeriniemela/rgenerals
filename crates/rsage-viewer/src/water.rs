@@ -1,0 +1,638 @@
+//! WaterRenderObjClass::renderWater/drawTrapezoidWater and BaseHeightMap shorelines.
+use rsage_assets::{
+    data::{Catalog, Value},
+    map::{HEIGHT_SCALE, HeightMap},
+    texture::Image,
+    vfs::VirtualFileSystem,
+};
+use wgpu::util::DeviceExt;
+
+#[derive(Default)]
+pub struct Water {
+    vertices: Vec<[f32; 3]>,
+    indices: Vec<u32>,
+    polygons: rsage_sim::pathfinding::Water,
+    pub textures: Vec<(String, Option<Image>)>,
+    color: [f32; 4],
+    feather: u32,
+    depth: f32,
+    opacity: f32,
+    soft: bool,
+    additive: bool,
+}
+impl Water {
+    pub fn load(catalog: &Catalog, vfs: &VirtualFileSystem, map: &HeightMap) -> Self {
+        let field = |kind: &'static str, token: &str| {
+            catalog
+                .of_kind(kind)
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == token)
+                .last()
+                .map(|e| &e.value)
+        };
+        let number = |kind, token, default| {
+            field(kind, token)
+                .and_then(|v| crate::particles::reals(v).first().copied())
+                .unwrap_or(default)
+        };
+        let boolean = |kind, token, default| match field(kind, token) {
+            Some(Value::Bool(b)) => *b,
+            _ => default,
+        };
+        let feather = number("GameData", "FeatherWater", 0.0).max(0.0) as u32;
+        let depth = number("WaterTransparency", "TransparentWaterDepth", 3.0);
+        let opacity = number("WaterTransparency", "TransparentWaterMinOpacity", 1.0);
+        let mut out = Self {
+            feather,
+            depth,
+            opacity,
+            soft: boolean("GameData", "ShowSoftWaterEdge", true) && depth > 0.0 && opacity > 0.0,
+            additive: boolean("WaterTransparency", "AdditiveBlending", false),
+            ..Self::default()
+        };
+        let tod = map.world.lighting.as_ref().map_or(2, |l| l.time_of_day);
+        let tod = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"]
+            .get(tod.wrapping_sub(1) as usize)
+            .unwrap_or(&"AFTERNOON");
+        let mut diffuse = [0.0; 4];
+        for e in catalog
+            .of_kind("WaterSet")
+            .filter(|b| b.args.first().is_some_and(|a| a.eq_ignore_ascii_case(tod)))
+            .flat_map(|b| &b.fields)
+        {
+            if e.token == "DiffuseColor" {
+                let v = crate::particles::reals(&e.value);
+                if v.len() == 4 {
+                    diffuse.copy_from_slice(&v);
+                }
+            }
+        }
+        let mut color = [1.0; 3];
+        if let Some(v) = field("WaterTransparency", "StandingWaterColor") {
+            let v = crate::particles::reals(v);
+            if v.len() == 3 {
+                for i in 0..3 {
+                    color[i] = v[i] / 255.0;
+                }
+            }
+        }
+        if color == [1.0; 3] {
+            if let Some((lights, _)) = map.world.lighting.as_ref().and_then(|l| l.current()) {
+                color = lights[0].ambient;
+                for l in lights {
+                    for (c, d) in color.iter_mut().zip(l.diffuse) {
+                        *c += (-l.light_pos[2]).max(0.0) * d;
+                    }
+                }
+            }
+            // The original reads the packed water material's B, G, R bytes as R, G, B.
+            for i in 0..3 {
+                color[i] *= diffuse[2 - i] / 255.0;
+            }
+        } else if color == [0.0; 3] {
+            color = [1.0; 3];
+        }
+        let alpha = if feather == 0 {
+            diffuse[3]
+        } else {
+            match feather {
+                1 => 255.0,
+                2 => 200.0,
+                3 => 140.0,
+                4 => 110.0,
+                5 => 80.0,
+                _ => 0.0,
+            }
+        };
+        out.color = [color[0], color[1], color[2], alpha / 255.0];
+        let name = field("WaterTransparency", "StandingWaterTexture")
+            .and_then(|v| crate::particles::tokens(v).first().cloned())
+            .unwrap_or("TWWater01.tga".into());
+        out.textures = [
+            name,
+            "WaterSurfaceBubbles.tga".into(),
+            "Noise0000.tga".into(),
+        ]
+        .into_iter()
+        .map(|name| {
+            let image = rsage_assets::texture::load_mipmapped(vfs, &name)
+                .ok()
+                .map(|t| t.image);
+            (name, image)
+        })
+        .collect();
+        let mut polygons = vec![];
+        for p in map
+            .polygons
+            .iter()
+            .flat_map(|p| &p.triggers)
+            .filter(|p| p.water && !p.river && p.points.len() > 2)
+        {
+            polygons.push(rsage_sim::pathfinding::WaterPolygon {
+                id: p.id,
+                points: p.points.clone(),
+            });
+            for k in (1..p.points.len() - 1).step_by(2) {
+                let mut points = [
+                    p.points[(k + 2).min(p.points.len() - 1)],
+                    p.points[k + 1],
+                    p.points[k],
+                    p.points[0],
+                ]
+                .map(|p| p.map(|v| v as f32));
+                for _ in 0..feather.max(1) {
+                    trapezoid(points, &mut out.vertices, &mut out.indices);
+                    // Original feathering raises only the first corner of each successive patch.
+                    points[0][2] += 4.0 / feather.max(1) as f32;
+                }
+            }
+        }
+        out.polygons =
+            rsage_sim::pathfinding::Water::new(polygons).expect("decoded water polygons");
+        out
+    }
+}
+fn trapezoid(p: [[f32; 3]; 4], vertices: &mut Vec<[f32; 3]>, indices: &mut Vec<u32>) {
+    let sub = |a: [f32; 3], b: [f32; 3]| std::array::from_fn::<_, 3, _>(|i| a[i] - b[i]);
+    let len = |v: [f32; 3]| v.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let u = sub(p[1], p[0]);
+    let v = sub(p[3], p[0]);
+    let u2 = sub(p[2], p[3]);
+    let v2 = sub(p[2], p[1]);
+    let nu = (((len(u) + len(u2)) / 80.0) as u32).clamp(1, 50);
+    let nv = (((len(v) + len(v2)) / 80.0) as u32).clamp(1, 50);
+    let base = vertices.len() as u32;
+    for y in 0..=nv {
+        for x in 0..=nu {
+            let du = x as f32 / nu as f32;
+            let dv = y as f32 / nv as f32;
+            vertices.push(std::array::from_fn(|i| {
+                p[0][i] + u[i] * du + v[i] * dv + du * dv * (v2[i] - v[i])
+            }));
+        }
+    }
+    for y in 0..nv {
+        for x in 0..nu {
+            let a = base + y * (nu + 1) + x;
+            let b = a + nu + 1;
+            indices.extend([a, b + 1, b, a, a + 1, b + 1]);
+        }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Shore {
+    position: [f32; 3],
+    depth: f32,
+}
+fn shoreline(
+    map: &HeightMap,
+    flips: &[bool],
+    water: &rsage_sim::pathfinding::Water,
+    depth: f32,
+) -> Vec<Shore> {
+    let mut out = vec![];
+    for y in 0..map.height - 1 {
+        for x in 0..map.width - 1 {
+            let corners = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(|[x, y]| {
+                let wx = (x as f32 - map.border as f32) * 10.0;
+                let wy = (y as f32 - map.border as f32) * 10.0;
+                let h = map.samples[(y * map.width + x) as usize] as f32 * HEIGHT_SCALE;
+                let w = water.height(wx, wy).unwrap_or(0.0);
+                (
+                    Shore {
+                        position: [wx, h, wy],
+                        depth: (w - h) / depth,
+                    },
+                    w,
+                )
+            });
+            if corners.iter().any(|(_, w)| *w == 0.0)
+                || corners.iter().all(|(c, _)| c.depth <= 0.0)
+                || corners.iter().all(|(c, _)| c.depth >= 1.0)
+            {
+                continue;
+            }
+            let flipped = flips
+                .get((y * (map.width - 1) + x) as usize)
+                .copied()
+                .unwrap_or(false);
+            for i in if flipped {
+                [1, 3, 0, 1, 2, 3]
+            } else {
+                [0, 2, 3, 0, 1, 2]
+            } {
+                out.push(corners[i].0);
+            }
+        }
+    }
+    out
+}
+
+pub struct Gpu {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+    uniform: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    surface: wgpu::RenderPipeline,
+    reset: wgpu::RenderPipeline,
+    shore: wgpu::RenderPipeline,
+    shore_vertices: wgpu::Buffer,
+    shore_count: u32,
+    heights: Vec<u8>,
+    polygons: rsage_sim::pathfinding::Water,
+    depth: f32,
+    color: [f32; 4],
+    feather: u32,
+    opacity: f32,
+    soft: bool,
+}
+impl Gpu {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        layouts: (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
+        input: (&Water, &HeightMap, &[bool]),
+    ) -> Self {
+        let (water, map, flips) = input;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("standing water"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                tex_entry(1),
+                tex_entry(2),
+                tex_entry(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water phase/color"),
+            size: 32,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let textures: Vec<_> = (0..3)
+            .map(|i| {
+                crate::terrain::noise_texture_upload(
+                    device,
+                    queue,
+                    water.textures.get(i).and_then(|t| t.1.as_ref()),
+                    "water texture",
+                )
+                .create_view(&Default::default())
+            })
+            .collect();
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water textures"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&textures[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&textures[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&textures[2]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water"),
+            bind_group_layouts: &[Some(layouts.0), Some(&layout), Some(layouts.1)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("WaterRenderObjClass"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("water.wgsl").into()),
+        });
+        let alpha = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: if water.soft {
+                    wgpu::BlendFactor::DstAlpha
+                } else {
+                    wgpu::BlendFactor::SrcAlpha
+                },
+                dst_factor: if water.additive {
+                    wgpu::BlendFactor::One
+                } else if water.soft {
+                    wgpu::BlendFactor::OneMinusDstAlpha
+                } else {
+                    wgpu::BlendFactor::OneMinusSrcAlpha
+                },
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha,
+        };
+        let make = |vs, fs, stride, attributes: &[wgpu::VertexAttribute], blend, mask, depth| {
+            let buffers = [wgpu::VertexBufferLayout {
+                array_stride: stride,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes,
+            }];
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fs),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: if stride == 0 { &[] } else { &buffers },
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: mask,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: crate::terrain::DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(depth),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let surface = make(
+            "vs_water",
+            "fs_water",
+            12,
+            &wgpu::vertex_attr_array![0=>Float32x3],
+            Some(blend),
+            wgpu::ColorWrites::COLOR,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let reset = make(
+            "vs_reset",
+            "fs_reset",
+            0,
+            &[],
+            None,
+            wgpu::ColorWrites::ALPHA,
+            wgpu::CompareFunction::Always,
+        );
+        let shore = make(
+            "vs_shore",
+            "fs_shore",
+            16,
+            &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32],
+            None,
+            wgpu::ColorWrites::ALPHA,
+            wgpu::CompareFunction::LessEqual,
+        );
+        let buffer = |data: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("water mesh"),
+                contents: if data.is_empty() { &[0; 4] } else { data },
+                usage,
+            })
+        };
+        let vertices = buffer(
+            bytemuck::cast_slice(&water.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let indices = buffer(
+            bytemuck::cast_slice(&water.indices),
+            wgpu::BufferUsages::INDEX,
+        );
+        let shore_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shorelines"),
+            size: ((map.width - 1) as u64 * (map.height - 1) as u64 * 6 * 16).max(16),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut out = Self {
+            vertices,
+            indices,
+            count: water.indices.len() as u32,
+            uniform,
+            bind,
+            surface,
+            reset,
+            shore,
+            shore_vertices,
+            shore_count: 0,
+            heights: vec![],
+            polygons: water.polygons.clone(),
+            depth: water.depth * water.opacity,
+            color: water.color,
+            feather: water.feather,
+            opacity: water.opacity,
+            soft: water.soft,
+        };
+        out.update(queue, 0, map, flips);
+        out
+    }
+    pub fn update(&mut self, queue: &wgpu::Queue, frame: u32, map: &HeightMap, flips: &[bool]) {
+        if self.count == 0 {
+            return;
+        }
+        let data = [
+            self.color,
+            [frame as f32 * 0.002, self.feather as f32, self.opacity, 0.0],
+        ];
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
+        if self.soft && self.heights != map.samples {
+            let vertices = shoreline(map, flips, &self.polygons, self.depth);
+            self.shore_count = vertices.len() as u32;
+            if !vertices.is_empty() {
+                queue.write_buffer(&self.shore_vertices, 0, bytemuck::cast_slice(&vertices));
+            }
+            self.heights.clone_from(&map.samples);
+        }
+    }
+    /// HeightMap::Render writes shoreline alpha before scene objects.
+    pub fn draw_shores<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.count != 0 && self.soft {
+            pass.set_bind_group(1, &self.bind, &[]);
+            pass.set_pipeline(&self.reset);
+            pass.draw(0..3, 0..1);
+            pass.set_pipeline(&self.shore);
+            pass.set_vertex_buffer(0, self.shore_vertices.slice(..));
+            pass.draw(0..self.shore_count, 0..1);
+        }
+    }
+    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.count == 0 {
+            return;
+        }
+        pass.set_bind_group(1, &self.bind, &[]);
+        pass.set_pipeline(&self.surface);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..self.count, 0, 0..1);
+    }
+}
+fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived: drawTrapezoidWater's subdivisions and bilinear corner,
+    /// and BaseHeightMap's partial-depth shore cells on either diagonal.
+    #[test]
+    fn trapezoids_and_shorelines_keep_original_geometry() {
+        let mut vertices = vec![];
+        let mut indices = vec![];
+        trapezoid(
+            [
+                [0., 0., 10.],
+                [80., 0., 10.],
+                [80., 80., 14.],
+                [0., 80., 10.],
+            ],
+            &mut vertices,
+            &mut indices,
+        );
+        assert_eq!(vertices.len(), 9);
+        assert_eq!(indices.len(), 24);
+        assert_eq!(vertices[4], [40., 40., 11.]);
+        assert_eq!(&indices[..6], &[0, 4, 3, 0, 1, 4]);
+        let mut map = HeightMap {
+            width: 2,
+            height: 2,
+            border: 0,
+            boundaries: vec![],
+            samples: vec![12, 16, 16, 20],
+            blend: None,
+            polygons: None,
+            world: Default::default(),
+        };
+        let water =
+            rsage_sim::pathfinding::Water::new(vec![rsage_sim::pathfinding::WaterPolygon {
+                id: 1,
+                points: vec![[-10, -10, 10], [20, -10, 10], [20, 20, 10], [-10, 20, 10]],
+            }])
+            .unwrap();
+        let normal = shoreline(&map, &[false], &water, 5.0);
+        assert_eq!(normal.len(), 6);
+        assert_eq!(
+            normal.iter().map(|v| v.depth).collect::<Vec<_>>(),
+            [0.5, -0.5, 0., 0.5, 0., -0.5]
+        );
+        let flipped = shoreline(&map, &[true], &water, 5.0);
+        assert_eq!(
+            flipped.iter().map(|v| v.depth).collect::<Vec<_>>(),
+            [0., 0., 0.5, 0., -0.5, 0.]
+        );
+        map.samples.fill(0);
+        assert!(shoreline(&map, &[], &water, 5.0).is_empty());
+        map.samples.fill(32);
+        assert!(shoreline(&map, &[], &water, 5.0).is_empty());
+        let module = naga::front::wgsl::parse_str(include_str!("water.wgsl")).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+        assert_eq!(module.entry_points.len(), 6);
+    }
+
+    /// Local integration: both Tournament Desert water areas use installed INI
+    /// settings and all three original surface/bubble/noise textures.
+    #[test]
+    fn tournament_desert_water_loads_settings_textures_and_shores() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let water = Water::load(&catalog, vfs, &map.terrain);
+        assert_eq!(water.polygons.polygons().len(), 2);
+        assert!(!water.vertices.is_empty() && !water.indices.is_empty());
+        assert!(
+            water
+                .indices
+                .iter()
+                .all(|&i| (i as usize) < water.vertices.len())
+        );
+        for (name, image) in &water.textures {
+            assert!(image.is_some(), "{name}");
+        }
+        assert!(water.soft && !water.additive);
+        let shore = shoreline(
+            &map.terrain,
+            &map.terrain_texture.as_ref().unwrap().cell_flips,
+            &water.polygons,
+            water.depth * water.opacity,
+        );
+        assert!(!shore.is_empty());
+        println!(
+            "water: color {:?}, feather {}, depth {}, opacity {}, vertices {}, shore {}",
+            water.color,
+            water.feather,
+            water.depth,
+            water.opacity,
+            water.vertices.len(),
+            shore.len()
+        );
+    }
+}

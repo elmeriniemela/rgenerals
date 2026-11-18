@@ -28,6 +28,7 @@ pub struct Playback {
     pub clouds: crate::terrain::Clouds,
     /// The map's trees as units push and topple them (presentation only).
     pub forest: crate::tree::Forest,
+    pub props: crate::prop::Props,
     /// Tread and tire marks (presentation only).
     pub tracks: crate::tracks::Tracks,
     /// Host timing of the ticks since the frame last took them (presentation only).
@@ -63,6 +64,7 @@ impl Playback {
             particles: None,
             clouds: Default::default(),
             forest: Default::default(),
+            props: Default::default(),
             tracks: Default::default(),
             laps: Default::default(),
             stepped: 0,
@@ -99,6 +101,7 @@ impl Playback {
         self.sounds = Default::default();
         self.clouds = Default::default();
         self.forest.reset();
+        self.props.reset();
         self.tracks.reset();
         if let Some(particles) = &mut self.particles {
             particles.reset();
@@ -145,6 +148,12 @@ impl Playback {
         self.clouds.step();
         self.sounds.frame(self.world.core());
         self.laps.lap("audio");
+        for notice in self.world.core().notices() {
+            if matches!(notice, rsage_sim::objects::Notice::ClearScenery { .. }) {
+                self.forest.clear(notice);
+                self.props.clear(notice);
+            }
+        }
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);

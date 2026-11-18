@@ -661,6 +661,7 @@ pub struct Mesh {
     pub triangle_count: usize,
     pub min: [f32; 3],
     pub max: [f32; 3],
+    pub sphere: ([f32; 3], f32),
     #[serde(skip)]
     pub positions: Vec<[f32; 3]>,
     #[serde(skip)]
@@ -754,8 +755,7 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
     r.take(7 * 4)?;
     let min = r.vec3()?;
     let max = r.vec3()?;
-    r.vec3()?;
-    r.float()?;
+    let sphere = (r.vec3()?, r.float()?);
     r.done()?;
     let read_vectors = |id| -> Result<Vec<[f32; 3]>> {
         let c = chunk.one(id)?;
@@ -813,6 +813,7 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
         triangle_count: nt,
         min,
         max,
+        sphere,
         positions,
         normals,
         triangles,
@@ -1017,6 +1018,7 @@ pub struct LoadedModel {
     pub omitted_subobjects: Vec<String>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
+    pub sphere: ([f32; 3], f32),
 }
 /// The HLOD's referenced hierarchy name and its base-pose transforms; an external
 /// skeleton file is appended to `files`.
@@ -1128,6 +1130,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
     let mut geometry = vec![];
     let mut textures: Vec<crate::texture::Texture> = vec![];
     let mut decoded_bytes = 0usize;
+    let mut sphere = None;
     for sub in &hlod.lods[lod_index] {
         if sub.bone >= transforms.len() {
             return Err(Error("W3D subobject bone out of range".into()));
@@ -1151,6 +1154,11 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
             omitted_subobjects.push(sub.name.clone());
             continue;
         };
+        let s = (
+            transform(transforms[sub.bone], mesh.sphere.0, false),
+            mesh.sphere.1,
+        );
+        sphere = Some(sphere.map_or(s, |a| add_spheres(a, s)));
         if mesh.attributes & 0x1000 != 0 {
             omitted_subobjects.push(sub.name.clone());
             continue;
@@ -1238,12 +1246,51 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         omitted_subobjects,
         bounds_min,
         bounds_max,
+        sphere: sphere.unwrap_or(([0.0; 3], 0.0)),
         files,
     })
+}
+/// HLodClass::Update_Obj_Space_Bounding_Volumes / SphereClass::Add_Sphere.
+fn add_spheres(a: ([f32; 3], f32), b: ([f32; 3], f32)) -> ([f32; 3], f32) {
+    if b.1 == 0.0 {
+        return a;
+    }
+    let delta = [0, 1, 2].map(|i| b.0[i] - a.0[i]);
+    let distance = delta.iter().map(|d| d * d).sum::<f32>().sqrt();
+    if distance == 0.0 {
+        return (a.0, a.1.max(b.1));
+    }
+    let radius = (distance + a.1 + b.1) / 2.0;
+    if radius < a.1 {
+        a
+    } else if radius < b.1 {
+        b
+    } else {
+        (
+            std::array::from_fn(|i| a.0[i] + delta[i] * ((radius - a.1) / distance)),
+            radius,
+        )
+    }
 }
 fn chunks_from_boxes(document: &Document, name: &str) -> bool {
     document
         .box_names
         .iter()
         .any(|n| n.eq_ignore_ascii_case(name))
+}
+
+#[cfg(test)]
+mod sphere_tests {
+    use super::add_spheres;
+    /// Source-derived SphereClass::Add_Sphere: separate, contained, concentric
+    /// and zero-radius subobjects retain the original accumulation behavior.
+    #[test]
+    fn hlod_spheres_combine_in_subobject_order() {
+        let a = ([0., 0., 0.], 2.);
+        assert_eq!(add_spheres(a, ([6., 0., 0.], 2.)), ([3., 0., 0.], 5.));
+        assert_eq!(add_spheres(a, ([0., 0., 0.], 3.)), ([0., 0., 0.], 3.));
+        assert_eq!(add_spheres(a, ([1., 0., 0.], 0.5)), a);
+        assert_eq!(add_spheres(a, ([1., 0., 0.], 8.)), ([1., 0., 0.], 8.));
+        assert_eq!(add_spheres(a, ([50., 0., 0.], 0.)), a);
+    }
 }

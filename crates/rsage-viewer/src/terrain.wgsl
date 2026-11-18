@@ -248,6 +248,7 @@ struct ModelInstance {
         if mapper == 1u { vector = reflect(normalize(world-camera.eye.xyz), normal); }
         out.uv = vec2<f32>(dot(vector,camera.right.xyz), dot(vector,camera.up.xyz))*0.5+vec2<f32>(0.5);
     }
+    out.fog_uv=(world.xz-fog_transform.xy)*fog_transform.zw;
     out.effect_visible = effect_visible;
     return out;
 }
@@ -255,7 +256,9 @@ struct ModelInstance {
     if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
     let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv, i32(in.classification));
     if texel.a*in.blend_alpha < material.effect.y { discard; }
-    return vec4<f32>(texel.rgb*in.color+in.house, texel.a*in.blend_alpha);
+    let fog=textureSample(fog_texture,fog_sampler,in.fog_uv).r;
+    let shroud=select(1.0, fog, in.effect_visible > 1.5);
+    return vec4<f32>((texel.rgb*in.color+in.house)*shroud, texel.a*in.blend_alpha);
 }
 
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;

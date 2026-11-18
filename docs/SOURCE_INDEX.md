@@ -23,7 +23,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Turrets | TurretAI | sim/turret | [PROJECTILE](PROJECTILE.md) |
 | Partition, positions, sight | PartitionManager, Geometry, Object, DynamicShroudClearingRangeUpdate | sim/partition, objects/shroud | [PARTITION](PARTITION.md) |
 | Logical terrain, LOS | W3DTerrainLogic, BaseHeightMap, WorldHeightMap | sim/terrain, scenario/terrain | [TERRAIN](TERRAIN.md#logical-ground-terrain-provider) |
-| Map chunks, heights, tiles | DataChunk, refdecode, WorldHeightMap, TerrainTex, TileData.h, HeightMap | assets/map, map/tiles, map/objects, map/polygons | [TERRAIN](TERRAIN.md) |
+| Map chunks, heights, tiles and scenery | DataChunk, refdecode, WorldHeightMap, TerrainTex, TileData.h, HeightMap, WaterRenderObjClass, BaseHeightMap, GameLogic, W3DTerrainVisual, W3DPropDraw, W3DPropBuffer, W3DTreeBuffer | assets/map, map/tiles, map/objects, map/polygons, viewer/water, prop, tree | [TERRAIN](TERRAIN.md) |
 | Pathfinder and routes | AIPathfind, PolygonTrigger, TerrainLogic, Line2D | sim/pathfinding, route, route/group | [PATHFINDING](PATHFINDING.md) |
 | Physics | PhysicsUpdate | sim/physics | [LOCOMOTOR](LOCOMOTOR.md#ground-force-and-translation-physics) |
 | Locomotors | Locomotor, LocomotorSet.h | sim/locomotor, motion, thrust | [LOCOMOTOR](LOCOMOTOR.md) |

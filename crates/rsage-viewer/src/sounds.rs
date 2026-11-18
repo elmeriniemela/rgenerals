@@ -523,7 +523,9 @@ impl Triggers {
     fn notice(&mut self, audio: &mut Audio, world: &World, notice: Notice, local: Option<u32>) {
         let frame = world.tick();
         match notice {
-            Notice::HelicopterCrash { .. } | Notice::SpectreStrafe { .. } => {}
+            Notice::HelicopterCrash { .. }
+            | Notice::SpectreStrafe { .. }
+            | Notice::ClearScenery { .. } => {}
             Notice::Sound {
                 object,
                 template,

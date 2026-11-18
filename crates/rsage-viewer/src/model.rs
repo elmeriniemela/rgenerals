@@ -340,7 +340,7 @@ impl Gpu {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
-        camera: &wgpu::BindGroupLayout,
+        layouts: (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
         shader: &wgpu::ShaderModule,
         model_plan: (&LoadedModel, &Plan),
         house_colors: &[[f32; 3]],
@@ -397,7 +397,7 @@ impl Gpu {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stock material pipeline layout"),
-            bind_group_layouts: &[Some(camera), Some(&texture_layout)],
+            bind_group_layouts: &[Some(layouts.0), Some(&texture_layout), Some(layouts.1)],
             immediate_size: 0,
         });
         let mut pipelines = vec![];
@@ -469,7 +469,8 @@ impl Gpu {
                                     } else {
                                         None
                                     },
-                                    write_mask: wgpu::ColorWrites::ALL,
+                                    // HeightMap shorelines own destination alpha for water.
+                                    write_mask: wgpu::ColorWrites::COLOR,
                                 })],
                             }),
                             multiview_mask: None,

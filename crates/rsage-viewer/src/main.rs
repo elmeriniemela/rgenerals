@@ -14,6 +14,7 @@ mod particles;
 mod perf;
 mod playback;
 mod presentation;
+mod prop;
 mod radar;
 mod render;
 mod rifle;
@@ -26,6 +27,7 @@ mod terrain;
 mod tracks;
 mod tree;
 mod ui_art;
+mod water;
 
 use clap::Parser;
 use playback::Playback;
@@ -1501,6 +1503,22 @@ fn present(
         &mut |d| tree::load_type(vfs, d),
     );
     player.forest = terrain.forest.clone();
+    terrain.props = prop::Props::load(
+        &catalog,
+        vfs,
+        &terrain.map.terrain.world.objects,
+        &ground,
+        terrain
+            .map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .is_some_and(|l| l.time_of_day == 4),
+    );
+    player.props = terrain.props.clone();
+    terrain.water = water::Water::load(&catalog, vfs, &terrain.map.terrain);
+
     terrain.decals = decal::kinds(&catalog, &player.templates, &mut |model| {
         let m =
             rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()))
@@ -2763,6 +2781,12 @@ mod installed_team_preparation {
         let mut primary = view.model_plan.as_ref().map_or_else(Default::default, |p| {
             crate::model::Uploads::new(&p.vertices)
         });
+        let mut props: Vec<_> = view
+            .props
+            .kinds
+            .iter()
+            .map(|k| crate::model::Uploads::new(&k.plan.vertices))
+            .collect();
         let mut laps = crate::perf::Laps::default();
         let mut report = FrameReport::default();
         let (mut bytes, mut writes) = (0usize, 0usize);
@@ -2799,6 +2823,11 @@ mod installed_team_preparation {
                     for r in u.pose(v, frame.extra_revisions[i]) {
                         (b, w) = (b + size_of_val(&v[r]), w + 1);
                     }
+                }
+            }
+            for (u, instances) in props.iter_mut().zip(&frame.props) {
+                if u.instances(instances) {
+                    (b, w) = (b + size_of_val(instances.as_slice()), w + 1);
                 }
             }
             if primary.instances(frame.instances) {

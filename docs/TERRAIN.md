@@ -439,10 +439,60 @@ checks its TREADFX width and the EXTnkTrack strip. Not ported: bridge layers'
 height offset, rebinding after the pool fills, the TrackMarks LOD switch
 (MakeTrackMarks stays on) and view culling.
 
+## Standing water and map props
+
+The live skirmish draws Tournament Desert's two standing-water polygons through
+`WaterRenderObjClass::renderWater` and `drawTrapezoidWater`: the original paired
+polygon fan, bilinear patches subdivided at eight map cells (1–50 per axis),
+`FeatherWater` layers and their first-corner height increments. WaterSet's
+time-of-day `DiffuseColor`, WaterTransparency's `StandingWaterTexture`,
+`StandingWaterColor` and `AdditiveBlending` select the material. Legacy lighting
+uses terrain lights and the original packed-material red/blue ordering. The
+surface UV wobble, feathered waves and surface/bubble/noise combination follow
+`setupFlatWaterShader`; the water is multiplied by the map's shroud texture.
+Animation advances with the viewer's logic tick and freezes while paused.
+
+With `ShowSoftWaterEdge`, `TransparentWaterDepth` and
+`TransparentWaterMinOpacity` enabled, BaseHeightMap's partial-depth terrain
+triangles write destination alpha through the original 256-entry shoreline ramp.
+Scene objects preserve that alpha, and water blends against it afterward.
+Shore triangles use the terrain's saved
+diagonal and regenerate after construction changes the height samples. The water
+height query shares PolygonTrigger's rounding and polygon selection with logical
+ground classification; the rendered mesh remains independent of gameplay.
+
+`GameLogic::startNewGame` routes PROP and non-fence CLEARED_BY_BUILD scenery
+(except OPTIMIZED_TREE) through `W3DTerrainVisual::addProp`, selecting the model
+from its normal draw module for the time of day. `W3DPropDraw` also supplies
+ModelName directly. `W3DPropBuffer::addProp` applies template Scale, map angle
+and ground-relative elevation. Tournament Desert supplies 35 props of 12 types.
+Types share W3D geometry, materials and textures, with the original 64-type and
+4,000-prop limits. Props use global object lighting, location-based shroud culling
+and the projected fog material pass. They do not cast shadows in the original
+prop-buffer path. BuildAssistant's `clearRemovableForConstruction` emits a pure
+client notice before moving obstructing objects. The viewer removes overlapping
+trees (radius 7) and props (the W3D header spheres accumulated in HLOD subobject
+order) using the original unscaled cylinders: radius twice the sphere radius and
+height five times it. Restart restores both buffers.
+
+Source-derived synthetic `water::tests::trapezoids_and_shorelines_keep_original_geometry`
+checks patch subdivision, nonplanar interpolation, shoreline diagonals and depth
+rejection, and validates the water shader headlessly. `w3d::sphere_tests` checks
+original sphere accumulation. Local integration
+`water::tests::tournament_desert_water_loads_settings_textures_and_shores` loads
+both stock areas, INI settings, all three textures and shoreline triangles.
+`prop::tests::tournament_desert_props_load_and_construction_clears_scenery` loads
+every placed stock prop and its materials, drives a USA dozer's construction
+notice, checks nearby/distant/elevated scenery and restart, and confirms client
+clearing leaves the core checksum unchanged. This is source-derived and local
+integration evidence; appearance has not been compared with the retail renderer.
+
 ## Remaining scope
 
-Custom blend edges, water, bridges, props (W3DPropDraw) and complete map semantics
-remain open; shadow limits are
+Custom blend edges (Tournament Desert has none), rivers, ocean/grid water,
+reflections, skyboxes, bridges (Tournament Desert has none), script-controlled
+water and complete map semantics remain open. Prop view-frustum culling and
+non-mesh HLOD bounding subobjects are not ported; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

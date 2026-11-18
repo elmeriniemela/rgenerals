@@ -2608,7 +2608,7 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
 
 /// Default model and plain primary-weapon animation of the first W3DModelDraw (or
 /// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
-pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
+pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
     let Some(module) = thing.draws.iter().find(|m| {
         matches!(
             m.module.name.as_str(),

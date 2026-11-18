@@ -50,7 +50,7 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Special powers: OCL powers and payload delivery | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Spectre Gunship: deployment, orbit, cannons and retargeting | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Live viewer: playable skirmish input, minimap, fog, audio and music | Preview | S, L | [VIEWER](VIEWER.md) |
-| Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
+| Tournament Desert terrain, standing water, trees and map scenery | Subset | D, S, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |

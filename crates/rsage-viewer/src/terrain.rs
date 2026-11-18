@@ -929,6 +929,8 @@ pub struct View {
     pub scorch_image: Option<rsage_assets::texture::Image>,
     /// The map's W3DTreeDraw trees and bushes.
     pub forest: crate::tree::Forest,
+    pub props: crate::prop::Props,
+    pub water: crate::water::Water,
     /// Per ThingTemplate index: its SHADOW_DECAL shadow.
     pub decals: Vec<Option<crate::decal::Decal>>,
     /// Decal shadow textures by lowercase name (no mips: FILTER_TYPE_NONE).
@@ -998,6 +1000,8 @@ impl View {
             particle_images: vec![],
             scorch_image: None,
             forest: Default::default(),
+            props: Default::default(),
+            water: Default::default(),
             roads: Default::default(),
             track_images: Default::default(),
             decals: vec![],
@@ -1841,6 +1845,8 @@ impl View {
                     s.uniform(player.world.tick())
                 }),
             forest: &player.forest,
+            props: self.prop_instances(player),
+            water_frame: player.world.tick(),
             tracks: &player.tracks,
             decals: self.decal_shadows(player),
             volumes: self.shadow_volumes(player),
@@ -1872,6 +1878,44 @@ impl View {
                 dirty: self.terrain_dirty.clone(),
             }),
         }
+    }
+    /// drawProps: global object lights only; shrouded props are culled at their
+    /// location, fogged props take the projected shroud material pass.
+    fn prop_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
+        let mut out = vec![vec![]; player.props.kinds.len()];
+        let globals = lights(&self.map.terrain);
+        let environment = crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false);
+        for p in player.props.objects.iter().filter(|p| !p.deleted) {
+            let status = player.local.filter(|_| !self.reveal).and_then(|l| {
+                player
+                    .world
+                    .core()
+                    .shroud_status(l, [p.position[0], p.position[1]])
+            });
+            if status == Some(rsage_sim::shroud::Status::Shrouded) {
+                continue;
+            }
+            let (s, c) = p.angle.sin_cos();
+            out[p.kind].push(Instance {
+                position: [p.position[0], p.position[2], p.position[1]],
+                rotation: [
+                    [c * p.scale, 0.0, s * p.scale],
+                    [0.0, p.scale, 0.0],
+                    [-s * p.scale, 0.0, c * p.scale],
+                ],
+                color: [1.0; 3],
+                effect_visible: if status == Some(rsage_sim::shroud::Status::Fogged) {
+                    2.0
+                } else {
+                    1.0
+                },
+                house: [1.0; 3],
+                hidden: 0,
+                params: [p.scale, 0.0, 0.0, player.world.tick() as f32 * 0.033],
+                environment,
+            });
+        }
+        out
     }
     /// `W3DProjectedShadowManager::renderShadows`' decals: each drawn object with a
     /// SHADOW_DECAL (hidden when fogged, `enableShadowInvisible`), then drawTrees'
@@ -2546,7 +2590,7 @@ impl Clouds {
     }
 }
 
-fn noise_texture_upload(
+pub(super) fn noise_texture_upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     noise: Option<&rsage_assets::texture::Image>,
@@ -2622,6 +2666,8 @@ pub struct ModelFrame<'a> {
     sway: crate::tree::SwayUniform,
     /// The live trees (pushed, toppled, sunk).
     forest: &'a crate::tree::Forest,
+    pub props: Vec<Vec<Instance>>,
+    water_frame: u32,
     tracks: &'a crate::tracks::Tracks,
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
@@ -2668,6 +2714,7 @@ impl ModelFrame<'_> {
             + size_of_val(self.decals.1.as_slice())
             + size_of_val(self.volumes.as_slice())
             + size_of_val(self.particles.0)
+            + 32 // Standing-water phase and color uniform.
     }
 }
 /// The terrain vertices a frame shows, and what changed since the previous revision.
@@ -2734,6 +2781,8 @@ pub struct Gpu {
     fog_counts: [u32; 2],
     fog_revision: u32,
     static_models: Vec<crate::model::Gpu>,
+    props: Vec<crate::model::Gpu>,
+    water: crate::water::Gpu,
     terrain_identity: Option<(u32, bool)>,
     model: Option<crate::model::Gpu>,
     pipeline: wgpu::RenderPipeline,
@@ -3380,7 +3429,7 @@ impl Gpu {
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend: extra_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: wgpu::ColorWrites::COLOR,
                     })],
                 }),
                 multiview_mask: None,
@@ -3507,7 +3556,7 @@ impl Gpu {
                         },
                         alpha: wgpu::BlendComponent::OVER,
                     }),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
@@ -3552,7 +3601,7 @@ impl Gpu {
                         },
                         alpha: wgpu::BlendComponent::OVER,
                     }),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
@@ -3590,7 +3639,7 @@ impl Gpu {
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
@@ -3601,7 +3650,7 @@ impl Gpu {
                 device,
                 queue,
                 format,
-                &layout,
+                (&layout, &texture_layout),
                 &shader,
                 (m, plan),
                 &view.house_colors,
@@ -3626,13 +3675,43 @@ impl Gpu {
                         device,
                         queue,
                         format,
-                        &layout,
+                        (&layout, &texture_layout),
                         &shader,
                         (&m.model, &m.plan),
                         &view.house_colors,
                     )
                 })
                 .collect(),
+            props: view
+                .props
+                .kinds
+                .iter()
+                .map(|m| {
+                    crate::model::Gpu::new(
+                        device,
+                        queue,
+                        format,
+                        (&layout, &texture_layout),
+                        &shader,
+                        (&m.model, &m.plan),
+                        &[],
+                    )
+                })
+                .collect(),
+            water: crate::water::Gpu::new(
+                device,
+                queue,
+                format,
+                (&layout, &texture_layout),
+                (
+                    &view.water,
+                    &view.map.terrain,
+                    view.map
+                        .terrain_texture
+                        .as_ref()
+                        .map_or(&[], |a| a.cell_flips.as_slice()),
+                ),
+            ),
             terrain_identity: None,
             model,
             cloud_uniform,
@@ -3722,6 +3801,8 @@ impl Gpu {
             flips,
             sway,
             forest,
+            props,
+            water_frame,
             tracks,
             decals,
             volumes,
@@ -3805,6 +3886,10 @@ impl Gpu {
         if fog.revision != self.fog_revision && fog.counts == self.fog_counts {
             write_fog(queue, &self.fog_texture, fog);
             self.fog_revision = fog.revision;
+        }
+        self.water.update(queue, water_frame, heights, flips);
+        for (m, instances) in self.props.iter_mut().zip(&props) {
+            m.update_instances(queue, instances);
         }
         for (m, instances) in self.static_models.iter_mut().zip(extra) {
             m.update_instances(queue, instances);
@@ -3913,6 +3998,10 @@ impl Gpu {
             }
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
+        if !self.show_grid {
+            self.water.draw_shores(&mut pass);
+            pass.set_bind_group(1, &self.empty_bind, &[]);
+        }
         if !self.show_grid && !self.tree_draws.is_empty() {
             pass.set_pipeline(&self.tree_pipeline);
             pass.set_vertex_buffer(0, self.tree_vertices.slice(..));
@@ -3922,6 +4011,9 @@ impl Gpu {
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
             pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
+        for (m, instances) in self.props.iter().zip(&props) {
+            m.draw(&mut pass, instances, false);
         }
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
         {
@@ -3952,6 +4044,11 @@ impl Gpu {
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_stencil_reference(1);
             pass.draw(0..3, 0..1);
+        }
+        if !self.show_grid {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+            self.water.draw(&mut pass);
         }
         // W3DParticleSystemManager renders after the scene's objects.
         pass.set_bind_group(0, &self.bind_group, &[]);

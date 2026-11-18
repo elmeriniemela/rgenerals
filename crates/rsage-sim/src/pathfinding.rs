@@ -92,6 +92,19 @@ impl Water {
     }
     pub fn sample(&self, terrain: &Terrain, x: f32, y: f32) -> Result<WaterSample, String> {
         let terrain_height = terrain.sample(x, y)?.height;
+        let selected = self.at(x, y);
+        Ok(WaterSample {
+            polygon: selected.map(|(id, _)| id),
+            water_height: selected.map(|(_, height)| height),
+            terrain_height,
+            underwater: selected.is_some_and(|(_, height)| terrain_height < height),
+        })
+    }
+    /// PolygonTrigger water height used by both terrain classification and shorelines.
+    pub fn height(&self, x: f32, y: f32) -> Option<f32> {
+        self.at(x, y).map(|(_, height)| height)
+    }
+    fn at(&self, x: f32, y: f32) -> Option<(i32, f32)> {
         let point = [real_to_int_floor(x + 0.5), real_to_int_floor(y + 0.5)];
         let mut height = 0.0;
         let mut selected = None;
@@ -101,12 +114,7 @@ impl Water {
                 selected = Some(p.id);
             }
         }
-        Ok(WaterSample {
-            polygon: selected,
-            water_height: selected.map(|_| height),
-            terrain_height,
-            underwater: selected.is_some() && terrain_height < height,
-        })
+        selected.map(|id| (id, height))
     }
     pub fn hash_state(&self, crc: &mut Crc) {
         crc.update(&(self.polygons.len() as u32).to_le_bytes());

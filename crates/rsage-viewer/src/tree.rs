@@ -413,6 +413,19 @@ impl Forest {
         self.positions.clear();
         self.revision = self.revision.wrapping_add(1);
     }
+    /// removeTreesForConstruction's cylinder includes trees that cannot topple.
+    pub fn clear(&mut self, notice: &rsage_sim::objects::Notice) {
+        let mut changed = false;
+        for t in &mut self.trees {
+            if !t.deleted && crate::prop::clears(notice, t.location, 7.0) {
+                t.deleted = true;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
     /// One logic frame: `notifyTerrainObjectMoved` for each infantry or vehicle whose
     /// integer position changed (`setTriggerAreaFlagsForChangeInPosition`), then
     /// drawTrees' topple, sink and push-aside updates (logic frames stand in for render

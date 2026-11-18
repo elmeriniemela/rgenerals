@@ -1677,6 +1677,13 @@ pub struct Transition {
 /// hears it. Nothing here feeds back into the world.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
+    /// BuildAssistant::clearRemovableForConstruction also clears client scenery.
+    ClearScenery {
+        position: [f32; 3],
+        geometry: crate::partition::Geometry,
+        height: f32,
+        angle: f32,
+    },
     /// HelicopterSlowDeathBehavior::beginSlowDeath attaches its crash trail.
     HelicopterCrash { object: u32 },
     /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
