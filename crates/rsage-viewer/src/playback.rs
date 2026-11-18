@@ -19,6 +19,8 @@ pub struct Playback {
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
     pub control_bar: rsage_scenario::templates::ControlBar,
+    /// ControlBar CONTROL_BAR_STAGE_LOW (ButtonLarge toggles it; presentation only).
+    pub bar_low: bool,
     /// The sound sources of the ticks since the host last took them (presentation
     /// only).
     pub sounds: crate::sounds::Pending,
@@ -57,6 +59,7 @@ impl Playback {
                 .find(|(p, _)| Some(*p) == local)
                 .map(|(_, t)| t.clone()),
             control_bar: prepared.control_bar,
+            bar_low: false,
             world: prepared.initial.clone(),
             initial: prepared.initial,
             tick_limit: prepared.tick_limit,

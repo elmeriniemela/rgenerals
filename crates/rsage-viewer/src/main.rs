@@ -204,6 +204,10 @@ impl App<'_> {
                 }
             }
             Action::Look(at) => self.terrain.camera.set_look_at(at),
+            Action::ToggleBar => {
+                self.ui("GUIClick");
+                self.player.bar_low = !self.player.bar_low;
+            }
             Action::Generals => {
                 self.ui("GUIClick");
                 self.generals = !self.generals;
@@ -3784,6 +3788,26 @@ mod installed_team_preparation {
         assert!(view.art.regions.contains_key(dozer_portrait));
         assert!(bar.descriptions.contains_key(&plant.button.name));
         assert_eq!(bar.borders[&plant.button.name], "BUILD");
+        // ButtonLarge toggles CONTROL_BAR_STAGE_LOW: ControlBarParent moves down to 90%
+        // of the screen with every bar window, so the button follows and the command
+        // button's old rectangle becomes world.
+        let hit = |player: &crate::playback::Playback, at| {
+            crate::scene::hit_test(player, view.radar.as_ref(), false, at)
+        };
+        let toggle = (0..160)
+            .flat_map(|x| (0..120).map(move |y| [x as f32 * 5.0, y as f32 * 5.0]))
+            .find(|&at| hit(&player, at) == Some(crate::scene::Action::ToggleBar))
+            .expect("ButtonLarge");
+        player.bar_low = true;
+        let offset = crate::scene::bar_offset(&player);
+        assert!(offset > 50.0, "{offset}");
+        assert_eq!(hit(&player, toggle), None);
+        assert_eq!(
+            hit(&player, [toggle[0], toggle[1] + offset]),
+            Some(crate::scene::Action::ToggleBar)
+        );
+        assert_eq!(hit(&player, [(x0 + x1) / 2.0, (y0 + y1) / 2.0]), None);
+        player.bar_low = false;
         let (_, mode) = input::press_slot(&mut player, plant);
         let Some(input::Mode::Place { unit, builder, .. }) = mode else {
             panic!("the Power Plant button arms a placement");

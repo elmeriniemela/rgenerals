@@ -29,10 +29,13 @@ impl Vertex {
 #[derive(Default)]
 pub struct Canvas {
     pub vertices: Vec<Vertex>,
+    /// Screen offset of everything drawn (the moved control bar's windows).
+    pub offset: [f32; 2],
 }
 const WHITE_TEXEL: [f32; 2] = [0.5 / crate::ui_art::SIZE as f32; 2];
 impl Canvas {
     fn push(&mut self, [px, py]: [f32; 2], color: [f32; 4], uv: [f32; 2], gray: bool) {
+        let [px, py] = [px + self.offset[0], py + self.offset[1]];
         self.vertices.push(Vertex {
             position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
             color,

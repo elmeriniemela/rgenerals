@@ -52,8 +52,19 @@ pub enum Action {
     AcceptOptions,
     CancelOptions,
     DefaultOptions,
+    /// ButtonLarge: `ControlBar::toggleControlBarStage`.
+    ToggleBar,
     /// Inside the interface, no effect: keeps the click off the world.
     Panel,
+}
+/// `setLowControlBarConfig` moves ControlBarParent down to 90% of the screen height
+/// (`setDefaultControlBarConfig` puts it back); every control bar window, scheme image
+/// and the radar move with it.
+pub fn bar_offset(player: &Playback) -> f32 {
+    match window(player, &format!("{BAR}ControlBarParent")) {
+        Some(w) if player.bar_low => HEIGHT * 0.9 - w.rect[1] as f32,
+        _ => 0.0,
+    }
 }
 
 fn rect(w: &Window) -> [f32; 4] {
@@ -245,6 +256,11 @@ pub fn hit_test(
             return Some(Action::Panel);
         }
     }
+    // The rest belongs to the (possibly lowered) control bar.
+    let cursor = [cursor[0], cursor[1] - bar_offset(player)];
+    if placed(player, scheme.as_ref(), "ButtonLarge").is_some_and(|r| inside(cursor, r)) {
+        return Some(Action::ToggleBar);
+    }
     match context(player) {
         Context::UnderConstruction(_) => {
             if window(player, &format!("{BAR}ButtonCancelConstruction"))
@@ -335,12 +351,20 @@ impl<'a> Hud<'a> {
 
 /// The one viewer HUD: the stock control bar over the rendered world.
 pub fn draw(hud: &Hud) -> Canvas {
+    let original = hud;
     let player = hud.player;
     let scheme = Scheme::of(player);
     let mut c = Canvas::default();
     if let Some(view) = hud.view {
         world_markers(&mut c, hud, view);
     }
+    // The control bar's windows draw at its stage's offset.
+    let lowered = Hud {
+        cursor: [hud.cursor[0], hud.cursor[1] - bar_offset(player)],
+        ..*hud
+    };
+    let hud = &lowered;
+    c.offset = [0.0, bar_offset(player)];
     // BackgroundMarker: scheme layers 5..3 (W3DCommandBarBackgroundDraw).
     if let Some(s) = &scheme {
         for (at, name) in s.parts(3..=5) {
@@ -371,6 +395,8 @@ pub fn draw(hud: &Hud) -> Canvas {
     general_button(&mut c, hud, scheme.as_ref());
     money(&mut c, hud, scheme.as_ref());
     power(&mut c, hud, scheme.as_ref());
+    c.offset = [0.0; 2];
+    let hud = original;
     shortcuts(&mut c, hud, scheme.as_ref(), &mut tooltip);
     if hud.generals {
         promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
@@ -922,14 +948,21 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         ];
         gadget(c, hud, at, images, player.local_template.is_some());
     }
-    // ButtonLarge in CONTROL_BAR_STAGE_DEFAULT (setUpDownImages): the bar cannot
-    // be minimized here, so it only draws.
+    // ButtonLarge (setUpDownImages): the up images while the bar is low.
     if let Some(at) = placed(player, Some(s), "ButtonLarge") {
-        let images = [
-            s.image("ToggleButtonDownOn"),
-            s.image("ToggleButtonDownIn"),
-            None,
-        ];
+        let images = if player.bar_low {
+            [
+                s.image("ToggleButtonUpOn"),
+                s.image("ToggleButtonUpIn"),
+                None,
+            ]
+        } else {
+            [
+                s.image("ToggleButtonDownOn"),
+                s.image("ToggleButtonDownIn"),
+                None,
+            ]
+        };
         gadget(c, hud, at, images, true);
     }
     if let Some(at) = placed(player, Some(s), "WinUAttack") {

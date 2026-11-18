@@ -191,7 +191,11 @@ Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd`,
 `ControlBarScheme` (largest `ScreenCreationRes`) supplies the frame `ImagePart`s by
 layer (5-3 behind the windows, 2-0 in front), button images, border and clock colors,
 and moves the options, idle worker, beacon, communicator, money, power, general,
-minimize and under-attack windows to its corners (`ControlBarScheme::init`).
+minimize and under-attack windows to its corners (`ControlBarScheme::init`). The
+minimize button (ButtonLarge, `toggleControlBarStage`) lowers ControlBarParent to 90% of
+the screen height with all its windows, scheme images and the radar
+(`setLowControlBarConfig`, the up-arrow images) and raises it back; the tactical view's
+height does not change with the stage.
 
 | Window | Shows | Source |
 |---|---|---|
@@ -273,7 +277,7 @@ checks cover ANI bounds, transparency, hotspots, timing and cursor context selec
 
 Boundaries: the viewer's 5x7 font replaces Arial/Times; no tooltip delay or window
 animation; options, beacon,
-communicator, minimize and idle-worker buttons only draw (idle worker always disabled);
+communicator and idle-worker buttons only draw (idle worker always disabled);
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
 warning lines, observer and OCL-timer windows are not ported.
