@@ -67,6 +67,12 @@ pub struct Mood {
     /// `AAS_Idle_Attack_Buildings`: idle acquisition may target enemy structures.
     #[serde(default)]
     pub attack_buildings: bool,
+    /// `AAS_Idle_Stealthed`: idle acquisition continues while stealthed.
+    #[serde(default)]
+    pub stealthed: bool,
+    /// `canAutoAcquire`: any AutoAcquireEnemiesWhenIdle bit, `No` included.
+    #[serde(default)]
+    pub auto_acquire: bool,
     pub check_rate: u32,
     pub vision_range: f32,
     /// VisionRange × GuardOuterModifierAI, for units an AI player controls.
@@ -382,6 +388,11 @@ pub trait World {
     }
     /// OBJECT_STATUS_STEALTHED and not OBJECT_STATUS_DETECTED.
     fn stealthed_undetected(&self, _id: u32) -> bool {
+        false
+    }
+    /// `getNextMoodTarget`'s idle veto: OBJECT_STATUS_STEALTHED (detected or not)
+    /// and not riding a container whose passengers may fire.
+    fn stealth_holds_fire(&self, _id: u32) -> bool {
         false
     }
     /// `Object::isOutOfAmmo` for weapons that only reload at base.
@@ -819,11 +830,15 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             _ => range,
         }
     }
-    /// `AIUpdateInterface::getNextMoodTarget` (no passive mood, stealth or container).
+    /// `AIUpdateInterface::getNextMoodTarget` (no passive mood or NOTWHILEATTACKING).
     fn next_mood_target(&mut self, called_by_ai: bool, during_idle: bool) -> Option<u32> {
         let now = self.world.now();
         let mood = self.ai.mood?;
         if self.world.effectively_dead(self.id) || (during_idle && !mood.idle) {
+            return None;
+        }
+        // Stealthed units keep idle without AutoAcquireEnemiesWhenIdle Stealthed.
+        if during_idle && !mood.stealthed && self.world.stealth_holds_fire(self.id) {
             return None;
         }
         // A common-target team's victim, if this member can attack it.
@@ -1791,6 +1806,16 @@ impl Ai {
     }
     pub fn set_mood(&mut self, mood: Option<Mood>) {
         self.s.mood = mood;
+    }
+    /// AIGroup::groupIdle for a player-stopped CAN_STEALTH unit that is neither
+    /// stealthed nor detected: one that may not acquire while stealthed delays its
+    /// next mood check until it can stealth again (`stealth_delay`), skewed by up to
+    /// a second.
+    pub fn delay_mood_for_stealth(&mut self, now: u32, stealth_delay: u32, rng: &mut Random) {
+        if self.s.mood.is_some_and(|m| m.auto_acquire && !m.stealthed) {
+            let skew = rng.int(0, 30) as u32;
+            self.s.next_mood_check = now.wrapping_add(stealth_delay).wrapping_add(skew);
+        }
     }
     /// setAttitude (a team's initial attitude when the object joins it).
     pub fn set_attitude(&mut self, attitude: i8) {

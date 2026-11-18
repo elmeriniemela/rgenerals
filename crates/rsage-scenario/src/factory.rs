@@ -100,8 +100,9 @@ fn one_shot_spawn(fields: &[Entry]) -> Option<String> {
     }
 }
 
-/// (idle acquisition, may attack buildings) of AutoAcquireEnemiesWhenIdle.
-fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool) {
+/// (idle acquisition, may attack buildings, while stealthed, any bit) of
+/// AutoAcquireEnemiesWhenIdle.
+fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool, bool, bool) {
     let names = table::names("TheAutoAcquireEnemiesNames").expect("generated auto-acquire names");
     let mut flags = vec![];
     for e in fields
@@ -115,6 +116,8 @@ fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool) {
     (
         flags.iter().any(|s| s == "YES"),
         flags.iter().any(|s| s == "ATTACK_BUILDINGS"),
+        flags.iter().any(|s| s == "STEALTHED"),
+        !flags.is_empty(),
     )
 }
 
@@ -897,6 +900,8 @@ fn ai_update(
         mood: Some(rsage_sim::ai::Mood {
             idle: auto_acquire_idle(fields).0,
             attack_buildings: auto_acquire_idle(fields).1,
+            stealthed: auto_acquire_idle(fields).2,
+            auto_acquire: auto_acquire_idle(fields).3,
             check_rate: uint(fields, "MoodAttackCheckRate", 60),
             vision_range: vision * globals.guard_outer_human,
             ai_vision_range: vision * globals.guard_outer_ai,

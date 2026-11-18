@@ -1097,3 +1097,27 @@ fn subdued_patriot_stops_firing() {
         ],
     }));
 }
+
+/// Colonel Burton's AutoAcquireEnemiesWhenIdle = Yes lacks Stealthed: once his
+/// innate stealth is up, getNextMoodTarget keeps him idle beside an enemy Ranger
+/// that cannot see him, and a player stop (AIGroup::groupIdle) is accepted.
+#[test]
+fn stealthed_burton_holds_idle_fire_and_stops() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [750.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [90, 2, {"type": "do_move_to", "position": [620.0, 500.0, 0.0]}],
+            [130, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 2, "see": "The Ranger stands within Burton's vision", "near": [620.0, 500.0], "within": 12.0},
+            {"tick": 600, "object": 1, "see": "Burton never fired", "shots": 0, "state": "AI_IDLE"},
+        ],
+    }));
+}

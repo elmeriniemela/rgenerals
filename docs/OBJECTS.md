@@ -178,8 +178,10 @@ frame. `MSG_CREATE_SELECTED_GROUP` maintains each player's selection;
 AIGroups into the private AI commands. Attack members sort near to far; an
 opposing-owned selected member voids the order. Commands clear goals/state,
 enter the requested state and wake the AI. Dead/locked AIs and player commands
-to a ForbidPlayerCommands AI are refused. Stop is rejected at scenario load when
-innate stealth would require the unported groupIdle stealth branch.
+to a ForbidPlayerCommands AI are refused. A player stop of a CAN_STEALTH unit that
+is neither stealthed nor detected and may not acquire while stealthed delays its next
+mood check by StealthDelay plus a 0..30 frame draw (groupIdle); spawn slaves are not
+stopped with their master.
 
 AI_IDLE enters with the original 0..60 offset draw and mood reset; target
 acquisition now follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). AI_MOVE_TO keeps its goal but holds position at the

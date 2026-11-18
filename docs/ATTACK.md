@@ -436,8 +436,11 @@ target, ends an attack on it, and is hidden from other players in the viewer; it
 darker unit. A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
 takes the vehicle's template (or its disguise) and stealths; other players see that model instead
 of nothing. Coming within RevealDistanceFromTarget of its victim, or any detection or
-markAsDetected, drops the disguise and its stealth. Not ported: granted and rider stealth, the
-upgrades that add it, the disguise's opacity transitions and FX, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
+markAsDetected, drops the disguise and its stealth. A STEALTHED unit (detected or not)
+without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
+container whose passengers may fire (`getNextMoodTarget`;
+`combat::stealthed_burton_holds_idle_fire_and_stops`). Not ported: granted and rider stealth, the
+upgrades that add it, the disguise's opacity transitions and FX, ordering idle enemies to attack on reveal, garrisoned stealth units,
 and the Avenger/IR effects.
 
 ## Special abilities

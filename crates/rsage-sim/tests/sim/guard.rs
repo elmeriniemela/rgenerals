@@ -61,6 +61,8 @@ fn guard_ai(view: &View, rng: &mut Random) -> Ai {
     let mut ai = Ai::new(1);
     ai.set_mood(Some(Mood {
         idle: true,
+        stealthed: false,
+        auto_acquire: true,
         attack_buildings: false,
         check_rate: 60,
         vision_range: 220.0,

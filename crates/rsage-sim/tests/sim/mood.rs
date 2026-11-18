@@ -58,6 +58,8 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
     let mut ai = Ai::new(10);
     ai.set_mood(Some(Mood {
         idle: true,
+        stealthed: false,
+        auto_acquire: true,
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
@@ -103,6 +105,8 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
     let mut ai = Ai::new(1);
     ai.set_mood(Some(Mood {
         idle: false,
+        stealthed: false,
+        auto_acquire: false,
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,

@@ -2434,6 +2434,11 @@ impl ai::World for View<'_> {
     fn stealthed_undetected(&self, id: u32) -> bool {
         self.0.stealthed_undetected(id)
     }
+    fn stealth_holds_fire(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            o.stealthed && !(o.contained_by.is_some() && self.0.passenger_may_fire(id))
+        })
+    }
     fn out_of_ammo(&self, id: u32) -> bool {
         self.0
             .index(id)
@@ -2711,15 +2716,6 @@ impl World {
         for m in &s.messages {
             if m.tick < previous || m.tick >= s.tick_limit || m.player == 0 {
                 return Err("invalid message order/tick/player".into());
-            }
-            // AIGroup::groupIdle's stealth mood-delay branch draws a random value
-            // and needs stealth/auto-acquire state that is not ported.
-            if m.message == Message::DoStop
-                && world
-                    .objects()
-                    .any(|o| world.templates[o.template].can_stealth)
-            {
-                return Err("MSG_DO_STOP with innate-stealth objects is not ported".into());
             }
             previous = m.tick;
         }
@@ -3221,13 +3217,6 @@ impl World {
     pub fn queue_message(&mut self, record: MessageRecord) -> Result<(), String> {
         if record.tick != self.tick || record.player == 0 {
             return Err("messages are queued for the current frame of a real player".into());
-        }
-        if record.message == Message::DoStop
-            && self
-                .objects()
-                .any(|o| self.templates[o.template].can_stealth)
-        {
-            return Err("MSG_DO_STOP with innate-stealth objects is not ported".into());
         }
         let at = self.next_message
             + self.messages[self.next_message..]
@@ -5637,9 +5626,21 @@ impl World {
                         stop
                     })
                     .collect();
+                let now = self.tick;
                 for id in members {
                     let o = self.object(id).unwrap();
                     let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
+                    // A CAN_STEALTH unit neither STEALTHED nor DETECTED: its StealthDelay.
+                    let stealth_delay = o
+                        .modules
+                        .iter()
+                        .find_map(|m| match *m {
+                            ModuleData::Stealth { delay, innate, .. } => Some((delay, innate)),
+                            _ => None,
+                        })
+                        .filter(|&(_, innate)| innate || o.can_stealth)
+                        .filter(|_| !o.stealthed && now >= o.detected_until)
+                        .map(|(delay, _)| delay);
                     self.command(
                         id,
                         CommandSource::Player,
@@ -5651,7 +5652,7 @@ impl World {
                             else {
                                 unreachable!()
                             };
-                            ai.idle(
+                            let idled = ai.idle(
                                 view,
                                 id,
                                 rng,
@@ -5660,7 +5661,11 @@ impl World {
                                 projectile,
                                 forbid_player_commands,
                                 CommandSource::Player,
-                            )
+                            );
+                            if let Some(delay) = stealth_delay {
+                                ai.delay_mood_for_stealth(now, delay, rng);
+                            }
+                            idled
                         },
                     );
                 }
