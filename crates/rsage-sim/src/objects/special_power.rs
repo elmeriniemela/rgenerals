@@ -102,6 +102,10 @@ impl World {
             }
         }
     }
+    /// `TheSpecialPowerStore::findSpecialPowerTemplate`.
+    pub fn special_power_template(&self, power: &str) -> Option<&crate::special_power::Template> {
+        self.retained.special_powers.get(power)
+    }
     /// `SpecialPowerModule::isReady` and the fraction ready (`getPercentReady`).
     pub fn special_power_status(&self, id: u32, power: &str) -> Option<(bool, f32)> {
         let o = self.object(id)?;

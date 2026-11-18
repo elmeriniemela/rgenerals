@@ -5,6 +5,20 @@ use rsage_assets::{Error, Result, vfs::VirtualFileSystem};
 use rsage_sim::objects::{DrawData, ThingTemplate};
 use std::collections::BTreeMap;
 
+/// One InGameUI `RadiusDecalTemplate` (SHADOW_ALPHA_DECAL radius cursor).
+#[derive(Debug, Clone, Default)]
+pub struct RadiusCursor {
+    /// `Texture`, lower case with the `.tga` the decal texture loads.
+    pub texture: String,
+    /// `OpacityMin`, `OpacityMax` and `OpacityThrobTime` in frames.
+    pub opacity: [f32; 2],
+    pub throb: u32,
+    /// `Color` as R, G, B; `None` (0) takes the owner's player color.
+    pub color: Option<[u8; 3]>,
+    /// `OnlyVisibleToOwningPlayer`.
+    pub owner_only: bool,
+}
+
 /// Stock definitions loaded once through the original INI tables, plus the
 /// simulation templates built from them on demand by the object factory.
 /// Presentation data of the original control bar; never enters the simulation.
@@ -44,6 +58,10 @@ pub struct ControlBar {
     /// Science name -> translated `DisplayName` and `Description`
     /// (`ScienceStore::getNameAndDescription`).
     pub sciences: BTreeMap<String, (String, String)>,
+    /// Button name -> `RadiusCursorType` (a TheRadiusCursorNames entry).
+    pub radius_cursor_types: BTreeMap<String, String>,
+    /// TheRadiusCursorNames entry -> InGameUI's `*RadiusCursor` RadiusDecalTemplate.
+    pub radius_cursors: BTreeMap<String, RadiusCursor>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
     /// Side -> its `ControlBarScheme` with the largest `ScreenCreationRes`
@@ -1318,6 +1336,64 @@ impl Store {
             if let Some(border) = last(&block.fields, "ButtonBorderType") {
                 bar.borders.insert(block.name().to_owned(), border);
             }
+        }
+        for block in self.catalog.of_kind("CommandButton") {
+            if let Some(Value::Index(i)) = block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "RadiusCursorType")
+                .map(|e| &e.value)
+                && let Some(name) = rsage_assets::data::table::names("TheRadiusCursorNames")
+                    .and_then(|names| names.get(*i as usize))
+            {
+                bar.radius_cursor_types
+                    .insert(block.name().to_owned(), (*name).to_owned());
+            }
+        }
+        // InGameUI's `<Name>RadiusCursor` fields name their RADIUSCURSOR_ type in
+        // CamelCase; only Artillery differs from TheRadiusCursorNames.
+        for e in self
+            .catalog
+            .of_kind("InGameUI")
+            .flat_map(|b| b.fields.iter())
+        {
+            let (Some(kind), Value::Block { fields, .. }) =
+                (e.token.strip_suffix("RadiusCursor"), &e.value)
+            else {
+                continue;
+            };
+            let mut cursor = RadiusCursor {
+                opacity: [1.0, 1.0],
+                ..Default::default()
+            };
+            for f in fields {
+                match (f.token.as_str(), &f.value) {
+                    ("Texture", Value::Str(t)) => {
+                        cursor.texture = format!("{}.tga", t.to_ascii_lowercase())
+                    }
+                    ("OpacityMin", Value::Real(v)) => cursor.opacity[0] = *v,
+                    ("OpacityMax", Value::Real(v)) => cursor.opacity[1] = *v,
+                    ("OpacityThrobTime", Value::UInt(v)) => cursor.throb = *v,
+                    ("Color", Value::Ints(c)) if c.len() >= 3 => {
+                        cursor.color = (c[..3] != [0, 0, 0] || c.get(3).is_some_and(|a| *a != 0))
+                            .then(|| [c[0] as u8, c[1] as u8, c[2] as u8])
+                    }
+                    ("OnlyVisibleToOwningPlayer", Value::Bool(v)) => cursor.owner_only = *v,
+                    _ => {}
+                }
+            }
+            let name = match kind {
+                "Artillery" => "ARTILLERYBARRAGE".to_owned(),
+                _ => rsage_assets::data::table::names("TheRadiusCursorNames")
+                    .and_then(|names| {
+                        names
+                            .iter()
+                            .find(|n| n.replace('_', "").eq_ignore_ascii_case(kind))
+                    })
+                    .map_or_else(|| kind.to_ascii_uppercase(), |n| (*n).to_owned()),
+            };
+            bar.radius_cursors.insert(name, cursor);
         }
         for block in self.catalog.of_kind("Science") {
             let label = |token| {

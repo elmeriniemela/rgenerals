@@ -97,11 +97,15 @@ following the window aspect; the orbit and zoom range are the viewer's own. The 
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
 a ghost follows the cursor, green when `isLocationLegalToBuild` passes; press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
-buttons arm the next ground click. While a guard button is armed, the
-GuardAreaRadiusCursor follows the cursor: `RadiusDecal` SCCGuard_Generic spanning
-twice `AIGuardMachine::getStdGuardRange` of the first selected unit (vision times
-GuardInnerModifierHuman, with AI mood for AI players), wrapped over the terrain and
-throbbing between 50% and 100% opacity every 1000 ms. The double-click attack-move
+buttons arm the next ground click. An armed guard or targeted special power button
+shows its InGameUI radius cursor under the mouse (`setRadiusCursor`): the button's
+`RadiusCursorType` names the `*RadiusCursor` `RadiusDecal` (GUARD_AREA for guard
+buttons), spanning twice `AIGuardMachine::getStdGuardRange` of the first selected unit
+(vision times GuardInnerModifierHuman, with AI mood for AI players) or the power's
+`RadiusCursorRadius`, wrapped over the terrain in its `Color` (0 takes the owner's
+house color) and throbbing between OpacityMin and OpacityMax every OpacityThrobTime.
+Weapon-radius cursors (ATTACK_*_AREA, CLEARMINES) and radar-window positions are not
+ported. The double-click attack-move
 guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: special powers, sciences and other unported commands

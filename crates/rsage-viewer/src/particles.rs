@@ -2497,8 +2497,6 @@ pub struct Batch {
 }
 
 /// InGameUI GuardAreaRadiusCursor's Texture.
-pub const GUARD_DECAL_TEXTURE: &str = "sccguard_generic.tga";
-
 /// A `RadiusDecal` (SHADOW_ALPHA_DECAL): the texture spans `radius * 2` around the
 /// center, wrapped over the terrain as a grid of cells, alpha blended in `color` with
 /// `RadiusDecal::update`'s opacity.
@@ -2724,11 +2722,16 @@ pub struct Image {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
-/// The stock textures of every drawn particle template and the waypoint line.
-pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) -> Vec<Image> {
+/// The stock textures of every drawn particle template, the waypoint line and the
+/// InGameUI radius cursors.
+pub fn load_textures(
+    lib: &Library,
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    bar: &rsage_scenario::templates::ControlBar,
+) -> Vec<Image> {
     let mut names = lib.textures();
     names.push(WAYPOINT_LINE_TEXTURE.into());
-    names.push(GUARD_DECAL_TEXTURE.into());
+    names.extend(bar.radius_cursors.values().map(|c| c.texture.clone()));
     names.extend(lib.special.textures());
     let mut images: Vec<_> = names
         .into_iter()
@@ -3078,13 +3081,13 @@ mod tests {
             Some("WeaponFX_RocketBuggyMissileDetonation")
         );
         assert!(lib.textures().contains(&"excontrail.tga".to_owned()));
-        let images = load_textures(&lib, vfs);
+        let images = load_textures(&lib, vfs, &prepared.control_bar);
         assert!(
             images.iter().any(|i| i.name == WAYPOINT_LINE_TEXTURE),
             "W3DWaypointBuffer's EXLaser.tga"
         );
         assert!(
-            images.iter().any(|i| i.name == GUARD_DECAL_TEXTURE),
+            images.iter().any(|i| i.name == "sccguard_generic.tga"),
             "GuardAreaRadiusCursor's SCCGuard_Generic"
         );
         let transitions = |name: &str| {

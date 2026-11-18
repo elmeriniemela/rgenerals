@@ -32,6 +32,8 @@ pub enum Mode {
     Rally(u32),
     /// A targeted special power: the next click at a location or on an object.
     Power {
+        /// The armed CommandButton, for its RadiusCursorType.
+        button: String,
         power: String,
         source: u32,
         at_object: bool,
@@ -898,6 +900,37 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         _ => (None, None),
     }
 }
+/// `InGameUI::setRadiusCursor` for the armed mode: the InGameUI decal, its radius and
+/// the owner whose color a 0 `Color` takes. GUARD buttons use GUARD_AREA with
+/// `getStdGuardRange`; special power buttons their `RadiusCursorType` with the power's
+/// `RadiusCursorRadius`. Weapon-radius types (ATTACK_*_AREA, CLEARMINES) are not ported.
+pub fn radius_cursor<'a>(
+    player: &'a Playback,
+    mode: &Mode,
+) -> Option<(&'a rsage_scenario::templates::RadiusCursor, f32, u32)> {
+    let core = player.world.core();
+    let (kind, radius, source) = match mode {
+        Mode::Guard(_) => {
+            let first = *selection(player).first()?;
+            ("GUARD_AREA", core.std_guard_range(first)?, first)
+        }
+        Mode::Power {
+            button,
+            power,
+            source,
+            ..
+        } => (
+            player.control_bar.radius_cursor_types.get(button)?.as_str(),
+            core.special_power_template(power)?.radius,
+            *source,
+        ),
+        _ => return None,
+    };
+    let owner = core.object(source)?.actor.player;
+    let cursor = player.control_bar.radius_cursors.get(kind)?;
+    (radius > 0.0 && (!cursor.owner_only || Some(owner) == player.local))
+        .then_some((cursor, radius, owner))
+}
 /// A SPECIAL_POWER button arms its targeting mode or fires at once from `source`.
 fn special_power_press(
     button: &Button,
@@ -914,6 +947,7 @@ fn special_power_press(
         (
             None,
             Some(Mode::Power {
+                button: button.name.clone(),
                 power,
                 source,
                 at_object,

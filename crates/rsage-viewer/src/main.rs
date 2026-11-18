@@ -865,32 +865,29 @@ impl ApplicationHandler for App<'_> {
                             particles::geometry(p, eye, right, up, terrain::FOOT)
                         });
                     self.laps.lap("geometry");
-                    // A pending GUARD command's GUARD_AREA radius cursor follows the
-                    // mouse (InGameUI::setRadiusCursor / handleRadiusCursor).
-                    if matches!(self.mode, input::Mode::Guard(_))
-                        && let Some(&first) = input::selection(&self.player).first()
-                        && let Some(radius) = self
-                            .player
-                            .world
-                            .core()
-                            .std_guard_range(first)
-                            .filter(|r| *r > 0.0)
+                    // The armed command's radius cursor follows the mouse
+                    // (InGameUI::setRadiusCursor / handleRadiusCursor, RadiusDecal::update).
+                    if let Some((decal, radius, owner)) =
+                        input::radius_cursor(&self.player, &self.mode)
                         && let Some(at) = input::ground(&self.terrain, &self.player, self.cursor)
                     {
-                        // GuardAreaRadiusCursor: 50%..100% over 1000 ms, R:240 G:240 B:240.
                         let core = self.player.world.core();
-                        let alpha = particles::throb(core.tick(), 0.5, 1.0, 30);
+                        let [min, max] = decal.opacity;
+                        let alpha = particles::throb(core.tick(), min, max, decal.throb);
                         let height = |x: f32, y: f32| {
                             core.terrain()
                                 .and_then(|t| t.sample(x, y).ok())
                                 .map_or(at[2], |s| s.height)
                         };
-                        let grey = 240.0 / 255.0;
+                        let [r, g, b] = decal.color.map_or_else(
+                            || presentation::house(&self.player, owner),
+                            |c| c.map(|v| v as f32 / 255.0),
+                        );
                         particles::radius_decal(
-                            particles::GUARD_DECAL_TEXTURE,
+                            &decal.texture,
                             at,
                             radius,
-                            [grey, grey, grey, alpha],
+                            [r, g, b, alpha],
                             height,
                             terrain::FOOT + 0.5,
                             &mut vertices,
@@ -1514,7 +1511,7 @@ fn present(
     let (mut player, mut terrain) = prepare(vfs, path, false)?;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
     let library = particles::Library::load(&catalog, &player.templates, vfs);
-    terrain.particle_images = particles::load_textures(&library, vfs);
+    terrain.particle_images = particles::load_textures(&library, vfs, &player.control_bar);
     terrain.scorch_image = rsage_assets::texture::load_mipmapped(vfs, scorch::TEXTURE)
         .ok()
         .map(|t| t.image);
@@ -4116,6 +4113,19 @@ mod installed_team_preparation {
         let (message, mode) = input::press_slot(&mut player, &button);
         assert!(message.is_none());
         let mode = mode.unwrap();
+        // The armed power shows SpyDroneRadiusCursor at its RadiusCursorRadius.
+        let (decal, radius, owner) = input::radius_cursor(&player, &mode).unwrap();
+        assert_eq!(radius, 250.0);
+        assert_eq!(Some(owner), player.local);
+        assert_eq!(decal.texture, "sccspydrone_usa.tga");
+        assert_eq!((decal.opacity, decal.throb), ([0.5, 1.0], 30));
+        assert_eq!(decal.color, Some([240, 240, 240]));
+        assert!(
+            player
+                .control_bar
+                .radius_cursors
+                .contains_key("ARTILLERYBARRAGE")
+        );
         let at = player.world.core().object(center).unwrap().position;
         let count = player.world.core().objects().count();
         let message = input::mode_message(
