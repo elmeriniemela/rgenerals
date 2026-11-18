@@ -1794,6 +1794,42 @@ mod installed_shadow_poses {
 
 #[cfg(test)]
 mod installed_team_preparation {
+    /// Stock data: the Strategy Center's gun is an auxiliary W3DModelDraw
+    /// (ABStrategy_A8) whose default state names Turret01/TurretEL, so it poses with
+    /// the TurretAI angle and pitch like a body turret.
+    #[test]
+    fn strategy_center_gun_turret_poses() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaStrategyCenter",
+                "position": [600.0, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let gun = prepared.control_bar.additional_draws["AmericaStrategyCenter"]
+            .iter()
+            .find(|d| d.model.eq_ignore_ascii_case("ABStrategy_A8"))
+            .unwrap();
+        let turret = gun.turret.as_ref().unwrap();
+        assert_eq!(
+            (turret.angle_bone.as_deref(), turret.pitch_bone.as_deref()),
+            (Some("Turret01"), Some("TurretEL"))
+        );
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/abstrategy_a8.w3d").unwrap();
+        let anim =
+            super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
+        let pose = anim.turret.unwrap();
+        assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
+    }
     /// Local integration: a stock Comanche lifting off and flying to the side tilts
     /// its drawn body (calcPhysicsXformHoverOrWings) while the authoritative
     /// transform stays level, and the tilt settles once it hovers.

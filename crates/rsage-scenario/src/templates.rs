@@ -2486,6 +2486,41 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
+/// validateTurretInfo's bones of the default state (TURRET slot one).
+fn draw_turret(fields: &[Entry]) -> Option<rsage_sim::objects::DrawTurret> {
+    let default_state = fields.iter().find_map(|e| match (&e.token[..], &e.value) {
+        ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
+        ("ConditionState", Value::Block { args, fields }) if args.as_slice() == ["NONE"] => {
+            Some(fields)
+        }
+        _ => None,
+    });
+    default_state.and_then(|state| {
+        let bone = |name: &str| {
+            state
+                .iter()
+                .rev()
+                .find(|f| f.token == name)
+                .and_then(|f| token(&f.value))
+                .map(str::to_owned)
+        };
+        let angle = |name: &str| {
+            state
+                .iter()
+                .rev()
+                .find(|f| f.token == name)
+                .and_then(|f| f.value.real())
+                .unwrap_or(0.0)
+        };
+        let (angle_bone, pitch_bone) = (bone("Turret"), bone("TurretPitch"));
+        (angle_bone.is_some() || pitch_bone.is_some()).then(|| rsage_sim::objects::DrawTurret {
+            angle_bone,
+            pitch_bone,
+            art_angle: angle("TurretArtAngle"),
+            art_pitch: angle("TurretArtPitch"),
+        })
+    })
+}
 /// Shared ModelConditionInfo projection for the body and auxiliary scaffolds.
 fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     // parseConditionState: normal states copy the default state's model; aliases add
@@ -2695,6 +2730,7 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     });
     Ok(DrawData {
         projectile_feedback,
+        turret: draw_turret(fields),
         animated_particles: crate::factory::boolean(
             fields,
             "ParticlesAttachedToAnimatedBones",
@@ -2759,6 +2795,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         transitions,
         ignore_conditions,
         supply_bone_prefix,
+        turret,
         ..
     } = condition_draw(&module.module.fields)?;
     let mut idle_animation = None;
@@ -2875,43 +2912,6 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
     let attachments = attachments(thing, module);
-    // validateTurretInfo's bones of the default state (TURRET slot one).
-    let default_state = module
-        .module
-        .fields
-        .iter()
-        .find_map(|e| match (&e.token[..], &e.value) {
-            ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
-            ("ConditionState", Value::Block { args, fields }) if args.as_slice() == ["NONE"] => {
-                Some(fields)
-            }
-            _ => None,
-        });
-    let turret = default_state.and_then(|state| {
-        let bone = |name: &str| {
-            state
-                .iter()
-                .rev()
-                .find(|f| f.token == name)
-                .and_then(|f| token(&f.value))
-                .map(str::to_owned)
-        };
-        let angle = |name: &str| {
-            state
-                .iter()
-                .rev()
-                .find(|f| f.token == name)
-                .and_then(|f| f.value.real())
-                .unwrap_or(0.0)
-        };
-        let (angle_bone, pitch_bone) = (bone("Turret"), bone("TurretPitch"));
-        (angle_bone.is_some() || pitch_bone.is_some()).then(|| rsage_sim::objects::DrawTurret {
-            angle_bone,
-            pitch_bone,
-            art_angle: angle("TurretArtAngle"),
-            art_pitch: angle("TurretArtPitch"),
-        })
-    });
     Ok(model.map(|model| DrawData {
         animations_require_power,
         projectile_feedback,

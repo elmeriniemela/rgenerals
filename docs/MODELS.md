@@ -242,7 +242,8 @@ true because that clip has no visibility channels.
 
 The MotionChannel loader/vector/quaternion readers, raw HTree update and the selected
 LOOP branch are ported from the source. The main turret's default-state `Turret` and
-`TurretPitch` bones use `handleClientTurretPositioning`'s `Control_Bone` rotations:
+`TurretPitch` bones, in the body draw module or any further W3DModelDraw (the Strategy
+Center's ABStrategy_A8 gun, `strategy_center_gun_turret_poses`), use `handleClientTurretPositioning`'s `Control_Bone` rotations:
 Z by the AI angle plus `TurretArtAngle`, Y by `-(pitch + TurretArtPitch)`.
 Controls postmultiply each pivot and carry its children, including
 on models without clips via a bind pose. Alternate turrets, condition-specific
