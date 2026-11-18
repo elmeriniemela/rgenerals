@@ -1234,6 +1234,12 @@ fn load_auxiliary_models(
             .collect();
         for name in names {
             let path = format!("art/w3d/{name}.w3d");
+            // W3DModelDraw::setModelState keeps a null render object for a missing
+            // model (release builds only assert), so that state draws nothing: stock
+            // GLAVehicleCombatBike's RIDER5 states name an absent UITer_Local_SKN.
+            if vfs.source(&path).is_err() {
+                continue;
+            }
             let model =
                 rsage_assets::w3d::load(vfs, &path).map_err(|e| format!("{key}: {name}: {e}"))?;
             let plan = model::prepare(&model);
