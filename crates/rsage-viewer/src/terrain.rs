@@ -1177,7 +1177,7 @@ impl View {
     ) -> Vec<FrozenDraw> {
         let core = player.world.core();
         if core.missile(o.actor.id).is_some_and(|m| m.hidden)
-            || (core.contained_by(o.actor.id).is_some() && !core.parachuting(o.actor.id))
+            || (core.enclosed(o.actor.id) && !core.parachuting(o.actor.id))
             || core.parachute_closed(o.actor.id)
         {
             return vec![];
@@ -2342,7 +2342,7 @@ impl View {
             // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
             let hidden = ghost.is_some()
                 || (core.missile(actor.id).is_some_and(|m| m.hidden)
-                    || (core.contained_by(actor.id).is_some() && !core.parachuting(actor.id))
+                    || (core.enclosed(actor.id) && !core.parachuting(actor.id))
                     || core.parachute_closed(actor.id)
                     || !crate::presentation::visible(player, self, o));
             let (p, sink) = (s.position, s.sink);

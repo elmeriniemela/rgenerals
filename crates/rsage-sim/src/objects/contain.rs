@@ -105,6 +105,17 @@ pub struct GarrisonData {
     /// `ImmuneToClearBuildingAttacks`: KILL_GARRISONED does not reach the riders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub immune_to_clear: bool,
+    /// `IsEnclosingContainer` (default yes): the Fire Base's riders stay in the
+    /// world at its station points instead.
+    #[serde(default = "enclosing_default")]
+    pub enclosing: bool,
+    /// Pristine STATIONnn positions of the GARRISONED model, at most ContainMax
+    /// (host-read).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stations: Vec<[f32; 3]>,
+}
+fn enclosing_default() -> bool {
+    true
 }
 /// MAX_GARRISON_POINTS.
 const MAX_GARRISON_POINTS: usize = 40;
@@ -120,6 +131,10 @@ pub struct ContainState {
     /// GarrisonContain: the rider at each garrison point (and its target) and the
     /// structure's original owner.
     pub points: Vec<Option<(u32, Option<u32>)>>,
+    /// A non-enclosing garrison's m_stationPointList (world position, occupant),
+    /// reloaded when `stations_loaded` (m_stationGarrisonPointsInitialized) is unset.
+    pub stations: Vec<([f32; 3], Option<u32>)>,
+    pub stations_loaded: bool,
     pub original_player: Option<u32>,
     /// m_originalTeam, recorded with `original_player`.
     pub original_team: Option<usize>,
@@ -143,10 +158,11 @@ impl World {
             return false;
         };
         let mut origin = o.position;
+        // Non-enclosing garrisons do not use fire points (WeaponSet::isWithinAttackRange).
         if let Some(ci) = o.contained_by.and_then(|id| self.index(id))
             && self
                 .transport_data(ci)
-                .is_some_and(|d| d.garrison.is_some())
+                .is_some_and(|d| d.garrison.is_some_and(|g| g.enclosing))
         {
             let Some(point) = self
                 .closest_free_point(ci, position)
@@ -719,13 +735,15 @@ impl World {
             .transport_data(ci)
             .is_some_and(|d| d.garrison.is_some())
         {
-            // GarrisonContain::onContaining: the rider sits at the structure's position
-            // with the GARRISONED weapon bonus; the structure takes its owner.
+            // GarrisonContain::onContaining: an enclosed rider sits at the structure's
+            // position with the GARRISONED weapon bonus; the structure takes its owner.
             let position = self.objects[ci].as_ref().unwrap().position;
             let o = self.objects[ri].as_mut().unwrap();
             o.garrisoned = true;
-            o.position = position;
-            self.trigger_moved(ri);
+            if enclosing {
+                o.position = position;
+                self.trigger_moved(ri);
+            }
             self.recalc_garrison_owner(ci);
         }
         self.overlord_on_containing(ci, ri);
@@ -1091,7 +1109,11 @@ impl World {
             .transport_data(ci)
             .is_some_and(|d| d.garrison.is_some())
         {
-            // GarrisonContain::redeployOccupants keeps riders on their points.
+            // GarrisonContain::redeployOccupants keeps riders on their points; a
+            // non-enclosing garrison forgets its stations and assigns them afresh.
+            if let Some(state) = self.objects[ci].as_mut().unwrap().contain.as_mut() {
+                state.stations_loaded = false;
+            }
             self.match_garrison_points(ci);
             return;
         }
@@ -1129,12 +1151,23 @@ impl World {
     }
     /// `ContainModule::isEnclosingContainerFor`: an Overlord's first rider (its
     /// portable structure) rides outside, in the world; every other rider is enclosed.
+    /// A GarrisonContain answers its `IsEnclosingContainer` for every rider.
     pub(super) fn enclosing_container_for(&self, container: u32, rider: u32) -> bool {
         let Some(c) = self.object(container) else {
             return true;
         };
-        !(Self::transport_data_of(c).is_some_and(|d| d.overlord.is_some())
+        let data = Self::transport_data_of(c);
+        if let Some(g) = data.as_ref().and_then(|d| d.garrison.as_ref()) {
+            return g.enclosing;
+        }
+        !(data.is_some_and(|d| d.overlord.is_some())
             && c.contain.as_ref().and_then(|s| s.riders.first()) == Some(&rider))
+    }
+    /// Whether a contained object's drawable is hidden (`addOrRemoveObjFromWorld`).
+    pub fn enclosed(&self, id: u32) -> bool {
+        self.object(id)
+            .and_then(|o| o.contained_by)
+            .is_some_and(|c| self.enclosing_container_for(c, id))
     }
     /// `OverlordContain::onContaining`: a portable structure gives its experience to
     /// the carrier. Redirecting the carrier's contain to a rider's own contain (the
@@ -1261,6 +1294,7 @@ impl World {
             c.freefall = false;
             c.parachuting = false;
         }
+        let enclosing = self.enclosing_container_for(container, rider);
         let c = self.objects[ci].as_ref().unwrap();
         let container_position = c.position;
         let template = self.objects[ri].as_ref().unwrap().template;
@@ -1278,8 +1312,10 @@ impl World {
         {
             let _ = finder.classify_object_footprint(&fp, true, self.tick);
         }
-        self.set_position(rider, container_position)
-            .expect("container position");
+        if enclosing {
+            self.set_position(rider, container_position)
+                .expect("container position");
+        }
         let now = self.tick;
         let slots = self.templates[template].transport_slots;
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
@@ -1396,7 +1432,25 @@ impl World {
     /// GarrisonContain::onRemoving.
     fn garrison_on_removing(&mut self, ci: usize, ri: usize) {
         let rider = self.objects[ri].as_ref().unwrap().actor.id;
-        self.remove_from_garrison_point(ci, rider);
+        if self
+            .transport_data(ci)
+            .and_then(|d| d.garrison)
+            .is_some_and(|g| g.enclosing)
+        {
+            self.remove_from_garrison_point(ci, rider);
+        } else {
+            // removeObjectFromStationPoint, then down to the ground (patch 1.01).
+            if let Some(state) = self.objects[ci].as_mut().unwrap().contain.as_mut() {
+                for station in &mut state.stations {
+                    if station.1 == Some(rider) {
+                        station.1 = None;
+                    }
+                }
+            }
+            let mut at = self.objects[ri].as_ref().unwrap().position;
+            at[2] = self.ground_height(at[0], at[1]);
+            let _ = self.set_position(rider, at);
+        }
         let o = self.objects[ri].as_mut().unwrap();
         o.garrisoned = false;
         let c = self.objects[ci].as_mut().unwrap();
@@ -1486,6 +1540,14 @@ impl World {
     /// attacking or whose goal left their range, place attackers at the free point
     /// closest to their victim, then move them to closer free points as targets move.
     fn match_garrison_points(&mut self, ci: usize) {
+        if self
+            .transport_data(ci)
+            .and_then(|d| d.garrison)
+            .is_some_and(|g| !g.enclosing)
+        {
+            self.position_at_stations(ci);
+            return;
+        }
         let container = self.objects[ci].as_ref().unwrap().actor.id;
         let occupied: Vec<(usize, u32)> = self.objects[ci]
             .as_ref()
@@ -1565,6 +1627,58 @@ impl World {
             }
         }
     }
+    /// `positionObjectsAtStationGarrisonPoints`: each rider stays at its station; one
+    /// without a station takes the first vacancy and moves there on the next call.
+    fn position_at_stations(&mut self, ci: usize) {
+        let container = self.objects[ci].as_ref().unwrap().actor.id;
+        let Some(loaded) = self.objects[ci]
+            .as_ref()
+            .unwrap()
+            .contain
+            .as_ref()
+            .map(|s| s.stations_loaded)
+        else {
+            return;
+        };
+        if !loaded {
+            // loadStationGarrisonPoints: the pristine bones in the world, unoccupied.
+            let c = self.objects[ci].as_ref().unwrap();
+            let angle = self
+                .partition
+                .as_ref()
+                .and_then(|p| p.entry(container))
+                .map_or(c.angle, |e| e.angle);
+            let (s, cs) = rsage_compat::numeric::sin_cos(angle);
+            let position = c.position;
+            let stations = self
+                .transport_data(ci)
+                .and_then(|d| d.garrison)
+                .map_or(vec![], |g| g.stations)
+                .into_iter()
+                .map(|p| {
+                    let at = [
+                        position[0] + p[0] * cs - p[1] * s,
+                        position[1] + p[0] * s + p[1] * cs,
+                        position[2] + p[2],
+                    ];
+                    (at, None)
+                })
+                .collect();
+            let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+            state.stations = stations;
+            state.stations_loaded = true;
+        }
+        for rider in self.riders(container) {
+            let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+            if let Some((at, _)) = state.stations.iter().find(|s| s.1 == Some(rider)) {
+                let at = *at;
+                let _ = self.set_position(rider, at);
+            } else if let Some(vacant) = state.stations.iter_mut().find(|s| s.1.is_none()) {
+                // pickAStationForMe.
+                vacant.1 = Some(rider);
+            }
+        }
+    }
     /// GarrisonContain::exitObjectViaDoor (EVAC_BURST_FROM_CENTER).
     fn garrison_exit(&mut self, ci: usize, ri: usize) {
         let container = self.objects[ci].as_ref().unwrap().actor.id;
@@ -1600,7 +1714,10 @@ impl World {
             }
         }
         start[2] = self.ground_height(start[0], start[1]);
-        self.set_position(rider, start).expect("garrison exit");
+        // A non-enclosed rider walks away from its station instead.
+        if self.enclosing_container_for(container, rider) {
+            self.set_position(rider, start).expect("garrison exit");
+        }
         self.set_orientation(rider, angle)
             .expect("garrison exit orientation");
         let mover = self.mover(ri);

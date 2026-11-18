@@ -101,6 +101,8 @@ pub struct Store {
 }
 /// Exit-path (start, end) bone pairs and fire-point positions of a container model.
 pub type ContainBones = (Vec<([f32; 3], [f32; 3])>, Vec<[f32; 3]>);
+/// Garrison FIREPOINT positions per damage state and the STATION positions.
+pub type GarrisonBones = ([Vec<[f32; 3]>; 3], Vec<[f32; 3]>);
 
 impl Store {
     pub fn new(vfs: &VirtualFileSystem) -> Result<Self> {
@@ -1985,12 +1987,9 @@ impl Store {
     /// `GarrisonContain::loadGarrisonPoints`: FIREPOINTnn of the models drawn for
     /// GARRISONED, DAMAGED GARRISONED and REALLYDAMAGED GARRISONED. The drawable's
     /// condition matching is reduced to an exact flag-set match, then the set without
-    /// GARRISONED, then the default state.
-    pub fn garrison_points(
-        &self,
-        vfs: &VirtualFileSystem,
-        name: &str,
-    ) -> Result<[Vec<[f32; 3]>; 3]> {
+    /// GARRISONED, then the default state. Also returns `loadStationGarrisonPoints`'
+    /// STATIONnn positions of the pristine GARRISONED model.
+    pub fn garrison_points(&self, vfs: &VirtualFileSystem, name: &str) -> Result<GarrisonBones> {
         let thing = self.thing(name)?;
         let states: Vec<(Vec<String>, String)> = thing
             .draws
@@ -2019,6 +2018,7 @@ impl Store {
                 .map(|(_, m)| m.clone())
         };
         let mut out: [Vec<[f32; 3]>; 3] = Default::default();
+        let mut stations = vec![];
         for (i, damage) in [None, Some("DAMAGED"), Some("REALLYDAMAGED")]
             .into_iter()
             .enumerate()
@@ -2041,8 +2041,13 @@ impl Store {
             out[i] = (1..)
                 .map_while(|k| bone(&format!("firepoint{k:02}")))
                 .collect();
+            if i == 0 {
+                stations = (1..)
+                    .map_while(|k| bone(&format!("station{k:02}")))
+                    .collect();
+            }
         }
-        Ok(out)
+        Ok((out, stations))
     }
     /// Launch data and geometry height of one template (see `ProjectileSpec`).
     pub fn projectile_spec(

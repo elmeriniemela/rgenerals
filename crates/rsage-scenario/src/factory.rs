@@ -1728,7 +1728,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 41] = [
+                const PORTED: [&str; 42] = [
                     "PayloadTemplateName",
                     "ExperienceSinkForRider",
                     "DelayExitInAir",
@@ -1770,6 +1770,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "ScuttleDelay",
                     "ScuttleStatus",
                     "ImmuneToClearBuildingAttacks",
+                    "IsEnclosingContainer",
                 ];
                 ModuleData::Transport {
                     tag,
@@ -1820,6 +1821,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 .then(|| real(fields, "TimeForFullHeal", 1.0)),
                             thresholds: globals.damage_thresholds,
                             immune_to_clear: boolean(fields, "ImmuneToClearBuildingAttacks", false),
+                            enclosing: boolean(fields, "IsEnclosingContainer", true),
+                            stations: vec![],
                         }),
                         internet_hack: m.module.name == "InternetHackContain",
                         rider_change: (1..=8)

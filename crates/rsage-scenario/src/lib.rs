@@ -523,7 +523,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
                     // Garrisons burst from their center and use garrison points.
                     if let Some(g) = &mut data.garrison {
-                        g.points = store.garrison_points(vfs, &template.name)?;
+                        (g.points, g.stations) = store.garrison_points(vfs, &template.name)?;
+                        g.stations.truncate(data.slots.max(0) as usize);
                     } else {
                         (data.exit_bones, data.fire_points) =
                             store.exit_bones(vfs, &template.name, data.exit_paths)?;

@@ -1003,6 +1003,8 @@ fn crusader_force_attacks_its_own_power_plant() {
     }));
 }
 
+/// GarrisonContain with IsEnclosingContainer = No: the Fire Base's Ranger stays in
+/// the world at a station point (positionObjectsAtStationGarrisonPoints).
 #[test]
 fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
     play(json!({
@@ -1025,6 +1027,7 @@ fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
             {"tick": 30, "object": 3, "see": "The Fire Base acquires the Crusader", "state": "AI_ATTACK_OBJECT"},
             {"tick": 60, "object": 4, "see": "Each howitzer shell deals 75", "health": 405.0},
             {"tick": 90, "object": 5, "see": "The Ranger garrisons the Fire Base", "inside": 3},
+            {"tick": 90, "object": 5, "see": "and stands at its first STATION bone, not enclosed", "near": [517.2, 916.5], "within": 0.5},
             {"tick": 390, "object": 4, "see": "Six shells have landed", "health": 30.0},
             {"tick": 420, "object": 4, "see": "The seventh shell kills the Crusader", "dead": true},
             {"tick": 420, "object": 3, "see": "Seven shells fired", "shots": 7},

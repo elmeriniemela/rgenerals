@@ -176,6 +176,7 @@ Entry, evacuation orders and container death reuse the transport path
 | Valid container | `GarrisonContain::isValidContainerFor` (allies or neutral owners) | `valid_container_for` |
 | Enter | `onContaining`: DISABLED_HELD, OBJECT_STATUS_CAN_ATTACK, WEAPONBONUSCONDITION_GARRISONED, structure position, `recalcApparentControllingPlayer` | `add_to_contain`, `recalc_garrison_owner` |
 | Fire points | `update` -> `matchObjectsToGarrisonPoints`/`trackTargets`: attackers take the free point closest to their victim (pristine, damaged or really damaged GARRISONED model FIREPOINTs); `isPassengerAllowedToFire` | `match_garrison_points`, `garrison_point`, `closest_free_point` |
+| Stations | `IsEnclosingContainer = No` (the Fire Base): riders stay in the world and drawn; `positionObjectsAtStationGarrisonPoints` keeps each at a STATIONnn bone of the pristine model (first vacancy, reassigned on `redeployOccupants`); leaving drops it to the ground and it walks off from there | `position_at_stations`, `enclosed` |
 | Heal | `HealObjects`/`TimeForFullHeal` through `attemptHealing` | `update_transport` |
 | Targeted | `PartitionFilterRejectBuildings`: an occupied container that can attack is acquired | `garrison_can_attack` |
 | Exit | `exitObjectViaDoor` (EVAC_BURST_FROM_CENTER), `onRemoving` (point, bonus, held; empty -> original owner) | `garrison_exit`, `garrison_on_removing` |
@@ -188,7 +189,7 @@ The attacker's container obstacle never blocks its line of fire
 ### Not ported
 
 Garrison hit-kill weapons, stealth garrisons (`m_hideGarrisonedStateFromNonallies`),
-mobile/non-enclosing garrisons (firebases, stations), `InitialRoster`, immunity to
+mobile garrisons (`MobileGarrison`), `InitialRoster`, immunity to
 clear-building attacks, model-condition flags and indicator colors in the viewer, and
 academy statistics.
 

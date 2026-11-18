@@ -148,7 +148,7 @@ impl Particles {
                     }
                 }
                 if core.missile(track.id).is_some_and(|m| m.hidden)
-                    || (core.contained_by(track.id).is_some() && !core.parachuting(track.id))
+                    || (core.enclosed(track.id) && !core.parachuting(track.id))
                 {
                     continue;
                 }
