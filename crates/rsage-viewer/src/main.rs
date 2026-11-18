@@ -3111,31 +3111,30 @@ mod installed_team_preparation {
             let (_, shadow) = view
                 .actor_shadow_pose(player, object)
                 .expect("posed shadow");
-            let (model, vertices) = if id == 1 && player.world.tick() >= 153 {
+            let (model, plan, vertices) = if id == 1 && player.world.tick() >= 153 {
                 let slot = view
                     .static_models
                     .iter()
                     .find(|m| m.unit.ends_with(":@uvbmbtruk_d"))
                     .unwrap();
-                (&slot.model, slot.anim.as_ref().unwrap().vertices.as_slice())
+                (
+                    &slot.model,
+                    &slot.plan,
+                    slot.anim.as_ref().unwrap().vertices.as_slice(),
+                )
             } else {
                 (
                     view.model.as_ref().unwrap(),
+                    view.model_plan.as_ref().unwrap(),
                     view.animated_vertices().unwrap(),
                 )
             };
-            let n = model
-                .meshes
-                .iter()
-                .map(|m| m.positions.len())
-                .sum::<usize>();
+            let n = plan.vertices.len();
             let region = if id == 2 {
                 &vertices[n..2 * n]
             } else {
                 &vertices[..n]
             };
-            let words: &[[f32; 9]] = bytemuck::cast_slice(region);
-            let mut offset = 0;
             let mut loads = 0;
             for (i, mesh) in model.meshes.iter().enumerate() {
                 let name = mesh.name.rsplit('.').next().unwrap();
@@ -3148,16 +3147,15 @@ mod installed_team_preparation {
                         "tick {} actor {id} {name} shadow",
                         player.world.tick()
                     );
+                    let positions: Vec<_> = crate::model::mesh_positions(region, i).collect();
+                    assert!(!positions.is_empty(), "{name} has uploaded vertices");
                     assert_eq!(
-                        words[offset..offset + mesh.positions.len()]
-                            .iter()
-                            .all(|v| v[..3] == [0.0; 3]),
+                        positions.iter().all(|p| *p == [0.0; 3]),
                         hidden,
                         "tick {} actor {id} {name} geometry",
                         player.world.tick()
                     );
                 }
-                offset += mesh.positions.len();
             }
             assert_eq!(loads, 4, "all stock load meshes are checked");
         };

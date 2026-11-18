@@ -486,10 +486,10 @@ model/visibility changes, reveal toggling, destruction, revisiting and restart.
 This is local Tournament Desert integration with synthetic door and visibility
 requests isolating the source-derived snapshot behavior.
 `upgrade_subobjects_follow_each_actor_across_model_changes_and_shadows` checks
-stock Bomb Truck load visibility in primary geometry, damaged geometry and their
-sampled shadows, with a synthetic damage-condition request, while a second truck
-keeps its original load. This is isolated
-local integration of the shared draw path, without extending faction coverage.
+stock Bomb Truck load visibility across all material-pass vertex copies in primary
+geometry, damaged geometry and their sampled shadows, with a synthetic
+damage-condition request, while a second truck keeps its original load. This is
+isolated local integration of the shared draw path, without extending faction coverage.
 `usa_condition_animations_switch_models_and_keep_actor_pose_regions` is local
 Tournament Desert integration for plant damage models, Ranger idle playback,
 restart and checksum independence. Shader/layout checks remain headless; this is

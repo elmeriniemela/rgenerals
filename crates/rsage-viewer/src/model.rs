@@ -15,6 +15,14 @@ pub struct Vertex {
     color: [f32; 4],
     source: u32,
 }
+/// Typed mesh positions for headless checks, including copies for material passes.
+#[cfg(test)]
+pub fn mesh_positions(vertices: &[Vertex], mesh: usize) -> impl Iterator<Item = [f32; 3]> + '_ {
+    vertices
+        .iter()
+        .filter(move |v| v.mesh as usize == mesh)
+        .map(|v| v.position)
+}
 const BUFFER_LAYOUTS: [wgpu::VertexBufferLayout<'static>; 2] = [
     wgpu::VertexBufferLayout {
         array_stride: size_of::<Vertex>() as wgpu::BufferAddress,
