@@ -513,30 +513,44 @@ fn options(c: &mut Canvas, hud: &Hud, values: [f32; 3]) {
 }
 
 /// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
-struct Tooltip {
-    name: String,
+pub(crate) struct Tooltip {
+    pub name: String,
     cost: Option<String>,
-    description: String,
+    pub description: String,
 }
-fn slot_tooltip(player: &Playback, slot: &Slot, science: bool) -> Tooltip {
+pub(crate) fn slot_tooltip(player: &Playback, slot: &Slot, science: bool) -> Tooltip {
     let bar = &player.control_bar;
     let format = if science {
         "tooltip:sciencecost"
     } else {
         "tooltip:cost"
     };
+    // populateBuildTooltipLayout: a purchase button shows its first science the player
+    // lacks (else its last) with ScienceStore::getNameAndDescription.
+    let text = science
+        .then(|| {
+            let core = player.world.core();
+            let owned = |s: &String| player.local.is_some_and(|p| core.has_science(p, s));
+            let sciences = &slot.button.sciences;
+            sciences
+                .iter()
+                .find(|s| !owned(s))
+                .or(sciences.last())
+                .and_then(|s| bar.sciences.get(s))
+        })
+        .flatten();
+    let (name, description) = text.cloned().unwrap_or_else(|| {
+        let description = bar.descriptions.get(&slot.button.name).cloned();
+        (slot.label.clone(), description.unwrap_or_default())
+    });
     Tooltip {
-        name: slot.label.clone(),
+        name,
         cost: slot.cost.filter(|&c| c > 0).map(|cost| {
             bar.text
                 .get(format)
                 .map_or_else(|| format!("{cost}"), |f| printf(f, &[cost as f64]))
         }),
-        description: bar
-            .descriptions
-            .get(&slot.button.name)
-            .cloned()
-            .unwrap_or_default(),
+        description,
     }
 }
 /// The `%d`/`%.0f`/`%%` subset of `UnicodeString::format` the interface strings use.

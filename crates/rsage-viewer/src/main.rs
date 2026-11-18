@@ -4080,6 +4080,11 @@ mod installed_team_preparation {
             .iter()
             .find(|(_, s)| s.button.sciences.iter().any(|n| n == "SCIENCE_SpyDrone"))
             .unwrap();
+        // The promotion's tooltip names and describes the science it buys.
+        let tip = crate::scene::slot_tooltip(&player, buy, true);
+        let (name, description) = &player.control_bar.sciences["SCIENCE_SpyDrone"];
+        assert!(!description.is_empty() && !name.is_empty());
+        assert_eq!((&tip.name, &tip.description), (name, description));
         let message = input::purchase_message(&player, buy).unwrap();
         input::send(&mut player, message).unwrap();
         player.single_step();

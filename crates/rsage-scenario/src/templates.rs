@@ -41,6 +41,9 @@ pub struct ControlBar {
     /// Button name -> translated `DescriptLabel` and `ButtonBorderType`.
     pub descriptions: BTreeMap<String, String>,
     pub borders: BTreeMap<String, String>,
+    /// Science name -> translated `DisplayName` and `Description`
+    /// (`ScienceStore::getNameAndDescription`).
+    pub sciences: BTreeMap<String, (String, String)>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
     /// Side -> its `ControlBarScheme` with the largest `ScreenCreationRes`
@@ -1315,6 +1318,17 @@ impl Store {
             if let Some(border) = last(&block.fields, "ButtonBorderType") {
                 bar.borders.insert(block.name().to_owned(), border);
             }
+        }
+        for block in self.catalog.of_kind("Science") {
+            let label = |token| {
+                last(&block.fields, token)
+                    .and_then(|label| translate(&label))
+                    .unwrap_or_default()
+            };
+            bar.sciences.insert(
+                block.name().to_owned(),
+                (label("DisplayName"), label("Description")),
+            );
         }
         bar
     }
