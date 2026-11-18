@@ -140,8 +140,9 @@ full animation-state selection remains unported; weapon particles are under
 [Particles](#particles). The muzzle
 mesh appears on shots and health zero tints gray. Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
-an error naming the template (and model for load failures). Supply piles use
-W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects with
+an error naming the template (and model for load failures). Supply docks and
+warehouses draw their W3DSupplyDraw crate pile beside the building, showing
+ceil(bones x boxes left / StartingBoxes) of its numbered `SupplyBonePrefix` bones. Map ObjectsList objects with
 a model draw too; trees and bushes use W3DTreeDraw ([TERRAIN](TERRAIN.md#trees-and-bushes)).
 
 ## Host/core boundary

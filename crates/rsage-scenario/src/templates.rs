@@ -1096,12 +1096,13 @@ impl Store {
             }) {
                 bar.no_dynamic_lights.insert(t.name.clone());
             }
-            // Production doors/cranes often live separately from the static body.
+            // Production doors/cranes often live separately from the static body;
+            // a supply dock's W3DSupplyDraw holds its pile of crates.
             for module in thing
                 .draws
                 .iter()
                 .skip(1)
-                .filter(|m| m.module.name == "W3DModelDraw")
+                .filter(|m| matches!(m.module.name.as_str(), "W3DModelDraw" | "W3DSupplyDraw"))
             {
                 let fields = &module.module.fields;
                 let scaffold = fields.iter().any(|e| {
@@ -2598,6 +2599,12 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
             settle: crate::factory::real(fields, "RecoilSettleSpeed", 0.065),
         },
         animations_require_power: crate::factory::boolean(fields, "AnimationsRequirePower", true),
+        supply_bone_prefix: fields
+            .iter()
+            .rfind(|f| f.token == "SupplyBonePrefix")
+            .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+            .and_then(|p| p.split_whitespace().next())
+            .map(str::to_owned),
         model,
         condition_models,
         transitions,
@@ -2607,7 +2614,7 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
 }
 
 /// Default model and plain primary-weapon animation of the first W3DModelDraw (or
-/// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
+/// subclass: truck, tank, Overlord, supply pile).
 pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
     let Some(module) = thing.draws.iter().find(|m| {
         matches!(
@@ -2643,6 +2650,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         condition_models,
         transitions,
         ignore_conditions,
+        supply_bone_prefix,
         ..
     } = condition_draw(&module.module.fields)?;
     let mut idle_animation = None;
@@ -2818,6 +2826,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         ignore_conditions,
         dying_animation: dying,
         attachments,
+        supply_bone_prefix,
     }))
 }
 /// The other plain W3DModelDraw modules with a default model (not bone-attached ones).

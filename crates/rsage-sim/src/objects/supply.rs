@@ -138,6 +138,14 @@ impl World {
     pub fn warehouse_boxes(&self, id: u32) -> Option<i32> {
         self.hub.borrow().docks.get(&id).map(|d| d.boxes)
     }
+    /// A warehouse's StartingBoxes and m_boxesStored, which
+    /// `updateDrawableSupplyStatus` hands its W3DSupplyDraw.
+    pub fn warehouse_supply(&self, id: u32) -> Option<(i32, i32)> {
+        let hub = self.hub.borrow();
+        let dock = hub.docks.get(&id)?;
+        (dock.spec.kind == crate::supply::DockKind::Warehouse)
+            .then_some((dock.spec.starting_boxes, dock.boxes))
+    }
     /// Remaining cash in a supply warehouse, using GameData ValuePerSupplyBox.
     /// Supply centers are delivery points and have no remaining-supply value.
     pub fn warehouse_cash(&self, id: u32) -> Option<u64> {

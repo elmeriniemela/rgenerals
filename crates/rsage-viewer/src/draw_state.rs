@@ -124,6 +124,23 @@ pub struct Binding {
     pub tracks: Vec<Track>,
     pub templates: Vec<usize>,
     pub night: bool,
+    /// W3DSupplyDraw::m_totalBones: the model's contiguous `<prefix>01..` bones.
+    pub supply_bones: u32,
+}
+/// `getPristineBonePositionsForConditionState` counting: `<prefix>01`, `<prefix>02`, ...
+/// up to the first missing bone (99 at most).
+pub fn count_bones(model: &rsage_assets::w3d::LoadedModel, prefix: &str) -> u32 {
+    let Ok(tree) = rsage_assets::w3d::animation::hierarchy(model) else {
+        return 0;
+    };
+    (1..=99)
+        .take_while(|i| {
+            let name = format!("{prefix}{i:02}");
+            tree.pivots
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(&name))
+        })
+        .count() as u32
 }
 impl Binding {
     pub fn new(
@@ -145,6 +162,7 @@ impl Binding {
             tracks: vec![],
             templates,
             night,
+            supply_bones: 0,
         }
     }
     pub fn reset(&mut self) {
@@ -436,6 +454,28 @@ impl Binding {
             track.revision = track.revision.wrapping_add(1);
         }
     }
+    /// W3DSupplyDraw::updateDrawModuleSupplyStatus: show the first
+    /// ceil(total * current / max) numbered crate bones and hide the rest.
+    fn update_supply_visibility(&self, track: &mut Track, maximum: i32, current: i32) {
+        let Some(prefix) = &self.draw.supply_bone_prefix else {
+            return;
+        };
+        if maximum <= 0 || self.supply_bones == 0 {
+            return;
+        }
+        let total = self.supply_bones;
+        let shown = ((total as f32 * (current as f32 / maximum as f32)).ceil() as u32).min(total);
+        let mut visibility = track.visibility.clone();
+        for index in 1..=total {
+            let name = format!("{prefix}{index:02}");
+            visibility.retain(|(n, _)| *n != name);
+            visibility.push((name, index > shown));
+        }
+        if visibility != track.visibility {
+            track.visibility = visibility;
+            track.revision = track.revision.wrapping_add(1);
+        }
+    }
     pub fn step(&mut self, world: &rsage_scenario::World, inputs: &Inputs) {
         let core = world.core();
         let Inputs {
@@ -648,6 +688,9 @@ impl Binding {
                     std::array::from_fn(|slot| core.weapon_clip(actor.id, slot)),
                 );
             }
+            if let Some((maximum, current)) = core.warehouse_supply(actor.id) {
+                self.update_supply_visibility(&mut tracks[at], maximum, current);
+            }
             tracks[at].step_recoil(core.shots(), core.tick(), self.draw.recoil);
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
@@ -783,6 +826,59 @@ mod tests {
         );
         t.set_overrides(&[("missile".into(), false)]);
         assert_eq!(t.visibility().last(), Some(&("missile".into(), false)));
+    }
+    /// Source-derived W3DSupplyDraw: ceil(total * current / max) crates stay shown.
+    #[test]
+    fn supply_draw_shows_the_remaining_fraction_of_crate_bones() {
+        let mut b = binding(vec![state(&[], "idle", "LOOP")], vec![]);
+        b.draw.supply_bone_prefix = Some("SUP".into());
+        b.supply_bones = 4;
+        let mut t = Track::new(1);
+        b.step_track(&mut t, &[], 0.0);
+        let shown = |t: &Track| t.visibility.iter().filter(|(_, hide)| !*hide).count();
+        b.update_supply_visibility(&mut t, 400, 400);
+        assert_eq!(shown(&t), 4);
+        assert_eq!(t.visibility[0], ("SUP01".into(), false));
+        b.update_supply_visibility(&mut t, 400, 101);
+        assert_eq!(shown(&t), 2, "ceil keeps a partial crate");
+        assert_eq!(t.visibility[2], ("SUP03".into(), true));
+        b.update_supply_visibility(&mut t, 400, 0);
+        assert_eq!(shown(&t), 0);
+    }
+    /// Stock data: the SupplyDock's second draw module is the W3DSupplyDraw crate
+    /// pile, whose model numbers its SUP crate bones contiguously.
+    #[test]
+    fn stock_supply_dock_draws_its_crate_pile() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "objects": [{"id": 1, "player": 1, "unit": "SupplyDock",
+                "position": [100.0, 100.0, 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let pile = prepared
+            .control_bar
+            .additional_draws
+            .get("SupplyDock")
+            .and_then(|d| d.iter().find(|d| d.supply_bone_prefix.is_some()))
+            .expect("W3DSupplyDraw module");
+        assert_eq!(pile.supply_bone_prefix.as_deref(), Some("SUP"));
+        assert!(pile.model.eq_ignore_ascii_case("ZBSupplyDK_B"));
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/zbsupplydk_b.w3d").unwrap();
+        let bones = count_bones(&model, "SUP");
+        assert!(bones > 1, "{bones} crate bones");
+        assert!(
+            crate::terrain::hidden_meshes(&model, &[("SUP01".to_owned(), true)])
+                .iter()
+                .any(|h| *h)
+        );
     }
     /// Drawable::getShouldAnimate's type exceptions and power precedence.
     #[test]

@@ -812,6 +812,9 @@ pub struct DrawData {
     /// TurretArtAngle and TurretArtPitch (radians).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret: Option<DrawTurret>,
+    /// W3DSupplyDrawModuleData::m_supplyBonePrefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supply_bone_prefix: Option<String>,
 }
 fn draw_requires_power() -> bool {
     true
@@ -838,6 +841,7 @@ impl Default for DrawData {
             ignore_conditions: vec![],
             attachments: vec![],
             turret: None,
+            supply_bone_prefix: None,
         }
     }
 }

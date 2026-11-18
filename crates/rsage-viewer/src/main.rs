@@ -1346,7 +1346,14 @@ fn attach_model_states(
         let draw = auxiliary_draw(&player.control_bar, &unit)
             .cloned()
             .unwrap_or_else(|| templates[indices[0]].draw.clone().unwrap());
+        let supply_bones = draw.supply_bone_prefix.as_ref().map_or(0, |prefix| {
+            view.static_models
+                .iter()
+                .find(|m| m.unit == unit)
+                .map_or(0, |m| draw_state::count_bones(&m.model, prefix))
+        });
         let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
+        binding.supply_bones = supply_bones;
         binding.step(&player.world, &inputs);
         player.model_states.push((unit, binding));
     }
