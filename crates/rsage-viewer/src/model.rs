@@ -1,17 +1,19 @@
 //! Immutable presentation preparation shared by headless checks and GPU upload.
 use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
-pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2,10=>Uint32];
+pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2,10=>Uint32,12=>Float32x4];
 pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x3,8=>Float32x3,9=>Float32x3,4=>Float32x3,5=>Float32,7=>Float32x3,11=>Uint32];
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Default, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
     /// The vertex's mesh (sub-object) index, for the instance's hidden mask.
     mesh: u32,
+    color: [f32; 4],
+    source: u32,
 }
 const BUFFER_LAYOUTS: [wgpu::VertexBufferLayout<'static>; 2] = [
     wgpu::VertexBufferLayout {
@@ -31,10 +33,18 @@ pub struct Batch {
     pub texture: Option<usize>,
     pub diffuse: [f32; 4],
     pub emissive: [f32; 4],
+    pub ambient: [f32; 4],
+    pub specular: [f32; 4],
+    pub mapper: rsage_assets::w3d::TextureMapper,
+    pub texture_attributes: u16,
+    pub vertex_colors: bool,
+    pub specular_enabled: bool,
     pub additive: bool,
+    pub muzzle: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub alpha_blended: bool,
     pub depth_write: bool,
+    pub two_sided: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub alpha_test: bool,
     /// A `HOUSECOLOR` mesh, whose material takes the owner's color.
@@ -43,6 +53,8 @@ pub struct Batch {
 }
 #[derive(Clone, serde::Serialize)]
 pub struct Plan {
+    pub center: [f32; 3],
+    pub radius: f32,
     #[serde(skip)]
     pub vertices: Vec<Vertex>,
     #[serde(skip)]
@@ -50,19 +62,17 @@ pub struct Plan {
     pub batches: Vec<Batch>,
 }
 pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::Pose) {
-    let mut index = 0;
-    for mesh in &pose.meshes {
-        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-            vertices[index].position = if mesh.visible {
-                [p[0], p[2], p[1]]
-            } else {
-                [0.0; 3]
-            };
-            vertices[index].normal = [n[0], n[2], n[1]];
-            index += 1;
-        }
+    for vertex in vertices {
+        let mesh = &pose.meshes[vertex.mesh as usize];
+        let p = mesh.positions[vertex.source as usize];
+        let n = mesh.normals[vertex.source as usize];
+        vertex.position = if mesh.visible {
+            [p[0], p[2], p[1]]
+        } else {
+            [0.0; 3]
+        };
+        vertex.normal = [n[0], n[2], n[1]];
     }
-    assert_eq!(index, vertices.len(), "animation vertex layout mismatch");
 }
 
 /// A sentinel position no sampled pose writes.
@@ -83,87 +93,147 @@ pub fn apply_visibility(vertices: &mut [Vertex], hidden: &[bool]) {
 }
 pub fn prepare(model: &LoadedModel) -> Plan {
     let mut out = Plan {
+        center: [0.0; 3],
+        radius: 0.0,
         vertices: vec![],
         indices: vec![],
         batches: vec![],
     };
     for (mesh_index, mesh) in model.meshes.iter().enumerate() {
-        let base = out.vertices.len() as u32;
-        // Recolor_Asset: the name after the hierarchy's "." starts with HOUSECOLOR.
+        // Each pass can have different UV/color arrays. Source indices let every
+        // copy follow the same animated mesh without changing pass data.
+        let passes: Vec<_> = mesh.material.as_ref().map_or_else(
+            || vec![None],
+            |m| std::iter::once(m).chain(&m.passes).map(Some).collect(),
+        );
         let short = mesh.name.split_once('.').map_or(&*mesh.name, |(_, m)| m);
         let house = short
             .get(..10)
             .is_some_and(|p| p.eq_ignore_ascii_case("HOUSECOLOR"));
-        for (i, (p, n)) in mesh.positions.iter().zip(&mesh.normals).enumerate() {
-            out.vertices.push(Vertex {
-                position: [p[0], p[2], p[1]],
-                normal: [n[0], n[2], n[1]],
-                uv: mesh.material.as_ref().map_or([0.0; 2], |m| m.uvs[i]),
-                mesh: mesh_index as u32,
-            });
-        }
-        let mut first = 0;
-        while first < mesh.triangles.len() {
-            let material = &mesh.material;
-            let texture = |i| {
-                material.as_ref().and_then(|m| {
-                    m.triangle_texture_ids
-                        .get(i)
-                        .and_then(|&id| mesh.texture_indices.get(id))
+        for material in passes {
+            let base = out.vertices.len() as u32;
+            for (i, (p, n)) in mesh.positions.iter().zip(&mesh.normals).enumerate() {
+                out.vertices.push(Vertex {
+                    position: [p[0], p[2], p[1]],
+                    normal: [n[0], n[2], n[1]],
+                    uv: material.map_or([0.0; 2], |m| m.uvs[i]),
+                    mesh: mesh_index as u32,
+                    source: i as u32,
+                    color: material
+                        .and_then(|m| m.colors.get(i))
+                        .map_or([1.0; 4], |c| c.map(|v| f32::from(v) / 255.0)),
+                });
+            }
+            let mut first = 0;
+            while first < mesh.triangles.len() {
+                let texture = |i| {
+                    material.as_ref().and_then(|m| {
+                        m.triangle_texture_ids
+                            .get(i)
+                            .and_then(|&id| mesh.texture_indices.get(id))
+                            .copied()
+                    })
+                };
+                let key = |i| {
+                    material.as_ref().map(|m| {
+                        (
+                            m.triangle_material_ids.get(i).copied().unwrap_or(0),
+                            m.triangle_shader_ids.get(i).copied().unwrap_or(0),
+                        )
+                    })
+                };
+                let tex = texture(first);
+                let run_key = key(first);
+                let mut end = first + 1;
+                while end < mesh.triangles.len() && texture(end) == tex && key(end) == run_key {
+                    end += 1;
+                }
+                let start = out.indices.len() as u32;
+                for tri in &mesh.triangles[first..end] {
+                    out.indices.extend(tri.map(|i| base + i));
+                }
+                let mut diffuse = [1.0; 4];
+                let mut emissive = [0.0; 4];
+                let mut ambient = [1.0; 4];
+                let mut specular = [0.0; 4];
+                let mut mapper = Default::default();
+                let mut shader = None;
+                if let Some(m) = material {
+                    let (mi, si) = run_key.unwrap();
+                    shader = Some(m.shaders.get(si).unwrap_or(&m.shader));
+                    let style = m.styles.get(mi);
+                    mapper = style.map_or(m.mapper, |s| s.mapper);
+                    specular[3] = style.map_or(m.shininess, |s| s.shininess);
+                    for i in 0..3 {
+                        ambient[i] =
+                            f32::from(style.map_or(m.ambient[i], |s| s.ambient[i])) / 255.0;
+                        specular[i] =
+                            f32::from(style.map_or(m.specular[i], |s| s.specular[i])) / 255.0;
+                        diffuse[i] =
+                            f32::from(style.map_or(m.diffuse[i], |s| s.diffuse[i])) / 255.0;
+                        emissive[i] =
+                            f32::from(style.map_or(m.emissive[i], |s| s.emissive[i])) / 255.0;
+                    }
+                    diffuse[3] = style.map_or(m.opacity, |s| s.opacity);
+                    // PriGradient DISABLE: the texture is not modulated by the lighting
+                    // (ShaderClass PRIMARY_GRADIENT_DISABLE), so glow faces stay full bright.
+                    if shader.is_some_and(|s| s[5] == 0) {
+                        ambient[..3].copy_from_slice(&[0.0; 3]);
+                        diffuse[..3].copy_from_slice(&[0.0; 3]);
+                        emissive[..3].copy_from_slice(&[1.0; 3]);
+                    }
+                }
+                out.batches.push(Batch {
+                    indices: start..out.indices.len() as u32,
+                    texture: tex.filter(|_| shader.is_none_or(|s| s[8] != 0)),
+                    diffuse,
+                    emissive,
+                    ambient,
+                    specular,
+                    mapper,
+                    texture_attributes: material
+                        .and_then(|m| {
+                            m.triangle_texture_ids
+                                .get(first)
+                                .and_then(|i| m.texture_attributes.get(*i))
+                        })
                         .copied()
-                })
-            };
-            let key = |i| {
-                material.as_ref().map(|m| {
-                    (
-                        m.triangle_material_ids.get(i).copied().unwrap_or(0),
-                        m.triangle_shader_ids.get(i).copied().unwrap_or(0),
-                    )
-                })
-            };
-            let tex = texture(first);
-            let run_key = key(first);
-            let mut end = first + 1;
-            while end < mesh.triangles.len() && texture(end) == tex && key(end) == run_key {
-                end += 1;
+                        .unwrap_or(0),
+                    vertex_colors: material.is_some_and(|m| !m.colors.is_empty())
+                        && shader.is_none_or(|s| s[5] != 0),
+                    specular_enabled: shader.is_some_and(|s| s[6] != 0),
+                    muzzle: mesh.name.to_ascii_uppercase().contains("MUZZLEFX"),
+                    additive: shader.is_some_and(|s| s[3] == 1),
+                    alpha_blended: shader.is_some_and(|s| s[7] == 2 && s[3] == 5),
+                    depth_write: shader.is_none_or(|s| s[1] != 0),
+                    two_sided: mesh.attributes & 0x2000 != 0,
+                    alpha_test: shader.is_some_and(|s| s[12] != 0),
+                    house,
+                });
+                first = end;
             }
-            let start = out.indices.len() as u32;
-            for tri in &mesh.triangles[first..end] {
-                out.indices.extend(tri.map(|i| base + i));
-            }
-            let mut diffuse = [1.0; 4];
-            let mut emissive = [0.0; 4];
-            let mut shader = None;
-            if let Some(m) = material {
-                let (mi, si) = run_key.unwrap();
-                shader = Some(m.shaders.get(si).unwrap_or(&m.shader));
-                let style = m.styles.get(mi);
-                for i in 0..3 {
-                    diffuse[i] = f32::from(style.map_or(m.diffuse[i], |s| s.diffuse[i])) / 255.0;
-                    emissive[i] = f32::from(style.map_or(m.emissive[i], |s| s.emissive[i])) / 255.0;
-                }
-                diffuse[3] = style.map_or(m.opacity, |s| s.opacity);
-                // PriGradient DISABLE: the texture is not modulated by the lighting
-                // (ShaderClass PRIMARY_GRADIENT_DISABLE), so glow faces stay full bright.
-                if shader.is_some_and(|s| s[5] == 0) {
-                    diffuse[..3].copy_from_slice(&[0.0; 3]);
-                    emissive[..3].copy_from_slice(&[1.0; 3]);
-                }
-            }
-            out.batches.push(Batch {
-                indices: start..out.indices.len() as u32,
-                texture: tex,
-                diffuse,
-                emissive,
-                additive: shader.is_some_and(|s| s[3] == 1),
-                alpha_blended: shader.is_some_and(|s| s[7] == 2 && s[3] == 5),
-                depth_write: shader.is_none_or(|s| s[1] != 0),
-                alpha_test: shader.is_some_and(|s| s[12] != 0),
-                house,
-            });
-            first = end;
         }
     }
+    let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for v in &out.vertices {
+        for i in 0..3 {
+            min[i] = min[i].min(v.position[i]);
+            max[i] = max[i].max(v.position[i]);
+        }
+    }
+    if !out.vertices.is_empty() {
+        out.center = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
+    }
+    out.radius = out
+        .vertices
+        .iter()
+        .map(|v| {
+            (0..3)
+                .map(|i| (v.position[i] - out.center[i]).powi(2))
+                .sum::<f32>()
+                .sqrt()
+        })
+        .fold(0.0, f32::max);
     // Opaque geometry precedes blended geometry; preserve original order within each class.
     // Preserve face order within each original contiguous texture run.
     out.batches.sort_by_key(|b| (b.alpha_blended, b.additive));
@@ -264,9 +334,10 @@ impl Gpu {
         format: wgpu::TextureFormat,
         camera: &wgpu::BindGroupLayout,
         shader: &wgpu::ShaderModule,
-        model: &LoadedModel,
-        plan: &Plan,
+        model_plan: (&LoadedModel, &Plan),
+        house_colors: &[[f32; 3]],
     ) -> Self {
+        let (model, plan) = model_plan;
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("stock model material layout"),
             entries: &[
@@ -275,7 +346,7 @@ impl Gpu {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
@@ -288,15 +359,33 @@ impl Gpu {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(48),
+                        min_binding_size: wgpu::BufferSize::new(144),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(304),
                     },
                     count: None,
                 },
             ],
+        });
+        let instances = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("model instances and object light environments"),
+            size: (4096 * size_of::<crate::terrain::Instance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stock material pipeline layout"),
@@ -305,86 +394,105 @@ impl Gpu {
         });
         let mut pipelines = vec![];
         // All supported depth-mask/blend combinations use the literal LEQUAL test.
-        for blend in 0..3 {
-            for depth_write in [false, true] {
-                pipelines.push(
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some("stock single pass material"),
-                        layout: Some(&layout),
-                        vertex: wgpu::VertexState {
-                            module: shader,
-                            entry_point: Some("vs_model"),
-                            compilation_options: Default::default(),
-                            buffers: &BUFFER_LAYOUTS,
-                        },
-                        primitive: Default::default(),
-                        depth_stencil: Some(wgpu::DepthStencilState {
-                            format: crate::terrain::DEPTH_FORMAT,
-                            depth_write_enabled: Some(depth_write),
-                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                            stencil: Default::default(),
-                            bias: Default::default(),
-                        }),
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: shader,
-                            entry_point: Some("fs_model"),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: if blend != 0 {
-                                    Some(wgpu::BlendState {
-                                        color: wgpu::BlendComponent {
-                                            src_factor: if blend == 2 {
-                                                wgpu::BlendFactor::SrcAlpha
-                                            } else {
-                                                wgpu::BlendFactor::One
-                                            },
-                                            dst_factor: if blend == 2 {
-                                                wgpu::BlendFactor::OneMinusSrcAlpha
-                                            } else {
-                                                wgpu::BlendFactor::One
-                                            },
-                                            operation: wgpu::BlendOperation::Add,
-                                        },
-                                        alpha: wgpu::BlendComponent {
-                                            src_factor: if blend == 2 {
-                                                wgpu::BlendFactor::SrcAlpha
-                                            } else {
-                                                wgpu::BlendFactor::One
-                                            },
-                                            dst_factor: if blend == 2 {
-                                                wgpu::BlendFactor::OneMinusSrcAlpha
-                                            } else {
-                                                wgpu::BlendFactor::One
-                                            },
-                                            operation: wgpu::BlendOperation::Add,
-                                        },
-                                    })
-                                } else {
+        for two_sided in [false, true] {
+            for blend in 0..3 {
+                for depth_write in [false, true] {
+                    pipelines.push(device.create_render_pipeline(
+                        &wgpu::RenderPipelineDescriptor {
+                            label: Some("stock model material pass"),
+                            layout: Some(&layout),
+                            vertex: wgpu::VertexState {
+                                module: shader,
+                                entry_point: Some("vs_model"),
+                                compilation_options: Default::default(),
+                                buffers: &BUFFER_LAYOUTS,
+                            },
+                            primitive: wgpu::PrimitiveState {
+                                cull_mode: if two_sided {
                                     None
+                                } else {
+                                    Some(wgpu::Face::Back)
                                 },
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        multiview_mask: None,
-                        cache: None,
-                    }),
-                );
+                                ..Default::default()
+                            },
+                            depth_stencil: Some(wgpu::DepthStencilState {
+                                format: crate::terrain::DEPTH_FORMAT,
+                                depth_write_enabled: Some(depth_write),
+                                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                                stencil: Default::default(),
+                                bias: Default::default(),
+                            }),
+                            multisample: Default::default(),
+                            fragment: Some(wgpu::FragmentState {
+                                module: shader,
+                                entry_point: Some("fs_model"),
+                                compilation_options: Default::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format,
+                                    blend: if blend != 0 {
+                                        Some(wgpu::BlendState {
+                                            color: wgpu::BlendComponent {
+                                                src_factor: if blend == 2 {
+                                                    wgpu::BlendFactor::SrcAlpha
+                                                } else {
+                                                    wgpu::BlendFactor::One
+                                                },
+                                                dst_factor: if blend == 2 {
+                                                    wgpu::BlendFactor::OneMinusSrcAlpha
+                                                } else {
+                                                    wgpu::BlendFactor::One
+                                                },
+                                                operation: wgpu::BlendOperation::Add,
+                                            },
+                                            alpha: wgpu::BlendComponent {
+                                                src_factor: if blend == 2 {
+                                                    wgpu::BlendFactor::SrcAlpha
+                                                } else {
+                                                    wgpu::BlendFactor::One
+                                                },
+                                                dst_factor: if blend == 2 {
+                                                    wgpu::BlendFactor::OneMinusSrcAlpha
+                                                } else {
+                                                    wgpu::BlendFactor::One
+                                                },
+                                                operation: wgpu::BlendOperation::Add,
+                                            },
+                                        })
+                                    } else {
+                                        None
+                                    },
+                                    write_mask: wgpu::ColorWrites::ALL,
+                                })],
+                            }),
+                            multiview_mask: None,
+                            cache: None,
+                        },
+                    ));
+                }
             }
         }
-        let upload = |width, height, rgba: &[u8]| {
+        let upload = |layers: &[rsage_assets::texture::Image]| {
+            let image = &layers[0];
+            let bytes: Vec<u8> = layers
+                .iter()
+                .flat_map(|image| {
+                    std::iter::once(&image.rgba)
+                        .chain(&image.lower_mips)
+                        .flatten()
+                        .copied()
+                })
+                .collect();
             device
                 .create_texture_with_data(
                     queue,
                     &wgpu::TextureDescriptor {
-                        label: Some("stock decoded texture (top mip)"),
+                        label: Some("model mip chain and house color layers"),
                         size: wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
+                            width: image.width,
+                            height: image.height,
+                            depth_or_array_layers: layers.len() as u32,
                         },
-                        mip_level_count: 1,
+                        mip_level_count: 1 + image.lower_mips.len() as u32,
                         sample_count: 1,
                         dimension: wgpu::TextureDimension::D2,
                         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -392,25 +500,43 @@ impl Gpu {
                         view_formats: &[],
                     },
                     wgpu::util::TextureDataOrder::LayerMajor,
-                    rgba,
+                    &bytes,
                 )
-                .create_view(&Default::default())
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                })
         };
-        // One upload per resolved texture; all batches and both actors share the view.
+        let recolorable = |name: &str| {
+            name.get(..4)
+                .is_some_and(|p| p.eq_ignore_ascii_case("ZHCA") || p.eq_ignore_ascii_case("ZHCD"))
+        };
         let textures: Vec<_> = model
             .textures
             .iter()
-            .map(|t| upload(t.image.width, t.image.height, &t.image.rgba))
+            .map(|t| {
+                let mut layers = vec![t.image.clone()];
+                if recolorable(&t.requested_name) {
+                    // All layers share the full mip chain, regenerated after recoloring.
+                    layers[0].generate_mips();
+                    layers.extend(
+                        house_colors
+                            .iter()
+                            .map(|c| t.image.recolored(&t.requested_name, *c)),
+                    );
+                }
+                upload(&layers)
+            })
             .collect();
-        let white = upload(1, 1, &[255; 4]);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("stock repeat UV; linear top mip"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let white = upload(&[rsage_assets::texture::Image {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            lower_mips: vec![],
+            format: "RGBA",
+            stored_mip_count: 1,
+            decoded_mip_count: 1,
+        }]);
         let draws = plan
             .batches
             .iter()
@@ -421,12 +547,68 @@ impl Gpu {
                     batch.diffuse,
                     batch.emissive,
                     [
-                        if batch.additive { 1.0 } else { 0.0 },
+                        if batch.muzzle { 1.0 } else { 0.0 },
                         if batch.alpha_test { 96.0 / 255.0 } else { 0.0 },
                         if batch.house { 1.0 } else { 0.0 },
+                        if batch
+                            .texture
+                            .is_some_and(|i| recolorable(&model.textures[i].requested_name))
+                        {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                    ],
+                    batch.ambient,
+                    batch.specular,
+                    [
+                        batch.mapper.scale[0],
+                        batch.mapper.scale[1],
+                        batch.mapper.offset[0],
+                        batch.mapper.offset[1],
+                    ],
+                    [
+                        batch.mapper.rate[0],
+                        batch.mapper.rate[1],
+                        batch.mapper.kind as f32,
+                        if batch.mapper.clamp { 1.0 } else { 0.0 },
+                    ],
+                    [
+                        if batch.vertex_colors { 1.0 } else { 0.0 },
+                        if batch.specular_enabled { 1.0 } else { 0.0 },
+                        0.0,
                         0.0,
                     ],
+                    [0.0; 4],
                 ];
+                let attrs = batch.texture_attributes;
+                let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("W3D model texture filtering"),
+                    address_mode_u: if attrs & 8 != 0 {
+                        wgpu::AddressMode::ClampToEdge
+                    } else {
+                        wgpu::AddressMode::Repeat
+                    },
+                    address_mode_v: if attrs & 16 != 0 {
+                        wgpu::AddressMode::ClampToEdge
+                    } else {
+                        wgpu::AddressMode::Repeat
+                    },
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    lod_max_clamp: if attrs & 4 != 0 {
+                        0.0
+                    } else {
+                        match attrs & 0xc0 {
+                            0x40 => 1.0,
+                            0x80 => 2.0,
+                            0xc0 => 3.0,
+                            _ => 32.0,
+                        }
+                    },
+                    ..Default::default()
+                });
                 let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("stock diffuse/emissive/opacity"),
                     contents: bytemuck::cast_slice(&data),
@@ -450,6 +632,10 @@ impl Gpu {
                             binding: 2,
                             resource: uniform.as_entire_binding(),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: instances.as_entire_binding(),
+                        },
                     ],
                 });
                 Draw {
@@ -458,7 +644,8 @@ impl Gpu {
                     } else {
                         usize::from(batch.additive)
                     }) * 2
-                        + usize::from(batch.depth_write),
+                        + usize::from(batch.depth_write)
+                        + usize::from(batch.two_sided) * 6,
                     bind,
                     indices: batch.indices.clone(),
                 }
@@ -480,12 +667,7 @@ impl Gpu {
                 contents: bytemuck::cast_slice(&plan.indices),
                 usage: wgpu::BufferUsages::INDEX,
             }),
-            instances: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("shared stock Ranger instances"),
-                size: (4096 * std::mem::size_of::<crate::terrain::Instance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            instances,
         }
     }
     pub fn vertex_count(&self) -> usize {
@@ -584,6 +766,7 @@ mod tests {
             normal: [0.0, 1.0, 0.0],
             uv: [0.0; 2],
             mesh: 0,
+            ..Default::default()
         };
         let old: Vec<_> = (0..6).map(|i| v(i as f32)).collect();
         assert!(changed_regions(&old, &old, 2).is_empty());
@@ -606,7 +789,8 @@ mod tests {
                 position: [1.0, 2.0, 3.0],
                 normal: [0.0, 1.0, 0.0],
                 uv: [0.0; 2],
-                mesh: 40
+                mesh: 40,
+                ..Default::default()
             };
             3
         ];
@@ -636,6 +820,73 @@ mod tests {
             plan.batches
                 .iter()
                 .any(|b| !b.additive && b.emissive[..3] == [1.0; 3] && b.diffuse[..3] == [0.0; 3])
+        );
+    }
+
+    /// Local integration: every additional pass has a matching animated vertex
+    /// copy, and stock power-plant glow is continuously visible, independent of fire.
+    #[test]
+    fn stock_material_passes_keep_uvs_colors_and_animation_sources() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_a1.w3d").unwrap();
+        let mut plan = prepare(&model);
+        let expected: usize = model
+            .meshes
+            .iter()
+            .map(|m| m.positions.len() * m.material.as_ref().map_or(1, |mat| 1 + mat.passes.len()))
+            .sum();
+        assert_eq!(plan.vertices.len(), expected);
+        assert!(
+            plan.vertices.len()
+                > model
+                    .meshes
+                    .iter()
+                    .map(|m| m.positions.len())
+                    .sum::<usize>()
+        );
+        assert!(plan.batches.iter().any(|b| b.additive && !b.muzzle));
+        let before = plan.vertices.clone();
+        let pose = rsage_assets::w3d::animation::Pose {
+            meshes: model
+                .meshes
+                .iter()
+                .map(|m| rsage_assets::w3d::animation::PoseMesh {
+                    name: m.name.clone(),
+                    visible: true,
+                    positions: m
+                        .positions
+                        .iter()
+                        .map(|p| [p[0] + 1.0, p[1] + 2.0, p[2] + 3.0])
+                        .collect(),
+                    normals: m.normals.clone(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        write_pose(&mut plan.vertices, &pose);
+        for (v, old) in plan.vertices.iter().zip(&before) {
+            assert_eq!(v.uv, old.uv);
+            assert_eq!(v.color, old.color);
+            assert_eq!(
+                v.position,
+                [
+                    old.position[0] + 1.0,
+                    old.position[1] + 3.0,
+                    old.position[2] + 2.0
+                ]
+            );
+        }
+        assert!(model.textures.iter().all(|t| t.image.decoded_mip_count > 1));
+        let reflective = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_a4.w3d").unwrap();
+        assert!(
+            prepare(&reflective)
+                .batches
+                .iter()
+                .any(|b| b.mapper.kind == 1)
         );
     }
 
@@ -678,7 +929,8 @@ mod tests {
                 position: [9.0; 3],
                 normal: [0.0; 3],
                 uv: [0.25, 0.75],
-                mesh: 0
+                mesh: 0,
+                ..Default::default()
             };
             3
         ];
@@ -710,11 +962,14 @@ mod tests {
             }],
         };
         let mut plan = Plan {
+            center: [0.0; 3],
+            radius: 0.0,
             vertices: vec![Vertex {
                 position: [0.0; 3],
                 normal: [0.0; 3],
                 uv: [0.25, 0.75],
-                mesh: 7,
+                mesh: 0,
+                ..Default::default()
             }],
             indices: vec![0, 0, 0],
             batches: vec![],
@@ -732,7 +987,12 @@ mod tests {
                 bits[4],
                 0.25f32.to_bits(),
                 0.75f32.to_bits(),
-                7
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
             ]
         );
         assert_eq!(plan.indices, [0, 0, 0]);
@@ -741,6 +1001,26 @@ mod tests {
     #[test]
     fn shader_and_host_material_layouts_agree_without_a_device() {
         let module = naga::front::wgsl::parse_str(include_str!("terrain.wgsl")).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+        let storage = module
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some("ModelInstance"))
+            .unwrap()
+            .1;
+        let naga::TypeInner::Struct { ref members, span } = storage.inner else {
+            panic!("instance struct")
+        };
+        assert_eq!(span, size_of::<crate::terrain::Instance>() as u32);
+        assert_eq!(
+            members.iter().map(|m| m.offset).collect::<Vec<_>>(),
+            [0, 80, 96, 112, 176, 240]
+        );
         let vertex = module
             .entry_points
             .iter()
@@ -749,9 +1029,21 @@ mod tests {
         let mut inputs = vec![];
         for arg in &vertex.function.arguments {
             let Some(naga::Binding::Location { location, .. }) = arg.binding else {
-                panic!("model input must have location")
+                assert!(matches!(
+                    arg.binding,
+                    Some(naga::Binding::BuiltIn(naga::BuiltIn::InstanceIndex))
+                ));
+                continue;
             };
             let format = match module.types[arg.ty].inner {
+                naga::TypeInner::Vector {
+                    size: naga::VectorSize::Quad,
+                    scalar:
+                        naga::Scalar {
+                            kind: naga::ScalarKind::Float,
+                            width: 4,
+                        },
+                } => wgpu::VertexFormat::Float32x4,
                 naga::TypeInner::Vector {
                     size: naga::VectorSize::Bi,
                     scalar:
@@ -788,15 +1080,16 @@ mod tests {
             .collect();
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
-        assert_eq!(size_of::<Vertex>(), 36);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 80);
+        assert_eq!(size_of::<Vertex>(), 56);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 304);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [
                 std::mem::offset_of!(Vertex, position) as u64,
                 std::mem::offset_of!(Vertex, normal) as u64,
                 std::mem::offset_of!(Vertex, uv) as u64,
-                std::mem::offset_of!(Vertex, mesh) as u64
+                std::mem::offset_of!(Vertex, mesh) as u64,
+                std::mem::offset_of!(Vertex, color) as u64
             ]
         );
         let mut bindings = vec![];
@@ -813,7 +1106,7 @@ mod tests {
                         vec![0, 16, 32, 48, 64, 80, 192],
                     )
                 } else if binding.group == 1 {
-                    (48, (0..48).step_by(16).collect())
+                    (144, (0..144).step_by(16).collect())
                 } else if binding.binding == 12 {
                     (656, vec![0, 640])
                 } else {
@@ -830,7 +1123,7 @@ mod tests {
         bindings.sort();
         let expected: Vec<_> = [(0, 0)]
             .into_iter()
-            .chain((0..3).map(|b| (1, b)))
+            .chain((0..4).map(|b| (1, b)))
             .chain((0..15).map(|b| (2, b)))
             .collect();
         assert_eq!(bindings, expected);

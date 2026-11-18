@@ -190,8 +190,8 @@ Source-derived synthetic `light::tests` check the threshold, ramp, decay, reuse,
 and 20-light cap. `stock_humvee_fire_pulses_terrain_light_and_crusader_gun_does_not`
 checks the stock radii and pulses on Tournament Desert. Not ported: doFXObj's
 RadiusAsPercentOfObjectSize (no played list reaches it), the terrain's view-window
-culling (the whole map is drawn), 8-bit quantization of the static diffuse, and
-dynamic lights on models (`RTS3DScene` light environments).
+culling (the whole map is drawn) and 8-bit quantization of the static diffuse.
+Model light environments are described in [MODELS](MODELS.md#usa-lighting-materials-and-textures).
 
 ### Scorch marks
 
@@ -254,8 +254,8 @@ The map atlas loader reads `GameData.UseLightMap` from the default and stock
 GameData INIs in order, retaining `GlobalData`'s false default when absent. Enabled
 ground lighting loads `LightMapTerrainTextureClass`'s default `TSNoiseUrb.tga`
 through the regular DDS-first texture loader. Its stored DDS mip chain is retained,
-including the final 2×2 and 1×1 levels; model and UI textures still decode only
-their top level.
+including the final 2×2 and 1×1 levels. UI textures decode only their top level;
+model mip chains are described in [MODELS](MODELS.md#usa-lighting-materials-and-textures).
 
 `TerrainShader2Stage::updateNoise2` maps world XY to UV with scale
 `1 / (63 * MAP_XY_FACTOR / 2)`, or `1 / 315`. The viewer's XZ ground plane uses
@@ -341,7 +341,7 @@ wrapping by 99, and lerps the table. `Trees.nvv` skews each vertex by its height
 the tree base times its type's wave and scales the color by the darkening factor; the
 shroud maps the unswayed position. `detailAlphaShader` draws after the scorches:
 texture times color, alpha tested at 0x60, alpha blended with depth writes and
-less-or-equal depth, times the shroud. Back faces are drawn, as for models.
+less-or-equal depth, times the shroud. Back faces are drawn.
 
 Units disturb the trees as the client does. `Object::setTriggerAreaFlagsForChangeInPosition`
 notifies the terrain whenever an infantry or vehicle (not a projectile, inert or
@@ -441,8 +441,8 @@ height offset, rebinding after the pool fills, the TrackMarks LOD switch
 
 ## Remaining scope
 
-Custom blend edges, dynamic lights on models, water,
-bridges, props (W3DPropDraw) and complete map semantics remain open; shadow limits are
+Custom blend edges, water, bridges, props (W3DPropDraw) and complete map semantics
+remain open; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

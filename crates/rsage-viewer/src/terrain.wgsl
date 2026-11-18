@@ -172,40 +172,90 @@ fn classification_color(code: f32) -> vec3<f32> {
     return vec4<f32>(tint*light,1.0);
 }
 
+struct Material {
+    diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>,
+    ambient: vec4<f32>, specular: vec4<f32>, mapping: vec4<f32>,
+    motion: vec4<f32>, flags: vec4<f32>, reserved: vec4<f32>,
+};
+struct ModelInstance {
+    header: array<vec4<f32>, 5>, params: vec4<f32>, ambient: vec4<f32>,
+    diffuse: array<vec4<f32>, 4>, ray: array<vec4<f32>, 4>, point: array<vec4<f32>, 4>,
+};
+@group(1) @binding(0) var diffuse_texture: texture_2d_array<f32>;
+@group(1) @binding(1) var diffuse_sampler: sampler;
+@group(1) @binding(2) var<uniform> material: Material;
+@group(1) @binding(3) var<storage, read> model_instances: array<ModelInstance>;
 @vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
     @location(2) offset: vec3<f32>, @location(3) axis_x: vec3<f32>,
     @location(8) axis_y: vec3<f32>, @location(9) axis_z: vec3<f32>,
     @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
     @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>,
-    @location(10) mesh: u32, @location(11) hidden: u32) -> Out {
+    @location(10) mesh: u32, @location(11) hidden: u32, @location(12) vertex_color: vec4<f32>,
+    @builtin(instance_index) instance_index: u32) -> Out {
     let rot = mat3x3<f32>(axis_x, axis_y, axis_z);
-    var out = project(rot*p+offset, rot*n);
-    // doHideShowSubObjs: a hidden sub-object's vertices collapse outside the view.
-    if mesh < 32u && ((hidden >> mesh) & 1u) == 1u {
-        out.position = vec4<f32>(0.0);
+    let world = rot*p+offset;
+    let normal = normalize(rot*n);
+    var out = project(world, normal);
+    if mesh < 32u && ((hidden >> mesh) & 1u) == 1u { out.position = vec4<f32>(0.0); }
+    let instance = model_instances[instance_index];
+    var diffuse = material.diffuse;
+    var ambient = material.ambient.rgb;
+    if material.effect.z > 0.5 && house.x >= 0.0 { diffuse = vec4<f32>(house, diffuse.a); ambient = house; }
+    if material.flags.x > 0.5 { diffuse = vertex_color; }
+    var illumination = vec3<f32>(0.0);
+    var point_ambient = vec3<f32>(0.0);
+    var specular = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i++) {
+        var ray = instance.ray[i].xyz;
+        var attenuation = 1.0;
+        if instance.ray[i].w > 0.0 {
+            let delta = ray-world;
+            let distance = length(delta);
+            ray = delta / max(distance, 0.00001);
+            let outer = instance.ray[i].w;
+            let inner = instance.point[i].w;
+            var linear = 0.0;
+            if abs(inner-outer) >= 0.00001 { linear = 0.1 / max(inner, 0.00001); }
+            attenuation = select(0.0, 1.0 / (1.0 + linear*distance + 8.0*distance*distance/(outer*outer)), distance <= outer);
+            point_ambient += instance.point[i].rgb*attenuation;
+        }
+        illumination += max(dot(normal, ray), 0.0)*instance.diffuse[i].rgb*attenuation;
+        // DX8Wrapper gives only the strongest light white specular. The fixed
+        // function default uses an infinite viewer along the camera's -Z axis.
+        if i == 0u && material.flags.y > 0.5 && dot(ray,ray) > 0.0 {
+            let halfway = normalize(ray)-camera.forward.xyz;
+            let half_vector = halfway / max(length(halfway), 0.00001);
+            specular = material.specular.rgb * pow(max(dot(normal, half_vector), 0.0), material.specular.w) * attenuation;
+        }
     }
-    out.color = color;
+    out.color = clamp(ambient*(instance.ambient.rgb+point_ambient) + diffuse.rgb*illumination + material.emissive.rgb,
+        vec3<f32>(0.0), vec3<f32>(1.0)) * color;
+    out.house = clamp(specular, vec3<f32>(0.0), vec3<f32>(1.0)) * color;
+    out.blend_alpha = diffuse.a;
+    out.classification = instance.params.z * material.effect.w;
     out.uv = uv;
+    let mapper = u32(material.motion.z);
+    if mapper == 6u { out.uv = uv*material.mapping.xy; }
+    if mapper == 4u {
+        var scroll = material.mapping.zw;
+        if mapper == 4u && instance.params.w >= 0.0 { scroll -= material.motion.xy * instance.params.w; }
+        if material.motion.w > 0.5 { scroll = clamp(scroll, -material.mapping.xy, material.mapping.xy); }
+        else { scroll = fract(scroll); }
+        out.uv = uv*material.mapping.xy+scroll;
+    }
+    if mapper == 1u || mapper == 2u {
+        var vector = normal;
+        if mapper == 1u { vector = reflect(normalize(world-camera.eye.xyz), normal); }
+        out.uv = vec2<f32>(dot(vector,camera.right.xyz), dot(vector,camera.up.xyz))*0.5+vec2<f32>(0.5);
+    }
     out.effect_visible = effect_visible;
-    out.house = house;
     return out;
 }
-struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
-@group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
-@group(1) @binding(1) var diffuse_sampler: sampler;
-@group(1) @binding(2) var<uniform> material: Material;
 @fragment fn fs_model(in: Out) -> @location(0) vec4<f32> {
     if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
-    let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv);
-    if texel.a*material.diffuse.a < material.effect.y { discard; }
-    // The map's object lights; material diffuse/emissive/opacity and the supported
-    // opaque/additive/alpha blends are retained.
-    let light = shade(normalize(in.normal), camera.objects);
-    // Recolor_Vertex_Material replaces a HOUSECOLOR mesh's ambient and diffuse.
-    var diffuse = material.diffuse.rgb;
-    if material.effect.z > 0.5 && in.house.x >= 0.0 { diffuse = in.house; }
-    return vec4<f32>(texel.rgb*(diffuse*light+material.emissive.rgb)*in.color,
-        texel.a*material.diffuse.a);
+    let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv, i32(in.classification));
+    if texel.a*in.blend_alpha < material.effect.y { discard; }
+    return vec4<f32>(texel.rgb*in.color+in.house, texel.a*in.blend_alpha);
 }
 
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;

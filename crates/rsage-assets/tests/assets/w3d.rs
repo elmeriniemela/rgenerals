@@ -306,10 +306,10 @@ fn material_binding_indices_counts_and_unsupported_branches() {
     let decoded = w3d::decode(&textured_model(&[u32::MAX], &uv, shader)).unwrap();
     let mat = decoded.meshes[0].material.as_ref().unwrap();
     assert_eq!(mat.triangle_texture_ids, [usize::MAX]);
-    // W3D_CHUNK_TEXTURE_INFO (attributes, animation type, frame count, rate) is read past.
+    // Texture attributes survive alongside a non-animated, one-frame texture.
     let mut texture = chunk(0x32, b"a.tga\0", false);
     let mut info = vec![1, 0, 0, 0];
-    info.extend(words(&[0]));
+    info.extend(words(&[1]));
     info.extend(floats(&[0.0]));
     texture.extend(chunk(0x33, &info, false));
     let model = material_model(materials_with(&[0], &uv, shader, texture));
@@ -861,4 +861,74 @@ fn stock_usa_damaged_aircraft_and_battle_drone_reuse_their_original_clips() {
             );
         }
     }
+}
+
+/// Source-derived meshmdlio/mapper behavior with synthetic chunks: passes keep
+/// their bindings, linear mapper arguments and DCG multiplied by DIG (not alpha).
+#[test]
+fn material_passes_retain_mappers_and_vertex_color_modulation() {
+    let shader = [3, 1, 0, 0, 2, 1, 1, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    let uv = [0.0, 0.0, 1.0, 1.0, 0.5, 0.25];
+    let mut data = materials(&[0], &uv, shader);
+    // MaterialInfo pass count and the vertex material mapper flags.
+    data[8..12].copy_from_slice(&2u32.to_le_bytes());
+    let children = w3d::decode(&material_model(data.clone())).err();
+    assert!(children.is_some(), "declared pass count must match chunks");
+    let mut pass = chunk(0x39, &words(&[0]), false);
+    pass.extend(chunk(0x3a, &words(&[0]), false));
+    let mut stage = chunk(0x49, &words(&[1]), false);
+    stage.extend(chunk(0x4a, &floats(&uv), false));
+    pass.extend(chunk(0x48, &stage, true));
+    pass.extend(chunk(0x3b, &[128, 255, 64, 17].repeat(3), false));
+    pass.extend(chunk(0x3c, &[128, 64, 255, 0].repeat(3), false));
+    data.extend(chunk(0x38, &pass, true));
+    // Find the material info chunk structurally; no proprietary fixture bytes.
+    let marker = chunk(0x2d, &[], false);
+    let at = data.windows(4).position(|w| w == &marker[..4]).unwrap();
+    data[at + 8..at + 12].copy_from_slice(&0x40000u32.to_le_bytes());
+    // Append mapper arguments inside its enclosing material/list chunks.
+    let args = chunk(
+        0x2e,
+        b"UPerSec=0.25\nVPerSec=-0.5\nUScale=2\nVScale=3\nClampFix=true\0",
+        false,
+    );
+    let info_len = u32::from_le_bytes(data[at + 4..at + 8].try_into().unwrap()) as usize;
+    let insert = at + 8 + info_len;
+    let list = data
+        .windows(4)
+        .position(|w| w == 0x2au32.to_le_bytes())
+        .unwrap();
+    let mat = list + 8;
+    for start in [list, mat] {
+        let size = u32::from_le_bytes(data[start + 4..start + 8].try_into().unwrap());
+        data[start + 4..start + 8].copy_from_slice(&(size + args.len() as u32).to_le_bytes());
+    }
+    data.splice(insert..insert, args);
+    let model = w3d::decode(&material_model(data.clone())).unwrap();
+    let m = model.meshes[0].material.as_ref().unwrap();
+    assert_eq!(m.passes.len(), 1);
+    assert_eq!(m.triangle_texture_ids, [0]);
+    assert_eq!(m.passes[0].triangle_texture_ids, [1]);
+    assert_eq!(m.mapper.kind, 4);
+    assert_eq!(m.mapper.rate, [0.25, -0.5]);
+    assert_eq!(m.mapper.scale, [2.0, 3.0]);
+    assert!(m.mapper.clamp);
+    assert_eq!(m.passes[0].colors, [[64, 64, 64, 17]; 3]);
+    assert_eq!(m.passes[0].shader[6], 1);
+
+    // Source-derived DX8 quirk: later DCGs select the same array and do not
+    // replace its contents. DIG then modulates that array for both passes.
+    let pass_at = data
+        .windows(4)
+        .position(|w| w == 0x38u32.to_le_bytes())
+        .unwrap();
+    let size = u32::from_le_bytes(data[pass_at + 4..pass_at + 8].try_into().unwrap());
+    let dcg = chunk(0x3b, &[255, 128, 64, 23].repeat(3), false);
+    let end = pass_at + 8 + (size & 0x7fff_ffff) as usize;
+    data[pass_at + 4..pass_at + 8].copy_from_slice(&(size + dcg.len() as u32).to_le_bytes());
+    data.splice(end..end, dcg);
+    let model = w3d::decode(&material_model(data)).unwrap();
+    let m = model.meshes[0].material.as_ref().unwrap();
+    assert_eq!(m.colors, [[128, 32, 64, 23]; 3]);
+    assert_eq!(m.passes[0].colors, m.colors);
 }

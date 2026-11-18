@@ -186,8 +186,29 @@ impl Chunk<'_> {
         Ok(v)
     }
 }
+/// Stage-zero mapper arguments from mapper.cpp. Rates use original UV axes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TextureMapper {
+    pub kind: u32,
+    pub scale: [f32; 2],
+    pub offset: [f32; 2],
+    pub rate: [f32; 2],
+    pub clamp: bool,
+}
+impl Default for TextureMapper {
+    fn default() -> Self {
+        Self {
+            kind: 0,
+            scale: [1.0; 2],
+            offset: [0.0; 2],
+            rate: [0.0; 2],
+            clamp: false,
+        }
+    }
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct MaterialStyle {
+    pub mapper: TextureMapper,
     pub name: String,
     pub ambient: [u8; 3],
     pub diffuse: [u8; 3],
@@ -197,9 +218,12 @@ pub struct MaterialStyle {
     pub opacity: f32,
     pub translucency: f32,
 }
-/// Single pass/stage, per-vertex materials and per-face shader/texture IDs.
+/// A material pass, followed by any later passes in original order.
 #[derive(Debug, Clone, Serialize)]
 pub struct Material {
+    pub mapper: TextureMapper,
+    pub passes: Vec<Material>,
+    pub texture_attributes: Vec<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub styles: Vec<MaterialStyle>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -223,7 +247,7 @@ pub struct Material {
     pub triangle_texture_ids: Vec<usize>,
     #[serde(skip)]
     pub uvs: Vec<[f32; 2]>,
-    /// The first pass's W3D_CHUNK_DCG vertex colors (RGBA), when stored.
+    /// Shared DX8 COLOR1 (DCG/DIG) RGBA, when this pass selects vertex colors.
     #[serde(skip)]
     pub colors: Vec<[u8; 4]>,
 }
@@ -256,16 +280,48 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     let n = mat.one(0x2c)?.data;
     let name = Reader::new(n).name(n.len())?;
     let mut r = Reader::new(mat.one(0x2d)?.data);
-    // Stage-0 LINEAR_OFFSET mapper (scrolling tank treads): the static pose shows
-    // the unscrolled UVs, so its `UPerSec` arguments are not applied.
-    let scrolling = mat.children.iter().any(|c| c.id == 0x2e);
     let attributes = r.u32()?;
-    // Stage-0 ENVIRONMENT mapping (W3DVERTMAT_STAGE0_MAPPING_ENVIRONMENT, the
-    // Comanche's canopy) is drawn with its stored UVs: no camera-dependent reflection.
-    if attributes != 0 && attributes != 0x0001_0000 && !(scrolling && attributes == 0x0004_0000) {
+    if !matches!(
+        attributes,
+        0 | 0x0001_0000 | 0x0002_0000 | 0x0004_0000 | 0x0006_0000
+    ) {
         return Err(Error(format!(
             "unsupported W3D vertex material mapping/flags {attributes:#x}"
         )));
+    }
+    let mut mapper = TextureMapper {
+        kind: attributes >> 16,
+        ..Default::default()
+    };
+    if let Some(args) = mat.children.iter().find(|c| c.id == 0x2e) {
+        let args =
+            std::str::from_utf8(args.data).map_err(|_| Error("invalid mapper arguments".into()))?;
+        for line in args.trim_end_matches('\0').lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.split(';').next().unwrap_or("").trim();
+            if key.eq_ignore_ascii_case("ClampFix") {
+                mapper.clamp = value.eq_ignore_ascii_case("true") || value == "1";
+                continue;
+            }
+            let slot = match key.to_ascii_lowercase().as_str() {
+                "uscale" => &mut mapper.scale[0],
+                "vscale" => &mut mapper.scale[1],
+                "uoffset" => &mut mapper.offset[0],
+                "voffset" => &mut mapper.offset[1],
+                "upersec" => &mut mapper.rate[0],
+                "vpersec" => &mut mapper.rate[1],
+                _ => continue,
+            };
+            *slot = value
+                .parse()
+                .map_err(|_| Error("invalid mapper real".into()))?;
+            if !slot.is_finite() {
+                return Err(Error("nonfinite mapper real".into()));
+            }
+        }
     }
     let ambient = r.take(4)?[..3].try_into().unwrap();
     let diffuse = r.take(4)?[..3].try_into().unwrap();
@@ -281,6 +337,7 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
         ));
     }
     Ok(MaterialStyle {
+        mapper,
         name,
         ambient,
         diffuse,
@@ -310,11 +367,12 @@ fn material_ids(bytes: &[u8], count: usize, limit: usize) -> Result<Vec<usize>> 
         ids
     })
 }
-fn material(
+fn material_pass(
     chunk: &Chunk<'_>,
     nv: usize,
     nt: usize,
     triangles: &[[u32; 3]],
+    pass_index: usize,
 ) -> Result<Option<Material>> {
     if chunk.children.iter().any(|c| matches!(c.id, 0x23..=0x26)) {
         return Err(Error("unsupported W3D prelit materials".into()));
@@ -339,21 +397,13 @@ fn material(
         return Err(Error("W3D shader size mismatch".into()));
     }
     let shaders: Vec<[u8; 16]> = shaders.data.as_chunks::<16>().0.to_vec();
-    // Only the first material pass is drawn; later passes (overlays such as
-    // environment maps) are skipped, and only the first pass's shaders are checked.
-    let pass = chunk
-        .children
-        .iter()
-        .find(|c| c.id == 0x38)
-        .ok_or_else(|| Error("W3D material pass missing".into()))?;
-    // W3D_CHUNK_DCG colors are kept for W3DTreeBuffer's lighting; DIG/SCG are read
-    // past, and model draws keep the vertex material's colors.
+    let passes: Vec<_> = chunk.children.iter().filter(|c| c.id == 0x38).collect();
+    if passes.len() != counts[0] as usize {
+        return Err(Error("W3D material pass count mismatch".into()));
+    }
+    let pass = passes[pass_index];
     only(pass, &[0x39, 0x3a, 0x3b, 0x3c, 0x3e, 0x48])?;
-    let colors = match pass.children.iter().find(|c| c.id == 0x3b) {
-        Some(dcg) if dcg.data.len() == nv * 4 => dcg.data.as_chunks::<4>().0.to_vec(),
-        Some(_) => return Err(Error("W3D vertex color size mismatch".into())),
-        None => vec![],
-    };
+    // MeshModelClass::read_scg deliberately skips secondary color arrays in DX8.
     let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
     for &id in &triangle_shader_ids {
         let shader = &shaders[id];
@@ -362,7 +412,7 @@ fn material(
             || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
             // PriGradient DISABLE (unlit, drawn full bright) or MODULATE.
             || shader[5] > 1
-            || shader[6] != 0
+            || shader[6] > 1
             || shader[8] > 1
             || shader[12] > 1
             || [9, 10, 13, 14].iter().any(|i| shader[*i] != 0)
@@ -375,8 +425,8 @@ fn material(
     if mats.children.len() != counts[1] as usize {
         return Err(Error("W3D vertex material count mismatch".into()));
     }
-    // Vertex materials only later passes use may have unsupported mappings; the first
-    // pass's must parse.
+    // Validate every material referenced by this pass; unused table entries do not
+    // constrain the selected draw state.
     let parsed: Vec<Result<MaterialStyle>> =
         mats.children.iter().map(read_material_style).collect();
     let vertex_material_ids = material_ids(pass.one(0x39)?.data, nv, parsed.len())?;
@@ -393,6 +443,7 @@ fn material(
         }
     }
     let MaterialStyle {
+        mapper,
         name,
         ambient,
         diffuse,
@@ -404,12 +455,25 @@ fn material(
     } = styles[fallback].clone();
     let shader = shaders[triangle_shader_ids[0]];
     let mut texture_names = vec![];
+    let mut texture_attributes = vec![];
     if let Some(textures) = chunk.children.iter().find(|c| c.id == 0x30) {
         only(textures, &[0x31])?;
         for t in &textures.children {
-            // W3D_CHUNK_TEXTURE_INFO (TextureClass mip count and colormap/bumpmap
-            // type) changes no static-pose texel; it is read past.
             only(t, &[0x32, 0x33])?;
+            let attributes = if let Some(info) = t.children.iter().find(|c| c.id == 0x33) {
+                if info.data.len() != 12
+                    || u32::from_le_bytes(info.data[4..8].try_into().unwrap()) != 1
+                {
+                    return Err(Error("unsupported W3D animated texture".into()));
+                }
+                u16::from_le_bytes(info.data[..2].try_into().unwrap())
+            } else {
+                0
+            };
+            if attributes & 0x1000 != 0 {
+                return Err(Error("W3D bump texture not ported".into()));
+            }
+            texture_attributes.push(attributes);
             let bytes = t.one(0x32)?.data;
             texture_names.push(Reader::new(bytes).name(bytes.len())?);
         }
@@ -486,6 +550,9 @@ fn material(
         (triangle_texture_ids, uvs)
     };
     Ok(Some(Material {
+        mapper,
+        passes: vec![],
+        texture_attributes,
         vertex_material_ids: if styles.len() > 1 {
             vertex_material_ids
         } else {
@@ -515,8 +582,74 @@ fn material(
         texture_names,
         triangle_texture_ids,
         uvs,
-        colors,
+        colors: vec![],
     }))
+}
+fn material(
+    chunk: &Chunk<'_>,
+    nv: usize,
+    nt: usize,
+    triangles: &[[u32; 3]],
+) -> Result<Option<Material>> {
+    let Some(mut first) = material_pass(chunk, nv, nt, triangles, 0)? else {
+        return Ok(None);
+    };
+    // DX8 shares one COLOR1 array across default passes: the first DCG wins,
+    // and the first DIG multiplies its RGB without replacing alpha. Passes opt
+    // into that shared array only when they contain DCG or DIG themselves.
+    let mut colors = vec![];
+    let mut loaded_dig = false;
+    let mut uses_colors = vec![];
+    for pass in chunk.children.iter().filter(|c| c.id == 0x38) {
+        let mut uses = false;
+        let mut loaded_dcg = false;
+        for c in &pass.children {
+            if !matches!(c.id, 0x3b | 0x3c) {
+                continue;
+            }
+            if c.data.len() != nv * 4 {
+                return Err(Error("W3D vertex color/intensity size mismatch".into()));
+            }
+            uses = true;
+            if c.id == 0x3b {
+                if loaded_dcg {
+                    return Err(Error("W3D alternate DCG material not ported".into()));
+                }
+                loaded_dcg = true;
+                if colors.is_empty() {
+                    colors = c.data.as_chunks::<4>().0.to_vec();
+                }
+            } else {
+                if loaded_dig {
+                    return Err(Error("W3D alternate DIG material not ported".into()));
+                }
+                loaded_dig = true;
+                if colors.is_empty() {
+                    colors = vec![[255; 4]; nv];
+                }
+                for (color, intensity) in colors.iter_mut().zip(c.data.as_chunks::<4>().0) {
+                    for i in 0..3 {
+                        color[i] = (u16::from(color[i]) * u16::from(intensity[i]) / 255) as u8;
+                    }
+                }
+            }
+        }
+        uses_colors.push(uses);
+    }
+    for index in 1..uses_colors.len() {
+        first
+            .passes
+            .push(material_pass(chunk, nv, nt, triangles, index)?.unwrap());
+    }
+    if uses_colors[0] {
+        first.colors = colors.clone();
+    }
+    for (mat, uses) in first.passes.iter_mut().zip(&uses_colors[1..]) {
+        if *uses {
+            mat.colors = colors.clone();
+        }
+    }
+    Ok(Some(first))
 }
 #[derive(Debug, Serialize)]
 pub struct Mesh {
@@ -1058,8 +1191,9 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
                 {
                     i
                 } else {
-                    let texture = crate::texture::load(vfs, name)?;
-                    decoded_bytes += texture.image.rgba.len();
+                    let texture = crate::texture::load_mipmapped(vfs, name)?;
+                    decoded_bytes += texture.image.rgba.len()
+                        + texture.image.lower_mips.iter().map(Vec::len).sum::<usize>();
                     if decoded_bytes > 64 * 1024 * 1024 {
                         return Err(Error("W3D model texture memory limit".into()));
                     }

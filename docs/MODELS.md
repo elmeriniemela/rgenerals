@@ -1,7 +1,9 @@
-# Stock Ranger model checkpoint
+# USA models, lighting and materials
 
-The viewer displays the original Ranger mesh with its original skeleton, stock
-diffuse textures and condition-driven idle/rifle-fire/run clips in every map
+The USA skirmish viewer draws stock models with their original materials, house
+textures, mip chains and object light environments. The Ranger supplies a small
+inspection example: its original skeleton, textures and condition-driven
+idle/rifle-fire/run clips are available in every map
 scenario ([VIEWER](VIEWER.md)). The CLI and viewer use the same bounded W3D reader
 and base-pose builder, outside authoritative gameplay. Raw and compressed clips
 share the model sampler, including bone visibility. A single clip can be embedded
@@ -43,12 +45,13 @@ Synthetic tests reject malformed chunks, indices, pivots and float values. No st
 bytes enter fixtures.
 
 A W3D file with meshes but no HLOD (the tank shell `AVTankShel`) loads as a bare mesh
-on the identity pivot, as `Create_Render_Obj` builds it; the scrolling tread UV mapper
-of tank models (`AVLeopard`) is accepted and drawn unscrolled.
+on the identity pivot, as `Create_Render_Obj` builds it. Tank tread mappers
+(`AVLeopard`) scroll using the original rates and synchronized W3D time.
 
-Agents never launch a window or GPU check; the user runs the visual commands above
-separately. This is not stock-executable, original renderer or idle-animation
-compatibility.
+Agents never launch a window; the user assesses appearance in the viewer. The
+[windowless frame-cost benchmark](WORKFLOW.md#viewer-frame-cost) exercises GPU
+execution separately. Source-derived rendering and local integration evidence do
+not establish full runtime compatibility with the original executable.
 
 ## Supported format and limits
 
@@ -83,16 +86,15 @@ The viewer preserves model scale, maps original XYZ to GPU XZY and places the
 model at the map's central grid sample, aligning its minimum Z above that sample.
 This is labeled presentation-only placement, not object creation, terrain collision
 or a gameplay height query. A static GPU buffer holds the posed mesh; camera and
-shading never enter simulation state. Original lighting, runtime LOD selection and
-full render-object behavior remain open; animation, condition models and shadows
-have their own sections below. The material subset does not establish renderer parity.
+shading never enter simulation state. Runtime LOD selection and full render-object
+behavior remain open; lighting/materials, animation, condition models and shadows
+have their own sections below.
 
 The combat viewer now reuses this geometry for two instances following shared-core
 health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
-Broader materials and the remaining condition inputs remain open; the live
-viewer uses the [condition animation state machine](#condition-models).
+The live viewer uses the [condition animation state machine](#condition-models).
 
-## Original Ranger material and texture subset
+## USA lighting, materials and textures
 
 The installed body binds `ZHCA_AIRanger.tga`, a 64×64 32-bit truecolor TGA. The
 muzzle mesh binds `MuzzFlsh_front.tga` and `MuzzFlsh_side.tga`; the original loader's
@@ -100,53 +102,84 @@ DDS preference resolves those to 64×64 DXT1 files with seven stored mips. All
 three texture dependencies stay in the original installation, accessed through
 VFS. Decoded pixels exist only in memory, and reports contain metadata.
 
-The supported W3D path draws the first pass and UV stage per mesh (later passes are
-skipped; stage-0 environment mapping uses the stored UVs; a non-finite UV, as in the
-stock Raptor, draws as zero), with bounded vertex
-material/shader arrays. Material/shader IDs may be single or per-vertex/per-face;
-triangles with mixed vertex materials reject. Untextured meshes use white texels. Texture IDs may be single or per-triangle (0xffffffff,
-as in the stock supply center, leaves a face untextured), preserving face indexing and
-contiguous binding runs. UVs use original `U, 1.0f - V` arithmetic. The body uses
-white ambient/diffuse, zero emissive, opacity one, ONE/ZERO blending and depth
-writes. The muzzle uses zero diffuse, white emissive, opacity zero, ONE/ONE blending
-and no depth writes. Both use LEQUAL. Opacity zero does not hide additive RGB.
-Alpha test retains the original 0x60 GREATEREQUAL reference. A pass's per-vertex
-DCG/DIG/SCG color arrays are read past (the vertex material's colors draw), and an unlit
-PriGradient DISABLE shader draws the texture full bright, without lighting (the power
-plant's control rod glow). Other
-shader/mapping/detail/prelit branches reject, as does per-face UV remapping;
-a texture's info chunk (mip levels, colormap/bumpmap type, as on the stock airfield) is
-read past. Geometry-only synthetic
-models retain the diagnostic white fallback.
+The W3D path retains one to four material passes with one texture stage per pass,
+including the USA power plant's glow layers. Each pass keeps its UVs, vertex
+materials, shader and texture bindings through animation. Material/shader IDs may
+be single or per-vertex/per-face; triangles with mixed vertex materials reject.
+Texture IDs may be single or per-triangle (0xffffffff leaves a face untextured),
+preserving face order and contiguous binding runs. Untextured meshes use white
+texels. UVs use original `U, 1.0f - V` arithmetic; non-finite UVs, as in the stock
+Raptor, become zero. DCG selects the shared DX8 diffuse vertex colors; DIG modulates
+their RGB while retaining alpha. SCG is ignored by the original DX8 path.
+
+Ambient, diffuse, emissive, specular, shininess and opacity retain their material
+values. PriGradient DISABLE draws full bright, including the control rod glow.
+SecondaryGradient enables specular, added after texture modulation. Supported
+ONE/ZERO, ONE/ONE and SRCALPHA/INVSRCALPHA blends retain LEQUAL and depth-write
+flags; opacity zero does not hide additive RGB. Alpha testing uses the original
+0x60 GREATEREQUAL reference. Back faces are culled unless the mesh declares
+TWO_SIDED. Only MUZZLEFX subobjects follow the muzzle visibility gate; other
+additive surfaces remain visible. Muzzle visibility and barrel recoil follow
+[weapon draw controls](#condition-models); weapon FX use the
+[particle pipeline](VIEWER.md#particles).
+
+`LightEnvironmentClass`, `RTS3DScene` and `DX8Wrapper` supply the model lighting
+rules: map object ambient plus three directional lights, GameData's time-of-day
+infantry diffuse scales, and enabled dynamic FX lights whose spheres intersect the
+model. Selection ranks contributions at the transformed model center and retains
+the strongest four, preserving ties. Weak point contributions fold into ambient;
+point ambient and diffuse then use the original DX8 distance attenuation per
+vertex. Only the strongest light supplies white specular, with the fixed-function
+infinite-viewer half vector. ReceivesDynamicLights opts objects out of pulses.
+Fogged building snapshots use fixed, fog-scaled global lighting, without dynamic
+lights or advancing texture animation. Lights and texture time stay outside the
+authoritative world.
+
+`mapper.cpp` supplies UV, SCALE, LINEAR_OFFSET, ENVIRONMENT and CHEAP_ENVIRONMENT
+mapping. Linear offsets advance at the original negative rates on the 33 ms W3D
+clock, wrapping or applying ClampFix. Environment mappers project the reflection
+vector or normal into camera space. `W3DAssetManager` supplies house recoloring:
+ZHCA's non-opaque alpha mask selects HSV hue/saturation replacement while retaining
+value, then makes every texel opaque; ZHCD rewrites its first sixteen palette
+pixels. Recolored textures regenerate their mips. HOUSECOLOR mesh materials replace
+ambient and diffuse with the owning player's color. Texture array layers retain
+the original plus the stock multiplayer colors, shared across instances.
 
 TGA support is uncompressed 24/32-bit truecolor, no palette/interleave; it converts
 BGR(A) to RGBA, preserving 32-bit alpha. `TextureLoadTaskClass` toggles YORIGIN
 before `Targa::Load`; `Open`'s already-open return retains that toggle, and
 `Load_Image` normalizes the resulting X/Y origin flags. Thus uploaded row zero is
 top-left, including for the installed bottom-left TGA. DDS support is 2D,
-power-of-two DXT1 with complete blocks and a validated stored mip chain. CPU pixel
+power-of-two DXT1/DXT5 with complete blocks and a validated stored mip chain. CPU pixel
 expansion retains original 565 shifts (no bit replication), 255-sum/256 integer
 color interpolation and transparent selector behavior. This follows the original
 **software fallback**, not hardware compressed-texture sampling.
 
-The viewer uploads the top mip once per texture and shares it across both actors.
-It uses repeat U/V defaults, linear filtering, original diffuse/emissive/opacity,
-and the supported depth/blend flags. The immutable draw plan is prepared on both
-headless and graphical paths; opaque batches precede additive batches and preserve
-original face order within each run. Health zero tints the model gray; house-color
-meshes use the player's color ([VIEWER](VIEWER.md#stock-interface)). Original ambient
-lighting, specular, anisotropy/mip filtering, palette texture remapping, culling and
-complete draw-state visibility remain outside this subset. Muzzle visibility and
-barrel recoil follow [weapon draw controls](#condition-models); weapon FX use the
-[particle pipeline](VIEWER.md#particles).
+The viewer uploads complete stored DDS mip chains, or generates byte-space box
+mips for TGA and recolored textures. Sampling uses linear magnification,
+minification and mip interpolation, with texture-info ClampU/ClampV, NOLOD and
+maximum-mip flags. The immutable draw plan is prepared on both headless and
+graphical paths; opaque batches precede blended batches and preserve original face
+order within each run. Presentation health/stealth tints remain viewer behavior
+([VIEWER](VIEWER.md#stock-interface)).
+
+Remaining boundaries are prelit meshes, alternate shared color arrays,
+multitexture stages, bump mapping, other mapper classes, per-face UV remapping,
+static map/script light objects, anisotropy and complete render-object/LOD
+semantics. Unsupported material branches reject explicitly. Software decoding and
+wgpu fixed-function emulation do not promise identical hardware sampling or
+floating-point output.
 
 The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
 ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
 malformed lengths/dimensions/mips, VFS DDS preference/fallback, material counts/IDs
-and unsupported branches; no stock pixels enter fixtures. Naga validates shaders and
-checks host/shader vertex locations, types and uniform sizes without a GPU. GPU
-execution, texture appearance and stock executable behavior are not verified by
-agents.
+and unsupported branches, multipass DCG/DIG sharing, house recoloring and mip
+generation. No stock pixels enter fixtures. Source-derived light tests check
+selection, weak-light folding, infantry scales and point parameters. Naga validates
+shaders and host/shader vertex, storage and uniform layouts without a GPU. Local
+integration tests prepare the stock USA catalog, retain animation source indices
+across passes, freeze fog snapshots and exercise the skirmish's CPU write budget
+and windowless GPU draw path. Appearance still requires the user's play-test.
 
 Texture limits: 32 MiB per stored file, 4,096 per dimension, four million pixels
 per image, 64 texture references per mesh and 64 MiB aggregate decoded model

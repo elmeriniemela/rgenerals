@@ -308,9 +308,11 @@ mod tests {
         mixer.set_low_pass(id, 0.1);
         let mut out = vec![0.0; 700];
         mixer.render(&mut out);
-        assert!(out.chunks_exact(2).all(|f| f[1] == 0.0));
+        assert!(out.as_chunks::<2>().0.iter().all(|f| f[1] == 0.0));
         let amplitude = out
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .skip(100)
             .map(|f| f[0].abs())
             .fold(0.0, f32::max);

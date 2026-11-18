@@ -56,6 +56,10 @@ pub struct ControlBar {
     /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
     /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
     pub camera: [f32; 3],
+    /// GlobalData infantry directional light scales, morning through night.
+    pub infantry_light: [f32; 4],
+    /// W3DModelDraw modules opting out of dynamic object lighting.
+    pub no_dynamic_lights: std::collections::BTreeSet<String>,
     /// `MultiplayerColor` name -> `RGBColor` (0-255), the skirmish house colors.
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
@@ -1015,6 +1019,16 @@ impl Store {
                 .and_then(|e| e.value.real())
                 .unwrap_or(0.0)
         });
+        bar.infantry_light = ["Morning", "Afternoon", "Evening", "Night"].map(|time| {
+            let key = format!("InfantryLight{time}Scale");
+            self.catalog
+                .of_kind("GameData")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .and_then(|e| e.value.real())
+                .unwrap_or(1.0)
+        });
         bar.move_hint = self
             .catalog
             .of_kind("GameData")
@@ -1075,6 +1089,13 @@ impl Store {
             let Ok(thing) = self.thing(&t.name) else {
                 continue;
             };
+            if thing.draws.iter().any(|m| {
+                m.module.fields.iter().any(|e| {
+                    e.token == "ReceivesDynamicLights" && matches!(e.value, Value::Bool(false))
+                })
+            }) {
+                bar.no_dynamic_lights.insert(t.name.clone());
+            }
             // Production doors/cranes often live separately from the static body.
             for module in thing
                 .draws

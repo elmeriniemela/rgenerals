@@ -226,6 +226,10 @@ pub struct Instance {
     house: [f32; 3],
     /// `doHideShowSubObjs`: one bit per hidden mesh (sub-object) index.
     hidden: u32,
+    /// Infantry scale, receives dynamic lights, house texture layer, mapper time.
+    pub params: [f32; 4],
+    /// LightEnvironmentClass: ambient, four diffuse colors and four light vectors.
+    pub environment: [[f32; 4]; 13],
 }
 /// W3DRenderObjectSnapshot: immutable posed geometry and module transform.
 #[derive(Debug, Clone)]
@@ -951,6 +955,7 @@ pub struct View {
     pub art: crate::ui_art::Art,
     /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
     pub stock_camera: Option<[f32; 3]>,
+    pub house_colors: Vec<[f32; 3]>,
     /// The radar's terrain image and map extent (None until the scenario prepares it).
     pub radar: Option<crate::radar::Radar>,
     /// Templates drawn with the shared (animated) model; None draws every actor.
@@ -1006,6 +1011,7 @@ impl View {
             art: Default::default(),
             radar: None,
             stock_camera: None,
+            house_colors: vec![],
             primary_units: None,
             terrain_identity: None,
             heights: vec![],
@@ -1254,6 +1260,8 @@ impl View {
                     effect_visible: 0.0,
                     house: snapshot.house,
                     hidden: 0,
+                    params: [1.0, 0.0, 0.0, -1.0],
+                    environment: [[0.0; 4]; 13],
                 },
                 vertices,
             });
@@ -1297,6 +1305,8 @@ impl View {
                             effect_visible: 0.0,
                             house: snapshot.house,
                             hidden: 0,
+                            params: [1.0, 0.0, 0.0, -1.0],
+                            environment: [[0.0; 4]; 13],
                         },
                         vertices: model.plan.vertices.clone(),
                     });
@@ -2087,8 +2097,9 @@ impl View {
         player: &crate::playback::Playback,
         ghost: Option<&Ghost>,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
-        let (primary, mut extra) = self.unplaced_instances(player);
+        let (mut primary, mut extra) = self.unplaced_instances(player);
         self.place_ghost(player, ghost, &mut extra);
+        self.light_instances(player, &mut primary, &mut extra);
         (primary, extra)
     }
     /// `instances` for this frame, reusing those of the last `update_actor_poses`.
@@ -2097,11 +2108,66 @@ impl View {
         player: &crate::playback::Playback,
         ghost: Option<&Ghost>,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
-        let Some((primary, mut extra)) = self.posed.take() else {
+        let Some((mut primary, mut extra)) = self.posed.take() else {
             return self.instances(player, ghost);
         };
         self.place_ghost(player, ghost, &mut extra);
+        self.light_instances(player, &mut primary, &mut extra);
         (primary, extra)
+    }
+    fn light_instances(
+        &self,
+        player: &crate::playback::Playback,
+        primary: &mut [Instance],
+        extra: &mut [Vec<Instance>],
+    ) {
+        let globals = lights(&self.map.terrain);
+        let mut fogged = globals;
+        for light in &mut fogged[7..11] {
+            for color in &mut light[..3] {
+                *color *= f32::from(FOG_FOGGED) / f32::from(FOG_CLEAR);
+            }
+        }
+        let dynamic = player
+            .particles
+            .as_ref()
+            .map_or(&[][..], |p| p.lights.list.as_slice());
+        let fill = |instances: &mut [Instance], plan: &crate::model::Plan| {
+            for instance in instances {
+                let center = std::array::from_fn(|i| {
+                    instance.position[i]
+                        + (0..3)
+                            .map(|j| instance.rotation[j][i] * plan.center[j])
+                            .sum::<f32>()
+                });
+                instance.environment = crate::light::environment(
+                    if instance.params[3] < 0.0 {
+                        &fogged[7..]
+                    } else {
+                        &globals[7..]
+                    },
+                    center,
+                    plan.radius,
+                    dynamic,
+                    instance.params[0],
+                    instance.params[1] > 0.0,
+                );
+                instance.params[2] = self
+                    .house_colors
+                    .iter()
+                    .position(|c| *c == instance.house)
+                    .map_or(0.0, |i| (i + 1) as f32);
+                if instance.params[3] >= 0.0 && plan.batches.iter().any(|b| b.mapper.kind == 4) {
+                    instance.params[3] = player.world.tick() as f32 * 0.033;
+                }
+            }
+        };
+        if let Some(plan) = &self.model_plan {
+            fill(primary, plan);
+        }
+        for (instances, model) in extra.iter_mut().zip(&self.static_models) {
+            fill(instances, &model.plan);
+        }
     }
     fn unplaced_instances(
         &self,
@@ -2128,6 +2194,24 @@ impl View {
             let Some(o) = core.object(actor.id) else {
                 continue;
             };
+            let template = &core.templates()[o.template];
+            let tod = self
+                .map
+                .terrain
+                .world
+                .lighting
+                .as_ref()
+                .map_or(2, |l| l.time_of_day);
+            let infantry = if template.is_kind_of("INFANTRY") {
+                player.control_bar.infantry_light[(tod.clamp(1, 4) - 1) as usize]
+            } else {
+                1.0
+            };
+            let receives = !player
+                .control_bar
+                .no_dynamic_lights
+                .contains(&template.name);
+            let params = [infantry, if receives { 1.0 } else { 0.0 }, 0.0, 0.0];
             // A fogged structure draws its ghost's frozen inputs instead.
             let ghost = self
                 .ghosts
@@ -2270,6 +2354,8 @@ impl View {
                             effect_visible: 0.0,
                             house: s.house,
                             hidden: 0,
+                            params,
+                            environment: [[0.0; 4]; 13],
                         });
                     }
                 }
@@ -2281,6 +2367,8 @@ impl View {
                 effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 house: s.house,
                 hidden: hide_mask,
+                params,
+                environment: [[0.0; 4]; 13],
             };
             // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
             // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
@@ -2350,7 +2438,7 @@ impl View {
         if !self.reveal && player.local.is_some() {
             for draw in self.ghosts.snapshots().flat_map(|s| &s.draws) {
                 let mut instance = draw.instance;
-                instance.color = instance.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
+                instance.params[1] = 0.0;
                 match draw.slot {
                     None => primary.push(instance),
                     Some(slot) => extra[slot].push(instance),
@@ -2368,6 +2456,8 @@ impl View {
                         effect_visible: 0.0,
                         house: crate::ghost::NO_HOUSE,
                         hidden: 0,
+                        params: [1.0, 1.0, 0.0, 0.0],
+                        environment: [[0.0; 4]; 13],
                     });
                 }
             }
@@ -2383,6 +2473,8 @@ impl View {
                     effect_visible: 0.0,
                     house: crate::ghost::NO_HOUSE,
                     hidden: 0,
+                    params: [1.0, 1.0, 0.0, 0.0],
+                    environment: [[0.0; 4]; 13],
                 });
             }
         }
@@ -2417,6 +2509,8 @@ impl View {
                     crate::presentation::house(player, p)
                 }),
                 hidden: 0,
+                params: [1.0, 1.0, 0.0, 0.0],
+                environment: [[0.0; 4]; 13],
             });
         }
     }
@@ -3503,7 +3597,15 @@ impl Gpu {
             cache: None,
         });
         let model = model.map(|(m, plan)| {
-            crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
+            crate::model::Gpu::new(
+                device,
+                queue,
+                format,
+                &layout,
+                &shader,
+                (m, plan),
+                &view.house_colors,
+            )
         });
         Self {
             particles: crate::particles::Gpu::new(
@@ -3521,7 +3623,13 @@ impl Gpu {
                 .iter()
                 .map(|m| {
                     crate::model::Gpu::new(
-                        device, queue, format, &layout, &shader, &m.model, &m.plan,
+                        device,
+                        queue,
+                        format,
+                        &layout,
+                        &shader,
+                        (&m.model, &m.plan),
+                        &view.house_colors,
                     )
                 })
                 .collect(),

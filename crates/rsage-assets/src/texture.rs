@@ -14,7 +14,7 @@ pub(crate) fn hash(bytes: &[u8]) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Image {
     pub format: &'static str,
     pub width: u32,
@@ -23,7 +23,7 @@ pub struct Image {
     pub decoded_mip_count: u32,
     #[serde(skip)]
     pub rgba: Vec<u8>,
-    /// Decoded stored levels after `rgba`, populated by `load_mipmapped`.
+    /// Stored or generated levels after `rgba`, populated by `load_mipmapped`.
     #[serde(skip)]
     pub lower_mips: Vec<Vec<u8>>,
 }
@@ -220,8 +220,7 @@ fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
 pub fn load(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
     load_at(vfs, name, "art/textures", false)
 }
-/// Retain the installed DDS mip chain for terrain's repeating macro texture.
-/// The regular model/UI loader continues to decode only its top level.
+/// Retain installed DDS levels; generate missing TGA levels for model sampling.
 pub fn load_mipmapped(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
     load_at(vfs, name, "art/textures", true)
 }
@@ -257,7 +256,7 @@ fn load_at(
         return Err(Error("texture stored size limit".into()));
     }
     let bytes = vfs.read(&path)?;
-    let image = if path.ends_with(".dds") {
+    let mut image = if path.ends_with(".dds") {
         let mut image = decode_dds(&bytes)?;
         if mipmapped {
             retain_dds_mips(&mut image, &bytes);
@@ -266,6 +265,9 @@ fn load_at(
     } else {
         decode_tga(&bytes)?
     };
+    if mipmapped && image.lower_mips.is_empty() {
+        image.generate_mips();
+    }
     Ok(Texture {
         requested_name: name.into(),
         path,
@@ -274,6 +276,105 @@ fn load_at(
         sha256: hash(&bytes),
         image,
     })
+}
+
+impl Image {
+    /// Box filtering in the source's non-sRGB byte color space. Recoloring happens
+    /// before this step, like TextureClass(SurfaceClass*, mip_count).
+    pub fn generate_mips(&mut self) {
+        self.lower_mips.clear();
+        let (mut w, mut h) = (self.width, self.height);
+        while w > 1 || h > 1 {
+            let previous = self.lower_mips.last().unwrap_or(&self.rgba);
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let mut next = vec![0; (nw * nh * 4) as usize];
+            for y in 0..nh {
+                for x in 0..nw {
+                    for c in 0..4 {
+                        let mut sum = 0u32;
+                        for dy in 0..2 {
+                            for dx in 0..2 {
+                                let sx = (x * 2 + dx).min(w - 1);
+                                let sy = (y * 2 + dy).min(h - 1);
+                                sum += u32::from(previous[((sy * w + sx) * 4 + c) as usize]);
+                            }
+                        }
+                        next[((y * nw + x) * 4 + c) as usize] = (sum / 4) as u8;
+                    }
+                }
+            }
+            self.lower_mips.push(next);
+            (w, h) = (nw, nh);
+        }
+        self.decoded_mip_count = 1 + self.lower_mips.len() as u32;
+    }
+    /// W3DAssetManager::Recolor_Texture_One_Time, 32-bit surface path.
+    pub fn recolored(&self, name: &str, house: [f32; 3]) -> Self {
+        let mut out = self.clone();
+        let name = name.to_ascii_uppercase();
+        if name.starts_with("ZHCA") {
+            let target = rgb_to_hsv(house);
+            for pixel in out.rgba.as_chunks_mut::<4>().0 {
+                if pixel[3] != 255 {
+                    let mut hsv =
+                        rgb_to_hsv([pixel[0], pixel[1], pixel[2]].map(|v| f32::from(v) / 255.0));
+                    hsv[0] = target[0];
+                    hsv[1] *= target[1];
+                    let rgb = hsv_to_rgb(hsv);
+                    for i in 0..3 {
+                        pixel[i] = (rgb[i] * 255.0) as u8;
+                    }
+                }
+                pixel[3] = 255;
+            }
+        } else if name.starts_with("ZHCD") {
+            // Generated from W3DAssetManager.cpp houseColorScale; only the palette
+            // in the first sixteen pixels changes for the D convention.
+            const SCALE: [u16; 16] = [
+                255, 239, 223, 211, 195, 174, 167, 151, 135, 123, 107, 91, 79, 63, 47, 35,
+            ];
+            for (pixel, scale) in out.rgba.as_chunks_mut::<4>().0.iter_mut().zip(SCALE) {
+                for i in 0..3 {
+                    pixel[i] = (house[i] * f32::from(scale)) as u8;
+                }
+                pixel[3] = 255;
+            }
+        } else {
+            return out;
+        }
+        out.generate_mips();
+        out
+    }
+}
+fn rgb_to_hsv(rgb: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = rgb;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let hue = if d == 0.0 {
+        0.0
+    } else if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    [hue, if max == 0.0 { 0.0 } else { d / max }, max]
+}
+fn hsv_to_rgb([h, s, v]: [f32; 3]) -> [f32; 3] {
+    let c = v * s;
+    let x = c * (1.0 - ((h % 2.0) - 1.0).abs());
+    let m = v - c;
+    let rgb = match h as u32 {
+        0 => [c, x, 0.0],
+        1 => [x, c, 0.0],
+        2 => [0.0, c, x],
+        3 => [0.0, x, c],
+        4 => [x, 0.0, c],
+        _ => [c, 0.0, x],
+    };
+    rgb.map(|v| v + m)
 }
 
 /// `decode_dds` has already validated every stored level's bounds.
@@ -297,6 +398,48 @@ fn retain_dds_mips(image: &mut Image, data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Source-derived ZHCA binary alpha mask: hue/saturation change, brightness
+    /// stays, and every alpha becomes opaque before the new mip chain is built.
+    #[test]
+    fn house_texture_mask_recolors_before_rectangular_mips() {
+        let source = image(
+            "synthetic",
+            4,
+            1,
+            1,
+            vec![128, 0, 0, 0, 128, 0, 0, 254, 128, 0, 0, 255, 64, 64, 64, 0],
+        );
+        let colored = source.recolored("zhca_test.tga", [0.0, 1.0, 0.0]);
+        assert_eq!(
+            colored.rgba,
+            [
+                0, 128, 0, 255, 0, 128, 0, 255, 128, 0, 0, 255, 64, 64, 64, 255
+            ]
+        );
+        assert_eq!(
+            source.rgba[3], 0,
+            "the source texture remains shared and unchanged"
+        );
+        assert_eq!(colored.decoded_mip_count, 3);
+        assert_eq!(colored.lower_mips[0], [0, 128, 0, 255, 96, 32, 32, 255]);
+        assert_eq!(colored.lower_mips[1], [48, 80, 16, 255]);
+        let gray = source.recolored("ZHCA_test.tga", [0.5; 3]);
+        assert_eq!(&gray.rgba[..4], &[128, 128, 128, 255]);
+    }
+
+    /// Source-derived Remap_Palette's palette-only mode changes sixteen pixels,
+    /// retaining the rest of a ZHCD texture rather than tinting the entire surface.
+    #[test]
+    fn house_palette_changes_only_the_first_sixteen_pixels() {
+        let source = image("synthetic", 32, 1, 1, [10, 20, 30, 40].repeat(32));
+        let colored = source.recolored("ZHCD_test.tga", [1.0, 0.0, 0.0]);
+        assert_eq!(&colored.rgba[..8], &[255, 0, 0, 255, 239, 0, 0, 255]);
+        assert_eq!(&colored.rgba[60..64], &[35, 0, 0, 255]);
+        assert_eq!(&colored.rgba[64..], &source.rgba[64..]);
+        assert_eq!(colored.lower_mips.len(), 5);
+        assert_eq!(source.recolored("ordinary.tga", [1.0; 3]).rgba, source.rgba);
+    }
 
     /// Synthetic DDS levels with different colors and opacity ensure the loader
     /// retains stored content, including sub-block levels, rather than averaging.

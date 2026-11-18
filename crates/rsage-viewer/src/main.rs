@@ -1171,6 +1171,12 @@ fn prepare(
     let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     let camera = player.control_bar.camera;
+    view.house_colors = player
+        .control_bar
+        .multiplayer_colors
+        .values()
+        .map(|c| c.map(|v| v as f32 / 255.0))
+        .collect();
     view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
     load_auxiliary_models(vfs, &player, &mut view)?;
     view.inspect = inspect;
@@ -3289,6 +3295,16 @@ mod installed_team_preparation {
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
         let expected = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
         let (player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        assert_eq!(
+            player.control_bar.infantry_light,
+            [100.0, 100.0, 200.0, 200.0]
+        );
+        assert!(!view.house_colors.is_empty());
+        assert!(
+            view.static_models
+                .iter()
+                .any(|m| m.plan.batches.iter().any(|b| b.mapper.kind == 4))
+        );
         std::fs::remove_file(path).unwrap();
         assert_eq!(
             expected.initial.core().checksum(),

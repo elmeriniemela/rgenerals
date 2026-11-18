@@ -164,9 +164,144 @@ impl Lights {
     }
 }
 
+/// Source-derived `LightEnvironmentClass`: object-center attenuation, weak diffuse
+/// folded into ambient, then the four strongest light contributions. Unlike
+/// the terrain path this considers every enabled dynamic light.
+pub fn environment(
+    globals: &[[f32; 4]],
+    center: [f32; 3],
+    radius: f32,
+    dynamic: &[Light],
+    infantry: f32,
+    receives: bool,
+) -> [[f32; 4]; 13] {
+    let mut out = [[0.0; 4]; 13];
+    out[0] = globals[0];
+    // Rank, diffuse, direction/point position and outer radius, point ambient and inner radius.
+    struct Contribution {
+        strength: f32,
+        diffuse: [f32; 4],
+        ray: [f32; 4],
+        point: [f32; 4],
+    }
+    let mut contributions = vec![];
+    for i in 0..3 {
+        let d: [f32; 4] = std::array::from_fn(|k| {
+            if k < 3 {
+                (globals[1 + i][k] * infantry).min(1.0)
+            } else {
+                0.0
+            }
+        });
+        if d[..3].iter().all(|c| *c < 0.05) {
+            continue;
+        }
+        let strength = d.iter().map(|c| c * c).sum();
+        contributions.push(Contribution {
+            strength,
+            diffuse: d,
+            ray: globals[4 + i],
+            point: [0.0; 4],
+        });
+    }
+    if receives {
+        for light in dynamic
+            .iter()
+            .filter(|l| l.enabled && l.color.iter().any(|c| *c >= 0.05))
+        {
+            let delta = [
+                light.position[0] - center[0],
+                light.position[2] - center[1],
+                light.position[1] - center[2],
+            ];
+            let distance = delta.iter().map(|c| c * c).sum::<f32>().sqrt();
+            if distance > light.end + radius {
+                continue;
+            }
+            let attenuation = if distance <= light.start {
+                1.0
+            } else if distance >= light.end {
+                0.0
+            } else {
+                (light.end - distance) / (light.end - light.start)
+            };
+            let weak = light.color.iter().map(|c| c * c).sum::<f32>() <= 0.25;
+            for (i, c) in light.color.iter().enumerate() {
+                out[0][i] += c * attenuation * if weak { 2.0 } else { 1.0 };
+            }
+            let strength = if weak {
+                0.0
+            } else {
+                light.color.iter().map(|c| (c * attenuation).powi(2)).sum()
+            };
+            let color = [light.color[0], light.color[1], light.color[2], 0.0];
+            contributions.push(Contribution {
+                strength,
+                diffuse: color,
+                ray: [
+                    light.position[0],
+                    light.position[2],
+                    light.position[1],
+                    light.end,
+                ],
+                point: [light.color[0], light.color[1], light.color[2], light.start],
+            });
+        }
+    }
+    contributions.sort_by(|a, b| b.strength.total_cmp(&a.strength));
+    for (i, contribution) in contributions.into_iter().take(4).enumerate() {
+        out[1 + i] = contribution.diffuse;
+        out[5 + i] = contribution.ray;
+        out[9 + i] = contribution.point;
+    }
+    for c in &mut out[0][..3] {
+        *c = c.clamp(0.0, 1.0);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Source-derived LightEnvironmentClass ranking and ambient folding. Equal
+    /// strength globals retain their order; point attenuation is left to DX8.
+    #[test]
+    fn model_lights_rank_at_the_center_and_preserve_point_parameters() {
+        let mut globals = [[0.0; 4]; 7];
+        globals[0] = [0.1, 0.1, 0.1, 0.0];
+        for i in 0..3 {
+            globals[1 + i] = [0.2, 0.0, 0.0, 0.0];
+            globals[4 + i][i] = 1.0;
+        }
+        let mut lights = Lights::default();
+        lights.pulse([0.0, 0.0, 0.0], &pulse(30.0, 0, 0), 30.0);
+        lights.list[0].color = [0.6, 0.0, 0.0];
+        let e = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, true);
+        assert_eq!(e[1], [0.6, 0.0, 0.0, 0.0]);
+        assert_eq!(e[5], [0.0, 0.0, 0.0, 31.0]);
+        assert_eq!(e[9], [0.6, 0.0, 0.0, 1.0]);
+        assert_eq!(e[6], globals[4]);
+        assert_eq!(e[7], globals[5]);
+        assert_eq!(e[8], globals[6]);
+        assert!((e[0][0] - 0.7).abs() < 1e-6);
+        lights.list[0].color = [0.2, 0.0, 0.0];
+        let weak = environment(&globals, [0.0; 3], 1.0, &lights.list, 0.5, true);
+        assert!(
+            (weak[0][0] - 0.5).abs() < 1e-6,
+            "weak diffuse is folded into ambient"
+        );
+        assert_eq!(
+            weak[1],
+            [0.1, 0.0, 0.0, 0.0],
+            "infantry scales global diffuse"
+        );
+        assert_eq!(weak[8][3], 31.0, "weak point lights still reach DX8");
+        let disabled = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, false);
+        assert_eq!(disabled[0], globals[0]);
+        let far = environment(&globals, [40.0, 0.0, 0.0], 1.0, &lights.list, 1.0, true);
+        assert_eq!(far, disabled, "sphere intersection culls remote pulses");
+    }
 
     /// `doTheDynamicLight` for one vertex, as `terrain.wgsl`'s `dynamic_light`: the static light plus each light's clamped N.L
     /// diffuse and its ambient, both scaled by the linear far attenuation, clamped.
