@@ -1158,9 +1158,11 @@ impl View {
             draws: vec![],
             key: model_key(player, o),
             position: p,
-            transform: core
-                .object_transform(actor.id)
-                .unwrap_or(rsage_sim::matrix::IDENTITY),
+            transform: player.sway.apply(
+                actor.id,
+                core.object_transform(actor.id)
+                    .unwrap_or(rsage_sim::matrix::IDENTITY),
+            ),
             health: actor.health,
             max_health: player.world.max_health(actor.id),
             sink,

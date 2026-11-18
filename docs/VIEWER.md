@@ -128,7 +128,15 @@ everything; the segment line's subdivision noise and intersection merging are no
 ported. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
 
 Units use the scenario templates' W3D models at authoritative positions and full
-body orientation, including missile pitch. Every further plain W3DModelDraw module
+body orientation, including missile pitch. A HOVER or WINGS current locomotor (jets,
+helicopters) also sways the drawn body once per logic frame:
+`Drawable::calcPhysicsXformHoverOrWings` springs and damps pitch and roll from the
+forward and lateral velocity and acceleration and the climb angle with the locomotor's
+stiffness, damping, factor and pitch-limit fields, adds the rudder/elevator correction
+wobble, and `applyPhysicsXform` turns the model by it, never while DISABLED_HELD (local
+integration `comanche_body_sways_while_flying`). The sway moves the model only; bone
+effects keep the logic transform. The treads, wheels, motorcycle and thrust
+client xforms are not ported. Every further plain W3DModelDraw module
 with a default model draws with its object (building lights, dishes, the power plant's
 control rods), bind-posed. Once PowerPlantUpgrade's TriggeredBy upgrade is complete,
 `PowerPlantUpdate::extendRods` plays the POWER_PLANT_UPGRADING clip from its first

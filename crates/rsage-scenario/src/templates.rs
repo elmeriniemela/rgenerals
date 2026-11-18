@@ -1506,6 +1506,45 @@ impl Store {
                     preferred_height: scalar("PreferredHeight", 0.0)?,
                     preferred_height_damping: scalar("PreferredHeightDamping", 1.0)?,
                     speed_limit_z: scalar("SpeedLimitZ", 999_999.0)?,
+                    sway: {
+                        let d = rsage_sim::locomotor::Sway::default();
+                        rsage_sim::locomotor::Sway {
+                            accel_pitch_limit: scalar(
+                                "AccelerationPitchLimit",
+                                d.accel_pitch_limit,
+                            )?,
+                            decel_pitch_limit: scalar(
+                                "DecelerationPitchLimit",
+                                d.decel_pitch_limit,
+                            )?,
+                            pitch_stiffness: scalar("PitchStiffness", d.pitch_stiffness)?,
+                            roll_stiffness: scalar("RollStiffness", d.roll_stiffness)?,
+                            pitch_damping: scalar("PitchDamping", d.pitch_damping)?,
+                            roll_damping: scalar("RollDamping", d.roll_damping)?,
+                            pitch_by_z_vel: scalar(
+                                "PitchInDirectionOfZVelFactor",
+                                d.pitch_by_z_vel,
+                            )?,
+                            forward_vel: scalar("ForwardVelocityPitchFactor", d.forward_vel)?,
+                            lateral_vel: scalar("LateralVelocityRollFactor", d.lateral_vel)?,
+                            forward_accel: scalar(
+                                "ForwardAccelerationPitchFactor",
+                                d.forward_accel,
+                            )?,
+                            lateral_accel: scalar(
+                                "LateralAccelerationRollFactor",
+                                d.lateral_accel,
+                            )?,
+                            uniform_axial_damping: scalar(
+                                "UniformAxialDamping",
+                                d.uniform_axial_damping,
+                            )?,
+                            rudder_degree: scalar("RudderCorrectionDegree", d.rudder_degree)?,
+                            rudder_rate: scalar("RudderCorrectionRate", d.rudder_rate)?,
+                            elevator_degree: scalar("ElevatorCorrectionDegree", d.elevator_degree)?,
+                            elevator_rate: scalar("ElevatorCorrectionRate", d.elevator_rate)?,
+                        }
+                    },
                     wings: wings
                         .then(|| -> Result<_> {
                             Ok(rsage_sim::locomotor::Wings {

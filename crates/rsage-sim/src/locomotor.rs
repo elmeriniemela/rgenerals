@@ -66,7 +66,8 @@ pub struct Thrust {
 }
 /// Airborne HOVER controller inputs: `moveTowardsPositionHover` (OTHER motion, zero
 /// minimum speed) and `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water
-/// surfaces, ultra-accurate/precise-Z landing modes and pitch/roll are unported.
+/// surfaces and ultra-accurate/precise-Z landing modes are unported; pitch/roll is
+/// client presentation (`sway`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Air {
@@ -79,6 +80,65 @@ pub struct Air {
     /// ported yet; only the taxiing set moves a jet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wings: Option<Wings>,
+    /// The client-only body sway of `Drawable::calcPhysicsXformHoverOrWings`.
+    #[serde(default)]
+    pub sway: Sway,
+}
+/// LocomotorTemplate's pitch/roll presentation fields (angles in radians). Only the
+/// client reads them; the simulation never does.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Sway {
+    pub accel_pitch_limit: f32,
+    pub decel_pitch_limit: f32,
+    pub pitch_stiffness: f32,
+    pub roll_stiffness: f32,
+    pub pitch_damping: f32,
+    pub roll_damping: f32,
+    pub pitch_by_z_vel: f32,
+    pub forward_vel: f32,
+    pub lateral_vel: f32,
+    pub forward_accel: f32,
+    pub lateral_accel: f32,
+    pub uniform_axial_damping: f32,
+    pub rudder_degree: f32,
+    pub rudder_rate: f32,
+    pub elevator_degree: f32,
+    pub elevator_rate: f32,
+}
+/// The LocomotorTemplate constructor's defaults.
+impl Default for Sway {
+    fn default() -> Self {
+        Self {
+            accel_pitch_limit: 0.0,
+            decel_pitch_limit: 0.0,
+            pitch_stiffness: 0.1,
+            roll_stiffness: 0.1,
+            pitch_damping: 0.9,
+            roll_damping: 0.9,
+            pitch_by_z_vel: 0.0,
+            forward_vel: 0.0,
+            lateral_vel: 0.0,
+            forward_accel: 0.0,
+            lateral_accel: 0.0,
+            uniform_axial_damping: 1.0,
+            rudder_degree: 0.0,
+            rudder_rate: 0.0,
+            elevator_degree: 0.0,
+            elevator_rate: 0.0,
+        }
+    }
+}
+/// One frame's `calcPhysicsXformHoverOrWings` inputs (`World::client_physics`).
+#[derive(Debug, Clone, Copy)]
+pub struct ClientPhysics<'a> {
+    pub sway: &'a Sway,
+    /// `getUnitDirectionVector2D`.
+    pub direction: [f32; 2],
+    pub velocity: [f32; 3],
+    /// `getAcceleration`: last frame's acceleration.
+    pub acceleration: [f32; 3],
+    pub motive: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]

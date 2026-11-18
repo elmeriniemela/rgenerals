@@ -31,6 +31,8 @@ pub struct Playback {
     pub props: crate::prop::Props,
     /// Tread and tire marks (presentation only).
     pub tracks: crate::tracks::Tracks,
+    /// Jet and helicopter body sway (presentation only).
+    pub sway: crate::sway::Sway,
     /// Host timing of the ticks since the frame last took them (presentation only).
     pub laps: crate::perf::Laps,
     pub stepped: u32,
@@ -66,6 +68,7 @@ impl Playback {
             forest: Default::default(),
             props: Default::default(),
             tracks: Default::default(),
+            sway: Default::default(),
             laps: Default::default(),
             stepped: 0,
             worst_step: Duration::ZERO,
@@ -103,6 +106,7 @@ impl Playback {
         self.forest.reset();
         self.props.reset();
         self.tracks.reset();
+        self.sway.reset();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -158,6 +162,7 @@ impl Playback {
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);
         self.laps.lap("tracks");
+        self.sway.step(self.world.core());
         let inputs = crate::draw_state::Inputs::new(&self.world, self.local);
         for (_, binding) in &mut self.model_states {
             binding.step(&self.world, &inputs);

@@ -23,6 +23,7 @@ mod scene;
 mod scorch;
 mod shadow;
 mod sounds;
+mod sway;
 mod terrain;
 mod tracks;
 mod tree;
@@ -1780,6 +1781,51 @@ mod installed_shadow_poses {
 
 #[cfg(test)]
 mod installed_team_preparation {
+    /// Local integration: a stock Comanche lifting off and flying to the side tilts
+    /// its drawn body (calcPhysicsXformHoverOrWings) while the authoritative
+    /// transform stays level, and the tilt settles once it hovers.
+    #[test]
+    fn comanche_body_sways_while_flying() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 600,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleComanche",
+                "position": [350.0, 500.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 5, "player": 1, "message": {"type": "do_move_to", "position": [350.0, 800.0, 0.0]}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let tilt = |player: &crate::playback::Playback| {
+            let core = player.world.core();
+            let logic = core.object_transform(1).unwrap();
+            let drawn = player.sway.apply(1, logic);
+            // The drawn up axis leans away from the logic one.
+            let [a, b] = [logic, drawn].map(|m| m.rotate_vector([0.0, 0.0, 1.0]));
+            (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+                .clamp(-1.0, 1.0)
+                .acos()
+        };
+        let mut most: f32 = 0.0;
+        while player.world.tick() < 300 {
+            player.single_step();
+            most = most.max(tilt(&player));
+        }
+        assert!(most > 0.1, "{most}");
+        while player.world.tick() < 600 {
+            player.single_step();
+        }
+        assert!(tilt(&player) < 0.005, "{}", tilt(&player));
+    }
     /// Local integration: source-derived condition matching/poses on Tournament
     /// Desert, without a window, device, viewer mode or persistent scenario fixture.
     #[test]

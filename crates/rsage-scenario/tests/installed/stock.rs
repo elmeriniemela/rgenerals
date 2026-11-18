@@ -259,3 +259,44 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
             .contains(&"USA Attack Sequence Center1".to_string())
     );
 }
+
+/// Source-derived (LocomotorTemplate fields): the Raptor's WINGS and the Comanche's
+/// HOVER locomotors carry their client body sway; unset fields keep the defaults.
+#[test]
+fn stock_aircraft_locomotors_carry_their_body_sway() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let sway = |unit| {
+        store
+            .ground_locomotor(unit)
+            .unwrap()
+            .air
+            .map(|a| a.sway)
+            .unwrap()
+    };
+    let raptor = sway("AmericaJetRaptor");
+    assert_eq!(
+        [
+            raptor.pitch_by_z_vel,
+            raptor.pitch_stiffness,
+            raptor.roll_stiffness,
+            raptor.pitch_damping,
+            raptor.roll_damping,
+            raptor.lateral_vel,
+            raptor.uniform_axial_damping,
+        ],
+        [1.0, 0.5, 0.4, 0.9, 0.8, 0.2, 1.0]
+    );
+    let comanche = sway("AmericaVehicleComanche");
+    assert_eq!(
+        [
+            comanche.pitch_stiffness,
+            comanche.roll_stiffness,
+            comanche.forward_vel,
+            comanche.lateral_vel,
+        ],
+        [0.5, 0.1, -0.05, 0.1]
+    );
+}

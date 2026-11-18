@@ -3353,6 +3353,27 @@ impl World {
         self.physics = modules;
         Ok(())
     }
+    /// `Drawable::calcPhysicsXform` inputs for a HOVER or WINGS current locomotor;
+    /// None for other appearances and while DISABLED_HELD (`applyPhysicsXform`).
+    pub fn client_physics(&self, id: u32) -> Option<crate::locomotor::ClientPhysics<'_>> {
+        let air = self.locomotors.get(&id)?.definition().air.as_ref()?;
+        let (_, physics) = self.physics.get(&id)?;
+        if self.object(id)?.held {
+            return None;
+        }
+        let angle = self.orientation(id)?;
+        let state = physics.snapshot();
+        Some(crate::locomotor::ClientPhysics {
+            sway: &air.sway,
+            direction: [
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            ],
+            velocity: state.velocity,
+            acceleration: state.previous_acceleration,
+            motive: physics.motive(self.tick),
+        })
+    }
     pub fn physics_report(&self) -> Option<crate::physics::Report> {
         self.physics_enabled.then(|| crate::physics::Report {
             objects: self
