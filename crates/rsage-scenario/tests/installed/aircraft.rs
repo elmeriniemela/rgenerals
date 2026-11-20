@@ -194,8 +194,11 @@ fn raptor_takeoff() {
         ],
         "expect": [
             {"tick": 10, "object": 1, "see": "Two Raptors are queued ($1400 each)", "money": 2200, "queued": 2},
-            {"tick": 700, "object": 3, "see": "The first Raptor rests in parking space 1", "state": "AI_IDLE", "near": [429, 524], "within": 2},
+            {"tick": 700, "object": 3, "see": "The first Raptor rests in parking space 1, drawn on the tarmac 5 above the ground", "state": "AI_IDLE", "near": [429, 524], "within": 2, "altitude": 0, "drawn_altitude": 5},
             {"tick": 1050, "object": 3, "see": "Airborne, it circles its destination", "state": "AI_IDLE", "near": [1100, 600], "within": 40},
+            {"tick": 1120, "object": 3, "see": "It keeps flying its 100-unit circle instead of hanging in the air", "state": "AI_IDLE", "near": [1138, 512], "within": 10},
+            {"tick": 1195, "object": 3, "see": "Half a lap later it is on the far side", "state": "AI_IDLE", "near": [1008, 600], "within": 10},
+
             {"tick": 1400, "object": 4, "see": "The second Raptor rests in parking space 2", "state": "AI_IDLE", "near": [460, 524], "within": 2},
         ],
     }));
@@ -1072,4 +1075,61 @@ fn stealth_fighter_busts_a_bunker() {
             "expect": expect,
         }));
     }
+}
+
+/// Stop follows JetAIUpdate::aiDoCommand: given during takeoff it waits for the climb,
+/// then sends the airborne Raptor home without attacking; given while the landed
+/// Raptor turns into its space, it waits until the Raptor faces its space.
+#[test]
+fn stopping_a_raptor_sends_it_home_and_lets_it_park() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaPowerPlant", [1100.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [781, 1, {"type": "do_attack_object", "target": 3}],
+            [900, 1, {"type": "do_stop"}],
+            [1190, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 4, "see": "Stopped while taking off", "state": "TAKING_OFF"},
+            {"tick": 940, "object": 4, "see": "It still climbs away", "state": "TAKING_OFF", "altitude": 23},
+            {"tick": 1100, "object": 4, "see": "It lands without attacking", "near": [466, 451], "within": 5, "shots": 0},
+            {"tick": 1180, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
+            {"tick": 1230, "object": 4, "see": "Stopped mid-turn, it still faces out of its hangar", "state": "AI_IDLE", "near": [429, 523], "within": 2, "facing": 270},
+        ],
+    }));
+}
+
+/// A Raptor ordered to a point inside its turning circle passes it to one side. WINGS
+/// never brake (Locomotor::locoUpdate_moveTowardsPosition), so it keeps flying and circles
+/// the point instead of hanging in the air and spinning on the spot.
+#[test]
+fn raptor_ordered_inside_its_turn_keeps_flying() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [781, 1, {"type": "do_move_to", "position": [1100.0, 600.0, 0.0]}],
+            [1120, 1, {"type": "do_move_to", "position": [1110.0, 560.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1120, "object": 3, "see": "Circling east of the first destination", "near": [1138, 512], "within": 10},
+            {"tick": 1150, "object": 3, "see": "Too close to reach in its turn, it passes the new point", "state": "AI_IDLE", "near": [1066, 562], "within": 10},
+            {"tick": 1222, "object": 3, "see": "Still flying, it swings around the point", "state": "AI_IDLE", "near": [1166, 555], "within": 10, "altitude": 100},
+            {"tick": 1294, "object": 3, "see": "And keeps circling", "state": "AI_IDLE", "near": [1048, 460], "within": 10},
+        ],
+    }));
 }

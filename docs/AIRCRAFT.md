@@ -54,7 +54,10 @@ JetAIStateMachine states.
 | Reload | `JetOrHeliReloadAmmoState`: the longest reload biased by emptiness, clips refilled in proportion | `jet_reload_update` |
 | Delete | `JetAIUpdate::onDelete` releases the space | `destroy` |
 
-`aircraft::raptor_takeoff` covers two Raptors filling spaces 1 and 2. Weapons with
+`aircraft::raptor_takeoff` covers two Raptors filling spaces 1 and 2. Each JetAIUpdate
+update lifts the drawable (`setInstanceMatrix`) to MinHeight above the terrain while the
+jet is in a JetAIUpdate state, on the ground or without air locomotion, so parked and
+taxiing jets sit on the tarmac; the landing-deck offset (carriers) is not ported. Weapons with
 `AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
 
 ## Runway jets: takeoff and flight
@@ -89,6 +92,12 @@ RETURNING_FOR_LANDING with the order as its pending command, reloads, takes off 
 and resumes it. `aircraft::raptor_guard_reloads_and_returns`,
 `script_raptor_hunt_reloads_and_returns` and `script_raptor_area_guard_reloads_and_returns`
 cover the three orders. Object guards and AICMD_GUARD_RETALIATE are not ported.
+
+Stop (AICMD_IDLE) also goes through `aiDoCommand`: while taking off, landing or turning
+into its space the jet stores it as pending, while reloading it finishes reloading first,
+and an airborne jet (not helipad-produced) clears its orders and runs
+RETURNING_FOR_LANDING. `aircraft::stopping_a_raptor_sends_it_home_and_lets_it_park`
+covers stops during takeoff and while turning into the space.
 
 Parked healing follows `ParkingPlaceBehavior::setHealee`/`update`: while idle or
 reloading, a jet on the ground (no air locomotion) is listed on its producer airfield,
@@ -177,8 +186,7 @@ attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fight
 ## Not ported
 
 Better-parking-space reassignment, aircraft carriers,
-landing on an airfield (`doLandingCommand`), the minimum-height draw
-offset, lockon; in the death spiral the blade bone position
+landing on an airfield (`doLandingCommand`), lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge
 layers, the smoke trail, FX lists and sounds. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn

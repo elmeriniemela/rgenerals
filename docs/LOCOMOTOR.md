@@ -111,6 +111,11 @@ pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 The viewer draws the Chinook in its static bind pose; rotor animation is unported.
 
+`locoUpdate_moveTowardsPosition` clears braking for WINGS before publishing the
+object's BRAKING status, so a jet that passes its goal to one side keeps flying and
+circles it; braking would freeze its XY position in the air
+(`aircraft::raptor_ordered_inside_its_turn_keeps_flying`).
+
 WINGS also accepts RELATIVE_TO_HIGHEST_LAYER for the Hellfire drone (highest layer
 is ground until bridges are ported). SET_PANIC supplies the Battle Drone's repair
 movement; PRECISE_Z_POS can be toggled independently of ULTRA_ACCURATE, and

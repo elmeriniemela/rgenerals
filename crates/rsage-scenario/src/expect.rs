@@ -23,6 +23,10 @@ pub struct Expectation {
     /// Height above the logical terrain, within one unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub altitude: Option<f32>,
+    /// The drawn model's height above the logical terrain (altitude plus the
+    /// drawable's instance lift), within one unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_altitude: Option<f32>,
     /// Orientation in degrees (counterclockwise from +x), within five degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facing: Option<f32>,
@@ -262,6 +266,10 @@ impl Checker {
                     && e.altitude.is_none_or(|a| {
                         altitude_above_ground.is_some_and(|h| (h - a).abs() <= 1.0)
                     })
+                    && e.drawn_altitude.is_none_or(|a| {
+                        altitude_above_ground
+                            .is_some_and(|h| (h + object.conditions.instance_z - a).abs() <= 1.0)
+                    })
                     && e.facing.is_none_or(|f| {
                         world.core().orientation(e.object).is_some_and(|a| {
                             let d = (a.to_degrees() - f).rem_euclid(360.0);
@@ -311,6 +319,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
             && (e.state.is_some()
                 || e.near.is_some()
                 || e.altitude.is_some()
+                || e.drawn_altitude.is_some()
                 || e.facing.is_some()
                 || e.health.is_some()
                 || e.shots.is_some()
@@ -412,6 +421,15 @@ pub fn describe(world: &World, id: u32) -> String {
     );
     if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
         observed.push_str(&format!(" altitude {h:.1}"));
+    }
+    if let Some(a) = world.core().orientation(id) {
+        observed.push_str(&format!(" facing {:.0}", a.to_degrees().rem_euclid(360.0)));
+    }
+    if object.conditions.instance_z != 0.0 {
+        observed.push_str(&format!(
+            " drawn {:.1} higher",
+            object.conditions.instance_z
+        ));
     }
     if defeated {
         observed.push_str(" owner defeated");

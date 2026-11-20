@@ -186,6 +186,8 @@ impl World {
                             self.guard_area_order(id, area, center)
                         }
                         JetCommand::Hunt => self.hunt_order(id, source),
+                        // Stops are not held by the hacker.
+                        JetCommand::Idle => {}
                         JetCommand::Attack(t) => {
                             self.command(id, source, |ai, view, rng, effects, _, ctx| {
                                 ai.attack_object(

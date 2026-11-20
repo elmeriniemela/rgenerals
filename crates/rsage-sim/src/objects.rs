@@ -1210,6 +1210,9 @@ pub enum WeaponCondition {
     Reloading,
     PreAttack,
 }
+fn no_lift(z: &f32) -> bool {
+    *z == 0.0
+}
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Conditions {
     pub attacking: bool,
@@ -1233,6 +1236,9 @@ pub struct Conditions {
     /// JetAIUpdate's published pre-base-AI exhaust predicate.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jet_exhaust: bool,
+    /// JetAIUpdate's drawable instance matrix: a local Z lift up to MinHeight.
+    #[serde(skip_serializing_if = "no_lift")]
+    pub instance_z: f32,
     /// JetAIUpdate/SpectreGunshipUpdate friend_enableAfterburners events.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jet_afterburner: bool,
@@ -1544,6 +1550,8 @@ pub(super) enum JetCommand {
     /// A script's area guard: the trigger area and its center point.
     GuardArea(usize, [f32; 3]),
     Hunt,
+    /// AICMD_IDLE (a stop).
+    Idle,
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -3721,7 +3729,24 @@ impl World {
             set_pending(self);
             return true;
         }
-        if !jet.allow_air_loco {
+        let idle = matches!(cmd, JetCommand::Idle);
+        // Told to idle while reloading: keep reloading, idle afterward.
+        if idle && ai.state() == Some(ai::jet::RELOAD_AMMO) {
+            set_pending(self);
+            return true;
+        }
+        // Told to idle in the air: go home and land.
+        if idle
+            && o.airborne_target
+            && !self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD")
+        {
+            self.jet_rehome_for_landing(index);
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.jet_return_for_landing(view, id, rng, effects, ctx)
+            });
+            return true;
+        }
+        if !jet.allow_air_loco && !idle {
             set_pending(self);
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.jet_take_off(view, id, rng, effects, ctx)
@@ -4033,6 +4058,27 @@ impl World {
             }
             JetCommand::GuardArea(area, center) => self.guard_area_order(id, area, center),
             JetCommand::Hunt => self.hunt_order(id, source),
+            JetCommand::Idle => {
+                self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    ai.idle(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        false,
+                        forbid_player_commands,
+                        source,
+                    )
+                });
+            }
             JetCommand::MoveTo(position) => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {
@@ -5641,6 +5687,8 @@ impl World {
                         .filter(|&(_, innate)| innate || o.can_stealth)
                         .filter(|_| !o.stealthed && now >= o.detected_until)
                         .map(|(delay, _)| delay);
+                    // JetAIUpdate::aiDoCommand may defer the stop or send the jet home.
+                    let gated = self.jet_gate(id, CommandSource::Player, JetCommand::Idle);
                     self.command(
                         id,
                         CommandSource::Player,
@@ -5652,16 +5700,17 @@ impl World {
                             else {
                                 unreachable!()
                             };
-                            let idled = ai.idle(
-                                view,
-                                id,
-                                rng,
-                                effects,
-                                ctx,
-                                projectile,
-                                forbid_player_commands,
-                                CommandSource::Player,
-                            );
+                            let idled = !gated
+                                && ai.idle(
+                                    view,
+                                    id,
+                                    rng,
+                                    effects,
+                                    ctx,
+                                    projectile,
+                                    forbid_player_commands,
+                                    CommandSource::Player,
+                                );
                             if let Some(delay) = stealth_delay {
                                 ai.delay_mood_for_stealth(now, delay, rng);
                             }
@@ -6201,7 +6250,28 @@ impl World {
         // JetAIUpdate publishes this after its idle branch and before base AI can
         // change locomotion/velocity. Do not reconstruct it from post-frame speed.
         if let Some(jet) = self.objects[index].as_ref().unwrap().jet {
-            let id = self.objects[index].as_ref().unwrap().actor.id;
+            let o = self.objects[index].as_ref().unwrap();
+            let id = o.actor.id;
+            // The drawable's instance matrix lifts a jet on the ground, or in any jet
+            // state, to MinHeight above the terrain (no landing-deck offset: carriers
+            // are not ported).
+            let min_height = self.jet_data(index).map_or(0.0, |d| d.min_height);
+            let in_jet_state = o.ai.as_ref().and_then(|a| a.state()).is_some_and(|s| {
+                (ai::jet::TAXI_FROM_HANGAR..=ai::jet::CIRCLING_DEAD_AIRFIELD).contains(&s)
+            });
+            let above = o.position[2] - self.ground_height(o.position[0], o.position[1]);
+            let above_terrain = above > 0.0;
+            let lift = if in_jet_state || !above_terrain || !jet.allow_air_loco {
+                let ht = if above_terrain { above } else { 0.0 };
+                if ht < min_height {
+                    min_height - ht
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            self.objects[index].as_mut().unwrap().conditions.instance_z = lift;
             let moving = self.physics.get(&id).is_some_and(|(_, p)| {
                 let v = p.snapshot().velocity;
                 (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() > 0.0

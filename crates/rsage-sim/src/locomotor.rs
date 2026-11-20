@@ -592,6 +592,15 @@ impl Locomotor {
                 blocked,
             };
         }
+        // WINGS never brake: braking would freeze their XY position in flight.
+        if self
+            .definition
+            .air
+            .as_ref()
+            .is_some_and(|a| a.wings.is_some())
+        {
+            self.state.braking = false;
+        }
         let was_braking = physics.locomotor_braking();
         self.state.turning = 0;
         if self.definition.allow_airborne_motive || !airborne {

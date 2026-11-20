@@ -1147,7 +1147,14 @@ impl View {
         o: &rsage_sim::objects::Object,
     ) -> Option<crate::ghost::Snapshot> {
         let core = player.world.core();
-        let p = actor.position?;
+        let transform = core
+            .object_transform(actor.id)
+            .unwrap_or(rsage_sim::matrix::IDENTITY);
+        // Drawable::setInstanceMatrix: a local Z translation after the object transform.
+        let lift = o.conditions.instance_z;
+        let p = actor
+            .position
+            .map(|p| std::array::from_fn(|i| p[i] + transform.0[i][2] * lift))?;
         let sink = self.construction_sink(player, actor.id, &model_key(player, o));
         let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)
@@ -1158,11 +1165,7 @@ impl View {
             draws: vec![],
             key: model_key(player, o),
             position: p,
-            transform: player.sway.apply(
-                actor.id,
-                core.object_transform(actor.id)
-                    .unwrap_or(rsage_sim::matrix::IDENTITY),
-            ),
+            transform: player.sway.apply(actor.id, transform),
             health: actor.health,
             max_health: player.world.max_health(actor.id),
             sink,
