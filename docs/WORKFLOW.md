@@ -23,8 +23,8 @@ CI without game data skips them. When a profile exists, loading and mount failur
 must still fail the test.
 Before committing Rust changes, run `cargo fmt --all --check` and
 `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for each changed
-crate; `--all-targets` also lints test modules, as CI does. Repeat only checks
-affected by later changes or failures.
+crate; `--all-targets` also lints test modules, as CI does. Run these once per
+batch, before committing, not after each edit ([Work cadence](#work-cadence)).
 
 Agents never run the whole `installed` binary. Until CI runs with game data,
 the user runs it when reviewing a batch of commits:
@@ -107,11 +107,24 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 
 ## Work cadence
 
-1. Read the relevant original source and implement the behavior in the active path.
-2. Add focused tests for changed behavior and applicable failure, interruption,
-   removal and accounting cases. Run the specific checks above.
-3. Update the owning documents, and NEXT when the following task changes; keep
-   history in the commit message.
+Work in large batches. Each task should land a whole player-visible feature or a
+group of related fixes, not one small refinement at a time.
+
+1. Read all the original source the task needs up front, then implement the whole
+   change across every affected crate in one pass. Do not stop to build or test
+   after each edit; use `cargo check` only when the type errors would otherwise
+   pile up.
+2. Write the focused tests for all changed behavior and applicable failure,
+   interruption, removal and accounting cases together, then run the specific
+   checks above once for the batch. Fix failures, and rerun only the checks they
+   affect.
+3. Update the owning documents, and NEXT when the following task changes, then
+   make one commit for the batch (split only unrelated changes); keep history in
+   the commit message.
+
+Skip cosmetic polish, speculative refactors and repeated re-verification of
+unchanged code. Fold small follow-up fixes into the next batch instead of
+committing them alone.
 
 ## Documentation ownership
 
