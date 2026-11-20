@@ -223,7 +223,7 @@ impl Pathfinder {
             self.closed = self.put_on_closed_list(parent, self.closed);
             let s = [self.x_index(parent), self.y_index(parent)];
             let e = [self.x_index(goal), self.y_index(goal)];
-            self.iterate_cells_along_line(s, e, |pf, prev, to, x, y| {
+            self.iterate_cells_along_line(s, e, LAYER_GROUND, |pf, prev, to, x, y| {
                 let Some(prev) = prev else {
                     return 0;
                 };
@@ -348,7 +348,7 @@ impl Pathfinder {
         if !self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent)) {
             self.tunneling = true;
         }
-        let (ok, info) = self.check_for_movement(&ctx, start, radius, center, false);
+        let (ok, info) = self.check_for_movement(&ctx, start, radius, center, false, LAYER_GROUND);
         if !ok || info.enemy_fixed {
             self.tunneling = true;
         }
@@ -390,7 +390,7 @@ impl Pathfinder {
             if parent == goal {
                 if closest.is_some()
                     && !mover.can_path_through_units
-                    && !self.check_destination(&ctx, coord, radius, center)
+                    && !self.check_destination(&ctx, coord, LAYER_GROUND, radius, center)
                 {
                     found_goal = true;
                     continue;
@@ -406,7 +406,7 @@ impl Pathfinder {
             let dx = (self.x_index(goal) - coord[0]).abs() as f32;
             let dy = (self.y_index(goal) - coord[1]).abs() as f32;
             if !self.tunneling
-                && self.check_destination(&ctx, coord, radius, center)
+                && self.check_destination(&ctx, coord, LAYER_GROUND, radius, center)
                 && (!started_stuck
                     || self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent)))
             {

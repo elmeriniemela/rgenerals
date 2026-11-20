@@ -291,6 +291,15 @@ struct ModelInstance {
     let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
     return vec4<f32>(texel.rgb * in.color * fog, texel.a);
 }
+// drawBridges: the bridge texture times the static terrain light (alpha tested at
+// 0x60), the cloud texture in stage 1, then the shroud pass.
+@fragment fn fs_bridge(in: Out) -> @location(0) vec4<f32> {
+    let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
+    if texel.a < 96.0 / 255.0 { discard; }
+    let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
+    let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
+    return vec4<f32>(texel.rgb * in.color * cloud * fog, texel.a);
+}
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
     // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex
     // light, with its own alpha and triangulation over the primary terrain.

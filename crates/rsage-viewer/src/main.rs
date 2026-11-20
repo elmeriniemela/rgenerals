@@ -1502,6 +1502,25 @@ fn animated_templates(
     animated
 }
 
+/// W3DBridgeBuffer::loadBridges' pristine bridges in one mesh, each with its
+/// Roads.ini texture.
+fn bridge_meshes(
+    catalog: &rsage_assets::data::Catalog,
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    map: &rsage_assets::map::HeightMap,
+    ground: &dyn Fn(f32, f32) -> f32,
+) -> terrain::Bridges {
+    let mut mesh = rsage_scenario::bridge::Mesh::default();
+    let mut draws = vec![];
+    for (b, model) in rsage_scenario::bridge::load(catalog, vfs, &map.world.objects, ground) {
+        let range = mesh.add(&b.layout, &model, b.info.from, b.info.to);
+        let image = rsage_assets::texture::load_mipmapped(vfs, &b.template.textures[0])
+            .ok()
+            .map(|t| t.image);
+        draws.push((range, image));
+    }
+    (mesh, draws)
+}
 /// The scenario prepared with everything the live viewer presents (particles, roads,
 /// trees, decals, shadows, tracks); shared by the viewer and headless frame budgets.
 fn present(
@@ -1556,7 +1575,10 @@ fn present(
             .is_some_and(|l| l.time_of_day == 4),
     );
     player.props = terrain.props.clone();
-    terrain.water = water::Water::load(&catalog, vfs, &terrain.map.terrain);
+    let overrides = water::map_overrides(vfs, &terrain.map.path);
+    terrain.water = water::Water::load(&catalog, &overrides, vfs, &terrain.map.terrain);
+    terrain.sky_box = water::sky_box(&catalog, &overrides, vfs);
+    terrain.bridges = bridge_meshes(&catalog, vfs, &terrain.map.terrain, &ground);
 
     terrain.decals = decal::kinds(&catalog, &player.templates, &mut |model| {
         let m =

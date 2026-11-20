@@ -78,7 +78,8 @@ predicates, `checkDestination`, `internalFindPath`'s goal re-zoning, the dozer
 allowance and `attackBlockedByObstacleCallback` in the attack line of sight. A frame
 whose `m_nextFrameToCalculateZones` has come recalculates zones and processes no
 pathfind requests. `classifyFence` reads an uninitialized `cellBounds.hi`, so fences
-(and wall-layer removal) are explicit boundaries. Bridges, walls,
+(and wall-layer removal) are explicit boundaries. Bridge layers are described in
+[TERRAIN](TERRAIN.md#bridges); attack searches stay on the ground layer. Walls,
 crusher levels above zero and closest/patch/safe searches are not ported.
 
 ## Inspection and viewing

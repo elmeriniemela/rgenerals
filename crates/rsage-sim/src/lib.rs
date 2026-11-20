@@ -3,6 +3,7 @@ pub mod ai;
 pub mod armor;
 pub mod attack;
 pub mod bezier;
+pub mod bridge;
 pub mod command;
 pub mod construction;
 pub mod damage_types;

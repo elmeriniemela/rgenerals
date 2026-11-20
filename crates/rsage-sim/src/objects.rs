@@ -2339,7 +2339,7 @@ impl ai::World for View<'_> {
     fn above_terrain(&self, id: u32) -> bool {
         self.0
             .object(id)
-            .is_some_and(|o| o.position[2] > self.0.ground_height(o.position[0], o.position[1]))
+            .is_some_and(|o| self.0.height_above_terrain(o) > 0.0)
     }
     fn structure_height(&self, id: u32) -> Option<f32> {
         let o = self.0.object(id)?;
@@ -3496,6 +3496,14 @@ impl World {
             airborne: spec.locomotor.air.is_some() || self.jet_module(index),
             aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
             adjusts_aircraft_destination: spec.locomotor.air.is_some(),
+            layer: crate::route::LAYER_GROUND,
+            minor_radius: self.partition.as_ref().and_then(|p| p.entry(id)).map_or(
+                spec.bounding_radius,
+                |e| match e.geometry.shape {
+                    crate::partition::Shape::Box => e.geometry.minor,
+                    _ => e.geometry.major,
+                },
+            ),
         };
         let max_speed = locomotor.max_speed(false);
         self.objects[index]
@@ -3902,7 +3910,7 @@ impl World {
                 continue;
             }
             let landing = o.ai.as_ref().is_some_and(|a| a.jet_takeoff_or_landing());
-            let above = o.position[2] - self.ground_height(o.position[0], o.position[1]) > 0.0;
+            let above = self.height_above_terrain(o) > 0.0;
             if above && !landing {
                 continue;
             }
@@ -4341,6 +4349,7 @@ impl World {
             return Default::default();
         };
         let (position, angle) = (p.position, p.angle);
+        let layer = mover.map_or(crate::route::LAYER_GROUND, |m| m.layer);
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
         let allow_invalid = self.objects[index]
             .as_ref()
@@ -4357,13 +4366,11 @@ impl World {
                 blocked,
                 no_slow_down,
             } => {
-                let ground = self
-                    .terrain
-                    .as_ref()
-                    .unwrap()
-                    .sample(position[0], position[1])
-                    .unwrap()
-                    .height;
+                let ground =
+                    self.terrain
+                        .as_ref()
+                        .unwrap()
+                        .layer_height(position[0], position[1], layer);
                 let finder = self.pathfinder.as_ref().unwrap();
                 let r = loco.step_on_ground(
                     self.tick,
@@ -4396,13 +4403,11 @@ impl World {
                 return r.blocked;
             }
             LocoCommand::Maintain if loco.definition().air.is_some() => {
-                let ground = self
-                    .terrain
-                    .as_ref()
-                    .unwrap()
-                    .sample(position[0], position[1])
-                    .unwrap()
-                    .height;
+                let ground =
+                    self.terrain
+                        .as_ref()
+                        .unwrap()
+                        .layer_height(position[0], position[1], layer);
                 let turned =
                     loco.maintain_air(self.tick, position, angle, physics, ground, damaged);
                 let handle = *handle;
@@ -4413,13 +4418,11 @@ impl World {
                 self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
             }
             LocoCommand::Turn { angle: goal } => {
-                let ground = self
-                    .terrain
-                    .as_ref()
-                    .unwrap()
-                    .sample(position[0], position[1])
-                    .unwrap()
-                    .height;
+                let ground =
+                    self.terrain
+                        .as_ref()
+                        .unwrap()
+                        .layer_height(position[0], position[1], layer);
                 let (moved, turned) = loco
                     .move_towards_angle(self.tick, position, angle, goal, physics, ground, damaged);
                 let handle = *handle;
@@ -6122,6 +6125,10 @@ impl World {
             inputs.friction_when_airborne = l.definition().airborne_friction;
             inputs.braking = self.physics[&id].1.locomotor_braking();
         }
+        // PhysicsBehavior's ground is getLayerHeight on the object's layer.
+        let layer = self
+            .mover(index)
+            .map_or(crate::route::LAYER_GROUND, |m| m.layer);
         let in_freefall = self.physics[&id].1.snapshot().in_freefall;
         let result = self.physics.get_mut(&id).unwrap().1.step(
             self.tick,
@@ -6131,7 +6138,10 @@ impl World {
                 rsage_compat::numeric::sin(angle),
             ],
             inputs,
-            |x, y| terrain.sample(x, y).expect("finite core position").height,
+            |x, y| {
+                terrain.sample(x, y).expect("finite core position");
+                terrain.layer_height(x, y, layer)
+            },
         );
         if in_freefall && self.physics[&id].1.snapshot().was_airborne {
             let o = self.objects[index].as_mut().unwrap();
@@ -6259,7 +6269,7 @@ impl World {
             let in_jet_state = o.ai.as_ref().and_then(|a| a.state()).is_some_and(|s| {
                 (ai::jet::TAXI_FROM_HANGAR..=ai::jet::CIRCLING_DEAD_AIRFIELD).contains(&s)
             });
-            let above = o.position[2] - self.ground_height(o.position[0], o.position[1]);
+            let above = self.height_above_terrain(o);
             let above_terrain = above > 0.0;
             let lift = if in_jet_state || !above_terrain || !jet.allow_air_loco {
                 let ht = if above_terrain { above } else { 0.0 };
@@ -6382,9 +6392,7 @@ impl World {
         let Some(l) = self.locomotors.get(&o.actor.id) else {
             return;
         };
-        let p = o.position;
-        let airborne =
-            p[2] - self.ground_height(p[0], p[1]) > l.definition().airborne_targeting_height;
+        let airborne = self.height_above_terrain(o) > l.definition().airborne_targeting_height;
         self.objects[index].as_mut().unwrap().airborne_target = airborne;
     }
     /// SmartBombTargetHomingUpdate::update: while significantly above the terrain, x/y
@@ -6588,7 +6596,7 @@ impl World {
                     let gravity = self.retained.physics_defs[o.template]
                         .as_ref()
                         .map_or(-1.0, |d| d.gravity);
-                    let airborne = p[2] - self.ground_height(p[0], p[1]) > -9.0 * gravity;
+                    let airborne = self.height_above_terrain(o) > -9.0 * gravity;
                     if let Some(list) = if airborne { air } else { ground } {
                         self.create_ocl(&list, id);
                         // EjectPilotDie: VoiceEject (the owner hears it) and SoundEject.
@@ -7116,7 +7124,7 @@ impl World {
         j.roll_rate *= jet.roll_rate_delta;
         let mut destroyed = false;
         if j.on_ground_frame == 0 {
-            // Bridge layers are not ported: the height is above the terrain.
+            // A jet stays on the ground layer: the height is above the terrain.
             if position[2] - self.ground_height(position[0], position[1]) <= 0.0 {
                 self.sound_loop(
                     id,

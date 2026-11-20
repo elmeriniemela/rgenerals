@@ -921,6 +921,11 @@ pub struct Ghost<'a> {
     pub angle: f32,
     pub legal: bool,
 }
+/// W3DBridgeBuffer's shared mesh and each bridge's index range and texture.
+pub type Bridges = (
+    rsage_scenario::bridge::Mesh,
+    Vec<(std::ops::Range<u32>, Option<rsage_assets::texture::Image>)>,
+);
 pub struct View {
     pub fog: Fog,
     /// Decoded textures of the particle templates (uploaded with the GPU view).
@@ -931,6 +936,8 @@ pub struct View {
     pub forest: crate::tree::Forest,
     pub props: crate::prop::Props,
     pub water: crate::water::Water,
+    pub sky_box: Option<crate::water::SkyBox>,
+    pub bridges: Bridges,
     /// Per ThingTemplate index: its SHADOW_DECAL shadow.
     pub decals: Vec<Option<crate::decal::Decal>>,
     /// Decal shadow textures by lowercase name (no mips: FILTER_TYPE_NONE).
@@ -1002,6 +1009,8 @@ impl View {
             forest: Default::default(),
             props: Default::default(),
             water: Default::default(),
+            sky_box: None,
+            bridges: Default::default(),
             roads: Default::default(),
             track_images: Default::default(),
             decals: vec![],
@@ -1851,6 +1860,7 @@ impl View {
                 }),
             forest: &player.forest,
             props: self.prop_instances(player),
+            sky_box: self.sky_box_instance(player),
             water_frame: player.world.tick(),
             tracks: &player.tracks,
             decals: self.decal_shadows(player),
@@ -1883,6 +1893,30 @@ impl View {
                 dirty: self.terrain_dirty.clone(),
             }),
         }
+    }
+    /// WaterRenderObjClass::Render: while m_drawSkyBox, the sky box is centered on the
+    /// camera's XY at SkyBoxPositionZ, scaled by SkyBoxScale.
+    fn sky_box_instance(&self, player: &crate::playback::Playback) -> Vec<Instance> {
+        let Some(sky) = self.sky_box.as_ref() else {
+            return vec![];
+        };
+        let core = player.world.core();
+        if !core.script_engine().is_some_and(|e| e.draw_sky_box) {
+            return vec![];
+        }
+        let eye = self.camera.vectors()[0];
+        let globals = lights(&self.map.terrain);
+        let s = sky.scale;
+        vec![Instance {
+            position: [eye[0], sky.z, eye[2]],
+            rotation: [[s, 0.0, 0.0], [0.0, s, 0.0], [0.0, 0.0, s]],
+            color: [1.0; 3],
+            effect_visible: 1.0,
+            house: [1.0; 3],
+            hidden: 0,
+            params: [s, 0.0, 0.0, player.world.tick() as f32 * 0.033],
+            environment: crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false),
+        }]
     }
     /// drawProps: global object lights only; shrouded props are culled at their
     /// location, fogged props take the projected shroud material pass.
@@ -2672,6 +2706,8 @@ pub struct ModelFrame<'a> {
     /// The live trees (pushed, toppled, sunk).
     forest: &'a crate::tree::Forest,
     pub props: Vec<Vec<Instance>>,
+    /// The sky box around the camera while the scripts draw it.
+    sky_box: Vec<Instance>,
     water_frame: u32,
     tracks: &'a crate::tracks::Tracks,
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
@@ -2787,6 +2823,11 @@ pub struct Gpu {
     fog_revision: u32,
     static_models: Vec<crate::model::Gpu>,
     props: Vec<crate::model::Gpu>,
+    sky_box: Option<crate::model::Gpu>,
+    bridge_pipeline: wgpu::RenderPipeline,
+    bridge_vertices: wgpu::Buffer,
+    bridge_indices: wgpu::Buffer,
+    bridge_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
     water: crate::water::Gpu,
     terrain_identity: Option<(u32, bool)>,
     model: Option<crate::model::Gpu>,
@@ -3359,6 +3400,45 @@ impl Gpu {
             });
             road_indices.extend([0u32; 3]);
         }
+        let (bridge_mesh, bridge_images) = &view.bridges;
+        let mut bridge_vertices: Vec<Vertex> = bridge_mesh
+            .vertices
+            .iter()
+            .map(|v| Vertex {
+                position: [v.position[0], v.position[2], v.position[1]],
+                normal: [v.normal[0], v.normal[2], v.normal[1]],
+                uv: v.uv,
+                blend_uv: v.uv,
+                blend_alpha: 1.0,
+                classification: -1.0,
+            })
+            .collect();
+        let mut bridge_indices = bridge_mesh.indices.clone();
+        if bridge_vertices.is_empty() {
+            bridge_vertices.push(road_vertices[0]);
+            bridge_indices.extend([0u32; 3]);
+        }
+        let bridge_draws = bridge_images
+            .iter()
+            .filter(|(range, _)| !range.is_empty())
+            .map(|(range, image)| {
+                let texture = noise_texture_upload(device, queue, image.as_ref(), "bridge texture");
+                (
+                    make_bind("bridge texture", &texture.create_view(&Default::default())),
+                    range.clone(),
+                )
+            })
+            .collect();
+        let bridge_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bridge vertices"),
+            contents: bytemuck::cast_slice(&bridge_vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let bridge_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bridge indices"),
+            contents: bytemuck::cast_slice(&bridge_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
         let road_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("road vertices"),
             contents: bytemuck::cast_slice(&road_vertices),
@@ -3451,6 +3531,39 @@ impl Gpu {
             false,
         );
         let extra_blend_pipeline = make_pipeline("vs_static", "fs_extra_blend", true);
+        // drawBridges' detailAlphaShader: LEQUAL with depth writes, SRCALPHA/INVSRCALPHA,
+        // alpha testing and no culling; static terrain light and the cloud stage.
+        let bridge_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("map bridges"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_static"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&vertex_layout),
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::terrain::DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_bridge"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         // drawScorches: _PresetAlphaShader, after the extra blends and before shroud.
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
@@ -3703,6 +3816,17 @@ impl Gpu {
                     )
                 })
                 .collect(),
+            sky_box: view.sky_box.as_ref().map(|s| {
+                crate::model::Gpu::new(
+                    device,
+                    queue,
+                    format,
+                    (&layout, &texture_layout),
+                    &shader,
+                    (&s.kind.model, &s.kind.plan),
+                    &[],
+                )
+            }),
             water: crate::water::Gpu::new(
                 device,
                 queue,
@@ -3728,6 +3852,10 @@ impl Gpu {
             scorch_count: 0,
             scorch_revision: 0,
             sway_uniform,
+            bridge_pipeline,
+            bridge_vertices,
+            bridge_indices,
+            bridge_draws,
             tree_pipeline,
             tree_vertices,
             tree_indices,
@@ -3807,6 +3935,7 @@ impl Gpu {
             sway,
             forest,
             props,
+            sky_box,
             water_frame,
             tracks,
             decals,
@@ -3896,6 +4025,9 @@ impl Gpu {
         for (m, instances) in self.props.iter_mut().zip(&props) {
             m.update_instances(queue, instances);
         }
+        if let Some(m) = self.sky_box.as_mut() {
+            m.update_instances(queue, &sky_box);
+        }
         for (m, instances) in self.static_models.iter_mut().zip(extra) {
             m.update_instances(queue, instances);
         }
@@ -3979,6 +4111,16 @@ impl Gpu {
             pass.draw_indexed(0..self.scorch_count, 0, 0..1);
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
+        if !self.show_grid && !self.bridge_draws.is_empty() {
+            pass.set_pipeline(&self.bridge_pipeline);
+            pass.set_vertex_buffer(0, self.bridge_vertices.slice(..));
+            pass.set_index_buffer(self.bridge_indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (bind, range) in &self.bridge_draws {
+                pass.set_bind_group(2, bind, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
         if !self.show_grid && !self.track_draws.is_empty() {
             pass.set_pipeline(&self.track_pipeline);
             pass.set_vertex_buffer(0, self.track_vertices.slice(..));
@@ -4054,6 +4196,10 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_bind_group(2, &self.texture_bind, &[]);
             self.water.draw(&mut pass);
+            if let Some(m) = &self.sky_box {
+                m.draw(&mut pass, &sky_box, false);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+            }
         }
         // W3DParticleSystemManager renders after the scene's objects.
         pass.set_bind_group(0, &self.bind_group, &[]);

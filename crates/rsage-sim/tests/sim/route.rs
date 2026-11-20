@@ -52,6 +52,8 @@ fn aircraft_destinations_reserve_separately_from_ground_units() {
         airborne: false,
         aircraft: false,
         adjusts_aircraft_destination: false,
+        layer: rsage_sim::route::LAYER_GROUND,
+        minor_radius: 7.0,
     };
     let air = Mover {
         id: 2,
@@ -80,4 +82,80 @@ fn aircraft_destinations_reserve_separately_from_ground_units() {
     assert_eq!(freed[..2], goal[..2]);
     finder.remove_goal(&air);
     assert_eq!(finder.goal_position(&ground), ground_before);
+}
+
+/// Source-derived PathfindLayer: a cliff trench splits a plateau, so ground movers
+/// cannot cross until a bridge spans it. The bridge's entry cells link its layer to
+/// the ground, the path climbs onto the layer at one end and leaves at the other,
+/// and the nodes over the trench sit on the deck.
+#[test]
+fn bridge_layer_carries_a_path_over_a_trench() {
+    use rsage_sim::bridge::{Bridge, Info};
+    // 40 high everywhere but a trench at x 120..200, flagged as cliff.
+    let mut heights = vec![64u8; 1024];
+    let mut cliff = vec![0u8; 128];
+    for y in 0..32 {
+        for x in 12..20 {
+            heights[y * 32 + x] = 0;
+            cliff[y * 4 + (x >> 3)] |= 1 << (x & 7);
+        }
+    }
+    let terrain = Terrain::new(32, 32, 0, heights, cliff, vec![[31, 31]], 0).unwrap();
+    let mover = Mover {
+        id: 1,
+        bounding_radius: 7.0,
+        crusher: false,
+        human: true,
+        infantry: true,
+        vehicle: false,
+        dozer: false,
+        harvester: false,
+        no_collide: false,
+        surfaces: LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_RUBBLE,
+        downhill_only: false,
+        ignored_obstacle: 0,
+        can_path_through_units: false,
+        airborne: false,
+        aircraft: false,
+        adjusts_aircraft_destination: false,
+        layer: LAYER_GROUND,
+        minor_radius: 7.0,
+    };
+    let units = Registry(vec![(1, 1, 1)]);
+    let (from, to) = ([50.0, 150.0, 40.0], [260.0, 150.0, 40.0]);
+    let route = |terrain: Terrain| {
+        let grid = GroundGrid::new(Arc::new(terrain), Water::new(vec![]).unwrap()).unwrap();
+        Pathfinder::new(&grid)
+            .unwrap()
+            .find_path(&mover, &units, from, to)
+    };
+    assert!(
+        route(terrain.clone()).is_none(),
+        "the trench blocks the ground"
+    );
+    let mut bridged = terrain;
+    bridged.set_bridges(vec![Bridge::new(Info {
+        from: [100.0, 150.0, 40.25],
+        to: [210.0, 150.0, 40.25],
+        width: 40.0,
+        from_left: [100.0, 170.0, 40.25],
+        from_right: [100.0, 130.0, 40.25],
+        to_left: [210.0, 170.0, 40.25],
+        to_right: [210.0, 130.0, 40.25],
+    })]);
+    assert_eq!(bridged.bridges()[0].layer, 2);
+    assert_eq!(bridged.layer_height(150.0, 150.0, 2), 40.25);
+    assert_eq!(bridged.layer_height(150.0, 150.0, LAYER_GROUND), 0.0);
+    let path = route(bridged).expect("the bridge connects the plateaus");
+    let over: Vec<_> = path
+        .nodes
+        .iter()
+        .filter(|n| (120.0..200.0).contains(&n.pos[0]))
+        .collect();
+    assert!(!over.is_empty());
+    assert!(
+        over.iter().all(|n| n.layer == 2 && n.pos[2] == 40.25),
+        "{over:?}"
+    );
+    assert_eq!(path.last().layer, LAYER_GROUND);
 }

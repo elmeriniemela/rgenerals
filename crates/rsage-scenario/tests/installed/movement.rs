@@ -236,3 +236,48 @@ fn flaming_infantry_wanders() {
         ],
     }));
 }
+
+/// TerrainLogic bridges and PathfindLayer: on Winding River a Humvee ordered across
+/// the river drives up onto the KandaharBridge deck, rides its layer about 48 above
+/// the riverbed and comes down on the far bank.
+#[test]
+fn humvee_crosses_a_road_bridge() {
+    play(json!({
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, "AmericaVehicleHumvee", [2320.0, 482.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1740.0, 478.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 2, "object": 1, "see": "The Humvee sets off west toward the river", "state": "AI_MOVE_TO"},
+            {"tick": 150, "object": 1, "see": "Mid-river it rides the bridge deck, not the riverbed", "near": [2060.0, 485.0], "within": 5, "altitude": 48.3},
+            {"tick": 200, "object": 1, "see": "It follows the deck's slope down toward the west end", "near": [1960.0, 485.0], "within": 5, "altitude": 43.9},
+            {"tick": 600, "object": 1, "see": "It came down on the far bank at its goal", "state": "AI_IDLE", "near": [1746.0, 485.0], "within": 5},
+        ],
+    }));
+}
+
+/// GameLogic creates Killing Fields' landmark bridges first, on the neutral team, and
+/// TerrainLogic::addLandmarkBridgeToLogic turns each object's box into a bridge
+/// layer: a Humvee crosses the river on the deck 70 above the water.
+#[test]
+fn humvee_crosses_a_landmark_bridge() {
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/killing fields/killing fields.map", "active_boundary": 0},
+        "objects": [
+            [5000, 1, "AmericaVehicleHumvee", [209.0, 1890.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [5000]}],
+            [1, 1, {"type": "do_move_to", "position": [206.0, 2400.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 5000, "see": "Over the river it drives on the bridge deck", "near": [205.0, 2162.0], "within": 5, "altitude": 70.2},
+            {"tick": 300, "object": 5000, "see": "It reached the far bank", "state": "AI_IDLE", "near": [205.0, 2414.0], "within": 5},
+        ],
+    }));
+}

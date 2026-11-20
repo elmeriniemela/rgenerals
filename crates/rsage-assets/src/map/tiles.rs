@@ -113,7 +113,7 @@ fn classes(r: &mut Reader<'_>, n: usize, legacy: bool, tiles: usize) -> Result<V
     Ok(out)
 }
 pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
-    if !(7..=8).contains(&version) {
+    if !(6..=8).contains(&version) {
         return Err(Error(format!(
             "unsupported BlendTileData version {version}"
         )));
@@ -133,17 +133,35 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
     let blend = shorts(&mut r, n)?;
     let extra = shorts(&mut r, n)?;
     let cliff = shorts(&mut r, n)?;
-    let stride = if version == 7 {
-        (map.width as usize + 1) / 8
+    let (w, h) = (map.width as usize, map.height as usize);
+    let cliff_stride = w.div_ceil(8);
+    let mut cliff_state = vec![0; cliff_stride * h];
+    if version == 6 {
+        // initCliffFlagsFromHeights: cells spanning more than
+        // PATHFIND_CLIFF_SLOPE_LIMIT_F (9.8) are cliffs.
+        for y in 0..h.saturating_sub(1) {
+            for x in 0..w.saturating_sub(1) {
+                let z = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| {
+                    f32::from(map.samples[(y + dy) * w + x + dx]) * super::HEIGHT_SCALE
+                });
+                let max = z.iter().copied().fold(f32::MIN, f32::max);
+                let min = z.iter().copied().fold(f32::MAX, f32::min);
+                if max - min > 9.8 {
+                    cliff_state[y * cliff_stride + (x >> 3)] |= 1 << (x & 7);
+                }
+            }
+        }
     } else {
-        (map.width as usize).div_ceil(8)
-    };
-    let saved_cliff = r.take(stride * map.height as usize)?;
-    let cliff_stride = (map.width as usize).div_ceil(8);
-    let mut cliff_state = vec![0; cliff_stride * map.height as usize];
-    for y in 0..map.height as usize {
-        cliff_state[y * cliff_stride..y * cliff_stride + stride]
-            .copy_from_slice(&saved_cliff[y * stride..(y + 1) * stride]);
+        let stride = if version == 7 {
+            (w + 1) / 8
+        } else {
+            cliff_stride
+        };
+        let saved_cliff = r.take(stride * h)?;
+        for y in 0..h {
+            cliff_state[y * cliff_stride..y * cliff_stride + stride]
+                .copy_from_slice(&saved_cliff[y * stride..(y + 1) * stride]);
+        }
     }
     let bitmap_tiles = count(&mut r, 2047)?;
     let blended_tiles = count(&mut r, 65536)?;
@@ -735,9 +753,10 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
     let mut source = vec![[0u8; 3]; ATLAS_WIDTH * blend.atlas_height];
     let mut textures = vec![];
     for class in &blend.classes {
-        let name = names
-            .get(&class.name)
-            .ok_or_else(|| Error(format!("missing Terrain {}", class.name)))?;
+        // readTexClass: an unknown Terrain opens no file and leaves its tiles unset.
+        let Some(name) = names.get(&class.name) else {
+            continue;
+        };
         if name.contains(['/', '\\']) {
             return Err(Error("terrain texture must be a filename".into()));
         }

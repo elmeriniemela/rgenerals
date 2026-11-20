@@ -103,6 +103,8 @@ pub fn infantry() -> Mover {
         adjusts_aircraft_destination: false,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
         downhill_only: false,
+        layer: rsage_sim::route::LAYER_GROUND,
+        minor_radius: 7.0,
     }
 }
 pub fn route(finder: &mut Pathfinder, mover: &Mover, from: [f32; 2], to: [f32; 2]) -> Route {

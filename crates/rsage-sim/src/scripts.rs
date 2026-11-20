@@ -468,6 +468,10 @@ pub enum Action {
         player: Side,
         enabled: bool,
     },
+    /// DRAW_SKYBOX_BEGIN / DRAW_SKYBOX_END: doSkyBoxSet.
+    DrawSkyBox {
+        draw: bool,
+    },
     Unported {
         name: String,
     },
@@ -563,6 +567,8 @@ pub struct Engine {
     pub music: Option<Music>,
     /// Each music track's play length in milliseconds (its file's MP3 frames).
     pub music_lengths: Vec<(String, u32)>,
+    /// GlobalData m_drawSkyBox, which W3DDisplay::reset clears for every game.
+    pub draw_sky_box: bool,
 }
 /// A MUSIC_SET_TRACK request: the client stops the music (fading it out when
 /// `fade_out`) and plays `track`, looping it, from frame `start`.

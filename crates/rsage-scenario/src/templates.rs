@@ -168,9 +168,10 @@ impl Store {
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported FenceWidth".into())),
         };
+        let bridge = matches!(thing.field("IsBridge"), Some(Value::Bool(true)));
         Ok(Some(SpawnClass {
-            bridge_like: matches!(thing.field("IsBridge"), Some(Value::Bool(true)))
-                || thing.is_kind_of("WALK_ON_TOP_OF_WALL"),
+            bridge,
+            wall: thing.is_kind_of("WALK_ON_TOP_OF_WALL"),
             optimized_tree: thing.is_kind_of("OPTIMIZED_TREE"),
             prop: thing.is_kind_of("PROP"),
             fluff: thing.is_kind_of("CLEARED_BY_BUILD") && fence == 0.0,
@@ -3279,7 +3280,10 @@ mod tests {
 
 #[derive(Debug, Clone, Copy)]
 pub struct SpawnClass {
-    pub bridge_like: bool,
+    /// ThingTemplate::isBridge: a landmark bridge.
+    pub bridge: bool,
+    /// KINDOF_WALK_ON_TOP_OF_WALL: a wall piece of the pathfinder's wall layer.
+    pub wall: bool,
     pub optimized_tree: bool,
     pub prop: bool,
     pub fluff: bool,

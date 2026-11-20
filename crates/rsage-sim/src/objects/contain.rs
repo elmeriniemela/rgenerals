@@ -641,8 +641,7 @@ impl World {
         }
         if c.ai.as_ref().is_some_and(|a| {
             a.is_chinook() && !a.chinook_landed() && !(a.chinook_dropping() && self.can_rappel(id))
-        }) || (data.delay_exit_in_air
-            && c.position[2] > self.ground_height(c.position[0], c.position[1]))
+        }) || (data.delay_exit_in_air && self.height_above_terrain(c) > 0.0)
         {
             return Some(ai::ExitDoor::Busy);
         }
@@ -670,8 +669,8 @@ impl World {
                 .index(container)
                 .and_then(|i| self.mover(i))
                 .is_some_and(|m| m.airborne)
-            && c.position[2] > self.ground_height(c.position[0], c.position[1])
-            && o.position[2] <= self.ground_height(o.position[0], o.position[1])
+            && self.height_above_terrain(c) > 0.0
+            && self.height_above_terrain(o) <= 0.0
         {
             return;
         }

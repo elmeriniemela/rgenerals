@@ -409,7 +409,7 @@ UVs, terrain following, curves versus mitres, and TEE, FOUR_WAY and Y insertion.
 `stock_tournament_desert_roads_build_within_limits` loads Tournament Desert's
 DirtRoad4, Sidewalk, DirtPath1 and GravelRoad pieces, their curves, textures and
 limits. Not ported: dynamically lit road retessellation (compiled out in the
-original), bridges (Tournament Desert has none) and view-window road culling.
+original) and view-window road culling. Bridges follow in [Bridges](#bridges).
 
 ## Tread tracks
 
@@ -487,12 +487,81 @@ notice, checks nearby/distant/elevated scenery and restart, and confirms client
 clearing leaves the core checksum unchanged. This is source-derived and local
 integration evidence; appearance has not been compared with the retail renderer.
 
+### Rivers, map.ini water and skyboxes
+
+River polygon triggers draw through `drawRiverWater`: the river starts at its
+`riverStart` point, the two banks are walked outward from there into quads, and V
+runs along the river as `vScale × i`, with `vScale` from the river's length. The
+vertex stage scrolls V with the water clock plus `sin(2π·v − 3t)/22` ripples; the
+surface texture times the WaterSet color adds the `TWAlphaEdge.tga` bank edge and
+sparkles, and alpha is the WaterSet diffuse alpha times the edge alpha (additive
+when `AdditiveBlending`). Rivers also count for the shoreline height query
+(`getWaterHeight` includes them). The `map.ini` beside a map (loaded by
+`GameLogic::startNewGame`) overrides the retail WaterSet and WaterTransparency
+fields, including the skybox ones; a malformed file leaves the retail values.
+
+The skybox is `new_skybox.w3d` with its five textures replaced by
+WaterTransparency's `SkyboxTextureN/E/S/W/T`, scaled by `SkyBoxScale` and
+raised to `SkyBoxPositionZ`, centered on the camera. It draws only while scripts
+hold `DRAW_SKYBOX_BEGIN` (GlobalData `m_drawSkyBox`, cleared each game);
+`DRAW_SKYBOX_END` stops it. No stock skirmish map enables it.
+
+Synthetic `water::tests::rivers_pair_banks_from_the_river_start` checks bank
+pairing, quad order and V scaling. Local integration
+`water::tests::sky_box_takes_map_ini_textures` checks the retail skybox and a
+campaign map's `map.ini` textures; `scripts::tests::sky_box_actions_set_the_draw_flag`
+checks the script actions. GPU output has not been compared with the retail game.
+
+## Bridges
+
+Road bridges come from map BRIDGE_POINT1/POINT2 pairs (`W3DBridgeBuffer::loadBridges`,
+200 at most) and Roads.ini `Bridge` templates. `W3DBridge::load` splits the model
+into its left, span and right sections by bone (non-sectional models stretch one
+piece), floats both ends 0.25 above the height map and `getIndicesNVertices` repeats
+the span to fill the length (with the original's `vecZ` quirk), within the bridge
+buffer's 12,000 vertices and 24,000 indices. They draw after scorches with the
+template texture, alpha tested at 96, with terrain lighting, clouds and fog. `getBridgeInfo` gives the
+deck rectangle. Tournament Island's points are unpaired, so the original builds no
+bridges there either.
+
+TerrainLogic keeps the bridge list: road bridges at map load, then each landmark
+(IsBridge) map object, created first on the neutral team with its box geometry as
+the deck (`Bridge::Bridge(Object*)`). `Pathfinder::addBridge` gives them layers
+from LAYER_GROUND + 1. Each layer's cells follow
+`PathfindLayer::classifyLayerMapCell`: cells with all four corners on the deck are
+clear, side cells are BRIDGE_IMPASSABLE, end cells are clear, and entry cells half
+a cell past each end connect the layer to the ground both ways. Ground cells under
+a deck less than 10 above them become BRIDGE_IMPASSABLE. Each layer has one zone,
+merged with its entry cells' ground zones, and the blocks of its end cells link
+hierarchical searches across it. A* changes layers at entry cells
+(`checkChangeLayers`), paths keep each node's layer, `Path::optimize` crosses at
+most three steps onto or off a layer, and `computePointOnPath` reports the layer,
+which `updateLayer` keeps while the object stays on the deck
+(`objectInteractsWithBridgeLayer`). Goals and positions on a layer also claim the
+ground at bridge ends. Physics, locomotors and height-above-terrain checks use the
+layer's height (`getLayerHeight`).
+
+Source-derived synthetic `bridge::tests::bridge_cells_and_heights_follow_terrain_logic`
+checks the cell tests and deck plane; `route::bridge_layer_carries_a_path_over_a_trench`
+routes across a trench only the bridge spans. Local integration
+`bridge::tests::kandahar_bridge_repeats_its_span_to_fill_the_length` and
+`winding_river_bridges_pair_their_points` check the stock layout and pairing.
+Stock-data gameplay tests `movement::humvee_crosses_a_road_bridge` (Winding River)
+and `movement::humvee_crosses_a_landmark_bridge` (Killing Fields) drive across on
+the deck. Not ported: GenericBridge objects for road bridges (immortal, with
+towers compiled out, so they change no stock play), landmark bridge towers,
+damage, destruction and repair (`BridgeBehavior`, so no stock bridge can be
+destroyed), the wall layer and tread tracks on decks.
+
 ## Remaining scope
 
-Custom blend edges (Tournament Desert has none), rivers, ocean/grid water,
-reflections, skyboxes, bridges (Tournament Desert has none), script-controlled
-water and complete map semantics remain open. Prop view-frustum culling and
-non-mesh HLOD bounding subobjects are not ported; shadow limits are
+Every stock map decodes and draws its terrain, standing water, rivers and road
+bridges. No stock map uses custom blend edges. Stock GameData uses WaterType 0,
+so the mirror-reflection water types are not needed. The WaveGuide water grid and
+script water (`WATER_CHANGE_HEIGHT`, `WATER_CHANGE_HEIGHT_OVER_TIME`) only occur
+in campaign maps (GLA01, USA06 and others) and are not ported until campaigns
+are. Prop view-frustum culling and non-mesh HLOD bounding subobjects, which
+change draw cost but not the picture, are not ported; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
@@ -513,7 +582,9 @@ target/release/rsage --json assets map \
 ```
 
 Tournament Desert lists 784 objects (28 waypoints, 20 links), 14 sides and 14 teams.
-140 of 150 installed maps decode; the rest stop at existing terrain-texture limits.
+All 150 installed maps decode. BlendTileData v6 has no saved cliff rows, so the
+reader derives them as `initCliffFlagsFromHeights` does (corner height spread over
+9.8). A texture class without a Terrain.ini entry is skipped.
 Synthetic tests cover every Dict type, duplicate keys, versions, the Z filter,
 build lists, truncation and trailing data. Spawning: [OBJECTS](OBJECTS.md#map-objects).
 
@@ -531,8 +602,8 @@ The implemented methods are `BaseHeightMapRenderObjClass::getHeightMapHeight`,
 `getMaxCellHeight`, `isCliffCell` and the enabled Bresenham `isClearLineOfSight`,
 plus `WorldHeightMap::getCliffState` and W3DTerrainLogic's extent methods.
 At initial load the logical heightmap and the visual map contain the same bytes.
-Terrain deformation, separate modified logical/visual copies and bridge layers
-are not implemented.
+Bridge decks are layered over it ([Bridges](#bridges)). Terrain deformation and
+separate modified logical/visual copies are not implemented.
 
 Height sampling floors `coordinate * 0.1f`, adds the map border, selects the
 triangle with `fy > fx` and uses the original operation order. The outer rows

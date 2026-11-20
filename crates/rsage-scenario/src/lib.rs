@@ -1,5 +1,6 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
+pub mod bridge;
 mod construction;
 mod definitions;
 pub mod expect;
@@ -537,7 +538,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let terrain = source
             .terrain
             .as_ref()
-            .map(|s| terrain::load(vfs, &s.map, s.active_boundary).map(Arc::new))
+            .map(|s| {
+                let mut t = terrain::load(vfs, &s.map, s.active_boundary)?;
+                let bridges = bridge::logical(&store, vfs, &s.map, &t, source.map_objects)?;
+                t.set_bridges(bridges);
+                Ok::<_, Error>(Arc::new(t))
+            })
             .transpose()?;
         let mut initial = rsage_sim::objects::World::with_terrain(
             &source,

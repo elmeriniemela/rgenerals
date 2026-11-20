@@ -116,8 +116,8 @@ object's BRAKING status, so a jet that passes its goal to one side keeps flying 
 circles it; braking would freeze its XY position in the air
 (`aircraft::raptor_ordered_inside_its_turn_keeps_flying`).
 
-WINGS also accepts RELATIVE_TO_HIGHEST_LAYER for the Hellfire drone (highest layer
-is ground until bridges are ported). SET_PANIC supplies the Battle Drone's repair
+WINGS also accepts RELATIVE_TO_HIGHEST_LAYER for the Hellfire drone, measured from
+the ground (`getHighestLayerForDestination`'s bridge decks are not consulted). SET_PANIC supplies the Battle Drone's repair
 movement; PRECISE_Z_POS can be toggled independently of ULTRA_ACCURATE, and
 CloseEnoughDist3D measures 3D arrival. These paths are covered by the stock
 [drone tests](UPGRADES.md#drones). Aircraft goals are owned by [PATHFINDING](PATHFINDING.md);

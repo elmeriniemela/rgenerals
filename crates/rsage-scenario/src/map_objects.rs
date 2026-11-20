@@ -12,8 +12,8 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub use rsage_sim::objects::MAP_PLAYER_BASE;
-const FLAG_ROAD_FLAGS: i32 = 0x2 | 0x4;
-const FLAG_BRIDGE_FLAGS: i32 = 0x10 | 0x20;
+pub(crate) const FLAG_ROAD_FLAGS: i32 = 0x2 | 0x4;
+pub(crate) const FLAG_BRIDGE_FLAGS: i32 = 0x10 | 0x20;
 
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
@@ -48,7 +48,7 @@ pub struct Spawn {
 }
 
 /// normalizeAngle (GameCommon.cpp).
-fn normalize_angle(mut angle: f32) -> f32 {
+pub(crate) fn normalize_angle(mut angle: f32) -> f32 {
     use std::f32::consts::PI;
     if angle.is_nan() {
         return 0.0;
@@ -190,21 +190,25 @@ pub fn spawn(
         ..Default::default()
     };
     let flagged = |o: &MapObject| o.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS) != 0;
-    // Bridges and wall pieces are created first, on the neutral team.
+    // Landmark bridges and wall pieces are created first, on the neutral team.
     for o in world.objects.iter().filter(|o| !flagged(o)) {
         if let Some(class) = store.spawn_class(&o.name)?
-            && class.bridge_like
+            && class.wall
         {
-            return Err(Error(format!(
-                "map bridge/wall piece {} is not ported",
-                o.name
-            )));
+            return Err(Error(format!("map wall piece {} is not ported", o.name)));
         }
     }
+    let bridges = crate::bridge::landmarks(store, &world.objects)?;
+    let is_bridge = |o: &MapObject| bridges.iter().any(|b| std::ptr::eq(*b, o));
     let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
     let (mut attitudes, mut initial_health, mut veterancy) = (vec![], vec![], vec![]);
     let mut selectable = vec![];
-    for o in &world.objects {
+    let order = bridges
+        .iter()
+        .copied()
+        .chain(world.objects.iter().filter(|o| !is_bridge(o)));
+    for o in order {
+        let bridge = is_bridge(o);
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
             continue;
@@ -227,7 +231,8 @@ pub fn spawn(
             continue;
         }
         let owner = match o.properties.get("originalOwner") {
-            Some(Value::Ascii(s)) => s.as_str(),
+            Some(Value::Ascii(s)) if !bridge => s.as_str(),
+            _ if bridge => "",
             _ => return Err(Error(format!("map object {name} has no original owner"))),
         };
         // A skirmish validates against its own teams (the map's were replaced).
@@ -246,7 +251,10 @@ pub fn spawn(
             }
         };
         let mut object_notes = vec![];
-        if !found {
+        if bridge {
+            object_notes
+                .push("map: landmark bridge towers, damage and repair (BridgeBehavior) not ported");
+        } else if !found {
             object_notes.push("map: unknown team falls back to the neutral default team");
         }
         properties(&o.properties, &mut object_notes)?;

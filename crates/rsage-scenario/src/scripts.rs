@@ -449,6 +449,9 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
                 enabled: !ACTIONS[a.kind].value.contains("DISABLE"),
             }
         }
+        "DRAW_SKYBOX_BEGIN" | "DRAW_SKYBOX_END" => Action::DrawSkyBox {
+            draw: ACTIONS[a.kind].value.ends_with("BEGIN"),
+        },
         name => Action::Unported { name: name.into() },
     }
 }
@@ -557,6 +560,23 @@ mod tests {
             string: string.into(),
             coord: None,
         }
+    }
+    /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0).
+    #[test]
+    fn sky_box_actions_set_the_draw_flag() {
+        let call = |name: &str| Call {
+            kind: index(ACTIONS, name),
+            parameters: vec![],
+            invalid: false,
+        };
+        assert_eq!(
+            action(&call("DRAW_SKYBOX_BEGIN"), None),
+            Action::DrawSkyBox { draw: true }
+        );
+        assert_eq!(
+            action(&call("DRAW_SKYBOX_END"), None),
+            Action::DrawSkyBox { draw: false }
+        );
     }
     #[test]
     fn qualify_appends_the_start_to_names_and_renames_the_template_side() {

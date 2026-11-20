@@ -4,9 +4,10 @@
 //! Unit goal/position occupancy, destination adjustment, `checkPathCost` and
 //! `computePointOnPath` support ordinary ground moves.
 //!
-//! Scope: one ground layer over the static classified grid. Obstacles/fences,
-//! bridges, walls, aircraft goals and attack/closest/patch/safe searches are not
-//! ported; their cell state stays empty, so those original branches cannot trigger.
+//! PathfindLayer bridge layers sit over the ground grid: entry cells connect them to
+//! the ground, ground moves change layers through `checkChangeLayers`, and paths,
+//! goals and positions carry their layer. Destroyed bridges and the wall layer are
+//! not ported. Attack and group searches stay on the ground layer.
 mod avoid;
 mod group;
 use crate::pathfinding::*;
@@ -19,7 +20,7 @@ const COST_ORTHOGONAL: i32 = 10;
 const COST_DIAGONAL: i32 = 14;
 const ZONE_BLOCK_SIZE: i32 = 10;
 const MAX_ZONES: usize = 24000;
-const LAYER_COUNT: usize = 16; // LAYER_INVALID..=LAYER_LAST, all unused here.
+const LAYER_COUNT: usize = 16; // LAYER_INVALID..=LAYER_LAST
 pub const LAYER_INVALID: u8 = 0;
 pub const LAYER_GROUND: u8 = 1;
 const NO_UNITS: u8 = 0;
@@ -77,6 +78,10 @@ struct Cell {
     pinched: bool,
     kind: u8,
     flags: u8, // CellFlags: goal/position occupancy
+    /// m_layer: LAYER_GROUND or the bridge layer owning the cell.
+    layer: u8,
+    /// m_connectsToLayer: LAYER_INVALID, or the layer an entry cell links to.
+    connect: u8,
 }
 impl Cell {
     fn set_zone(&mut self, zone: i32) {
@@ -95,6 +100,20 @@ struct ZoneBlock {
     crusher: Vec<u16>,
     interacts_with_bridge: bool,
     marked_passable: bool,
+}
+
+/// PathfindLayer for one bridge: its cells sit in `Pathfinder::cells` from `base`,
+/// x-major over `size`, with the whole layer in one zone.
+#[derive(Debug, Clone)]
+struct Layer {
+    layer: u8,
+    origin: [i32; 2],
+    size: [i32; 2],
+    base: usize,
+    zone: u16,
+    /// m_startCell / m_endCell: 0.7 cells past each end.
+    start: [i32; 2],
+    end: [i32; 2],
 }
 
 fn water_ground(target: u8, source: u8) -> bool {
@@ -343,11 +362,17 @@ impl ZoneManager {
             *v = vec![0; n];
         }
     }
-    fn calculate(&mut self, cells: &mut [Cell], height: usize, hi: [i32; 2]) -> Result<(), String> {
+    fn calculate(
+        &mut self,
+        cells: &mut [Cell],
+        height: usize,
+        hi: [i32; 2],
+        layers: &mut [Layer],
+    ) -> Result<(), String> {
         let idx = |x: i32, y: i32| x as usize * height + y as usize;
+        let ground = (hi[0] + 1) as usize * height;
         self.max_zone = 1;
         let mut equiv: Vec<u16> = (0..MAX_ZONES as u32).map(|i| i as u16).collect();
-        let mut layer_zones = [0i32; LAYER_COUNT];
         let count = [
             (hi[0] + 1 + ZONE_BLOCK_SIZE - 1) / ZONE_BLOCK_SIZE,
             (hi[1] + 1 + ZONE_BLOCK_SIZE - 1) / ZONE_BLOCK_SIZE,
@@ -383,6 +408,10 @@ impl ZoneManager {
                                 return Err("pathfind zone table overflow".into());
                             }
                         }
+                        if cells[idx(i, j)].connect > LAYER_GROUND {
+                            self.blocks[(bx * self.extent[1] + by) as usize]
+                                .interacts_with_bridge = true;
+                        }
                     }
                 }
             }
@@ -399,14 +428,30 @@ impl ZoneManager {
                 collapsed[i] = collapsed[zone];
             }
         }
-        for c in cells.iter_mut() {
+        for c in cells[..ground].iter_mut() {
             let z = collapsed[c.zone as usize];
             c.set_zone(z);
         }
-        // Every unused layer still takes a fresh zone (collapsed[0] == 0).
-        for z in &mut layer_zones {
-            *z = self.max_zone as i32;
+        // Every layer takes a fresh zone and applies it to its cells; a live bridge
+        // marks the blocks of its start and end cells. The original looks the old
+        // layer zone up in this pass's collapse table, which only aliases it with an
+        // unrelated ground zone after a recalculation.
+        for l in 0..LAYER_COUNT {
+            let zone = self.max_zone;
             self.max_zone += 1;
+            let Some(layer) = layers.iter_mut().find(|x| x.layer as usize == l) else {
+                continue;
+            };
+            layer.zone = zone;
+            let n = (layer.size[0] * layer.size[1]) as usize;
+            for c in &mut cells[layer.base..layer.base + n] {
+                c.set_zone(zone as i32);
+            }
+            for at in [layer.start, layer.end] {
+                if let Some(b) = self.block(at[0], at[1]) {
+                    self.blocks[b].interacts_with_bridge = true;
+                }
+            }
         }
         self.allocate_zones();
         for bx in 0..count[0] {
@@ -429,6 +474,14 @@ impl ZoneManager {
         for j in 0..=hi[1] {
             for i in 0..=hi[0] {
                 let this = idx(i, j);
+                let connect = cells[this].connect;
+                if connect > LAYER_GROUND
+                    && cells[this].kind == CELL_CLEAR
+                    && let Some(layer) = layers.iter().find(|l| l.layer == connect)
+                {
+                    let zone = cells[this].zone as i32;
+                    resolve_zones(zone, layer.zone as i32, &mut self.hierarchical, max);
+                }
                 // Left neighbor, then top. Only the left case guards the
                 // water/rubble/cliff ladder behind the terrain/crusher tests.
                 let neighbors = [
@@ -661,6 +714,10 @@ pub struct Mover {
     pub aircraft: bool,
     /// isAircraftThatAdjustsDestination: current HOVER or WINGS locomotor.
     pub adjusts_aircraft_destination: bool,
+    /// Object::getLayer: LAYER_GROUND or the bridge layer it stands on.
+    pub layer: u8,
+    /// GeometryInfo::getMinorRadius (objectInteractsWithBridgeLayer/End).
+    pub minor_radius: f32,
 }
 
 /// Object queries the original pathfinder makes through TheGameLogic.
@@ -859,11 +916,15 @@ struct MovementInfo {
 }
 
 /// The per-unit cells AIUpdateInterface and Object keep for the pathfinder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitCells {
     pub goal: [i32; 2],
     pub current: [i32; 2],
     pub destination_layer: u8,
+    /// The position and layer of the last updatePos (obj->getPosition/getLayer for
+    /// updateGoal's and removePos's bridge-end tests).
+    pub position: [f32; 3],
+    pub layer: u8,
 }
 impl Default for UnitCells {
     fn default() -> Self {
@@ -871,6 +932,8 @@ impl Default for UnitCells {
             goal: [-1; 2],
             current: [-1; 2],
             destination_layer: LAYER_GROUND,
+            position: [0.0; 3],
+            layer: LAYER_GROUND,
         }
     }
 }
@@ -958,12 +1021,12 @@ impl Path {
     pub fn last(&self) -> &PathNode {
         self.nodes.last().unwrap()
     }
-    /// Path::updateLastNode (ground layer; no bridges): move the tail and relink the
-    /// optimized node that leads to it.
-    pub fn update_last_node(&mut self, pos: [f32; 3]) {
+    /// Path::updateLastNode: move the tail onto `layer` (getLayerForDestination) and
+    /// relink the optimized node that leads to it.
+    pub fn update_last_node(&mut self, pos: [f32; 3], layer: u8) {
         let tail = self.nodes.len() - 1;
         self.nodes[tail].pos = pos;
-        self.nodes[tail].layer = LAYER_GROUND;
+        self.nodes[tail].layer = layer;
         if self.optimized
             && let Some(node) = (0..tail).find(|&i| self.nodes[i].next_optimized == Some(tail))
         {
@@ -1080,7 +1143,10 @@ pub struct Footprint {
 #[derive(Clone)]
 pub struct Pathfinder {
     terrain: Arc<Terrain>,
+    /// The ground map (x-major, `ground` cells), then each bridge layer's cells.
     cells: Vec<Cell>,
+    ground: usize,
+    layers: Vec<Layer>,
     height: usize,
     extent: [[i32; 2]; 2],
     logical_extent: [[i32; 2]; 2],
@@ -1140,8 +1206,13 @@ impl Pathfinder {
                 pinched: c & PINCHED != 0,
                 kind: c & 0xf,
                 flags: NO_UNITS,
+                layer: LAYER_GROUND,
+                connect: LAYER_INVALID,
             })
             .collect();
+        let ground = cells.len();
+        let terrain = grid.terrain().clone();
+        let layers = Self::classify_layers(&terrain, &mut cells, height, summary.bounds);
         let mut infos = vec![EMPTY_INFO; CELL_INFOS_TO_ALLOCATE];
         for (i, info) in infos.iter_mut().enumerate() {
             info.path_parent = if i + 1 < CELL_INFOS_TO_ALLOCATE {
@@ -1165,8 +1236,12 @@ impl Pathfinder {
             extent,
             ..Default::default()
         };
-        zones.calculate(&mut cells, height, hi)?;
-        let terrain = grid.terrain().clone();
+        let mut layers = layers;
+        zones.calculate(&mut cells, height, hi, &mut layers)?;
+        let static_cells: Arc<[u8]> = cells[..ground]
+            .iter()
+            .map(|c| c.kind | (c.pinched as u8) << 4)
+            .collect();
         // processPathfindQueue's per-frame logical extent from TerrainLogic::getExtent.
         let e = terrain.info().extent;
         let logical_extent = [
@@ -1182,6 +1257,8 @@ impl Pathfinder {
         Ok(Self {
             terrain,
             cells,
+            ground,
+            layers,
             height,
             extent: summary.bounds,
             logical_extent,
@@ -1195,11 +1272,143 @@ impl Pathfinder {
             units: Default::default(),
             aircraft_goals: Default::default(),
             ignore_obstacle: 0,
-            static_cells: grid.cells().into(),
+            static_cells,
             queue: vec![0; PATHFIND_QUEUE_LEN],
             queue_head: 0,
             queue_tail: 0,
         })
+    }
+
+    /// PathfindLayer::allocateCells and classifyCells for every bridge the terrain
+    /// holds, after the ground classification: entry cells link both ways to the
+    /// ground, and ground under a low deck becomes CELL_BRIDGE_IMPASSABLE.
+    fn classify_layers(
+        terrain: &Terrain,
+        cells: &mut Vec<Cell>,
+        height: usize,
+        extent: [[i32; 2]; 2],
+    ) -> Vec<Layer> {
+        use rsage_compat::numeric::real_to_int_ceil;
+        let mut layers = vec![];
+        for bridge in terrain.bridges() {
+            if bridge.layer == LAYER_GROUND {
+                continue;
+            }
+            let (lo, hi) = bridge.bounds;
+            let pad = CELL_SIZE / 100.0;
+            let mut origin = [
+                floor_int((lo[0] - pad) / CELL_SIZE) - 1,
+                floor_int((lo[1] - pad) / CELL_SIZE) - 1,
+            ];
+            let mut max = [
+                real_to_int_ceil((hi[0] + pad) / CELL_SIZE) + 1,
+                real_to_int_ceil((hi[1] + pad) / CELL_SIZE) + 1,
+            ];
+            for k in 0..2 {
+                origin[k] = origin[k].max(extent[0][k]);
+                max[k] = max[k].min(extent[1][k]);
+            }
+            if max[0] <= origin[0] || max[1] <= origin[1] {
+                continue;
+            }
+            let size = [max[0] - origin[0], max[1] - origin[1]];
+            let base = cells.len();
+            let blank = Cell {
+                info: NONE,
+                zone: 0,
+                pinched: false,
+                kind: CELL_IMPASSABLE,
+                flags: NO_UNITS,
+                layer: bridge.layer,
+                connect: LAYER_INVALID,
+            };
+            cells.resize(base + (size[0] * size[1]) as usize, blank);
+            for i in 0..size[0] {
+                for j in 0..size[1] {
+                    let (x, y) = (i + origin[0], j + origin[1]);
+                    let c = base + (i * size[1] + j) as usize;
+                    Self::classify_layer_cell(terrain, cells, height, bridge, x, y, c);
+                }
+            }
+            let info = &bridge.info;
+            let mut dir = [
+                info.to[0] - info.from[0],
+                info.to[1] - info.from[1],
+                info.to[2] - info.from[2],
+            ];
+            let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+            dir = dir.map(|d| d / len * CELL_SIZE * 0.7);
+            layers.push(Layer {
+                layer: bridge.layer,
+                origin,
+                size,
+                base,
+                zone: 0,
+                start: [
+                    floor_int((info.from[0] - dir[0]) / CELL_SIZE),
+                    floor_int((info.from[1] - dir[1]) / CELL_SIZE),
+                ],
+                end: [
+                    floor_int((info.to[0] + dir[0]) / CELL_SIZE),
+                    floor_int((info.to[1] + dir[1]) / CELL_SIZE),
+                ],
+            });
+        }
+        layers
+    }
+    /// PathfindLayer::classifyLayerMapCell.
+    fn classify_layer_cell(
+        terrain: &Terrain,
+        cells: &mut [Cell],
+        height: usize,
+        bridge: &crate::bridge::Bridge,
+        x: i32,
+        y: i32,
+        c: usize,
+    ) {
+        let lo = [x as f32 * CELL_SIZE, y as f32 * CELL_SIZE];
+        let hi = [lo[0] + CELL_SIZE, lo[1] + CELL_SIZE];
+        let count = [lo, [lo[0], hi[1]], hi, [hi[0], lo[1]]]
+            .into_iter()
+            .filter(|p| bridge.contains(*p))
+            .count();
+        let ground = x as usize * height + y as usize;
+        let cell = &mut cells[c];
+        cell.kind = CELL_IMPASSABLE;
+        cell.connect = LAYER_INVALID;
+        if count == 4 {
+            cell.kind = CELL_CLEAR;
+        } else {
+            if count != 0 {
+                cell.kind = CELL_BRIDGE_IMPASSABLE;
+            }
+            let region = (lo, hi);
+            if bridge.cell_on_side(&region) {
+                cell.kind = CELL_BRIDGE_IMPASSABLE;
+            } else {
+                if bridge.cell_on_end(&region) {
+                    cell.kind = CELL_CLEAR;
+                }
+                if bridge.cell_entry_point(&region) {
+                    cell.kind = CELL_CLEAR;
+                    cell.connect = LAYER_GROUND;
+                    cells[ground].connect = bridge.layer;
+                }
+            }
+        }
+        let cell = cells[c];
+        if cell.kind != CELL_IMPASSABLE && cell.connect != LAYER_GROUND {
+            // Bridge clearance: ground less than a layer step below the deck.
+            let center = [lo[0] + CELL_SIZE / 2.0, lo[1] + CELL_SIZE / 2.0];
+            let ground_height = terrain
+                .sample(center[0], center[1])
+                .map_or(0.0, |s| s.height);
+            if ground_height + crate::bridge::LAYER_Z_CLOSE_ENOUGH > bridge.height(center).0
+                && cells[ground].kind != CELL_OBSTACLE
+            {
+                cells[ground].kind = CELL_BRIDGE_IMPASSABLE;
+            }
+        }
     }
 
     pub fn free_cell_infos(&self) -> usize {
@@ -1256,7 +1465,7 @@ impl Pathfinder {
         (0..self.cells.len())
             .filter(|&c| self.cells[c].flags != NO_UNITS)
             .map(|c| Occupancy {
-                cell: [(c / self.height) as i32, (c % self.height) as i32],
+                cell: self.cell_xy(c),
                 flags: self.cells[c].flags,
                 goal_unit: self.goal_unit(c),
                 pos_unit: self.pos_unit(c),
@@ -1313,6 +1522,52 @@ impl Pathfinder {
         (x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1])
             .then(|| x as usize * self.height + y as usize)
     }
+    /// Pathfinder::getCell(layer, x, y): a bridge layer's cell, falling back to the
+    /// ground where the layer has none or it is CELL_IMPASSABLE.
+    fn get_cell_on(&self, layer: u8, x: i32, y: i32) -> Option<usize> {
+        let ground = self.get_cell(x, y)?;
+        if layer > LAYER_GROUND
+            && let Some(l) = self.layers.iter().find(|l| l.layer == layer)
+        {
+            let (i, j) = (x - l.origin[0], y - l.origin[1]);
+            if i >= 0 && i < l.size[0] && j >= 0 && j < l.size[1] {
+                let c = l.base + (i * l.size[1] + j) as usize;
+                if self.cells[c].kind != CELL_IMPASSABLE {
+                    return Some(c);
+                }
+            }
+        }
+        Some(ground)
+    }
+    fn get_cell_on_at(&self, layer: u8, pos: [f32; 3]) -> Option<usize> {
+        let (c, overflow) = self.world_to_cell(pos);
+        if overflow {
+            None
+        } else {
+            self.get_cell_on(layer, c[0], c[1])
+        }
+    }
+    fn get_clipped_cell_on(&self, layer: u8, pos: [f32; 3]) -> usize {
+        let (c, _) = self.world_to_cell(pos);
+        self.get_cell_on(layer, c[0], c[1]).unwrap()
+    }
+    /// The grid coordinates of any cell, ground or layer.
+    fn cell_xy(&self, c: usize) -> [i32; 2] {
+        if c < self.ground {
+            return [(c / self.height) as i32, (c % self.height) as i32];
+        }
+        let l = self
+            .layers
+            .iter()
+            .rev()
+            .find(|l| l.base <= c)
+            .expect("layer cell");
+        let local = (c - l.base) as i32;
+        [
+            l.origin[0] + local / l.size[1],
+            l.origin[1] + local % l.size[1],
+        ]
+    }
     /// The ground cell type at a cell index (getCell(...)->getType()).
     pub fn cell_kind(&self, x: i32, y: i32) -> Option<(u8, bool)> {
         self.get_cell(x, y)
@@ -1347,6 +1602,10 @@ impl Pathfinder {
     fn get_clipped_cell(&self, pos: [f32; 3]) -> usize {
         let (c, _) = self.world_to_cell(pos);
         self.get_cell(c[0], c[1]).unwrap()
+    }
+    /// TerrainLogic::getLayerForDestination.
+    pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
+        self.terrain.layer_for_destination(pos)
     }
     pub fn ground_height(&self, x: f32, y: f32) -> f32 {
         self.terrain.sample(x, y).map(|s| s.height).unwrap_or(0.0)
@@ -1981,7 +2240,8 @@ impl Pathfinder {
             return Ok(false);
         }
         let (height, hi) = (self.height, self.extent[1]);
-        self.zones.calculate(&mut self.cells, height, hi)?;
+        self.zones
+            .calculate(&mut self.cells, height, hi, &mut self.layers)?;
         Ok(true)
     }
     /// m_nextFrameToCalculateZones.
@@ -1991,7 +2251,7 @@ impl Pathfinder {
     /// Cells whose type/pinched state differs from the static classification, as
     /// (cell, obstacle ID, type | pinched << 4).
     pub fn obstacles(&self) -> Vec<([i32; 2], u32, u8)> {
-        (0..self.cells.len())
+        (0..self.ground)
             .filter_map(|c| {
                 let state = self.cells[c].kind | (self.cells[c].pinched as u8) << 4;
                 let id = if self.has_info(c) {
@@ -2024,8 +2284,17 @@ impl Pathfinder {
     }
     /// validMovementPosition(pos): REAL_TO_INT truncation, unlike worldToCell.
     pub fn valid_movement_position(&self, crusher: bool, surfaces: u32, pos: [f32; 3]) -> bool {
+        self.valid_movement_position_on(crusher, LAYER_GROUND, surfaces, pos)
+    }
+    fn valid_movement_position_on(
+        &self,
+        crusher: bool,
+        layer: u8,
+        surfaces: u32,
+        pos: [f32; 3],
+    ) -> bool {
         let (x, y) = ((pos[0] / CELL_SIZE) as i32, (pos[1] / CELL_SIZE) as i32);
-        self.valid_movement_cell(crusher, surfaces, self.get_cell(x, y))
+        self.valid_movement_cell(crusher, surfaces, self.get_cell_on(layer, x, y))
     }
     pub fn radius_and_center(mover: &Mover) -> (i32, bool) {
         let mut diameter = 2.0 * mover.bounding_radius;
@@ -2055,6 +2324,7 @@ impl Pathfinder {
         radius: i32,
         center: bool,
         consider_transient: bool,
+        layer: u8,
     ) -> (bool, MovementInfo) {
         let mut info = MovementInfo::default();
         let mut allies: Vec<u32> = Vec::with_capacity(5);
@@ -2063,7 +2333,7 @@ impl Pathfinder {
         let above = radius + center as i32;
         for i in cell[0] - radius..cell[0] + above {
             for j in cell[1] - radius..cell[1] + above {
-                let Some(c) = self.get_cell(i, j) else {
+                let Some(c) = self.get_cell_on(layer, i, j) else {
                     return (false, info);
                 };
                 let flags = self.cells[c].flags;
@@ -2150,7 +2420,7 @@ impl Pathfinder {
             if !on_map || !free {
                 return false;
             }
-            let goal = self.adjust_coord_to_cell(i, j, center);
+            let goal = self.adjust_coord_to_cell(i, j, center, LAYER_GROUND);
             if query.goal_within_range(goal) {
                 *dest = goal;
                 return true;
@@ -2244,7 +2514,7 @@ impl Pathfinder {
                     }
                 }
             }
-            *dest = self.adjust_coord_to_cell(x, y, center);
+            *dest = self.adjust_coord_to_cell(x, y, center, LAYER_GROUND);
             true
         };
         if check(x, y, dest) {
@@ -2271,13 +2541,20 @@ impl Pathfinder {
         }
         false
     }
-    fn check_destination(&self, ctx: &Ctx, cell: [i32; 2], radius: i32, center: bool) -> bool {
+    fn check_destination(
+        &self,
+        ctx: &Ctx,
+        cell: [i32; 2],
+        layer: u8,
+        radius: i32,
+        center: bool,
+    ) -> bool {
         let (me, units) = (ctx.mover.id, ctx.units);
         let ignore = ctx.mover.ignored_obstacle;
         let above = radius + center as i32;
         for i in cell[0] - radius..cell[0] + above {
             for j in cell[1] - radius..cell[1] + above {
-                let Some(c) = self.get_cell(i, j) else {
+                let Some(c) = self.get_cell_on(layer, i, j) else {
                     return false;
                 };
                 if ctx.mover.adjusts_aircraft_destination {
@@ -2350,6 +2627,9 @@ impl Pathfinder {
         }
         let unit = self.unit_cells(mover.id);
         let layer_changed = unit.destination_layer != layer;
+        // A goal on a bridge end also claims the ground cells it overlaps.
+        let do_layer = layer != LAYER_GROUND;
+        let do_ground = !do_layer || self.interacts_with_bridge_end(mover, unit.position, layer);
         let (radius, center) = Self::radius_and_center(mover);
         let above = radius + center as i32;
         let new = Self::occupy_cell(mover, pos);
@@ -2362,11 +2642,35 @@ impl Pathfinder {
         u.goal = new;
         for i in new[0] - radius..new[0] + above {
             for j in new[1] - radius..new[1] + above {
-                if let Some(c) = self.get_cell(i, j) {
+                if do_layer && let Some(c) = self.get_cell_on(layer, i, j) {
+                    self.set_goal_unit(c, mover.id, [i, j]);
+                }
+                if do_ground && let Some(c) = self.get_cell(i, j) {
                     self.set_goal_unit(c, mover.id, [i, j]);
                 }
             }
         }
+    }
+    /// TerrainLogic::objectInteractsWithBridgeEnd.
+    fn interacts_with_bridge_end(&self, mover: &Mover, pos: [f32; 3], layer: u8) -> bool {
+        let Some(b) = self.terrain.bridge_on_layer(layer) else {
+            return false;
+        };
+        let r = mover.minor_radius + CELL_SIZE / 2.0;
+        let bounds = ([pos[0] - r, pos[1] - r], [pos[0] + r, pos[1] + r]);
+        b.cell_on_end(&bounds)
+            && (pos[2] - b.height([pos[0], pos[1]]).0).abs() <= crate::bridge::LAYER_Z_CLOSE_ENOUGH
+    }
+    /// Pathfinder::updateLayer: a bridge layer only while the object is on it.
+    pub fn update_layer(&self, mover: &Mover, pos: [f32; 3], layer: u8) -> u8 {
+        if layer != LAYER_GROUND
+            && !self
+                .terrain
+                .interacts_with_bridge_layer(pos, mover.minor_radius, layer)
+        {
+            return LAYER_GROUND;
+        }
+        layer
     }
     /// Pathfinder::removeGoal.
     pub fn remove_goal(&mut self, mover: &Mover) {
@@ -2380,6 +2684,7 @@ impl Pathfinder {
         if goal == [-1, -1] {
             return;
         }
+        let layer = self.unit_cells(mover.id).destination_layer;
         self.units.entry(mover.id).or_default().goal = [-1, -1];
         if goal[0] >= 0 && goal[1] >= 0 {
             for i in goal[0] - radius..goal[0] + above {
@@ -2389,16 +2694,29 @@ impl Pathfinder {
                     {
                         self.set_goal_unit(c, 0, [i, j]);
                     }
+                    if layer != LAYER_GROUND
+                        && let Some(c) = self.get_cell_on(layer, i, j)
+                        && self.goal_unit(c) == mover.id
+                    {
+                        self.set_goal_unit(c, 0, [i, j]);
+                    }
                 }
             }
         }
     }
-    /// Pathfinder::updatePos for a ground mover on the ground layer.
+    /// Pathfinder::updatePos for a ground mover: on a bridge layer, the layer's cells
+    /// (and the ground too where it touches a bridge end).
     pub fn update_pos(&mut self, mover: &Mover, pos: [f32; 3]) {
         if mover.airborne {
             return;
         }
-        let current = self.unit_cells(mover.id).current;
+        let layer = mover.layer;
+        let unit = self.units.entry(mover.id).or_default();
+        unit.position = pos;
+        unit.layer = layer;
+        let current = unit.current;
+        let do_layer = layer != LAYER_GROUND;
+        let do_ground = !do_layer || self.interacts_with_bridge_end(mover, pos, layer);
         let (radius, center) = Self::radius_and_center(mover);
         let above = radius + center as i32;
         let new = Self::occupy_cell(mover, pos);
@@ -2407,40 +2725,42 @@ impl Pathfinder {
         }
         self.units.entry(mover.id).or_default().current = new;
         if current[0] >= 0 && current[1] >= 0 {
-            for i in current[0] - radius..current[0] + above {
-                for j in current[1] - radius..current[1] + above {
-                    if let Some(c) = self.get_cell(i, j)
-                        && self.pos_unit(c) == mover.id
-                    {
-                        self.set_pos_unit(c, 0, [i, j]);
-                    }
-                }
-            }
+            self.clear_pos(mover.id, current, radius, above, layer);
         }
         for i in new[0] - radius..new[0] + above {
             for j in new[1] - radius..new[1] + above {
-                if let Some(c) = self.get_cell(i, j) {
+                if do_layer && let Some(c) = self.get_cell_on(layer, i, j) {
                     self.set_pos_unit(c, mover.id, [i, j]);
+                }
+                if do_ground && let Some(c) = self.get_cell(i, j) {
+                    self.set_pos_unit(c, mover.id, [i, j]);
+                }
+            }
+        }
+    }
+    /// updatePos/removePos: clear the unit from `layer`'s cells and the ground's.
+    fn clear_pos(&mut self, id: u32, cell: [i32; 2], radius: i32, above: i32, layer: u8) {
+        for i in cell[0] - radius..cell[0] + above {
+            for j in cell[1] - radius..cell[1] + above {
+                for c in [self.get_cell_on(layer, i, j), self.get_cell(i, j)]
+                    .into_iter()
+                    .flatten()
+                {
+                    if self.pos_unit(c) == id {
+                        self.set_pos_unit(c, 0, [i, j]);
+                    }
                 }
             }
         }
     }
     /// Pathfinder::removePos.
     pub fn remove_pos(&mut self, mover: &Mover) {
-        let current = self.unit_cells(mover.id).current;
+        let unit = self.unit_cells(mover.id);
         let (radius, center) = Self::radius_and_center(mover);
         let above = radius + center as i32;
         self.units.entry(mover.id).or_default().current = [-1, -1];
-        if current[0] >= 0 && current[1] >= 0 {
-            for i in current[0] - radius..current[0] + above {
-                for j in current[1] - radius..current[1] + above {
-                    if let Some(c) = self.get_cell(i, j)
-                        && self.pos_unit(c) == mover.id
-                    {
-                        self.set_pos_unit(c, 0, [i, j]);
-                    }
-                }
-            }
+        if unit.current[0] >= 0 && unit.current[1] >= 0 {
+            self.clear_pos(mover.id, unit.current, radius, above, unit.layer);
         }
     }
     /// Pathfinder::goalPosition.
@@ -2450,7 +2770,7 @@ impl Pathfinder {
         if cell[0] < 0 || cell[1] < 0 {
             return None;
         }
-        Some(self.adjust_coord_to_cell(cell[0], cell[1], center))
+        Some(self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND))
     }
     /// Pathfinder::snapPosition.
     pub fn snap_position(&self, mover: &Mover, pos: [f32; 3]) -> [f32; 3] {
@@ -2461,7 +2781,7 @@ impl Pathfinder {
             adjust[1] += CELL_SIZE / 2.0;
         }
         let (cell, _) = self.world_to_cell(adjust);
-        self.adjust_coord_to_cell(cell[0], cell[1], center)
+        self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND)
     }
     /// Pathfinder::snapClosestGoalPosition.
     pub fn snap_closest_goal_position(
@@ -2482,21 +2802,23 @@ impl Pathfinder {
             adjust[1] += CELL_SIZE / 2.0;
         }
         let (cell, _) = self.world_to_cell(adjust);
-        let snapped = self.adjust_coord_to_cell(cell[0], cell[1], center);
-        if self.check_destination(&ctx, cell, radius, center) {
+        let snapped = self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND);
+        if self.check_destination(&ctx, cell, LAYER_GROUND, radius, center) {
             return snapped;
         }
         let around = |f: &dyn Fn(i32, i32) -> bool| {
             for i in cell[0] - 1..cell[0] + 2 {
                 for j in cell[1] - 1..cell[1] + 2 {
                     if f(i, j) {
-                        return Some(self.adjust_coord_to_cell(i, j, center));
+                        return Some(self.adjust_coord_to_cell(i, j, center, LAYER_GROUND));
                     }
                 }
             }
             None
         };
-        if let Some(p) = around(&|i, j| self.check_destination(&ctx, [i, j], radius, center)) {
+        if let Some(p) =
+            around(&|i, j| self.check_destination(&ctx, [i, j], LAYER_GROUND, radius, center))
+        {
             return p;
         }
         if radius == 0 {
@@ -2543,10 +2865,10 @@ impl Pathfinder {
                 return None;
             }
         }
-        if !self.check_destination(ctx, cell, radius, center) {
+        if !self.check_destination(ctx, cell, LAYER_GROUND, radius, center) {
             return None;
         }
-        let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center);
+        let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND);
         let surfaces = ctx.mover.surfaces;
         let mut adjusted =
             ctx.mover.aircraft || self.quick_does_path_exist(surfaces, ctx.position, adjust);
@@ -2661,7 +2983,7 @@ impl Pathfinder {
         if from_zone != zone {
             return false;
         }
-        *dest = self.adjust_coord_to_cell(cell[0], cell[1], center);
+        *dest = self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND);
         true
     }
     /// Pathfinder::adjustToPossibleDestination for a ground mover. As in the original,
@@ -2706,7 +3028,7 @@ impl Pathfinder {
         let zone2 = self
             .zones
             .effective_zone(surfaces, crusher, self.cells[g].zone);
-        if zone1 == zone2 && self.check_destination(&ctx, goal, radius, center) {
+        if zone1 == zone2 && self.check_destination(&ctx, goal, LAYER_GROUND, radius, center) {
             return true;
         }
         let (mut i, mut j) = (goal[0], goal[1]);
@@ -2726,7 +3048,7 @@ impl Pathfinder {
                         [i, j],
                         dest,
                         obstacle,
-                    ) && self.check_destination(&ctx, [i, j], radius, center)
+                    ) && self.check_destination(&ctx, [i, j], LAYER_GROUND, radius, center)
                     {
                         return true;
                     }
@@ -2747,7 +3069,7 @@ impl Pathfinder {
         // as compiled that slot holds the last destination a call wrote, so a cell
         // before the first success is rejected.
         let mut found = None;
-        self.iterate_cells_along_line(s, e, |pf, prev, _, x, y| {
+        self.iterate_cells_along_line(s, e, LAYER_GROUND, |pf, prev, _, x, y| {
             if prev.is_none() {
                 return 0;
             }
@@ -2888,6 +3210,7 @@ impl Pathfinder {
         &mut self,
         start: [i32; 2],
         end: [i32; 2],
+        layer: u8,
         mut proc: impl FnMut(&mut Self, Option<usize>, usize, i32, i32) -> i32,
     ) -> i32 {
         let dx = (end[0] - start[0]).abs();
@@ -2913,7 +3236,7 @@ impl Pathfinder {
         }
         let mut from = None;
         for _ in 0..=pixels {
-            let Some(mut to) = self.get_cell(x, y) else {
+            let Some(mut to) = self.get_cell_on(layer, x, y) else {
                 return 0;
             };
             let r = proc(self, from, to, x, y);
@@ -2926,7 +3249,7 @@ impl Pathfinder {
                 x += xinc1;
                 y += yinc1;
                 from = Some(to);
-                let Some(t) = self.get_cell(x, y) else {
+                let Some(t) = self.get_cell_on(layer, x, y) else {
                     return 0;
                 };
                 to = t;
@@ -2941,9 +3264,11 @@ impl Pathfinder {
         }
         0
     }
+    #[allow(clippy::too_many_arguments)] // mirrors the original signature
     fn line_passable(
         &mut self,
         ctx: &Ctx,
+        layer: u8,
         start: [f32; 3],
         end: [f32; 3],
         blocked: bool,
@@ -2953,22 +3278,30 @@ impl Pathfinder {
         let (s, _) = self.world_to_cell(start);
         let (e, _) = self.world_to_cell(end);
         let mover = ctx.mover;
-        self.iterate_cells_along_line(s, e, |pf, _, to, x, y| {
-            let (ok, info) = pf.check_for_movement(ctx, [x, y], radius, center, blocked);
+        self.iterate_cells_along_line(s, e, layer, |pf, from, to, x, y| {
+            let to_layer = pf.cells[to].layer;
+            let (ok, info) = pf.check_for_movement(ctx, [x, y], radius, center, blocked, to_layer);
             if !ok || info.ally_fixed_count != 0 || info.enemy_fixed {
                 return 1;
             }
             if !allow_pinched && pf.cells[to].pinched {
                 return 1;
             }
-            // Ground layer only: no same-layer bridge shortcut.
+            // A clear cell continuing along the same bridge layer is passable.
+            if let Some(from) = from
+                && to_layer != LAYER_GROUND
+                && pf.cells[from].layer == to_layer
+                && pf.cells[to].kind == CELL_CLEAR
+            {
+                return 0;
+            }
             if !pf.valid_movement_cell(mover.crusher, mover.surfaces, Some(to)) {
                 return 1;
             }
             0
         }) == 0
     }
-    /// Pathfinder::isLinePassable on the ground layer.
+    /// Pathfinder::isLinePassable on the mover's layer.
     pub fn is_line_passable(
         &mut self,
         mover: &Mover,
@@ -2983,7 +3316,7 @@ impl Pathfinder {
             units,
             position: start,
         };
-        self.line_passable(&ctx, start, end, blocked, allow_pinched)
+        self.line_passable(&ctx, mover.layer, start, end, blocked, allow_pinched)
     }
 
     // ---- clip -------------------------------------------------------------
@@ -3014,11 +3347,13 @@ impl Pathfinder {
     // ---- searches ---------------------------------------------------------
     /// `clientSafeQuickDoesPathExist`: zone-equivalence screen.
     pub fn quick_does_path_exist(&self, surfaces: u32, from: [f32; 3], to: [f32; 3]) -> bool {
-        if !self.valid_movement_position(false, surfaces, to) {
+        let destination_layer = self.terrain.layer_for_destination(to);
+        if !self.valid_movement_position_on(false, destination_layer, surfaces, to) {
             return false;
         }
-        let parent = self.get_clipped_cell(from);
-        let goal = self.get_clipped_cell(to);
+        let from_layer = self.terrain.layer_for_destination(from);
+        let parent = self.get_clipped_cell_on(from_layer, from);
+        let goal = self.get_clipped_cell_on(destination_layer, to);
         if self.cells[goal].kind == CELL_CLIFF {
             return false;
         }
@@ -3095,13 +3430,14 @@ impl Pathfinder {
             to[1] += CELL_SIZE / 2.0;
         }
         self.tunneling = false;
-        let goal = self.get_cell_at(to)?;
+        let destination_layer = self.terrain.layer_for_destination(to);
+        let goal = self.get_cell_on_at(destination_layer, to)?;
         let (cell, _) = self.world_to_cell(to);
-        if !self.check_destination(ctx, cell, radius, center) {
+        if !self.check_destination(ctx, cell, destination_layer, radius, center) {
             return None;
         }
         let (start_ndx, _) = self.world_to_cell(clip_from);
-        let mut parent = self.get_clipped_cell(clip_from);
+        let mut parent = self.get_clipped_cell_on(mover.layer, clip_from);
         if !self.allocate_info(goal, cell) {
             return None;
         }
@@ -3129,13 +3465,13 @@ impl Pathfinder {
             self.release_info(parent);
             return None;
         }
-        if !self.valid_movement_position(crusher, mover.surfaces, to) {
+        if !self.valid_movement_position_on(crusher, destination_layer, mover.surfaces, to) {
             self.tunneling = false;
             self.release_info(goal);
             self.release_info(parent);
             return None;
         }
-        if !self.valid_movement_position(crusher, mover.surfaces, from) {
+        if !self.valid_movement_position_on(crusher, mover.layer, mover.surfaces, from) {
             self.tunneling = true;
         }
         self.start_pathfind(parent, goal);
@@ -3152,13 +3488,37 @@ impl Pathfinder {
                 return Some(path);
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
-            // checkChangeLayers: ground cells connect to no layer.
+            self.check_change_layers(parent);
             self.examine_neighboring_cells(ctx, parent, Some(goal), center, radius, start_ndx, 0);
         }
         self.tunneling = false;
         self.release_info(goal);
         self.clean_open_and_closed_lists();
         None
+    }
+
+    /// Pathfinder::checkChangeLayers: an entry cell opens the linked layer's cell at
+    /// the same coordinates for the same cost.
+    fn check_change_layers(&mut self, parent: usize) {
+        let connect = self.cells[parent].connect;
+        if connect == LAYER_INVALID {
+            return;
+        }
+        let xy = [self.x_index(parent), self.y_index(parent)];
+        let Some(new) = self.get_cell_on(connect, xy[0], xy[1]) else {
+            return;
+        };
+        if self.on_list(new) {
+            return;
+        }
+        if !self.allocate_info(new, xy) {
+            return;
+        }
+        self.set_parent(new, parent);
+        let (cost, total) = (self.cost_so_far_value(parent), self.info(parent).total_cost);
+        self.set_cost_so_far(new, cost);
+        self.set_total_cost(new, total as u32);
+        self.open = self.put_on_sorted_open_list(new, self.open);
     }
 
     #[allow(clippy::too_many_arguments)] // mirrors the original signature
@@ -3183,7 +3543,8 @@ impl Pathfinder {
             let s = [self.x_index(parent), self.y_index(parent)];
             let e = [self.x_index(goal), self.y_index(goal)];
             let human = mover.human;
-            self.iterate_cells_along_line(s, e, |pf, from, to, x, y| {
+            let layer = self.cells[parent].layer;
+            self.iterate_cells_along_line(s, e, layer, |pf, from, to, x, y| {
                 if pf.tunneling {
                     return 1;
                 }
@@ -3191,7 +3552,7 @@ impl Pathfinder {
                 if !pf.valid_movement_cell(crusher, surfaces, Some(to)) {
                     return 1;
                 }
-                if !pf.zones.is_passable(x, y) {
+                if pf.cells[to].layer == LAYER_GROUND && !pf.zones.is_passable(x, y) {
                     return 1;
                 }
                 let on_list = pf.on_list(to);
@@ -3204,7 +3565,9 @@ impl Pathfinder {
                         return 1;
                     }
                 }
-                let (ok, info) = pf.check_for_movement(ctx, [x, y], radius, center, false);
+                let from_layer = pf.cells[from].layer;
+                let (ok, info) =
+                    pf.check_for_movement(ctx, [x, y], radius, center, false, from_layer);
                 if !ok || info.enemy_fixed {
                     return 1;
                 }
@@ -3242,13 +3605,15 @@ impl Pathfinder {
         let mut count = 0;
         let px = self.x_index(parent);
         let py = self.y_index(parent);
+        let layer = self.cells[parent].layer;
         for i in 0..8 {
             flags[i] = false;
             let coord = [px + DELTA[i][0], py + DELTA[i][1]];
-            let Some(new) = self.get_cell(coord[0], coord[1]) else {
+            let Some(new) = self.get_cell_on(layer, coord[0], coord[1]) else {
                 continue;
             };
-            let not_zone_passable = !self.zones.is_passable(coord[0], coord[1]);
+            let not_zone_passable = self.cells[new].layer == LAYER_GROUND
+                && !self.zones.is_passable(coord[0], coord[1]);
             if mover.human {
                 let [lo, hi] = self.logical_extent;
                 if coord[0] < lo[0] || coord[1] < lo[1] || coord[0] > hi[0] || coord[1] > hi[1] {
@@ -3289,7 +3654,7 @@ impl Pathfinder {
             }
             let dx = (coord[0] - start[0]).abs();
             let dy = (coord[1] - start[1]).abs();
-            let (ok, info) = self.check_for_movement(ctx, coord, radius, center, false);
+            let (ok, info) = self.check_for_movement(ctx, coord, radius, center, false, layer);
             if !ok || info.enemy_fixed {
                 if !self.tunneling {
                     continue;
@@ -3469,7 +3834,7 @@ impl Pathfinder {
                 if !self.valid_movement_cell(crusher, surfaces, Some(c)) {
                     break;
                 }
-                if !self.check_destination(&ctx, cell, radius, center) {
+                if !self.check_destination(&ctx, cell, LAYER_GROUND, radius, center) {
                     break;
                 }
                 if q.goal_within_range(test) && !self.attack_view_blocked(q, test) {
@@ -3515,9 +3880,9 @@ impl Pathfinder {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
             let (px, py) = (self.x_index(parent), self.y_index(parent));
-            let cell_center = self.adjust_coord_to_cell(px, py, center);
+            let cell_center = self.adjust_coord_to_cell(px, py, center, LAYER_GROUND);
             if q.goal_within_range(cell_center)
-                && self.check_destination(&ctx, [px, py], radius, center)
+                && self.check_destination(&ctx, [px, py], LAYER_GROUND, radius, center)
             {
                 // checkLOS: no victim, or a victim not significantly above terrain.
                 let mut blocked = self.attack_view_blocked(q, cell_center);
@@ -3579,7 +3944,7 @@ impl Pathfinder {
             let idle = self.get_cell(cell[0], cell[1]).is_some_and(|g| {
                 ctx.units.exists(self.pos_unit(g)) && ctx.units.idle(self.pos_unit(g))
             });
-            let (ok, info) = self.check_for_movement(ctx, cell, r, ctr, false);
+            let (ok, info) = self.check_for_movement(ctx, cell, r, ctr, false, LAYER_GROUND);
             let mut by_allies = info.ally_fixed_count != 0 || info.ally_goal;
             if idle {
                 by_allies = false;
@@ -3598,7 +3963,8 @@ impl Pathfinder {
         }
     }
 
-    fn adjust_coord_to_cell(&self, x: i32, y: i32, center: bool) -> [f32; 3] {
+    /// Pathfinder::adjustCoordToCell: the cell's corner or center on `layer`'s height.
+    fn adjust_coord_to_cell(&self, x: i32, y: i32, center: bool, layer: u8) -> [f32; 3] {
         let (px, py) = if center {
             ((x as f32 + 0.5) * CELL_SIZE, (y as f32 + 0.5) * CELL_SIZE)
         } else {
@@ -3608,7 +3974,7 @@ impl Pathfinder {
                 ((y as f32 as f64 + 0.05) as f32) * CELL_SIZE,
             )
         };
-        [px, py, self.ground_height(px, py)]
+        [px, py, self.terrain.layer_height(px, py, layer)]
     }
 
     fn prepend_cells(&mut self, path: &mut Path, from: [f32; 3], goal: usize, center: bool) {
@@ -3618,12 +3984,18 @@ impl Pathfinder {
         while let Some(parent) = self.parent_cell(cell) {
             let (x, y) = (self.x_index(cell), self.y_index(cell));
             self.zones.set_passable(x, y, true);
-            let pos = self.adjust_coord_to_cell(x, y, center);
+            let layer = self.cells[cell].layer;
+            let pos = self.adjust_coord_to_cell(x, y, center, layer);
             if let Some(p) = prev
                 && x == self.x_index(p)
                 && y == self.y_index(p)
             {
-                path.nodes[0].layer = LAYER_GROUND;
+                // Transitioning layers: the node keeps the non-ground layer.
+                path.nodes[0].layer = if layer == LAYER_GROUND {
+                    self.cells[p].layer
+                } else {
+                    layer
+                };
                 cell = parent;
                 continue;
             }
@@ -3636,7 +4008,7 @@ impl Pathfinder {
             } else if prev.is_some_and(|p| self.cells[p].kind == CELL_CLIFF) {
                 can_optimize = false;
             }
-            path.prepend(pos, LAYER_GROUND);
+            path.prepend(pos, layer);
             path.nodes[0].can_optimize = can_optimize;
             if self.info(cell).blocked_by_ally {
                 path.blocked_by_ally = true;
@@ -3649,12 +4021,13 @@ impl Pathfinder {
         }
         let (x, y) = (self.x_index(cell), self.y_index(cell));
         self.zones.set_passable(x, y, true);
+        let layer = self.cells[cell].layer;
         if goal_null {
-            let pos = self.adjust_coord_to_cell(x, y, center);
-            path.prepend(pos, LAYER_GROUND);
+            let pos = self.adjust_coord_to_cell(x, y, center, layer);
+            path.prepend(pos, layer);
         }
         if from[0] != path.nodes[0].pos[0] || from[1] != path.nodes[0].pos[1] {
-            path.prepend(from, LAYER_GROUND);
+            path.prepend(from, layer);
         }
     }
 
@@ -3672,24 +4045,45 @@ impl Pathfinder {
         path
     }
 
-    /// `Path::optimize` for a ground-layer path.
+    /// `Path::optimize`: segments may reach three steps onto or off a bridge layer.
     fn optimize(&mut self, path: &mut Path, ctx: &Ctx) {
+        const ALLOWED_STEPS: i32 = 3;
         let last = path.nodes.len() - 1;
         let mut anchor = 0;
+        let mut first = true;
+        let first_layer = path.nodes[0].layer;
         while anchor != last {
             let mut optimized = false;
+            let mut layer = path.nodes[anchor].layer;
+            let mut cur = layer;
+            let mut count = 0;
             let mut node = anchor + 1;
-            // All nodes share the ground layer, so only canOptimize stops the scan.
             while node < last {
+                count += 1;
+                if cur == LAYER_GROUND {
+                    if path.nodes[node].layer != cur {
+                        layer = path.nodes[node].layer;
+                        if count > ALLOWED_STEPS {
+                            break;
+                        }
+                    }
+                } else if path.nodes[node + 1].layer != cur && count > ALLOWED_STEPS {
+                    break;
+                }
+                cur = path.nodes[node].layer;
                 if !path.nodes[node].can_optimize {
                     break;
                 }
                 node += 1;
             }
+            if first {
+                layer = first_layer;
+                first = false;
+            }
             while node != anchor {
                 let (a, n) = (path.nodes[anchor].pos, path.nodes[node].pos);
-                let mut passable = self.line_passable(ctx, a, n, false, false);
-                if let Some(c) = self.get_cell_at(n)
+                let mut passable = self.line_passable(ctx, layer, a, n, false, false);
+                if let Some(c) = self.get_cell_on_at(layer, n)
                     && self.cells[c].kind == CELL_CLIFF
                     && !self.cells[c].pinched
                 {
@@ -3828,7 +4222,16 @@ impl Pathfinder {
             );
             let next_pos = path.nodes[next].pos;
             let close_pos = path.nodes[cn].pos;
-            // Ground layers only: the bridge-layer selection keeps LAYER_GROUND.
+            let (close_layer, next_layer) = (path.nodes[cn].layer, path.nodes[next].layer);
+            if cn > 0 && path.nodes[cn - 1].layer > LAYER_GROUND {
+                out.layer = close_layer;
+            }
+            if close_layer > LAYER_GROUND {
+                out.layer = close_layer;
+            }
+            if next_layer > LAYER_GROUND {
+                out.layer = next_layer;
+            }
             let to = [pos[0] - close_pos[0], pos[1] - close_pos[1]];
             let mut along = dir[0] * to[0] + dir[1] * to[1];
             if along < 0.0 {
@@ -3853,11 +4256,14 @@ impl Pathfinder {
                 units,
                 position: pos,
             };
-            if self.line_passable(&ctx, pos, next_pos, false, true) {
+            if self.line_passable(&ctx, out.layer, pos, next_pos, false, true) {
                 out.pos_on_path = next_pos;
                 got = true;
                 let mut try_ahead = along as f64 > length as f64 * 0.5;
-                if !path.nodes[next].can_optimize {
+                if !path.nodes[next].can_optimize
+                    || close_layer != next_layer
+                    || mover.layer != LAYER_GROUND
+                {
                     try_ahead = false;
                 }
                 let mut very_close = false;
@@ -3872,7 +4278,8 @@ impl Pathfinder {
                         ((next_pos[1] + ap[1]) as f64 * 0.5) as f32,
                         next_pos[2],
                     ];
-                    if very_close || self.line_passable(&ctx, pos, try_pos, false, true) {
+                    if very_close || self.line_passable(&ctx, next_layer, pos, try_pos, false, true)
+                    {
                         got = true;
                         out.pos_on_path = try_pos;
                     }
@@ -3884,7 +4291,7 @@ impl Pathfinder {
                     close_pos[1] + try_dist * dir[1],
                     close_pos[2],
                 ];
-                if self.line_passable(&ctx, pos, out.pos_on_path, false, true) {
+                if self.line_passable(&ctx, out.layer, pos, out.pos_on_path, false, true) {
                     k = 0.5;
                     got = true;
                 }
@@ -4069,9 +4476,17 @@ impl Pathfinder {
                 self.zones
                     .block_zone(surfaces, crusher, px, py, self.cells[parent].zone);
             let block = [px / ZONE_BLOCK_SIZE, py / ZONE_BLOCK_SIZE];
-            let reached = parent_zone == goal_block_zone && block == goal_block;
-            // interactsWithBridge is always false: no bridge layers exist.
-            debug_assert!(!self.zones.interacts_with_bridge(px, py));
+            let mut reached = parent_zone == goal_block_zone && block == goal_block;
+            if !reached && self.zones.interacts_with_bridge(px, py) {
+                reached = self.hierarchical_bridges(
+                    surfaces,
+                    crusher,
+                    parent,
+                    goal,
+                    parent_zone,
+                    goal_block_zone,
+                );
+            }
             if reached {
                 if parent != goal {
                     self.set_parent(goal, parent);
@@ -4164,6 +4579,74 @@ impl Pathfinder {
         self.release_info(goal);
         self.clean_open_and_closed_lists();
         None
+    }
+
+    /// findHierarchicalPath's bridge hop: a bridge with an end in the parent's block
+    /// and zone links straight to the ground cell past its other end. True when the
+    /// bridge layer itself is in the goal's block zone.
+    fn hierarchical_bridges(
+        &mut self,
+        surfaces: u32,
+        crusher: bool,
+        parent: usize,
+        goal: usize,
+        parent_zone: u16,
+        goal_block_zone: u16,
+    ) -> bool {
+        let block = [
+            self.x_index(parent) / ZONE_BLOCK_SIZE,
+            self.y_index(parent) / ZONE_BLOCK_SIZE,
+        ];
+        let in_block =
+            |c: [i32; 2]| c[0] / ZONE_BLOCK_SIZE == block[0] && c[1] / ZONE_BLOCK_SIZE == block[1];
+        let mut l = 0;
+        while l < self.layers.len() {
+            let layer = &self.layers[l];
+            l += 1;
+            let (mut ndx, mut to) = (layer.start, layer.end);
+            if !in_block(ndx) {
+                (ndx, to) = (layer.end, layer.start);
+            }
+            if ndx[0] < 0 || ndx[1] < 0 || to[0] < 0 || to[1] < 0 || !in_block(ndx) {
+                continue;
+            }
+            let layer_zone = layer.zone;
+            let Some(start) = self.get_cell(ndx[0], ndx[1]) else {
+                continue;
+            };
+            let bridge_zone =
+                self.zones
+                    .block_zone(surfaces, crusher, ndx[0], ndx[1], self.cells[start].zone);
+            if bridge_zone != parent_zone {
+                continue;
+            }
+            if layer_zone == goal_block_zone {
+                return true;
+            }
+            let Some(cell) = self.get_cell(to[0], to[1]) else {
+                continue;
+            };
+            if self.on_list(cell) {
+                continue;
+            }
+            if start != parent {
+                self.allocate_info(start, ndx);
+                self.set_parent(start, parent);
+                if !self.closed(start) && !self.open(start) {
+                    self.closed = self.put_on_closed_list(start, self.closed);
+                }
+            }
+            self.allocate_info(cell, to);
+            self.set_parent(cell, start);
+            let cur = self.cost_to_hier_goal(cell, start);
+            let rem = self.cost_to_hier_goal(cell, goal);
+            let cost = self.cost_so_far_value(start) + cur;
+            self.set_cost_so_far(cell, cost);
+            let total = self.cost_so_far_value(cell) + rem;
+            self.set_total_cost(cell, total);
+            self.open = self.put_on_sorted_open_list(cell, self.open);
+        }
+        false
     }
 
     fn build_hierarchical_path(&mut self, from: [f32; 3], goal: usize) -> Path {

@@ -1,4 +1,5 @@
-//! WaterRenderObjClass::renderWater/drawTrapezoidWater and BaseHeightMap shorelines.
+//! WaterRenderObjClass::renderWater/drawTrapezoidWater/drawRiverWater and BaseHeightMap
+//! shorelines.
 use rsage_assets::{
     data::{Catalog, Value},
     map::{HEIGHT_SCALE, HeightMap},
@@ -11,6 +12,9 @@ use wgpu::util::DeviceExt;
 pub struct Water {
     vertices: Vec<[f32; 3]>,
     indices: Vec<u32>,
+    river_vertices: Vec<RiverVertex>,
+    river_indices: Vec<u32>,
+    river_color: [f32; 4],
     polygons: rsage_sim::pathfinding::Water,
     pub textures: Vec<(String, Option<Image>)>,
     color: [f32; 4],
@@ -21,14 +25,22 @@ pub struct Water {
     additive: bool,
 }
 impl Water {
-    pub fn load(catalog: &Catalog, vfs: &VirtualFileSystem, map: &HeightMap) -> Self {
+    /// `overrides` is the map's map.ini (GameLogic loads it with
+    /// INI_LOAD_CREATE_OVERRIDES): its WaterTransparency fields win.
+    pub fn load(
+        catalog: &Catalog,
+        overrides: &Catalog,
+        vfs: &VirtualFileSystem,
+        map: &HeightMap,
+    ) -> Self {
         let field = |kind: &'static str, token: &str| {
-            catalog
-                .of_kind(kind)
-                .flat_map(|b| &b.fields)
-                .filter(|e| e.token == token)
-                .last()
-                .map(|e| &e.value)
+            [overrides, catalog].into_iter().find_map(|c| {
+                c.of_kind(kind)
+                    .flat_map(|b| &b.fields)
+                    .filter(|e| e.token == token)
+                    .last()
+                    .map(|e| &e.value)
+            })
         };
         let number = |kind, token, default| {
             field(kind, token)
@@ -105,6 +117,8 @@ impl Water {
             }
         };
         out.color = [color[0], color[1], color[2], alpha / 255.0];
+        // drawRiverWater keeps the lit color but always takes WaterSet's alpha.
+        out.river_color = [color[0], color[1], color[2], diffuse[3] / 255.0];
         let name = field("WaterTransparency", "StandingWaterTexture")
             .and_then(|v| crate::particles::tokens(v).first().cloned())
             .unwrap_or("TWWater01.tga".into());
@@ -112,6 +126,7 @@ impl Water {
             name,
             "WaterSurfaceBubbles.tga".into(),
             "Noise0000.tga".into(),
+            "TWAlphaEdge.tga".into(),
         ]
         .into_iter()
         .map(|name| {
@@ -126,12 +141,17 @@ impl Water {
             .polygons
             .iter()
             .flat_map(|p| &p.triggers)
-            .filter(|p| p.water && !p.river && p.points.len() > 2)
+            .filter(|p| p.water && p.points.len() > 2)
         {
+            // getWaterHeight (shorelines) includes rivers.
             polygons.push(rsage_sim::pathfinding::WaterPolygon {
                 id: p.id,
                 points: p.points.clone(),
             });
+            if p.river {
+                river(p, &mut out.river_vertices, &mut out.river_indices);
+                continue;
+            }
             for k in (1..p.points.len() - 1).step_by(2) {
                 let mut points = [
                     p.points[(k + 2).min(p.points.len() - 1)],
@@ -151,6 +171,77 @@ impl Water {
             rsage_sim::pathfinding::Water::new(polygons).expect("decoded water polygons");
         out
     }
+}
+/// WaterRenderObjClass's `new_skybox`, created at SkyBoxScale and drawn around the
+/// camera at SkyBoxPositionZ while GlobalData m_drawSkyBox is set.
+pub struct SkyBox {
+    pub kind: crate::prop::Kind,
+    pub scale: f32,
+    pub z: f32,
+}
+/// W3DTerrainVisual::replaceSkyboxTextures: map.ini SkyboxTexture N/E/S/W/T values
+/// that differ from the retail WaterTransparency replace the model's textures.
+pub fn sky_box(catalog: &Catalog, overrides: &Catalog, vfs: &VirtualFileSystem) -> Option<SkyBox> {
+    let field = |c: &Catalog, kind: &'static str, token: &str| {
+        c.of_kind(kind)
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == token)
+            .last()
+            .map(|e| e.value.clone())
+    };
+    let number = |token, default| {
+        field(catalog, "GameData", token)
+            .and_then(|v| crate::particles::reals(&v).first().copied())
+            .unwrap_or(default)
+    };
+    let mut model = rsage_assets::w3d::load(vfs, "art/w3d/new_skybox.w3d").ok()?;
+    for (side, default) in ["N", "E", "S", "W", "T"].into_iter().zip([
+        "TSMorningN.tga",
+        "TSMorningE.tga",
+        "TSMorningS.tga",
+        "TSMorningW.tga",
+        "TSMorningT.tga",
+    ]) {
+        let token = format!("SkyboxTexture{side}");
+        let name = |c| {
+            field(c, "WaterTransparency", &token)
+                .and_then(|v| crate::particles::tokens(&v).first().cloned())
+        };
+        let old = name(catalog).unwrap_or(default.into());
+        let Some(new) = name(overrides).filter(|n| *n != old) else {
+            continue;
+        };
+        for t in model
+            .textures
+            .iter_mut()
+            .filter(|t| t.requested_name.eq_ignore_ascii_case(&old))
+        {
+            if let Ok(texture) = rsage_assets::texture::load_mipmapped(vfs, &new) {
+                *t = rsage_assets::texture::Texture {
+                    requested_name: old.clone(),
+                    ..texture
+                };
+            }
+        }
+    }
+    let plan = crate::model::prepare(&model);
+    Some(SkyBox {
+        kind: crate::prop::Kind { model, plan },
+        scale: number("SkyBoxScale", 4.5),
+        z: number("SkyBoxPositionZ", 0.0),
+    })
+}
+/// GameLogic::startNewGame's map.ini beside the map, loaded as INI overrides.
+pub fn map_overrides(vfs: &VirtualFileSystem, map: &str) -> Catalog {
+    let mut out = Catalog::empty();
+    let path = format!("{}/map.ini", map.rsplit_once('/').map_or("", |(d, _)| d));
+    if let Ok(bytes) = vfs.read(&path) {
+        // A malformed override file leaves the retail values.
+        if out.load_file(&bytes, &path).is_err() {
+            out = Catalog::empty();
+        }
+    }
+    out
 }
 fn trapezoid(p: [[f32; 3]; 4], vertices: &mut Vec<[f32; 3]>, indices: &mut Vec<u32>) {
     let sub = |a: [f32; 3], b: [f32; 3]| std::array::from_fn::<_, 3, _>(|i| a[i] - b[i]);
@@ -177,6 +268,55 @@ fn trapezoid(p: [[f32; 3]; 4], vertices: &mut Vec<[f32; 3]>, indices: &mut Vec<u
             let b = a + nu + 1;
             indices.extend([a, b + 1, b, a, a + 1, b + 1]);
         }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct RiverVertex {
+    position: [f32; 3],
+    /// Surface U (0.5 inner, 0 outer), alpha-edge U (1 inner, 0 outer) and the
+    /// unwobbled `vScale * i` V that the shader animates with `m_riverVOrigin`.
+    uv: [f32; 3],
+}
+/// drawRiverWater: walk both banks outward from the river start, two vertices per
+/// pair, with V repeating once per start-edge length along the river.
+fn river(
+    p: &rsage_assets::map::polygons::Trigger,
+    vertices: &mut Vec<RiverVertex>,
+    indices: &mut Vec<u32>,
+) {
+    let n = p.points.len();
+    let rectangles = n / 2 - 1;
+    let start = p.river_start;
+    if rectangles == 0 || start < 0 || start as usize >= n - 1 {
+        return;
+    }
+    let length = |a: [i32; 3], b: [i32; 3]| {
+        let (dx, dy) = ((a[0] - b[0]) as f32, (a[1] - b[1]) as f32);
+        (dx * dx + dy * dy).sqrt()
+    };
+    let total: f32 = p.points.windows(2).map(|w| length(w[0], w[1])).sum();
+    let end = length(p.points[start as usize], p.points[start as usize + 1]);
+    let v_scale = ((total / 2.0 - end) / end) / rectangles as f32;
+    let base = vertices.len() as u32;
+    let (mut inner, mut outer) = (start as usize, start as usize + 1);
+    for i in 0..n / 2 {
+        let (a, b) = (p.points[outer], p.points[inner]);
+        outer = (outer + 1) % n;
+        inner = inner.checked_sub(1).unwrap_or(n - 1);
+        let v = v_scale * i as f32;
+        vertices.push(RiverVertex {
+            position: a.map(|c| c as f32),
+            uv: [0.5, 1.0, v],
+        });
+        vertices.push(RiverVertex {
+            position: b.map(|c| c as f32),
+            uv: [0.0, 0.0, v],
+        });
+    }
+    for i in 0..rectangles as u32 {
+        let k = base + i * 2;
+        indices.extend([k, k + 1, k + 3, k, k + 3, k + 2]);
     }
 }
 #[repr(C)]
@@ -233,6 +373,11 @@ pub struct Gpu {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
+    river_vertices: wgpu::Buffer,
+    river_indices: wgpu::Buffer,
+    river_count: u32,
+    river: wgpu::RenderPipeline,
+    river_color: [f32; 4],
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
     surface: wgpu::RenderPipeline,
@@ -273,6 +418,7 @@ impl Gpu {
                 tex_entry(1),
                 tex_entry(2),
                 tex_entry(3),
+                tex_entry(5),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -283,11 +429,11 @@ impl Gpu {
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water phase/color"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let textures: Vec<_> = (0..3)
+        let textures: Vec<_> = (0..4)
             .map(|i| {
                 crate::terrain::noise_texture_upload(
                     device,
@@ -329,6 +475,10 @@ impl Gpu {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&textures[3]),
                 },
             ],
         });
@@ -414,6 +564,27 @@ impl Gpu {
             wgpu::ColorWrites::COLOR,
             wgpu::CompareFunction::LessEqual,
         );
+        // setupJbaWaterShader: _PresetAlphaShader, or the additive preset with SRCALPHA.
+        let river = make(
+            "vs_river",
+            "fs_river",
+            24,
+            &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+            Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::SrcAlpha,
+                    dst_factor: if water.additive {
+                        wgpu::BlendFactor::One
+                    } else {
+                        wgpu::BlendFactor::OneMinusSrcAlpha
+                    },
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha,
+            }),
+            wgpu::ColorWrites::COLOR,
+            wgpu::CompareFunction::LessEqual,
+        );
         let reset = make(
             "vs_reset",
             "fs_reset",
@@ -447,6 +618,14 @@ impl Gpu {
             bytemuck::cast_slice(&water.indices),
             wgpu::BufferUsages::INDEX,
         );
+        let river_vertices = buffer(
+            bytemuck::cast_slice(&water.river_vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let river_indices = buffer(
+            bytemuck::cast_slice(&water.river_indices),
+            wgpu::BufferUsages::INDEX,
+        );
         let shore_vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shorelines"),
             size: ((map.width - 1) as u64 * (map.height - 1) as u64 * 6 * 16).max(16),
@@ -457,6 +636,11 @@ impl Gpu {
             vertices,
             indices,
             count: water.indices.len() as u32,
+            river_vertices,
+            river_indices,
+            river_count: water.river_indices.len() as u32,
+            river,
+            river_color: water.river_color,
             uniform,
             bind,
             surface,
@@ -476,12 +660,13 @@ impl Gpu {
         out
     }
     pub fn update(&mut self, queue: &wgpu::Queue, frame: u32, map: &HeightMap, flips: &[bool]) {
-        if self.count == 0 {
+        if self.count == 0 && self.river_count == 0 {
             return;
         }
         let data = [
             self.color,
             [frame as f32 * 0.002, self.feather as f32, self.opacity, 0.0],
+            self.river_color,
         ];
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
         if self.soft && self.heights != map.samples {
@@ -495,7 +680,7 @@ impl Gpu {
     }
     /// HeightMap::Render writes shoreline alpha before scene objects.
     pub fn draw_shores<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.count != 0 && self.soft {
+        if (self.count != 0 || self.river_count != 0) && self.soft {
             pass.set_bind_group(1, &self.bind, &[]);
             pass.set_pipeline(&self.reset);
             pass.draw(0..3, 0..1);
@@ -505,14 +690,19 @@ impl Gpu {
         }
     }
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.count == 0 {
-            return;
-        }
         pass.set_bind_group(1, &self.bind, &[]);
-        pass.set_pipeline(&self.surface);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.count, 0, 0..1);
+        if self.count != 0 {
+            pass.set_pipeline(&self.surface);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.count, 0, 0..1);
+        }
+        if self.river_count != 0 {
+            pass.set_pipeline(&self.river);
+            pass.set_vertex_buffer(0, self.river_vertices.slice(..));
+            pass.set_index_buffer(self.river_indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.river_count, 0, 0..1);
+        }
     }
 }
 fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -590,7 +780,74 @@ mod tests {
         )
         .validate(&module)
         .unwrap();
-        assert_eq!(module.entry_points.len(), 6);
+        assert_eq!(module.entry_points.len(), 8);
+    }
+
+    /// Local integration: the stock sky box at GameData's scale and height; chi01's
+    /// map.ini replaces all five TSMorning faces, the retail data keeps them.
+    #[test]
+    fn sky_box_takes_map_ini_textures() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let names = |s: &SkyBox| {
+            s.kind
+                .model
+                .textures
+                .iter()
+                .map(|t| t.path.clone())
+                .collect::<Vec<_>>()
+        };
+        let retail = sky_box(&catalog, &Catalog::empty(), vfs).unwrap();
+        assert_eq!((retail.scale, retail.z), (8.4, -100.0));
+        assert_eq!(names(&retail)[0], "art/textures/tsmorningn.dds");
+        let overrides = map_overrides(vfs, "maps/chi01/chi01.map");
+        let chi01 = sky_box(&catalog, &overrides, vfs).unwrap();
+        let replaced = names(&chi01);
+        assert_eq!(replaced.len(), 5);
+        assert!(
+            replaced.iter().all(|p| p.contains("tsmrncldy_")),
+            "{replaced:?}"
+        );
+    }
+
+    /// Source-derived: drawRiverWater pairs the banks outward from the river start
+    /// and repeats V once per start-edge length along half the open perimeter.
+    #[test]
+    fn rivers_pair_banks_from_the_river_start() {
+        let mut trigger = rsage_assets::map::polygons::Trigger {
+            name: "River".into(),
+            layer: String::new(),
+            id: 1,
+            water: true,
+            river: true,
+            river_start: 0,
+            points: vec![
+                [0, 0, 5],
+                [0, 100, 5],
+                [100, 100, 5],
+                [200, 100, 6],
+                [200, 0, 6],
+                [100, 0, 5],
+            ],
+        };
+        let (mut vertices, mut indices) = (vec![], vec![]);
+        river(&trigger, &mut vertices, &mut indices);
+        let at = |i: usize| (vertices[i].position, vertices[i].uv);
+        assert_eq!(at(0), ([0., 100., 5.], [0.5, 1., 0.]));
+        assert_eq!(at(1), ([0., 0., 5.], [0., 0., 0.]));
+        assert_eq!(at(2), ([100., 100., 5.], [0.5, 1., 0.75]));
+        assert_eq!(at(3), ([100., 0., 5.], [0., 0., 0.75]));
+        assert_eq!(at(5), ([200., 0., 6.], [0., 0., 1.5]));
+        assert_eq!(indices, [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]);
+        // A start on the last point is rejected, as the original returns.
+        trigger.river_start = 5;
+        let (mut vertices, mut indices) = (vec![], vec![]);
+        river(&trigger, &mut vertices, &mut indices);
+        assert!(vertices.is_empty() && indices.is_empty());
     }
 
     /// Local integration: both Tournament Desert water areas use installed INI
@@ -605,8 +862,11 @@ mod tests {
         let catalog = Catalog::load(vfs).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
-        let water = Water::load(&catalog, vfs, &map.terrain);
+        let overrides = map_overrides(vfs, &map.path);
+        let water = Water::load(&catalog, &overrides, vfs, &map.terrain);
         assert_eq!(water.polygons.polygons().len(), 2);
+        // Tournament Desert's map.ini overrides both WaterTransparency depths.
+        assert_eq!((water.depth, water.opacity), (8.0, 0.6));
         assert!(!water.vertices.is_empty() && !water.indices.is_empty());
         assert!(
             water

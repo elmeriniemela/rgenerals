@@ -696,8 +696,23 @@ impl Motion {
                             layer: LAYER_GROUND,
                         }
                     } else {
-                        ctx.finder
-                            .compute_point_on_path(path, &self.mover, ctx.units, ctx.position)
+                        let info = ctx.finder.compute_point_on_path(
+                            path,
+                            &self.mover,
+                            ctx.units,
+                            ctx.position,
+                        );
+                        // Pathfinder::updateLayer and Object::setLayer: a bridge
+                        // layer on the path holds while the object is on the deck.
+                        let layer = ctx
+                            .finder
+                            .update_layer(&self.mover, ctx.position, info.layer);
+                        if layer != self.mover.layer {
+                            ctx.finder.remove_pos(&self.mover);
+                            self.mover.layer = layer;
+                            ctx.finder.update_pos(&self.mover, ctx.position);
+                        }
+                        info
                     };
                     let mut speed = self.desired_speed;
                     if speed == FAST_AS_POSSIBLE || speed > self.max_speed {
@@ -973,7 +988,7 @@ impl Motion {
             let last = path.last().pos;
             let (dx, dy) = (goal[0] - last[0], goal[1] - last[1]);
             if dx * dx + dy * dy < (3.0 * CELL) * (3.0 * CELL) {
-                path.update_last_node(goal);
+                path.update_last_node(goal, ctx.finder.layer_for_destination(goal));
             }
             let last = path.last().pos;
             let (dx, dy) = (ctx.position[0] - last[0], ctx.position[1] - last[1]);

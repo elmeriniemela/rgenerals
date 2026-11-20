@@ -1,6 +1,7 @@
 //! Logical ground-height/normal, cliff, extent and terrain LOS queries translated
 //! from BaseHeightMap.cpp / W3DTerrainLogic.cpp. EA original source; see docs/NOTICE.md.
 //! Immutable simulation data only; loading and presentation belong to hosts.
+use crate::bridge::{Bridge, LAYER_Z_CLOSE_ENOUGH};
 use rsage_compat::checksum::Crc;
 use rsage_compat::numeric::{fast_float_floor, real_to_int_floor};
 use serde::Serialize;
@@ -21,6 +22,8 @@ pub struct Terrain {
     min_height: f32,
     max_height: f32,
     identity: u32,
+    /// TerrainLogic's bridge list in creation order (the list head is the last).
+    bridges: Arc<[Bridge]>,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Extent {
@@ -105,6 +108,7 @@ impl Terrain {
             min_height,
             max_height,
             identity: crc.value(),
+            bridges: Arc::new([]),
         })
     }
     pub fn identity(&self) -> u32 {
@@ -428,5 +432,101 @@ impl Terrain {
         crc.update(&self.cliff);
         self.identity = crc.value();
         Ok(())
+    }
+}
+
+/// PathfindLayerEnum LAYER_GROUND and LAYER_WALL: bridges take the layers between.
+const LAYER_GROUND: u8 = 1;
+const LAYER_WALL: u8 = 15;
+
+impl Terrain {
+    /// TerrainLogic::addBridgeToLogic / addLandmarkBridgeToLogic in creation order:
+    /// `Pathfinder::addBridge` hands out layers LAYER_GROUND + 1 ..= LAYER_WALL (no
+    /// stock map has wall pieces); a bridge past the last layer stays on the ground.
+    pub fn set_bridges(&mut self, bridges: Vec<Bridge>) {
+        if bridges.is_empty() && self.bridges.is_empty() {
+            return;
+        }
+        let mut crc = Crc::default();
+        crc.update(&self.identity.to_le_bytes());
+        let bridges: Vec<Bridge> = bridges
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut b)| {
+                let layer = LAYER_GROUND as usize + 1 + i;
+                b.layer = if layer <= LAYER_WALL as usize {
+                    layer as u8
+                } else {
+                    LAYER_GROUND
+                };
+                crc.update(&serde_json::to_vec(&b).expect("bridge serializes"));
+                b
+            })
+            .collect();
+        self.bridges = bridges.into();
+        self.identity = crc.value();
+    }
+    pub fn bridges(&self) -> &[Bridge] {
+        &self.bridges
+    }
+    /// The bridge list as TerrainLogic walks it, from the head (last added).
+    fn bridge_list(&self) -> impl Iterator<Item = &Bridge> {
+        self.bridges.iter().rev()
+    }
+    /// The bridge owning `layer` (findBridgeLayerAt without clipping).
+    pub fn bridge_on_layer(&self, layer: u8) -> Option<&Bridge> {
+        if layer == LAYER_GROUND {
+            return None;
+        }
+        self.bridge_list().find(|b| b.layer == layer)
+    }
+    /// W3DTerrainLogic::getLayerHeight (clip = true): the bridge deck when the point
+    /// is on the layer's bridge and above the ground, otherwise the ground.
+    pub fn layer_height(&self, x: f32, y: f32, layer: u8) -> f32 {
+        let ground = self.sample(x, y).map_or(0.0, |s| s.height);
+        if layer == LAYER_GROUND {
+            return ground;
+        }
+        match self
+            .bridge_list()
+            .find(|b| b.layer == layer && b.contains([x, y]))
+        {
+            Some(b) => {
+                let h = b.height([x, y]).0;
+                if h > ground { h } else { ground }
+            }
+            None => ground,
+        }
+    }
+    /// TerrainLogic::getLayerForDestination: the layer closest to `pos.z` among the
+    /// ground and the bridges under the point.
+    pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
+        let mut best = LAYER_GROUND;
+        let ground = self.sample(pos[0], pos[1]).map_or(0.0, |s| s.height);
+        let mut best_distance = (pos[2] - ground).abs();
+        for b in self.bridge_list() {
+            if b.contains([pos[0], pos[1]]) {
+                let delta = (pos[2] - b.height([pos[0], pos[1]]).0).abs();
+                if delta < best_distance {
+                    best = b.layer;
+                    best_distance = delta;
+                }
+            }
+        }
+        best
+    }
+    /// TerrainLogic::objectInteractsWithBridgeLayer for an object at `pos` with
+    /// geometry minor radius `minor`: on the deck or touching an end, within
+    /// LAYER_Z_CLOSE_ENOUGH_F of the deck. Bridges here never reach BODY_RUBBLE.
+    pub fn interacts_with_bridge_layer(&self, pos: [f32; 3], minor: f32, layer: u8) -> bool {
+        let Some(b) = self.bridge_on_layer(layer) else {
+            return false;
+        };
+        let r = minor + crate::pathfinding::CELL_SIZE / 2.0;
+        let bounds = ([pos[0] - r, pos[1] - r], [pos[0] + r, pos[1] + r]);
+        if !b.contains([pos[0], pos[1]]) && !b.cell_on_end(&bounds) {
+            return false;
+        }
+        (pos[2] - b.height([pos[0], pos[1]]).0).abs() <= LAYER_Z_CLOSE_ENOUGH
     }
 }

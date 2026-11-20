@@ -938,6 +938,7 @@ impl World {
                         self.ai_set_can_build(p, None, Some(*enabled));
                     }
                 }
+                Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,
                 Action::Unported { name } => self.script_boundary(engine, "action", name),
             }
         }

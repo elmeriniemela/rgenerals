@@ -188,6 +188,21 @@ impl World {
             .and_then(|t| t.sample(x, y).ok())
             .map_or(0.0, |s| s.height)
     }
+    /// Object::getLayer: the bridge layer an AI mover stands on, else the ground.
+    pub(super) fn object_layer(o: &Object) -> u8 {
+        o.ai.as_ref()
+            .and_then(|a| a.motion())
+            .map_or(crate::route::LAYER_GROUND, |m| m.mover.layer)
+    }
+    /// Object::getHeightAboveTerrain: height over getLayerHeight on its layer.
+    pub(super) fn height_above_terrain(&self, o: &Object) -> f32 {
+        let [x, y, z] = o.position;
+        let ground = self.terrain.as_ref().map_or(0.0, |t| {
+            t.sample(x, y)
+                .map_or(0.0, |_| t.layer_height(x, y, Self::object_layer(o)))
+        });
+        z - ground
+    }
     /// The victim's `getCenterPosition`.
     pub(super) fn center_position(&self, o: &Object) -> [f32; 3] {
         let delta = self
@@ -663,7 +678,7 @@ impl Blast {
 impl World {
     /// `Object::isSignificantlyAboveTerrain`.
     pub(super) fn significantly_above_terrain(&self, o: &Object) -> bool {
-        o.position[2] - self.ground_height(o.position[0], o.position[1]) > 9.0
+        self.height_above_terrain(o) > 9.0
     }
     /// `WeaponTemplate::fireWeaponTemplate` -> `dealDamageInternal` with no projectile:
     /// instant radius damage at the victim or (`DamageDealtAtSelfPosition`) the source,

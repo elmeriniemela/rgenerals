@@ -305,7 +305,7 @@ impl World {
         };
         let (us, them) = (center(o), center(t));
         let mut delta = [them[0] - us[0], them[1] - us[1], them[2] - us[2]];
-        let above = o.position[2] - self.ground_height(o.position[0], o.position[1]) > 0.0;
+        let above = self.height_above_terrain(o) > 0.0;
         let radius = |o: &Object| {
             let g = self.retained.geometries[o.template];
             let half = self.attack_geometry.get(o.template).map_or(0.0, |g| g.1);
@@ -508,7 +508,7 @@ impl World {
         if m.mover.airborne || !self.locomotors.contains_key(&id) || o.held {
             return false;
         }
-        let above = o.position[2] - self.ground_height(o.position[0], o.position[1]) > 0.0;
+        let above = self.height_above_terrain(o) > 0.0;
         !(above
             && self
                 .physics

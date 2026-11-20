@@ -292,7 +292,8 @@ players' units acquire enemy buildings, and their mood scans ignore attack range
 (WITHIN_ATTACK_RANGE is for human players). In the playable skirmish the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. checkBridges never finds
-a broken bridge, because maps with bridges are refused at load. Boundaries: wall or
+a broken bridge, because bridge destruction is not ported
+([TERRAIN](TERRAIN.md#bridges)). Boundaries: wall or
 off-map waypoint goals, crates and as-individual follows.
 
 TEAM_ATTACK_AREA puts each mobile member in AI_ATTACK_AREA (AIAttackAreaState): the hunt's
