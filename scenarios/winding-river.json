@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "terrain": {
+    "map": "maps/winding river/winding river.map",
+    "active_boundary": 0
+  },
+  "skirmish": {
+    "money": 10000,
+    "players": [
+      {
+        "player": 1,
+        "template": "FactionAmerica",
+        "start": 1
+      },
+      {
+        "player": 2,
+        "template": "FactionAmerica",
+        "start": 2,
+        "ai": true
+      }
+    ]
+  },
+  "objects": [],
+  "map_objects": true,
+  "tick_limit": 432000,
+  "messages": []
+}
