@@ -31,7 +31,8 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>,
 @fragment fn fs_water(in:Out)->@location(0) vec4<f32> {
     let a=textureSample(surface,repeat,in.uv)*water.color;
     let b=textureSample(sparkles,repeat,in.uv).rgb*textureSample(noise,repeat,in.noise_uv).rgb;
-    return vec4<f32>((a.rgb+b)*textureSample(fog,fog_sampler,in.fog_uv).rgb,a.a);
+    // The shroud texture is single-channel (R8): multiply by its red channel only.
+    return vec4<f32>((a.rgb+b)*textureSample(fog,fog_sampler,in.fog_uv).r,a.a);
 }
 @vertex fn vs_reset(@builtin(vertex_index) i:u32)->@builtin(position) vec4<f32> {
     return vec4<f32>(vec2<f32>(f32((i<<1u)&2u),f32(i&2u))*2.0-1.0,0.0,1.0);
