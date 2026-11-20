@@ -217,6 +217,10 @@ impl Partition {
         valid.then_some(extremes)
     }
     /// worldToCellDist (REAL_TO_INT_CEIL).
+    /// The cell grid: counts, low corner and 1 / cell size.
+    pub fn grid(&self) -> ([i32; 2], [f32; 2], f32) {
+        (self.config.counts, self.config.lo, self.inv)
+    }
     /// A fresh per-player shroud over these cells.
     pub fn shroud(&self, persist: u32) -> crate::shroud::Shroud {
         crate::shroud::Shroud::new(self.config.counts, self.config.lo, self.inv, persist)

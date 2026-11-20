@@ -901,6 +901,8 @@ pub struct Fog {
 }
 pub(crate) const FOG_CLEAR: u8 = 255;
 pub(crate) const FOG_FOGGED: u8 = 140;
+/// The shrouded level, which is also W3DShroud's border level: `m_boderShroudLevel`
+/// starts at GameData ShroudAlpha, the same level as a shrouded cell.
 const FOG_SHROUDED: u8 = 18;
 impl Default for Fog {
     fn default() -> Self {
@@ -1084,27 +1086,31 @@ impl View {
     }
     /// Refresh the fog texture from the core's shroud (every few ticks: looks persist
     /// for many frames and the whole cell grid is uploaded).
+    /// Without a shroud or local player the partition's cells stay clear, so the map
+    /// border still darkens.
     pub fn update_fog(&mut self, player: &crate::playback::Playback) {
         let core = player.world.core();
-        let (Some(shroud), Some(local)) = (core.shroud(), player.local) else {
+        let shroud = core.shroud().zip(player.local);
+        let Some((counts, lo, inv)) = shroud
+            .map(|(s, _)| s.grid())
+            .or_else(|| core.partition().map(|p| p.grid()))
+        else {
             return;
         };
         let tick = player.world.tick();
         if self.fog.tick != u32::MAX && tick.abs_diff(self.fog.tick) < 8 {
             return;
         }
-        let (counts, lo, inv) = shroud.grid();
         let mut pixels = Vec::with_capacity((counts[0] * counts[1]) as usize);
         for y in 0..counts[1] {
             for x in 0..counts[0] {
-                pixels.push(if self.reveal {
-                    FOG_CLEAR
-                } else {
-                    match shroud.status(local, [x, y]) {
+                pixels.push(match shroud.filter(|_| !self.reveal) {
+                    None => FOG_CLEAR,
+                    Some((shroud, local)) => match shroud.status(local, [x, y]) {
                         rsage_sim::shroud::Status::Clear => FOG_CLEAR,
                         rsage_sim::shroud::Status::Fogged => FOG_FOGGED,
                         rsage_sim::shroud::Status::Shrouded => FOG_SHROUDED,
-                    }
+                    },
                 });
             }
         }
@@ -2599,14 +2605,41 @@ impl View {
     }
 }
 
+/// W3DShroud's video texture: the cells start at texel (1, 1), with a ring of
+/// border-level texels around them (`fillBorderShroudData`); clamped addressing
+/// spreads that level over the whole map border. Without a cell grid nothing darkens.
+fn padded_fog(fog: &Fog) -> Vec<u8> {
+    let [w, h] = fog.counts.map(|c| c as usize);
+    let border = if fog.inv > 0.0 {
+        FOG_SHROUDED
+    } else {
+        FOG_CLEAR
+    };
+    let mut out = vec![border; (w + 2) * (h + 2)];
+    for y in 0..h {
+        out[(y + 1) * (w + 2) + 1..][..w].copy_from_slice(&fog.pixels[y * w..][..w]);
+    }
+    out
+}
+/// ShroudTextureShader's texture transform: world origin shifted one cell for the
+/// border texels, one cell per texel.
+fn fog_transform(fog: &Fog) -> [f32; 4] {
+    let cell = if fog.inv > 0.0 { 1.0 / fog.inv } else { 0.0 };
+    [
+        fog.lo[0] - cell,
+        fog.lo[1] - cell,
+        fog.inv / (fog.counts[0] + 2) as f32,
+        fog.inv / (fog.counts[1] + 2) as f32,
+    ]
+}
 fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
     queue.write_texture(
         texture.as_image_copy(),
-        &fog.pixels,
+        &padded_fog(fog),
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(fog.counts[0]),
-            rows_per_image: Some(fog.counts[1]),
+            bytes_per_row: Some(fog.counts[0] + 2),
+            rows_per_image: Some(fog.counts[1] + 2),
         },
         texture.size(),
     );
@@ -3044,8 +3077,8 @@ impl Gpu {
         let fog_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("local player shroud"),
             size: wgpu::Extent3d {
-                width: view.fog.counts[0],
-                height: view.fog.counts[1],
+                width: view.fog.counts[0] + 2,
+                height: view.fog.counts[1] + 2,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -3056,12 +3089,7 @@ impl Gpu {
             view_formats: &[],
         });
         write_fog(queue, &fog_texture, &view.fog);
-        let fog_transform: [f32; 4] = [
-            view.fog.lo[0],
-            view.fog.lo[1],
-            view.fog.inv / view.fog.counts[0] as f32,
-            view.fog.inv / view.fog.counts[1] as f32,
-        ];
+        let fog_transform = fog_transform(&view.fog);
         let fog_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fog transform"),
             contents: bytemuck::cast_slice(&fog_transform),
@@ -4210,6 +4238,27 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fog_border_texels_are_shrouded_outside_the_cells() {
+        let fog = Fog {
+            pixels: vec![FOG_CLEAR, FOG_FOGGED],
+            counts: [2, 1],
+            lo: [100.0, 200.0],
+            inv: 1.0 / 40.0,
+            ..Fog::default()
+        };
+        let s = FOG_SHROUDED;
+        assert_eq!(
+            padded_fog(&fog),
+            [s, s, s, s, s, FOG_CLEAR, FOG_FOGGED, s, s, s, s, s]
+        );
+        let t = fog_transform(&fog);
+        let uv = |x: f32, y: f32| [(x - t[0]) * t[2], (y - t[1]) * t[3]];
+        // The first cell's centre lands on texel (1, 1)'s centre.
+        assert_eq!(uv(120.0, 220.0), [1.5 / 4.0, 1.5 / 3.0]);
+        let empty = Fog::default();
+        assert!(padded_fog(&empty).iter().all(|&p| p == FOG_CLEAR));
+    }
     fn center_height(plan: &Plan, cell: usize) -> f32 {
         let triangles = &plan.indices[cell * 6..cell * 6 + 6];
         let edge: Vec<_> = triangles[..3]

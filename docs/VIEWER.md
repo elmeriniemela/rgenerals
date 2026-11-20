@@ -113,7 +113,10 @@ stay gray, a rising model stands in
 for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Static models follow
 [condition models](MODELS.md#condition-models). Fog draws only the local
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
-touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
+touch is clear. Everything outside the partition cells (the map border where nothing
+can be built) draws at the shrouded level, fading over the edge cell, as W3DShroud's
+one-texel border ring with clamped addressing does; it stays dark with the fog dropped
+or no local player. Not ported: the script `doSetBorderShroud` that clears it. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
 drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
 construction height, color and [frozen draw poses](MODELS.md#condition-models)),
 and after it is destroyed until its cells clear or shroud; an
