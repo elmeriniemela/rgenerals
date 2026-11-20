@@ -31,8 +31,7 @@ impl World {
         self.retained.command_buttons.get(name)
     }
     /// `ControlBar::getCommandAvailability` for the ported button kinds; the others are
-    /// restricted until their systems exist. Sciences do not exist yet, so a button
-    /// needing one is restricted.
+    /// restricted until their systems exist.
     pub fn command_availability(&self, id: u32, button: &Button) -> Availability {
         let Some(o) = self.object(id) else {
             return Availability::Hidden;
@@ -129,7 +128,9 @@ impl World {
                 if done {
                     return Availability::Done;
                 }
-                if (money as i64) < i64::from(template.cost) || !button.sciences.is_empty() {
+                if (money as i64) < i64::from(template.cost)
+                    || button.sciences.iter().any(|s| !self.has_science(player, s))
+                {
                     return Availability::Restricted;
                 }
                 Availability::Ready

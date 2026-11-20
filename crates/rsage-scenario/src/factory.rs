@@ -1395,7 +1395,20 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         pulses: uint(fields, "TotalDamagePulses", 1),
                         damage_type: rsage_sim::damage_types::DamageType::ParticleBeam,
                         death_type: "LASERED".to_owned(),
-                        radius: real(fields, "DamageRadiusScalar", 1.0) * 10.0,
+                        // LaserUpdate::getCurrentLaserRadius reads the constant
+                        // W3DLaserDraw template width, independent of rendering.
+                        radius: text("ParticleBeamLaserName").map_or(0.0, |name| {
+                            catalog
+                                .definitions("Object", &name)
+                                .into_iter()
+                                .flat_map(|b| &b.fields)
+                                .filter_map(|e| match &e.value {
+                                    Value::Module(m) if m.name == "W3DLaserDraw" => Some(m),
+                                    _ => None,
+                                })
+                                .next_back()
+                                .map_or(0.0, |m| real(&m.fields, "OuterBeamWidth", 0.0) * 0.5)
+                        }) * real(fields, "DamageRadiusScalar", 1.0),
                         swath_distance: real(fields, "SwathOfDeathDistance", 0.0),
                         swath_amplitude: real(fields, "SwathOfDeathAmplitude", 0.0),
                         remnant: text("DamagePulseRemnantObjectName"),

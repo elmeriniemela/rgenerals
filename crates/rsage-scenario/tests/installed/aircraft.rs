@@ -151,6 +151,41 @@ fn comanche_attack() {
     }));
 }
 
+/// Local integration: player attack orders may interrupt a burst or a move without
+/// stranding the Comanche's preferred infantry cannon in its FIRE state.
+#[test]
+fn comanche_repeated_attack_and_move() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaVehicleComanche", [600.0, 1000.0, 40.0]],
+            [2, "AmericaInfantryRanger", [850.0, 1000.0, 40.0]],
+            [2, "AmericaInfantryRanger", [650.0, 800.0, 40.0]],
+            [2, "AmericaTankCrusader", [450.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [90, 1, {"type": "do_attack_object", "target": 2}],
+            [100, 1, {"type": "do_attack_object", "target": 2}],
+            [110, 1, {"type": "do_attack_object", "target": 2}],
+            [120, 1, {"type": "do_attack_object", "target": 2}],
+            [130, 1, {"type": "do_attack_object", "target": 2}],
+            [300, 1, {"type": "do_move_to", "position": [650.0, 1100.0, 0.0]}],
+            [400, 1, {"type": "do_attack_object", "target": 3}],
+            [410, 1, {"type": "do_attack_object", "target": 3}],
+            [420, 1, {"type": "do_attack_object", "target": 3}],
+            [700, 1, {"type": "do_attack_object", "target": 4}],
+            [720, 1, {"type": "do_move_to", "position": [650.0, 1000.0, 0.0]}],
+            [740, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 2, "see": "Repeated attack orders still let the cannon kill infantry", "health": 0},
+            {"tick": 700, "object": 3, "see": "The cannon fires again after a move and another attack", "health": 0},
+            {"tick": 2000, "object": 4, "see": "Missiles resume after an interrupted attack and reload", "removed": true},
+        ],
+    }));
+}
+
 /// An enemy Comanche lifts off and at tick 120 attacks a power plant guarded by a powered
 /// Patriot battery.
 #[test]
@@ -451,6 +486,30 @@ fn particle_cannon() {
             (7736, 1, "FiringToPackSoundLoop".into(), Some(false)),
         ]
     );
+}
+
+/// Source-derived: StructureArmor doubles PARTICLE_BEAM damage. One complete
+/// strike can destroy an uplink, but its first pulses do not kill it instantly.
+#[test]
+fn particle_cannon_burns_down_an_enemy_uplink_over_time() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+            [1, "AmericaPowerPlant", [800.0, 700.0, 40.0]],
+            [2, "AmericaParticleCannonUplink", [1400.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+            [7301, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "source": 1}],
+        ],
+        "expect": [
+            {"tick": 7300, "object": 4, "see": "The enemy uplink starts at full health", "health": 4000},
+            {"tick": 7400, "object": 4, "see": "The beam burns the uplink over multiple pulses", "dead": false},
+            {"tick": 7800, "object": 4, "see": "One full stock strike destroys the uplink", "removed": true},
+        ],
+    }));
 }
 
 /// A player fires the Particle Cannon at empty ground and drives the beam

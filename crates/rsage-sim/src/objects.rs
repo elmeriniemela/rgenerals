@@ -4372,6 +4372,32 @@ impl World {
                         .unwrap()
                         .layer_height(position[0], position[1], layer);
                 let finder = self.pathfinder.as_ref().unwrap();
+                // Locomotor::fixInvalidPosition pushes ground movers back out of
+                // illegal terrain before pursuing the next path point. Dozers
+                // deliberately skip this recovery in the original.
+                if !allow_invalid
+                    && !self.templates[self.objects[index].as_ref().unwrap().template]
+                        .is_kind_of("DOZER")
+                    && mover.is_some_and(|m| {
+                        m.surfaces & crate::pathfinding::LOCOMOTORSURFACE_AIR == 0
+                            && !finder.valid_movement_terrain_on(m.layer, m.surfaces, position)
+                    })
+                    && crate::locomotor::fix_invalid_position(
+                        self.tick,
+                        position,
+                        angle,
+                        physics,
+                        |p| {
+                            mover.is_none_or(|m| {
+                                finder.valid_movement_terrain_on(m.layer, m.surfaces, p)
+                            })
+                        },
+                    )
+                {
+                    self.scheduler
+                        .set_wake_delay(*handle, self.tick, SLEEP_NONE);
+                    return blocked;
+                }
                 let r = loco.step_on_ground(
                     self.tick,
                     position,
@@ -4511,11 +4537,7 @@ impl World {
         let d = o.weapons(&self.templates)?;
         (0..3).find_map(|slot| {
             let w = d.slot(slot).filter(|w| w.shows_ammo_pips)?;
-            let remaining = if slot == 0 {
-                o.actor.ammo
-            } else {
-                o.slots[slot - 1].ammo
-            };
+            let (remaining, _) = self.weapon_clip(id, slot)?;
             Some((w.clip_size, remaining.min(w.clip_size)))
         })
     }
@@ -6440,6 +6462,23 @@ impl World {
                 CommandSource::Ai,
             )
         });
+    }
+    /// InGameUI's idle worker list: living dozers in their primary idle state.
+    pub fn idle_workers(&self, player: u32) -> impl Iterator<Item = &Object> {
+        self.objects().filter(move |o| {
+            o.actor.player == player
+                && o.actor.health > 0.0
+                && self.templates[o.template].is_kind_of("DOZER")
+                && o.ai
+                    .as_ref()
+                    .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
+                && self.construction.as_ref().is_none_or(|c| {
+                    !c.report
+                        .tasks
+                        .get(&o.actor.id)
+                        .is_some_and(|t| t.target != 0)
+                })
+        })
     }
     fn update_dozer_idle(&mut self, index: usize, bored: f32, bored_range: f32) {
         let o = self.objects[index].as_mut().unwrap();

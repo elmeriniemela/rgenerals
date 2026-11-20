@@ -9,6 +9,13 @@ penalty, unlike units); on completion `Player::addUpgrade(COMPLETE)` and
 `Object::updateUpgradeModules`: each upgrade module whose `TriggeredBy` names are complete
 (all of them with `RequiresAllTriggers`, none of its `ConflictsWith` names) fires once.
 New objects run the same check when created or when a construction completes.
+
+Upgrade command availability checks the player's ownership of each button Science
+prerequisite (`ControlBar::getCommandAvailability`). The Strategy Center's MOAB
+research becomes available with SCIENCE_DaisyCutter; merely having a Science field
+does not disable research. Source-derived local integration:
+`idle_workers_garrison_inventory_and_moab_buttons`.
+
 OBJECT upgrades (`Type = OBJECT`) skip the affordability and player-state checks: the
 producer must not own the upgrade yet and one of its upgrade modules must be able to fire
 with it (`Object::affectedByUpgrade`); `Money::withdraw` takes at most the money left, and

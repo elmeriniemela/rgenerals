@@ -45,12 +45,18 @@ The AI update runs the controller before the physics phase; physics is awakened 
 motive force. Partition coverage follows module updates. Destruction removes
 controller state.
 
+`Locomotor::fixInvalidPosition` samples the 3x3 neighborhood at ten-unit offsets
+when a ground mover enters illegal terrain. It applies the original mass-scaled
+forces away from invalid cells before pursuing the next path point, allowing an
+already escaping mover to continue. Dozers and ALLOW_INVALID_POSITION bypass
+recovery. Synthetic evidence: `invalid_cliff_position_pushes_back_without_impeding_escape`.
+
 ## Scope and evidence
 
 Controllers are created after object creation in object-ID order. The three draws are
 literal, but original locomotor-set creation timing/order outside the current spawn path
 is still unported. Damaged limits, wandering and blocked branches have arithmetic
-coverage. Damage thresholds, bonuses/statuses, invalid-position recovery, other locomotor appearances, nonzero minimum speeds/Z forces, extra friction,
+coverage. Damage thresholds, bonuses/statuses, other locomotor appearances, nonzero minimum speeds/Z forces, extra friction,
 water/layers and collision callbacks remain open. Live routing and attack approach
 are covered by [MOVEMENT](MOVEMENT.md).
 The provider assumes legal terrain; it does not certify a route is passable.

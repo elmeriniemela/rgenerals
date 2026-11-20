@@ -95,7 +95,8 @@ following the window aspect; the orbit and zoom range are the viewer's own. The 
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
-a ghost follows the cursor, green when `isLocationLegalToBuild` passes; press to anchor,
+a ghost follows the cursor in its normal colors when `isLocationLegalToBuild` passes,
+and red when placement is illegal; press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
 buttons arm the next ground click. An armed guard or targeted special power button
 shows its InGameUI radius cursor under the mouse (`setRadiusCursor`): the button's
@@ -212,6 +213,7 @@ height does not change with the stage.
 | RightHUD | Scheme logo without a portrait; one object's `SelectPortrait`, veterancy chevron and `UpgradeCameo` icons (gray until owned) | `setPortraitByObject` |
 | ProductionQueueWindow | While producing: queue ButtonImages, the first with the remaining build clock; empty slots the scheme's queue image | `populateBuildQueue`, `drawRemainingRectClock` |
 | MoneyDisplay, PowerWindow | `GUI:ControlBarMoneyDisplay`; log-scale power bar and consumption slider | `InGameUI::update`, `W3DPowerDraw` |
+| ButtonIdleWorker | Enabled when a living local dozer is in AI_IDLE without a construction task; selects the next idle worker and centers the camera, cycling from the sole selected worker | `InGameUI` idle worker selection |
 | GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window | `W3DCommandBarGenExpDraw` |
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions; a hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
 | GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The slide-in animation and SELECT_ALL_UNITS_OF_TYPE shortcuts are not ported | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
@@ -234,7 +236,10 @@ the object ID. The local player's selected or moused-over units then draw
 `Drawable::drawAmmo`: one `SCPAmmoFull`/`SCPAmmoEmpty` pip per clip round of their
 first ShowsAmmoPips weapon, left-aligned with the health box and one pixel apart, at
 GameData's AmmoPipWorldOffset and AmmoPipScreenOffset; a returning aircraft's pips refill
-as JetOrHeliReloadAmmoState reloads. `ui_art::tests` and the `dozer_repair_shows_the_wrench`
+as JetOrHeliReloadAmmoState reloads. Weapon::getRemainingAmmo reports zero throughout
+clip reload, including the Comanche's missile reload; the internal refilled clip
+does not appear early. Local integration: `comanche_ammo_pips_follow_the_missile_clip`.
+`ui_art::tests` and the `dozer_repair_shows_the_wrench`
 and `raptor_sortie` gameplay tests cover them. Selected units in a control group draw its
 `Drawable::drawUIText` numeral above the bar's left end (DrawGroupInfo: -20% of the bar
 width, -10 pixels, white with a black drop shadow); assigning a group moves members out
@@ -284,7 +289,7 @@ checks cover ANI bounds, transparency, hotspots, timing and cursor context selec
 
 Boundaries: the viewer's 5x7 font replaces Arial/Times; no tooltip delay or window
 animation; options, beacon,
-communicator and idle-worker buttons only draw (idle worker always disabled);
+communicator buttons only draw;
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
 warning lines, observer and OCL-timer windows are not ported.

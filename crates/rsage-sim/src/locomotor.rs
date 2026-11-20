@@ -5,6 +5,64 @@ use rsage_compat::{checksum::Crc, numeric::atan2, random::Random};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
+/// `Locomotor::fixInvalidPosition`: recover a ground mover that clipped a
+/// cliff. Callers exempt dozers and ALLOW_INVALID_POSITION.
+pub fn fix_invalid_position(
+    now: u32,
+    position: [f32; 3],
+    angle: f32,
+    physics: &mut Physics,
+    mut passable: impl FnMut([f32; 3]) -> bool,
+) -> bool {
+    let mut away = [0.0_f32; 2];
+    for y in -1..=1 {
+        for x in -1..=1 {
+            let p = [
+                position[0] + x as f32 * 10.0,
+                position[1] + y as f32 * 10.0,
+                position[2],
+            ];
+            if !passable(p) {
+                away[0] -= x as f32;
+                away[1] -= y as f32;
+            }
+        }
+    }
+    let length = (away[0] * away[0] + away[1] * away[1]).sqrt();
+    if length == 0.0 {
+        return false;
+    }
+    let normal = away.map(|v| v / length);
+    let velocity = physics.snapshot().velocity;
+    let dot = velocity[0] * normal[0] + velocity[1] * normal[1];
+    if dot > 0.25 {
+        return false;
+    }
+    let direction = [
+        rsage_compat::numeric::cos(angle),
+        rsage_compat::numeric::sin(angle),
+    ];
+    if dot < 0.0 {
+        let amount = (-dot).sqrt() * physics.mass();
+        physics
+            .apply_motive_force(
+                [normal[0] * amount, normal[1] * amount, 0.0],
+                direction,
+                now,
+            )
+            .expect("finite recovery force");
+    }
+    let mass = physics.mass();
+    physics
+        .apply_motive_force(
+            [away[0] * mass / 5.0, away[1] * mass / 5.0, 0.0],
+            direction,
+            now,
+        )
+        .expect("finite recovery force");
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Definition {
@@ -496,7 +554,7 @@ impl Locomotor {
         rotated
     }
     /// Literal ground/no-Z-force branch of locoUpdate_moveTowardsPosition.
-    /// Requires a legal terrain position; invalid-position recovery, containment,
+    /// Requires a legal terrain position; containment,
     /// status/bonus modifiers, other appearances and nonzero pivots are unported.
     pub fn step(
         &mut self,

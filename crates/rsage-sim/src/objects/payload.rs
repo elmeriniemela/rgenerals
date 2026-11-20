@@ -124,6 +124,19 @@ pub struct CannonData {
     #[serde(default)]
     pub double_click_delay: u32,
 }
+impl CannonData {
+    /// LaserUpdate's WidthGrowTime growth and decay, evaluated by the simulation.
+    pub fn damage_radius(&self, age: u32) -> f32 {
+        let scale = if self.grow == 0 {
+            1.0
+        } else if age >= self.firing {
+            (self.firing + self.grow).saturating_sub(age) as f32 / self.grow as f32
+        } else {
+            (age as f32 / self.grow as f32).min(1.0)
+        };
+        self.radius * scale
+    }
+}
 /// ParticleUplinkCannonUpdate's logical status for client effects and sound.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum CannonStatus {
@@ -703,7 +716,7 @@ impl World {
                 beam.pulses += 1;
                 let per_pulse =
                     data.firing as f32 / 30.0 * data.damage_per_second / data.pulses.max(1) as f32;
-                let squared = data.radius * data.radius;
+                let squared = data.damage_radius(now - beam.birth).powi(2);
                 let victims: Vec<usize> = (0..self.objects.len())
                     .filter(|&i| {
                         self.objects[i].as_ref().is_some_and(|v| {

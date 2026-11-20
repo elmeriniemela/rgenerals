@@ -41,6 +41,7 @@ pub enum Action {
     Queue(usize),
     /// Radar click: the world position to look at.
     Look([f32; 2]),
+    IdleWorker,
     /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
@@ -294,6 +295,9 @@ pub fn hit_test(
     }
     if placed(player, scheme.as_ref(), "ButtonOptions").is_some_and(|r| inside(cursor, r)) {
         return Some(Action::Options);
+    }
+    if placed(player, scheme.as_ref(), "ButtonIdleWorker").is_some_and(|r| inside(cursor, r)) {
+        return Some(Action::IdleWorker);
     }
     if let Some(at) = radar_look(player, radar, cursor) {
         return Some(Action::Look(at));
@@ -658,7 +662,15 @@ fn border_color(scheme: Option<&Scheme>, player: &Playback, button: &str) -> Opt
     };
     scheme?.color(key)
 }
-fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a str> {
+pub(crate) fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a str> {
+    if slot.button.command == "EXIT_CONTAINER" {
+        let rider = player.world.core().object(slot.rider?)?;
+        return player
+            .control_bar
+            .template_images
+            .get(&player.templates[rider.template].name)
+            .map(String::as_str);
+    }
     player
         .control_bar
         .button_images
@@ -924,13 +936,15 @@ fn gadget(
     };
     hud.image(c, image, at);
 }
-/// Options, idle worker, beacon and communicator, with their scheme images. Only the
-/// placement and look are ported: the idle worker stays disabled (`ButtonIdleWorker`
-/// has no ENABLED status until a worker idles, which is not tracked here).
+/// Options, idle worker, beacon and communicator, with their scheme images.
 fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     let Some(s) = scheme else { return };
     for (window, prefix, on) in [
-        ("ButtonIdleWorker", "IdleWorkerButton", false),
+        (
+            "ButtonIdleWorker",
+            "IdleWorkerButton",
+            crate::input::next_idle_worker(hud.player).is_some(),
+        ),
         ("ButtonPlaceBeacon", "BeaconButton", true),
         ("PopupCommunicator", "BuddyButton", true),
         ("ButtonOptions", "OptionsButton", true),

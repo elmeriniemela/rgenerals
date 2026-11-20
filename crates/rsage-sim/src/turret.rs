@@ -336,6 +336,10 @@ impl Bindings for Bound<'_> {
 }
 
 impl Turret {
+    /// TurretAI::isWeaponSlotOnTurret.
+    pub fn controls(&self, slot: usize) -> bool {
+        self.data.controlled_slots & (1 << slot) != 0
+    }
     /// `getTurretTurnRate() != 0`.
     pub fn turns(&self) -> bool {
         self.data.turn_rate != 0.0

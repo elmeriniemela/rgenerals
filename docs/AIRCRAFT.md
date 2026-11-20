@@ -36,6 +36,10 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
 The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
+`TurretAI::setTurretTargetObject` accepts only the selected weapon's controlled
+slot: the Comanche's fake turret controls its cannon, not its missiles.
+Local integration `aircraft::comanche_repeated_attack_and_move` covers repeated
+infantry attacks, targets behind the helicopter and interrupted missile attacks.
 
 ## Runway jets: parking
 
@@ -312,7 +316,12 @@ same modules. `DeletionUpdate` destroys its object at the random wake. Not porte
 
 `ParticleUplinkCannonUpdate`: firing starts the beam after BeamTravelTime and it burns for
 TotalFiringTime and WidthGrowTime, dealing TotalDamagePulses of DamagePerSecond's share to
-everything within the damage radius and leaving the burning remnant object at each pulse. A
+everything within the damage radius and leaving the burning remnant object at each pulse.
+The radius is half the beam's W3DLaserDraw OuterBeamWidth times DamageRadiusScalar,
+with LaserUpdate's linear WidthGrowTime growth and decay. Stock StructureArmor
+doubles PARTICLE_BEAM damage, so one complete strike can destroy a 4000-health
+enemy uplink; the first pulses do not kill it instantly. Source-derived local
+integration: `aircraft::particle_cannon_burns_down_an_enemy_uplink_over_time`. A
 player-fired beam (not COMMAND_FIRED_BY_SCRIPT) starts on its target and is driven: while the
 cannon is FIRING or POSTFIRE, MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION (right click with the
 uplink selected) moves it toward the new point at ManualDrivingSpeed, or ManualFastDrivingSpeed
@@ -320,8 +329,7 @@ when the last two clicks came within DoubleClickToFastDriveDelay, never overshoo
 cannon ignores the click (`aircraft::particle_cannon_beam_is_driven_onto_a_factory`). Firing it
 from the shortcut bar selects the uplink, as for the Spectre. Script- and AI-fired beams walk the
 SwathOfDeath across the target. Subset: the charge-up states are presentation only and skipped
-(the power's own recharge gates it), the damage radius is DamageRadiusScalar times 10 (the
-original scales the beam width), the right click ignores shroud, and scripted waypoint paths are
+(the power's own recharge gates it), the right click ignores shroud, and scripted waypoint paths are
 not ported.
 
 ## Aircraft draw conditions

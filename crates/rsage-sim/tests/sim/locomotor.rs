@@ -47,6 +47,25 @@ fn physics() -> Physics {
     })
     .unwrap()
 }
+/// Source-derived: a mover clipping an impassable cliff is pushed back toward
+/// legal terrain; a mover already escaping keeps its normal controller.
+#[test]
+fn invalid_cliff_position_pushes_back_without_impeding_escape() {
+    use rsage_sim::locomotor::fix_invalid_position;
+    let mut p = physics();
+    p.add_velocity([1.0, 0.0, 0.0]);
+    assert!(fix_invalid_position(0, [0.0; 3], 0.0, &mut p, |at| at[0] < 0.0));
+    p.step(0, [0.0; 3], [1.0, 0.0], Default::default(), |_, _| 0.0);
+    assert!(
+        p.snapshot().velocity[0] < 0.0,
+        "recover toward the legal side"
+    );
+    let mut p = physics();
+    p.add_velocity([-1.0, 0.0, 0.0]);
+    assert!(!fix_invalid_position(0, [0.0; 3], 0.0, &mut p, |at| at[0] < 0.0));
+    assert_eq!(p.snapshot().velocity[0], -1.0);
+    assert!(!fix_invalid_position(0, [0.0; 3], 0.0, &mut p, |_| false));
+}
 #[test]
 fn invalid_definition_does_not_consume_random_and_forward_speed_keeps_original_quirk() {
     let mut rng = Random::new(1);

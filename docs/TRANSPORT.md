@@ -42,6 +42,12 @@ Source-derived local integration: the headless viewer test
 `transport_conditions_follow_loading_doors_and_rappel_exit` checks boarding,
 last-passenger exit and the Chinook/Humvee door closing latches.
 
+The command bar supplies the original structure inventory for garrisonable buildings
+without a CommandSet: ten occupant slots, Stop and Evacuate. Occupant buttons use
+the rider's localized name and portrait; clicking one orders that rider to exit.
+Source-derived local integration: `idle_workers_garrison_inventory_and_moab_buttons`
+checks distinct Ranger/Missile Defender portraits, single exits and evacuation.
+
 ## Portable turrets
 
 `OverlordContain` creates its `PayloadTemplateName` objects on the carrier's first
@@ -72,8 +78,7 @@ Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectr
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
 stealth garrisons, ground entry into enemy-held
-containers, transport sounds,
-the rider cameos on exit buttons (the viewer labels them with the rider's template).
+containers and transport sounds.
 
 ## Chinook transport flight
 

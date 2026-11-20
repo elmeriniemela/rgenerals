@@ -2399,10 +2399,6 @@ impl View {
             {
                 color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
             }
-            // Burning objects glow until fire effects are ported.
-            if ghost.is_none() && core.aflame(actor.id) {
-                color = [1.6, 0.7, 0.25];
-            }
             // A stealthed unit its owner still sees reads as a darker pulse-free shade.
             if ghost.is_none() && core.stealthed(actor.id) {
                 color = color.map(|c| c * 0.55);
@@ -2589,7 +2585,7 @@ impl View {
                     ghost.angle,
                 )),
                 color: if ghost.legal {
-                    [0.5, 1.4, 0.5]
+                    [1.0; 3]
                 } else {
                     [1.4, 0.4, 0.4]
                 },

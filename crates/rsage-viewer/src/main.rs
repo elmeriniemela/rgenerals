@@ -204,6 +204,12 @@ impl App<'_> {
                 }
             }
             Action::Look(at) => self.terrain.camera.set_look_at(at),
+            Action::IdleWorker => {
+                if let Some((message, at)) = input::next_idle_worker(&self.player) {
+                    self.send(message);
+                    self.terrain.camera.set_look_at(at);
+                }
+            }
             Action::ToggleBar => {
                 self.ui("GUIClick");
                 self.player.bar_low = !self.player.bar_low;
@@ -1817,6 +1823,196 @@ mod installed_shadow_poses {
 
 #[cfg(test)]
 mod installed_team_preparation {
+    /// Local integration: the displayed missile pips follow getRemainingAmmo
+    /// through firing, an interrupted attack, an empty clip and reload completion.
+    #[test]
+    fn comanche_ammo_pips_follow_the_missile_clip() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [
+                {"id": 1, "player": 1, "unit": "AmericaVehicleComanche", "position": [600.0, 1000.0, 40.0], "module_tags": null,
+                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}},
+                {"id": 2, "player": 2, "unit": "AmericaWarFactory", "position": [850.0, 1000.0, 40.0], "module_tags": null,
+                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}
+            ],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 90, "player": 1, "message": {"type": "do_attack_object", "target": 2}},
+                {"tick": 120, "player": 1, "message": {"type": "do_move_to", "position": [600.0, 1100.0, 40.0]}},
+                {"tick": 150, "player": 1, "message": {"type": "do_attack_object", "target": 2}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let (mut partial, mut empty, mut refilled) = (false, false, false);
+        for _ in 0..1400 {
+            player.single_step();
+            let core = player.world.core();
+            let (remaining, size) = core.weapon_clip(1, 1).unwrap();
+            assert_eq!(core.ammo_pips(1), Some((size, remaining)));
+            partial |= remaining > 0 && remaining < size;
+            empty |= remaining == 0;
+            refilled |= empty && remaining == size;
+        }
+        assert!(
+            partial && empty && refilled,
+            "missiles must fire and reload after retargeting"
+        );
+    }
+    /// Local integration: the live command bar cycles idle dozers, exposes
+    /// garrison occupants and enables MOAB when its prerequisite science is owned.
+    #[test]
+    fn idle_workers_garrison_inventory_and_moab_buttons() {
+        use crate::input;
+        use rsage_sim::{command::Availability, objects::Message};
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let units = [
+            "AmericaVehicleDozer",
+            "AmericaVehicleDozer",
+            "AmericaStrategyCenter",
+            "AmericaInfantryRanger",
+            "AmericaInfantryMissileDefender",
+            "CivilianBunker01",
+        ];
+        let objects: Vec<_> = units
+            .iter()
+            .enumerate()
+            .map(|(i, unit)| {
+                serde_json::json!({
+                    "id": i + 1, "player": 1, "unit": unit,
+                    "position": [600.0 + i as f32 * 80.0, 600.0, 40.0], "module_tags": null,
+                    "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+                })
+            })
+            .collect();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1000,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": objects, "messages": [],
+            "construction": {"players": [{"player": 1, "money": 10000}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player
+            .world
+            .core_mut()
+            .enable_sciences(Default::default(), vec![(1, vec![], 0)])
+            .unwrap();
+        for _ in 0..3 {
+            player.single_step();
+        }
+        for id in [1, 2, 1] {
+            let (message, _) = input::next_idle_worker(&player).expect("idle dozer");
+            assert_eq!(
+                message,
+                Message::CreateSelectedGroup {
+                    new_group: true,
+                    objects: vec![id]
+                }
+            );
+            input::send(&mut player, message).unwrap();
+            player.single_step();
+        }
+        input::send(
+            &mut player,
+            Message::DoMoveTo {
+                position: [1200.0, 600.0, 40.0],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        assert_eq!(
+            player
+                .world
+                .core()
+                .idle_workers(1)
+                .map(|o| o.actor.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![3],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        let moab = |p: &crate::playback::Playback| {
+            input::command_slots(p)
+                .into_iter()
+                .find(|s| s.button.upgrade.as_deref() == Some("Upgrade_AmericaMOAB"))
+                .unwrap()
+        };
+        assert_eq!(moab(&player).availability, Availability::Restricted);
+        player
+            .world
+            .core_mut()
+            .grant_science(1, "SCIENCE_DaisyCutter");
+        assert_eq!(moab(&player).availability, Availability::Ready);
+        assert!(
+            player.world.core().garrisonable(6),
+            "stock civilian garrison"
+        );
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![4, 5],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        input::send(&mut player, Message::Enter { target: 6 }).unwrap();
+        for _ in 0..500 {
+            player.single_step();
+        }
+        assert_eq!(player.world.core().riders(6).len(), 2);
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![6],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        let slots = input::command_slots(&player);
+        let riders: Vec<_> = slots.iter().filter(|s| s.rider.is_some()).collect();
+        assert_eq!(riders.len(), 2);
+        assert_ne!(riders[0].label, riders[1].label);
+        for s in &riders {
+            assert!(crate::scene::button_image(&player, s).is_some());
+        }
+        let exit = input::press_slot(&mut player, riders[0]).0.unwrap();
+        input::send(&mut player, exit).unwrap();
+        for _ in 0..30 {
+            player.single_step();
+        }
+        assert_eq!(player.world.core().riders(6).len(), 1);
+        let evacuate = input::command_slots(&player)
+            .into_iter()
+            .find(|s| s.button.command == "EVACUATE")
+            .unwrap();
+        let message = input::press_slot(&mut player, &evacuate).0.unwrap();
+        input::send(&mut player, message).unwrap();
+        for _ in 0..30 {
+            player.single_step();
+        }
+        assert!(player.world.core().riders(6).is_empty());
+    }
     /// Stock data: the Strategy Center's gun is an auxiliary W3DModelDraw
     /// (ABStrategy_A8) whose default state names Turret01/TurretEL, so it poses with
     /// the TurretAI angle and pitch like a body turret.

@@ -1008,7 +1008,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if status == sm::CONTINUE {
             self.ai.attacking = true;
             if let Some(turret) = self.turret.as_deref_mut() {
-                let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+                let target = turret.controls(slot).then_some(victim);
+                let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
                 self.effects.weapon_calls.push(fire);
                 if fire.pre_fire && !self.ai.position_attack {
                     claim_team_target(self.world, self.effects, self.id, victim);
@@ -1095,7 +1096,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
         self.fire_entered(firing, victim);
         if let Some(turret) = self.turret.as_deref_mut() {
-            let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+            let target = turret.controls(slot).then_some(victim);
+            let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
             if fire.pre_fire && !self.ai.position_attack {
                 claim_team_target(self.world, self.effects, self.id, victim);
@@ -2237,8 +2239,11 @@ impl Ai {
             let victim = self.with(world, id, rng, effects, ctx.as_deref_mut(), |_, b| {
                 b.next_mood_target(true, true)
             });
-            if let Some(victim) = victim {
-                world.choose_weapon(id, victim, CommandSource::Ai);
+            if let Some(victim) = victim
+                && world
+                    .choose_weapon(id, victim, CommandSource::Ai)
+                    .is_some_and(|slot| self.turret.as_ref().unwrap().controls(slot))
+            {
                 let fire = self.turret.as_mut().unwrap().set_idle_target(
                     victim,
                     world.team_identity(victim),

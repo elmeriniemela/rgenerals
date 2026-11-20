@@ -91,6 +91,31 @@ pub fn selection(player: &Playback) -> Vec<u32> {
 fn kind(player: &Playback, o: &Object, kind: &str) -> bool {
     player.templates[o.template].is_kind_of(kind)
 }
+/// InGameUI::selectNextIdleWorker cycles the selection and looks at the worker.
+pub fn next_idle_worker(player: &Playback) -> Option<(Message, [f32; 2])> {
+    let core = player.world.core();
+    let workers: Vec<_> = core.idle_workers(player.local?).collect();
+    let selected = selection(player);
+    let next = if selected.len() == 1 {
+        workers
+            .iter()
+            .position(|o| core.contained_by(o.actor.id).unwrap_or(o.actor.id) == selected[0])
+            .map_or(0, |i| (i + 1) % workers.len())
+    } else {
+        0
+    };
+    let worker = workers.get(next)?;
+    Some((
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![
+                core.contained_by(worker.actor.id)
+                    .unwrap_or(worker.actor.id),
+            ],
+        },
+        [worker.position[0], worker.position[1]],
+    ))
+}
 fn under_construction(player: &Playback, id: u32) -> bool {
     player
         .world
@@ -545,6 +570,15 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             rider: None,
         }];
     }
+    // ControlBar::switchToContext uses STRUCTURE_INVENTORY for garrisons without
+    // a CommandSet. The last two buttons are Stop and Evacuate.
+    static INVENTORY_SET: std::sync::LazyLock<Vec<(usize, String)>> =
+        std::sync::LazyLock::new(|| {
+            (1..=10)
+                .map(|i| (i, "Command_StructureExit".to_owned()))
+                .chain([(11, "Command_Stop".into()), (12, "Command_Evacuate".into())])
+                .collect()
+        });
     let set = |id: u32| {
         core.object(id)
             .and_then(|o| match core.command_set_override(id) {
@@ -554,7 +588,17 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
                     .command_sets
                     .get(&player.templates[o.template].name),
             })
-            .map_or(&[][..], Vec::as_slice)
+            .filter(|set| !set.is_empty())
+            .map_or_else(
+                || {
+                    if core.garrisonable(id) {
+                        INVENTORY_SET.as_slice()
+                    } else {
+                        &[]
+                    }
+                },
+                Vec::as_slice,
+            )
     };
     let mut slots: Vec<Slot> = vec![];
     // populateCommand: EXIT_CONTAINER slots up to getContainMax, filled with the riders
@@ -574,7 +618,10 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             let rider = riders.get(inventory - 1).copied();
             let label = rider
                 .and_then(|r| core.object(r))
-                .map_or(String::new(), |o| player.templates[o.template].name.clone());
+                .map_or(String::new(), |o| {
+                    let name = &player.templates[o.template].name;
+                    player.control_bar.names.get(name).unwrap_or(name).clone()
+                });
             slots.push(Slot {
                 slot: *slot,
                 button: button.clone(),

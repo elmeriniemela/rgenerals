@@ -2272,8 +2272,12 @@ impl Pathfinder {
     /// `validMovementTerrain` on the ground layer: obstacle and impassable cells
     /// count as valid (the obstacle is not this test's business).
     pub fn valid_movement_terrain(&self, surfaces_mask: u32, pos: [f32; 3]) -> bool {
+        self.valid_movement_terrain_on(LAYER_GROUND, surfaces_mask, pos)
+    }
+    /// `validMovementTerrain` on the mover's current ground/bridge layer.
+    pub fn valid_movement_terrain_on(&self, layer: u8, surfaces_mask: u32, pos: [f32; 3]) -> bool {
         let (x, y) = (floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE));
-        let Some(c) = self.get_cell(x, y) else {
+        let Some(c) = self.get_cell_on(layer, x, y) else {
             return false;
         };
         let kind = self.cells[c].kind;
