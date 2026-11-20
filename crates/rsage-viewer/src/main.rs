@@ -4073,6 +4073,21 @@ mod installed_team_preparation {
             )]
         );
         let slots = input::purchase_slots(&player);
+        // Rank 8 shows Daisy Cutter, Leaflet Drop and Spectre; the SCRIPT_ONLY MOAB
+        // placeholder in slot 4 stays hidden.
+        let rank8: Vec<_> = slots
+            .iter()
+            .filter(|(w, _)| w.contains("ButtonRank8"))
+            .map(|(_, s)| s.button.name.as_str())
+            .collect();
+        assert_eq!(
+            rank8,
+            [
+                "Command_PurchaseScienceDaisyCutter",
+                "Command_PurchaseScienceLeafletDrop",
+                "Command_PurchaseScienceSpectreGunship"
+            ]
+        );
         let (_, buy) = slots
             .iter()
             .find(|(_, s)| s.button.sciences.iter().any(|n| n == "SCIENCE_SpyDrone"))

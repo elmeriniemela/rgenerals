@@ -626,7 +626,13 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
     let mut out = vec![];
     for (set, slots) in sets.iter().enumerate() {
         for (slot, name) in slots {
-            let Some(button) = core.command_button(name).cloned() else {
+            // populatePurchaseScience hides missing and SCRIPT_ONLY buttons (the MOAB's
+            // placeholder: the Strategy Center's upgrade grants it).
+            let Some(button) = core
+                .command_button(name)
+                .filter(|b| !b.has_option("SCRIPT_ONLY"))
+                .cloned()
+            else {
                 continue;
             };
             let rank = [1, 3, 8].get(set).copied().unwrap_or(8);
