@@ -138,13 +138,13 @@ impl Bank {
 }
 
 /// Use the same context evaluation as a right click, and the pending left-click mode.
-pub fn name(
-    player: &Playback,
+pub fn name<'a>(
+    player: &'a Playback,
     mode: &input::Mode,
     pick: Option<input::Pick>,
     ctrl: bool,
     alt: bool,
-) -> &'static str {
+) -> &'a str {
     use input::{Mode, Pick};
     use rsage_sim::objects::Message;
     match mode {
@@ -152,7 +152,19 @@ pub fn name(
         Mode::Rally(_) => return "SetRallyPoint",
         Mode::Guard(_) => return "Target",
         Mode::CombatDrop => return "EnterAggressive",
-        Mode::Power { .. } | Mode::Weapon { .. } => {
+        Mode::Power { button, .. } => {
+            // InGameUI MOUSEMODE_GUI_COMMAND: the pending button's CursorName for a
+            // valid hint, else its InvalidCursorName; an unnamed cursor is CROSS.
+            let valid = input::mode_message(player, mode, pick).is_some();
+            let name = player
+                .control_bar
+                .button_cursors
+                .get(button)
+                .map(|(ok, bad)| if valid { ok } else { bad })
+                .map_or("", String::as_str);
+            return if name.is_empty() { "Target" } else { name };
+        }
+        Mode::Weapon { .. } => {
             return if input::mode_message(player, mode, pick).is_some() {
                 "Target"
             } else {

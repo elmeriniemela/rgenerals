@@ -54,6 +54,8 @@ pub struct Track {
     sell_phase: u8,
     pre_attack_slot: Option<usize>,
     plan_phase: Option<(u8, rsage_sim::objects::battle_plan::Status)>,
+    /// The SpecialAbilityUpdate `setAnimationCompletionTime` last applied.
+    ability_completion: Option<(u32, u32)>,
     pub recoils: [Vec<effects::Recoil>; 3],
     fx_frame: u32,
 }
@@ -79,6 +81,7 @@ impl Track {
             sell_phase: 0,
             pre_attack_slot: None,
             plan_phase: None,
+            ability_completion: None,
             recoils: Default::default(),
             fx_frame: 0,
         }
@@ -595,6 +598,21 @@ impl Binding {
                     _ => {}
                 }
             }
+            // SpecialAbilityUpdate's packing, preparation and typing conditions.
+            let ability = core.ability_conditions(actor.id);
+            if let Some((a, _)) = ability {
+                for (set, flag) in [
+                    (a.unpacking, "UNPACKING"),
+                    (a.packing, "PACKING"),
+                    (a.firing_a, "FIRING_A"),
+                    (a.raising_flag, "RAISING_FLAG"),
+                ] {
+                    if set {
+                        flags.push(flag);
+                    }
+                }
+            }
+            let ability_completion = ability.and_then(|(_, c)| c);
             if let Some(c) = conditions.get(index) {
                 if c.jet_exhaust {
                     flags.push("JETEXHAUST");
@@ -672,6 +690,10 @@ impl Binding {
                     plan.map(|(_, duration)| duration)
                 } else if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
                     Some(SELL_ANIMATION_FRAMES)
+                } else if ability_completion.is_some()
+                    && ability_completion != tracks[at].ability_completion
+                {
+                    ability_completion.map(|(_, frames)| frames)
                 } else {
                     None
                 };
@@ -695,6 +717,7 @@ impl Binding {
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
             tracks[at].plan_phase = plan_phase;
+            tracks[at].ability_completion = ability_completion;
         }
         // Mesh instance regions use actor order, even after a deletion or production.
         tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));

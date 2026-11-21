@@ -1923,7 +1923,15 @@ impl View {
             house: [1.0; 3],
             hidden: 0,
             params: [s, 0.0, 0.0, player.world.tick() as f32 * 0.033],
-            environment: crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false),
+            environment: crate::light::environment(
+                &globals[7..],
+                [0.0; 3],
+                0.0,
+                &[],
+                1.0,
+                false,
+                [0.0; 3],
+            ),
         }]
     }
     /// drawProps: global object lights only; shrouded props are culled at their
@@ -1931,7 +1939,8 @@ impl View {
     fn prop_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
         let mut out = vec![vec![]; player.props.kinds.len()];
         let globals = lights(&self.map.terrain);
-        let environment = crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false);
+        let environment =
+            crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false, [0.0; 3]);
         for p in player.props.objects.iter().filter(|p| !p.deleted) {
             let status = player.local.filter(|_| !self.reveal).and_then(|l| {
                 player
@@ -2231,6 +2240,7 @@ impl View {
                             .map(|j| instance.rotation[j][i] * plan.center[j])
                             .sum::<f32>()
                 });
+                let tint = std::array::from_fn(|i| instance.environment[0][i]);
                 instance.environment = crate::light::environment(
                     if instance.params[3] < 0.0 {
                         &fogged[7..]
@@ -2242,6 +2252,7 @@ impl View {
                     dynamic,
                     instance.params[0],
                     instance.params[1] > 0.0,
+                    tint,
                 );
                 instance.params[2] = self
                     .house_colors
@@ -2447,7 +2458,7 @@ impl View {
                     }
                 }
             }
-            let instance = Instance {
+            let mut instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
                 rotation: view_rotation(s.transform),
                 color,
@@ -2457,6 +2468,9 @@ impl View {
                 params,
                 environment: [[0.0; 4]; 13],
             };
+            // The drawable's tint waits in the ambient slot until the lights are filled.
+            let tint = crate::presentation::selection_tint(player, actor.id);
+            instance.environment[0][..3].copy_from_slice(&tint);
             // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
             // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
             if !hidden && s.health > 0.0 {

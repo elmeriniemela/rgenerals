@@ -492,12 +492,27 @@ PersistenceRequiresRecharge pulse drops a NapalmBomb from the Helix whenever the
 recharged (every ten seconds) until it gets another order; the bomb falls and its HeightDieUpdate and
 death weapon do the damage.
 
+What the player sees and hears: the unit shows UNPACKING while unpacking, RAISING_FLAG through an
+infantry capture's preparation, FIRING_A while a hack types, and PACKING while packing; each clears
+when its time ends or the ability stops, and the animation is stretched to that time
+(`setAnimationCompletionTime`). UnpackSound, PackSound, TriggerSound and PrepSoundLoop (for the
+whole preparation) play at the unit; the stock Ranger names none of them. A successful pack plays
+VoiceTaskComplete (the Black Lotus's own completion voices). With DoCaptureFX the target flashes in
+the capturer's house color, saturated by SelectionFlashSaturationFactor (`flashAsSelected`, added
+to its lights and fading over four frames), with the DefectorTimerTickSound; the flashes speed up
+as the preparation runs out. When an infantry or Black Lotus capture starts, the local victim hears
+EVA BuildingBeingStolen. Any capture or hack started against the local player plays
+RadarNotifyInfiltrationSound (`tryInfiltrationEvent`), and a finished capture plays EVA
+BuildingStolen.
+
 Not ported:
 the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
 bounding circles), the detonate button's restriction without charges, the lasers and data streams
-(visual special objects), charge pings and FX, the capture flash, EVA and sounds, shroud checks on
-targets, the disabled tint, special power pausing while disabled, and a second ability running
-beside the first (starting one replaces the running one).
+(visual special objects), charge pings and FX, the infiltration radar ping and its
+`RADAR:Infiltration` message, the capture's one-frame defection flash, splitting the completion time
+over a transition animation, shroud checks on targets, the disabled tint, special power pausing
+while disabled, and a second ability running beside the first (starting one replaces the running
+one).
 
 ## Deploying units
 

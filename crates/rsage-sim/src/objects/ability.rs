@@ -33,6 +33,18 @@ pub struct AbilityData {
     pub lose_stealth_on_trigger: bool,
     pub pre_trigger_unstealth: u32,
     pub persistence_requires_recharge: bool,
+    /// DoCaptureFX: the target flashes in the capturer's house color.
+    #[serde(default)]
+    pub do_capture_fx: bool,
+    /// PackSound, UnpackSound, PrepSoundLoop and TriggerSound event names.
+    #[serde(default)]
+    pub pack_sound: String,
+    #[serde(default)]
+    pub unpack_sound: String,
+    #[serde(default)]
+    pub prep_sound_loop: String,
+    #[serde(default)]
+    pub trigger_sound: String,
 }
 /// `StickyBombUpdateModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,6 +89,20 @@ pub struct Ability {
     pub facing: bool,
     /// OBJECT_STATUS_IS_USING_ABILITY: set once the preparation starts.
     pub using: bool,
+    /// The model condition flags the update sets.
+    pub conditions: AbilityConditions,
+    /// `setAnimationCompletionTime`: the frame it was called and its frame count.
+    pub completion: Option<(u32, u32)>,
+    /// `m_captureFlashPhase`.
+    pub flash_phase: f32,
+}
+/// UNPACKING, PACKING, FIRING_A and RAISING_FLAG as SpecialAbilityUpdate sets them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AbilityConditions {
+    pub unpacking: bool,
+    pub packing: bool,
+    pub firing_a: bool,
+    pub raising_flag: bool,
 }
 /// The SpecialPowerTypes this update ports.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -263,7 +289,16 @@ impl World {
             no_target,
             facing: false,
             using: false,
+            conditions: AbilityConditions::default(),
+            completion: None,
+            flash_phase: 0.0,
         });
+    }
+    /// The model conditions an active ability sets, and its latest
+    /// `setAnimationCompletionTime` (frame, frames), for the client.
+    pub fn ability_conditions(&self, id: u32) -> Option<(AbilityConditions, Option<(u32, u32)>)> {
+        let a = self.object(id)?.ability?;
+        Some((a.conditions, a.completion))
     }
     /// The started abilities, once a frame.
     pub(super) fn update_special_abilities(&mut self) {
@@ -315,6 +350,8 @@ impl World {
                 self.store_ability(index, a);
                 return;
             }
+            a.conditions.unpacking = false;
+            a.conditions.packing = false;
             match a.packing {
                 Packing::Unpacking => {
                     if data.flip_after_unpack {
@@ -386,11 +423,11 @@ impl World {
                     if data.persistence_requires_recharge {
                         self.recharge_ability(id, &data.power);
                     }
-                } else if !self.end_ability(index, &mut a, &data) {
+                } else if !self.end_ability(index, &mut a, &data, kind, true) {
                     return;
                 }
-            } else if !self.continue_preparation(index, &a, &data, kind)
-                && !self.end_ability(index, &mut a, &data)
+            } else if !self.continue_preparation(index, &mut a, &data, kind)
+                && !self.end_ability(index, &mut a, &data, kind, false)
             {
                 return;
             }
@@ -409,8 +446,13 @@ impl World {
                 && !(data.skip_packing_with_no_target && a.no_target)
                 && data.unpack > 0
             {
+                // startUnpacking.
                 a.packing = Packing::Unpacking;
                 a.anim_frames = self.pack_frames(data.unpack, data.variation);
+                a.conditions.packing = false;
+                a.conditions.unpacking = true;
+                self.ability_sound(id, &data.unpack_sound);
+                a.completion = Some((self.tick, a.anim_frames));
             } else if a.packing == Packing::Unpacked {
                 self.start_preparation(index, &mut a, &data, kind);
                 if a.prep_frames == 0 {
@@ -418,7 +460,7 @@ impl World {
                     if persistent_recharge {
                         a.prep_frames = data.persistent;
                         self.recharge_ability(id, &data.power);
-                    } else if !self.end_ability(index, &mut a, &data) {
+                    } else if !self.end_ability(index, &mut a, &data, kind, true) {
                         return;
                     }
                 }
@@ -469,17 +511,54 @@ impl World {
         (frames as f32 * v) as u32
     }
     /// endPreparation, then startPacking or finishAbility. False once the ability ended.
-    fn end_ability(&mut self, index: usize, a: &mut Ability, data: &AbilityData) -> bool {
+    fn end_ability(
+        &mut self,
+        index: usize,
+        a: &mut Ability,
+        data: &AbilityData,
+        kind: Kind,
+        success: bool,
+    ) -> bool {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        self.prep_loop(id, data, false);
         let pack = a.packing == Packing::Unpacked
             && !(data.skip_packing_with_no_target && a.no_target)
             && data.pack > 0;
         if pack {
+            // startPacking.
             a.packing = Packing::Packing;
             a.anim_frames = self.pack_frames(data.pack, data.variation);
+            a.conditions.unpacking = false;
+            a.conditions.raising_flag = false;
+            a.conditions.packing = true;
+            self.ability_sound(id, &data.pack_sound);
+            a.completion = Some((self.tick, a.anim_frames));
+            if success {
+                let voice = match kind {
+                    Kind::LotusCapture => SoundSource::PerUnit("VoiceCaptureBuildingComplete"),
+                    Kind::VehicleHack => SoundSource::PerUnit("VoiceDisableVehicleComplete"),
+                    Kind::StealCash => SoundSource::PerUnit("VoiceStealCashComplete"),
+                    _ => SoundSource::Field("VoiceTaskComplete"),
+                };
+                self.sound(id, voice, None, None);
+            }
             true
         } else {
             self.finish_ability(index, a, data);
             false
+        }
+    }
+    /// A module sound played at the object (an unset one plays nothing).
+    fn ability_sound(&mut self, id: u32, name: &str) {
+        if !name.is_empty() {
+            self.sound(id, SoundSource::Named(name.to_owned()), None, None);
+        }
+    }
+    /// PrepSoundLoop's `addAudioEvent` or `removeAudioEvent`.
+    fn prep_loop(&mut self, id: u32, data: &AbilityData, on: bool) {
+        if !data.prep_sound_loop.is_empty() {
+            let source = SoundSource::Named(data.prep_sound_loop.clone());
+            self.sound_loop(id, source, on);
         }
     }
     /// `markSpecialPowerTriggered(NULL)` of the ability's own power: no view object.
@@ -543,10 +622,39 @@ impl World {
         match kind {
             // A colleague's capture returns before the power is marked triggered.
             Kind::InfantryCapture if target == Some(player) => return,
+            Kind::InfantryCapture => {
+                a.conditions.unpacking = false;
+                a.conditions.raising_flag = true;
+                a.completion = Some((self.tick, data.preparation));
+                // EVA BuildingBeingStolen and tryInfiltrationEvent warn the victim.
+                if let (Some(t), Some(victim)) = (a.target, target) {
+                    self.notices.push(Notice::Eva {
+                        player: victim,
+                        message: "BuildingBeingStolen",
+                    });
+                    self.notices.push(Notice::Infiltration { target: t });
+                }
+            }
             Kind::HackerDisable | Kind::LotusCapture | Kind::VehicleHack | Kind::StealCash
                 if target == Some(player) =>
             {
                 return;
+            }
+            Kind::HackerDisable | Kind::LotusCapture | Kind::VehicleHack | Kind::StealCash => {
+                if let (Some(t), Some(victim)) = (a.target, target) {
+                    // The laser's special object sets up the typing animation.
+                    if !data.special_object.is_empty() {
+                        a.conditions.unpacking = false;
+                        a.conditions.firing_a = true;
+                    }
+                    if kind == Kind::LotusCapture {
+                        self.notices.push(Notice::Eva {
+                            player: victim,
+                            message: "BuildingBeingStolen",
+                        });
+                    }
+                    self.notices.push(Notice::Infiltration { target: t });
+                }
             }
             _ => {}
         }
@@ -556,12 +664,13 @@ impl World {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
         });
         a.using = true;
+        self.prep_loop(id, data, true);
     }
     /// `continuePreparation`: false aborts.
     fn continue_preparation(
         &mut self,
         index: usize,
-        a: &Ability,
+        a: &mut Ability,
         data: &AbilityData,
         kind: Kind,
     ) -> bool {
@@ -584,6 +693,20 @@ impl World {
                 };
                 if t.actor.player == player {
                     return false;
+                }
+                let target = t.actor.id;
+                if data.do_capture_fx && matches!(kind, Kind::InfantryCapture | Kind::LotusCapture)
+                {
+                    // An odd-to-even phase flashes the target in the capturer's color
+                    // and ticks the defector timer.
+                    let last = (a.flash_phase as i32) & 1;
+                    let increment = 1.0 - a.prep_frames as f32 / data.preparation.max(1) as f32;
+                    a.flash_phase += increment / 3.0;
+                    if last != 0 && (a.flash_phase as i32) & 1 == 0 {
+                        self.notices.push(Notice::CaptureFlash { target, player });
+                        let tick = SoundSource::Misc("DefectorTimerTickSound");
+                        self.sound(target, tick, None, None);
+                    }
                 }
                 if kind == Kind::InfantryCapture {
                     // Infantry capture keeps restarting its recharge while in use.
@@ -609,6 +732,7 @@ impl World {
         if skill > 0 {
             self.add_skill_points_for_kill(player, skill);
         }
+        self.ability_sound(id, &data.trigger_sound);
         if kind == Kind::HelixNapalm {
             // The special object is the bomb: it falls from the helicopter.
             self.create_special_object(index, a.slot, data);
@@ -709,6 +833,11 @@ impl World {
                     }
                     return;
                 }
+                // The local victim hears EVA BuildingStolen.
+                self.notices.push(Notice::Eva {
+                    player: owner,
+                    message: "BuildingStolen",
+                });
                 self.capture_object(target, player);
                 if kind == Kind::LotusCapture {
                     self.recharge_ability(id, &data.power);
@@ -771,6 +900,8 @@ impl World {
             return;
         };
         let data = data.clone();
+        let id = o.actor.id;
+        self.prep_loop(id, &data, false);
         if !data.special_objects_persistent || cleanup && !data.persist_when_owner_dies {
             self.kill_special_objects(index, a.slot);
             // killSpecialObjects: the laser goes and the primary weapon is locked.

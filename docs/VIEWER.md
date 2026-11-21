@@ -115,6 +115,9 @@ buttons), spanning twice `AIGuardMachine::getStdGuardRange` of the first selecte
 (vision times GuardInnerModifierHuman, with AI mood for AI players) or the power's
 `RadiusCursorRadius`, wrapped over the terrain in its `Color` (0 takes the owner's
 house color) and throbbing between OpacityMin and OpacityMax every OpacityThrobTime.
+While a special power button is armed, the mouse shows the button's `CursorName` over a valid
+target and its `InvalidCursorName` elsewhere, or the Target cursor (CROSS) when the button names
+none (InGameUI MOUSEMODE_GUI_COMMAND).
 Weapon-radius cursors (ATTACK_*_AREA, CLEARMINES) and radar-window positions are not
 ported. The double-click attack-move
 guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.

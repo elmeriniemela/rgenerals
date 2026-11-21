@@ -1355,6 +1355,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         "PersistenceRequiresRecharge",
                         false,
                     ),
+                    do_capture_fx: boolean(fields, "DoCaptureFX", false),
+                    pack_sound: field_text(fields, "PackSound").unwrap_or_default(),
+                    unpack_sound: field_text(fields, "UnpackSound").unwrap_or_default(),
+                    prep_sound_loop: field_text(fields, "PrepSoundLoop").unwrap_or_default(),
+                    trigger_sound: field_text(fields, "TriggerSound").unwrap_or_default(),
                 },
             },
             "BaseRegenerateUpdate" if globals.base_regen_health_percent_per_second > 0.0 => {

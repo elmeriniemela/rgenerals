@@ -87,6 +87,10 @@ pub struct ControlBar {
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
     pub move_hint: Option<String>,
+    /// GameData `SelectionFlashSaturationFactor` (GlobalData default 0.5).
+    pub selection_flash_saturation: f32,
+    /// Button name -> `CursorName` and `InvalidCursorName`.
+    pub button_cursors: BTreeMap<String, (String, String)>,
     /// Stock `Animation` (Anim2DTemplate) definitions, retained as presentation-only
     /// fields: the drawable icons' frames.
     pub anims: BTreeMap<String, Vec<Entry>>,
@@ -1072,6 +1076,14 @@ impl Store {
                 .and_then(|e| e.value.real())
                 .unwrap_or(1.0)
         });
+        bar.selection_flash_saturation = self
+            .catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "SelectionFlashSaturationFactor")
+            .last()
+            .and_then(|e| e.value.real())
+            .unwrap_or(0.5);
         bar.move_hint = self
             .catalog
             .of_kind("GameData")
@@ -1350,6 +1362,21 @@ impl Store {
             {
                 bar.radius_cursor_types
                     .insert(block.name().to_owned(), (*name).to_owned());
+            }
+            let text = |key| match block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == key)
+                .map(|e| &e.value)
+            {
+                Some(Value::Str(s)) => s.clone(),
+                Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                _ => String::new(),
+            };
+            let cursors = (text("CursorName"), text("InvalidCursorName"));
+            if !cursors.0.is_empty() || !cursors.1.is_empty() {
+                bar.button_cursors.insert(block.name().to_owned(), cursors);
             }
         }
         // InGameUI's `<Name>RadiusCursor` fields name their RADIUSCURSOR_ type in

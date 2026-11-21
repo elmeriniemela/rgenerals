@@ -156,6 +156,7 @@ impl Power {
 const RADAR_CONSTRUCTION: u8 = 1;
 const RADAR_UNDER_ATTACK: u8 = 2;
 const RADAR_UPGRADE: u8 = 5;
+const RADAR_INFILTRATION: u8 = 6;
 const RADAR_FAKE: u8 = 9;
 /// `Radar::m_event`: the last MAX_RADAR_EVENTS events (type, frame, where).
 #[derive(Default)]
@@ -525,7 +526,28 @@ impl Triggers {
         match notice {
             Notice::HelicopterCrash { .. }
             | Notice::SpectreStrafe { .. }
-            | Notice::ClearScenery { .. } => {}
+            | Notice::ClearScenery { .. }
+            | Notice::CaptureFlash { .. } => {}
+            Notice::Eva { player, message } => {
+                if Some(player) == local {
+                    self.eva.set(message);
+                }
+            }
+            Notice::Infiltration { target } => {
+                // Radar::tryInfiltrationEvent: only against the local player.
+                let Some(t) = world.object(target) else {
+                    return;
+                };
+                if Some(t.actor.player) != local {
+                    return;
+                }
+                self.radar.create(RADAR_INFILTRATION, frame, t.position);
+                if let Some(name) = self.misc.get("RadarNotifyInfiltrationSound").cloned() {
+                    self.statically(audio, world, "infiltrationWarningSound", &name, |e| {
+                        e.player = local;
+                    });
+                }
+            }
             Notice::Sound {
                 object,
                 template,
@@ -1378,6 +1400,156 @@ End
         triggers.reset();
         audio.reset();
         assert!(triggers.module_loops.is_empty());
+    }
+
+    /// Local integration: a Ranger captures an enemy power plant with the stock
+    /// SpecialAbilityUpdate. Its button's cursors follow the target, the Ranger
+    /// unpacks, raises the flag for the preparation time and packs with its task
+    /// complete voice, and the plant flashes in the capturer's color with the defector
+    /// tick while its owner is warned.
+    #[test]
+    fn stock_capture_conditions_sounds_and_flash() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, at: [f32; 2]| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [at[0], at[1], 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let power = "SpecialAbilityRangerCaptureBuilding";
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 3200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [
+                object(1, 1, "AmericaBarracks", [1000.0, 1000.0]),
+                object(2, 1, "AmericaPowerPlant", [1000.0, 1300.0]),
+                object(3, 1, "AmericaInfantryRanger", [1150.0, 1000.0]),
+                object(4, 2, "AmericaPowerPlant", [1300.0, 1000.0]),
+            ],
+            "messages": [
+                message(0, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [1]})),
+                message(1, serde_json::json!({"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"})),
+                message(1700, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [3]})),
+                message(1701, serde_json::json!({"type": "do_special_power_at_object", "power": power, "target": 4, "source": null})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let button = "Command_AmericaRangerCaptureBuilding";
+        assert_eq!(
+            prepared.control_bar.button_cursors.get(button),
+            Some(&("CaptureBuilding".to_owned(), "GenericInvalid".to_owned()))
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut phases = vec![];
+        let mut completions = vec![];
+        let mut notices = vec![];
+        let mut tinted = false;
+        while player.world.tick() < 3200 {
+            if player.world.tick() == 1701 {
+                let mode = crate::input::Mode::Power {
+                    button: button.into(),
+                    power: power.into(),
+                    source: 3,
+                    at_object: true,
+                    shortcut: false,
+                };
+                let at = |pick| crate::cursor::name(&player, &mode, Some(pick), false, false);
+                assert_eq!(at(crate::input::Pick::Actor(4)), "CaptureBuilding");
+                assert_eq!(
+                    at(crate::input::Pick::Ground([1150.0, 1300.0, 40.0])),
+                    "GenericInvalid"
+                );
+            }
+            player.single_step();
+            let core = player.world.core();
+            let state = core.ability_conditions(3);
+            let phase = state.map(|(c, _)| (c.unpacking, c.raising_flag, c.packing));
+            if phases.last() != Some(&phase) {
+                phases.push(phase);
+            }
+            if let Some((_, Some((_, frames)))) = state
+                && completions.last() != Some(&frames)
+            {
+                completions.push(frames);
+            }
+            notices.extend(core.notices().iter().cloned());
+            tinted |= crate::presentation::selection_tint(&player, 4) != [0.0; 3];
+        }
+        let unpacking = Some((true, false, false));
+        let raising = Some((false, true, false));
+        let packing = Some((false, false, true));
+        // The approach sets nothing; preparation starts the frame unpacking ends.
+        let approach = Some((false, false, false));
+        assert_eq!(phases, [None, approach, unpacking, raising, packing, None]);
+        // UnpackTime 3000, PreparationTime 20000 and PackTime 2000 ms.
+        assert_eq!(completions.len(), 3, "{completions:?}");
+        assert_eq!(completions[1], 600);
+        let named = |n: &Notice| match n {
+            Notice::Sound {
+                object: 3,
+                source: SoundSource::Named(s),
+                ..
+            } => Some(s.clone()),
+            _ => None,
+        };
+        // The stock Ranger names no PackSound, UnpackSound, PrepSoundLoop or TriggerSound.
+        assert_eq!(notices.iter().filter_map(named).count(), 0);
+        assert!(
+            !notices
+                .iter()
+                .any(|n| matches!(n, Notice::Loop { object: 3, .. }))
+        );
+        assert!(notices.iter().any(|n| matches!(
+            n,
+            Notice::Sound {
+                object: 3,
+                source: SoundSource::Field("VoiceTaskComplete"),
+                ..
+            }
+        )));
+        let flashes = notices
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n,
+                    Notice::CaptureFlash {
+                        target: 4,
+                        player: 1
+                    }
+                )
+            })
+            .count();
+        let ticks = notices
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n,
+                    Notice::Sound {
+                        object: 4,
+                        source: SoundSource::Misc("DefectorTimerTickSound"),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(
+            flashes > 10 && flashes == ticks,
+            "{flashes} flashes, {ticks} ticks"
+        );
+        assert!(tinted);
+        for message in ["BuildingBeingStolen", "BuildingStolen"] {
+            assert!(notices.contains(&Notice::Eva { player: 2, message }));
+        }
+        assert!(notices.contains(&Notice::Infiltration { target: 4 }));
+        assert_eq!(player.world.core().object(4).unwrap().actor.player, 1);
     }
 
     /// Stock data: the Crusader's voices and gun, Eva.ini's USA messages, MiscAudio

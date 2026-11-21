@@ -135,6 +135,28 @@ pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
         .is_some_and(|p| core.selection(p).contains(&actor.id));
     [if selected { 1.35 } else { 1.0 }; 3]
 }
+/// `Drawable::getSelectionColor` of a capture flash: TintEnvelope::play(color, 0, 4)
+/// reaches the saturated house color on its first update, holds one more while
+/// switching to decay, then loses a quarter per frame.
+pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
+    let Some(&(tick, capturer)) = player.flashes.get(&id) else {
+        return [0.0; 3];
+    };
+    let scale = match player.world.tick().saturating_sub(tick) {
+        0 | 1 => 1.0,
+        2 => 0.75,
+        3 => 0.5,
+        4 => 0.25,
+        _ => return [0.0; 3],
+    };
+    let house = house(player, capturer);
+    if house == crate::ghost::NO_HOUSE {
+        return [0.0; 3];
+    }
+    // Drawable::saturateRGB.
+    let factor = player.control_bar.selection_flash_saturation;
+    house.map(|c| (c * factor - factor * 0.5) * scale)
+}
 /// The owner's house color: the stock `ColorBlue` for the local player and `ColorRed`
 /// for every other skirmish player; map players keep their materials.
 pub fn house(player: &Playback, owner: u32) -> [f32; 3] {

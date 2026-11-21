@@ -1772,6 +1772,13 @@ pub enum Notice {
         power: String,
         location: Option<[f32; 3]>,
     },
+    /// `Radar::tryInfiltrationEvent` for the target.
+    Infiltration { target: u32 },
+    /// `TheEva->setShouldPlay(message)` when `player` is the local player.
+    Eva { player: u32, message: &'static str },
+    /// `continuePreparation`'s DoCaptureFX: the target's `flashAsSelected` in the
+    /// capturing player's color.
+    CaptureFlash { target: u32, player: u32 },
     /// MSG_SET_RALLY_POINT: set, or refused for want of a path.
     RallyPoint {
         object: u32,

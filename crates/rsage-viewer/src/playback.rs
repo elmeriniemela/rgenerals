@@ -35,6 +35,9 @@ pub struct Playback {
     pub tracks: crate::tracks::Tracks,
     /// Jet and helicopter body sway (presentation only).
     pub sway: crate::sway::Sway,
+    /// The latest `flashAsSelected` of each capture target: logic frame and the
+    /// capturing player (presentation only).
+    pub flashes: std::collections::HashMap<u32, (u32, u32)>,
     /// Host timing of the ticks since the frame last took them (presentation only).
     pub laps: crate::perf::Laps,
     pub stepped: u32,
@@ -72,6 +75,7 @@ impl Playback {
             props: Default::default(),
             tracks: Default::default(),
             sway: Default::default(),
+            flashes: Default::default(),
             laps: Default::default(),
             stepped: 0,
             worst_step: Duration::ZERO,
@@ -110,6 +114,7 @@ impl Playback {
         self.props.reset();
         self.tracks.reset();
         self.sway.reset();
+        self.flashes.clear();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -155,12 +160,21 @@ impl Playback {
         self.clouds.step();
         self.sounds.frame(self.world.core());
         self.laps.lap("audio");
+        let now = self.world.tick();
         for notice in self.world.core().notices() {
-            if matches!(notice, rsage_sim::objects::Notice::ClearScenery { .. }) {
-                self.forest.clear(notice);
-                self.props.clear(notice);
+            match *notice {
+                rsage_sim::objects::Notice::ClearScenery { .. } => {
+                    self.forest.clear(notice);
+                    self.props.clear(notice);
+                }
+                rsage_sim::objects::Notice::CaptureFlash { target, player } => {
+                    self.flashes.insert(target, (now, player));
+                }
+                _ => {}
             }
         }
+        self.flashes
+            .retain(|_, (tick, _)| now.saturating_sub(*tick) < 8);
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);

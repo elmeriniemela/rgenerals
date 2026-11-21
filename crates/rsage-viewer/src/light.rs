@@ -174,6 +174,7 @@ pub fn environment(
     dynamic: &[Light],
     infantry: f32,
     receives: bool,
+    tint: [f32; 3],
 ) -> [[f32; 4]; 13] {
     let mut out = [[0.0; 4]; 13];
     out[0] = globals[0];
@@ -188,7 +189,7 @@ pub fn environment(
     for i in 0..3 {
         let d: [f32; 4] = std::array::from_fn(|k| {
             if k < 3 {
-                (globals[1 + i][k] * infantry).min(1.0)
+                (globals[1 + i][k] * infantry).min(1.0) + tint[k]
             } else {
                 0.0
             }
@@ -254,8 +255,9 @@ pub fn environment(
         out[5 + i] = contribution.ray;
         out[9 + i] = contribution.point;
     }
-    for c in &mut out[0][..3] {
-        *c = c.clamp(0.0, 1.0);
+    // W3DScene: the tint is also added to the equivalent ambient.
+    for (c, t) in out[0][..3].iter_mut().zip(tint) {
+        *c = (*c + t).clamp(0.0, 1.0);
     }
     out
 }
@@ -277,7 +279,7 @@ mod tests {
         let mut lights = Lights::default();
         lights.pulse([0.0, 0.0, 0.0], &pulse(30.0, 0, 0), 30.0);
         lights.list[0].color = [0.6, 0.0, 0.0];
-        let e = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, true);
+        let e = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, true, [0.0; 3]);
         assert_eq!(e[1], [0.6, 0.0, 0.0, 0.0]);
         assert_eq!(e[5], [0.0, 0.0, 0.0, 31.0]);
         assert_eq!(e[9], [0.6, 0.0, 0.0, 1.0]);
@@ -286,7 +288,7 @@ mod tests {
         assert_eq!(e[8], globals[6]);
         assert!((e[0][0] - 0.7).abs() < 1e-6);
         lights.list[0].color = [0.2, 0.0, 0.0];
-        let weak = environment(&globals, [0.0; 3], 1.0, &lights.list, 0.5, true);
+        let weak = environment(&globals, [0.0; 3], 1.0, &lights.list, 0.5, true, [0.0; 3]);
         assert!(
             (weak[0][0] - 0.5).abs() < 1e-6,
             "weak diffuse is folded into ambient"
@@ -297,9 +299,17 @@ mod tests {
             "infantry scales global diffuse"
         );
         assert_eq!(weak[8][3], 31.0, "weak point lights still reach DX8");
-        let disabled = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, false);
+        let disabled = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, false, [0.0; 3]);
         assert_eq!(disabled[0], globals[0]);
-        let far = environment(&globals, [40.0, 0.0, 0.0], 1.0, &lights.list, 1.0, true);
+        let far = environment(
+            &globals,
+            [40.0, 0.0, 0.0],
+            1.0,
+            &lights.list,
+            1.0,
+            true,
+            [0.0; 3],
+        );
         assert_eq!(far, disabled, "sphere intersection culls remote pulses");
     }
 
