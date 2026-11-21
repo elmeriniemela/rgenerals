@@ -74,6 +74,15 @@ evidence: `perf::tests`.
 | P | Save the session scenario |
 | Escape | Cancel the armed command, else exit |
 
+Not ported from the original `CommandMap.ini`: E (select matching units), Ctrl+arrows
+(next/previous unit and worker), Ctrl+H and H (hero, Command Center), Space (last radar
+event; the viewer pauses), S (stop; the viewer's X stops, the original's X scatters),
+Shift/Alt+digit (add to, view a group), Ctrl+F1-F8 and F1-F8 (camera views), the keypad
+camera keys, F9 (control bar), F12 (screenshot), Ctrl+B and Delete (beacons; the viewer's
+Delete sells) and Ctrl+C (cheer). Only the alternate mouse scheme (right click commands)
+exists, not the default left-click one (`m_useAlternateMouse`). While Alt is held the
+original draws the selection's waypoint paths (`W3DWaypointBuffer`); the viewer does not.
+
 While focused, the window confines the visible cursor so holding it against an edge
 keeps panning the camera. Alt-Tab releases it; returning to the viewer confines it
 again. Losing focus also clears held camera keys, drags and modifiers and stops edge
@@ -110,7 +119,7 @@ Weapon-radius cursors (ATTACK_*_AREA, CLEARMINES) and radar-window positions are
 ported. The double-click attack-move
 guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
-its remaining cash. Boundaries: special powers, sciences and other unported commands
+its remaining cash. Boundaries: unported commands
 stay gray, a rising model stands in
 for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Static models follow
 [condition models](MODELS.md#condition-models). Fog draws only the local
@@ -293,7 +302,11 @@ animation; options, beacon,
 communicator buttons only draw;
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
-warning lines, observer and OCL-timer windows are not ported.
+warning lines, observer and OCL-timer windows, superweapon countdown timers, floating
+cash text (`addFloatingText`) and the game shell (menus, skirmish lobby, options and
+pause menu, score screen, diplomacy, chat) are not ported. Of `Drawable::drawIconUI`
+only the health bar, healing icon and ammo pips are drawn; veterancy chevrons, container
+pips, battle plan, construction percent and disabled icons are not.
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
 visible live warehouses report them, so fogged buildings cannot reveal harvesting.

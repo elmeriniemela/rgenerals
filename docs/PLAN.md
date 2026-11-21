@@ -65,6 +65,7 @@ installed tests reach no unlisted boundary.
    **Active priority:** stay with USA versus the stock USA AI on Tournament Desert
    and fix the differences the user reports from play-testing (D32). The milestone
    closes when the user signs off after play-testing; milestone 7a starts then.
+   The known gaps are mapped in [PARITY](PARITY.md).
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. Entry criterion: combat

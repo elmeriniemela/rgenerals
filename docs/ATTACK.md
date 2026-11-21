@@ -180,9 +180,12 @@ Rangers return fire through this idle scan, without an immediate damage-triggere
 attack order. ActiveBody::attemptDamage notifies DamageModuleInterface modules;
 AIUpdateInterface has no such callback. Passive computer mood reads last damage,
 and guard retaliation uses AIGuardRetaliate; both remain unsupported, along with
-stealth/disguises, containers, repulsors/crates, fog, nondefault priorities,
-structures as targets and broader targeting/AI moods. Scenario players remain
-human and the scenario's enemy/neutral relationship provider remains explicit.
+repulsors and broader AI moods. Retaliation mode is not ported: with the
+original's default `m_clientRetaliationModeEnabled` (MSG_ENABLE_RETALIATION_MODE),
+`ActiveBody::attemptDamage` orders every mobile ally of a human victim within AIData
+`RetaliationFriendsRadius` plus the victim's radius that can attack the damager into
+AI_GUARD_RETALIATE (`aiGuardRetaliate`, `AIGuardRetaliate.cpp`), so nearby idle units
+chase an attacker they cannot see.
 Acquisition needs an attached partition; LOS geometry is supplied by movement.
 
 Evidence: source-derived partition radius tables for five configurations and

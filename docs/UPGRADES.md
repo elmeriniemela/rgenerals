@@ -43,9 +43,9 @@ Armor (+100 each, `ADD_CURRENT_HEALTH_TOO`), so both fire.
 The stock AI's Control Rods research in the playable skirmish is the object-upgrade
 and PowerPlantUpgrade evidence (the plant's `EnergyBonus` raises its owner's production).
 
-Not ported: `RemovesUpgrades`, removing object upgrades, the rod-extension animation,
+Not ported: `RemovesUpgrades`, removing object upgrades,
 PowerPlantUpgrade on capture, upgrade modules other than the three above (a boundary note when they would fire; modules that are also
-update modules stay stubs), sciences, upgrade FX/sounds and the unit-specific research
+update modules stay stubs), upgrade FX/sounds and the unit-specific research
 bonuses.
 
 ## Veterancy
@@ -85,7 +85,7 @@ seconds after their last damage (`combat::elite_units_repair_themselves`).
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
 point parts of `scoreTheKill`, sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
-Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provider yet.
+Other bonus conditions (horde, garrisoned, solo-AI) have no provider yet.
 
 ## Generals' promotions
 

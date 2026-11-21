@@ -9,7 +9,7 @@ This is a bounded milestone 5 increment, not a complete base-building sandbox.
 ## Command and lifecycle
 
 Schema-2 scenarios enable construction with explicit player balances and
-`shroud_disabled: true`; fog-of-war gameplay remains unported. The host resolves
+`shroud_disabled: true`. The host resolves
 stock command sets/buttons, buildability, object prerequisites, maximum counts,
 cost/time/energy, geometry, terrain restrictions and placement GameData. Neutral
 handicap/faction modifiers and human construction rules are the current scope.
@@ -116,12 +116,8 @@ check compares CLI/world checksums every tick, model groups, authoritative place
 and restart without opening a window. No stock-executable oracle or
 agent visual/GPU verification is claimed.
 
-Moving friendly units from a footprint and clearing removable scenery explicitly
-reject until ported. That test omits map-object spawning. Repair/mines, rebuilds, damage/disabled-builder behavior, alliances, handicap/faction
-bonuses and sabotage remain open. StructureBody supplies the
-shared health interface; rubble/death effects, script/upgrade/maintenance/OCL/audio
-completion callbacks remain explicit module boundaries. Human command-bar placement,
-interactive build buttons and selection of the new structure are also unported.
+That test omits map-object spawning. Handicap/faction cost bonuses and sabotage
+remain open; footprint clearing is under [Clearing the footprint](#clearing-the-footprint).
 Sources are indexed in [SOURCE_INDEX](SOURCE_INDEX.md); coverage in [STATUS](STATUS.md).
 
 ## Selling structures

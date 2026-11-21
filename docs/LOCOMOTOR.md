@@ -113,9 +113,9 @@ overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
 `AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
-pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's
-passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
-The viewer draws the Chinook in its static bind pose; rotor animation is unported.
+pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's airfield healing
+remain unported; its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
+Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
 `locoUpdate_moveTowardsPosition` clears braking for WINGS before publishing the
 object's BRAKING status, so a jet that passes its goal to one side keeps flying and

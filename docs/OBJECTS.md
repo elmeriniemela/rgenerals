@@ -102,8 +102,7 @@ but inactive, because no bonus condition provider is ported.
 
 Scenario objects may select module tags (helpers are always created); such a
 privileged selection does not claim a complete stock Ranger. The factory check
-creates every stock template with its full module list. The viewer requires one
-shared model; mixed-template worlds need per-template draw groups (not ported).
+creates every stock template with its full module list.
 
 Objects expose attacking/aiming/firing and per-slot weapon conditions from
 `Object::adjustModelConditionForWeaponStatus`: only the current slot reports; a
@@ -169,6 +168,7 @@ effects (special powers, supply centers, granted upgrades, weapon locks) run as 
 host enables those systems; player stats are a boundary. Tournament Desert has no rally
 waypoints. Evidence: `skirmish::skirmish_start` checks the start objects; the playable
 skirmish is a game against the stock-script USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
+Not ported: the lobby's player colors and superweapon limit.
 
 ## Message and frame loop
 
@@ -220,9 +220,7 @@ are NEUTRAL to every other player (scenario players stay mutual enemies); a map 
 declares relationship strings is rejected.
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Ranger (ID 143 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The viewer simulates
-map objects but presents only scenario-placed actors (players below 1000); map object
-presentation is not ported. The G overlay paints footprint cells magenta.
+scenario Ranger (ID 143 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The G overlay paints footprint cells magenta.
 
 ## Infantry death lifecycle
 

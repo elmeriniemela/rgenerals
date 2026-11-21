@@ -51,8 +51,8 @@ orders to passengers and answer exit checks, and nothing can be contained yet.
 
 ## Presentation
 
-The supply center model is not drawn (its materials are unsupported); produced Chinooks
-and Humvees are static models, produced Rangers use the shared animation clips.
+Producers and produced units draw with their condition models
+([MODELS](MODELS.md#condition-models)).
 
 ## Evidence and boundaries
 
@@ -105,9 +105,8 @@ Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
 Docks and trucks run in every terrain world ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
-(warehouse) join the existing fields. No gameplay test pins delivery times while the
-Chinook's takeoff and landing are unported. The Chinook is drawn as a static model; the supply center's untextured W3D
-materials are unsupported, so it is simulated and noted but not drawn.
+(warehouse) join the existing fields. No gameplay test pins delivery times; the
+Chinook's takeoff and landing are in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 
 ### Evidence and boundaries
 
@@ -116,8 +115,8 @@ transforms. Stock-data tests check the dock bones and boneless piles. No stock e
 
 Producing Chinooks, including the center's free one-shot spawn, is in
 PRODUCTION; AI gatherer assignment and replacements are in
-[SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: takeoff/landing, the
-supply-lines upgrade boost, stealth grants, the depleted-supplies voice, drawable
+[SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: the floating cash text at the center
+(`SupplyCenterDockUpdate`'s `addFloatingText`), stealth grants, the depleted-supplies voice, drawable
 stock displays, dock crippling and sabotage, captured or destroyed centers (their
 manager cleanup in the original is undefined), `findClosestByKindOf` order ties.
 Regroup orders use the AI's temporary move state when another task is running, and
@@ -133,7 +132,8 @@ while neutral. `Player::becomingTeamMember` on capture restarts the period and p
 that bonus once. A complete, non-neutral object then pays `DepositAmount` every
 period when `ActualMoney` is set. `UpgradedBoost` follows the original first-template
 cache; upgraded cash includes the boost, while money-earned score counts the base
-amount. Presentation text is outside the simulation.
+amount. The viewer does not show the original's floating cash text
+(`AutoDepositUpdate`'s `addFloatingText`).
 
 Local integration evidence: `abilities::ranger_captures_an_oil_derrick` covers the
 bonus, timer restart, recurring income and Lotus recapture without another bonus;

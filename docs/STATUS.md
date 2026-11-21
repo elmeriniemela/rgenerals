@@ -3,7 +3,7 @@
 Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA);
 3 is a [preview](TERRAIN.md#remaining-scope). Milestone 6 is active for USA skirmish
 parity with the original game; milestone 7 is deferred.
-Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
+Next: [NEXT](NEXT.md); known gaps: [PARITY](PARITY.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
 

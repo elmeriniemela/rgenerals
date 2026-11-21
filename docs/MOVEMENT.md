@@ -50,7 +50,7 @@ each mover's position is registered in the pathfinder.
 Tournament Desert with its ObjectsList: Ranger 1 (ID 143) starts at (1220, 1215) west
 of two civilian buildings and is ordered at 1 s to (1500, 1250), straight through
 them. The goal adjusts to (1480.5, 1280.5); the route detours north around both
-buildings, turns down to the goal and arrives (`movement::ranger_move_map`). Map objects are simulated but not drawn. The path cells avoid every footprint;
+buildings, turns down to the goal and arrives (`movement::ranger_move_map`). The path cells avoid every footprint;
 the infantry locomotor cuts one corner cell for three ticks between path nodes
 (a unit that touches a structure only ignores it: the structure has no AI).
 
@@ -118,7 +118,9 @@ other's speed away from it; a vehicle asks blocking infantry to move away; other
 is blocked and stuck against a stationary blocker, and of two units blocking each other
 the one with lower path priority (infantry before vehicles, the one behind, then the
 higher ID) moves away. Two idle units within half a cell are each ordered to the
-closest free spot. AI_PANIC and AI_BUSY are not ported. `movement::stacked_units_spread_out`
+closest free spot. A blocked-and-stuck unit's repath (`patchPath`, the blocked
+`findClosestPath` and keeping the old path) records a boundary note instead of
+recovering. AI_PANIC and AI_BUSY are not ported. `movement::stacked_units_spread_out`
 pins the idle case.
 
 ## Evidence
@@ -165,6 +167,9 @@ one-point path. The goal clamp margin is four cells plus a helicopter's major ra
 ten cells for fixed-wing aircraft, and an airborne jet never gathers. Parked jets and
 packing Hackers hold the order like a move. `movement::ranger_follows_queued_waypoints`
 walks a Ranger around three queued corners.
+
+Not ported: scatter (X, MSG_DO_SCATTER, `AIGroup::groupScatter`) and formations (Ctrl+F,
+MSG_CREATE_FORMATION and groupMoveToPosition's `friend_moveFormationToPos` branch).
 
 The original findGroundPath reuses the preceding neighbor's cost for the goal
 neighbor; when the goal is the first viable neighbor, the never-set variable holds the
