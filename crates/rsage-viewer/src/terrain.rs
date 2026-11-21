@@ -231,6 +231,16 @@ pub struct Instance {
     /// LightEnvironmentClass: ambient, four diffuse colors and four light vectors.
     pub environment: [[f32; 4]; 13],
 }
+/// The drawable's tint (`getSelectionColor`) waits in the alpha of the first three
+/// diffuse colors, which the shader never reads, so relighting keeps it.
+fn set_tint(instance: &mut Instance, tint: [f32; 3]) {
+    for (light, t) in instance.environment[1..4].iter_mut().zip(tint) {
+        light[3] = t;
+    }
+}
+fn tint(instance: &Instance) -> [f32; 3] {
+    std::array::from_fn(|i| instance.environment[1 + i][3])
+}
 /// W3DRenderObjectSnapshot: immutable posed geometry and module transform.
 #[derive(Debug, Clone)]
 pub struct FrozenDraw {
@@ -2240,7 +2250,8 @@ impl View {
                             .map(|j| instance.rotation[j][i] * plan.center[j])
                             .sum::<f32>()
                 });
-                let tint = std::array::from_fn(|i| instance.environment[0][i]);
+                // Posed instances are lit again every frame; the tint survives.
+                let tint = tint(instance);
                 instance.environment = crate::light::environment(
                     if instance.params[3] < 0.0 {
                         &fogged[7..]
@@ -2254,6 +2265,7 @@ impl View {
                     instance.params[1] > 0.0,
                     tint,
                 );
+                set_tint(instance, tint);
                 instance.params[2] = self
                     .house_colors
                     .iter()
@@ -2468,9 +2480,10 @@ impl View {
                 params,
                 environment: [[0.0; 4]; 13],
             };
-            // The drawable's tint waits in the ambient slot until the lights are filled.
-            let tint = crate::presentation::selection_tint(player, actor.id);
-            instance.environment[0][..3].copy_from_slice(&tint);
+            set_tint(
+                &mut instance,
+                crate::presentation::selection_tint(player, actor.id),
+            );
             // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
             // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
             if !hidden && s.health > 0.0 {
@@ -2540,6 +2553,8 @@ impl View {
             for draw in self.ghosts.snapshots().flat_map(|s| &s.draws) {
                 let mut instance = draw.instance;
                 instance.params[1] = 0.0;
+                // A ghost keeps no flash it was captured in.
+                set_tint(&mut instance, [0.0; 3]);
                 match draw.slot {
                     None => primary.push(instance),
                     Some(slot) => extra[slot].push(instance),

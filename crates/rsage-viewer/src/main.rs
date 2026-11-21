@@ -3359,7 +3359,8 @@ mod installed_team_preparation {
     /// pose vertices between frames comes with a new pose revision, so the renderer
     /// may skip uploading models whose revision is unchanged. Every drawn animated
     /// instance's region is current although actors pose only the condition model
-    /// they select: resampling all of them from scratch reproduces it.
+    /// they select: resampling all of them from scratch reproduces it, and relighting
+    /// the reused instances leaves their lights unchanged.
     #[test]
     fn pose_revisions_change_whenever_pose_vertices_do() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -3436,6 +3437,13 @@ mod installed_team_preparation {
                 let (_, e) = view.frame_instances(&player, None);
                 let after = drawn(&view, &e);
                 assert!(!before.is_empty());
+                // Lighting the posed instances again leaves them as lit once.
+                let (_, fresh) = view.instances(&player, None);
+                for (slot, (posed, fresh)) in e.iter().zip(&fresh).enumerate() {
+                    for (a, b) in posed.iter().zip(fresh) {
+                        assert_eq!(a.environment, b.environment, "slot {slot} relit");
+                    }
+                }
                 for ((slot, i, old), (_, _, new)) in before.iter().zip(&after) {
                     assert!(
                         bytemuck::cast_slice::<_, u8>(old) == bytemuck::cast_slice::<_, u8>(new),
