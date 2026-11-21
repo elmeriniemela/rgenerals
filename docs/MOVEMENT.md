@@ -154,7 +154,17 @@ factor 0) when findPath fails with no path, moving the requested destination to 
 closest reachable cell. computeAttackPath uses it (multiplier 0.2, toward the
 adjusted current position) when the attack path ends out of range within three cells
 of the unit, to unstack it; the stock USA skirmish reaches this once in 54,000 frames
-and no focused test isolates it. Collisions and stuck recovery remain outside this subset.
+and no focused test isolates it. Collisions are under [Collisions](#collisions).
+
+Waypoint mode (Alt held, MSG_ADD_WAYPOINT) runs groupMoveToPosition with addWaypoint:
+no formation, column paths or gather, then each member's individual destination goes to
+privateFollowPathAppend. A unit already following a path while effectively moving
+(moving or waiting for a path) appends the point unless it repeats the last one;
+another moving unit follows its current goal and then the point; an idle one follows a
+one-point path. The goal clamp margin is four cells plus a helicopter's major radius or
+ten cells for fixed-wing aircraft, and an airborne jet never gathers. Parked jets and
+packing Hackers hold the order like a move. `movement::ranger_follows_queued_waypoints`
+walks a Ranger around three queued corners.
 
 The original findGroundPath reuses the preceding neighbor's cost for the goal
 neighbor; when the goal is the first viable neighbor, the never-set variable holds the

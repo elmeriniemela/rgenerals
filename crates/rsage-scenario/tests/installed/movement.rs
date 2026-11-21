@@ -281,3 +281,50 @@ fn humvee_crosses_a_landmark_bridge() {
         ],
     }));
 }
+
+/// Waypoint mode (MSG_ADD_WAYPOINT, privateFollowPathAppend): the idle Ranger follows a
+/// one-point path to the first click, the later clicks join the path it is walking, and
+/// it visits each corner in turn.
+#[test]
+fn ranger_follows_queued_waypoints() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1010.0, 649.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "add_waypoint", "position": [1150.0, 650.0, 0.0]}],
+            [40, 1, {"type": "add_waypoint", "position": [1150.0, 800.0, 0.0]}],
+            [50, 1, {"type": "add_waypoint", "position": [1010.0, 800.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 32, "object": 1, "see": "Ranger 1 follows its waypoint path", "state": "AI_FOLLOW_PATH"},
+            {"tick": 250, "object": 1, "see": "It turns north at the first corner", "state": "AI_FOLLOW_PATH", "near": [1150.0, 662.0], "within": 3},
+            {"tick": 450, "object": 1, "see": "then west at the second", "state": "AI_FOLLOW_PATH", "near": [1150.0, 795.0], "within": 3},
+            {"tick": 700, "object": 1, "see": "and stops at the last waypoint", "state": "AI_IDLE", "near": [1011.0, 811.0], "within": 2},
+        ],
+    }));
+}
+
+/// MSG_DO_GUARD_OBJECT (privateGuardObject): a Ranger guarding a Humvee returns to it
+/// each time the Humvee moves more than two cells away.
+#[test]
+fn ranger_guards_a_moving_humvee() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1010.0, 649.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1050.0, 649.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "do_guard_object", "target": 2, "mode": 0}],
+            [60, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [60, 1, {"type": "do_move_to", "position": [1050.0, 850.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 32, "object": 1, "see": "Ranger 1 guards the Humvee", "state": "AI_GUARD"},
+            {"tick": 1200, "object": 2, "see": "The Humvee parked to the north", "state": "AI_IDLE", "near": [1050.0, 850.0], "within": 20},
+            {"tick": 1200, "object": 1, "see": "The Ranger followed and still guards it", "state": "AI_GUARD", "near": [1050.0, 850.0], "within": 40},
+        ],
+    }));
+}

@@ -1106,11 +1106,15 @@ pub enum Message {
     DoForceAttackGround { position: [f32; 3] },
     /// MSG_DO_MOVETO.
     DoMoveTo { position: [f32; 3] },
+    /// MSG_ADD_WAYPOINT: waypoint mode (Alt held) appends to each member's path.
+    AddWaypoint { position: [f32; 3] },
     /// MSG_DO_ATTACKMOVETO.
     DoAttackMoveTo { position: [f32; 3] },
     /// MSG_DO_GUARD_POSITION: argument 1 is the `GuardMode` (0 normal, 1 without
     /// pursuit, 2 flying units only).
     DoGuardPosition { position: [f32; 3], mode: u8 },
+    /// MSG_DO_GUARD_OBJECT: guard the object in that `GuardMode`.
+    DoGuardObject { target: u32, mode: u8 },
     /// MSG_SELL: the selected structures.
     Sell,
     /// MSG_DO_REPAIR: the selected group repairs a structure (one dozer does it).
@@ -1544,9 +1548,12 @@ struct JetFlags {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum JetCommand {
     MoveTo([f32; 3]),
+    /// AICMD_FOLLOW_PATH_APPEND (MSG_ADD_WAYPOINT).
+    AppendWaypoint([f32; 3]),
     Attack(u32),
     AttackPosition([f32; 3]),
     GuardPosition([f32; 3], u8),
+    GuardObject(u32, u8),
     /// A script's area guard: the trigger area and its center point.
     GuardArea(usize, [f32; 3]),
     Hunt,
@@ -3804,6 +3811,42 @@ impl World {
             )
         });
     }
+    /// aiGuardObject for one unit.
+    pub(super) fn guard_object_order(
+        &mut self,
+        id: u32,
+        target: u32,
+        mode: u8,
+        source: CommandSource,
+    ) {
+        let Some(o) = self.object(id) else { return };
+        if self.object(target).is_none() {
+            return;
+        }
+        let t = &self.templates[o.template];
+        let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.guard_object(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                target,
+                mode,
+                mobile,
+                forbid_player_commands,
+                source,
+            )
+        });
+    }
     /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
     fn out_of_special_reload_ammo(&self, index: usize) -> bool {
         let o = self.objects[index].as_ref().unwrap();
@@ -4065,7 +4108,13 @@ impl World {
                 self.guard_position_order(id, position, mode, source)
             }
             JetCommand::GuardArea(area, center) => self.guard_area_order(id, area, center),
+            JetCommand::GuardObject(target, mode) => {
+                self.guard_object_order(id, target, mode, source)
+            }
             JetCommand::Hunt => self.hunt_order(id, source),
+            JetCommand::AppendWaypoint(position) => {
+                self.append_waypoint_order(id, position, source)
+            }
             JetCommand::Idle => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {
@@ -4132,6 +4181,36 @@ impl World {
                 });
             }
         }
+    }
+    /// aiFollowPathAppend for one unit (a held MSG_ADD_WAYPOINT).
+    pub(super) fn append_waypoint_order(
+        &mut self,
+        id: u32,
+        position: [f32; 3],
+        source: CommandSource,
+    ) {
+        let Some(o) = self.object(id) else { return };
+        let mobile = self.is_mobile(o);
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.follow_path_append(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                position,
+                mobile,
+                forbid_player_commands,
+                source,
+            )
+        });
     }
     /// `getPP`: the producer when it is a living, unsold FS_AIRFIELD with parking.
     pub(super) fn parking_airfield(&self, producer: u32) -> Option<u32> {
@@ -5196,7 +5275,9 @@ impl World {
             Message::DoAttackObject { .. }
                 | Message::DoForceAttackObject { .. }
                 | Message::DoMoveTo { .. }
+                | Message::AddWaypoint { .. }
                 | Message::DoGuardPosition { .. }
+                | Message::DoGuardObject { .. }
                 | Message::Enter { .. }
                 | Message::DoStop
         ) {
@@ -5534,6 +5615,10 @@ impl World {
                 let Some(members) = group else { return };
                 self.group_move_to_position(&members, position, CommandSource::Player);
             }
+            Message::AddWaypoint { position } => {
+                let Some(members) = group else { return };
+                self.group_add_waypoint(&members, position);
+            }
             Message::DoAttackMoveTo { position } => {
                 // groupAttackMoveToPosition: every member gets the clicked destination;
                 // those unable to attack plainly move.
@@ -5590,6 +5675,20 @@ impl World {
                     let cmd = JetCommand::GuardPosition(position, mode);
                     if !self.jet_gate(id, source, cmd) && !self.hack_gate(id, source, cmd) {
                         self.guard_position_order(id, position, mode, source);
+                    }
+                }
+            }
+            Message::DoGuardObject { target, mode } => {
+                // groupGuardObject: every member with an AI guards the object.
+                let Some(members) = group else { return };
+                if self.object(target).is_none() {
+                    return;
+                }
+                for id in members {
+                    let source = CommandSource::Player;
+                    let cmd = JetCommand::GuardObject(target, mode);
+                    if !self.jet_gate(id, source, cmd) && !self.hack_gate(id, source, cmd) {
+                        self.guard_object_order(id, target, mode, source);
                     }
                 }
             }

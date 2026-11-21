@@ -6,7 +6,10 @@
 //! A trigger-area guard returns to the area's center and scans the closest enemy
 //! inside the polygon within its radius, only shortly after objects changed areas.
 //!
-//! Explicit boundaries: guarding objects, enter/hijack guards,
+//! An object guard follows the guarded object's current position, falling back to
+//! the (zero) guard point once it is gone, and returns when it moves.
+//!
+//! Explicit boundaries: enter/hijack guards,
 //! crates (the guard crate state ends at once), and the machine lock. An aggressor
 //! attack uses the ported approach rather than the `follow` variant.
 use super::{Bound, Nest, World, set_team_target_object, team_target_object};
@@ -27,6 +30,7 @@ const FLYING_ONLY: u8 = 2;
 /// `GuardTargetType`.
 const TARGET_NONE: u8 = 0;
 pub(super) const TARGET_LOCATION: u8 = 1;
+pub(super) const TARGET_OBJECT: u8 = 2;
 pub(super) const TARGET_AREA: u8 = 3;
 
 /// `ExitConditions::ExitConditionsEnum`.
@@ -70,12 +74,18 @@ pub(super) struct Guard {
     /// AIUpdateInterface m_locationToGuard and m_areaToGuard.
     pub location: [f32; 3],
     pub area: Option<usize>,
+    /// AIUpdateInterface m_objectToGuard.
+    pub object: Option<u32>,
     pub machine: Option<Machine>,
     /// The guard machine's goal object (the nemesis under attack).
     pub goal: Option<u32>,
     /// AIGuardMachine m_positionToGuard and m_areaToGuard.
     position: [f32; 3],
     machine_area: Option<usize>,
+    /// AIGuardMachine m_targetToGuard.
+    machine_object: Option<u32>,
+    /// AIGuardIdleState m_guardeePos (zero in a new machine).
+    guardee: [f32; 2],
     pub mode: u8,
     pub nemesis: Option<u32>,
     exit: Exit,
@@ -91,10 +101,13 @@ impl Guard {
             target_type: [TARGET_NONE; 2],
             location: [0.0; 3],
             area: None,
+            object: None,
             machine: None,
             goal: None,
             position: [0.0; 3],
             machine_area: None,
+            machine_object: None,
+            guardee: [0.0; 2],
             mode: 0,
             nemesis: None,
             exit: Exit::default(),
@@ -112,8 +125,18 @@ impl Guard {
             self.target_type[0] = kind;
         }
     }
+    /// AIUpdateInterface::clearGuardTargetType (AIGuardState::onExit).
+    fn clear_target(&mut self) {
+        self.target_type = [TARGET_NONE, self.target_type[0]];
+    }
     pub(super) fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         crc.update(b"guard-v1");
+        if let Some(object) = self.machine_object {
+            crc.update(&object.to_le_bytes());
+            for v in self.guardee {
+                crc.update(&v.to_bits().to_le_bytes());
+            }
+        }
         if let Some(area) = self.machine_area.or(self.area) {
             crc.update(&[self.target_type[0], self.target_type[1]]);
             crc.update(&(area as u32).to_le_bytes());
@@ -177,8 +200,11 @@ impl<W: World> Bound<'_, '_, W> {
         let g = &mut self.ai.guard;
         g.position = [0.0; 3];
         g.machine_area = None;
+        g.machine_object = None;
+        g.guardee = [0.0; 2];
         match g.target_type[1] {
             TARGET_LOCATION => g.position = g.location,
+            TARGET_OBJECT => g.machine_object = g.object.filter(|&o| self.world.exists(o)),
             TARGET_AREA => g.machine_area = g.area,
             _ => {}
         }
@@ -204,6 +230,15 @@ impl<W: World> Bound<'_, '_, W> {
             self.run_nest(Nest::Guard, |m, b| m.clear(b));
             self.ai.guard.machine = None;
         }
+        self.ai.guard.clear_target();
+    }
+    /// `findTargetToGuardByID`'s position, else the machine's guard point.
+    fn guard_center(&self) -> [f32; 3] {
+        self.ai
+            .guard
+            .machine_object
+            .and_then(|o| self.world.facts(o))
+            .map_or(self.ai.guard.position, |f| f.position)
     }
     fn guard_data(&self) -> crate::ai::GuardData {
         self.ai.mood.map(|m| m.guard).unwrap_or_default()
@@ -224,7 +259,7 @@ impl<W: World> Bound<'_, '_, W> {
             self.ai.guard.nemesis = Some(victim);
             return true;
         }
-        let mut center = self.ai.guard.position;
+        let mut center = self.guard_center();
         // getStdGuardRange
         let mut range = self.adjusted_vision_range(true);
         let area = self.ai.guard.machine_area;
@@ -271,7 +306,7 @@ impl<W: World> Bound<'_, '_, W> {
     pub(super) fn guard_state_enter(&mut self, state: u32) -> i32 {
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
-        let position = self.ai.guard.position;
+        let position = self.guard_center();
         match state {
             INNER => {
                 let Some(nemesis) = self.nemesis() else {
@@ -393,6 +428,22 @@ impl<W: World> Bound<'_, '_, W> {
                 self.ai.guard.next_enemy_scan = now.wrapping_add(data.scan_rate);
                 if self.look_for_inner_target() {
                     return sm::SUCCESS;
+                }
+                // See if the object we are guarding moved.
+                if let Some(f) = self
+                    .ai
+                    .guard
+                    .machine_object
+                    .and_then(|o| self.world.facts(o))
+                {
+                    let limit = 4.0 * crate::pathfinding::CELL_SIZE * crate::pathfinding::CELL_SIZE;
+                    for i in 0..2 {
+                        let delta = self.ai.guard.guardee[i] - f.position[i];
+                        if delta * delta > limit {
+                            self.ai.guard.guardee = [f.position[0], f.position[1]];
+                            return sm::FAILURE; // goes to the return state
+                        }
+                    }
                 }
                 (self.ai.guard.next_enemy_scan - now) as i32
             }

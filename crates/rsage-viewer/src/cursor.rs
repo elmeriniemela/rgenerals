@@ -173,11 +173,9 @@ pub fn name(
                 "ForceAttackGround"
             };
         }
-        if alt {
-            return "Target";
-        }
         match input::context_message(player, pick) {
             Some(Message::DoAttackObject { .. }) => return "AttackObj",
+            Some(Message::DoMoveTo { .. }) if alt => return "Waypoint",
             Some(Message::DoMoveTo { .. }) => {
                 // Friendly selectable objects retain selection feedback.
                 if !matches!(pick, Some(Pick::Actor(id)) if player.world.core().object(id).is_some_and(|o| Some(o.actor.player) == player.local))

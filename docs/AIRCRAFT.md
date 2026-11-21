@@ -95,7 +95,8 @@ clears it). A busy jet on such an order whose RETURN_TO_BASE weapons are empty r
 RETURNING_FOR_LANDING with the order as its pending command, reloads, takes off again
 and resumes it. `aircraft::raptor_guard_reloads_and_returns`,
 `script_raptor_hunt_reloads_and_returns` and `script_raptor_area_guard_reloads_and_returns`
-cover the three orders. Object guards and AICMD_GUARD_RETALIATE are not ported.
+cover the three orders. Object guards and waypoints are held the same way;
+AICMD_GUARD_RETALIATE is not ported.
 
 Stop (AICMD_IDLE) also goes through `aiDoCommand`: while taking off, landing or turning
 into its space the jet stores it as pending, while reloading it finishes reloading first,

@@ -536,7 +536,7 @@ pub fn lights(map: &HeightMap) -> Lights {
 pub const MOVE_HINT: &str = "MoveHint";
 /// How long a move hint shows (`W3DInGameUI::drawMoveHints`).
 pub const MOVE_HINT_FRAMES: u32 = 40;
-/// `InGameUI::createMoveHint` for the local player's MSG_DO_MOVETO and ATTACKMOVETO:
+/// `InGameUI::createMoveHint` for the local player's MSG_DO_MOVETO, ATTACKMOVETO and ADD_WAYPOINT:
 /// (frames since the order, destination on the ground). Logic ticks stand in for
 /// client frames, and the immobile single-selection exception is not applied.
 pub fn move_hints(player: &crate::playback::Playback) -> Vec<(u32, [f32; 3])> {
@@ -552,7 +552,9 @@ pub fn move_hints(player: &crate::playback::Playback) -> Vec<(u32, [f32; 3])> {
         }
         let elapsed = now - record.tick;
         let at = match &record.message {
-            Message::DoMoveTo { position } | Message::DoAttackMoveTo { position } => *position,
+            Message::DoMoveTo { position }
+            | Message::DoAttackMoveTo { position }
+            | Message::AddWaypoint { position } => *position,
             _ => continue,
         };
         let ground = core

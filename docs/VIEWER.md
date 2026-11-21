@@ -53,7 +53,8 @@ evidence: `perf::tests`.
 | Ctrl plus left click on empty ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)) |
 | Ctrl plus left click on an object | Force attack it, friend or foe ([ATTACK](ATTACK.md#ground-position-attacks)) |
 | Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
-| Ctrl / Alt plus right click | Attack-move / guard the ground point |
+| Ctrl plus right click | Force attack, as with the left button (the original force-attack mode) |
+| Alt plus right click | Waypoint mode: a move instead adds a waypoint to each unit's path (MSG_ADD_WAYPOINT, the Waypoint cursor; only units not already moving answer) |
 | Right click with Spectre selected | Redirect its fire within the original attack area ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)) |
 | Command buttons or their letter | The selected object's stock command set (below) |
 | Production queue button | Cancel that entry |
@@ -133,7 +134,7 @@ lies behind the door, with SCMNode markers at the natural rally point and corner
 line is `setDefaultLineStyle`'s SegmentedLineClass: EXLaser.tga tiled once per point
 (TILED_TEXTURE_MAP), width 1.5, color (0.25, 0.5, 1.0), additive and drawn over
 everything; the segment line's subdivision noise and intersection merging are not
-ported. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
+ported.
 
 Units use the scenario templates' W3D models at authoritative positions and full
 body orientation, including missile pitch. A HOVER or WINGS current locomotor (jets,

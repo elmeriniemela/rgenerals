@@ -415,13 +415,19 @@ kept, covered by synthetic tests:
 | Behavior | Source |
 |---|---|
 | `[Skirmish]My*Perimeter` becomes `Inner/OuterPerimeter<start+1>`; enemy names use the current enemy's index or -1; no match does nothing | `getQualifiedTriggerAreaByName`, `TerrainLogic::getTriggerAreaByName` |
-| The first guard command fills `m_guardTargetType[1]`; later ones fill slot 0, and the state reads slot 1 | `privateGuardPosition/Area`, `AIGuardState::onEnter` |
+| The first guard command fills `m_guardTargetType[1]`; later ones fill slot 0, the state reads slot 1, and leaving the guard state shifts slot 0 into slot 1 | `privateGuardPosition/Area/Object`, `AIGuardState::onEnter/onExit`, `clearGuardTargetType` |
 | An area guard returns to the bounding-box center; the machine's guard position stays zero, so the inner attack exits at once and the outer state chases | `AIGuardReturn/Inner/OuterState::onEnter` |
 | Scan: closest enemy inside the polygon within `getRadius` (its half height adds the y bounds), only within GuardEnemyScanRate of the last area change | `lookForInnerTarget`, `PolygonTrigger::updateBounds` |
 | Area changes: object creation/destruction and integer-position moves across polygons, testing exits at the previous position, with the compaction loop as written | `Object::setTriggerAreaFlagsForChangeInPosition`, `updateTriggerAreaFlags` |
 | AI-owned ranges use `GuardInner/OuterModifierAI` and the team's attitude (alert 1.1, aggressive 1.5, sleep 0); only human units refuse AI-sourced chases | `getAdjustedVisionRangeForObject`, `AIAttackApproachTargetState::onEnter` |
 
-Not ported: guarding an object, enter/hijack guards, team targets (`teamAttackCommonTarget`),
+MSG_DO_GUARD_OBJECT and TEAM_GUARD_OBJECT (`privateGuardObject`) guard an object: each
+guard state centers on the object's current position, the idle state returns once it
+moves more than two cells along an axis from the last seen position (zero in a new
+machine), and once it is gone the zero guard point stands in
+(`movement::ranger_guards_a_moving_humvee`). The stock Guard buttons only target positions.
+
+Not ported: enter/hijack guards,
 crates (the crate state ends at once), the machine lock, map-edge clipping of the guard point, flying-only prefilters beyond the
 AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal, the
 passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as AI).

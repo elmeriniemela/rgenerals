@@ -185,11 +185,24 @@ impl World {
         position: [f32; 3],
         source: CommandSource,
     ) {
+        self.group_move(ids, position, false, source);
+    }
+    /// groupMoveToPosition with addWaypoint (MSG_ADD_WAYPOINT): no formation, column
+    /// paths or gather; each member's individual destination is appended to its path.
+    pub(super) fn group_add_waypoint(&mut self, ids: &[u32], position: [f32; 3]) {
+        self.group_move(ids, position, true, CommandSource::Player);
+    }
+    fn group_move(&mut self, ids: &[u32], position: [f32; 3], append: bool, source: CommandSource) {
         if !self.movement_enabled {
             self.group_move_unpathed(ids, position, source);
             return;
         }
         // A parked jet stores the order and takes off first (JetAIUpdate::aiDoCommand).
+        let cmd = if append {
+            JetCommand::AppendWaypoint(position)
+        } else {
+            JetCommand::MoveTo(position)
+        };
         let ids: Vec<u32> = ids
             .iter()
             .copied()
@@ -198,8 +211,8 @@ impl World {
                 // commands while held for a combat drop so it can defer them.
                 self.object(id)
                     .is_some_and(|o| !o.held || o.ai().is_some_and(Ai::defers_chinook_command))
-                    && !self.jet_gate(id, source, JetCommand::MoveTo(position))
-                    && !self.hack_gate(id, source, JetCommand::MoveTo(position))
+                    && !self.jet_gate(id, source, cmd)
+                    && !self.hack_gate(id, source, cmd)
             })
             .collect();
         let ids = ids.as_slice();
@@ -242,7 +255,11 @@ impl World {
         for v in &mut center {
             *v /= members.len() as f32;
         }
-        let path = self.group_ground_path(&members, position, center, min, max);
+        let path = if append {
+            None
+        } else {
+            self.group_ground_path(&members, position, center, min, max)
+        };
         let mut did = [false; 2];
         if let Some(p) = &path {
             for (vehicles, done) in did.iter_mut().enumerate() {
@@ -255,10 +272,26 @@ impl World {
                 *done = self.group_columns(&lane, p, position, center, source, vehicles);
             }
         }
+        // Helicopters widen the clamp margin by their major radius; fixed-wing aircraft
+        // by ten cells, and an airborne one is never gathered.
+        let mut extra: f32 = 0.0;
+        let mut airborne_jet = false;
+        for m in &members {
+            let id = m.mover.id;
+            let t = &self.templates[self.object(id).unwrap().template];
+            if t.is_kind_of("PRODUCED_AT_HELIPAD") {
+                let major = self.partition.as_ref().and_then(|p| p.entry(id));
+                extra = extra.max(major.map_or(0.0, |e| e.geometry.major));
+            } else if t.is_kind_of("AIRCRAFT") {
+                airborne_jet |= m.mover.airborne;
+                extra = extra.max(10.0 * CELL);
+            }
+        }
+        let margin = (4.0 * CELL + extra) as i32 as f32;
         let terrain = self.terrain.clone().unwrap();
         let e = terrain.info().extent;
         let factor = self.group_config.click_to_gather;
-        let mut gather = source == CommandSource::Player && factor > 0.0;
+        let mut gather = source == CommandSource::Player && factor > 0.0 && !airborne_jet;
         for i in 0..2 {
             let delta = (max[i] - min[i]) * (factor - 1.0) * 0.5;
             min[i] -= delta;
@@ -266,17 +299,17 @@ impl World {
             gather &= position[i] >= min[i] && position[i] <= max[i];
         }
         let mut goal = position;
-        if !(e.lo[0] + 40.0 < goal[0]
-            && goal[0] < e.hi[0] - 40.0
-            && e.lo[1] + 40.0 < goal[1]
-            && goal[1] < e.hi[1] - 40.0)
+        if !(e.lo[0] + margin < goal[0]
+            && goal[0] < e.hi[0] - margin
+            && e.lo[1] + margin < goal[1]
+            && goal[1] < e.hi[1] - margin)
         {
-            clamp(&mut goal, e.lo, e.hi, 40.0);
+            clamp(&mut goal, e.lo, e.hi, margin);
             goal[2] = terrain.sample(goal[0], goal[1]).map_or(0.0, |s| s.height);
         }
         // Both dimensions intentionally use width, after ScaleRect2D.
         let dx = ((max[0] - min[0]) / CELL) as i32;
-        if gather && dx.wrapping_mul(dx) < 2000 {
+        if gather && !append && dx.wrapping_mul(dx) < 2000 {
             members.reverse();
             members.sort_by(|a, b| distance(a.pos, goal).total_cmp(&distance(b.pos, goal)));
             for m in &members {
@@ -323,17 +356,31 @@ impl World {
                 else {
                     unreachable!()
                 };
-                ai.move_to_position(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    dest,
-                    mobile,
-                    forbid_player_commands,
-                    source,
-                )
+                if append {
+                    ai.follow_path_append(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        dest,
+                        mobile,
+                        forbid_player_commands,
+                        source,
+                    )
+                } else {
+                    ai.move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        dest,
+                        mobile,
+                        forbid_player_commands,
+                        source,
+                    )
+                }
             });
         }
     }

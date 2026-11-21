@@ -1851,6 +1851,15 @@ impl Ai {
                 .as_ref()
                 .is_some_and(|m| m.goal_type() != motion::GoalType::None || m.is_moving())
     }
+    /// `isMoving() || isWaitingForPath()`, the "effectively moving" test of waypoint
+    /// orders and their voice.
+    pub fn effectively_moving(&self) -> bool {
+        self.is_moving()
+            || self
+                .motion
+                .as_ref()
+                .is_some_and(motion::Motion::waiting_for_path)
+    }
     /// StateMachine::isInAttackState (a stateless machine counts) for the ported
     /// states: attacking, or a nested attack-move, hunt or guard machine attacking.
     pub fn in_attack_state(&self) -> bool {
@@ -2705,6 +2714,31 @@ impl Ai {
         });
         true
     }
+    /// privateGuardObject (MSG_DO_GUARD_OBJECT).
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_object<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        target: u32,
+        mode: u8,
+        mobile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
+            s.guard.set_target(guard::TARGET_OBJECT);
+            s.guard.mode = mode;
+            s.guard.object = Some(target);
+        });
+        true
+    }
     /// privateGuardArea from a script; `center` is the area's getCenterPoint.
     #[allow(clippy::too_many_arguments)]
     pub fn guard_area<W: World>(
@@ -2889,6 +2923,49 @@ impl Ai {
                 }
             },
         );
+        true
+    }
+    /// privateFollowPathAppend (MSG_ADD_WAYPOINT): a moving follower's path gains
+    /// the point; another moving unit follows its current goal and then the point;
+    /// otherwise it follows a one-point path (privateFollowPath, ignoring nothing).
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow_path_append<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        mobile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+            return false;
+        }
+        let moving = self.effectively_moving();
+        if self.state() == Some(AI_FOLLOW_PATH) && !self.s.goal_path.is_empty() && moving {
+            // AIStateMachine::addToGoalPath skips a repeat of the final point.
+            if self.s.goal_path.last() != Some(&position) {
+                self.s.goal_path.push(position);
+            }
+            return true;
+        }
+        if !mobile {
+            return false;
+        }
+        let path = if moving {
+            vec![self.s.goal_position, position]
+        } else {
+            vec![position]
+        };
+        self.command(world, id, rng, effects, ctx, source, AI_FOLLOW_PATH, |s| {
+            s.goal_position = position;
+            s.group_used = true;
+            s.goal_ignore = 0;
+            s.goal_path = path;
+        });
         true
     }
     /// privateFollowPath from the AI: `production` is aiFollowExitProductionPath,

@@ -186,6 +186,10 @@ impl World {
                             self.guard_area_order(id, area, center)
                         }
                         JetCommand::Hunt => self.hunt_order(id, source),
+                        JetCommand::GuardObject(t, mode) => {
+                            self.guard_object_order(id, t, mode, source)
+                        }
+                        JetCommand::AppendWaypoint(p) => self.append_waypoint_order(id, p, source),
                         // Stops are not held by the hacker.
                         JetCommand::Idle => {}
                         JetCommand::Attack(t) => {

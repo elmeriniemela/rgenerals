@@ -196,6 +196,9 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("FORCE FIRE AT {:.0} {:.0}", position[0], position[1])
         }
         Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
+        Message::AddWaypoint { position } => {
+            format!("ADD WAYPOINT {:.0} {:.0}", position[0], position[1])
+        }
         Message::CombatDrop { target, position } => match target {
             Some(id) => format!("COMBAT DROP AT #{id}"),
             None => format!("COMBAT DROP AT {:.0} {:.0}", position[0], position[1]),
@@ -206,6 +209,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::DoGuardPosition { position, .. } => {
             format!("GUARD {:.0} {:.0}", position[0], position[1])
         }
+        Message::DoGuardObject { target, .. } => format!("GUARD #{target}"),
         Message::ResumeConstruction { target } => format!("RESUME #{target}"),
         Message::DozerCancelConstruct => "CANCEL CONSTRUCTION".into(),
         Message::DozerConstruct { unit, position, .. } => {

@@ -318,6 +318,22 @@ impl App<'_> {
             | Message::DoAttackMoveTo { .. }
             | Message::GetRepaired { .. }
             | Message::GetHealed { .. } => Voice::Field("VoiceMove"),
+            // In waypoint mode units already on the move keep quiet.
+            Message::AddWaypoint { .. } => {
+                let core = self.player.world.core();
+                let quiet: Vec<u32> = input::selection(&self.player)
+                    .into_iter()
+                    .filter(|&id| {
+                        !core
+                            .object(id)
+                            .and_then(|o| o.ai())
+                            .is_some_and(rsage_sim::ai::Ai::effectively_moving)
+                    })
+                    .collect();
+                self.triggers
+                    .voice(&mut self.audio, core, &quiet, Voice::Field("VoiceMove"));
+                return;
+            }
             Message::DoGuardPosition { .. } => Voice::Field("VoiceGuard"),
             Message::DoAttackObject { .. } | Message::DoForceAttackObject { .. } => {
                 Voice::Field("VoiceAttack")
@@ -471,14 +487,17 @@ impl App<'_> {
             return;
         }
         let pick = input::pick(&self.terrain, &self.player, self.cursor);
-        let message = match (pick, self.ctrl, self.alt) {
-            (Some(input::Pick::Ground(position)), true, _) => {
-                Some(rsage_sim::objects::Message::DoAttackMoveTo { position })
-            }
-            (Some(input::Pick::Ground(position)), _, true) => {
-                Some(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 })
-            }
-            _ => input::context_message(&self.player, pick),
+        // Ctrl is the force attack mode; Alt is waypoint mode, which turns a move into
+        // MSG_ADD_WAYPOINT (CommandXlat::issueMoveToLocationCommand).
+        let message = if self.ctrl {
+            input::force_fire_message(&self.player, pick)
+        } else {
+            input::context_message(&self.player, pick).map(|m| match m {
+                rsage_sim::objects::Message::DoMoveTo { position } if self.alt => {
+                    rsage_sim::objects::Message::AddWaypoint { position }
+                }
+                m => m,
+            })
         };
         if let Some(message) = message {
             self.send(message);

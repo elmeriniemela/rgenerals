@@ -85,8 +85,9 @@ impl Log {
                 if !selected.contains(&view.id) {
                     continue;
                 }
+                // Objects without an AIUpdate (structures) have no state to log.
                 let state = match (view.state, view.goal_object, view.goal_position) {
-                    (None, ..) => "AI not ported".to_string(),
+                    (None, ..) => continue,
                     (Some(s), Some(goal), _) => format!("{s} object {goal}"),
                     (Some(s), None, Some(p)) => format!("{s} {:.0} {:.0}", p[0], p[1]),
                     (Some(s), None, None) => s.to_string(),
