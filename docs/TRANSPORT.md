@@ -5,7 +5,8 @@ world while regenerating, and leave through its exit paths on evacuation. Eviden
 source-derived plus stock-data gameplay tests; no stock executable has been used as an
 oracle. In `transport::ambulance_transport` three Missile Defenders board an
 Ambulance and are evacuated through its exit paths. In `transport::humvee_passengers` two Rangers fire from a Humvee's fire points
-and die with it.
+and die with it; in `transport::humvee_riders_attack_building` a rider fires on the
+building its Humvee is ordered to attack.
 
 ## Lifecycle
 
@@ -18,6 +19,7 @@ and die with it.
 | Regenerate | `TransportContain::update`: `HealthRegen%PerSec` of max health per frame via `attemptHealing` | `update_transport` |
 | Fire points | `redeployOccupants`/`putObjAtNextFirePoint` on entry and every container transform change: riders, last first, at the cycling FIREPOINTnn bones (else the container's position) | `redeploy_occupants`, `container_moved` |
 | Passengers fire | `isAbleToAttack`/`TransportContain::isPassengerAllowedToFire` (infantry, `PassengersAllowedToFire`, uncontained container); a held rider is not mobile, so it fights only in range, but its locomotor still turns it toward the victim (`AIAttackAimAtTargetState`), and an enclosed rider launches from its own transform (`calcProjectileLaunchPosition`) | `passenger_may_fire`, `attack_inputs`, `mobile()`, `turn_held`, `launch_projectile` |
+| Attack orders | `groupAttackObjectPrivate`/`TransportAIUpdate::privateAttackObject`: a player object attack on a container whose passengers may fire also orders each rider able to attack the victim; a held rider out of range drops it (`AIAttackAimAtTargetState`), and riders never auto-acquire structures | `Message::DoAttackObject`, `attack_object_order` |
 | Held orders | `Object::isMobile` (not IMMOBILE, not disabled; DISABLED_HELD counts): a rider ignores move, attack-move, follow-path, hunt, guard, attack-area and enter orders, so a script wave's riders stay idle and its team goes idle with the transport | `is_mobile` |
 | Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `TransportContain::killRidersWhoAreNotFreeToExit`, `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `rider_free_to_exit`, `scatter_to_nearby_position` |
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
@@ -76,7 +78,7 @@ lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
-redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
+redeploys, `PassengersInTurret`, script attack orders passed to passengers,
 stealth garrisons, ground entry into enemy-held
 containers and transport sounds.
 

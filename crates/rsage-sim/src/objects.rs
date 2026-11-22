@@ -5631,7 +5631,7 @@ impl World {
                     return;
                 };
                 // groupAttackObjectPrivate: members sorted near to far from the victim
-                // (stable merge sort), DISABLED_HELD skipped; no garrisons/slaves exist.
+                // (stable merge sort), DISABLED_HELD skipped; no slaves exist.
                 let victim = self.object(target).unwrap().position;
                 let mut ordered: Vec<(f32, u32)> = members
                     .iter()
@@ -5643,36 +5643,27 @@ impl World {
                     .collect();
                 ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (_, id) in ordered {
+                    // A container whose passengers may fire orders each rider able to
+                    // attack the victim (ATTACKRESULT_POSSIBLE or _AFTER_MOVING) first.
+                    for rider in self.riders(id) {
+                        let able = self.passenger_may_fire(rider)
+                            && match (self.object(rider), self.object(target)) {
+                                (Some(r), Some(v)) => {
+                                    self.able_to_attack(r, v, forced, true).possible()
+                                }
+                                _ => false,
+                            };
+                        if able {
+                            self.attack_object_order(rider, target, forced);
+                        }
+                    }
                     if id == target
                         || self.jet_gate(id, CommandSource::Player, JetCommand::Attack(target))
                         || self.hack_gate(id, CommandSource::Player, JetCommand::Attack(target))
                     {
                         continue;
                     }
-                    self.command(
-                        id,
-                        CommandSource::Player,
-                        |ai, view, rng, effects, data, ctx| {
-                            let ModuleData::AiUpdate {
-                                forbid_player_commands,
-                                ..
-                            } = *data
-                            else {
-                                unreachable!()
-                            };
-                            ai.attack_object(
-                                view,
-                                id,
-                                rng,
-                                effects,
-                                ctx,
-                                target,
-                                forced,
-                                forbid_player_commands,
-                                CommandSource::Player,
-                            )
-                        },
-                    );
+                    self.attack_object_order(id, target, forced);
                 }
             }
             Message::DoForceAttackGround { position } => {

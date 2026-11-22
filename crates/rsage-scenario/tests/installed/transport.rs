@@ -308,6 +308,31 @@ fn humvee_rider_turns_to_fire() {
     }));
 }
 
+/// A Humvee ordered to attack an enemy building in its Missile Defender's range passes
+/// the order on; the rider never picks a structure by itself, so it fires only then.
+#[test]
+fn humvee_riders_attack_building() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [800.0, 800.0, 40.0]],
+            [2, 1, "AmericaInfantryMissileDefender", [760.0, 800.0, 40.0]],
+            [3, 2, "AmericaPowerPlant", [960.0, 800.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [101, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 2, "see": "The riding Missile Defender ignored the power plant in range", "inside": 1, "shots": 0},
+            {"tick": 250, "object": 2, "see": "Ordered via the Humvee, it fired on the power plant from inside", "inside": 1, "min_shots": 2},
+            {"tick": 250, "object": 1, "see": "The Humvee attacked the power plant too", "min_shots": 1},
+        ],
+    }));
+}
+
 /// A Troop Crawler ordered to attack an enemy Ranger drives into range; its Red Guards
 /// jump out and fight while wounded ones climb back in.
 #[test]

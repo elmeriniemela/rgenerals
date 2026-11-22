@@ -117,6 +117,34 @@ impl World {
         })
     }
 
+    /// The player's aiAttackObject / aiForceAttackObject for one object.
+    pub(super) fn attack_object_order(&mut self, id: u32, target: u32, forced: bool) {
+        self.command(
+            id,
+            CommandSource::Player,
+            |ai, view, rng, effects, data, ctx| {
+                let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = *data
+                else {
+                    unreachable!()
+                };
+                ai.attack_object(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    target,
+                    forced,
+                    forbid_player_commands,
+                    CommandSource::Player,
+                )
+            },
+        );
+    }
+
     pub(super) fn attack_position_order(
         &mut self,
         id: u32,
