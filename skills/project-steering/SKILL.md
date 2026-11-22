@@ -31,10 +31,7 @@ CLI inventories.
 1. Read `docs/STATUS.md`, `docs/NEXT.md`, `docs/PLAN.md` (milestones and the
    D22 sequence), and the relevant decisions in
    `docs/DECISIONS.md`.
-2. If a previous review exists in `docs/STEERING.md`, re-check each finding and
-   recommendation against the current tree. Note which recommendations were
-   followed, which were ignored, and whether that turned out right.
-3. Measure progress cheaply:
+2. Measure progress cheaply:
    - Commit history since the last review (`git log --oneline`, `--stat`):
      which subsystems each commit added, and how many commits per milestone.
    - Module coverage: `rsage sim factory`

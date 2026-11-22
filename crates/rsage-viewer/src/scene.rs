@@ -472,10 +472,9 @@ fn layout_button(c: &mut Canvas, hud: &Hud, w: &Window, enabled: bool) {
     hud.image(c, w.image.as_deref(), at);
     if let Some(text) = w.text.as_deref() {
         let text = label(hud.player, text);
-        let size = 14.0;
-        let left = x + (width - crate::render::text_width(text, size)) / 2.0;
-        let color = if enabled { [0.94; 3] } else { [0.5; 3] };
-        c.text_dropped(left, y + (height - size) / 2.0, size, text, color);
+        let left = x + (width - crate::render::text_width(text, LARGE)) / 2.0;
+        let color = if enabled { TEXT } else { [0.5; 3] };
+        c.text_dropped(left, y + (height - 7.0 * LARGE) / 2.0, LARGE, text, color);
     }
 }
 fn layout_parent(c: &mut Canvas, hud: &Hud, name: &str) {
@@ -587,7 +586,7 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
     let text = |c: &mut Canvas, name: &str, value: &str, color: [f32; 3]| {
         if let Some(w) = window(player, &format!("{DIPLOMACY}{name}")) {
             let [x, y, _, height] = rect(w);
-            c.text_dropped(x, y + (height - 14.0) / 2.0, 14.0, value, color);
+            c.text_dropped(x, y + (height - 7.0 * SMALL) / 2.0, SMALL, value, color);
         }
     };
     for name in [
@@ -601,7 +600,7 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
         if let Some(label_key) =
             window(player, &format!("{DIPLOMACY}{name}")).and_then(|w| w.text.as_deref())
         {
-            text(c, name, label(player, label_key), [0.94; 3]);
+            text(c, name, label(player, label_key), TEXT);
         }
     }
     for (i, row) in diplomacy_rows(player).iter().enumerate().take(8) {
@@ -709,7 +708,7 @@ fn options(c: &mut Canvas, hud: &Hud, values: [f32; 3]) {
                 .get(&label.to_ascii_lowercase())
                 .map(String::as_str)
                 .unwrap_or(label);
-            c.text_dropped(at[0] + 4.0, at[1] + 4.0, 14.0, text, [0.94; 3]);
+            c.text_dropped(at[0] + 4.0, at[1] + 4.0, LARGE, text, TEXT);
         }
     }
     for (i, name) in SLIDERS.iter().enumerate() {
