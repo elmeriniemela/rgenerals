@@ -29,8 +29,8 @@ player's commands or are presentation.
 | Formations (Ctrl+F) and formation moves | MSG_CREATE_FORMATION, `friend_moveFormationToPos` | [MOVEMENT](MOVEMENT.md#infantry-group-orders) |
 | Recovery of a blocked-and-stuck unit (`patchPath`, blocked `findClosestPath`), noted when reached | `AIUpdateInterface::computePath` | [MOVEMENT](MOVEMENT.md#collisions) |
 | AI_PANIC and AI_BUSY states | `AIStates.cpp` | [MOVEMENT](MOVEMENT.md#collisions) |
-| Damaged helicopters ordered to an Airfield for repair (GET_REPAIRED, MOVE_TO_AND_LAND) | `ChinookAIUpdate`/`JetAIUpdate::privateGetRepaired`, `ActionManager::canGetRepairedAt` | [PRODUCTION](PRODUCTION.md#repair-docks) |
-| Landing commands, better-parking reassignment, aircraft goal cells (flyers can share a spot), tree collisions for aircraft | `JetAIUpdate::doLandingCommand`, `ParkingPlaceBehavior` | [AIRCRAFT](AIRCRAFT.md#not-ported) |
+| Damaged Chinooks ordered to an Airfield for repair | `ChinookAIUpdate::privateGetRepaired` | [PRODUCTION](PRODUCTION.md#repair-docks) |
+| Better-parking reassignment, aircraft goal cells (flyers can share a spot), tree collisions for aircraft | `ParkingPlaceBehavior` | [AIRCRAFT](AIRCRAFT.md#not-ported) |
 | The minimum-range retreat of an air attack's approach | `Weapon::computeApproachTarget` | [AIRCRAFT](AIRCRAFT.md#air-attacks) |
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |

@@ -152,9 +152,9 @@ first docker after the last completed repair as (max - health) / TimeForFullHeal
 vehicle that leaves early hands its rate to the next one (original quirk). A drone the
 docker produced is healed fully on each action. Being a rally-point dock type, the
 pad sends the docker on to its rally point when one is set. Evidence:
-`base::war_factory_repairs_vehicles`. Not ported: aircraft healing at an airfield
-(`JetAIUpdate`/`ChinookAIUpdate::privateGetRepaired`), the shroud test, the
-GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
+`base::war_factory_repairs_vehicles`. Aircraft land at an airfield instead
+([AIRCRAFT](AIRCRAFT.md#landing-at-an-airfield)). Not ported:
+`ChinookAIUpdate::privateGetRepaired`, the shroud test, the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
 
 ## China and GLA gatherers
 

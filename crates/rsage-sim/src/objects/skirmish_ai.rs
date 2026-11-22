@@ -718,8 +718,8 @@ impl World {
             .iter()
             .any(|k| k.starts_with("FS_"))
     }
-    /// AIPlayer::isLocationSafe: no living, significant enemy (other than harvesters
-    /// and dozers) within SupplyCenterSafeRadius plus the template's bounding circle.
+    /// AIPlayer::isLocationSafe: no living, visible, significant enemy (other than
+    /// harvesters and dozers) within SupplyCenterSafeRadius plus the template's bounding circle.
     fn ai_location_safe(&self, player: u32, at: [f32; 3], template: usize) -> bool {
         let radius = self
             .skirmish
@@ -735,6 +735,11 @@ impl World {
                 || t.is_kind_of("HARVESTER")
                 || t.is_kind_of("DOZER")
             {
+                return false;
+            }
+            // PartitionFilterRejectByObjectStatus: STEALTHED unless DETECTED or
+            // DISGUISED (a parked Spy Drone does not stop the AI building).
+            if o.stealthed && self.tick >= o.detected_until && o.disguise.is_none() {
                 return false;
             }
             // PartitionFilterInsignificantBuildings(true, false).

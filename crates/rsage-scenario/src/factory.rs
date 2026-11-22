@@ -1545,6 +1545,18 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "StealthDetectorUpdate" => ModuleData::StealthDetector {
                 tag,
                 data: rsage_sim::objects::stealth::DetectorData {
+                    required: flags(
+                        fields,
+                        "ExtraRequiredKindOf",
+                        table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]),
+                        &[],
+                    ),
+                    forbidden: flags(
+                        fields,
+                        "ExtraForbiddenKindOf",
+                        table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]),
+                        &[],
+                    ),
                     rate: uint(fields, "DetectionRate", 1),
                     range: real(fields, "DetectionRange", 0.0),
                     while_garrisoned: boolean(fields, "CanDetectWhileGarrisoned", false),

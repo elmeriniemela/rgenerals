@@ -370,6 +370,10 @@ pub trait World {
     fn parking_info(&self, _id: u32) -> Option<crate::production::PpInfo> {
         None
     }
+    /// `getPP(producer)->getApproachHeight()` when the producer has parking.
+    fn parking_approach_height(&self, _id: u32) -> Option<f32> {
+        None
+    }
     /// JetAIUpdate's `m_producerLocation`.
     fn producer_location(&self, _id: u32) -> [f32; 3] {
         [0.0; 3]
@@ -1355,11 +1359,19 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ENTER => self.enter_container(),
             jet::TAXI_FROM_HANGAR => self.jet_taxi_enter(false),
             jet::TAXI_TO_TAKEOFF => self.jet_taxi_enter(true),
+            // HeliAIStateMachine: both clearances are SuccessStates.
+            jet::TAKING_OFF_AWAIT_CLEARANCE | jet::LANDING_AWAIT_CLEARANCE
+                if self.heli_machine() =>
+            {
+                sm::SUCCESS
+            }
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_enter(),
             jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_enter(),
+            jet::TAKING_OFF if self.heli_machine() => self.heli_takeoff_or_landing_enter(false),
             jet::TAKING_OFF => self.jet_takeoff_enter(),
             jet::RETURNING_FOR_LANDING => self.jet_return_enter(),
             jet::LANDING_AWAIT_CLEARANCE => self.jet_await_landing_enter(),
+            jet::LANDING if self.heli_machine() => self.heli_takeoff_or_landing_enter(true),
             jet::LANDING => self.jet_landing_enter(),
             jet::TAXI_FROM_LANDING => self.jet_taxi_to_parking_enter(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_enter(),
@@ -1480,6 +1492,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::RETURNING_FOR_LANDING | jet::RETURN_TO_DEAD_AIRFIELD => self.jet_return_update(),
             jet::CIRCLING_DEAD_AIRFIELD => self.jet_circling_update(),
             jet::LANDING_AWAIT_CLEARANCE => self.jet_await_landing_update(),
+            jet::LANDING | jet::TAKING_OFF if self.heli_machine() => {
+                self.heli_takeoff_or_landing_update()
+            }
             jet::LANDING => self.jet_landing_update(),
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_update(),
             jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_update(),
@@ -1523,6 +1538,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
                 self.jet_taxi_exit()
             }
+            jet::LANDING_AWAIT_CLEARANCE | jet::TAKING_OFF_AWAIT_CLEARANCE
+                if self.heli_machine() => {}
+            jet::LANDING if self.heli_machine() => self.heli_takeoff_or_landing_exit(true),
+            jet::TAKING_OFF if self.heli_machine() => self.heli_takeoff_or_landing_exit(false),
             jet::LANDING_AWAIT_CLEARANCE => self.jet_await_runway_exit(),
             jet::LANDING => self.jet_landing_exit(),
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_exit(),
@@ -1757,17 +1776,35 @@ impl Ai {
         effects: &mut Effects,
         ctx: Option<&mut motion::Ctx>,
     ) -> bool {
+        self.jet_return_for_landing_from(world, id, rng, effects, ctx, CommandSource::Ai)
+    }
+    /// doLandingCommand's `setLastCommandSource(cmdSource)` and RETURNING_FOR_LANDING.
+    pub fn jet_return_for_landing_from<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        source: CommandSource,
+    ) -> bool {
         self.command(
             world,
             id,
             rng,
             effects,
             ctx,
-            CommandSource::Ai,
+            source,
             jet::RETURNING_FOR_LANDING,
             |_| {},
         );
         true
+    }
+    /// doLandingCommand's `m_landingPosForHelipadStuff`.
+    pub fn set_jet_landing_pos(&mut self, position: [f32; 3]) {
+        if let Some(j) = &mut self.s.jet {
+            j.landing_pos = position;
+        }
     }
     /// `getCurrentVictim`.
     pub fn current_victim(&self) -> Option<u32> {

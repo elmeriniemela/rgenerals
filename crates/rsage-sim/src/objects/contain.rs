@@ -591,6 +591,16 @@ impl World {
         if ot.is_kind_of("STRUCTURE") || ot.is_kind_of("IMMOBILE") {
             return false;
         }
+        // An airborne aircraft may land at its own player's airfield where it holds a
+        // space, or (runway aircraft) finds a free one (carrier decks not ported).
+        if ot.is_kind_of("AIRCRAFT") && tt.is_kind_of("FS_AIRFIELD") {
+            return self.height_above_terrain(o) > 0.0
+                && o.actor.player == t.actor.player
+                && self.parking_airfield(target).is_some()
+                && (self.has_reserved_space(target, id)
+                    || (!ot.is_kind_of("PRODUCED_AT_HELIPAD")
+                        && self.can_reserve_space(target, id)));
+        }
         // A pilot enters a vehicle by colliding with it, without any capacity.
         if self.would_like_to_collide(id, t) {
             return true;

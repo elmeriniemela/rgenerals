@@ -214,6 +214,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let mut team_specs = vec![];
         let mut triggers = None;
         if let Some(lobby) = &skirmish {
+            // GameLogic::startNewGame: every multiplayer/skirmish game plays to
+            // VICTORY_NOBUILDINGS.
+            source.victory = true;
             let map = &source.terrain.as_ref().unwrap().map;
             let game = players::skirmish(vfs, map, &store, &lobby.players)?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {

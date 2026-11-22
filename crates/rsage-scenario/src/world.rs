@@ -100,6 +100,8 @@ impl World {
                         rsage_sim::ai::jet::TAXI_TO_TAKEOFF => "TAXI_TO_TAKEOFF",
                         rsage_sim::ai::jet::PAUSE_BEFORE_TAKEOFF => "PAUSE_BEFORE_TAKEOFF",
                         rsage_sim::ai::jet::TAKING_OFF => "TAKING_OFF",
+                        rsage_sim::ai::jet::RETURNING_FOR_LANDING => "RETURNING_FOR_LANDING",
+                        rsage_sim::ai::jet::LANDING => "LANDING",
                         rsage_sim::ai::AI_EXIT => "AI_EXIT",
                         _ => "AI_OTHER",
                     });

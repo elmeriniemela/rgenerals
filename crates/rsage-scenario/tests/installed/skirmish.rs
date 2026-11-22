@@ -9,7 +9,6 @@ use serde_json::json;
 fn lobby_allies_share_vision_healing_and_victory() {
     play(json!({
         "map_objects": true,
-        "victory": true,
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [
             {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
@@ -92,7 +91,6 @@ fn skirmish_start() {
 fn usa_ai_destroys_an_idle_player() {
     play(json!({
         "map_objects": true,
-        "victory": true,
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
@@ -121,7 +119,6 @@ fn usa_ai_destroys_an_idle_player() {
 fn player_defeats_the_usa_ai() {
     play(json!({
         "map_objects": true,
-        "victory": true,
         // Defeat also kills the AI's Chinooks; their smoke and sound are deferred.
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
@@ -188,21 +185,20 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, player 1
-/// loses its second dozer and trains another, and player 2 destroys player 1's Command
-/// Center. The outcome moves with any change to combat (riders aiming before they
+/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 2
+/// destroys player 1's Command Center and both its dozers. The outcome moves with any change to combat (riders aiming before they
 /// launch flipped it); re-pin it from the current match when it does.
 #[test]
 fn usa_ai_fights_the_usa_ai() {
     play(json!({
         "map_objects": true,
-        "victory": true,
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
-            {"tick": 24000, "object": 152, "see": "Player 1 lost its second dozer", "removed": true},
-            {"tick": 24000, "object": 2130, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 24000, "object": 285, "see": "Player 1 trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 38000, "object": 152, "see": "Player 1 lost its second dozer", "removed": true},
+            {"tick": 38000, "object": 285, "see": "and the replacement", "removed": true},
             {"tick": 38000, "object": 147, "see": "Player 1 lost its Command Center", "removed": true},
             {"tick": 38000, "object": 148, "see": "Player 2's Command Center still stands", "unit": "AmericaCommandCenter", "player": 2},
         ],
@@ -229,9 +225,28 @@ fn usa_ai_replaces_supply_and_production() {
             {"tick": 10000, "object": 151, "see": "The supply center was sold", "removed": true},
             {"tick": 10000, "object": 152, "see": "The barracks was sold", "removed": true},
             {"tick": 10000, "object": 158, "see": "The war factory was sold", "removed": true},
-            {"tick": 18000, "object": 192, "see": "The AI rebuilt its supply center", "unit": "AmericaSupplyCenter", "player": 2, "construction": -1.0},
-            {"tick": 18000, "object": 193, "see": "The AI rebuilt its barracks", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
-            {"tick": 18000, "object": 198, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 194, "see": "The AI rebuilt its supply center", "unit": "AmericaSupplyCenter", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 195, "see": "The AI rebuilt its barracks", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 217, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+        ],
+    }));
+}
+
+/// Source-derived: AIPlayer::isLocationSafe ignores stealthed, undetected enemies, and
+/// the AI's dozers detect only mines (StealthDetectorUpdate ExtraRequiredKindOf), so
+/// player 1's Spy Drone parked over the AI's base does not stop it building its
+/// barracks and war factory.
+#[test]
+fn usa_ai_builds_under_a_parked_spy_drone() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [[1, "AmericaVehicleSpyDrone", [1000.0, 2160.0, 0.0]]],
+        "expect": [
+            {"tick": 9000, "object": 153, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 159, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 143, "see": "The undetected drone still hovers over the base", "unit": "AmericaVehicleSpyDrone", "near": [1000, 2160], "within": 20, "dead": false},
         ],
     }));
 }
@@ -301,7 +316,7 @@ fn skirmish_is_deterministic_across_runs_and_clones() {
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
         "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": 6000,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-        "map_objects": true, "victory": true,
+        "map_objects": true,
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [], "messages": [],
     });

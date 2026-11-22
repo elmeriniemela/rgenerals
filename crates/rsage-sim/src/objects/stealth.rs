@@ -19,6 +19,12 @@ pub struct DetectorData {
     pub while_garrisoned: bool,
     pub while_contained: bool,
     pub initially_disabled: bool,
+    /// ExtraRequiredKindOf / ExtraForbiddenKindOf (PartitionFilterAcceptByKindOf: all
+    /// of the first, none of the second; a Dozer detects only mines).
+    #[serde(default)]
+    pub required: Vec<String>,
+    #[serde(default)]
+    pub forbidden: Vec<String>,
 }
 
 impl World {
@@ -191,7 +197,10 @@ impl World {
                     other.position[0] - position[0],
                     other.position[1] - position[1],
                 );
+                let t = &self.templates[other.template];
                 (other.stealthed
+                    && data.required.iter().all(|k| t.is_kind_of(k))
+                    && !data.forbidden.iter().any(|k| t.is_kind_of(k))
                     && !self.allied(o, other)
                     && !Self::effectively_dead(other)
                     && dx * dx + dy * dy <= squared)

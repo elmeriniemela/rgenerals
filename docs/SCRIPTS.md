@@ -130,7 +130,13 @@ scripts' SKIRMISH_BUILD_BUILDING marks them), the power override and the source'
 (enemy-overlap and legality checks, the skirmish ring search) and the structure timer.
 `buildBySupplies` picks the warehouse nearest the base worth the cash (halving), not
 nearer the enemy's structures, and prepends a priority entry beside it; findDozer,
-isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Desert: the
+isLocationSafe (stealthed, undetected enemies do not count), acquireEnemy and
+checkForSupplyCenter are ported. `DozerAIUpdate::construct` lets a computer player's
+dozer skip `canMakeUnit` (prerequisites, money, count limit) and the location test,
+so a lost Barracks does not stop an Airfield or War Factory going up; the command set
+is still checked and the withdrawal takes at most the player's money.
+`skirmish::usa_ai_builds_under_a_parked_spy_drone` keeps building under an enemy Spy
+Drone. Tournament Desert: the
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
 center and a second power plant in the playable skirmish.
 
@@ -453,8 +459,10 @@ stock executable was used. In it a Crusader destroys the enemy's only power plan
 | Defeat | `Player::killPlayer`, `Team::killTeam` (`Object::kill`), money withdrawal | `kill_player` |
 | Winner | `areAllies`, `m_singleAllianceRemaining`, `m_endFrame` | `VictoryReport` |
 
-A scenario enables the rules with `"victory": true`; its players are the owners of the
-scenario's objects (and of its construction setup), including lobby start objects.
+Every skirmish lobby enables the rules (`GameLogic::startNewGame` always sets
+VICTORY_NOBUILDINGS); other scenarios opt in with `"victory": true`. The players are
+the owners of the scenario's objects (and of its construction setup), including lobby
+start objects. `skirmish::player_defeats_the_usa_ai` relies on the lobby alone.
 
 Not ported: observers, the local-player defeat UI and radar,
 `hasAnyUnits`/`NOUNITS` rules, script victory/defeat, and object kill order within a

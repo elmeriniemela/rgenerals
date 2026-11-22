@@ -616,7 +616,7 @@ impl World {
         Some(id)
     }
     /// The parking spec of an airfield producer.
-    fn parking_spec(&self, producer: u32) -> Option<&prod::ParkingSpec> {
+    pub(super) fn parking_spec(&self, producer: u32) -> Option<&prod::ParkingSpec> {
         let o = self.object(producer)?;
         match &self.production.as_ref()?.specs[o.template].as_ref()?.exit {
             prod::Exit::Parking(p) => Some(p),

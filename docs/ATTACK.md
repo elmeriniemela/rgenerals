@@ -440,7 +440,8 @@ passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as A
 `StealthUpdate` sets STEALTHED for innate stealth units once allowed for StealthDelay
 (StealthForbiddenConditions: attacking, moving, firing, taking damage).
 `StealthDetectorUpdate` scans DetectionRange (else the vision range) every DetectionRate and
-keeps enemies in it DETECTED until the next scan. A stealthed undetected victim is not a valid
+keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf
+and no ExtraForbiddenKindOf (a Dozer detects only mines). A stealthed undetected victim is not a valid
 target, ends an attack on it, and is hidden from other players in the viewer; its owner sees a
 darker unit. A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
 takes the vehicle's template (or its disguise) and stealths; other players see that model instead

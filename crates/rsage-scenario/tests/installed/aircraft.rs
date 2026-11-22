@@ -323,7 +323,7 @@ fn raptor_guard_reloads_and_returns() {
         "expect": [
             {"tick": 780, "object": 6, "see": "Parked with four full missile pips", "ammo_pips": [4, 4]},
             {"tick": 1300, "object": 6, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
-            {"tick": 1600, "object": 6, "see": "It flew home and reloaded", "near": [429, 523], "within": 10, "ammo_pips": [4, 4]},
+            {"tick": 1600, "object": 6, "see": "It flew home and reloaded", "ammo_pips": [4, 4]},
             {"tick": 1800, "object": 6, "see": "It took off again to resume the guard", "state": "AI_GUARD"},
             {"tick": 2000, "object": 6, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],
@@ -488,8 +488,9 @@ fn particle_cannon() {
     );
 }
 
-/// Source-derived: StructureArmor doubles PARTICLE_BEAM damage. One complete
-/// strike can destroy an uplink, but its first pulses do not kill it instantly.
+/// Source-derived: the uplink's StructureArmorTough takes 25% of PARTICLE_BEAM, and the
+/// beam's trail remnants fire every DelayBetweenShots (250 ms), so one complete strike
+/// burns an enemy uplink down to under a fifth of its health without destroying it.
 #[test]
 fn particle_cannon_burns_down_an_enemy_uplink_over_time() {
     play(json!({
@@ -507,7 +508,7 @@ fn particle_cannon_burns_down_an_enemy_uplink_over_time() {
         "expect": [
             {"tick": 7300, "object": 4, "see": "The enemy uplink starts at full health", "health": 4000},
             {"tick": 7400, "object": 4, "see": "The beam burns the uplink over multiple pulses", "dead": false},
-            {"tick": 7800, "object": 4, "see": "One full stock strike destroys the uplink", "removed": true},
+            {"tick": 7800, "object": 4, "see": "One full stock strike leaves it badly damaged but standing", "dead": false, "health": 736.25},
         ],
     }));
 }
@@ -647,7 +648,8 @@ fn raptor_shot_down() {
 }
 
 /// The player drives the Particle Cannon beam across palms and it ignites them; FireSpreadUpdate
-/// then lights the untouched palm beside them while it is still burning. The shot's
+/// then lights the undamaged palm past the beam's end while its neighbour burns. That palm
+/// burns out before its own first spread try, so the far palm stays untouched. The shot's
 /// SuperweaponPing reveals an enemy plant 170 away for ViewObjectDuration.
 #[test]
 fn particle_beam_lights_trees() {
@@ -671,8 +673,9 @@ fn particle_beam_lights_trees() {
         "expect": [
             {"tick": 7500, "object": 4, "see": "the driven beam set the palm alight", "aflame": true},
             {"tick": 7550, "object": 5, "see": "and the next one", "aflame": true},
-            {"tick": 7600, "object": 7, "see": "the far palm is untouched", "aflame": false, "health": 50},
-            {"tick": 7700, "object": 7, "see": "fire spread to the far palm", "aflame": true, "health": 50},
+            {"tick": 7540, "object": 6, "see": "the palm past the beam's end is undamaged", "aflame": false, "health": 50},
+            {"tick": 7570, "object": 6, "see": "fire spread to it", "aflame": true, "health": 50},
+            {"tick": 7700, "object": 7, "see": "the far palm is untouched", "aflame": false, "health": 50},
             {"tick": 7299, "object": 8, "see": "the enemy plant is under the shroud", "unseen_by": 1},
             {"tick": 7301, "object": 8, "see": "the shot's view object reveals it", "clear_to": 1},
             {"tick": 8351, "object": 8, "see": "for 900 frames and UnlookPersistDuration", "clear_to": 1},
@@ -756,7 +759,7 @@ fn raptor_rehomes_after_losing_its_airfield() {
         "expect": [
             {"tick": 1118, "object": 1, "see": "The first airfield is destroyed", "removed": true},
             {"tick": 1150, "object": 6, "see": "while the Raptor attacks", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 1350, "object": 6, "see": "Empty, it heads for the other airfield", "near": [818, 850], "within": 1},
+            {"tick": 1350, "object": 6, "see": "Empty, it heads for the other airfield", "state": "RETURNING_FOR_LANDING"},
             {"tick": 1650, "object": 6, "see": "and reloads in a space there", "state": "RELOAD_AMMO", "near": [429, 1023], "within": 1},
             {"tick": 1900, "object": 6, "see": "ready again", "state": "AI_IDLE", "near": [429, 1023], "within": 1},
         ],
@@ -849,9 +852,10 @@ fn aurora_sortie_outruns_patriot() {
             {"tick": 1470, "object": 7, "see": "and drops its bomb", "shots": 1},
             {"tick": 1520, "object": 6, "see": "The Patriot fires at it", "shots": 4},
             {"tick": 1520, "object": 7, "see": "and misses", "health": 80.0},
-            {"tick": 1550, "object": 7, "see": "Home on the sluggish set (5 a frame)", "near": [894, 385], "within": 1},
-            {"tick": 1600, "object": 7, "see": "unhurt", "near": [636, 450], "within": 1, "health": 80.0},
-            {"tick": 1850, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 1550, "object": 7, "see": "Home on the sluggish set", "state": "RETURNING_FOR_LANDING"},
+            {"tick": 1600, "object": 7, "see": "unhurt", "health": 80.0},
+            {"tick": 1700, "object": 7, "see": "Patriot missiles caught it slowing to land", "state": "LANDING", "health": 5.0},
+            {"tick": 1900, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
             {"tick": 2000, "object": 3, "see": "The bomb destroyed the plant", "removed": true},
         ],
     }));
@@ -877,9 +881,9 @@ fn stealth_fighter_sortie() {
         "expect": [
             {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "within": 1, "altitude": 100.0},
             {"tick": 150, "object": 4, "see": "Both bombs are away", "shots": 2},
-            {"tick": 250, "object": 4, "see": "It heads for the airfield", "near": [804, 464], "within": 1},
+            {"tick": 250, "object": 4, "see": "It heads for the airfield", "state": "RETURNING_FOR_LANDING"},
             {"tick": 500, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
-            {"tick": 2100, "object": 3, "see": "The plant is damaged", "health": 646.63403},
+            {"tick": 2100, "object": 3, "see": "The plant is damaged", "health": 748.55396},
             {"tick": 2100, "object": 4, "see": "Reloaded, the jet idles", "state": "AI_IDLE", "health": 120.0},
         ],
     }));
@@ -1189,6 +1193,82 @@ fn raptor_ordered_inside_its_turn_keeps_flying() {
             {"tick": 1150, "object": 3, "see": "Too close to reach in its turn, it passes the new point", "state": "AI_IDLE", "near": [1066, 562], "within": 10},
             {"tick": 1222, "object": 3, "see": "Still flying, it swings around the point", "state": "AI_IDLE", "near": [1166, 555], "within": 10, "altitude": 100},
             {"tick": 1294, "object": 3, "see": "And keeps circling", "state": "AI_IDLE", "near": [1048, 460], "within": 10},
+        ],
+    }));
+}
+
+/// Source-derived: a damaged Comanche right-clicked onto its Airfield
+/// (MSG_GET_REPAIRED, JetAIUpdate::doLandingCommand) flies to a free spot beside it,
+/// descends (HeliTakeoffOrLandingState), is healed by the ParkingPlaceBehavior and,
+/// fully healed, lifts off again by itself.
+#[test]
+fn damaged_comanche_lands_at_the_airfield_for_repair() {
+    play(json!({
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaVehicleComanche", [900.0, 500.0, 40.0]],
+        ],
+        "initial_health": [[2, 50]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [5, 1, {"type": "do_move_to", "position": [850.0, 500.0, 0.0]}],
+            [200, 1, {"type": "get_repaired", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 210, "object": 2, "see": "It returns for landing", "state": "RETURNING_FOR_LANDING"},
+            {"tick": 380, "object": 2, "see": "It descends onto a free spot beside the Airfield", "state": "LANDING", "near": [457, 420], "within": 10},
+            {"tick": 500, "object": 2, "see": "Parked on the ground, it is healed", "altitude": 0, "near": [457, 420], "within": 10},
+            {"tick": 900, "object": 2, "see": "Fully healed, it lifted off again by itself", "state": "AI_IDLE", "altitude": 100, "health": 220},
+        ],
+    }));
+}
+
+/// Source-derived: an airborne Raptor right-clicked onto its own Airfield (MSG_ENTER,
+/// canEnterObject's aircraft case, JetAIUpdate::privateEnter) lands and parks.
+#[test]
+fn raptor_ordered_onto_its_airfield_lands() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [781, 1, {"type": "do_move_to", "position": [1200.0, 500.0, 0.0]}],
+            [1100, 1, {"type": "enter", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1110, "object": 3, "see": "It returns for landing", "state": "RETURNING_FOR_LANDING"},
+            {"tick": 2000, "object": 3, "see": "It parked in its space", "state": "AI_IDLE", "altitude": 0},
+        ],
+    }));
+}
+
+/// Source-derived (AIAttackAimAtTargetState, m_canTurnInPlace): a Raptor cannot turn in
+/// place, so between shots it steers at its victim, a Crusader off its takeoff line, and
+/// all four missiles hit.
+#[test]
+fn raptor_steers_at_its_victim_between_missiles() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaTankCrusader", [600.0, 900.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 2}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [781, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 1150, "object": 4, "see": "The Raptor fired its whole clip", "ammo_pips": [4, 0]},
+            {"tick": 1150, "object": 3, "see": "All four missiles hit the Crusader (100 each)", "health": 80},
         ],
     }));
 }

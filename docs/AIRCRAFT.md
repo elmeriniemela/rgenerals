@@ -14,9 +14,9 @@ HOVER locomotor, flies where ordered and attacks ground targets with both weapon
 | Fly | HOVER locomotor and aircraft paths ([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) | shared |
 | Update | `JetAIUpdate::update` never sleeps; `ParkingPlaceBehavior::update` runs every frame (empty healing list) | scheduler |
 
-`JetAIUpdate` loads only for `NeedsRunway = No` PRODUCED_AT_HELIPAD templates; in that
-subset its takeoff/landing flags, pending commands, return-to-base and reload states
-are never entered, so it behaves as the base AI. Locomotor sets are literal: every
+Until ordered to land ([Landing at an airfield](#landing-at-an-airfield)) a helicopter's
+`JetAIUpdate` takeoff/landing flags, pending commands and reload states stay unused
+(the Comanche never returns to base when idle), so it behaves as the base AI. Locomotor sets are literal: every
 `chooseLocomotorSet` change constructs the set's locomotor (with its random draws), so
 `onObjectCreated` switches to SET_TAXIING and `getProducerLocation` (first command or
 update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
@@ -29,10 +29,13 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 | Idle reload | `FiringTracker::shotFired`/`update`: `AutoReloadWhenIdle` after the last shot forces `reloadAllAmmo(TRUE)` | `wake_firing_tracker`, `update_firing_tracker` |
 | Approach | `computeAttackPath`: an airborne flyer does not pathfind; `Weapon::computeApproachTarget` (90% of the range along the 2D boundary vector) and, for HOVER, `Pathfinder::adjustTargetDestination`; a one-leg path | `AttackQuery::approach_target`, `adjust_aircraft_target_destination`, `compute_attack_path` |
 | View | `outOfWeaponRangeObject` and the approach skip the obstacle view check unless doing ground movement | `attack.rs`, `motion.rs` |
-| Aim | A zero-rate turret falls through to the body's aim (`AIAttackAimAtTargetState`) | `Ai::set_turret`, `Turret::turns` |
+| Aim | A zero-rate turret falls through to the body's aim (`AIAttackAimAtTargetState`); a locomotor with a nonzero MinSpeed (WINGS) cannot turn in place (`m_canTurnInPlace`), so it steers explicitly at the victim every frame and keeps that goal on exit | `Ai::set_turret`, `Turret::turns`, `AttackTarget::turn_in_place` |
 | Missiles | Per-slot `WeaponLaunchBone` launch data; the missile starts from the flying launcher's transform | `ProjectileSpec::extra_launch`, `launch_projectile` |
 
-`aircraft::comanche_attack` covers both weapons. Aircraft goal cells are not
+`aircraft::comanche_attack` covers both weapons;
+`aircraft::raptor_steers_at_its_victim_between_missiles` lands all four Raptor missiles
+on a Crusader off the takeoff line. Not ported: the launcher's pitch and bank in the
+missile launch transform, and cycling through the launch bones. Aircraft goal cells are not
 tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
 The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
@@ -109,7 +112,27 @@ reloading, a jet on the ground (no air locomotion) is listed on its producer air
 and leaves the list when it is busy or airborne; every `HEAL_RATE_FRAMES` (6) the
 airfield gives each listed aircraft HealAmountPerSecond's share as healing.
 `aircraft::raptor_countermeasures` pins a damaged Raptor healing to full. A fully
-healed parked helipad aircraft's takeoff is an explicit boundary (none parks yet).
+healed parked helipad aircraft takes off again by itself.
+
+## Landing at an airfield
+
+Right clicking one's own Airfield with airborne aircraft selected sends MSG_GET_REPAIRED
+when one is damaged (`canGetRepairedAt`: an airborne aircraft at an FS_AIRFIELD), else
+MSG_ENTER (`canEnterObject`'s aircraft case: an airborne aircraft at its own player's
+airfield where it holds a space or, for runway aircraft, finds a free one; helicopters
+therefore land only to be repaired). Both pass `JetAIUpdate::aiDoCommand` (held while
+taking off or landing; a parked jet ignores its own airfield and otherwise takes off
+first), then `privateEnter`/`privateGetRepaired` run `doLandingCommand`: a runway jet
+reserves a space, a helipad aircraft picks a spot with `findPositionAround` within ten
+times the airfield's bounding radius; the airfield becomes its producer (a space at
+another one is released) and it runs RETURNING_FOR_LANDING. Helipad aircraft use
+`HeliAIStateMachine`: the clearances succeed at once, the park orient is skipped, and
+HeliTakeoffOrLandingState steers explicitly (precise height) between the spot and
+ApproachHeight above it, within 3 units; landing ends on the taxiing set, then
+RELOAD_AMMO and parked healing; taking off releases the space unless it is kept.
+Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
+`raptor_ordered_onto_its_airfield_lands`. Not ported: the pathfinder goal adjustment
+of the helicopter landing spot.
 
 ## Losing the airfield
 
@@ -190,8 +213,7 @@ attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fight
 
 ## Not ported
 
-Better-parking-space reassignment, aircraft carriers,
-landing on an airfield (`doLandingCommand`), lockon; in the death spiral the blade bone position
+Better-parking-space reassignment, aircraft carriers, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge
 layers, the smoke trail, FX lists and sounds. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
@@ -319,10 +341,12 @@ same modules. `DeletionUpdate` destroys its object at the random wake. Not porte
 TotalFiringTime and WidthGrowTime, dealing TotalDamagePulses of DamagePerSecond's share to
 everything within the damage radius and leaving the burning remnant object at each pulse.
 The radius is half the beam's W3DLaserDraw OuterBeamWidth times DamageRadiusScalar,
-with LaserUpdate's linear WidthGrowTime growth and decay. Stock StructureArmor
-doubles PARTICLE_BEAM damage, so one complete strike can destroy a 4000-health
-enemy uplink; the first pulses do not kill it instantly. Source-derived local
-integration: `aircraft::particle_cannon_burns_down_an_enemy_uplink_over_time`. A
+with LaserUpdate's linear WidthGrowTime growth and decay. Each remnant's FireWeaponUpdate
+fires ParticleUplinkCannonBeamTrailRemnantWeapon every DelayBetweenShots (250 ms) for
+its life. Ordinary structures (StructureArmor) take 200% of PARTICLE_BEAM; Command
+Centers and the uplink (StructureArmorTough) take 25%, so one complete strike leaves a
+4000-health enemy uplink badly damaged but standing. Source-derived local integration:
+`aircraft::particle_cannon_burns_down_an_enemy_uplink_over_time`. A
 player-fired beam (not COMMAND_FIRED_BY_SCRIPT) starts on its target and is driven: while the
 cannon is FIRING or POSTFIRE, MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION (right click with the
 uplink selected) moves it toward the new point at ManualDrivingSpeed, or ManualFastDrivingSpeed

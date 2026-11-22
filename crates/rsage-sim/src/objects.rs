@@ -1559,6 +1559,10 @@ pub(super) enum JetCommand {
     Hunt,
     /// AICMD_IDLE (a stop).
     Idle,
+    /// AICMD_ENTER and AICMD_GET_REPAIRED at an airfield (privateEnter,
+    /// privateGetRepaired).
+    Enter(u32),
+    GetRepaired(u32),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -2436,6 +2440,10 @@ impl ai::World for View<'_> {
     fn parking_info(&self, id: u32) -> Option<crate::production::PpInfo> {
         let producer = self.0.parking_airfield(self.producer(id))?;
         self.0.pp_info(producer, id)
+    }
+    fn parking_approach_height(&self, id: u32) -> Option<f32> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        self.0.parking_spec(producer).map(|s| s.approach_height)
     }
     fn producer_location(&self, id: u32) -> [f32; 3] {
         self.0
@@ -3768,6 +3776,12 @@ impl World {
             });
             return true;
         }
+        // ENTER/GET_REPAIRED at the airfield it is already parked at: ignored.
+        if let JetCommand::Enter(target) | JetCommand::GetRepaired(target) = cmd
+            && self.jet_parked_at(index, target)
+        {
+            return true;
+        }
         if !jet.allow_air_loco && !idle {
             set_pending(self);
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
@@ -3945,6 +3959,92 @@ impl World {
         let airfield = self.find_suitable_airfield(id).unwrap_or(0);
         self.objects[index].as_mut().unwrap().producer = airfield;
     }
+    /// `JetAIUpdate::isParkedAt`: a parked runway aircraft at its own airfield.
+    fn jet_parked_at(&self, index: usize, airfield: u32) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        o.jet.is_some_and(|j| !j.allow_air_loco)
+            && !self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD")
+            && self.parking_airfield(o.producer) == Some(airfield)
+    }
+    /// MSG_ENTER or MSG_GET_REPAIRED for a JetAIUpdate member: `aiDoCommand`'s gate,
+    /// then `privateEnter`/`privateGetRepaired`.
+    pub(super) fn jet_land_command(&mut self, id: u32, airfield: u32, repair: bool) {
+        let source = CommandSource::Player;
+        let cmd = if repair {
+            JetCommand::GetRepaired(airfield)
+        } else {
+            JetCommand::Enter(airfield)
+        };
+        if !self.jet_gate(id, source, cmd) {
+            self.jet_land_order(id, airfield, repair, source);
+        }
+    }
+    /// `JetAIUpdate::privateEnter` / `privateGetRepaired`: unless already landing, an
+    /// aircraft that may enter (or be repaired at) the airfield lands there.
+    fn jet_land_order(&mut self, id: u32, airfield: u32, repair: bool, source: CommandSource) {
+        let Some(o) = self.object(id) else { return };
+        if o.ai.as_ref().and_then(|a| a.jet_landing()) == Some(true) {
+            return;
+        }
+        let allowed = if repair {
+            self.can_get_repaired_at(id, airfield)
+        } else {
+            self.can_enter_object(id, airfield, false)
+        };
+        if allowed {
+            self.jet_landing_command(id, airfield, source);
+        }
+    }
+    /// `JetAIUpdate::doLandingCommand`: a helipad aircraft picks a free spot around
+    /// the airfield, a runway aircraft reserves a space; then the airfield becomes its
+    /// producer (any other airfield's space is released) and it returns for landing.
+    fn jet_landing_command(&mut self, id: u32, airfield: u32, source: CommandSource) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_ref().unwrap();
+        let helipad = self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD");
+        let old = o.producer;
+        let Some(a) = self.object(airfield) else {
+            return;
+        };
+        let mut landing = a.position;
+        if helipad && let Some(pathfinder) = self.pathfinder.as_ref() {
+            let options = crate::supply::FindOptions {
+                min_radius: 0.0,
+                max_radius: self.bounding_circle_radius(a.template).unwrap_or(0.0) * 10.0,
+                ignore: 0,
+                source_to_path: 0,
+                max_z_delta: 1e10,
+            };
+            let mut rng = self.random.logic.clone();
+            let found = self.find_position_around(landing, &options, &mut rng, pathfinder);
+            self.random.logic = rng;
+            if let Some(at) = found {
+                landing = at;
+            }
+        }
+        if self.parking_airfield(airfield).is_none() {
+            return;
+        }
+        let offset = self.jet_data(index).map_or(0.0, |d| d.parking_offset);
+        if !helipad && self.reserve_space(airfield, id, offset).is_none() {
+            return;
+        }
+        if old != airfield && self.parking_airfield(old).is_some() {
+            self.release_space(old, id);
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        o.producer = airfield;
+        if let Some(j) = &mut o.jet {
+            j.special_return = false;
+            j.resume = None;
+        }
+        if let Some(ai) = &mut o.ai {
+            ai.set_jet_landing_pos(landing);
+        }
+        self.command(id, source, |ai, view, rng, effects, _, ctx| {
+            ai.jet_return_for_landing_from(view, id, rng, effects, ctx, source)
+        });
+    }
     /// `ParkingPlaceBehavior::killAllParkedUnits` (onDie): every living occupant that
     /// is on the ground, or taking off or landing, is killed.
     pub(super) fn kill_all_parked_units(&mut self, airfield: u32) {
@@ -4062,7 +4162,19 @@ impl World {
                 && self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD")
                 && o.actor.health == o.max_health
             {
-                self.boundary(id, "jet: a healed helipad aircraft's takeoff not ported");
+                // Completely healed: take off again.
+                self.set_healee(pp, id, false);
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .jet
+                    .as_mut()
+                    .unwrap()
+                    .allow_air_loco = true;
+                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                    ai.jet_take_off(view, id, rng, effects, ctx)
+                });
+                return;
             } else {
                 self.set_healee(pp, id, !jet.allow_air_loco);
             }
@@ -4119,6 +4231,8 @@ impl World {
                 self.guard_object_order(id, target, mode, source)
             }
             JetCommand::Hunt => self.hunt_order(id, source),
+            JetCommand::Enter(target) => self.jet_land_order(id, target, false, source),
+            JetCommand::GetRepaired(target) => self.jet_land_order(id, target, true, source),
             JetCommand::AppendWaypoint(position) => {
                 self.append_waypoint_order(id, position, source)
             }
@@ -4918,6 +5032,7 @@ impl World {
                 center: [0.0; 3],
                 orientation: 0.0,
                 victim_immobile: false,
+                turn_in_place: self.turns_in_place(id),
             });
         };
         let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
@@ -4947,7 +5062,14 @@ impl World {
                 .and_then(|p| p.entry(id))
                 .map_or(o.angle, |e| e.angle),
             victim_immobile: self.templates[v.template].is_kind_of("IMMOBILE"),
+            turn_in_place: self.turns_in_place(id),
         })
+    }
+    /// `m_canTurnInPlace`: the current locomotor's `getMinSpeed() == 0`.
+    fn turns_in_place(&self, id: u32) -> bool {
+        self.locomotors
+            .get(&id)
+            .is_none_or(|l| l.min_speed() == 0.0)
     }
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         let o = self.object(id).unwrap();
@@ -5717,6 +5839,10 @@ impl World {
                 }
                 for id in members {
                     let o = self.object(id).unwrap();
+                    if o.jet.is_some() {
+                        self.jet_land_command(id, target, false);
+                        continue;
+                    }
                     let mobile = self.is_mobile(o);
                     self.command(
                         id,

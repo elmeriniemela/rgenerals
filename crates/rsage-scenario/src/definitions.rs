@@ -773,7 +773,11 @@ pub fn temp_weapon(
         secondary_radius: real("SecondaryDamageRadius"),
         secondary_damage: real("SecondaryDamage"),
         affects,
-        delay_frames: frames("DelayBetweenShots"),
+        // WeaponTemplate::parseShotDelay gives a [min, max] frame pair.
+        delay_frames: match last("DelayBetweenShots").map(|e| &e.value) {
+            Some(Value::Ints(f)) => f.first().copied().unwrap_or(0).max(0) as u32,
+            _ => 0,
+        },
         clip_size: match last("ClipSize").map(|e| &e.value) {
             Some(Value::Int(n)) => (*n).max(0) as u32,
             _ => 0,
@@ -831,6 +835,17 @@ mod tests {
         let things = Things::build(&c).unwrap();
         let t = things.get("Test").unwrap().clone();
         (c, t)
+    }
+    /// The stock Particle Cannon trail remnant's weapon: FireWeaponUpdate waits
+    /// DelayBetweenShots (250 ms = 8 frames) between shots, not one frame.
+    #[test]
+    fn temp_weapon_reads_the_shot_delay_range() {
+        let mut c = Catalog::empty();
+        let text = "Weapon trail\nPrimaryDamage = 15.0\nPrimaryDamageRadius = 10.0\nDamageType = PARTICLE_BEAM\nDelayBetweenShots = 250\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let w = temp_weapon(&c, "trail").unwrap();
+        assert_eq!(w.delay_frames, 8);
+        assert_eq!(w.damage, 15.0);
     }
     #[test]
     fn projection_loads_all_coefficients_in_order_and_original_weapon_default() {

@@ -435,7 +435,16 @@ impl World {
             return None;
         };
         let spec = &c.specs[template];
-        if !rebuild && (!c.specs[builder].allowed.iter().any(|n| n == unit) || !spec.buildable) {
+        // DozerAIUpdate::construct: a computer player's dozer skips canMakeUnit and the
+        // location test ("the ai will validate, or cheat"); buildObjectNow still asks
+        // isPossibleToMakeUnit (the command set).
+        let computer = self.ai_index(player).is_some();
+        let checked = !rebuild && !computer;
+        if !rebuild && !c.specs[builder].allowed.iter().any(|n| n == unit) {
+            self.boundary(id, "construction: cannot make template");
+            return None;
+        }
+        if checked && !spec.buildable {
             self.boundary(id, "construction: cannot make template");
             return None;
         }
@@ -454,11 +463,12 @@ impl World {
             self.boundary(id, "construction: unsupported construction template");
             return None;
         }
-        if !self.prerequisites_met(player, template) {
+        if checked && !self.prerequisites_met(player, template) {
             // canMakeUnit rejects a temporarily unavailable prerequisite normally.
             return None;
         }
-        if spec.maximum > 0
+        if checked
+            && spec.maximum > 0
             && self
                 .objects()
                 .filter(|o| o.actor.player == player && o.template == template)
@@ -471,12 +481,15 @@ impl World {
         // BuildAssistant idles the dozer before construct's money/location checks.
         self.build_idle(id);
         let c = self.construction.as_ref().unwrap();
+        let money = c.report.players[&player].money;
+        // Money::withdraw takes at most what the player has.
         let cost = if rebuild {
             0
         } else {
             self.build_cost(player, template)
+                .min(if computer { money } else { u32::MAX })
         };
-        if cost > c.report.players[&player].money {
+        if cost > money {
             self.boundary(id, "construction: insufficient money");
             return None;
         }
@@ -487,7 +500,7 @@ impl World {
             self.boundary(id, "construction: invalid transform");
             return None;
         }
-        if !rebuild && let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
+        if checked && let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
             self.boundary(id, note);
             return None;
         }

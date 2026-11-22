@@ -251,9 +251,8 @@ impl World {
             );
         }
     }
-    /// `ActionManager::canGetRepairedAt` for a ground vehicle and a REPAIR_PAD. Aircraft
-    /// healing at an airfield (JetAIUpdate/ChinookAIUpdate::privateGetRepaired) and the
-    /// shroud test are not ported.
+    /// `ActionManager::canGetRepairedAt`: a damaged ground vehicle at a REPAIR_PAD, or a
+    /// damaged airborne aircraft at an FS_AIRFIELD. The shroud test is not ported.
     pub fn can_get_repaired_at(&self, id: u32, depot: u32) -> bool {
         let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
             return false;
@@ -268,15 +267,30 @@ impl World {
             && !self.under_construction(depot)
             && !d.sold
             && ot.is_kind_of("VEHICLE")
-            && !ot.is_kind_of("AIRCRAFT")
-            && dt.is_kind_of("REPAIR_PAD")
+            && if ot.is_kind_of("AIRCRAFT") {
+                self.height_above_terrain(o) > 0.0 && dt.is_kind_of("FS_AIRFIELD")
+            } else {
+                dt.is_kind_of("REPAIR_PAD")
+            }
             && o.actor.health != o.max_health
     }
     /// MSG_GET_REPAIRED: `AIGroup::groupGetRepaired`; `privateGetRepaired` docks each
     /// member that can be repaired there.
     pub(super) fn group_get_repaired(&mut self, members: &[u32], depot: u32) {
         for &id in members {
+            // JetAIUpdate: aiDoCommand's gate, then privateGetRepaired lands it.
+            if self.object(id).is_some_and(|o| o.jet.is_some()) {
+                self.jet_land_command(id, depot, true);
+                continue;
+            }
             if !self.can_get_repaired_at(id, depot) {
+                continue;
+            }
+            if self.templates[self.object(id).unwrap().template].is_kind_of("AIRCRAFT") {
+                self.boundary(
+                    id,
+                    "repair: a Chinook's airfield landing (MOVE_TO_AND_LAND) not ported",
+                );
                 continue;
             }
             self.command(

@@ -139,11 +139,22 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             }
             let inputs = self.context.inputs();
             let aim_delta = inputs.aim_delta.max(0.035);
-            // m_canTurnInPlace (every ported locomotor has a zero minimum speed):
-            // turn toward the victim while outside the aim delta.
-            if let (Some(orientation), Some(m)) = (inputs.orientation, self.mobile.as_deref_mut())
+            if let Some(m) = self.mobile.as_deref_mut()
+                && !m.target.turn_in_place
+            {
+                // A locomotor with a minimum speed (a jet) cannot turn in place: it
+                // steers at the victim every frame and keeps that goal on exit.
+                let goal = m
+                    .target
+                    .query
+                    .victim
+                    .map_or(m.target.query.victim_pos, |v| v.position);
+                m.motion.set_goal_position_explicit(goal);
+            } else if let (Some(orientation), Some(m)) =
+                (inputs.orientation, self.mobile.as_deref_mut())
                 && inputs.relative_angle.abs() > aim_delta
             {
+                // m_canTurnInPlace: turn toward the victim while outside the aim delta.
                 m.motion
                     .set_goal_orientation(orientation + inputs.relative_angle);
                 *self.set_locomotor = true;

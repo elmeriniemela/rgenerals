@@ -1092,6 +1092,9 @@ pub struct AttackTarget {
     pub orientation: f32,
     /// The victim is KINDOF_IMMOBILE (a following approach stops at it).
     pub victim_immobile: bool,
+    /// AIAttackAimAtTargetState::m_canTurnInPlace: the current locomotor's MinSpeed
+    /// is zero (a jet's WINGS cannot turn in place).
+    pub turn_in_place: bool,
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.

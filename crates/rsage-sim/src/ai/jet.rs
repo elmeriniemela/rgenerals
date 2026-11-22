@@ -52,6 +52,11 @@ pub struct Jet {
     pub max_lift: f32,
     /// JetOrHeliCirclingDeadAirfieldState::m_checkAirfield.
     pub check_airfield: i32,
+    /// m_landingPosForHelipadStuff (doLandingCommand).
+    pub landing_pos: [f32; 3],
+    /// HeliTakeoffOrLandingState::m_path and m_index.
+    pub heli_path: [[f32; 3]; 2],
+    pub heli_index: usize,
 }
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pause {
@@ -82,6 +87,10 @@ impl Jet {
         self.takeoff_follow.hash_state(crc);
         crc.update(&self.max_lift.to_bits().to_le_bytes());
         crc.update(&self.check_airfield.to_le_bytes());
+        for v in self.heli_path.iter().flatten().chain(&self.landing_pos) {
+            crc.update(&v.to_bits().to_le_bytes());
+        }
+        crc.update(&(self.heli_index as u32).to_le_bytes());
     }
 }
 
@@ -119,13 +128,40 @@ pub fn definitions(needs_runway: bool) -> Vec<sm::Definition> {
             d(CIRCLING_DEAD_AIRFIELD, super::AI_IDLE, super::AI_IDLE),
         ]
     } else {
-        vec![d(TAXI_FROM_HANGAR, super::AI_IDLE, super::AI_IDLE)]
+        vec![
+            d(
+                RETURNING_FOR_LANDING,
+                LANDING_AWAIT_CLEARANCE,
+                RETURN_TO_DEAD_AIRFIELD,
+            ),
+            d(TAKING_OFF_AWAIT_CLEARANCE, TAKING_OFF, super::AI_IDLE),
+            d(TAKING_OFF, super::AI_IDLE, super::AI_IDLE),
+            d(
+                LANDING_AWAIT_CLEARANCE,
+                ORIENT_FOR_PARKING_PLACE,
+                super::AI_IDLE,
+            ),
+            d(ORIENT_FOR_PARKING_PLACE, LANDING, super::AI_IDLE),
+            d(LANDING, RELOAD_AMMO, super::AI_IDLE),
+            d(RELOAD_AMMO, super::AI_IDLE, super::AI_IDLE),
+            d(
+                RETURN_TO_DEAD_AIRFIELD,
+                CIRCLING_DEAD_AIRFIELD,
+                RETURN_TO_DEAD_AIRFIELD,
+            ),
+            d(CIRCLING_DEAD_AIRFIELD, super::AI_IDLE, super::AI_IDLE),
+            d(TAXI_FROM_HANGAR, super::AI_IDLE, super::AI_IDLE),
+        ]
     }
 }
 
 impl<W: World> Bound<'_, '_, W> {
     fn jet(&mut self) -> &mut Jet {
         self.ai.jet.as_mut().expect("jet AI")
+    }
+    /// HeliAIStateMachine (NeedsRunway = No) rather than JetAIStateMachine.
+    pub(super) fn heli_machine(&self) -> bool {
+        self.ai.jet.as_ref().is_some_and(|j| !j.needs_runway)
     }
     /// JetOrHeliTaxiState(FROM_HANGAR or FROM_PARKING)::onEnter at an airfield.
     pub(super) fn jet_taxi_enter(&mut self, from_parking: bool) -> i32 {
@@ -234,14 +270,22 @@ impl<W: World> Bound<'_, '_, W> {
         code
     }
     /// JetOrHeliReturnForLandingState::onEnter: fly to the space's runway approach.
+    /// A helipad aircraft flies to its landing spot near the airfield.
     pub(super) fn jet_return_enter(&mut self) -> i32 {
-        let Some(info) = self.world.parking_info(self.id) else {
-            return sm::FAILURE;
-        };
-        let goal = if self.jet().needs_runway {
-            info.runway_approach
+        let goal = if self.jet().helipad {
+            if self.world.parking_approach_height(self.id).is_none() {
+                return sm::FAILURE;
+            }
+            self.jet().landing_pos
         } else {
-            info.parking_space
+            let Some(info) = self.world.parking_info(self.id) else {
+                return sm::FAILURE;
+            };
+            if self.jet().needs_runway {
+                info.runway_approach
+            } else {
+                info.parking_space
+            }
         };
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
@@ -720,6 +764,95 @@ impl<W: World> Bound<'_, '_, W> {
             self.effects.release_space = true;
         }
         self.effects.release_runway = true;
+    }
+    /// HeliTakeoffOrLandingState::onEnter: the normal set with precise height, then a
+    /// two-point path between the spot and the airfield's approach height above it.
+    pub(super) fn heli_takeoff_or_landing_enter(&mut self, landing: bool) -> i32 {
+        let j = self.jet();
+        j.takeoff = !landing;
+        j.landing = landing;
+        self.effects.jet_air_loco = Some(true);
+        self.effects.ultra_accurate = Some(true);
+        let producer = self.world.producer(self.id);
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.mover.ignored_obstacle = producer;
+        }
+        let Some(height) = self.world.parking_approach_height(self.id) else {
+            return sm::SUCCESS; // no airfield? just skip this step
+        };
+        let Some(here) = self.ctx.as_deref().map(|c| c.position) else {
+            return sm::FAILURE;
+        };
+        let parking = if self.jet().helipad {
+            if landing {
+                self.jet().landing_pos
+            } else {
+                here
+            }
+        } else {
+            // Not stock: a runway-less aircraft without the helipad kind uses its space.
+            let Some(info) = self.world.parking_info(self.id) else {
+                return sm::FAILURE;
+            };
+            info.parking_space
+        };
+        let mut approach = parking;
+        approach[2] += height;
+        let j = self.jet();
+        j.heli_path = if landing {
+            [approach, parking]
+        } else {
+            [parking, approach]
+        };
+        j.heli_index = 0;
+        sm::CONTINUE
+    }
+    /// HeliTakeoffOrLandingState::update: steer explicitly to each point in turn,
+    /// within 3 units in 3D.
+    pub(super) fn heli_takeoff_or_landing_update(&mut self) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        let j = self.jet();
+        let goal = j.heli_path[j.heli_index.min(1)];
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.set_goal_position_explicit(goal);
+        }
+        let Some(here) = self.ctx.as_deref().map(|c| c.position) else {
+            return sm::FAILURE;
+        };
+        let d = [here[0] - goal[0], here[1] - goal[1], here[2] - goal[2]];
+        const THRESH: f32 = 3.0;
+        let j = self.jet();
+        if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= THRESH * THRESH {
+            j.heli_index += 1;
+        }
+        if j.heli_index >= 2 {
+            sm::SUCCESS
+        } else {
+            sm::CONTINUE
+        }
+    }
+    /// HeliTakeoffOrLandingState::onExit: landed, the taxiing set without air
+    /// locomotion; taken off, the space goes unless it is kept.
+    pub(super) fn heli_takeoff_or_landing_exit(&mut self, landing: bool) {
+        let dead = self.world.effectively_dead(self.id);
+        let j = self.jet();
+        let keeps = j.keeps_parking_space;
+        j.takeoff = false;
+        j.landing = false;
+        self.effects.ultra_accurate = Some(false);
+        if !dead {
+            self.effects.loco_max_lift = Some(crate::locomotor::BIGNUM);
+        }
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.mover.ignored_obstacle = 0;
+        }
+        if landing {
+            self.effects.jet_air_loco = Some(false);
+        } else if !keeps {
+            self.effects.release_space = true;
+        }
     }
     /// JetOrHeliReloadAmmoState::onExit.
     pub(super) fn jet_reload_exit(&mut self) {
