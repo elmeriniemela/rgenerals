@@ -116,6 +116,198 @@ pub fn next_idle_worker(player: &Playback) -> Option<(Message, [f32; 2])> {
         [worker.position[0], worker.position[1]],
     ))
 }
+/// `CommandXlat`'s select next/previous unit (Ctrl+Right/Left) and worker (Ctrl+Up/Down):
+/// the drawable list is newest first, so "next" walks to newer objects and wraps to the
+/// oldest. Units must be mobile and not NO_SELECT, workers DOZERs; both local and not
+/// contained. With nothing selected, "next" takes the oldest match and "previous" only
+/// the newest object, if it matches (the original loop stops at the list head). Returns
+/// the new selection message and the spot to look at.
+pub fn cycle_selection(
+    player: &Playback,
+    forward: bool,
+    workers: bool,
+) -> Option<(Message, [f32; 2])> {
+    let core = player.world.core();
+    let local = player.local?;
+    let tick = player.world.tick();
+    let eligible = |o: &Object| {
+        o.actor.player == local
+            && core.contained_by(o.actor.id).is_none()
+            && if workers {
+                kind(player, o, "DOZER")
+            } else {
+                !kind(player, o, "IMMOBILE") && !o.disabled(tick) && !kind(player, o, "NO_SELECT")
+            }
+    };
+    let mut ids: Vec<u32> = core.objects().map(|o| o.actor.id).collect();
+    ids.sort_unstable();
+    let selected = selection(player);
+    let pick = match selected.first() {
+        None if forward => ids
+            .iter()
+            .copied()
+            .find(|&id| core.object(id).is_some_and(eligible)),
+        None => ids
+            .last()
+            .copied()
+            .filter(|&id| core.object(id).is_some_and(eligible)),
+        Some(&first) => {
+            if core.object(first)?.actor.player != local {
+                return None;
+            }
+            let at = ids.iter().position(|&id| id == first)?;
+            let n = ids.len();
+            (1..n)
+                .map(|k| {
+                    if forward {
+                        ids[(at + k) % n]
+                    } else {
+                        ids[(at + n - k) % n]
+                    }
+                })
+                .find(|&id| core.object(id).is_some_and(eligible))
+        }
+    }?;
+    let o = core.object(pick)?;
+    Some((
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![pick],
+        },
+        [o.position[0], o.position[1]],
+    ))
+}
+/// MSG_META_SELECT_HERO (Ctrl+H): the local player's first HERO, or its container,
+/// selected and looked at.
+pub fn select_hero(player: &Playback) -> Option<(Message, [f32; 2])> {
+    let core = player.world.core();
+    let local = player.local?;
+    let hero = core
+        .objects()
+        .find(|o| o.actor.player == local && kind(player, o, "HERO"))?;
+    let id = core.contained_by(hero.actor.id).unwrap_or(hero.actor.id);
+    let o = core.object(id)?;
+    Some((
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![id],
+        },
+        [o.position[0], o.position[1]],
+    ))
+}
+/// `viewCommandCenter` (H): the last COMMANDCENTER the player owns, else its most
+/// expensive structure.
+pub fn command_center_view(player: &Playback) -> Option<[f32; 2]> {
+    let core = player.world.core();
+    let local = player.local?;
+    let mut center = None;
+    let mut best: Option<(i32, [f32; 2])> = None;
+    for o in core.objects().filter(|o| o.actor.player == local) {
+        let at = [o.position[0], o.position[1]];
+        if kind(player, o, "COMMANDCENTER") {
+            center = Some(at);
+        } else if kind(player, o, "STRUCTURE") {
+            let cost = core.build_cost_of(local, o.template);
+            if best.is_none_or(|(c, _)| cost > c) {
+                best = Some((cost, at));
+            }
+        }
+    }
+    center.or(best.map(|(_, at)| at))
+}
+/// `InGameUI::selectUnitsMatchingCurrentSelection` (E): add the not yet selected,
+/// mass-selectable local units of the selection's templates on screen, or across the
+/// map when the screen adds none.
+pub fn select_matching(view: &View, player: &Playback) -> Option<Message> {
+    let core = player.world.core();
+    let local = player.local?;
+    let selected = selection(player);
+    let templates: Vec<usize> = selected
+        .iter()
+        .filter_map(|&id| core.object(id))
+        .filter(|o| o.actor.player == local)
+        .map(|o| o.template)
+        .collect();
+    if templates.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = templates
+        .iter()
+        .map(|&t| player.templates[t].name.as_str())
+        .collect();
+    let keep = |o: &Object| {
+        names.contains(&player.templates[o.template].name.as_str())
+            && !selected.contains(&o.actor.id)
+            && !kind(player, o, "STRUCTURE")
+    };
+    mass_select(view, player, keep).map(|objects| Message::CreateSelectedGroup {
+        new_group: false,
+        objects,
+    })
+}
+/// MSG_META_SELECT_ALL (Q) and SELECT_ALL_AIRCRAFT (W): the selection is dropped when
+/// any member does not fit (Patch 1.03), then `selectAllUnitsByType` adds the local,
+/// mass-selectable units that are not DOZER, HARVESTER or IGNORES_SELECT_ALL (and are
+/// AIRCRAFT for W), on screen, else across the map.
+pub fn select_all(view: &View, player: &Playback, aircraft: bool) -> Vec<Message> {
+    let core = player.world.core();
+    let excluded = |o: &Object| {
+        ["DOZER", "HARVESTER", "IGNORES_SELECT_ALL"]
+            .iter()
+            .any(|k| kind(player, o, k))
+    };
+    let mut selected = selection(player);
+    let mut messages = vec![];
+    if selected.iter().filter_map(|&id| core.object(id)).any(|o| {
+        excluded(o)
+            || if aircraft {
+                !kind(player, o, "AIRCRAFT")
+            } else {
+                kind(player, o, "STRUCTURE")
+            }
+    }) {
+        messages.push(Message::DestroySelectedGroup);
+        selected.clear();
+    }
+    let keep = |o: &Object| {
+        !excluded(o)
+            && (!aircraft || kind(player, o, "AIRCRAFT"))
+            && !kind(player, o, "STRUCTURE")
+            && !selected.contains(&o.actor.id)
+    };
+    if let Some(objects) = mass_select(view, player, keep) {
+        messages.push(Message::CreateSelectedGroup {
+            new_group: selected.is_empty(),
+            objects,
+        });
+    }
+    messages
+}
+/// The local, living, selectable, uncontained units passing `keep` on screen, else
+/// across the map; none when both are empty.
+fn mass_select(view: &View, player: &Playback, keep: impl Fn(&Object) -> bool) -> Option<Vec<u32>> {
+    let on_screen = on_screen_units(view, player, |o, p| {
+        keep(o)
+            && (0.0..=crate::render::WIDTH).contains(&p[0])
+            && (0.0..=crate::render::HEIGHT).contains(&p[1])
+    });
+    if !on_screen.is_empty() {
+        return Some(on_screen);
+    }
+    let core = player.world.core();
+    let all: Vec<u32> = core
+        .objects()
+        .filter(|o| {
+            Some(o.actor.player) == player.local
+                && o.actor.health > 0.0
+                && core.selectable(o.actor.id)
+                && core.contained_by(o.actor.id).is_none()
+                && keep(o)
+        })
+        .map(|o| o.actor.id)
+        .collect();
+    (!all.is_empty()).then_some(all)
+}
 fn under_construction(player: &Playback, id: u32) -> bool {
     player
         .world

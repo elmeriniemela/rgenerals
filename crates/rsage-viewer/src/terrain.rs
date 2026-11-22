@@ -33,6 +33,8 @@ fn normalized(a: [f32; 3]) -> [f32; 3] {
     let len = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     [a[0] / len, a[1] / len, a[2] / len]
 }
+/// A camera bookmark: look-at point, yaw, elevation and distance.
+pub type Location = ([f32; 3], f32, f32, f32);
 #[derive(Clone)]
 pub struct Camera {
     pub shake_intensity: f32,
@@ -43,7 +45,7 @@ pub struct Camera {
     yaw: f32,
     elevation: f32,
     span: f32,
-    keys: [bool; 6],
+    keys: [bool; 8],
     /// The window size in pixels.
     pub screen: [f32; 2],
     /// The distance at zoom 1 (`m_cameraOffset`'s length).
@@ -76,25 +78,29 @@ impl Camera {
             yaw: 0.8,
             elevation: 0.85,
             span,
-            keys: [false; 6],
+            keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: span * 1.25,
         }
     }
     pub fn key(&mut self, code: KeyCode, down: bool) {
+        // LookAtXlat's arrow-key scrolling and the keypad camera keys of CommandMap.ini
+        // (KP4/KP6 rotate, KP8/KP2 zoom in/out).
         let index = match code {
-            KeyCode::KeyA => 0,
-            KeyCode::KeyD => 1,
-            KeyCode::KeyW => 2,
-            KeyCode::KeyS => 3,
-            KeyCode::KeyQ => 4,
-            KeyCode::KeyE => 5,
+            KeyCode::ArrowLeft => 0,
+            KeyCode::ArrowRight => 1,
+            KeyCode::ArrowUp => 2,
+            KeyCode::ArrowDown => 3,
+            KeyCode::Numpad4 => 4,
+            KeyCode::Numpad6 => 5,
+            KeyCode::Numpad8 => 6,
+            KeyCode::Numpad2 => 7,
             _ => return,
         };
         self.keys[index] = down;
     }
     pub fn clear_keys(&mut self) {
-        self.keys = [false; 6];
+        self.keys = [false; 8];
     }
     pub fn advance(&mut self, seconds: f32) {
         if self.shake_intensity > 0.01 {
@@ -110,6 +116,18 @@ impl Camera {
         let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
         self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
         self.yaw += (i32::from(self.keys[4]) - i32::from(self.keys[5])) as f32 * dt;
+        let zoom = i32::from(self.keys[6]) - i32::from(self.keys[7]);
+        if zoom != 0 {
+            self.zoom(zoom as f32 * dt * 4.0);
+        }
+    }
+    /// `View::getLocation`: the look-at point, angle, pitch and zoom (a bookmark).
+    pub fn location(&self) -> Location {
+        (self.target, self.yaw, self.elevation, self.distance)
+    }
+    /// `View::setLocation`.
+    pub fn set_location(&mut self, (target, yaw, elevation, distance): Location) {
+        (self.target, self.yaw, self.elevation, self.distance) = (target, yaw, elevation, distance);
     }
     pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
         self.target[0] = x;
@@ -1845,6 +1863,14 @@ impl View {
         self.upload_frozen_poses(player);
         self.laps.lap("frozen poses");
         Ok(())
+    }
+    /// `InGameUI::resetCamera` (KP5): the default angle, pitch and zoom, looking at the
+    /// same spot.
+    pub fn reset_camera_angle(&mut self) {
+        let (target, keys) = (self.camera.target, self.camera.keys);
+        self.reset_camera();
+        self.camera.target = target;
+        self.camera.keys = keys;
     }
     pub fn reset_camera(&mut self) {
         let screen = self.camera.screen;
@@ -4796,7 +4822,7 @@ mod tests {
             yaw: 0.8,
             elevation: 0.65,
             span: 1000.0,
-            keys: [false; 6],
+            keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: 1.0,
         };
@@ -4820,9 +4846,9 @@ mod tests {
         }
     }
     #[test]
-    fn camera_a_d_pan_left_right_at_any_yaw() {
+    fn camera_arrows_pan_left_right_at_any_yaw() {
         for yaw in [0.0, 0.8, 1.45, 3.0, -1.5] {
-            for (key, expected_sign) in [(KeyCode::KeyA, 1.0), (KeyCode::KeyD, -1.0)] {
+            for (key, expected_sign) in [(KeyCode::ArrowLeft, 1.0), (KeyCode::ArrowRight, -1.0)] {
                 let mut camera = Camera {
                     shake_intensity: 0.0,
                     shake_direction: [0.0; 2],
@@ -4832,7 +4858,7 @@ mod tests {
                     yaw,
                     elevation: 0.65,
                     span: 1000.0,
-                    keys: [false; 6],
+                    keys: [false; 8],
                     screen: [WIDTH, HEIGHT],
                     home: 1.0,
                 };
@@ -4862,7 +4888,7 @@ mod tests {
             yaw: 0.0,
             elevation: 0.0,
             span: 1000.0,
-            keys: [false; 6],
+            keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: 1.0,
         };

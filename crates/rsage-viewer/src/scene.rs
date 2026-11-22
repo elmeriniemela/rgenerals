@@ -248,6 +248,9 @@ pub fn hit_test(
             return Some(Action::Panel);
         }
     }
+    if player.bar_hidden {
+        return None;
+    }
     for (index, shortcut) in crate::input::shortcut_slots(player).iter().enumerate() {
         if window(player, &shortcut.window).is_some_and(|w| inside(cursor, rect(w))) {
             return Some(Action::Shortcut(index));
@@ -369,39 +372,43 @@ pub fn draw(hud: &Hud) -> Canvas {
     };
     let hud = &lowered;
     c.offset = [0.0, bar_offset(player)];
-    // BackgroundMarker: scheme layers 5..3 (W3DCommandBarBackgroundDraw).
-    if let Some(s) = &scheme {
-        for (at, name) in s.parts(3..=5) {
-            hud.image(&mut c, Some(name), at);
-        }
-    }
-    if let Some(view) = hud.view {
-        radar(&mut c, player, view);
-    }
-    let context = context(player);
     let mut tooltip: Option<Tooltip> = None;
-    match context {
-        Context::None => {}
-        Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
-        Context::Command { .. } | Context::MultiSelect => {
-            commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
+    if !player.bar_hidden {
+        // BackgroundMarker: scheme layers 5..3 (W3DCommandBarBackgroundDraw).
+        if let Some(s) = &scheme {
+            for (at, name) in s.parts(3..=5) {
+                hud.image(&mut c, Some(name), at);
+            }
         }
-    }
-    right_hud(&mut c, hud, scheme.as_ref(), context);
-    generals_experience(&mut c, hud, scheme.as_ref());
-    system_buttons(&mut c, hud, scheme.as_ref());
-    // ForegroundMarker: scheme layers 2..0 (W3DCommandBarForegroundDraw).
-    if let Some(s) = &scheme {
-        for (at, name) in s.parts(0..=2) {
-            hud.image(&mut c, Some(name), at);
+        if let Some(view) = hud.view {
+            radar(&mut c, player, view);
         }
+        let context = context(player);
+        match context {
+            Context::None => {}
+            Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
+            Context::Command { .. } | Context::MultiSelect => {
+                commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
+            }
+        }
+        right_hud(&mut c, hud, scheme.as_ref(), context);
+        generals_experience(&mut c, hud, scheme.as_ref());
+        system_buttons(&mut c, hud, scheme.as_ref());
+        // ForegroundMarker: scheme layers 2..0 (W3DCommandBarForegroundDraw).
+        if let Some(s) = &scheme {
+            for (at, name) in s.parts(0..=2) {
+                hud.image(&mut c, Some(name), at);
+            }
+        }
+        general_button(&mut c, hud, scheme.as_ref());
+        money(&mut c, hud, scheme.as_ref());
+        power(&mut c, hud, scheme.as_ref());
     }
-    general_button(&mut c, hud, scheme.as_ref());
-    money(&mut c, hud, scheme.as_ref());
-    power(&mut c, hud, scheme.as_ref());
     c.offset = [0.0; 2];
     let hud = original;
-    shortcuts(&mut c, hud, scheme.as_ref(), &mut tooltip);
+    if !player.bar_hidden {
+        shortcuts(&mut c, hud, scheme.as_ref(), &mut tooltip);
+    }
     if hud.generals {
         promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
     }

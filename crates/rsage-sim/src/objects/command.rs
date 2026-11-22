@@ -219,6 +219,13 @@ impl World {
         self.construction.as_ref()?;
         Some(self.build_cost(player, thing) as i32)
     }
+    /// `ThingTemplate::calcCostToBuild` of a template for `player`.
+    pub fn build_cost_of(&self, player: u32, template: usize) -> i32 {
+        if self.construction.is_none() {
+            return 0;
+        }
+        self.build_cost(player, template) as i32
+    }
     /// The object's geometry height (`GeometryInfo::getMaxHeightAbovePosition`).
     pub fn object_height(&self, id: u32) -> Option<f32> {
         let o = self.object(id)?;

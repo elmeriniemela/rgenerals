@@ -71,26 +71,30 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Command buttons or their letter | The selected object's stock command set (below) |
 | Production queue button | Cancel that entry |
 | General button (top right of the bar) | Open/close the generals' promotions |
-| Ctrl+digit, digit | Assign, recall a control group |
+| Ctrl+digit, digit, Shift+digit, Alt+digit | Assign, select, add to the selection, look at a control group (a second select or add press within 20 frames looks at it; Alt+0 does nothing, as in `SelectionXlat`) |
+| E | Add the selection's types on screen, else across the map (`selectUnitsMatchingCurrentSelection`) |
+| Q / W | Select all units / all aircraft on screen, else across the map (no dozers, harvesters or IGNORES_SELECT_ALL) |
+| Ctrl+Right/Left, Ctrl+Up/Down | Select and look at the next/previous unit or worker |
+| Ctrl+H, H | Select your hero, look at your Command Center (else your most expensive structure) |
+| S | Stop the selection |
+| F1-F8, Ctrl+F1-F8 | Recall, save a camera bookmark |
+| F9 | Hide/show the control bar and power shortcuts |
 | Radar click | Look there |
-| Mouse at the window edge, WASD, right drag | Pan (a command letter wins over WASD while its button shows) |
-| Q/E, middle drag / wheel | Orbit / zoom |
-| C | Back to your units |
-| F | Spectate: drop the fog (no gameplay effect) |
-| G | Toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
-| X / Delete | Stop / sell the selection |
-| Space | Pause/resume |
-| Right arrow | Pause and advance exactly one simulation tick |
-| F5 | Restore initial world, RNG, command cursor and indicators |
-| Minus / Plus | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
+| Mouse at the window edge, arrows, right drag | Pan |
+| Keypad 4/6, 8/2, 5; middle drag / wheel | Rotate, zoom, reset the camera angle; orbit / zoom |
+| Ctrl+Shift+F | Viewer: spectate, dropping the fog (no gameplay effect) |
+| Ctrl+Shift+G | Viewer: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
+| P or Pause | Viewer: pause/resume |
+| Period | Viewer: pause and advance exactly one simulation tick |
+| Ctrl+Shift+R | Viewer: restore initial world, RNG, command cursor and indicators |
+| Minus / Plus | Viewer: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | Escape | Cancel the armed command, else exit |
 
-Not ported from the original `CommandMap.ini`: E (select matching units), Ctrl+arrows
-(next/previous unit and worker), Ctrl+H and H (hero, Command Center), Space (last radar
-event; the viewer pauses), S (stop; the viewer's X stops, the original's X scatters),
-Shift/Alt+digit (add to, view a group), Ctrl+F1-F8 and F1-F8 (camera views), the keypad
-camera keys, F9 (control bar), F12 (screenshot), Ctrl+B and Delete (beacons; the viewer's
-Delete sells) and Ctrl+C (cheer). Only the alternate mouse scheme (right click commands)
+A letter matching a visible command button is that button's hotkey first. Not ported from
+the original `CommandMap.ini`: Space (last radar event; radar events are not ported), X
+(scatter), Ctrl+F (formation), F12 (screenshot), Ctrl+B and Delete (beacons), Ctrl+C
+(cheer), Backspace/Enter/Tab (chat, diplomacy), Escape's options menu and Shift+Ctrl+Alt+T
+(camera tracking). Only the alternate mouse scheme (right click commands)
 exists, not the default left-click one (`m_useAlternateMouse`). While Alt is held the
 original draws the selection's waypoint paths (`W3DWaypointBuffer`); the viewer does not.
 

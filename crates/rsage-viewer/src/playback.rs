@@ -27,6 +27,8 @@ pub struct Playback {
     pub control_bar: rsage_scenario::templates::ControlBar,
     /// ControlBar CONTROL_BAR_STAGE_LOW (ButtonLarge toggles it; presentation only).
     pub bar_low: bool,
+    /// ToggleControlBar (F9) hid ControlBarParent and the special power shortcuts.
+    pub bar_hidden: bool,
     /// The sound sources of the ticks since the host last took them (presentation
     /// only).
     pub sounds: crate::sounds::Pending,
@@ -69,6 +71,7 @@ impl Playback {
                 .map(|(_, t)| t.clone()),
             control_bar: prepared.control_bar,
             bar_low: false,
+            bar_hidden: false,
             world: prepared.initial.clone(),
             initial: prepared.initial,
             tick_limit: prepared.tick_limit,

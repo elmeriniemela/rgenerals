@@ -45,7 +45,7 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| The original key map: E select matching, Ctrl+arrows next unit or worker, Ctrl+H hero, H Command Center, Space last radar event, S stop, Shift/Alt+digit add to or view a group, F1-F8 views, keypad camera, F9, F12, Ctrl+B beacons, Ctrl+C cheer | `CommandMap.ini`, `CommandXlat`, `SelectionXlat` | [VIEWER](VIEWER.md#playing) |
+| Keys: Space last radar event, F12 screenshot, Ctrl+B/Delete beacons, Ctrl+C cheer, Escape options menu, chat and diplomacy keys | `CommandMap.ini`, `CommandXlat` | [VIEWER](VIEWER.md#playing) |
 | Only the alternate mouse scheme (right click commands); the default left-click scheme is missing | `GlobalData::m_useAlternateMouse` | [VIEWER](VIEWER.md#playing) |
 | Waypoint paths of the selection drawn while Alt is held | `W3DWaypointBuffer::drawWaypoints` | [VIEWER](VIEWER.md#playing) |
 | Over-unit icons: the timed and remote charge icons and countdown, script emoticons and captions | `Drawable::drawBombed`, `drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |

@@ -43,7 +43,7 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 ```
 
 `skirmish-play-china.json`, `skirmish-play-gla.json` and `skirmish-play-green-pastures.json`
-play the other factions and map. Space pauses, WASD pans and the mouse wheel zooms;
+play the other factions and map. P pauses, the arrow keys pan and the mouse wheel zooms;
 [VIEWER](VIEWER.md) lists all controls.
 
 ## Test

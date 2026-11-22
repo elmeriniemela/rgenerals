@@ -80,6 +80,10 @@ struct App<'a> {
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
     groups: [Vec<u32>; 10],
+    /// SelectionXlat's last group key (logic frame, group) for the double-tap look.
+    last_group: Option<(u32, usize)>,
+    /// LookAtXlat's camera bookmarks (Ctrl+F1-F8 save, F1-F8 recall).
+    views: [Option<terrain::Location>; 8],
     /// The last left click, for double-click detection.
     last_click: Option<(Instant, u32)>,
     cursor_inside: bool,
@@ -527,7 +531,21 @@ impl App<'_> {
         self.press_slot(slot);
         true
     }
+    /// CREATE_TEAM (Ctrl+digit), SELECT_TEAM (digit), ADD_TEAM (Shift+digit) and
+    /// VIEW_TEAM (Alt+digit; group 0 is ignored, as in SelectionXlat). Pressing the
+    /// same select or add key again within 20 logic frames looks at the group's last
+    /// member instead.
     fn group_key(&mut self, digit: usize) {
+        let core = self.player.world.core();
+        let alive: Vec<u32> = self.groups[digit]
+            .iter()
+            .copied()
+            .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
+            .collect();
+        let last = alive
+            .last()
+            .and_then(|&id| core.object(id))
+            .map(|o| [o.position[0], o.position[1]]);
         if self.ctrl {
             // Player::processCreateTeamGameMessage moves the members out of other squads.
             let members = input::selection(&self.player);
@@ -535,21 +553,55 @@ impl App<'_> {
                 group.retain(|id| !members.contains(id));
             }
             self.groups[digit] = members;
-        } else {
-            let core = self.player.world.core();
-            let alive: Vec<u32> = self.groups[digit]
-                .iter()
-                .copied()
-                .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
-                .collect();
-            if !alive.is_empty() {
-                self.select(alive);
+            return;
+        }
+        if self.alt {
+            if digit >= 1
+                && let Some(at) = last
+            {
+                self.terrain.camera.set_look_at(at);
             }
+            return;
+        }
+        let now = self.player.world.tick();
+        let double = self
+            .last_group
+            .is_some_and(|(at, group)| group == digit && now.wrapping_sub(at) < 20);
+        self.last_group = Some((now, digit));
+        if double {
+            if let Some(at) = last {
+                self.terrain.camera.set_look_at(at);
+            }
+            return;
+        }
+        if self.shift {
+            // A selected structure is dropped first (the group force-attack exploit fix).
+            let selected = input::selection(&self.player);
+            let structure = selected
+                .first()
+                .and_then(|&id| core.object(id))
+                .is_some_and(|o| self.player.templates[o.template].is_kind_of("STRUCTURE"));
+            if structure {
+                self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+            }
+            if !alive.is_empty() {
+                self.send(rsage_sim::objects::Message::CreateSelectedGroup {
+                    new_group: false,
+                    objects: alive,
+                });
+            }
+        } else if !alive.is_empty() {
+            self.select(alive);
+        } else {
+            self.send(rsage_sim::objects::Message::DestroySelectedGroup);
         }
     }
-    fn focus(&mut self) {
-        let positions = presentation::positions(&self.player).unwrap_or_default();
-        self.terrain.focus_positions(&positions);
+    /// A keyboard selection that also looks at its unit.
+    fn select_and_look(&mut self, picked: Option<(rsage_sim::objects::Message, [f32; 2])>) {
+        if let Some((message, at)) = picked {
+            self.send(message);
+            self.terrain.camera.set_look_at(at);
+        }
     }
 }
 impl ApplicationHandler for App<'_> {
@@ -731,51 +783,104 @@ impl ApplicationHandler for App<'_> {
                     {
                         return;
                     }
-                    self.terrain.camera.key(code, down);
+                    // Ctrl+arrows cycle the selection instead of scrolling.
+                    if !(down && self.ctrl) {
+                        self.terrain.camera.key(code, down);
+                    }
                 }
                 if !down || event.repeat {
                     return;
                 }
-                let action = match event.physical_key {
-                    PhysicalKey::Code(KeyCode::KeyC) => {
-                        self.focus();
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
+                let (ctrl, shift) = (self.ctrl, self.shift);
+                use rsage_sim::objects::Message;
+                // CommandMap.ini; the viewer's own keys use Ctrl+Shift.
+                let action = match code {
+                    KeyCode::KeyE if !ctrl => {
+                        let view = &self.terrain;
+                        if let Some(message) = input::select_matching(view, &self.player) {
+                            self.send(message);
+                        }
                         None
                     }
-                    PhysicalKey::Code(KeyCode::KeyG) => {
+                    KeyCode::KeyQ | KeyCode::KeyW if !ctrl => {
+                        let aircraft = code == KeyCode::KeyW;
+                        for message in input::select_all(&self.terrain, &self.player, aircraft) {
+                            self.send(message);
+                        }
+                        None
+                    }
+                    KeyCode::KeyS if !ctrl => {
+                        if !input::selection(&self.player).is_empty() {
+                            self.send(Message::DoStop);
+                        }
+                        None
+                    }
+                    KeyCode::KeyH if ctrl => {
+                        self.select_and_look(input::select_hero(&self.player));
+                        None
+                    }
+                    KeyCode::KeyH => {
+                        if let Some(at) = input::command_center_view(&self.player) {
+                            self.terrain.camera.set_look_at(at);
+                        }
+                        None
+                    }
+                    KeyCode::ArrowRight
+                    | KeyCode::ArrowLeft
+                    | KeyCode::ArrowUp
+                    | KeyCode::ArrowDown
+                        if ctrl =>
+                    {
+                        let forward = matches!(code, KeyCode::ArrowRight | KeyCode::ArrowUp);
+                        let workers = matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown);
+                        self.select_and_look(input::cycle_selection(
+                            &self.player,
+                            forward,
+                            workers,
+                        ));
+                        None
+                    }
+                    KeyCode::Numpad5 => {
+                        self.terrain.reset_camera_angle();
+                        None
+                    }
+                    KeyCode::F9 => {
+                        self.player.bar_hidden = !self.player.bar_hidden;
+                        None
+                    }
+                    KeyCode::KeyF if ctrl && shift => {
+                        self.terrain.reveal = !self.terrain.reveal;
+                        self.terrain.invalidate_fog();
+                        None
+                    }
+                    KeyCode::KeyG if ctrl && shift => {
                         self.terrain.show_grid = !self.terrain.show_grid;
                         if let Some(renderer) = &mut self.renderer {
                             renderer.set_terrain(&self.terrain);
                         }
                         None
                     }
-                    PhysicalKey::Code(KeyCode::KeyF) => {
-                        self.terrain.reveal = !self.terrain.reveal;
-                        self.terrain.invalidate_fog();
-                        None
-                    }
-                    PhysicalKey::Code(KeyCode::KeyX) => {
-                        if !input::selection(&self.player).is_empty() {
-                            self.send(rsage_sim::objects::Message::DoStop);
-                        }
-                        None
-                    }
-                    PhysicalKey::Code(KeyCode::Delete) => {
-                        if !input::selection(&self.player).is_empty() {
-                            self.send(rsage_sim::objects::Message::Sell);
-                        }
-                        None
-                    }
-                    PhysicalKey::Code(code) if digit(code).is_some() => {
+                    KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
+                    code if digit(code).is_some() => {
                         self.group_key(digit(code).unwrap());
                         None
                     }
-                    PhysicalKey::Code(KeyCode::Space) => Some(Action::Pause),
-                    PhysicalKey::Code(KeyCode::ArrowRight) => Some(Action::Step),
-                    PhysicalKey::Code(KeyCode::F5) => Some(Action::Restart),
-                    PhysicalKey::Code(KeyCode::Equal | KeyCode::NumpadAdd) => Some(Action::Faster),
-                    PhysicalKey::Code(KeyCode::Minus | KeyCode::NumpadSubtract) => {
-                        Some(Action::Slower)
+                    code if function(code).is_some() => {
+                        let slot = function(code).unwrap();
+                        if ctrl {
+                            self.views[slot] = Some(self.terrain.camera.location());
+                        } else if let Some(at) = self.views[slot] {
+                            self.terrain.camera.set_location(at);
+                        }
+                        None
                     }
+                    KeyCode::Pause | KeyCode::KeyP => Some(Action::Pause),
+                    KeyCode::Period => Some(Action::Step),
+                    KeyCode::Equal | KeyCode::NumpadAdd => Some(Action::Faster),
+                    KeyCode::Minus | KeyCode::NumpadSubtract => Some(Action::Slower),
                     _ => None,
                 };
                 if let Some(action) = action {
@@ -1010,6 +1115,13 @@ fn letter(code: KeyCode) -> Option<char> {
     ];
     let index = KEYS.iter().position(|&k| k == code)?;
     Some((b'a' + index as u8) as char)
+}
+/// F1-F8 as a bookmark slot.
+fn function(code: KeyCode) -> Option<usize> {
+    use KeyCode::*;
+    [F1, F2, F3, F4, F5, F6, F7, F8]
+        .iter()
+        .position(|&k| k == code)
 }
 fn digit(code: KeyCode) -> Option<usize> {
     use KeyCode::*;
@@ -1736,6 +1848,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         options: None,
         volume_drag: None,
         groups: Default::default(),
+        last_group: None,
+        views: [None; 8],
         last_click: None,
         cursor_inside: false,
         focused: false,
@@ -1894,6 +2008,90 @@ mod installed_shadow_poses {
 mod installed_team_preparation {
     /// Local integration: the displayed missile pips follow getRemainingAmmo
     /// through firing, an interrupted attack, an empty clip and reload completion.
+    /// Source-derived/local integration: CommandMap.ini's selection keys. Ctrl+Right
+    /// walks to newer mobile units and wraps; Ctrl+Up takes the dozer; Q selects every
+    /// non-dozer unit and W only aircraft; E adds the selection's template; H looks at
+    /// the Command Center.
+    #[test]
+    fn original_selection_keys() {
+        use crate::input;
+        use rsage_sim::objects::Message;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let units = [
+            "AmericaCommandCenter",
+            "AmericaVehicleDozer",
+            "AmericaInfantryRanger",
+            "AmericaInfantryRanger",
+            "AmericaVehicleComanche",
+        ];
+        let objects: Vec<_> = units
+            .iter()
+            .enumerate()
+            .map(|(i, unit)| {
+                serde_json::json!({
+                    "id": i + 1, "player": 1, "unit": unit,
+                    "position": [500.0 + i as f32 * 80.0, 600.0, 40.0], "module_tags": null,
+                    "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+                })
+            })
+            .collect();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": objects, "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let view = crate::terrain::View::new(map, None);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.single_step();
+        let apply = |player: &mut crate::playback::Playback, message: Message| {
+            input::send(player, message).unwrap();
+            player.single_step();
+        };
+        let selected = |player: &crate::playback::Playback| input::selection(player);
+        // Nothing selected: the oldest mobile unit, then newer ones, wrapping.
+        for expected in [2, 3, 4, 5, 2] {
+            let (message, _) = input::cycle_selection(&player, true, false).unwrap();
+            apply(&mut player, message);
+            assert_eq!(selected(&player), vec![expected]);
+        }
+        let (message, _) = input::cycle_selection(&player, false, false).unwrap();
+        apply(&mut player, message);
+        assert_eq!(selected(&player), vec![5]);
+        let (message, _) = input::cycle_selection(&player, true, true).unwrap();
+        apply(&mut player, message);
+        assert_eq!(selected(&player), vec![2]);
+        for message in input::select_all(&view, &player, false) {
+            apply(&mut player, message);
+        }
+        let mut all = selected(&player);
+        all.sort_unstable();
+        assert_eq!(all, vec![3, 4, 5]);
+        for message in input::select_all(&view, &player, true) {
+            apply(&mut player, message);
+        }
+        assert_eq!(selected(&player), vec![5]);
+        apply(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![3],
+            },
+        );
+        let message = input::select_matching(&view, &player).unwrap();
+        apply(&mut player, message);
+        let mut rangers = selected(&player);
+        rangers.sort_unstable();
+        assert_eq!(rangers, vec![3, 4]);
+        assert_eq!(input::command_center_view(&player), Some([500.0, 600.0]));
+    }
     #[test]
     fn comanche_ammo_pips_follow_the_missile_clip() {
         let Some(profile) = rsage_assets::profile::local() else {
