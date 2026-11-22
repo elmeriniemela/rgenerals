@@ -40,7 +40,7 @@ Three variants stand for modules without their own port:
   the OCL, cleanup-area, spy-vision and SpecialAbility special powers,
   `SpecialPowerCreate`, the default and supply-center production exits, supply
   warehouse and center registration (the dock hub), `DeliverPayloadAIUpdate`,
-  `ParachuteContain`, bomb `HeightDieUpdate`, `SquishCollide` and
+  `ParachuteContain`, `SquishCollide` and
   `SubdualDamageHelper` (ActiveBody heals subdual damage). The factory's `DELEGATED`
   list is the only place that names them; it gives each a `Delegate` role, and the
   world reads the variant and role, never the name.

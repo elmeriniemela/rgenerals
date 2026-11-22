@@ -889,8 +889,51 @@ fn stealth_fighter_sortie() {
     }));
 }
 
+/// A rank 8 player buys the Fuel Air Bomb and drops it on an enemy Ranger and Crusader.
+/// The bomb leaves the B-52 with its velocity (KeepContainerVelocityOnExit) and glides
+/// on to the target; HeightDieUpdate kills it 50 above the ground and its gas, 40
+/// above the ground, dies right after; the gas's SlowDeathBehavior detonates about a
+/// second later and kills both (after its MIDPOINT flame weapon).
+#[test]
+fn fuel_air_bomb_detonates_over_its_target() {
+    let script = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 250, "object": 910, "see": "The bomb is away, short of the target", "unit": "DaisyCutterBomb", "near": [1523, 737], "within": 2},
+            {"tick": 325, "object": 910, "see": "and carries the B-52's speed over it", "near": [1620, 999], "within": 2},
+            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1631, 1029], "within": 2, "health": 1},
+            {"tick": 364, "object": 911, "see": "and dies at its own target height", "health": 0},
+            {"tick": 380, "object": 902, "see": "Only its midpoint flame has singed the Ranger", "health": 172.5},
+            {"tick": 400, "object": 902, "see": "which kills it", "dead": true},
+            {"tick": 400, "object": 903, "see": "and the Crusader", "dead": true},
+        ],
+    }));
+}
+
 /// A rank 8 player (PLAYER_SET_RANKLEVEL) buys Leaflet Drop and drops it on an enemy
-/// Ranger and Crusader. The B-52's canister falls until HeightDieUpdate kills it; its
+/// Ranger and Crusader. The canister keeps the B-52's velocity
+/// (KeepContainerVelocityOnExit) and falls near the target until HeightDieUpdate kills
+/// it 5 above the ground; its
 /// LeafletDropBehavior then disables both (DISABLED_EMP) for 20 seconds, so an order to
 /// move is ignored until the disable ends. The canister's death also completes the power for
 /// PLAYER_COMPLETED_SPECIAL_POWER, whose script pays one credit.
@@ -929,8 +972,9 @@ fn leaflet_drop_disables_enemies() {
             [1301, 2, {"type": "do_move_to", "position": [1650.0, 1400.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 366, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
-            {"tick": 368, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
+            {"tick": 375, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
+            {"tick": 375, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1629, 1023], "within": 2},
+            {"tick": 377, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
             {"tick": 800, "object": 903, "see": "Disabled, the Crusader ignores the move order", "state": "AI_IDLE", "near": [1655, 1005], "within": 1},
             {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
             {"tick": 1300, "object": 903, "see": "Ending the disable does not replay the rejected order", "state": "AI_IDLE"},

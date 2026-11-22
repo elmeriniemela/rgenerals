@@ -106,3 +106,25 @@ fn captured_structure_changes_whose_sight_it_gives() {
         ],
     }));
 }
+
+/// isLocationLegalToBuild's SHROUD_REVEALED: a player's dozer cannot build where the
+/// player does not see right now. A plant ordered 500 away, in the fog, is refused
+/// unpaid; one beside the dozer is paid for and started.
+#[test]
+fn structures_cannot_be_placed_in_fog() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, 1, "AmericaVehicleDozer", [500.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [10, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [1000, 500, 0], "angle": 0}],
+            [20, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [620, 500, 0], "angle": 0}],
+        ],
+        "expect": [
+            {"tick": 15, "object": 1, "see": "The fogged site is refused", "state": "AI_IDLE", "money": 10000},
+            {"tick": 25, "object": 2, "see": "The site in sight is paid for", "unit": "AmericaPowerPlant", "near": [620, 500], "within": 1, "money": 9200},
+        ],
+    }));
+}

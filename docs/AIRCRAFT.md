@@ -237,9 +237,21 @@ also absent.
 
 `objects/payload.rs` ports the `DeliverPayload` nugget and `DeliverPayloadAIUpdate`'s
 states (approach, delivering, consider new approach, recover from off map, head off map),
-`ParachuteContain`, `HeightDieUpdate` for bombs, and weapons fired by name
+`ParachuteContain`, `HeightDieUpdate`, and weapons fired by name
 (`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, the `FireWeapon` nugget). Stock
-Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. Subset: flight is
+Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. The B-52's
+`TransportContain` releases a payload facing like it (`OrientLikeContainerOnExit`) with
+its velocity times the payload's mass as a motive force (`KeepContainerVelocityOnExit`;
+the kinematic flight's frame movement), so a Fuel Air bomb or Leaflet canister glides on
+to the target. `HeightDieUpdate` kills its object, after InitialDelay and outside any
+container, once it is below TargetHeight above the terrain (with
+TargetHeightIncludesStructures, the bridge deck under it or the tallest structure within
+its bounding circle) and, with OnlyWhenMovingDown, lower than last frame;
+SnapToGroundOnDeath (or being below the terrain) puts it on the ground. The Fuel Air
+bomb dies 50 above the ground; its gas, created there, dies at 40 and its
+SlowDeathBehavior detonates. Evidence: `aircraft::fuel_air_bomb_detonates_over_its_target`.
+Not ported: the exit pitch rate (`ExitPitchRate`) and
+DestroyAttachedParticlesAtHeight (presentation). Subset: flight is
 kinematic (the transport's locomotor speed, turn rate and preferred height, no physics,
 banking or dives), parachutes descend at the locomotor's speeds without sway or sway bones,
 temp weapons deal blast damage at once. `update`'s dive logic runs after the states:
@@ -320,7 +332,7 @@ only the portable-only configuration without PayloadTemplateName is enabled here
 The B-52 drops a `LeafletContainer` (its `Locomotor = SET_NORMAL None` is an empty set, as
 in `parseLocomotorSet`). `LeafletDropBehavior` takes its start frame (creation + Delay)
 and, before it, its update sleeps forever, so the stock canister acts only in `onDie`
-when `HeightDieUpdate` kills it: `doDisableAttack` gives every enemy INFANTRY or VEHICLE
+when `HeightDieUpdate` kills it 5 above the ground: `doDisableAttack` gives every enemy INFANTRY or VEHICLE
 within AffectRadius (bounding sphere, from the canister's position) DISABLED_EMP for
 DisabledDuration. A disabled unit keeps its existing orders but does not run them;
 `Object::isMobile` rejects new move orders until recovery. Evidence:

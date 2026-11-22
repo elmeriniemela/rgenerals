@@ -96,6 +96,8 @@ pub struct ControlBar {
     pub anims: BTreeMap<String, Vec<Entry>>,
     /// GameData `AmmoPipWorldOffset` (X, Y, Z) and `AmmoPipScreenOffset` (X, Y).
     pub ammo_pip_offsets: ([f32; 3], [f32; 2]),
+    /// GameData `ContainerPipWorldOffset` and `ContainerPipScreenOffset`.
+    pub container_pip_offsets: ([f32; 3], [f32; 2]),
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
 const INTERFACE_TEXT: [&str; 12] = [
@@ -1304,7 +1306,7 @@ impl Store {
             bar.anims
                 .insert(block.name().to_owned(), block.fields.clone());
         }
-        let reals = |key| {
+        let reals = |key: &str| {
             self.catalog
                 .of_kind("GameData")
                 .flat_map(|b| &b.fields)
@@ -1316,11 +1318,15 @@ impl Store {
                 })
                 .unwrap_or_default()
         };
-        let (world, screen) = (reals("AmmoPipWorldOffset"), reals("AmmoPipScreenOffset"));
-        bar.ammo_pip_offsets = (
-            std::array::from_fn(|i| world.get(i).copied().unwrap_or(0.0)),
-            std::array::from_fn(|i| screen.get(i).copied().unwrap_or(0.0)),
-        );
+        let offsets = |world: &str, screen: &str| {
+            let (world, screen) = (reals(world), reals(screen));
+            (
+                std::array::from_fn(|i| world.get(i).copied().unwrap_or(0.0)),
+                std::array::from_fn(|i| screen.get(i).copied().unwrap_or(0.0)),
+            )
+        };
+        bar.ammo_pip_offsets = offsets("AmmoPipWorldOffset", "AmmoPipScreenOffset");
+        bar.container_pip_offsets = offsets("ContainerPipWorldOffset", "ContainerPipScreenOffset");
         for block in self.catalog.of_kind("CommandButton") {
             if let Some(image) = block
                 .fields

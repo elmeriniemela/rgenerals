@@ -662,6 +662,20 @@ fn border_color(scheme: Option<&Scheme>, player: &Playback, button: &str) -> Opt
     };
     scheme?.color(key)
 }
+/// `ControlBar::calculateVeterancyOverlayForObject`: the rank chevron, none for regulars.
+fn veterancy_overlay(player: &Playback, id: u32) -> Option<&'static str> {
+    match player
+        .world
+        .core()
+        .veterancy_of(id)
+        .map_or(0, |(_, level)| level)
+    {
+        1 => Some("SSChevron1L"),
+        2 => Some("SSChevron2L"),
+        3 => Some("SSChevron3L"),
+        _ => None,
+    }
+}
 pub(crate) fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a str> {
     if slot.button.command == "EXIT_CONTAINER" {
         let rider = player.world.core().object(slot.rider?)?;
@@ -695,6 +709,12 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
             border_color(scheme, player, &slot.button.name),
             None,
         );
+        // populateInvDataCallback: a rider's slot shows its veterancy chevron.
+        if slot.button.command == "EXIT_CONTAINER"
+            && let Some(rider) = slot.rider
+        {
+            hud.image(c, veterancy_overlay(player, rider), at);
+        }
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, false));
         }
@@ -820,13 +840,7 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
     if let Some(w) = window(player, &format!("{BAR}CameoWindow")) {
         let at = rect(w);
         hud.image(c, bar.portraits.get(template).map(String::as_str), at);
-        let chevron = match core.veterancy_of(id).map_or(0, |(_, level)| level) {
-            1 => Some("SSChevron1L"),
-            2 => Some("SSChevron2L"),
-            3 => Some("SSChevron3L"),
-            _ => None,
-        };
-        hud.image(c, chevron, at);
+        hud.image(c, veterancy_overlay(player, id), at);
     }
     for (slot, upgrade) in bar.upgrade_cameos.get(template).into_iter().flatten() {
         let Some(w) = window(player, &format!("{BAR}UnitUpgrade{slot}")) else {
@@ -1347,14 +1361,19 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         ids.push(id);
     }
-    // Drawable::drawIconUI order: health bar, healing icon, then ammo pips.
+    // Drawable::drawIconUI order: health bar, healing icon, ammo and container pips,
+    // then veterancy over them.
     for &id in &ids {
         health_bar(c, player, view, id);
     }
+    construct_percents(c, hud, view);
     healing_icons(c, hud, view);
+    disabled_icons(c, hud, view);
     for &id in &ids {
         ammo_pips(c, hud, view, id);
+        container_pips(c, hud, view, id);
     }
+    veterancy_icons(c, hud, view);
     // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
     for id in crate::input::selection(player) {
         if let Some(digit) = hud.groups.iter().position(|g| g.contains(&id)) {
@@ -1568,6 +1587,193 @@ fn ammo_pips(c: &mut Canvas, hud: &Hud, view: &View, id: u32) {
             [1.0; 3],
         );
         x += w + 1.0;
+    }
+}
+/// `Drawable::drawConstructPercent` for every drawn structure under construction and not
+/// sold: CONTROLBAR:UnderConstructionDesc, white with a black drop shadow, centered on the
+/// geometry's center.
+fn construct_percents(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    let Some(report) = core.construction_report() else {
+        return;
+    };
+    let format = player
+        .control_bar
+        .text
+        .get("controlbar:underconstructiondesc")
+        .map_or("%.0f%%", String::as_str);
+    for (&id, site) in &report.sites {
+        let Some(o) = core.object(id) else { continue };
+        if !site.under_construction
+            || o.sold()
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let height = core.object_height(id).unwrap_or(0.0);
+        let Some(g) = core
+            .partition()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.geometry)
+        else {
+            continue;
+        };
+        let center = rsage_sim::projectile::bounds(g.shape, g.major, g.minor, height).center;
+        let Some(at) = view
+            .camera
+            .project([o.position[0], o.position[2] + center, o.position[1]])
+        else {
+            continue;
+        };
+        let size = HEIGHT / view.camera.screen[1];
+        let text = printf(format, &[f64::from(site.percent)]);
+        c.text_dropped(
+            at[0] - text_width(&text, size) / 2.0,
+            at[1],
+            size,
+            &text,
+            TEXT,
+        );
+    }
+}
+/// `Drawable::drawDisabled`: the looping Disabled lightning on the health box's left,
+/// standing on it, while DISABLED_HACKED, PARALYZED, EMP, SUBDUED or UNDERPOWERED. The
+/// animation runs from the logic clock rather than from the icon's creation.
+fn disabled_icons(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    let Some(anim) = crate::ui_art::Anim::of(&player.control_bar, "Disabled") else {
+        return;
+    };
+    for o in core.objects() {
+        let d = o.disabled_types(tick);
+        if !(d.hacked || d.paralyzed || d.emp || d.subdued || d.underpowered)
+            || o.actor.health <= 0.0
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let Some((origin, _, scale)) = health_region(player, view, o.actor.id) else {
+            continue;
+        };
+        let frame = anim.frame(0, tick / anim.delay.max(1));
+        let Some(region) = hud.art(anim.images[frame]) else {
+            continue;
+        };
+        let [w, h] = region.size;
+        c.image(
+            [
+                origin[0] * scale[0],
+                (origin[1] - h) * scale[1],
+                w * scale[0],
+                h * scale[1],
+            ],
+            region.uv,
+            [1.0; 3],
+        );
+    }
+}
+/// `Drawable::drawContained` for the local player's selected or moused-over, non-empty
+/// container: getContainMax pips (`getContainerPipsToShow`), left-aligned with the
+/// health box, one pixel apart, at GameData's ContainerPipWorldOffset above the
+/// object's top and ContainerPipScreenOffset bounding spheres down. Full pips are
+/// tinted green for the infantry riders, then blue; empty ones sit a pixel lower.
+fn container_pips(c: &mut Canvas, hud: &Hud, view: &View, id: u32) {
+    let player = hud.player;
+    let core = player.world.core();
+    let (Some(o), Some((origin, _, scale)), Some((total, full, infantry))) = (
+        core.object(id),
+        health_region(player, view, id),
+        core.container_pips(id),
+    ) else {
+        return;
+    };
+    if player.local != Some(o.actor.player) || o.actor.health <= 0.0 || full == 0 {
+        return;
+    }
+    let (Some(full_image), Some(empty_image), Some(g)) = (
+        hud.art("SCPPipFull"),
+        hud.art("SCPPipEmpty"),
+        core.partition()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.geometry),
+    ) else {
+        return;
+    };
+    let (world, screen) = player.control_bar.container_pip_offsets;
+    let height = core.object_height(id).unwrap_or(0.0);
+    let Some(center) = view.camera.project([
+        o.position[0] + world[0],
+        o.position[2] + world[2] + height,
+        o.position[1] + world[1],
+    ]) else {
+        return;
+    };
+    let sphere = rsage_sim::projectile::bounds(g.shape, g.major, g.minor, height).sphere;
+    let [w, h] = empty_image.size;
+    let mut x = origin[0];
+    let y = center[1] / scale[1] + (screen[1] * sphere).trunc();
+    for i in 0..total {
+        let (region, dy, tint) = if i < full {
+            let tint = if i < infantry {
+                [0.0, 1.0, 0.0]
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            (full_image, 0.0, tint)
+        } else {
+            (empty_image, 1.0, [1.0; 3])
+        };
+        c.image(
+            [
+                x * scale[0],
+                (y + dy) * scale[1],
+                w * scale[0],
+                h * scale[1],
+            ],
+            region.uv,
+            tint,
+        );
+        x += w + 1.0;
+    }
+}
+/// `Drawable::drawVeterancy` for every drawn, living object with a rank: SCVeter1-3 at
+/// its own size, its top-left corner a pixel right of and below the health box
+/// position plus 1.3 x half the zoomed box width (drawn last, over the pips).
+fn veterancy_icons(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    for o in core.objects() {
+        let id = o.actor.id;
+        let image = match core.veterancy_of(id).map_or(0, |(_, level)| level) {
+            1 => "SCVeter1",
+            2 => "SCVeter2",
+            3 => "SCVeter3",
+            _ => continue,
+        };
+        if o.actor.health <= 0.0
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let (Some(region), Some((origin, width, scale))) =
+            (hud.art(image), health_region(player, view, id))
+        else {
+            continue;
+        };
+        let x = origin[0] + width * 0.45 + width * 1.3 * 0.5 + 1.0;
+        let y = origin[1] + 1.5 + 1.0;
+        let [w, h] = region.size;
+        c.image(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0; 3],
+        );
     }
 }
 /// `W3DLeftHUDDraw` and `W3DRadar::draw` inside LeftHUD's one-pixel frame while the

@@ -34,6 +34,12 @@ pub struct TransportData {
     pub destroy_riders_not_free: bool,
     pub exit_paths: i32,
     pub go_aggressive: bool,
+    /// `KeepContainerVelocityOnExit`: a rider leaves with the container's velocity.
+    #[serde(default)]
+    pub keep_velocity: bool,
+    /// `OrientLikeContainerOnExit`.
+    #[serde(default)]
+    pub orient_like_container: bool,
     pub reset_mood: bool,
     /// Pristine (start, end) positions of the exit-path bones, path 1 first
     /// (host-prepared from the model; empty when the bones are missing).
@@ -192,6 +198,30 @@ impl World {
     /// `getContainMax`: the transport's slot capacity.
     pub fn contain_max(&self, id: u32) -> Option<i32> {
         Some(self.transport_data(self.index(id)?)?.slots)
+    }
+    /// `ContainModuleInterface::getContainerPipsToShow` for `Drawable::drawContained`:
+    /// (getContainMax, getContainCount + getExtraSlotsInUse, the INFANTRY riders).
+    /// RiderChangeContain shows none.
+    pub fn container_pips(&self, id: u32) -> Option<(i32, i32, i32)> {
+        let o = self.object(id)?;
+        let data = Self::transport_data_of(o)?;
+        if !data.rider_change.is_empty() {
+            return None;
+        }
+        let state = self.object(self.tunnel_primary(id))?.contain.as_ref()?;
+        let infantry = state
+            .riders
+            .iter()
+            .filter(|&&r| {
+                self.object(r)
+                    .is_some_and(|r| self.templates[r.template].is_kind_of("INFANTRY"))
+            })
+            .count() as i32;
+        Some((
+            data.slots,
+            state.riders.len() as i32 + state.extra_slots,
+            infantry,
+        ))
     }
     /// The riders of a container, in contain-list order.
     pub fn riders(&self, id: u32) -> Vec<u32> {
@@ -1285,6 +1315,34 @@ impl World {
     }
     /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
     /// container scatters the rider.
+    /// TransportContain::onRemoving's KeepContainerVelocityOnExit: the rider gets the
+    /// container's velocity times its own mass as a motive force (the kinematic
+    /// delivery flight's frame movement for a payload transport). The exit pitch rate
+    /// is presentation here.
+    fn keep_container_velocity(&mut self, container: u32, rider: u32) {
+        let velocity = match self.flights.get(&container) {
+            Some(f) => f.velocity,
+            None => match self.physics.get(&container) {
+                Some((_, p)) => p.snapshot().velocity,
+                None => return,
+            },
+        };
+        let Some(angle) = self.object(rider).map(|o| o.angle) else {
+            return;
+        };
+        let now = self.tick;
+        if let Some((_, physics)) = self.physics.get_mut(&rider) {
+            let mass = physics.definition().mass;
+            let _ = physics.apply_motive_force(
+                velocity.map(|v| v * mass),
+                [
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ],
+                now,
+            );
+        }
+    }
     pub(super) fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
@@ -1333,6 +1391,13 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        if data.as_ref().is_some_and(|d| d.orient_like_container) {
+            let angle = self.objects[ci].as_ref().unwrap().angle;
+            let _ = self.set_orientation(rider, angle);
+        }
+        if data.as_ref().is_some_and(|d| d.keep_velocity) {
+            self.keep_container_velocity(container, rider);
+        }
         if parachute {
             self.wake_falling_rider(rider, false);
         }

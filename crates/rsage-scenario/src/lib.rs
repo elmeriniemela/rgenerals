@@ -942,6 +942,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::CrushDie { .. } => ("CrushDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
+                ModuleData::HeightDie { .. } => ("HeightDieUpdate", true),
                 ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),
                 ModuleData::SpectreDeployment { .. } => ("SpectreGunshipDeploymentUpdate", true),
                 ModuleData::HelixPortable { .. } => ("HelixContain", true),

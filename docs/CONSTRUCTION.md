@@ -30,7 +30,11 @@ factory (including module constructor random draws and wake frames). A site star
 percent and awaiting construction. Creation withdraws its cost. Placement checks
 original narrow collisions, structure bib/factory-exit overlaps, quick reachability,
 30/10-unit footprint samples, restricted tiles, cliffs/water, map edges and height
-variation. Rectangle collision retains the original corner-only overlap quirk.
+variation. Rectangle collision retains the original corner-only overlap quirk. A human
+player's placement and dozer construct also pass `SHROUD_REVEALED`: the site's cell must
+be clear to the player now, so a structure cannot be placed in the fog
+(`fog::structures_cannot_be_placed_in_fog`); the AI's construct skips it, as in
+`DozerAIUpdate::construct`.
 
 TerrainLogic's BOX flattening keeps the original rotated corners,
 triangle tests, `j=0` scan, average rounding, center cap and lower-only 3x3 writes; the

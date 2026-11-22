@@ -869,7 +869,6 @@ const DELEGATED: &[&str] = &[
     "SupplyWarehouseCreate",
     "SupplyCenterCreate",
     "DeliverPayloadAIUpdate",
-    "HeightDieUpdate",
     "SquishCollide",
 ];
 
@@ -1168,6 +1167,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 delay: uint(fields, "Delay", 1),
                 disabled: uint(fields, "DisabledDuration", 0),
                 radius: real(fields, "AffectRadius", 60.0),
+            },
+            "HeightDieUpdate" => ModuleData::HeightDie {
+                tag,
+                target_height: real(fields, "TargetHeight", 0.0),
+                includes_structures: boolean(fields, "TargetHeightIncludesStructures", false),
+                only_moving_down: boolean(fields, "OnlyWhenMovingDown", false),
+                snap_to_ground: boolean(fields, "SnapToGroundOnDeath", false),
+                initial_delay: uint(fields, "InitialDelay", 0),
             },
             "CommandButtonHuntUpdate" => ModuleData::CommandButtonHunt {
                 tag,
@@ -1778,8 +1785,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 42] = [
+                const PORTED: [&str; 44] = [
                     "PayloadTemplateName",
+                    "KeepContainerVelocityOnExit",
+                    "OrientLikeContainerOnExit",
                     "ExperienceSinkForRider",
                     "DelayExitInAir",
                     "DestroyRidersWhoAreNotFreeToExit",
@@ -1854,6 +1863,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         ),
                         exit_paths: int(fields, "NumberOfExitPaths", 1),
                         go_aggressive: boolean(fields, "GoAggressiveOnExit", false),
+                        keep_velocity: boolean(fields, "KeepContainerVelocityOnExit", false),
+                        orient_like_container: boolean(fields, "OrientLikeContainerOnExit", false),
                         reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),
                         exit_bones: vec![],
                         fire_points: vec![],
@@ -2200,7 +2211,6 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         name: name.into(),
                         role: match name {
                             "SquishCollide" => Delegate::SquishCollide,
-                            "HeightDieUpdate" => Delegate::HeightDie,
                             _ => Delegate::Data,
                         },
                     }

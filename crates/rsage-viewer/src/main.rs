@@ -2049,6 +2049,10 @@ mod installed_team_preparation {
             player.single_step();
         }
         assert_eq!(player.world.core().riders(6).len(), 2);
+        // getContainerPipsToShow: ContainMax pips, both riders infantry.
+        let (total, full, infantry) = player.world.core().container_pips(6).unwrap();
+        assert_eq!((full, infantry), (2, 2));
+        assert!(total >= full);
         input::send(
             &mut player,
             Message::CreateSelectedGroup {

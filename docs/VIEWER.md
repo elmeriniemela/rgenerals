@@ -321,9 +321,15 @@ the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
 warning lines, observer and OCL-timer windows, superweapon countdown timers, floating
 cash text (`addFloatingText`) and the game shell (menus, skirmish lobby, options and
-pause menu, score screen, diplomacy, chat) are not ported. Of `Drawable::drawIconUI`
-only the health bar, healing icon and ammo pips are drawn; veterancy chevrons, container
-pips, battle plan, construction percent and disabled icons are not.
+pause menu, score screen, diplomacy, chat) are not ported. `Drawable::drawIconUI` draws,
+in its order, the health bar, the construction percent of every visible site, the
+healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
+the local player's ammo and container pips (`getContainerPipsToShow`: green for
+infantry, blue for other riders) under the selected or moused-over health bar, and
+the veterancy chevron (SCVeter1-3) of every visible ranked object, last. Battle plan
+icons are disabled for multiplayer in the original too. The timed and remote charge
+icons, emoticons and captions are not drawn. A container's EXIT_CONTAINER buttons and
+the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject`).
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
 visible live warehouses report them, so fogged buildings cannot reveal harvesting.

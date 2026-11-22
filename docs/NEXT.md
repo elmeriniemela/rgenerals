@@ -7,11 +7,9 @@ the following task changes.
 ## Outcome
 
 The user's play-test found the skirmish close to the original. Port every remaining
-row of [PARITY](PARITY.md), biggest player-noticeable gap first, and fix the user's
-play-test reports before the table: building placement in fog, veterancy of
-garrisoned units, transport pips under the health bar, and the Leaflet Drop and Fuel
-Air Bomb powers having no effect. Trace the original call sites before changing
-behavior (D32 in [DECISIONS](DECISIONS.md)).
+row of [PARITY](PARITY.md), biggest player-noticeable gap first; fix new play-test
+reports before the table. Trace the original call sites before changing behavior (D32
+in [DECISIONS](DECISIONS.md)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json

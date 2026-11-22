@@ -33,7 +33,7 @@ pub(super) struct Flight {
     previous_distance_squared: f32,
     dive: Dive,
     /// The last frame's movement (the kinematic flight's physics velocity).
-    velocity: [f32; 3],
+    pub(super) velocity: [f32; 3],
 }
 /// DeliverPayloadAIUpdate's m_diveState.
 #[derive(Debug, Clone, Copy, PartialEq)]

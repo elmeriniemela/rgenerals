@@ -234,7 +234,8 @@ impl World {
         };
         self.construction.is_some()
             && self
-                .legal_build(o.actor.player, Some(builder), template, p, angle)
+                .shroud_revealed(o.actor.player, p)
+                .and_then(|_| self.legal_build(o.actor.player, Some(builder), template, p, angle))
                 .is_ok()
     }
     /// BuildAssistant::canMakeUnit's money test: CANMAKE_NO_MONEY when the player has

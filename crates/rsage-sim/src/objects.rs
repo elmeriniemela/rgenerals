@@ -36,6 +36,7 @@ pub mod battle_plan;
 pub mod body;
 pub mod cleanup;
 pub mod countermeasures;
+mod height_die;
 mod leaflet;
 mod missile;
 mod ocl;
@@ -283,6 +284,18 @@ pub enum ModuleData {
         delay: u32,
         disabled: u32,
         radius: f32,
+    },
+    /// HeightDieUpdate: the object dies once it falls below its target height. See
+    /// docs/AIRCRAFT.md#payload-delivery.
+    HeightDie {
+        tag: String,
+        /// TargetHeight above the terrain (or bridge deck).
+        target_height: f32,
+        includes_structures: bool,
+        only_moving_down: bool,
+        snap_to_ground: bool,
+        /// InitialDelay in frames.
+        initial_delay: u32,
     },
     /// SpectreGunshipDeploymentUpdate: the Command Center deployment module.
     SpectreDeployment {
@@ -633,8 +646,6 @@ pub enum Delegate {
     Data,
     /// `SquishCollide`: the object can be crushed (`objects/collide.rs`).
     SquishCollide,
-    /// `HeightDieUpdate`: a falling bomb dies at the ground.
-    HeightDie,
 }
 impl ModuleData {
     pub fn tag(&self) -> &str {
@@ -669,6 +680,7 @@ impl ModuleData {
             | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
             | Self::LeafletDrop { tag, .. }
+            | Self::HeightDie { tag, .. }
             | Self::SpectreDeployment { tag, .. }
             | Self::SpectreGunship { tag, .. }
             | Self::HelixPortable { tag }
@@ -1409,6 +1421,8 @@ pub struct Object {
     emp_until: u32,
     /// LeafletDropBehavior's `m_startFrame`.
     leaflet_start: u32,
+    /// HeightDieUpdate's state.
+    height_die: height_die::State,
     spectre: Option<spectre::Run>,
     portable_rider: Option<u32>,
     /// SmartBombTargetHomingUpdate's m_target once received.
@@ -1703,6 +1717,10 @@ impl Object {
             subdued: self.subdued,
             unmanned: self.unmanned,
         }
+    }
+    /// OBJECT_STATUS_SOLD.
+    pub fn sold(&self) -> bool {
+        self.sold
     }
     /// DISABLED_HACKED (the viewer's disabled tint).
     pub fn hacked(&self) -> bool {
@@ -3042,6 +3060,7 @@ impl World {
             paralyzed_until: 0,
             emp_until: 0,
             leaflet_start: 0,
+            height_die: Default::default(),
             spectre: None,
             portable_rider: None,
             homing_target: None,
@@ -6222,6 +6241,7 @@ impl World {
                     self.update_command_button_hunt(index, slot)
                 }
                 ModuleData::LeafletDrop { .. } => self.update_leaflet_drop(index, slot),
+                ModuleData::HeightDie { .. } => self.update_height_die(index, slot),
                 ModuleData::SpectreGunship { .. } => self.update_spectre(index, slot),
                 ModuleData::HelixPortable { .. } => self.update_helix_portable(index),
                 ModuleData::SpectreDeployment { .. } => {
@@ -6514,42 +6534,15 @@ impl World {
             self.set_orientation(id, refreshed_angle)
                 .expect("physics transform yaw");
         }
-        if result.landed {
-            if projectile {
-                // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
-                if self.missile(id).is_some() {
-                    self.missile_collide(id, None, emit);
-                } else {
-                    self.projectile_collide(id, None, emit);
-                }
-            } else if !self.objects[index]
-                .as_ref()
-                .unwrap()
-                .modules
-                .iter()
-                .any(|m| matches!(m, ModuleData::InactiveBody { .. }))
-            {
-                // HeightDieUpdate: a falling bomb dies at its target height, the ground.
-                let height_die = self.objects[index]
-                    .as_ref()
-                    .unwrap()
-                    .modules
-                    .iter()
-                    .any(|m| {
-                        matches!(
-                            m,
-                            ModuleData::Delegated {
-                                role: Delegate::HeightDie,
-                                ..
-                            }
-                        )
-                    });
-                if height_die {
-                    self.kill_object(id);
-                }
-                // obj->onCollide(NULL): every collide module but ParachuteContain
-                // ignores the ground, and a parachute lands through its own update;
-                // doBounceSound is audio.
+        // obj->onCollide(NULL) for anything else: every collide module but
+        // ParachuteContain ignores the ground, and a parachute lands through its own
+        // update; doBounceSound is audio.
+        if result.landed && projectile {
+            // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
+            if self.missile(id).is_some() {
+                self.missile_collide(id, None, emit);
+            } else {
+                self.projectile_collide(id, None, emit);
             }
         }
         if result.kill
@@ -9023,6 +9016,11 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             radius,
             ..
         } => update && *delay < 1 << 30 && *disabled < 1 << 30 && radius.is_finite(),
+        ModuleData::HeightDie {
+            target_height,
+            initial_delay,
+            ..
+        } => update && *initial_delay < 1 << 30 && target_height.is_finite(),
         ModuleData::Stub { name, .. } | ModuleData::Delegated { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

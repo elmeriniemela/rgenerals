@@ -6,7 +6,7 @@ pub const SIZE: u32 = 2048;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,
 /// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`).
-const FIXED: [&str; 16] = [
+const FIXED: [&str; 21] = [
     "Cameo_hilited",
     "Cameo_push",
     "PowerPointY",
@@ -23,9 +23,15 @@ const FIXED: [&str; 16] = [
     "HeroReticle",
     "SCPAmmoFull",
     "SCPAmmoEmpty",
+    "SCPPipFull",
+    "SCPPipEmpty",
+    "SCVeter1",
+    "SCVeter2",
+    "SCVeter3",
 ];
-/// `Drawable::initStaticImages`' healing icon animations (`TheDrawableIconNames`).
-pub const HEAL_ICONS: [&str; 3] = ["DefaultHeal", "StructureHeal", "VehicleHeal"];
+/// `Drawable::initStaticImages`' icon animations (`TheDrawableIconNames`) the viewer
+/// draws: the healing icons and the disabled lightning.
+pub const ICON_ANIMS: [&str; 4] = ["DefaultHeal", "StructureHeal", "VehicleHeal", "Disabled"];
 /// One stock `Animation` (Anim2DTemplate): its frame images, `AnimationMode`
 /// (Anim2DModeNames index), `AnimationDelay` in logic frames and
 /// `RandomizeStartFrame`.
@@ -109,7 +115,7 @@ impl Art {
         let mut art = Self::default();
         let mut names: BTreeSet<&str> = bar.button_images.values().map(String::as_str).collect();
         names.extend(FIXED);
-        for icon in HEAL_ICONS {
+        for icon in ICON_ANIMS {
             names.extend(Anim::of(bar, icon).map_or(vec![], |a| a.images));
         }
         for map in [&bar.portraits, &bar.template_images, &bar.upgrade_images] {
@@ -320,9 +326,19 @@ mod tests {
         }
         assert_eq!(Anim::of(bar, "DefaultHeal").unwrap().images.len(), 16);
         assert_eq!(bar.ammo_pip_offsets, ([0.0, 0.0, 10.0], [-1.0, 0.0]));
+        assert_eq!(bar.container_pip_offsets, ([0.0, 0.0, 10.0], [1.0, 0.0]));
         let art = Art::load(vfs, bar, None).unwrap();
         assert_eq!(art.regions["SCPAmmoFull"].size, [5.0, 10.0]);
         assert_eq!(art.regions["SCPAmmoEmpty"].size, [5.0, 10.0]);
+        for name in [
+            "SCPPipFull",
+            "SCPPipEmpty",
+            "SCVeter1",
+            "SCVeter2",
+            "SCVeter3",
+        ] {
+            assert!(art.regions.contains_key(name), "{name}");
+        }
         assert!(art.regions.contains_key("SCPWrench009"));
     }
 }

@@ -4,7 +4,8 @@ use crate::common::play;
 use serde_json::json;
 
 /// A dozer builds a barracks and a supply center (a spot beside the pile is refused); the
-/// barracks trains a Ranger and the supply center's Chinooks gather.
+/// barracks trains a Ranger and the supply center's Chinooks gather. A scout Ranger keeps
+/// the sites in sight (a structure cannot be placed in the fog).
 #[test]
 fn base_expansion() {
     play(json!({
@@ -13,30 +14,31 @@ fn base_expansion() {
             [1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]],
             [1, "AmericaPowerPlant", [350.0, 800.0, 58.125]],
             [1000, "SupplyPileSmall", [900.0, 500.0, 0.0]],
+            [50, 1, "AmericaInfantryRanger", [750.0, 650.0, 0.0]],
         ],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
             [30, 1, {"type": "dozer_construct", "unit": "AmericaBarracks", "position": [600, 500, 0.0], "angle": 0}],
             [600, 1, {"type": "dozer_construct", "unit": "AmericaSupplyCenter", "position": [820.0, 500.0, 0.0], "angle": 0}],
             [605, 1, {"type": "dozer_construct", "unit": "AmericaSupplyCenter", "position": [650, 800, 0.0], "angle": 0}],
-            [610, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [610, 1, {"type": "create_selected_group", "new_group": true, "objects": [51]}],
             [611, 1, {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}],
-            [1320, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1320, 1, {"type": "create_selected_group", "new_group": true, "objects": [52]}],
             [1321, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleChinook", "production_id": 2}],
             [1500, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
             [1501, 1, {"type": "dozer_construct", "unit": "AmericaWarFactory", "position": [900, 800, 0.0], "angle": 0}],
-            [2310, 1, {"type": "create_selected_group", "new_group": true, "objects": [8]}],
+            [2310, 1, {"type": "create_selected_group", "new_group": true, "objects": [55]}],
             [2311, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 3}],
         ],
         "expect": [
             {"tick": 601, "object": 1, "see": "A supply center beside the pile is refused and nothing is charged", "money": 8400},
-            {"tick": 606, "object": 5, "see": "The legal supply center site is placed and $2000 leaves the account", "construction": 0, "money": 6400},
-            {"tick": 1000, "object": 6, "see": "The barracks' Ranger waits at its rally point", "state": "AI_IDLE"},
-            {"tick": 1300, "object": 5, "see": "The supply center is complete", "construction": -1},
-            {"tick": 1700, "object": 8, "see": "The war factory site exists once the supply center prerequisite is met", "construction": 0},
-            {"tick": 2300, "object": 8, "see": "The war factory is complete", "construction": -1},
-            {"tick": 2312, "object": 8, "see": "The Humvee is queued", "queued": 1},
-            {"tick": 2720, "object": 10, "see": "The Humvee leaves the new factory", "state": "AI_FOLLOW_EXITPRODUCTION_PATH"},
+            {"tick": 606, "object": 52, "see": "The legal supply center site is placed and $2000 leaves the account", "construction": 0, "money": 6400},
+            {"tick": 1000, "object": 53, "see": "The barracks' Ranger waits at its rally point", "state": "AI_IDLE"},
+            {"tick": 1300, "object": 52, "see": "The supply center is complete", "construction": -1},
+            {"tick": 1700, "object": 55, "see": "The war factory site exists once the supply center prerequisite is met", "construction": 0},
+            {"tick": 2300, "object": 55, "see": "The war factory is complete", "construction": -1},
+            {"tick": 2312, "object": 55, "see": "The Humvee is queued", "queued": 1},
+            {"tick": 2720, "object": 57, "see": "The Humvee leaves the new factory", "state": "AI_FOLLOW_EXITPRODUCTION_PATH"},
         ],
     }));
 }

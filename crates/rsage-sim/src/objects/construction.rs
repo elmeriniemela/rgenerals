@@ -1,6 +1,7 @@
 use super::*;
 use crate::construction::{self as build, Stage};
 use crate::partition::{Geometry, Shape};
+use crate::shroud::Status;
 use rsage_compat::numeric::{real_to_int_ceil, real_to_int_floor};
 impl World {
     pub fn construction_report(&self) -> Option<&build::Report> {
@@ -168,6 +169,15 @@ impl World {
                 p[2],
             ];
             self.group_move_to_position(&[id], destination, CommandSource::Ai);
+        }
+    }
+    /// isLocationLegalToBuild's SHROUD_REVEALED test, used by the player's placement and
+    /// a human dozer's construct (not the AI's): the cell at `p` must be clear to the
+    /// player right now, not fogged or shrouded. Without shroud everything is clear.
+    pub(super) fn shroud_revealed(&self, player: u32, p: [f32; 3]) -> Result<(), &'static str> {
+        match self.shroud_status(player, [p[0], p[1]]) {
+            Some(Status::Fogged | Status::Shrouded) => Err("construction: shroud"),
+            _ => Ok(()),
         }
     }
     /// isLocationLegalToBuild(CLEAR_PATH | TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP)
@@ -500,7 +510,11 @@ impl World {
             self.boundary(id, "construction: invalid transform");
             return None;
         }
-        if checked && let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
+        if checked
+            && let Err(note) = self
+                .shroud_revealed(player, p)
+                .and_then(|_| self.legal_build(player, Some(id), template, p, angle))
+        {
             self.boundary(id, note);
             return None;
         }

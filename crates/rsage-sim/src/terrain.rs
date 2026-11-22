@@ -515,6 +515,23 @@ impl Terrain {
         }
         best
     }
+    /// TerrainLogic::getHighestLayerForDestination: the closest layer at or below
+    /// `pos.z` (walls are not ported).
+    pub fn highest_layer_for_destination(&self, pos: [f32; 3]) -> u8 {
+        let mut best = LAYER_GROUND;
+        let ground = self.sample(pos[0], pos[1]).map_or(0.0, |s| s.height);
+        let mut best_distance = pos[2] - ground;
+        for b in self.bridge_list() {
+            if b.contains([pos[0], pos[1]]) {
+                let delta = pos[2] - b.height([pos[0], pos[1]]).0;
+                if delta >= 0.0 && delta.abs() < best_distance.abs() {
+                    best = b.layer;
+                    best_distance = delta;
+                }
+            }
+        }
+        best
+    }
     /// TerrainLogic::objectInteractsWithBridgeLayer for an object at `pos` with
     /// geometry minor radius `minor`: on the deck or touching an end, within
     /// LAYER_Z_CLOSE_ENOUGH_F of the deck. Bridges here never reach BODY_RUBBLE.
