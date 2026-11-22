@@ -815,6 +815,9 @@ pub struct DrawData {
     /// W3DSupplyDrawModuleData::m_supplyBonePrefix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supply_bone_prefix: Option<String>,
+    /// W3DTruckDraw or W3DTankDraw module data (client presentation only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicle: Option<DrawVehicle>,
 }
 fn draw_requires_power() -> bool {
     true
@@ -842,6 +845,51 @@ impl Default for DrawData {
             attachments: vec![],
             turret: None,
             supply_bone_prefix: None,
+            vehicle: None,
+        }
+    }
+}
+/// The truck and tank draw modules' fields; only the client reads them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DrawVehicle {
+    /// W3DTruckDrawModuleData (also W3DOverlordTruckDraw and W3DPoliceCarDraw).
+    Truck(Box<DrawTruck>),
+    /// W3DTankDrawModuleData (also W3DOverlordTankDraw).
+    Tank(DrawTank),
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DrawTruck {
+    /// `Dust`, `DirtSpray` and `PowerslideSpray` particle systems.
+    pub dust: String,
+    pub dirt: String,
+    pub powerslide: String,
+    /// Left/right tire bones: front, rear, mid front, mid rear and mid mid.
+    pub tires: [[String; 2]; 5],
+    /// `TireRotationMultiplier`.
+    pub rotation: f32,
+    /// `PowerslideRotationAddition`.
+    pub powerslide_rotation: f32,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DrawTank {
+    /// `TreadDebrisLeft` and `TreadDebrisRight`.
+    pub debris: [String; 2],
+    /// `TreadAnimationRate` (texture widths per frame).
+    pub rate: f32,
+    pub pivot_fraction: f32,
+    pub drive_fraction: f32,
+}
+/// The W3DTankDrawModuleData constructor's defaults.
+impl Default for DrawTank {
+    fn default() -> Self {
+        Self {
+            debris: ["TrackDebrisDirtLeft".into(), "TrackDebrisDirtRight".into()],
+            rate: 0.0,
+            pivot_fraction: 0.6,
+            drive_fraction: 0.3,
         }
     }
 }
@@ -1267,6 +1315,10 @@ pub struct Conditions {
     /// ParachuteContain's opened canopy and its rider until removal.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub parachuting: bool,
+    /// SlowDeathBehavior's flung corpse: EXPLODED_FLAILING in the air (false), then
+    /// EXPLODED_BOUNCING once it touched the ground (true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploded: Option<bool>,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -5255,7 +5307,11 @@ impl World {
         // AIDockState's destructor halts the dock machine: say goodbye to every dock.
         let hub = self.hub.get_mut();
         hub.docks.remove(&id);
-        hub.docks.values_mut().for_each(|dock| dock.cancel(id));
+        hub.stages.remove(&id);
+        let docks: Vec<u32> = hub.docks.keys().copied().collect();
+        for dock in docks {
+            hub.cancel(dock, id);
+        }
         Ok(())
     }
     /// Host setup steps record their unported original effects here.
@@ -6282,6 +6338,11 @@ impl World {
                     .is_some_and(|a| a.state() == Some(ai::AI_DEAD));
             o.conditions.attacking =
                 !o.conditions.dying && o.ai.as_ref().is_some_and(Ai::attacking);
+            o.conditions.exploded = o
+                .death
+                .as_ref()
+                .filter(|(_, d)| d.flung)
+                .map(|(_, d)| d.bounced);
             o.conditions.aiming = !o.conditions.dying && a.aiming;
             o.conditions.firing = !o.conditions.dying && a.firing;
             o.conditions.weapons = [WeaponCondition::None; 3];

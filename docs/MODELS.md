@@ -337,14 +337,27 @@ state matching as structures, rather than a fixed idle/fire/run priority.
 `W3DModelDraw::adjustAnimSpeedToMovementSpeed` scales playback by natural duration /
 (distance ÷ physics speed × MSEC_PER_LOGICFRAME_REAL), retaining the multiplier at
 zero speed. Entry frame and initial speed follow the state's animation flags and
-speed range. CLIMBING and other unprovided model-condition inputs remain open.
+speed range. Moving on an unpinched cliff cell adds CLIMBING (Colonel Burton),
+kept when the unit stops there (`AIInternalMoveToState::update`, source-derived,
+no gameplay test). ATTACKING follows the attack state, and a flung corpse is
+EXPLODED_FLAILING until it lands, then EXPLODED_BOUNCING (evidence
+`combat::rocket_killed_ranger_is_flung`). `World::model_flags` lists these with the
+docking conditions. Still open: SPECIAL_CHEERING (only a debug key sets it),
+PREORDER (no player has the preorder bonus), JAMMED (missile jamming is not
+ported), SNOW (map weather is not read) and DISGUISED.
 
 ## Static dozer
 
 The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default model,
 AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
-static geometry with authoritative per-instance positions and yaw. Suspension,
-track scrolling remain open; construction clips now use the shared condition inputs.
+static geometry with authoritative per-instance positions and yaw; construction
+clips use the shared condition inputs. W3DTruckDraw spins the TIRE bones by
+TireRotationMultiplier × speed and steers the front pair toward FrontWheelTurnAngle
+(calcPhysicsXformWheels' smoothed wheel angle), with Dust/DirtSpray/PowerslideSpray
+attached systems. W3DTankDraw scrolls TREADSL/TREADSR UVs per actor (their own mapper
+scrolling stopped) and runs TreadDebrisLeft/Right while moving. Suspension heights
+and chassis pitch/roll remain open. Source-derived and stock-data headless evidence
+only (`dozer_tires_spin_and_crusader_treads_scroll_while_driving`).
 The required alpha material uses original SRC_ALPHA/ONE_MINUS_SRC_ALPHA factors
 for both color and alpha, with its depth-write mask. Stored specular colors are
 inactive because the accepted shader disables the secondary gradient (the original

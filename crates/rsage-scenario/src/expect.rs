@@ -41,6 +41,10 @@ pub struct Expectation {
     /// `Drawable::drawHealing` shows the healing (repair wrench) icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub healing_icon: Option<bool>,
+    /// Exactly these logic-set model conditions (`World::model_flags`), for example
+    /// `DOCKING`, `CARRYING` or `EXPLODED_FLAILING`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<Vec<String>>,
     /// `getAmmoPipShowingInfo`: [clip size, remaining] of the ShowsAmmoPips weapon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ammo_pips: Option<[u32; 2]>,
@@ -282,6 +286,9 @@ impl Checker {
                     && e.slot.is_none_or(|s| object.current_slot() == s)
                     && e.healing_icon
                         .is_none_or(|h| world.core().healing_icon(e.object) == h)
+                    && e.flags
+                        .as_ref()
+                        .is_none_or(|f| world.core().model_flags(e.object) == *f)
                     && e.ammo_pips.is_none_or(|[total, full]| {
                         world.core().ammo_pips(e.object) == Some((total, full))
                     })
@@ -328,6 +335,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.ammo_pips.is_some()
                 || e.subobjects.is_some()
                 || e.healing_icon.is_some()
+                || e.flags.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()
                 || e.construction.is_some()
@@ -430,6 +438,10 @@ pub fn describe(world: &World, id: u32) -> String {
             " drawn {:.1} higher",
             object.conditions.instance_z
         ));
+    }
+    let flags = world.core().model_flags(id);
+    if !flags.is_empty() {
+        observed.push_str(&format!(" flags {}", flags.join(" ")));
     }
     if defeated {
         observed.push_str(" owner defeated");

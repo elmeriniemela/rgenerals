@@ -14,6 +14,7 @@ mod hits;
 mod models;
 mod special;
 mod traces;
+mod vehicles;
 
 const MAX_KEYFRAMES: usize = 8;
 /// ParticleSys.h MAX_SIZE_BONUS.
@@ -1310,6 +1311,10 @@ pub struct Emitter {
     wind_end: f32,
     wind_to_end: bool,
     drift: [f32; 3],
+    /// `m_sizeCoeff`, `m_velCoeff` and `m_countCoeff` (W3DTruckDraw, W3DTankDraw).
+    size_coeff: f32,
+    vel_coeff: [f32; 3],
+    count_coeff: f32,
 }
 impl Emitter {
     fn new(id: u32, template: Arc<Template>, rng: &mut Random) -> Self {
@@ -1344,6 +1349,9 @@ impl Emitter {
             wind_end,
             wind_to_end: true,
             drift: t.drift,
+            size_coeff: 1.0,
+            vel_coeff: [1.0; 3],
+            count_coeff: 1.0,
             template,
         }
     }
@@ -1458,6 +1466,7 @@ impl Emitter {
     fn info(&mut self, num: i32, count: i32, rng: &mut Random) -> Info {
         let mut pos = self.position(rng);
         let mut vel = self.velocity(pos, rng);
+        vel = std::array::from_fn(|i| vel[i] * self.vel_coeff[i]);
         if !self.is_identity {
             if self.first_pos {
                 self.last_pos = self.pos;
@@ -1470,8 +1479,8 @@ impl Emitter {
             vel = self.transform.rotate_vector(vel);
         }
         let t = self.template.clone();
-        let size = rng.value(t.size) + self.size_bonus;
-        let size_rate = rng.value(t.size_rate);
+        let size = rng.value(t.size) * self.size_coeff + self.size_bonus;
+        let size_rate = rng.value(t.size_rate) * self.size_coeff;
         self.size_bonus += rng.value(t.start_size_rate);
         if self.size_bonus != 0.0 {
             self.size_bonus = self.size_bonus.min(MAX_SIZE_BONUS);
@@ -1615,6 +1624,8 @@ pub struct Particles {
     traces: Vec<traces::Tracer>,
     pub shakes: Vec<([f32; 3], usize)>,
     hit_times: HashMap<u32, (rsage_sim::damage_types::DamageType, u32)>,
+    /// Per object and slot: the truck and tank draws' attached systems.
+    vehicles: HashMap<(u32, usize), u32>,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1636,6 +1647,7 @@ impl Particles {
             traces: vec![],
             shakes: vec![],
             hit_times: HashMap::new(),
+            vehicles: HashMap::new(),
         }
     }
     pub fn reset(&mut self) {
@@ -1646,6 +1658,7 @@ impl Particles {
         self.sounds.clear();
         self.damage.clear();
         self.bone_systems.clear();
+        self.vehicles.clear();
         self.models.poses.clear();
         self.models.previous.clear();
         self.models.fire.clear();
@@ -2322,7 +2335,8 @@ impl Particles {
             && s.master.is_none()
         {
             if s.burst_delay_left == 0 {
-                let count = rng.value(s.template.burst_count) as i32;
+                let count =
+                    (rng.value(s.template.burst_count) as i32 as f32 * s.count_coeff) as i32;
                 for n in 0..count {
                     let info = s.info(n, count, rng);
                     if s.template.above_ground_only
@@ -3322,6 +3336,67 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, anchors.len());
+    }
+
+    /// Local integration: a gathering Chinook's second W3DModelDraw shows the cargo
+    /// net (AVChinook_A1MSH) while docked and nothing when it is not.
+    #[test]
+    fn stock_chinook_lowers_its_cargo_net() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaSupplyCenter", 600.0), object(2, 1000, "SupplyPileSmall", 900.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let net = |player: &crate::playback::Playback| {
+            player
+                .model_states
+                .iter()
+                .filter(|(key, _)| key.starts_with("AmericaVehicleChinook:DRAW"))
+                .flat_map(|(_, b)| b.tracks.iter().filter(|t| t.id == 3).map(move |t| (b, t)))
+                .filter_map(|(b, t)| b.state(t))
+                .map(|s| s.model.to_ascii_lowercase())
+                .collect::<Vec<_>>()
+        };
+        // The center's free Chinook (id 3) exists only once it is built.
+        for _ in 0..140 {
+            player.single_step();
+        }
+        bind_models(&mut player, vfs);
+        for _ in 140..150 {
+            player.single_step();
+        }
+        let stowed = net(&player);
+        assert!(
+            !stowed.is_empty() && !stowed.iter().any(|m| m == "avchinook_a1msh"),
+            "{stowed:?}"
+        );
+        for _ in 150..200 {
+            player.single_step();
+        }
+        assert!(
+            net(&player).iter().any(|m| m == "avchinook_a1msh"),
+            "{:?}",
+            net(&player)
+        );
     }
 
     /// Local integration: a flashbang clears the bunker, then the projectile's

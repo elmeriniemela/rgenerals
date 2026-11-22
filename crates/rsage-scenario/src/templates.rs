@@ -1574,6 +1574,8 @@ impl Store {
                     can_reverse: boolean("CanMoveBackwards"),
                     bounding_radius: radius,
                     major_radius: g.major,
+                    turn_angle: scalar("FrontWheelTurnAngle", 0.0)?,
+                    suspension: boolean("HasSuspension"),
                 })
             } else {
                 None
@@ -2916,6 +2918,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         turret,
         ..
     } = condition_draw(&module.module.fields)?;
+    let vehicle = draw_vehicle(&module.module.name, &module.module.fields);
     let mut idle_animation = None;
     let mut moving_count = 0;
     for e in &module.module.fields {
@@ -3053,7 +3056,60 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         dying_animation: dying,
         attachments,
         supply_bone_prefix,
+        vehicle,
     }))
+}
+/// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.
+fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::DrawVehicle> {
+    use rsage_sim::objects::{DrawTank, DrawTruck, DrawVehicle};
+    let text = |name: &str| {
+        fields
+            .iter()
+            .rfind(|f| f.token == name)
+            .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let real = |name, default| crate::factory::real(fields, name, default);
+    match module {
+        "W3DTruckDraw" | "W3DOverlordTruckDraw" | "W3DPoliceCarDraw" => {
+            let pair = |side: &str| [text(&format!("Left{side}")), text(&format!("Right{side}"))];
+            Some(DrawVehicle::Truck(Box::new(DrawTruck {
+                dust: text("Dust"),
+                dirt: text("DirtSpray"),
+                powerslide: text("PowerslideSpray"),
+                tires: [
+                    pair("FrontTireBone"),
+                    pair("RearTireBone"),
+                    [text("MidLeftFrontTireBone"), text("MidRightFrontTireBone")],
+                    [text("MidLeftRearTireBone"), text("MidRightRearTireBone")],
+                    [text("MidLeftMidTireBone"), text("MidRightMidTireBone")],
+                ],
+                rotation: real("TireRotationMultiplier", 0.0),
+                powerslide_rotation: real("PowerslideRotationAddition", 0.0),
+            })))
+        }
+        "W3DTankDraw" | "W3DOverlordTankDraw" => {
+            let d = DrawTank::default();
+            let name = |token: &str, default: &str| {
+                if fields.iter().any(|f| f.token == token) {
+                    text(token)
+                } else {
+                    default.to_owned()
+                }
+            };
+            Some(DrawVehicle::Tank(DrawTank {
+                debris: [
+                    name("TreadDebrisLeft", &d.debris[0]),
+                    name("TreadDebrisRight", &d.debris[1]),
+                ],
+                rate: real("TreadAnimationRate", d.rate),
+                pivot_fraction: real("TreadPivotSpeedFraction", d.pivot_fraction),
+                drive_fraction: real("TreadDriveSpeedFraction", d.drive_fraction),
+            }))
+        }
+        _ => None,
+    }
 }
 /// The other plain W3DModelDraw modules with a default model (not bone-attached ones).
 fn attachments(

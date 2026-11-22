@@ -103,6 +103,14 @@ must be within `SupplyWarehouseScanDistance` and have boxes, centers must belong
 the same player and the truck must carry boxes. A player's stop turns autopilot off.
 Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
+`DockUpdate` sets model conditions on both dock and docker: DOCKING_BEGINNING and
+DOCKING on entry, DOCKING_ACTIVE instead of BEGINNING at the dock point, and only
+DOCKING_ENDING on exit (kept until the next dock). `cancelDock` clears all four
+for the active docker. A gatherer or warehouse with boxes is CARRYING
+(`updateDrawableSupplyStatus`). These drive the Chinook's cargo-net draw module and
+the docks' animations (evidence `base::chinook_shows_its_cargo_net`). The Worker's
+MOVING clear during DOCKING_BEGINNING is not ported.
+
 Docks and trucks run in every terrain world ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
 (warehouse) join the existing fields. No gameplay test pins delivery times; the

@@ -154,6 +154,42 @@ impl World {
         (dock.spec.kind == crate::supply::DockKind::Warehouse)
             .then(|| dock.boxes.max(0) as u64 * u64::from(hub.box_value))
     }
+    /// The logic-set model conditions without a dedicated client input: DockUpdate's
+    /// DOCKING_* stages, updateDrawableSupplyStatus's CARRYING, AIAttackState's
+    /// ATTACKING, AIInternalMoveToState's CLIMBING and the flung corpse's EXPLODED_*.
+    pub fn model_flags(&self, id: u32) -> Vec<&'static str> {
+        let mut flags = vec![];
+        let hub = self.hub.borrow();
+        if let Some(stage) = hub.stages.get(&id) {
+            flags.extend(stage.flags());
+        }
+        let carrying = match hub.docks.get(&id) {
+            Some(d) => d.spec.kind == crate::supply::DockKind::Warehouse && d.boxes > 0,
+            None => self.truck_boxes(id).is_some_and(|b| b > 0),
+        };
+        drop(hub);
+        if carrying {
+            flags.push("CARRYING");
+        }
+        let Some(o) = self.object(id) else {
+            return flags;
+        };
+        if o.conditions.attacking {
+            flags.push("ATTACKING");
+        }
+        if o.ai()
+            .and_then(|ai| ai.motion())
+            .is_some_and(|m| m.snapshot().climbing)
+        {
+            flags.push("CLIMBING");
+        }
+        match o.conditions.exploded {
+            Some(false) => flags.push("EXPLODED_FLAILING"),
+            Some(true) => flags.push("EXPLODED_BOUNCING"),
+            None => {}
+        }
+        flags
+    }
     /// Boxes a supply truck carries.
     pub fn truck_boxes(&self, id: u32) -> Option<i32> {
         self.object(id)?.ai.as_ref()?.truck().map(|t| t.boxes)

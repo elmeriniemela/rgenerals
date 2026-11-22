@@ -3,6 +3,7 @@ use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
 mod doors;
 pub mod effects;
+pub mod vehicle;
 mod weapons;
 /// BuildAssistant's TOTAL_FRAMES_TO_SELL_OBJECT / 2.
 const SELL_ANIMATION_FRAMES: u32 = 45;
@@ -58,6 +59,8 @@ pub struct Track {
     ability_completion: Option<(u32, u32)>,
     pub recoils: [Vec<effects::Recoil>; 3],
     fx_frame: u32,
+    /// W3DTruckDraw/W3DTankDraw tires, treads and their systems.
+    pub vehicle: vehicle::State,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -84,6 +87,7 @@ impl Track {
             ability_completion: None,
             recoils: Default::default(),
             fx_frame: 0,
+            vehicle: Default::default(),
         }
     }
     pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
@@ -109,6 +113,7 @@ pub struct Inputs {
     motion: Vec<(bool, f32)>,
     selling: BTreeMap<u32, f32>,
     local: Option<u32>,
+    vehicles: BTreeMap<u32, vehicle::Motion>,
 }
 impl Inputs {
     pub fn new(world: &rsage_scenario::World, local: Option<u32>) -> Self {
@@ -117,6 +122,7 @@ impl Inputs {
             conditions: world.conditions().unwrap_or_default(),
             motion: crate::rifle::motion_inputs(world),
             selling: world.core().selling().into_iter().collect(),
+            vehicles: vehicle::motions(world),
         }
     }
 }
@@ -129,6 +135,8 @@ pub struct Binding {
     pub night: bool,
     /// W3DSupplyDraw::m_totalBones: the model's contiguous `<prefix>01..` bones.
     pub supply_bones: u32,
+    /// W3DTankDraw's scrolling treads of each model (lowercase name).
+    pub treads: BTreeMap<String, Vec<vehicle::Tread>>,
 }
 /// `getPristineBonePositionsForConditionState` counting: `<prefix>01`, `<prefix>02`, ...
 /// up to the first missing bone (99 at most).
@@ -166,10 +174,17 @@ impl Binding {
             templates,
             night,
             supply_bones: 0,
+            treads: BTreeMap::new(),
         }
     }
     pub fn reset(&mut self) {
         self.tracks.clear();
+    }
+    /// The scrolling treads of a condition state's model.
+    pub fn treads(&self, model: &str) -> &[vehicle::Tread] {
+        self.treads
+            .get(&model.to_ascii_lowercase())
+            .map_or(&[], Vec::as_slice)
     }
     pub fn state<'a>(&'a self, track: &Track) -> Option<&'a ConditionModel> {
         track.current.map(|i| &self.states[i])
@@ -486,6 +501,7 @@ impl Binding {
             motion,
             selling,
             local,
+            vehicles,
         } = inputs;
         let mut tracks = std::mem::take(&mut self.tracks);
         tracks.retain(|t| {
@@ -612,6 +628,7 @@ impl Binding {
                     }
                 }
             }
+            flags.extend(core.model_flags(actor.id));
             let ability_completion = ability.and_then(|(_, c)| c);
             if let Some(c) = conditions.get(index) {
                 if c.jet_exhaust {
@@ -714,6 +731,11 @@ impl Binding {
                 self.update_supply_visibility(&mut tracks[at], maximum, current);
             }
             tracks[at].step_recoil(core.shots(), core.tick(), self.draw.recoil);
+            if let Some(data) = &self.draw.vehicle {
+                let model = self.state(&tracks[at]).map_or("", |s| s.model.as_str());
+                let treads = self.treads(model);
+                tracks[at].step_vehicle(data, vehicles.get(&actor.id), model, treads);
+            }
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
             tracks[at].plan_phase = plan_phase;

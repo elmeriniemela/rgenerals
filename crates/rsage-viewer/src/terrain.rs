@@ -1691,6 +1691,7 @@ impl View {
                 if let Some(state) = binding.state(track) {
                     controls.extend(track.recoil_controls(&m.model, state));
                 }
+                controls.extend(track.vehicle_controls(&binding.draw.vehicle, &m.model));
                 let (workspace, pose) = &mut anim.samples[index];
                 rsage_assets::w3d::animation::sample_controlled_into(
                     &m.model,
@@ -1700,10 +1701,11 @@ impl View {
                     workspace,
                     pose,
                 )?;
-                crate::model::write_pose(
-                    &mut anim.vertices[index * vertices..(index + 1) * vertices],
-                    pose,
-                );
+                let region = &mut anim.vertices[index * vertices..(index + 1) * vertices];
+                crate::model::write_pose(region, pose);
+                if let Some(state) = binding.state(track) {
+                    track.scroll_treads(binding.treads(&state.model), region, &m.plan.vertices);
+                }
                 self.pose_revisions[slot] = self.pose_epoch;
                 crate::model::apply_visibility(
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
@@ -1775,6 +1777,7 @@ impl View {
                 if let Some(state) = binding.state(track) {
                     controls.extend(track.recoil_controls(model, state));
                 }
+                controls.extend(track.vehicle_controls(&binding.draw.vehicle, model));
                 let (workspace, pose) = &mut anim.samples[index];
                 rsage_assets::w3d::animation::sample_controlled_into(
                     model,
@@ -1786,6 +1789,9 @@ impl View {
                 )?;
                 let region = &mut self.actor_vertices[index * vertices..(index + 1) * vertices];
                 crate::model::write_pose(region, pose);
+                if let Some(state) = binding.state(track) {
+                    track.scroll_treads(binding.treads(&state.model), region, &plan.vertices);
+                }
                 crate::model::apply_visibility(region, &effect_visibility(model, binding, track));
                 self.actor_poses[index] = crate::rifle::PoseReport {
                     id: track.id,

@@ -1344,6 +1344,7 @@ fn attach_model_states(
                 })
             })
     };
+    let mut treads: std::collections::BTreeMap<String, _> = Default::default();
     for m in &mut view.static_models {
         let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
         let draw = auxiliary_draw(&player.control_bar, unit).or_else(|| {
@@ -1353,6 +1354,24 @@ fn attach_model_states(
                 .and_then(|t| t.draw.as_ref())
         });
         let Some(draw) = draw else { continue };
+        // W3DTankDraw::updateTreadObjects stops the treads' own scrolling.
+        if let Some(rsage_sim::objects::DrawVehicle::Tank(tank)) = &draw.vehicle
+            && tank.rate != 0.0
+        {
+            let found = draw_state::vehicle::treads(&m.model);
+            for t in &found {
+                model::stop_scrolling(&mut m.plan, t.mesh);
+            }
+            treads
+                .entry(unit.to_owned())
+                .or_insert_with(std::collections::BTreeMap::new)
+                .insert(
+                    m.unit
+                        .split_once(":@")
+                        .map_or_else(|| draw.model.to_ascii_lowercase(), |(_, n)| n.to_owned()),
+                    found,
+                );
+        }
         m.anim = prepare_model_anim(
             vfs,
             &m.model,
@@ -1409,6 +1428,7 @@ fn attach_model_states(
         });
         let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
         binding.supply_bones = supply_bones;
+        binding.treads = treads.remove(&unit).unwrap_or_default();
         binding.step(&player.world, &inputs);
         player.model_states.push((unit, binding));
     }
@@ -1468,6 +1488,7 @@ fn prepare_model_anim(
     let needs_pose = draw.projectile_feedback.iter().any(|enabled| *enabled)
         || upgrade_visibility
         || draw.supply_bone_prefix.is_some()
+        || draw.vehicle.is_some()
         || turret.is_some()
         || draw
             .condition_models
@@ -3221,7 +3242,8 @@ mod installed_team_preparation {
         assert_ne!(terrain.0.map(|t| t.0), Some(1));
         assert!(view.terrain_resampled(&player));
         assert!(terrain.1 == view.terrain_vertices());
-        assert!(writes < 40, "{writes} writes per frame");
+        // Moving wheeled and tracked units re-pose every frame (W3DTruckDraw/TankDraw).
+        assert!(writes < 48, "{writes} writes per frame");
     }
 
     /// Local integration GPU frame cost: the same skirmish drawn through
@@ -3607,6 +3629,98 @@ mod installed_team_preparation {
                 panic!("{name}: {error}");
             }
         }
+    }
+
+    /// Local integration: a stock Dozer driving spins its W3DTruckDraw TIRE bones and
+    /// a Crusader scrolls its AVLeopard TREADSL/TREADSR UVs (W3DTankDraw), whose own
+    /// linear offset scrolling stops; both stand still before the move.
+    #[test]
+    fn dozer_tires_spin_and_crusader_treads_scroll_while_driving() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let path = root.join(format!(
+            "target/viewer-vehicles-{}.json",
+            std::process::id()
+        ));
+        let object = |id, unit, x| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit, "position": [x, 500.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let fixture = serde_json::json!({
+            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
+            "seed":1,"tick_limit":200,
+            "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
+            // The Ranger takes the shared skinned model; both vehicles draw as static models.
+            "objects":[object(1, "AmericaVehicleDozer", 350.0), object(2, "AmericaTankCrusader", 450.0),
+                object(3, "AmericaInfantryRanger", 550.0)],
+            "messages":[
+                {"tick":0,"player":1,"message":{"type":"create_selected_group","new_group":true,"objects":[1, 2]}},
+                {"tick":30,"player":1,"message":{"type":"do_move_to","position":[400.0, 900.0, 0.0]}}],
+            "construction":{"players":[{"player":1,"money":0}],"shroud_disabled":true},
+            "expect":[]
+        });
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mesh = |view: &crate::terrain::View, unit: &str, name: &str| {
+            let m = view.static_models.iter().find(|m| m.unit == unit).unwrap();
+            m.model
+                .meshes
+                .iter()
+                .position(|x| x.name.split_once('.').is_some_and(|(_, n)| n == name))
+                .unwrap()
+        };
+        let tire = mesh(&view, "AmericaVehicleDozer", "TIRE01");
+        let treads = [
+            mesh(&view, "AmericaTankCrusader", "TREADSL01"),
+            mesh(&view, "AmericaTankCrusader", "TREADSR01"),
+        ];
+        // Region 0 of each model: the only actor drawing it.
+        let region = |view: &crate::terrain::View, unit: &str| {
+            let m = view.static_models.iter().find(|m| m.unit == unit).unwrap();
+            let count = m.plan.vertices.len();
+            (
+                m.anim.as_ref().unwrap().vertices[..count].to_vec(),
+                m.plan.clone(),
+            )
+        };
+        let tire_at = |view: &crate::terrain::View| {
+            let (vertices, _) = region(view, "AmericaVehicleDozer");
+            crate::model::mesh_positions(&vertices, tire).collect::<Vec<_>>()
+        };
+        let tread_uvs = |view: &crate::terrain::View| {
+            let (vertices, plan) = region(view, "AmericaTankCrusader");
+            treads.map(|t| {
+                let posed: Vec<_> = crate::model::mesh_uvs(&vertices, t).collect();
+                let base: Vec<_> = crate::model::mesh_uvs(&plan.vertices, t).collect();
+                posed[0][0] - base[0][0]
+            })
+        };
+        let (_, plan) = region(&view, "AmericaTankCrusader");
+        assert!(
+            plan.batches
+                .iter()
+                .filter(|b| b.mapper.kind == 4)
+                .all(|b| b.mapper.rate == [0.0; 2]),
+            "the tank draw stops the treads' own scrolling"
+        );
+        for _ in 0..25 {
+            player.single_step();
+        }
+        view.update_actor_poses(&player).unwrap();
+        let (parked, still) = (tire_at(&view), tread_uvs(&view));
+        assert_eq!(still, [0.0; 2]);
+        for _ in 0..90 {
+            player.single_step();
+        }
+        view.update_actor_poses(&player).unwrap();
+        assert_ne!(tire_at(&view), parked, "the tire turned");
+        let [left, right] = tread_uvs(&view);
+        assert!(left != 0.0 && right != 0.0, "{left} {right}");
     }
 
     /// Stock data: Advanced Control Rods extend the plant's ABPWRPLANT_A1 rods along

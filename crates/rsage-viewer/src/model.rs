@@ -83,6 +83,14 @@ pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::
     }
 }
 
+/// Typed mesh UVs for headless checks.
+#[cfg(test)]
+pub fn mesh_uvs(vertices: &[Vertex], mesh: usize) -> impl Iterator<Item = [f32; 2]> + '_ {
+    vertices
+        .iter()
+        .filter(move |v| v.mesh as usize == mesh)
+        .map(|v| v.uv)
+}
 /// A sentinel position no sampled pose writes.
 #[cfg(test)]
 pub fn unpose(vertices: &mut [Vertex]) {
@@ -96,6 +104,25 @@ pub fn apply_visibility(vertices: &mut [Vertex], hidden: &[bool]) {
     for vertex in vertices {
         if hidden.get(vertex.mesh as usize).copied().unwrap_or(false) {
             vertex.position = [0.0; 3];
+        }
+    }
+}
+/// The material override's `customUVOffset` of one mesh within an actor's region:
+/// its UVs are the plan's, shifted by `delta` texture widths.
+pub fn offset_uvs(vertices: &mut [Vertex], base: &[Vertex], mesh: u32, delta: [f32; 2]) {
+    for (vertex, base) in vertices.iter_mut().zip(base) {
+        if vertex.mesh == mesh {
+            vertex.uv = [base.uv[0] + delta[0], base.uv[1] + delta[1]];
+        }
+    }
+}
+/// `LinearOffsetTextureMapperClass::Set_UV_Offset_Delta(0, 0)` on a mesh's shared
+/// materials: its batches no longer scroll with time.
+pub fn stop_scrolling(plan: &mut Plan, mesh: u32) {
+    for batch in &mut plan.batches {
+        let first = plan.indices.get(batch.indices.start as usize);
+        if first.is_some_and(|&i| plan.vertices[i as usize].mesh == mesh) {
+            batch.mapper.rate = [0.0; 2];
         }
     }
 }

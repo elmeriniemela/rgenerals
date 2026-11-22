@@ -212,6 +212,12 @@ pub struct Wheels {
     pub can_reverse: bool,
     pub bounding_radius: f32,
     pub major_radius: f32,
+    /// `FrontWheelTurnAngle` (radians) and `HasSuspension`: only the client reads
+    /// them (`Drawable::calcPhysicsXformWheels`).
+    #[serde(default)]
+    pub turn_angle: f32,
+    #[serde(default)]
+    pub suspension: bool,
 }
 impl Definition {
     pub fn validate(&self) -> bool {

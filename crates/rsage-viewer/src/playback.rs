@@ -187,6 +187,7 @@ impl Playback {
         self.laps.lap("states");
         if let Some(particles) = &mut self.particles {
             particles.model_frame(&self.model_states, self.world.core());
+            particles.vehicle_frame(&self.model_states);
             let scene = crate::particles::Scene {
                 core: self.world.core(),
                 local: self.local,

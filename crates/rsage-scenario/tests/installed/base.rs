@@ -666,3 +666,26 @@ fn bomb_truck_upgrade_loads_follow_research() {
         ],
     }));
 }
+
+/// A gathering Chinook lowers its cargo net at the supply pile (DOCKING) and carries
+/// the boxes slung under it (CARRYING) back to the supply center.
+#[test]
+fn chinook_shows_its_cargo_net() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, 1, "AmericaSupplyCenter", [600.0, 500.0, 0.0]],
+            [2, 1000, "SupplyPileSmall", [900.0, 500.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 150, "object": 3, "see": "The center's Chinook flies to the pile, net stowed", "flags": []},
+            {"tick": 150, "object": 2, "see": "The pile holds boxes", "flags": ["CARRYING"]},
+            {"tick": 200, "object": 3, "see": "Over the pile the net is down and boxes hang from it", "flags": ["DOCKING", "DOCKING_ACTIVE", "CARRYING"]},
+            {"tick": 200, "object": 2, "see": "The pile is docked too", "flags": ["DOCKING", "DOCKING_ACTIVE", "CARRYING"]},
+            {"tick": 550, "object": 3, "see": "Flying home the net is up with the boxes slung below", "flags": ["DOCKING_ENDING", "CARRYING"]},
+            {"tick": 650, "object": 3, "see": "Entering the supply center", "flags": ["DOCKING_BEGINNING", "DOCKING", "CARRYING"]},
+            {"tick": 700, "object": 1, "see": "The supply center is unloading the Chinook", "flags": ["DOCKING", "DOCKING_ACTIVE"]},
+            {"tick": 750, "object": 3, "see": "The boxes are delivered", "flags": ["DOCKING", "DOCKING_ACTIVE"]},
+        ],
+    }));
+}

@@ -343,7 +343,8 @@ impl Dock {
             self.active = NONE;
         }
     }
-    pub fn cancel(&mut self, docker: u32) {
+    /// cancelDock; true when the docker was the active one (its conditions clear).
+    pub fn cancel(&mut self, docker: u32) -> bool {
         for i in 0..self.owners.len() {
             if self.owners[i] == docker {
                 self.owners[i] = NONE;
@@ -353,7 +354,9 @@ impl Dock {
         if self.active == docker {
             self.active = NONE;
             self.inside = false;
+            return true;
         }
+        false
     }
     /// DockUpdate::update: grant entry to the first approach that has arrived.
     pub fn update(&mut self) {
@@ -396,8 +399,42 @@ pub struct Hub {
     pub docks: BTreeMap<u32, Dock>,
     pub warehouses: Vec<u32>,
     pub centers: Vec<u32>,
+    /// DockUpdate's docking model conditions on docks and dockers. Presentation
+    /// only (nothing in logic reads them), so it is not hashed.
+    pub stages: BTreeMap<u32, DockStage>,
+}
+/// The DOCKING_* model conditions DockUpdate sets on both the dock and the docker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockStage {
+    /// onEnterReached: DOCKING_BEGINNING and DOCKING.
+    Beginning,
+    /// onDockReached: DOCKING and DOCKING_ACTIVE.
+    Active,
+    /// onExitReached: DOCKING_ENDING, kept until the next dock or cancel.
+    Ending,
+}
+impl DockStage {
+    pub fn flags(self) -> &'static [&'static str] {
+        match self {
+            Self::Beginning => &["DOCKING_BEGINNING", "DOCKING"],
+            Self::Active => &["DOCKING", "DOCKING_ACTIVE"],
+            Self::Ending => &["DOCKING_ENDING"],
+        }
+    }
 }
 impl Hub {
+    /// Set a DockUpdate stage on the dock and its docker.
+    pub fn stage(&mut self, dock: u32, docker: u32, stage: DockStage) {
+        self.stages.insert(dock, stage);
+        self.stages.insert(docker, stage);
+    }
+    /// DockUpdate::cancelDock, clearing both sides' conditions for the active docker.
+    pub fn cancel(&mut self, dock: u32, docker: u32) {
+        if self.docks.get_mut(&dock).is_some_and(|d| d.cancel(docker)) {
+            self.stages.remove(&dock);
+            self.stages.remove(&docker);
+        }
+    }
     pub fn hash_state(&self, crc: &mut Crc) {
         crc.update(b"supply-hub-v1");
         crc.update(&self.box_value.to_le_bytes());

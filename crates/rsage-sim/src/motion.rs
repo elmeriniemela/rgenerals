@@ -81,6 +81,8 @@ pub struct Snapshot {
     pub attack_path: bool,
     pub moving: bool,
     pub model_moving: bool,
+    /// CLIMBING: the last unblocked move update stood on an unpinched cliff cell.
+    pub climbing: bool,
     pub path_timestamp: u32,
 }
 
@@ -115,6 +117,8 @@ pub struct Motion {
     /// `m_ignoreCollisionsUntil`: processCollision does nothing before this frame.
     ignore_collisions_until: u32,
     model_moving: bool,
+    /// MODELCONDITION_CLIMBING (presentation only, not hashed).
+    climbing: bool,
     is_attack_path: bool,
     requested_victim: u32,
     is_approach_path: bool,
@@ -160,6 +164,7 @@ impl Motion {
             cur_max_blocked_speed: 0.0,
             ignore_collisions_until: 0,
             model_moving: false,
+            climbing: false,
             is_attack_path: false,
             move_sounds: 0,
             requested_victim: 0,
@@ -178,6 +183,7 @@ impl Motion {
             attack_path: self.is_attack_path,
             moving: self.moving,
             model_moving: self.model_moving,
+            climbing: self.climbing,
             path_timestamp: self.path_timestamp,
         }
     }
@@ -1195,9 +1201,20 @@ impl MoveState {
             force_recompute = true;
             self.blocked_repath_timestamp = ctx.now;
         }
-        // Model condition: MOVING unless blocked > 1/4 second. CLIMBING/RAPPELLING
-        // on unpinched cliff cells are presentation flags and are not tracked.
+        // Model condition: MOVING unless blocked > 1/4 second; an unblocked mover on
+        // an unpinched cliff cell also CLIMBs (kept when it stops there). The
+        // RAPPELLING variant needs a backing wheeled locomotor and never shows.
         m.model_moving = m.blocked_frames <= LOGICFRAMES_PER_SECOND / 4;
+        if m.model_moving {
+            let cell = [
+                (ctx.position[0] / CELL) as i32,
+                (ctx.position[1] / CELL) as i32,
+            ];
+            m.climbing = ctx
+                .finder
+                .cell_kind(cell[0], cell[1])
+                .is_some_and(|(kind, pinched)| kind == crate::pathfinding::CELL_CLIFF && !pinched);
+        }
         if m.path.is_some() {
             m.goal_type = GoalType::OnPath;
         }

@@ -125,6 +125,18 @@ impl<W: World> DockBound<'_, '_, W> {
         let mut hub = self.world.hub()?;
         hub.docks.get_mut(&self.goal).map(f)
     }
+    /// DockUpdate::cancelDock for this docker.
+    fn cancel(&self) {
+        if let Some(mut hub) = self.world.hub() {
+            hub.cancel(self.goal, self.id);
+        }
+    }
+    /// Advance the dock's and docker's DOCKING_* conditions.
+    fn stage(&self, stage: crate::supply::DockStage) {
+        if let Some(mut hub) = self.world.hub() {
+            hub.stage(self.goal, self.id, stage);
+        }
+    }
     fn compute_approach_position(&mut self, index: usize) -> [f32; 3] {
         let origin = self
             .with_dock(|d| d.approach_origin(index, self.ctx.position))
@@ -151,7 +163,7 @@ impl<W: World> DockBound<'_, '_, W> {
             None => false,
             Some(true) => true,
             Some(false) => {
-                self.with_dock(|d| d.cancel(self.id));
+                self.cancel();
                 false
             }
         }
@@ -481,43 +493,28 @@ impl<W: World> Bindings for DockBound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        use crate::supply::DockStage;
         let id = self.id;
-        match state {
-            APPROACH | ADVANCE_POSITION => {
-                self.with_dock(|d| {
-                    if d.is_open() {
-                        d.on_approach_reached(id);
-                    } else {
-                        d.cancel(id);
-                    }
-                });
+        let open = self.with_dock(|d| d.is_open());
+        match (state, open) {
+            (_, None) => {}
+            (APPROACH | ADVANCE_POSITION, Some(true)) => {
+                self.with_dock(|d| d.on_approach_reached(id));
             }
-            WAIT_FOR_CLEARANCE => {
-                self.with_dock(|d| {
-                    if !d.is_open() {
-                        d.cancel(id);
-                    }
-                });
+            (MOVE_TO_ENTRY, Some(true)) => {
+                self.with_dock(|d| d.on_enter_reached(id));
+                self.stage(DockStage::Beginning);
             }
-            MOVE_TO_ENTRY => {
-                self.with_dock(|d| {
-                    if d.is_open() {
-                        d.on_enter_reached(id);
-                    } else {
-                        d.cancel(id);
-                    }
-                });
-            }
-            MOVE_TO_DOCK => {
-                self.with_dock(|d| {
-                    if !d.is_open() {
-                        d.cancel(id);
-                    }
-                });
-            }
-            MOVE_TO_EXIT => {
+            // onDockReached.
+            (MOVE_TO_DOCK, Some(true)) => self.stage(DockStage::Active),
+            (MOVE_TO_EXIT, _) => {
                 self.with_dock(|d| d.on_exit_reached(id));
+                self.stage(DockStage::Ending);
             }
+            (
+                APPROACH | ADVANCE_POSITION | WAIT_FOR_CLEARANCE | MOVE_TO_ENTRY | MOVE_TO_DOCK,
+                Some(false),
+            ) => self.cancel(),
             _ => {}
         }
         if matches!(
@@ -609,9 +606,8 @@ pub(super) fn update<W: World>(b: &mut Bound<W>) -> i32 {
 pub(super) fn exit<W: World>(b: &mut Bound<W>) {
     if let (Some(goal), Some(_)) = (b.ai.goal_object, b.ai.dock.take())
         && let Some(mut hub) = b.world.hub()
-        && let Some(dock) = hub.docks.get_mut(&goal)
     {
-        dock.cancel(b.id);
+        hub.cancel(goal, b.id);
     }
     if let Some(m) = b.motion.as_deref_mut() {
         m.mover.can_path_through_units = false;
