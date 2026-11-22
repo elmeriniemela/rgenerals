@@ -328,3 +328,59 @@ fn ranger_guards_a_moving_humvee() {
         ],
     }));
 }
+
+/// MSG_DO_SCATTER (AIGroup::groupScatter, X): each Ranger walks four bounding radii
+/// straight away from the group's center, the farthest first, and stops there.
+#[test]
+fn rangers_scatter_from_their_center() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1000.0, 700.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1030.0, 700.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1015.0, 730.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [30, 1, {"type": "do_scatter"}],
+        ],
+        "expect": [
+            {"tick": 32, "object": 1, "see": "Every Ranger moves off", "state": "AI_MOVE_TO"},
+            {"tick": 32, "object": 2, "see": "(the second)", "state": "AI_MOVE_TO"},
+            {"tick": 32, "object": 3, "see": "(the third)", "state": "AI_MOVE_TO"},
+            {"tick": 200, "object": 1, "see": "Ranger 1 stopped to the south-west", "state": "AI_IDLE", "near": [980.0, 690.0], "within": 3},
+            {"tick": 200, "object": 2, "see": "Ranger 2 to the south-east", "state": "AI_IDLE", "near": [1050.0, 681.0], "within": 3},
+            {"tick": 200, "object": 3, "see": "Ranger 3 north, on the free spot its destination adjusted to", "state": "AI_IDLE", "near": [1030.0, 760.0], "within": 3},
+        ],
+    }));
+}
+
+/// MSG_CREATE_FORMATION (Ctrl+F) and friend_moveFormationToPos: the formation keeps
+/// each member's offset from its center. On open ground the group's path has no
+/// node six cells clear of both ends, so each Ranger walks straight to the path's
+/// end plus its offset instead of marching in columns. A second Ctrl+F breaks the
+/// formation up, so the move back marches in columns again.
+#[test]
+fn rangers_move_in_formation() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1010.0, 649.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1060.0, 649.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1035.0, 690.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [30, 1, {"type": "create_formation"}],
+            [31, 1, {"type": "do_move_to", "position": [1400.0, 700.0, 0.0]}],
+            [900, 1, {"type": "create_formation"}],
+            [901, 1, {"type": "do_move_to", "position": [1035.0, 662.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 33, "object": 1, "see": "Ranger 1 walks straight to its spot", "state": "AI_MOVE_TO"},
+            {"tick": 33, "object": 3, "see": "and so does the front Ranger", "state": "AI_MOVE_TO"},
+            {"tick": 880, "object": 1, "see": "Ranger 1 keeps its place at the back left", "state": "AI_IDLE", "near": [1370.0, 690.0], "within": 3},
+            {"tick": 880, "object": 2, "see": "Ranger 2 at the back right", "state": "AI_IDLE", "near": [1420.0, 690.0], "within": 3},
+            {"tick": 880, "object": 3, "see": "Ranger 3 in front", "state": "AI_IDLE", "near": [1400.0, 730.0], "within": 3},
+            {"tick": 903, "object": 1, "see": "Out of formation the group marches in columns", "state": "AI_FOLLOW_PATH"},
+        ],
+    }));
+}

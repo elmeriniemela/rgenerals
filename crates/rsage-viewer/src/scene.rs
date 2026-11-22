@@ -49,6 +49,12 @@ pub enum Action {
     /// A special power shortcut, by position in `shortcut_slots`.
     Shortcut(usize),
     Options,
+    /// ToggleQuitMenu (Escape, ControlBar ButtonOptions, QuitMenu ButtonReturn).
+    Quit,
+    /// QuitMenu ButtonExit.
+    Exit,
+    /// ToggleDiplomacy (Tab, PopupCommunicator, Diplomacy ButtonHide).
+    Diplomacy,
     Volume(usize, f32),
     AcceptOptions,
     CancelOptions,
@@ -297,7 +303,10 @@ pub fn hit_test(
         return Some(Action::Generals);
     }
     if placed(player, scheme.as_ref(), "ButtonOptions").is_some_and(|r| inside(cursor, r)) {
-        return Some(Action::Options);
+        return Some(Action::Quit);
+    }
+    if placed(player, scheme.as_ref(), "PopupCommunicator").is_some_and(|r| inside(cursor, r)) {
+        return Some(Action::Diplomacy);
     }
     if placed(player, scheme.as_ref(), "ButtonIdleWorker").is_some_and(|r| inside(cursor, r)) {
         return Some(Action::IdleWorker);
@@ -329,6 +338,12 @@ pub struct Hud<'a> {
     pub options: Option<[f32; 3]>,
     /// The local player's hotkey squads (`Player::m_squads`).
     pub groups: &'a [Vec<u32>; 10],
+    /// `Radar::m_event`.
+    pub radar_events: &'a [crate::sounds::RadarEvent],
+    /// QuitMenu.wnd is up (ToggleQuitMenu).
+    pub quit: bool,
+    /// Diplomacy.wnd is up (ToggleDiplomacy).
+    pub diplomacy: bool,
 }
 impl<'a> Hud<'a> {
     #[cfg(test)]
@@ -341,6 +356,9 @@ impl<'a> Hud<'a> {
             generals: false,
             options: None,
             groups: &NO_GROUPS,
+            radar_events: &[],
+            quit: false,
+            diplomacy: false,
         }
     }
     fn art(&self, name: &str) -> Option<Region> {
@@ -381,7 +399,7 @@ pub fn draw(hud: &Hud) -> Canvas {
             }
         }
         if let Some(view) = hud.view {
-            radar(&mut c, player, view);
+            radar(&mut c, player, view, hud.radar_events);
         }
         let context = context(player);
         match context {
@@ -418,12 +436,198 @@ pub fn draw(hud: &Hud) -> Canvas {
         cursor_tooltip(&mut c, hud, view);
     }
     outcome(&mut c, player);
+    if hud.diplomacy {
+        diplomacy(&mut c, hud);
+    }
+    if hud.quit {
+        quit_menu(&mut c, hud);
+    }
     if let Some(values) = hud.options {
         options(&mut c, hud, values);
     }
     c
 }
 
+const QUIT: &str = "QuitMenu.wnd:";
+const DIPLOMACY: &str = "Diplomacy.wnd:";
+/// A layout's translated label.
+fn label<'a>(player: &'a Playback, label: &'a str) -> &'a str {
+    player
+        .control_bar
+        .text
+        .get(&label.to_ascii_lowercase())
+        .map_or(label, String::as_str)
+}
+/// A layout button: the options menu's flat look, its label, grayed when disabled.
+fn layout_button(c: &mut Canvas, hud: &Hud, w: &Window, enabled: bool) {
+    let at @ [x, y, width, height] = rect(w);
+    let fill = if !enabled {
+        [0.10, 0.12, 0.13]
+    } else if hud.hot(at) {
+        [0.23, 0.34, 0.40]
+    } else {
+        [0.15, 0.23, 0.28]
+    };
+    c.rect(x, y, width, height, fill);
+    hud.image(c, w.image.as_deref(), at);
+    if let Some(text) = w.text.as_deref() {
+        let text = label(hud.player, text);
+        let size = 14.0;
+        let left = x + (width - crate::render::text_width(text, size)) / 2.0;
+        let color = if enabled { [0.94; 3] } else { [0.5; 3] };
+        c.text_dropped(left, y + (height - size) / 2.0, size, text, color);
+    }
+}
+fn layout_parent(c: &mut Canvas, hud: &Hud, name: &str) {
+    if let Some(w) = window(hud.player, name) {
+        let [x, y, width, height] = rect(w);
+        c.rect(x, y, width, height, [0.06, 0.09, 0.12]);
+        hud.image(c, w.image.as_deref(), rect(w));
+    }
+}
+/// QuitMenu.wnd (the skirmish `fullQuitMenuLayout`): Options, Restart, Exit and Return
+/// to Game. Save and load is not ported, so its button stays disabled; Exit and
+/// Restart skip their confirmation boxes.
+fn quit_menu(c: &mut Canvas, hud: &Hud) {
+    layout_parent(c, hud, &format!("{QUIT}QuitMenuParent"));
+    for (name, enabled) in [
+        ("ButtonSaveLoad", false),
+        ("ButtonOptions", true),
+        ("ButtonRestart", true),
+        ("ButtonExit", true),
+        ("ButtonReturn", true),
+    ] {
+        if let Some(w) = window(hud.player, &format!("{QUIT}{name}")) {
+            layout_button(c, hud, w, enabled);
+        }
+    }
+}
+pub fn quit_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
+    for (name, action) in [
+        ("ButtonOptions", Action::Options),
+        ("ButtonRestart", Action::Restart),
+        ("ButtonExit", Action::Exit),
+        ("ButtonReturn", Action::Quit),
+    ] {
+        if window(player, &format!("{QUIT}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+            return action;
+        }
+    }
+    Action::Panel
+}
+/// One `PopulateInGameDiplomacyPopup` row: name, side, team and status, with the
+/// player's color (the status green alive, red defeated).
+pub struct DiplomacyRow {
+    pub name: String,
+    pub side: String,
+    pub team: String,
+    pub status: String,
+    pub color: [f32; 3],
+    pub alive: bool,
+}
+/// The occupied skirmish slots in order. An AI slot is named by its difficulty and
+/// has no lobby team (`Team:AI`); the human slot's team is `Team:0` (none chosen).
+pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
+    let core = player.world.core();
+    let Some(registry) = core.players() else {
+        return vec![];
+    };
+    let bar = &player.control_bar;
+    let mut slots: Vec<_> = registry
+        .players
+        .iter()
+        // The replay observer PlayerList adds holds no game slot.
+        .filter(|p| p.start_index.is_some() && p.key != "ReplayObserver")
+        .collect();
+    slots.sort_by_key(|p| p.id);
+    slots
+        .into_iter()
+        .map(|p| {
+            let ai = p.kind == rsage_sim::players::Kind::Computer;
+            let name = if ai {
+                let key = match p.difficulty {
+                    rsage_sim::scripts::Difficulty::Easy => "GUI:EasyAI",
+                    rsage_sim::scripts::Difficulty::Normal => "GUI:MediumAI",
+                    rsage_sim::scripts::Difficulty::Hard => "GUI:HardAI",
+                };
+                label(player, key).to_owned()
+            } else {
+                p.name.clone()
+            };
+            let alive = !core.player_defeated(p.id);
+            DiplomacyRow {
+                name,
+                side: bar
+                    .faction_names
+                    .get(&p.faction)
+                    .cloned()
+                    .unwrap_or_else(|| p.faction.clone()),
+                team: label(player, if ai { "Team:AI" } else { "Team:0" }).to_owned(),
+                status: label(
+                    player,
+                    if alive {
+                        "GUI:PlayerAlive"
+                    } else {
+                        "GUI:PlayerDead"
+                    },
+                )
+                .to_owned(),
+                color: crate::presentation::house(player, p.id),
+                alive,
+            }
+        })
+        .collect()
+}
+/// Diplomacy.wnd's in-game page (`ShowDiplomacy`): the column titles and a row per
+/// slot. Mute buttons stay hidden (the local player and AI players cannot be muted);
+/// the buddy page is not ported.
+fn diplomacy(c: &mut Canvas, hud: &Hud) {
+    let player = hud.player;
+    layout_parent(c, hud, &format!("{DIPLOMACY}Parent"));
+    let text = |c: &mut Canvas, name: &str, value: &str, color: [f32; 3]| {
+        if let Some(w) = window(player, &format!("{DIPLOMACY}{name}")) {
+            let [x, y, _, height] = rect(w);
+            c.text_dropped(x, y + (height - 14.0) / 2.0, 14.0, value, color);
+        }
+    };
+    for name in [
+        "RadioButtonInGame",
+        "StaticTextMuteTitle",
+        "StaticTextPlayerTitle",
+        "StaticTextSideTitle",
+        "StaticTextTeamTitle",
+        "StaticTextStatusTitle",
+    ] {
+        if let Some(label_key) =
+            window(player, &format!("{DIPLOMACY}{name}")).and_then(|w| w.text.as_deref())
+        {
+            text(c, name, label(player, label_key), [0.94; 3]);
+        }
+    }
+    for (i, row) in diplomacy_rows(player).iter().enumerate().take(8) {
+        text(c, &format!("StaticTextPlayer{i}"), &row.name, row.color);
+        text(c, &format!("StaticTextSide{i}"), &row.side, row.color);
+        text(c, &format!("StaticTextTeam{i}"), &row.team, row.color);
+        let status = if row.alive {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        text(c, &format!("StaticTextStatus{i}"), &row.status, status);
+    }
+    if let Some(w) = window(player, &format!("{DIPLOMACY}ButtonHide")) {
+        layout_button(c, hud, w, true);
+    }
+}
+/// Diplomacy's ButtonHide closes it; the rest of its parent keeps clicks.
+pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action> {
+    if window(player, &format!("{DIPLOMACY}ButtonHide")).is_some_and(|w| inside(cursor, rect(w))) {
+        return Some(Action::Diplomacy);
+    }
+    window(player, &format!("{DIPLOMACY}Parent"))
+        .is_some_and(|w| inside(cursor, rect(w)))
+        .then_some(Action::Panel)
+}
 /// OptionsMenu slider positions and labels come from the installed WND, in SFX,
 /// voice, music order, matching Audio's preferences.
 const OPTIONS: &str = "OptionsMenu.wnd:";
@@ -1785,8 +1989,8 @@ fn veterancy_icons(c: &mut Canvas, hud: &Hud, view: &View) {
 }
 /// `W3DLeftHUDDraw` and `W3DRadar::draw` inside LeftHUD's one-pixel frame while the
 /// player has a radar (`Player::hasRadar`): map-aspect bars, the terrain image, object
-/// blips, the shroud, hero icons and the view box. Radar events are not ported.
-fn radar(c: &mut Canvas, player: &Playback, view: &View) {
+/// blips, the shroud, hero icons, radar events and the view box.
+fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds::RadarEvent]) {
     let (Some(r), Some(w)) = (&view.radar, window(player, &format!("{BAR}LeftHUD"))) else {
         return;
     };
@@ -1885,13 +2089,11 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View) {
             };
             alpha = f32::from(a as i32 as u8) / 255.0;
         }
-        // Player colors are not ported: the local player blue, others red, map players gray.
-        let [red, green, blue] = if local {
-            [0.3, 0.7, 1.0]
-        } else if o.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
+        // Radar::addObject: the controlling player's color (map players keep gray).
+        let [red, green, blue] = if o.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
             [0.7, 0.7, 0.7]
         } else {
-            [1.0, 0.25, 0.2]
+            crate::presentation::house(player, o.actor.player)
         };
         let key = (local, priority, std::cmp::Reverse(id));
         blips.push((
@@ -1968,6 +2170,40 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View) {
             let [x, y] = to_pixel(to_radar([p[0], p[1]]));
             let at = [x - f(iw / 2 - 1), y - f(ih / 2), f(iw), f(ih)];
             c.image(at, icon.uv, [1.0; 3]);
+        }
+    }
+    // drawSingleGenericEvent: a triangle that shrinks from half the image width to
+    // six radar cells over 1.5 seconds while spinning a full turn, fading out over
+    // its last half second.
+    let frame = player.world.tick();
+    let region = [f(ul[0]), f(ul[1]), f(ul[0] + sw), f(ul[1] + sh)];
+    for e in events.iter().filter(|e| e.drawn()) {
+        let age = frame.wrapping_sub(e.created) as f32;
+        let size = ((sw as f32 / 2.0) * (1.0 - age / 45.0)) as i32;
+        let size = size.max(6) as f32;
+        let spin = std::f32::consts::TAU * (age / 45.0);
+        let at = r.world_to_radar([e.at[0], e.at[1]]);
+        let corner = |angle: f32| {
+            to_pixel([
+                (angle.cos() * size + f(at[0])) as i32,
+                (angle.sin() * size + f(at[1])) as i32,
+            ])
+        };
+        let third = std::f32::consts::TAU / 3.0;
+        let tri = [corner(-spin), corner(third - spin), corner(-third - spin)];
+        let fade = if frame > e.fade {
+            1.0 - (frame - e.fade) as f32 / (e.die - e.fade) as f32
+        } else {
+            1.0
+        };
+        let [a, b] = e.colors().map(|[r, g, b, a]| {
+            let alpha = (f32::from(a) * fade).clamp(0.0, 255.0) as u8;
+            [r, g, b, alpha].map(|v| f32::from(v) / 255.0)
+        });
+        for (p, q) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
+            if let Some((p, q)) = clip_line(p, q, region) {
+                c.line(p, q, 1.0, a, b);
+            }
         }
     }
     // drawViewBox: the screen corners at the terrain average Z, clipped to LeftHUD.

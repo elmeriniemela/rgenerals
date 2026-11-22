@@ -255,7 +255,19 @@ impl World {
         for v in &mut center {
             *v /= members.len() as f32;
         }
-        let path = if append {
+        // getMinMaxAndCenter: a formation when the first member has one (the others'
+        // IDs are not compared) and at least two members count. Helicopters and
+        // airborne jets keep their spread instead.
+        let first_formation = self
+            .object(members[0].mover.id)
+            .map_or(0, |o| o.formation_id);
+        let flying = members.iter().any(|m| {
+            let t = &self.templates[self.object(m.mover.id).unwrap().template];
+            t.is_kind_of("PRODUCED_AT_HELIPAD") || (t.is_kind_of("AIRCRAFT") && m.mover.airborne)
+        });
+        let formation = !append && members.len() >= 2 && first_formation != 0 && !flying;
+        let (unscaled_min, unscaled_max) = (min, max);
+        let path = if append || formation {
             None
         } else {
             self.group_ground_path(&members, position, center, min, max)
@@ -291,7 +303,8 @@ impl World {
         let terrain = self.terrain.clone().unwrap();
         let e = terrain.info().extent;
         let factor = self.group_config.click_to_gather;
-        let mut gather = source == CommandSource::Player && factor > 0.0 && !airborne_jet;
+        let mut gather =
+            source == CommandSource::Player && factor > 0.0 && !airborne_jet && !formation;
         for i in 0..2 {
             let delta = (max[i] - min[i]) * (factor - 1.0) * 0.5;
             min[i] -= delta;
@@ -325,6 +338,10 @@ impl World {
             }
             return;
         }
+        if formation {
+            self.group_move_formation(&members, goal, center, unscaled_min, unscaled_max, source);
+            return;
+        }
         // Column members already have their paths; the rest move individually.
         members.retain(|m| !(ground(m) && did[usize::from(m.mover.vehicle)]));
         if members.is_empty() {
@@ -337,6 +354,10 @@ impl World {
         members.sort_by(|a, b| distance(a.pos, goal).total_cmp(&distance(b.pos, goal)));
         let center = members[0].pos;
         for m in members {
+            // A unit moved on its own leaves its formation.
+            if let Some(i) = self.index(m.mover.id) {
+                self.objects[i].as_mut().unwrap().formation_id = 0;
+            }
             let v = [m.pos[0] - center[0], m.pos[1] - center[1]];
             let length = (v[0] * v[0] + v[1] * v[1])
                 .sqrt()
@@ -382,6 +403,176 @@ impl World {
                     )
                 }
             });
+        }
+    }
+    /// `friend_moveFormationToPos`: each member follows the group's ground path shifted
+    /// by its formation offset, from the first optimized node six cells past the start
+    /// to the last one six cells short of the end, then its offset spot at the path's
+    /// end. Without such a span it moves straight to that spot (the path's end, or
+    /// the clicked goal without a path).
+    fn group_move_formation(
+        &mut self,
+        members: &[Member],
+        pos: [f32; 3],
+        center: [f32; 3],
+        min: [f32; 2],
+        max: [f32; 2],
+        source: CommandSource,
+    ) {
+        let path = self.group_ground_path(members, pos, center, min, max);
+        let far = (6.0 * CELL) * (6.0 * CELL);
+        let mut end_point = pos;
+        let mut span: Option<Vec<[f32; 3]>> = None;
+        if let Some(p) = &path
+            && !p.nodes.is_empty()
+        {
+            let mut nodes = vec![0];
+            while let Some(n) = p.nodes[*nodes.last().unwrap()].next_optimized {
+                nodes.push(n);
+            }
+            let start_point = p.nodes[0].pos;
+            end_point = p.nodes.last().unwrap().pos;
+            let start = nodes
+                .iter()
+                .position(|&n| distance(p.nodes[n].pos, start_point) > far);
+            let end = nodes
+                .iter()
+                .rposition(|&n| distance(p.nodes[n].pos, end_point) > far);
+            if let (Some(s), Some(e)) = (start, end)
+                && s < e
+            {
+                span = Some(nodes[s..=e].iter().map(|&n| p.nodes[n].pos).collect());
+            }
+        }
+        for m in members {
+            let id = m.mover.id;
+            let offset = self.object(id).map_or([0.0; 2], |o| o.formation_offset);
+            let shift = |p: [f32; 3]| [p[0] + offset[0], p[1] + offset[1], p[2]];
+            let mut dest = shift(end_point);
+            match &span {
+                Some(points) => {
+                    let mut waypoints: Vec<[f32; 3]> = points.iter().map(|&p| shift(p)).collect();
+                    self.adjust_group_destination(m, &mut dest, None);
+                    waypoints.push(dest);
+                    self.group_ai_command(id, waypoints, false, source);
+                }
+                None => self.ai_move_to(id, dest, source),
+            }
+        }
+    }
+    /// `aiMoveToPosition` for one unit.
+    fn ai_move_to(&mut self, id: u32, dest: [f32; 3], source: CommandSource) {
+        let Some(o) = self.object(id) else { return };
+        let mobile = self.is_mobile(o);
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                dest,
+                mobile,
+                forbid_player_commands,
+                source,
+            )
+        });
+    }
+    /// getMinMaxAndCenter's counted members (not held, with an AI) and their mean
+    /// position.
+    fn formation_center(&self, ids: &[u32]) -> Option<(Vec<u32>, [f32; 3])> {
+        let counted: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|&id| self.object(id).is_some_and(|o| !o.held && o.ai.is_some()))
+            .collect();
+        if counted.is_empty() {
+            return None;
+        }
+        let mut center = [0.0; 3];
+        for &id in &counted {
+            let p = self.object(id).unwrap().position;
+            for i in 0..3 {
+                center[i] += p[i];
+            }
+        }
+        let n = counted.len() as f32;
+        Some((counted, center.map(|v| v / n)))
+    }
+    /// `AIGroup::groupScatter` (X): every mobile member with an AI, farthest from the
+    /// group center first, moves four bounding circle radii straight away from the
+    /// center, which shifts 0.01 left before each member (so one standing on it still
+    /// has a direction).
+    pub(super) fn group_scatter(&mut self, ids: &[u32], source: CommandSource) {
+        let Some((_, mut center)) = self.formation_center(ids) else {
+            return;
+        };
+        let mut order: Vec<(u32, f32)> = vec![];
+        for &id in ids {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            let o = self.objects[index].as_ref().unwrap();
+            if o.held || o.ai.is_none() || self.templates[o.template].is_kind_of("IMMOBILE") {
+                continue;
+            }
+            let p = o.position;
+            if let (Some(mover), Some(finder)) = (self.mover(index), self.pathfinder.as_mut()) {
+                finder.remove_goal(&mover);
+            }
+            order.push((id, distance(p, center)));
+        }
+        order.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (id, _) in order {
+            center[0] -= 0.01;
+            let o = self.object(id).unwrap();
+            let p = o.position;
+            let radius = self.bounding_circle_radius(o.template).unwrap_or(0.0);
+            let delta = normalize([p[0] - center[0], p[1] - center[1]]);
+            let dest = [
+                p[0] + delta[0] * 4.0 * radius,
+                p[1] + delta[1] * 4.0 * radius,
+                p[2],
+            ];
+            self.ai_move_to(id, dest, source);
+        }
+    }
+    /// `AIGroup::groupCreateFormation` (Ctrl+F): a group already in formation (by its
+    /// first member, or a lone member with one) leaves it; otherwise every member with
+    /// an AI takes a new formation ID and its offset from the group center.
+    pub(super) fn group_create_formation(&mut self, ids: &[u32]) {
+        let Some((counted, center)) = self.formation_center(ids) else {
+            return;
+        };
+        let first = self.object(counted[0]).map_or(0, |o| o.formation_id);
+        let mut formation = counted.len() >= 2 && first != 0;
+        let last = ids
+            .last()
+            .and_then(|&id| self.object(id))
+            .map_or(0, |o| o.formation_id);
+        if ids.len() == 1 && last != 0 {
+            formation = true;
+        }
+        let next = self.next_formation_id;
+        self.next_formation_id = next.wrapping_add(1).max(1);
+        let id = if formation { 0 } else { next };
+        for &member in ids {
+            let Some(index) = self.index(member) else {
+                continue;
+            };
+            let o = self.objects[index].as_mut().unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            o.formation_id = id;
+            o.formation_offset = [o.position[0] - center[0], o.position[1] - center[1]];
         }
     }
     /// Without movement services groupMoveToPosition's formation, gather and

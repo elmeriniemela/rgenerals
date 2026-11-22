@@ -1445,6 +1445,12 @@ pub struct Follow {
     /// setAdjustFinalDestination (false for jet takeoffs and landings).
     adjust_final: bool,
 }
+impl Follow {
+    /// The path point being moved to (`m_index`).
+    pub fn index(&self) -> usize {
+        self.index
+    }
+}
 impl Default for Follow {
     fn default() -> Self {
         let st = MoveState {

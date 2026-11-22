@@ -93,7 +93,7 @@ pub struct Triggers {
     /// The static events of the call sites that keep one (`static AudioEventRTS`).
     statics: HashMap<&'static str, Event>,
     pub eva: Eva,
-    radar: Radar,
+    pub radar: Radar,
     seen: Seen,
     /// Per object: its drawable, move state and turret sounds.
     units: HashMap<u32, Unit>,
@@ -158,31 +158,92 @@ const RADAR_UNDER_ATTACK: u8 = 2;
 const RADAR_UPGRADE: u8 = 5;
 const RADAR_INFILTRATION: u8 = 6;
 const RADAR_FAKE: u8 = 9;
-/// `Radar::m_event`: the last MAX_RADAR_EVENTS events (type, frame, where).
+const RADAR_BEACON_PULSE: u8 = 4;
+/// One `RadarEvent`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadarEvent {
+    pub kind: u8,
+    pub created: u32,
+    /// `dieFrame` and `fadeFrame` (half a second before it).
+    pub die: u32,
+    pub fade: u32,
+    pub at: [f32; 3],
+    /// `active`: cleared by Radar::update after the die frame.
+    pub active: bool,
+    sound_played: bool,
+}
+impl RadarEvent {
+    /// `radarColorLookupTable`'s two colors.
+    pub fn colors(&self) -> [[u8; 4]; 2] {
+        match self.kind {
+            RADAR_CONSTRUCTION => [[128, 128, 255, 255], [128, 255, 255, 255]],
+            RADAR_UPGRADE => [[128, 0, 64, 255], [255, 185, 220, 255]],
+            RADAR_UNDER_ATTACK => [[255, 0, 0, 255], [255, 128, 128, 255]],
+            3 | RADAR_BEACON_PULSE => [[255, 255, 0, 255], [255, 255, 128, 255]],
+            RADAR_INFILTRATION => [[0, 255, 255, 255], [128, 255, 255, 255]],
+            7 => [[255; 4], [255; 4]],
+            8 | 9 => [[0, 255, 0, 255], [0, 128, 0, 255]],
+            _ => [[0; 4]; 2],
+        }
+    }
+    /// W3DRadar::drawEvents skips fake events (and draws beacon pulses apart).
+    pub fn drawn(&self) -> bool {
+        self.active && self.kind != RADAR_FAKE && self.kind != RADAR_BEACON_PULSE
+    }
+}
+/// `Radar::m_event`: the last MAX_RADAR_EVENTS events, and `m_lastRadarEvent`.
 #[derive(Default)]
-struct Radar {
-    events: Vec<(u8, u32, [f32; 3])>,
+pub struct Radar {
+    pub events: Vec<RadarEvent>,
     next: usize,
+    last: Option<usize>,
 }
 impl Radar {
+    /// `createEvent` with its default four seconds to live.
     fn create(&mut self, kind: u8, frame: u32, at: [f32; 3]) {
+        let die = frame + 30 * 4;
+        let event = RadarEvent {
+            kind,
+            created: frame,
+            die,
+            fade: die - 15,
+            at,
+            active: true,
+            sound_played: false,
+        };
         if self.events.len() < 64 {
-            self.events.push((kind, frame, at));
+            self.events.push(event);
         } else {
-            self.events[self.next] = (kind, frame, at);
+            self.events[self.next] = event;
+        }
+        if kind != RADAR_BEACON_PULSE {
+            self.last = Some(self.next);
         }
         self.next = (self.next + 1) % 64;
+    }
+    /// `getLastEventLoc` (Space looks there).
+    pub fn last_event(&self) -> Option<[f32; 3]> {
+        self.last.map(|i| self.events[i].at)
+    }
+    /// `Radar::update`: events past their die frame stop drawing.
+    fn update(&mut self, frame: u32) {
+        for e in &mut self.events {
+            if e.active && e.created != 0 && frame > e.die {
+                e.active = false;
+            }
+        }
     }
     /// `Radar::tryEvent`: no new event while one of the type is recent and close. The
     /// original's distance lacks parentheses (`a.x - p.x * a.x - p.x + ...`), so on
     /// stock coordinates any recent event of the type counts as close.
     fn try_event(&mut self, kind: u8, frame: u32, p: [f32; 3]) -> bool {
-        for &(k, created, a) in &self.events {
-            if k != kind {
+        for e in &self.events {
+            if e.kind != kind {
                 continue;
             }
+            let a = e.at;
             let d = a[0] - p[0] * a[0] - p[0] + a[1] - p[1] * a[1] - p[1];
-            if d <= 250.0 * 250.0 && frame.wrapping_sub(created) < 300 {
+            if d <= 250.0 * 250.0 && frame.wrapping_sub(e.created) < 300 {
                 return false;
             }
         }
@@ -455,6 +516,21 @@ impl Triggers {
         }
         for notice in p.notices {
             self.notice(audio, world, notice, local);
+        }
+        // Radar::update, then W3DRadar::drawEvents' "RadarEvent" the first time a
+        // (non-beacon) event draws on the local player's radar.
+        self.radar.update(now);
+        if local.is_some_and(|p| world.has_radar(p)) {
+            let mut new = 0;
+            for e in &mut self.radar.events {
+                if e.drawn() && !e.sound_played {
+                    new += 1;
+                    e.sound_played = true;
+                }
+            }
+            for _ in 0..new {
+                audio.add(&mut Event::new("RadarEvent"), world);
+            }
         }
         // SoundFXNugget::doFXPos/doFXObj.
         for fx in p.fx {
@@ -1234,7 +1310,7 @@ End
             t.radar
                 .events
                 .iter()
-                .filter(|e| e.0 == RADAR_UNDER_ATTACK)
+                .filter(|e| e.kind == RADAR_UNDER_ATTACK)
                 .count()
         };
         assert_eq!(attacks(&triggers), 1);
@@ -1250,6 +1326,26 @@ End
                 .radar
                 .try_event(RADAR_UNDER_ATTACK, frame + 300, far)
         );
+    }
+
+    /// Synthetic, source-derived: Radar::createEvent lives four seconds and fades over
+    /// the last half; a beacon pulse never becomes the last event Space looks at, and
+    /// Radar::update stops drawing an event after its die frame.
+    #[test]
+    fn radar_events_expire_and_remember_the_last() {
+        let mut radar = Radar::default();
+        assert_eq!(radar.last_event(), None);
+        radar.create(RADAR_UNDER_ATTACK, 10, [1.0, 2.0, 0.0]);
+        radar.create(RADAR_BEACON_PULSE, 11, [5.0, 5.0, 0.0]);
+        assert_eq!(radar.last_event(), Some([1.0, 2.0, 0.0]));
+        let e = radar.events[0];
+        assert_eq!((e.die, e.fade), (130, 115));
+        assert!(e.drawn() && !radar.events[1].drawn());
+        radar.update(130);
+        assert!(radar.events[0].active);
+        radar.update(131);
+        assert!(!radar.events[0].active);
+        assert_eq!(radar.last_event(), Some([1.0, 2.0, 0.0]));
     }
 
     /// Synthetic, source-derived: Drawable's ambient sound starts with each object;

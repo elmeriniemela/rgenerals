@@ -77,6 +77,12 @@ struct App<'a> {
     mode: input::Mode,
     generals: bool,
     options: Option<[f32; 3]>,
+    /// QuitMenu.wnd is up (the skirmish game pauses under it).
+    quit: bool,
+    /// Diplomacy.wnd is up.
+    diplomacy: bool,
+    /// QuitMenu ButtonExit: leave at the next event.
+    exit: bool,
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
     groups: [Vec<u32>; 10],
@@ -166,7 +172,10 @@ impl App<'_> {
                 self.log.line(player, "Stepped one tick");
             }
             Action::Restart => {
+                // QuitMenu's Restart leaves the menu and its pause behind.
+                self.quit = false;
                 player.restart();
+                player.paused = false;
                 self.audio.reset();
                 self.triggers.reset();
                 self.save_session();
@@ -248,6 +257,37 @@ impl App<'_> {
                 } else if index < slots.len() {
                     self.ui("GUIClickDisabled");
                 }
+            }
+            Action::Quit => {
+                // ToggleQuitMenu: an open options menu goes back first; otherwise the
+                // menu toggles, pausing a skirmish game while it is up.
+                self.ui("GUIClick");
+                if self.options.is_some() {
+                    self.options = None;
+                    self.volume_drag = None;
+                } else {
+                    self.quit = !self.quit;
+                    self.player.paused = self.quit;
+                    if self.quit {
+                        self.diplomacy = false;
+                        self.generals = false;
+                        self.terrain.camera.clear_keys();
+                        self.dragging = [false; 3];
+                    }
+                }
+            }
+            Action::Exit => {
+                self.ui("GUIClick");
+                self.exit = true;
+            }
+            Action::Diplomacy => {
+                // ToggleDiplomacy hides the quit menu first.
+                self.ui("GUIClick");
+                if self.quit {
+                    self.quit = false;
+                    self.player.paused = false;
+                }
+                self.diplomacy = !self.diplomacy;
             }
             Action::Options => {
                 self.ui("GUIClick");
@@ -637,6 +677,10 @@ impl ApplicationHandler for App<'_> {
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.exit {
+            event_loop.exit();
+            return;
+        }
         self.event_time();
         if !matches!(event, WindowEvent::RedrawRequested) {
             self.event_start = Some(Instant::now());
@@ -713,6 +757,20 @@ impl ApplicationHandler for App<'_> {
                     }
                     return;
                 }
+                if self.quit {
+                    if button == MouseButton::Left && down {
+                        self.action(scene::quit_hit_test(&self.player, self.cursor));
+                    }
+                    return;
+                }
+                if self.diplomacy
+                    && button == MouseButton::Left
+                    && down
+                    && let Some(action) = scene::diplomacy_hit_test(&self.player, self.cursor)
+                {
+                    self.action(action);
+                    return;
+                }
                 let index = match button {
                     MouseButton::Left => 0,
                     MouseButton::Right => 1,
@@ -765,15 +823,23 @@ impl ApplicationHandler for App<'_> {
                     }
                     return;
                 }
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    if code == KeyCode::Escape && down {
-                        if self.mode == input::Mode::Normal {
-                            event_loop.exit();
+                // MSG_META_OPTIONS (Escape) toggles the quit menu, which keeps the
+                // other keys while it is up; Escape first closes the diplomacy window
+                // (DiplomacyInput's KEY_ESC).
+                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                    if down && !event.repeat {
+                        if self.diplomacy && !self.quit {
+                            self.diplomacy = false;
                         } else {
-                            self.mode = input::Mode::Normal;
+                            self.action(Action::Quit);
                         }
-                        return;
                     }
+                    return;
+                }
+                if self.quit {
+                    return;
+                }
+                if let PhysicalKey::Code(code) = event.physical_key {
                     // A letter that matches a visible command button is its hotkey.
                     if down
                         && !event.repeat
@@ -815,6 +881,26 @@ impl ApplicationHandler for App<'_> {
                     KeyCode::KeyS if !ctrl => {
                         if !input::selection(&self.player).is_empty() {
                             self.send(Message::DoStop);
+                        }
+                        None
+                    }
+                    KeyCode::KeyX if !ctrl => {
+                        if !input::selection(&self.player).is_empty() {
+                            self.send(Message::DoScatter);
+                        }
+                        None
+                    }
+                    KeyCode::Space => {
+                        // MSG_META_VIEW_LAST_RADAR_EVENT needs no radar.
+                        if let Some(at) = self.triggers.radar.last_event() {
+                            self.terrain.camera.set_look_at([at[0], at[1]]);
+                        }
+                        None
+                    }
+                    KeyCode::Tab => Some(Action::Diplomacy),
+                    KeyCode::F12 => {
+                        if let Some(renderer) = &mut self.renderer {
+                            renderer.capture = true;
                         }
                         None
                     }
@@ -864,6 +950,12 @@ impl ApplicationHandler for App<'_> {
                         None
                     }
                     KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
+                    KeyCode::KeyF if ctrl => {
+                        if !input::selection(&self.player).is_empty() {
+                            self.send(Message::CreateFormation);
+                        }
+                        None
+                    }
                     code if digit(code).is_some() => {
                         self.group_key(digit(code).unwrap());
                         None
@@ -902,6 +994,7 @@ impl ApplicationHandler for App<'_> {
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
                 if self.options.is_none()
+                    && !self.quit
                     && self.focused
                     && self.cursor_inside
                     && !self.dragging[1]
@@ -923,6 +1016,7 @@ impl ApplicationHandler for App<'_> {
                 }
                 self.laps.lap_parts("poses", &mut t.laps);
                 let scrolling = if self.options.is_none()
+                    && !self.quit
                     && self.focused
                     && self.cursor_inside
                     && !self.dragging[1]
@@ -935,6 +1029,9 @@ impl ApplicationHandler for App<'_> {
                 let cursor_name = if let Some(scroll) = scrolling {
                     scroll
                 } else if self.options.is_some()
+                    || self.quit
+                    || (self.diplomacy
+                        && scene::diplomacy_hit_test(&self.player, self.cursor).is_some())
                     || scene::hit_test(
                         &self.player,
                         self.terrain.radar.as_ref(),
@@ -972,6 +1069,9 @@ impl ApplicationHandler for App<'_> {
                     generals: self.generals,
                     options: self.options,
                     groups: &self.groups,
+                    radar_events: &self.triggers.radar.events,
+                    quit: self.quit,
+                    diplomacy: self.diplomacy,
                 });
                 self.laps.lap("hud");
                 let placement = self.placement();
@@ -988,6 +1088,7 @@ impl ApplicationHandler for App<'_> {
                             .placement_legal(*builder, unit, *at, *angle),
                     });
                 self.laps.lap("ghost");
+                self.terrain.waypoint_mode = self.alt;
                 if let Some(renderer) = &mut self.renderer {
                     let (instances, extra) =
                         self.terrain.frame_instances(&self.player, ghost.as_ref());
@@ -1032,7 +1133,8 @@ impl ApplicationHandler for App<'_> {
                     }
                     // W3DWaypointBuffer::setDefaultLineStyle: width 1.5, (0.25, 0.5, 1.0).
                     for id in input::selection(&self.player) {
-                        if let Some((points, _)) = terrain::rally_path(&self.player, id) {
+                        let path = terrain::selection_path(&self.player, self.alt, id);
+                        if let Some((points, _)) = path {
                             particles::segmented_line(
                                 &points,
                                 1.5,
@@ -1050,6 +1152,12 @@ impl ApplicationHandler for App<'_> {
                     self.laps.lap("frame");
                     let drawn = renderer.draw(&canvas, Some(&self.terrain.camera), frame);
                     self.laps.lap_parts("draw", &mut renderer.laps);
+                    if let Some(shot) = renderer.captured.take() {
+                        match save_screenshot(shot) {
+                            Ok(path) => eprintln!("Screenshot: {}", path.display()),
+                            Err(error) => eprintln!("Screenshot: {error}"),
+                        }
+                    }
                     match drawn {
                         // The next frame follows at once; presenting paces it to the
                         // display (Fifo; Wayland frame callbacks), not a timer beating
@@ -1804,6 +1912,38 @@ fn present(
 }
 
 /// Viewer preferences live with local artifacts, never in the installed game.
+/// `W3DDisplay::takeScreenShot`: the first free `sshotNNN.bmp`, counting from 1, as a
+/// 24-bit bottom-up bitmap (under `artifacts/`, the viewer's user data).
+fn save_screenshot((width, height, rgb): (u32, u32, Vec<u8>)) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all("artifacts")?;
+    let path = (1..)
+        .map(|n| PathBuf::from(format!("artifacts/sshot{n:03}.bmp")))
+        .find(|p| !p.exists())
+        .unwrap();
+    let row = (width * 3).div_ceil(4) * 4;
+    let size = 54 + row * height;
+    let mut bmp = Vec::with_capacity(size as usize);
+    bmp.extend(b"BM");
+    for v in [size, 0, 54, 40] {
+        bmp.extend(v.to_le_bytes());
+    }
+    bmp.extend((width as i32).to_le_bytes());
+    bmp.extend((height as i32).to_le_bytes());
+    bmp.extend(1u16.to_le_bytes());
+    bmp.extend(24u16.to_le_bytes());
+    for v in [0u32, row * height, 2835, 2835, 0, 0] {
+        bmp.extend(v.to_le_bytes());
+    }
+    for y in (0..height).rev() {
+        let line = &rgb[(y * width * 3) as usize..][..(width * 3) as usize];
+        for p in line.chunks(3) {
+            bmp.extend([p[2], p[1], p[0]]);
+        }
+        bmp.resize(bmp.len() + (row - width * 3) as usize, 0);
+    }
+    std::fs::write(&path, bmp)?;
+    Ok(path)
+}
 fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all("artifacts")?;
     std::fs::write(
@@ -1846,6 +1986,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         mode: input::Mode::Normal,
         generals: false,
         options: None,
+        quit: false,
+        diplomacy: false,
+        exit: false,
         volume_drag: None,
         groups: Default::default(),
         last_group: None,
@@ -2091,6 +2234,74 @@ mod installed_team_preparation {
         rangers.sort_unstable();
         assert_eq!(rangers, vec![3, 4]);
         assert_eq!(input::command_center_view(&player), Some([500.0, 600.0]));
+    }
+    /// Source-derived/local integration: Escape's QuitMenu.wnd and Tab's Diplomacy.wnd
+    /// come from the installed layouts, and holding Alt (waypoint mode) draws a
+    /// Ranger's queued waypoints from where it stands instead of rally points.
+    #[test]
+    fn quit_menu_diplomacy_and_waypoint_paths() {
+        use crate::scene::Action;
+        use crate::{input, terrain};
+        use rsage_sim::objects::Message;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
+                "position": [1010.0, 649.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let center = |name: &str| {
+            let w = player.control_bar.windows.iter().find(|w| w.name == name);
+            let [x0, y0, x1, y1] = w.unwrap_or_else(|| panic!("{name}")).rect;
+            [(x0 + x1) as f32 / 2.0, (y0 + y1) as f32 / 2.0]
+        };
+        for (name, action) in [
+            ("QuitMenu.wnd:ButtonReturn", Action::Quit),
+            ("QuitMenu.wnd:ButtonExit", Action::Exit),
+            ("QuitMenu.wnd:ButtonRestart", Action::Restart),
+            ("QuitMenu.wnd:ButtonOptions", Action::Options),
+        ] {
+            assert_eq!(crate::scene::quit_hit_test(&player, center(name)), action);
+        }
+        assert_eq!(
+            crate::scene::diplomacy_hit_test(&player, center("Diplomacy.wnd:ButtonHide")),
+            Some(Action::Diplomacy)
+        );
+        for message in [
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![1],
+            },
+            Message::DoMoveTo {
+                position: [1150.0, 662.0, 0.0],
+            },
+            Message::AddWaypoint {
+                position: [1150.0, 795.0, 0.0],
+            },
+        ] {
+            input::send(&mut player, message).unwrap();
+            player.single_step();
+        }
+        player.single_step();
+        assert_eq!(terrain::selection_path(&player, false, 1), None);
+        let (points, nodes) = terrain::selection_path(&player, true, 1).unwrap();
+        let here = player.world.core().object(1).unwrap().position;
+        assert_eq!(points[0], here);
+        assert_eq!(points.len(), nodes.len() + 1);
+        let last = nodes.last().unwrap();
+        assert!(
+            (last[0] - 1150.0).abs() < 10.0 && (last[1] - 795.0).abs() < 10.0,
+            "{nodes:?}"
+        );
     }
     #[test]
     fn comanche_ammo_pips_follow_the_missile_clip() {
@@ -4443,6 +4654,27 @@ mod installed_team_preparation {
         assert_eq!(bar.radar_priorities["AmericaVehicleDozer"], 3);
         assert_eq!(bar.radar_priorities["AmericaCommandCenter"], 2);
         assert_eq!(bar.radar_water, Some([140, 140, 255]));
+        // PopulateInGameDiplomacyPopup: a row per occupied slot, the AI named by its
+        // difficulty with no lobby team, both sides alive.
+        let rows = crate::scene::diplomacy_rows(&player);
+        let shown: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.side.as_str(),
+                    r.team.as_str(),
+                    r.status.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("player0", "USA", "None", "Playing"),
+                ("Medium Army", "USA", "CPU", "Playing")
+            ]
+        );
         // Recolor_Asset: HOUSECOLOR meshes take ColorBlue locally and ColorRed opposed.
         assert!(
             view.static_models

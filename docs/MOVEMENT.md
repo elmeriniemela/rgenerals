@@ -168,8 +168,27 @@ ten cells for fixed-wing aircraft, and an airborne jet never gathers. Parked jet
 packing Hackers hold the order like a move. `movement::ranger_follows_queued_waypoints`
 walks a Ranger around three queued corners.
 
-Not ported: scatter (X, MSG_DO_SCATTER, `AIGroup::groupScatter`) and formations (Ctrl+F,
-MSG_CREATE_FORMATION and groupMoveToPosition's `friend_moveFormationToPos` branch).
+Scatter (X, MSG_DO_SCATTER, `AIGroup::groupScatter`) skips held, IMMOBILE and AI-less
+members, drops their pathfinder goals and, farthest from the group center first, moves
+each four bounding circle radii straight away from the center. The center is the mean
+of the non-held members with an AI, and it shifts 0.01 left before each member, so a
+unit standing on it still has a direction. Destinations then adjust like any move.
+`movement::rangers_scatter_from_their_center` checks this.
+
+Formations (Ctrl+F, MSG_CREATE_FORMATION, `groupCreateFormation`) give every member with
+an AI a new formation ID and its offset from the group center. The press breaks the
+formation instead when the first counted member already has an ID and at least two
+count, or when a lone member has one. groupMoveToPosition treats the group as a
+formation when its first member has an ID, at least two members count and no member is
+a helicopter or airborne jet. A formation skips columns and gather and runs
+`friend_moveFormationToPos`, which computes the group's ground path. Each non-held
+member follows that path's optimized nodes, shifted by its offset, from the first node
+more than six cells from the start to the last node more than six cells from the end,
+then walks to its offset spot at the path's end. Without such a stretch it moves
+straight to that spot, and with no ground path it moves to the goal plus its offset. A
+unit moved on its own leaves its formation. `movement::rangers_move_in_formation` keeps
+three Rangers' shape on an open-ground move, then breaks the formation so the next move
+marches in columns.
 
 The original findGroundPath reuses the preceding neighbor's cost for the goal
 neighbor; when the goal is the first viable neighbor, the never-set variable holds the

@@ -249,6 +249,10 @@ pub struct Renderer {
     /// GPU frame time from timestamp queries, where the device supports them.
     timer: Option<GpuTimer>,
     pub adapter: String,
+    /// `takeScreenShot`: copy the next drawn frame back (F12).
+    pub capture: bool,
+    /// The last captured frame: width, height and top-down RGB rows.
+    pub captured: Option<(u32, u32, Vec<u8>)>,
 }
 impl Renderer {
     pub async fn new(window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
@@ -271,6 +275,11 @@ impl Renderer {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("no supported surface configuration")?;
+        // F12 screenshots copy the frame back where the surface allows it.
+        let caps = surface.get_capabilities(&adapter);
+        if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         // D3D8 writes shaded texels to the screen without gamma encoding. Skip formats
         // that need device features (16-bit normalized HDR surfaces) the device lacks.
         config.format = surface
@@ -419,6 +428,8 @@ impl Renderer {
             hud_images,
             timer,
             adapter: adapter.get_info().name,
+            capture: false,
+            captured: None,
         }
     }
     pub fn set_terrain(&mut self, view: &crate::terrain::View) {
@@ -568,8 +579,64 @@ impl Renderer {
         if let (Some(timer), true) = (&self.timer, timed) {
             timer.end(&mut encoder);
         }
+        let texture = match (&frame, &self.target) {
+            (Some(frame), _) => Some(&frame.texture),
+            #[cfg(test)]
+            (None, Target::Texture(texture)) => Some(texture),
+            _ => None,
+        };
+        let capture = std::mem::take(&mut self.capture)
+            .then_some(texture)
+            .flatten()
+            .filter(|t| t.usage().contains(wgpu::TextureUsages::COPY_SRC))
+            .map(|t| {
+                let (width, height) = (t.width(), t.height());
+                let row = (width * 4).div_ceil(256) * 256;
+                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("screenshot"),
+                    size: u64::from(row * height),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_texture_to_buffer(
+                    t.as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(row),
+                            rows_per_image: Some(height),
+                        },
+                    },
+                    t.size(),
+                );
+                (buffer, width, height, row)
+            });
         self.laps.lap("encode");
         self.queue.submit([encoder.finish()]);
+        if let Some((buffer, width, height, row)) = capture {
+            buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+            let bgra = matches!(
+                self.config.format,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+            );
+            let data = buffer.slice(..).get_mapped_range();
+            let mut rgb = Vec::with_capacity((width * height * 3) as usize);
+            for y in 0..height {
+                let line = &data[(y * row) as usize..][..(width * 4) as usize];
+                for p in line.chunks(4) {
+                    if bgra {
+                        rgb.extend([p[2], p[1], p[0]]);
+                    } else {
+                        rgb.extend([p[0], p[1], p[2]]);
+                    }
+                }
+            }
+            drop(data);
+            buffer.unmap();
+            self.captured = Some((width, height, rgb));
+        }
         self.laps.lap("submit");
         if let (Some(timer), true) = (&self.timer, timed) {
             timer.map();

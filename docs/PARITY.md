@@ -23,8 +23,6 @@ player's commands or are presentation.
 | Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |
 | Deploying units (Sentry Drone): deploying from guard idle, position attacks, turret recentering before packing | `DeployStyleAIUpdate` | [ATTACK](ATTACK.md#deploying-units) |
 | Fire angle sweeps, an unturreted weapon's `PreAttackDelay`, scatter target patterns | `Weapon`, `TurretAI` | [ATTACK](ATTACK.md#weapon-coverage) |
-| Scatter (X) | MSG_DO_SCATTER, `AIGroup::groupScatter` | [MOVEMENT](MOVEMENT.md#infantry-group-orders) |
-| Formations (Ctrl+F) and formation moves | MSG_CREATE_FORMATION, `friend_moveFormationToPos` | [MOVEMENT](MOVEMENT.md#infantry-group-orders) |
 | Recovery of a blocked-and-stuck unit (`patchPath`, blocked `findClosestPath`), noted when reached | `AIUpdateInterface::computePath` | [MOVEMENT](MOVEMENT.md#collisions) |
 | AI_PANIC and AI_BUSY states | `AIStates.cpp` | [MOVEMENT](MOVEMENT.md#collisions) |
 | Damaged Chinooks ordered to an Airfield for repair | `ChinookAIUpdate::privateGetRepaired` | [PRODUCTION](PRODUCTION.md#repair-docks) |
@@ -45,17 +43,16 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Keys: Space last radar event, F12 screenshot, Ctrl+B/Delete beacons, Ctrl+C cheer, Escape options menu, chat and diplomacy keys | `CommandMap.ini`, `CommandXlat` | [VIEWER](VIEWER.md#playing) |
+| Camera tracking key (Shift+Ctrl+Alt+T) | `CommandMap.ini`, `LookAtXlat` | [VIEWER](VIEWER.md#playing) |
 | Only the alternate mouse scheme (right click commands); the default left-click scheme is missing | `GlobalData::m_useAlternateMouse` | [VIEWER](VIEWER.md#playing) |
-| Waypoint paths of the selection drawn while Alt is held | `W3DWaypointBuffer::drawWaypoints` | [VIEWER](VIEWER.md#playing) |
 | Over-unit icons: the timed and remote charge icons and countdown, script emoticons and captions | `Drawable::drawBombed`, `drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
 | Floating cash text at Supply Centers and oil derricks | `SupplyCenterDockUpdate`, `AutoDepositUpdate`, `InGameUI::addFloatingText` | [VIEWER](VIEWER.md#stock-interface) |
 | Superweapon countdown timers, InGameUI messages, build-tooltip requirement lines | `InGameUI` | [VIEWER](VIEWER.md#stock-interface) |
 | Weapon-radius cursors and the double-click attack-move hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
-| Radar: player colors, radar events (attack pings), beacons, contained objects | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
+| Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
 | Special power shortcut slide-in and select-all-of-type | `ControlBar` | [VIEWER](VIEWER.md#stock-interface) |
-| The game shell: menus, skirmish lobby, options and pause menu, score screen, diplomacy, chat | `Shell`, `ScoreScreen`, `OptionsMenu` | [VIEWER](VIEWER.md#stock-interface) |
+| The game shell: main menus, skirmish lobby, score screen, chat, the quit menu's confirmation boxes and save/load | `Shell`, `ScoreScreen`, `QuitMenu` | [VIEWER](VIEWER.md#stock-interface) |
 
 ## Presentation
 

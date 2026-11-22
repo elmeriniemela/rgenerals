@@ -2228,6 +2228,17 @@ impl Ai {
     pub fn goal_position(&self) -> [f32; 3] {
         self.s.goal_position
     }
+    /// `friend_getGoalPathPosition` from `friend_getCurrentGoalPathIndex`: the goal path
+    /// points still ahead while AIFollowPathState runs (its index is -1 otherwise).
+    pub fn waypoint_path(&self) -> &[[f32; 3]] {
+        if !matches!(
+            self.state(),
+            Some(AI_FOLLOW_PATH | AI_FOLLOW_EXITPRODUCTION_PATH)
+        ) {
+            return &[];
+        }
+        self.s.goal_path.get(self.s.follow.index()..).unwrap_or(&[])
+    }
     pub fn position_target(&self) -> Option<[f32; 3]> {
         self.s.position_attack.then_some(self.s.goal_position)
     }

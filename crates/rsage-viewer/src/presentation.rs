@@ -238,6 +238,8 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("BUILD {unit} AT {:.0} {:.0}", position[0], position[1])
         }
         Message::DoStop => "STOP".into(),
+        Message::DoScatter => "SCATTER".into(),
+        Message::CreateFormation => "CREATE FORMATION".into(),
         Message::Sell => "SELL".into(),
         Message::QueueUpgrade { upgrade } => format!("QUEUE UPGRADE {upgrade}"),
         Message::CancelUpgrade { upgrade } => format!("CANCEL UPGRADE {upgrade}"),

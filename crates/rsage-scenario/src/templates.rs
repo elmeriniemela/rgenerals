@@ -64,6 +64,8 @@ pub struct ControlBar {
     pub radius_cursors: BTreeMap<String, RadiusCursor>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
+    /// Player template name -> translated `DisplayName` (the diplomacy window's side).
+    pub faction_names: BTreeMap<String, String>,
     /// Side -> its `ControlBarScheme` with the largest `ScreenCreationRes`
     /// (`setControlBarSchemeByPlayerTemplate`).
     pub schemes: BTreeMap<String, Vec<Entry>>,
@@ -100,7 +102,14 @@ pub struct ControlBar {
     pub container_pip_offsets: ([f32; 3], [f32; 2]),
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 12] = [
+const INTERFACE_TEXT: [&str; 19] = [
+    "GUI:PlayerAlive",
+    "GUI:PlayerDead",
+    "GUI:EasyAI",
+    "GUI:MediumAI",
+    "GUI:HardAI",
+    "Team:0",
+    "Team:AI",
     "GUI:ControlBarMoneyDisplay",
     "CONTROLBAR:UnderConstructionDesc",
     "TOOLTIP:Cost",
@@ -115,8 +124,10 @@ const INTERFACE_TEXT: [&str; 12] = [
     "SCIENCE:Rank5",
 ];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
-/// `ControlBarPopupDescription`).
-const LAYOUTS: [&str; 4] = [
+/// `ControlBarPopupDescription`), the options and quit menus and the diplomacy window.
+const LAYOUTS: [&str; 6] = [
+    "window/menus/quitmenu.wnd",
+    "window/diplomacy.wnd",
     "window/controlbar.wnd",
     "window/generalsexppoints.wnd",
     "window/controlbarpopupdescription.wnd",
@@ -1138,6 +1149,10 @@ impl Store {
             let name = block.name().to_owned();
             if let Some(side) = last(&block.fields, "Side") {
                 bar.sides.insert(name.clone(), side);
+            }
+            if let Some(label) = last(&block.fields, "DisplayName") {
+                let shown = translate(&label).unwrap_or(label);
+                bar.faction_names.insert(name.clone(), shown);
             }
             bar.purchase_sets
                 .insert(name.clone(), self.purchase_sets(&name));

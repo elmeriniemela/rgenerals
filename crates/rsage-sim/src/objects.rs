@@ -1183,6 +1183,10 @@ pub enum Message {
     DoRepair { target: u32 },
     /// MSG_DO_STOP.
     DoStop,
+    /// MSG_DO_SCATTER: the selected group steps away from its center.
+    DoScatter,
+    /// MSG_CREATE_FORMATION: the selected group keeps its offsets (or drops them).
+    CreateFormation,
     /// MSG_ENTER: the selected group enters a transport.
     Enter { target: u32 },
     /// MSG_EVACUATE: selected containers order their riders out.
@@ -1421,6 +1425,9 @@ pub struct Object {
     emp_until: u32,
     /// LeafletDropBehavior's `m_startFrame`.
     leaflet_start: u32,
+    /// `Object::m_formationID` (0 is NO_FORMATION_ID) and `m_formationOffset`.
+    formation_id: u32,
+    formation_offset: [f32; 2],
     /// HeightDieUpdate's state.
     height_die: height_die::State,
     spectre: Option<spectre::Run>,
@@ -1956,6 +1963,8 @@ pub struct World {
     movers: Arc<[bool]>,
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
+    /// `AI::m_nextFormationID`.
+    next_formation_id: u32,
     collide_config: CollideConfig,
     ai_config: AiConfig,
     construction: Option<crate::construction::System>,
@@ -2776,6 +2785,7 @@ impl World {
             movers: Arc::new([]),
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
+            next_formation_id: 1,
             collide_config: CollideConfig::default(),
             ai_config: AiConfig::default(),
             construction: None,
@@ -3060,6 +3070,8 @@ impl World {
             paralyzed_until: 0,
             emp_until: 0,
             leaflet_start: 0,
+            formation_id: 0,
+            formation_offset: [0.0; 2],
             height_die: Default::default(),
             spectre: None,
             portable_rider: None,
@@ -6009,6 +6021,14 @@ impl World {
                 for id in group.unwrap_or_default() {
                     self.sell_object(id);
                 }
+            }
+            Message::DoScatter => {
+                let Some(members) = group else { return };
+                self.group_scatter(&members, CommandSource::Player);
+            }
+            Message::CreateFormation => {
+                let Some(members) = group else { return };
+                self.group_create_formation(&members);
             }
             Message::DoStop => {
                 let Some(members) = group else { return };

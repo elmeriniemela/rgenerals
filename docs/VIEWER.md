@@ -77,6 +77,12 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Ctrl+Right/Left, Ctrl+Up/Down | Select and look at the next/previous unit or worker |
 | Ctrl+H, H | Select your hero, look at your Command Center (else your most expensive structure) |
 | S | Stop the selection |
+| X | Scatter the selection ([MOVEMENT](MOVEMENT.md#infantry-group-orders)) |
+| Ctrl+F | Make the selection a formation, or break the formation up ([MOVEMENT](MOVEMENT.md#infantry-group-orders)) |
+| Alt held | Draw the selection's queued waypoint paths instead of rally points |
+| Space | Look at the last radar event (no radar needed) |
+| Tab, communicator button | Open/close the diplomacy window |
+| F12 | Save a screenshot as the first free `artifacts/sshotNNN.bmp` |
 | F1-F8, Ctrl+F1-F8 | Recall, save a camera bookmark |
 | F9 | Hide/show the control bar and power shortcuts |
 | Radar click | Look there |
@@ -88,15 +94,32 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Period | Viewer: pause and advance exactly one simulation tick |
 | Ctrl+Shift+R | Viewer: restore initial world, RNG, command cursor and indicators |
 | Minus / Plus | Viewer: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| Escape | Cancel the armed command, else exit |
+| Escape, options button | Open/close the quit menu, which pauses the game; Escape first closes diplomacy or the options menu |
 
-A letter matching a visible command button is that button's hotkey first. Not ported from
-the original `CommandMap.ini`: Space (last radar event; radar events are not ported), X
-(scatter), Ctrl+F (formation), F12 (screenshot), Ctrl+B and Delete (beacons), Ctrl+C
-(cheer), Backspace/Enter/Tab (chat, diplomacy), Escape's options menu and Shift+Ctrl+Alt+T
+A letter matching a visible command button is that button's hotkey first. Escape no
+longer cancels an armed command (a right click does, as in the original). Ctrl+B and
+Delete (beacons), Ctrl+C (cheer) and Backspace/Enter (chat) do nothing, as in the
+original outside network games (`isInMultiplayerGame`). Not ported: Shift+Ctrl+Alt+T
 (camera tracking). Only the alternate mouse scheme (right click commands)
-exists, not the default left-click one (`m_useAlternateMouse`). While Alt is held the
-original draws the selection's waypoint paths (`W3DWaypointBuffer`); the viewer does not.
+exists, not the default left-click one (`m_useAlternateMouse`).
+
+The quit menu is QuitMenu.wnd, the skirmish `fullQuitMenuLayout`. Options opens the
+options menu, Restart restarts the match, Exit leaves the viewer and Return to Game
+closes the menu. Save and load stays disabled because saving is not ported, and Exit
+and Restart skip their confirmation boxes. The diplomacy window is Diplomacy.wnd's
+in-game page (`PopulateInGameDiplomacyPopup`). It has a row per occupied slot, drawn in
+the player's color: the name, the side's DisplayName, the team and the status, green
+alive or red defeated. An AI slot is named by its difficulty and has team `Team:AI`.
+The human slot shows the scenario's player name, since there are no lobby names or
+teams. Mute buttons stay hidden: the local player and AI players cannot be muted. The
+buddy page is not ported.
+
+While Alt is held (waypoint mode), `W3DWaypointBuffer::drawWaypoints` draws each selected
+object's goal path still ahead while it follows a path (`friend_getCurrentGoalPathIndex`).
+The line starts at the object and passes each waypoint, with an SCMNode at every
+waypoint. Without Alt, it draws rally points. Screenshots copy the presented frame,
+the way `W3DDisplay::takeScreenShot` reads the front buffer. A surface that cannot be
+copied from saves nothing.
 
 While focused, the window confines the visible cursor so holding it against an edge
 keeps panning the camera. Alt-Tab releases it; returning to the viewer confines it
@@ -295,15 +318,19 @@ inside LeftHUD's one-pixel frame, with black bars and gray separators
   undetected enemy stealthers are skipped; other stealthers twinkle.
 - The shroud overlay: black, alpha 255 shrouded and 127 fogged (`setShroudLevel`).
 - `HeroReticle` on the local player's heroes.
+- Radar events (`drawSingleGenericEvent`): a triangle in the event's
+  `radarColorLookupTable` colors. It shrinks from half the image width to six radar cells
+  over 1.5 seconds while turning once, then fades over the last half of its four
+  seconds, clipped to the image. Each event plays `RadarEvent` the first time it draws.
 - The view box: the screen corners at the terrain average Z, yellow top and darker bottom
   edges, clipped to LeftHUD.
 
 Clicks follow `localPixelToRadar`. Radar boundaries:
 
-- Blips use fixed viewer colors (local blue, other players red, map players gray), since
-  player colors are not ported.
-- Bridges, radar events, radar hiding/forcing scripts and the disguise color are not
-  ported.
+- Blips take the owner's house color; map players stay gray.
+- Bridges, beacon pulses, radar hiding/forcing scripts and the disguise color are not
+  ported. Radar events come from the sound triggers' call sites ([Audio](#audio)), so
+  information, stealth and script events are absent.
 - Contained objects never show.
 - The terrain image is built once, so later terrain changes do not reach it.
 
@@ -319,13 +346,12 @@ Local integration decodes the installed cursor bank and Chem Suit image headless
 checks cover ANI bounds, transparency, hotspots, timing and cursor context selection.
 
 Boundaries: the viewer's 5x7 font replaces Arial/Times; no tooltip delay or window
-animation; options, beacon,
-communicator buttons only draw;
+animation; the beacon button only draws;
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
 warning lines, observer and OCL-timer windows, superweapon countdown timers, floating
-cash text (`addFloatingText`) and the game shell (menus, skirmish lobby, options and
-pause menu, score screen, diplomacy, chat) are not ported. `Drawable::drawIconUI` draws,
+cash text (`addFloatingText`) and the game shell (main menus, skirmish lobby, score
+screen, chat) are not ported. `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
 healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
 the local player's ammo and container pips (`getContainerPipsToShow`: green for
@@ -393,8 +419,8 @@ starts and ends between two frames plays its start but no loop), and a copied ev
 picks its sound afresh rather than continuing the template's rotation.
 
 Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; radar
-online/offline (radar is not modelled); crate, defector, lock-on and cheer sounds; the
-radar's visual events; map-customized and script-toggled ambient sounds; train and
+online/offline (radar is not modelled); crate, defector, lock-on and cheer sounds;
+map-customized and script-toggled ambient sounds; train and
 bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 
 Evidence is source-derived at the call sites above, with synthetic `audio::tests`

@@ -612,6 +612,31 @@ pub fn move_hints(player: &crate::playback::Playback) -> Vec<(u32, [f32; 3])> {
 pub type RallyPath = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 /// The waypoint node marker model (`W3DWaypointBuffer`'s SCMNode).
 pub const WAYPOINT_NODE: &str = "SCMNode";
+/// `W3DWaypointBuffer::drawWaypoints`: in waypoint mode (Alt held) each selected
+/// object's goal path ahead of it, from its position, with a node at every waypoint;
+/// otherwise its rally path.
+pub fn selection_path(
+    player: &crate::playback::Playback,
+    waypoint_mode: bool,
+    id: u32,
+) -> Option<RallyPath> {
+    if !waypoint_mode {
+        return rally_path(player, id);
+    }
+    let core = player.world.core();
+    let o = core.object(id)?;
+    if player.templates[o.template].is_kind_of("IGNORED_IN_GUI") {
+        return None;
+    }
+    let ahead = o.ai()?.waypoint_path();
+    if ahead.is_empty() {
+        return None;
+    }
+    let mut points = vec![o.position];
+    // MAX_DISPLAY_NODES: the line keeps its first 512 waypoints; every node draws.
+    points.extend(ahead.iter().take(512));
+    Some((points, ahead.to_vec()))
+}
 /// `W3DWaypointBuffer::drawWaypoints` outside waypoint mode, for a selected, locally
 /// controlled producer with a rally point: the line's points (exit, natural rally
 /// point, the footprint corners it wraps around, the rally point) and the node marker
@@ -1046,6 +1071,8 @@ pub struct View {
     pub camera: Camera,
     /// Draw the pathfinder classification (G toggles; refreshed while shown).
     pub show_grid: bool,
+    /// InGameUI::isInWaypointMode (MSG_META_BEGIN_WAYPOINTS: Alt held).
+    pub waypoint_mode: bool,
     pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
@@ -1101,6 +1128,7 @@ impl View {
             camera,
             model,
             show_grid: false,
+            waypoint_mode: false,
             primary_anim: None,
             actor_poses: vec![],
             actor_vertices: vec![],
@@ -2661,7 +2689,8 @@ impl View {
         // Rally path node markers of the selected producers.
         if let Some(&slot) = index.get(WAYPOINT_NODE) {
             for id in crate::input::selection(player) {
-                for at in rally_path(player, id).map(|(_, n)| n).unwrap_or_default() {
+                let path = selection_path(player, self.waypoint_mode, id);
+                for at in path.map(|(_, n)| n).unwrap_or_default() {
                     extra[slot].push(Instance {
                         position: [at[0], FOOT + at[2], at[1]],
                         rotation: view_rotation(rsage_sim::matrix::IDENTITY),
