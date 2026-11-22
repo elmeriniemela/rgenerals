@@ -44,7 +44,15 @@ impl World for View {
         self.searches.set(self.searches.get() + 1);
         self.found
     }
-    fn guard_target(&self, _: u32, _: [f32; 3], _: f32, _: bool, _: Option<usize>) -> Option<u32> {
+    fn guard_target(
+        &self,
+        _: u32,
+        _: [f32; 3],
+        _: f32,
+        _: bool,
+        _: Option<usize>,
+        _: bool,
+    ) -> Option<u32> {
         self.searches.set(self.searches.get() + 1);
         None
     }
@@ -158,6 +166,7 @@ fn guards_take_the_team_victim_before_scanning() {
             idle: true,
             stealthed: false,
             auto_acquire: true,
+            not_while_attacking: false,
             attack_buildings: false,
             check_rate: 60,
             vision_range: 220.0,

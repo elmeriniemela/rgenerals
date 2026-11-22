@@ -102,7 +102,7 @@ fn one_shot_spawn(fields: &[Entry]) -> Option<String> {
 
 /// (idle acquisition, may attack buildings, while stealthed, any bit) of
 /// AutoAcquireEnemiesWhenIdle.
-fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool, bool, bool) {
+fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool, bool, bool, bool) {
     let names = table::names("TheAutoAcquireEnemiesNames").expect("generated auto-acquire names");
     let mut flags = vec![];
     for e in fields
@@ -118,6 +118,7 @@ fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool, bool, bool) {
         flags.iter().any(|s| s == "ATTACK_BUILDINGS"),
         flags.iter().any(|s| s == "STEALTHED"),
         !flags.is_empty(),
+        flags.iter().any(|s| s == "NOTWHILEATTACKING"),
     )
 }
 
@@ -526,6 +527,7 @@ pub struct Globals {
     pub attack_uses_line_of_sight: bool,
     pub group: rsage_sim::objects::GroupConfig,
     pub collide: rsage_sim::objects::CollideConfig,
+    pub ai_config: rsage_sim::objects::AiConfig,
     /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
     pub damage_thresholds: [f32; 2],
     /// GameData MovementPenaltyDamageState (GlobalData default REALLYDAMAGED).
@@ -589,6 +591,15 @@ impl Globals {
             collide: rsage_sim::objects::CollideConfig {
                 structure_stiffness: real(&game, "StructureStiffness", 0.5),
                 structure_rubble_height: real(&game, "DefaultStructureRubbleHeight", 1.0),
+            },
+            ai_config: rsage_sim::objects::AiConfig {
+                max_distance: real(&ai, "MaxRetaliationDistance", 210.0),
+                friends_radius: real(&ai, "RetaliationFriendsRadius", 120.0),
+                ignore_insignificant_buildings: boolean(
+                    &ai,
+                    "AttackIgnoreInsignificantBuildings",
+                    false,
+                ),
             },
         }
     }
@@ -902,6 +913,7 @@ fn ai_update(
             attack_buildings: auto_acquire_idle(fields).1,
             stealthed: auto_acquire_idle(fields).2,
             auto_acquire: auto_acquire_idle(fields).3,
+            not_while_attacking: auto_acquire_idle(fields).4,
             check_rate: uint(fields, "MoodAttackCheckRate", 60),
             vision_range: vision * globals.guard_outer_human,
             ai_vision_range: vision * globals.guard_outer_ai,
@@ -2281,6 +2293,7 @@ mod tests {
             attack_uses_line_of_sight: true,
             group: Default::default(),
             collide: Default::default(),
+            ai_config: Default::default(),
             damage_thresholds: [0.7, 0.35],
             movement_penalty: rsage_sim::objects::body::BodyDamage::ReallyDamaged,
         };

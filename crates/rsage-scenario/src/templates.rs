@@ -1466,6 +1466,9 @@ impl Store {
     pub fn collide_config(&self) -> rsage_sim::objects::CollideConfig {
         self.globals.collide
     }
+    pub fn ai_config(&self) -> rsage_sim::objects::AiConfig {
+        self.globals.ai_config
+    }
     pub fn ground_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
         self.set_locomotor(name, "SET_NORMAL")
     }

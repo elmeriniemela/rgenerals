@@ -4,9 +4,7 @@
 //! see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries (recorded as diagnostics, never approximated):
-//! idle acquisition covers human-controlled visible infantry with default
-//! priorities; repulsors/crates, stealth, containers and guard retaliation remain
-//! boundaries. AI_MOVE_TO follows original ground paths when the world
+//! repulsors and crates remain boundaries. AI_MOVE_TO follows original ground paths when the world
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
 pub mod chinook;
@@ -42,6 +40,7 @@ pub const AI_ENTER: u32 = 15;
 pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
+pub const AI_GUARD_RETALIATE: u32 = 43;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
 pub const AI_ATTACK_AREA: u32 = 28;
@@ -49,6 +48,7 @@ pub const AI_ATTACK_MOVE_TO: u32 = 30;
 pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 32;
 /// AttitudeType (TeamTemplateInfo m_initialTeamAttitude, `teamAggressiveness`).
 pub const AI_SLEEP: i8 = -2;
+pub const AI_PASSIVE: i8 = -1;
 pub const AI_NORMAL: i8 = 0;
 pub const AI_ALERT: i8 = 1;
 pub const AI_AGGRESSIVE: i8 = 2;
@@ -70,6 +70,9 @@ pub struct Mood {
     /// `AAS_Idle_Stealthed`: idle acquisition continues while stealthed.
     #[serde(default)]
     pub stealthed: bool,
+    /// `AAS_Idle_Not_While_Attacking`: no automatic targets while attacking.
+    #[serde(default)]
+    pub not_while_attacking: bool,
     /// `canAutoAcquire`: any AutoAcquireEnemiesWhenIdle bit, `No` included.
     #[serde(default)]
     pub auto_acquire: bool,
@@ -113,6 +116,8 @@ pub struct Qualifiers {
     pub unfogged: bool,
     /// PartitionFilterPolygonTrigger: only targets inside this trigger area.
     pub area: Option<usize>,
+    /// IGNORE_INSIGNIFICANT_BUILDINGS when AIData AttackIgnoreInsignificantBuildings.
+    pub ignore_insignificant: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -231,6 +236,7 @@ pub trait World {
         _range: f32,
         _flying_only: bool,
         _area: Option<usize>,
+        _reject_buildings: bool,
     ) -> Option<u32> {
         None
     }
@@ -266,6 +272,18 @@ pub trait World {
     /// The source of the body's last damage info.
     fn last_damage_source(&self, _id: u32) -> Option<u32> {
         None
+    }
+    /// The same unless that damage was DAMAGE_HEALING.
+    fn last_attacker(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// OBJECT_STATUS_IS_USING_ABILITY.
+    fn using_ability(&self, _id: u32) -> bool {
+        false
+    }
+    /// The bounding circle radius of the object's container (0 when uncontained).
+    fn container_radius(&self, _id: u32) -> f32 {
+        0.0
     }
     fn effectively_dead(&self, id: u32) -> bool;
     fn exists(&self, id: u32) -> bool;
@@ -660,6 +678,10 @@ struct AiState {
     victim_player: Option<u32>,
     /// AIAttackState::m_lockedWeaponOnEnter.
     locked_on_enter: Option<usize>,
+    /// AIAttackApproachTargetState/PursueTargetState m_isInitialApproach, and the
+    /// turret's temporary target found during that first approach.
+    initial_approach: bool,
+    temporary_target: Option<u32>,
     /// AIData ForceIdleMSEC (frames).
     force_idle_frames: u32,
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
@@ -834,11 +856,16 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             _ => range,
         }
     }
-    /// `AIUpdateInterface::getNextMoodTarget` (no passive mood or NOTWHILEATTACKING).
+    /// `AIUpdateInterface::getNextMoodTarget`.
     fn next_mood_target(&mut self, called_by_ai: bool, during_idle: bool) -> Option<u32> {
         let now = self.world.now();
         let mood = self.ai.mood?;
-        if self.world.effectively_dead(self.id) || (during_idle && !mood.idle) {
+        // Dead units and units doing a special ability acquire nothing.
+        if self.world.effectively_dead(self.id)
+            || self.world.using_ability(self.id)
+            || (during_idle && !mood.idle)
+            || (mood.not_while_attacking && self.ai.attacking)
+        {
             return None;
         }
         // Stealthed units keep idle without AutoAcquireEnemiesWhenIdle Stealthed.
@@ -871,6 +898,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if range <= 0.0 {
             return None;
         }
+        // A container's radius lets large buildings acquire across their outer range.
+        let range = range + self.world.container_radius(self.id);
+        // A computer player's passive unit answers only whoever damaged it last.
+        if self.ai.attitude == AI_PASSIVE && self.world.ai_controlled(self.id) {
+            return self.world.last_attacker(self.id);
+        }
         let qualifiers = Qualifiers {
             attack_buildings: mood.attack_buildings,
             within_attack_range: called_by_ai && !self.world.ai_controlled(self.id),
@@ -878,6 +911,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             // Shroud limits a human player's automatic targeting, not attacking.
             unfogged: called_by_ai && !self.world.ai_controlled(self.id),
             area: None,
+            ignore_insignificant: true,
         };
         self.world
             .closest_enemy(self.id, range, qualifiers, self.ctx.as_deref())
@@ -951,7 +985,13 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     fn attack_enter(&mut self, exit: Option<&guard::Exit>, follow: bool) -> i32 {
         self.attack.set_follow(follow);
         let now = self.world.now();
-        if exit.is_some_and(|e| e.should_exit(self.world.now(), self.attack_goal_position())) {
+        if exit.is_some_and(|e| {
+            e.should_exit(
+                self.world.now(),
+                self.attack_goal_position(),
+                self.own_position(),
+            )
+        }) {
             return sm::SUCCESS;
         }
         if self.world.facts(self.id).is_some_and(|f| f.constructing)
@@ -988,6 +1028,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         }
         self.effects.reset_max_shots.push(slot);
         self.ai.locked_on_enter = self.world.weapon_lock(self.id).filter(|&s| s == slot);
+        // A new AttackStateMachine: its approach is the initial one.
+        self.ai.initial_approach = true;
+        self.ai.temporary_target = None;
         let context = VictimContext {
             world: self.world,
             id: self.id,
@@ -1001,8 +1044,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.id,
             victim,
             self.ai.position_attack.then_some(self.ai.goal_position),
-            // An allowed chase behaves as a player's attack.
-            self.last_source.filter(|_| !self.ai.allowed_to_chase),
+            self.chase_source(),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -1031,7 +1073,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     /// `AIAttackState::update`.
     fn attack_update(&mut self, exit: Option<&guard::Exit>) -> i32 {
         let now = self.world.now();
-        if exit.is_some_and(|e| e.should_exit(now, self.attack_goal_position())) {
+        if exit
+            .is_some_and(|e| e.should_exit(now, self.attack_goal_position(), self.own_position()))
+        {
             return sm::SUCCESS;
         }
         // "units which never auto-reload, like the Raptor".
@@ -1091,16 +1135,35 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.id,
             victim,
             self.ai.position_attack.then_some(self.ai.goal_position),
-            // An allowed chase behaves as a player's attack.
-            self.last_source.filter(|_| !self.ai.allowed_to_chase),
+            self.chase_source(),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
         let firing = self.attack.snapshot().firing;
+        let approaching = |a: &Attack| a.snapshot().machine.current == Some(attack::APPROACH);
+        let was_approaching = approaching(self.attack);
         let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
         self.fire_entered(firing, victim);
+        // Only the first approach lets a turret fire at other enemies on the way
+        // (AIAttackApproachTargetState::update's temporary target).
+        if was_approaching && !approaching(self.attack) {
+            self.ai.initial_approach = false;
+            self.ai.temporary_target = None;
+        }
+        if approaching(self.attack)
+            && self.ai.initial_approach
+            && self.turret.as_deref().is_some_and(|t| t.controls(slot))
+            && let Some(target) = self.next_mood_target(true, false)
+        {
+            self.ai.temporary_target = Some(target);
+        }
+        let temporary = self
+            .ai
+            .temporary_target
+            .filter(|&t| self.world.exists(t) && !self.world.effectively_dead(t));
+        self.ai.temporary_target = temporary;
         if let Some(turret) = self.turret.as_deref_mut() {
-            let target = turret.controls(slot).then_some(victim);
+            let target = turret.controls(slot).then_some(temporary.unwrap_or(victim));
             let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
             if fire.pre_fire && !self.ai.position_attack {
@@ -1146,8 +1209,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.id,
             victim,
             self.ai.position_attack.then_some(self.ai.goal_position),
-            // An allowed chase behaves as a player's attack.
-            self.last_source.filter(|_| !self.ai.allowed_to_chase),
+            self.chase_source(),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -1178,6 +1240,18 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position))
     }
     /// The machine goal object's position when it exists (`ExitConditions` input).
+    fn own_position(&self) -> [f32; 3] {
+        self.ctx.as_ref().map_or_else(
+            || self.world.facts(self.id).map_or([0.0; 3], |f| f.position),
+            |c| c.position,
+        )
+    }
+    /// The command source the attack's approach and pursuit test: an allowed chase
+    /// or a retaliation behaves as a player's attack.
+    fn chase_source(&self) -> Option<CommandSource> {
+        self.last_source
+            .filter(|_| !self.ai.allowed_to_chase && !self.ai.guard.retaliate)
+    }
     fn attack_goal_position(&self) -> Option<[f32; 3]> {
         let goal = self.ai.goal_object?;
         self.world.facts(goal).map(|f| f.position)
@@ -1393,6 +1467,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
             AI_GUARD => self.guard_enter(),
+            AI_GUARD_RETALIATE => self.retaliate_enter(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
             _ => sm::CONTINUE,
         }
@@ -1508,7 +1583,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
             AI_HUNT => self.hunt_update(),
             AI_ATTACK_AREA => self.attack_area_update(),
-            AI_GUARD => self.guard_update(),
+            AI_GUARD | AI_GUARD_RETALIATE => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
             _ => sm::CONTINUE,
         }
@@ -1589,7 +1664,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         ) {
             self.attack_exit();
         }
-        if state == AI_GUARD {
+        if matches!(state, AI_GUARD | AI_GUARD_RETALIATE) {
             self.guard_exit();
         }
         match state {
@@ -1653,6 +1728,7 @@ impl Ai {
                 state(AI_EXIT),
                 state(AI_RAPPEL_INTO),
                 state(AI_BUSY),
+                state(AI_GUARD_RETALIATE),
             ])
             .unwrap(),
             s: AiState {
@@ -1670,6 +1746,8 @@ impl Ai {
                 position_attack: false,
                 victim_player: None,
                 locked_on_enter: None,
+                initial_approach: false,
+                temporary_target: None,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
                 goal_path: vec![],
@@ -1910,7 +1988,7 @@ impl Ai {
                 nested(&self.s.attack_move.machine)
             }
             Some(AI_HUNT | AI_ATTACK_AREA) => nested(&self.s.hunt.machine),
-            Some(AI_GUARD) => {
+            Some(AI_GUARD | AI_GUARD_RETALIATE) => {
                 self.s
                     .guard
                     .machine
@@ -2743,12 +2821,56 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
         }
+        let early = self.guard_target_before_clear(guard::TARGET_LOCATION);
         self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
-            s.guard.set_target(guard::TARGET_LOCATION);
+            if !early {
+                s.guard.set_target(guard::TARGET_LOCATION);
+            }
             s.guard.location = position;
             s.guard.mode = mode;
             s.goal_position = position;
         });
+        true
+    }
+    /// privateGuard*: the guard target type is recorded before the machine is
+    /// cleared (so leaving a current guard shifts it into the read slot), except
+    /// that a retaliation is cleared first (aiDoCommand's Aug 18, 2003 fix).
+    /// Returns whether it was recorded already.
+    fn guard_target_before_clear(&mut self, kind: u8) -> bool {
+        if self.state() == Some(AI_GUARD_RETALIATE) || self.locked {
+            return false;
+        }
+        self.s.guard.set_target(kind);
+        true
+    }
+    /// privateGuardRetaliate (ActiveBody::attemptDamage's retaliation, CMD_FROM_AI).
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_retaliate<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        victim: u32,
+        position: [f32; 3],
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            AI_GUARD_RETALIATE,
+            |s| {
+                s.goal_object = Some(victim);
+                s.goal_position = position;
+            },
+        );
         true
     }
     /// privateGuardObject (MSG_DO_GUARD_OBJECT).
@@ -2769,8 +2891,11 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
         }
+        let early = self.guard_target_before_clear(guard::TARGET_OBJECT);
         self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
-            s.guard.set_target(guard::TARGET_OBJECT);
+            if !early {
+                s.guard.set_target(guard::TARGET_OBJECT);
+            }
             s.guard.mode = mode;
             s.guard.object = Some(target);
         });
@@ -2793,6 +2918,7 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), false, CommandSource::Script) || !mobile {
             return false;
         }
+        let early = self.guard_target_before_clear(guard::TARGET_AREA);
         self.command(
             world,
             id,
@@ -2802,7 +2928,9 @@ impl Ai {
             CommandSource::Script,
             AI_GUARD,
             |s| {
-                s.guard.set_target(guard::TARGET_AREA);
+                if !early {
+                    s.guard.set_target(guard::TARGET_AREA);
+                }
                 s.guard.area = Some(area);
                 s.guard.mode = mode;
                 s.guard.location = center;

@@ -1229,6 +1229,7 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
                 idle: true,
                 stealthed: false,
                 auto_acquire: true,
+                not_while_attacking: false,
                 attack_buildings: false,
                 check_rate: 60,
                 vision_range: 150.0,

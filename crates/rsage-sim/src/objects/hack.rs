@@ -186,6 +186,9 @@ impl World {
                             self.guard_area_order(id, area, center)
                         }
                         JetCommand::Hunt => self.hunt_order(id, source),
+                        JetCommand::GuardRetaliate(victim, p) => {
+                            self.guard_retaliate_order(id, victim, p)
+                        }
                         JetCommand::GuardObject(t, mode) => {
                             self.guard_object_order(id, t, mode, source)
                         }

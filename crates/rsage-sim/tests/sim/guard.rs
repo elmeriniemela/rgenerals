@@ -1,5 +1,5 @@
 //! Synthetic AIGuardMachine trigger-area branches: the objects-changed-areas scan gate,
-//! area center/radius/polygon scan inputs, m_guardTargetType's sticky slot and the
+//! area center/radius/polygon scan inputs, m_guardTargetType's two slots and the
 //! owner-type/attitude vision ranges.
 use rsage_compat::random::Random;
 use rsage_sim::{
@@ -30,7 +30,15 @@ impl World for View {
     fn can_attack(&self, _: u32) -> bool {
         true
     }
-    fn guard_target(&self, _: u32, c: [f32; 3], r: f32, _: bool, a: Option<usize>) -> Option<u32> {
+    fn guard_target(
+        &self,
+        _: u32,
+        c: [f32; 3],
+        r: f32,
+        _: bool,
+        a: Option<usize>,
+        _: bool,
+    ) -> Option<u32> {
         self.scans.borrow_mut().push((c, r, a));
         None
     }
@@ -63,6 +71,7 @@ fn guard_ai(view: &View, rng: &mut Random) -> Ai {
         idle: true,
         stealthed: false,
         auto_acquire: true,
+        not_while_attacking: false,
         attack_buildings: false,
         check_rate: 60,
         vision_range: 220.0,
@@ -96,7 +105,7 @@ fn scan(ai: &mut Ai, view: &mut View, rng: &mut Random, now: u32) -> Vec<Scan> {
 }
 
 #[test]
-fn area_guard_scans_the_polygon_only_after_area_changes_and_keeps_its_first_target_type() {
+fn area_guard_scans_the_polygon_only_after_area_changes_and_a_later_guard_replaces_it() {
     let mut view = View {
         now: 1,
         changed: 0,
@@ -140,7 +149,8 @@ fn area_guard_scans_the_polygon_only_after_area_changes_and_keeps_its_first_targ
         scan(&mut ai, &mut view, &mut rng, 130),
         [([500.0, 600.0, 7.0], 1000.0, Some(4))]
     );
-    // A later position guard fills only slot 0: the state still guards the area.
+    // A later position guard fills slot 0 first; leaving the current guard shifts
+    // it into slot 1, so the new guard state guards the point.
     assert!(ai.guard_position(
         &view,
         1,
@@ -154,9 +164,10 @@ fn area_guard_scans_the_polygon_only_after_area_changes_and_keeps_its_first_targ
         CommandSource::Ai,
     ));
     view.changed = 0;
-    assert!(scan(&mut ai, &mut view, &mut rng, 200).is_empty());
-    view.changed = 225;
-    assert_eq!(scan(&mut ai, &mut view, &mut rng, 230)[0].2, Some(4));
+    assert_eq!(
+        scan(&mut ai, &mut view, &mut rng, 200),
+        [([10.0, 10.0, 0.0], 110.0, None)]
+    );
 }
 
 #[test]

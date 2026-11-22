@@ -47,6 +47,7 @@ mod production;
 mod projectile;
 mod rappel;
 mod rebuild;
+pub mod retaliate;
 mod science;
 pub mod score;
 mod scripts;
@@ -72,6 +73,7 @@ mod victory;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
 pub use projectile::{Barrels, ProjectileSpec, System as ProjectileSystem};
+pub use retaliate::AiConfig;
 pub use shroud::DynamicShroudData;
 pub use start::Start;
 
@@ -1615,6 +1617,8 @@ pub(super) enum JetCommand {
     /// privateGetRepaired).
     Enter(u32),
     GetRepaired(u32),
+    /// AICMD_GUARD_RETALIATE: the aggressor and the position to guard.
+    GuardRetaliate(u32, [f32; 3]),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -1935,6 +1939,7 @@ pub struct World {
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
     collide_config: CollideConfig,
+    ai_config: AiConfig,
     construction: Option<crate::construction::System>,
     retained: RetainedSpecs,
     production: Option<crate::production::System>,
@@ -2276,8 +2281,10 @@ impl ai::World for View<'_> {
         range: f32,
         flying_only: bool,
         area: Option<usize>,
+        reject_buildings: bool,
     ) -> Option<u32> {
-        self.0.guard_target(id, center, range, flying_only, area)
+        self.0
+            .guard_target(id, center, range, flying_only, area, reject_buildings)
     }
     fn ai_controlled(&self, id: u32) -> bool {
         self.0.ai_controlled(id)
@@ -2516,6 +2523,24 @@ impl ai::World for View<'_> {
     fn stealthed_undetected(&self, id: u32) -> bool {
         self.0.stealthed_undetected(id)
     }
+    fn last_attacker(&self, id: u32) -> Option<u32> {
+        let o = self.0.object(id)?;
+        o.last_damage_source
+            .filter(|_| o.last_damage_type != Some(crate::damage_types::DamageType::Healing))
+    }
+    fn using_ability(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .is_some_and(|o| o.ability.is_some_and(|a| a.using))
+    }
+    fn container_radius(&self, id: u32) -> f32 {
+        self.0
+            .object(id)
+            .and_then(|o| o.contained_by)
+            .and_then(|c| self.0.object(c))
+            .and_then(|c| self.0.bounding_circle_radius(c.template))
+            .unwrap_or(0.0)
+    }
     fn stealth_holds_fire(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| {
             o.stealthed && !(o.contained_by.is_some() && self.0.passenger_may_fire(id))
@@ -2734,6 +2759,7 @@ impl World {
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
             collide_config: CollideConfig::default(),
+            ai_config: AiConfig::default(),
             construction: None,
             retained: RetainedSpecs::default(),
             production: None,
@@ -4283,6 +4309,9 @@ impl World {
                 self.guard_object_order(id, target, mode, source)
             }
             JetCommand::Hunt => self.hunt_order(id, source),
+            JetCommand::GuardRetaliate(victim, position) => {
+                self.guard_retaliate_order(id, victim, position)
+            }
             JetCommand::Enter(target) => self.jet_land_order(id, target, false, source),
             JetCommand::GetRepaired(target) => self.jet_land_order(id, target, true, source),
             JetCommand::AppendWaypoint(position) => {
@@ -8482,6 +8511,8 @@ impl World {
             self.on_die(j, Some(source), death, damage, before - health, maximum);
             self.dying_from_crush = false;
         }
+        // Retaliate even when dead: nearby friends still get revenge.
+        self.retaliate_on_damage(j, source);
     }
     /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
     /// snapshot/XferCRC compatibility.

@@ -165,37 +165,46 @@ before its first shot.
 
 ## Idle acquisition and return fire
 
-`AIIdleState::update` now calls the human-controlled infantry subset of
-`getNextMoodTarget(true, true)`: ForceIdleMSEC, MoodAttackCheckRate, one signed
-half-rate RNG offset per idle entry, and preservation of the initial sleep offset
-when mood sleep is shorter. Stock AutoAcquireEnemiesWhenIdle flags and vision
-range times GuardOuterModifierHuman come from the catalog. Targets must be live,
-enemy, visible infantry in the ported weapon subset and already within weapon
-range; movement worlds also check terrain and structure LOS. Default priorities
-use FASTER_GCO radius/COI order, strict boundary distance, first-encounter ties,
-and the original first-successful-radius exit. Acquisition issues CMD_FROM_AI
-before locomotor processing; it does not interrupt player move/attack commands.
+`AIIdleState::update` calls `getNextMoodTarget(true, true)`: ForceIdleMSEC,
+MoodAttackCheckRate, one signed half-rate RNG offset per idle entry, and the initial
+sleep offset kept when the mood sleep is shorter. AutoAcquireEnemiesWhenIdle (`Yes`,
+`Stealthed`, `NotWhileAttacking`, `ATTACK_BUILDINGS`) and the vision range times the
+human or AI GuardOuterModifier come from the catalog; a unit using a special ability
+acquires nothing, and a contained unit adds its container's bounding radius. A
+computer player's PASSIVE unit only answers whoever last damaged it (not a healer).
+Human units only take targets already in weapon range and in clear fog; movement worlds
+also check terrain and structure LOS. Default priorities use FASTER_GCO radius/COI
+order, strict boundary distance, first-encounter ties and the original
+first-successful-radius exit. Acquisition issues CMD_FROM_AI before locomotor
+processing and does not interrupt player orders.
 
-Rangers return fire through this idle scan, without an immediate damage-triggered
-attack order. ActiveBody::attemptDamage notifies DamageModuleInterface modules;
-AIUpdateInterface has no such callback. Passive computer mood reads last damage,
-and guard retaliation uses AIGuardRetaliate; both remain unsupported, along with
-repulsors and broader AI moods. Retaliation mode is not ported: with the
-original's default `m_clientRetaliationModeEnabled` (MSG_ENABLE_RETALIATION_MODE),
-`ActiveBody::attemptDamage` orders every mobile ally of a human victim within AIData
-`RetaliationFriendsRadius` plus the victim's radius that can attack the damager into
-AI_GUARD_RETALIATE (`aiGuardRetaliate`, `AIGuardRetaliate.cpp`), so nearby idle units
-chase an attacker they cannot see.
+On a turreted weapon's first approach to its victim (`AIAttackApproachTargetState`,
+`m_isInitialApproach`) every mood check may hand the turret a temporary target, so a
+Crusader shoots enemies it passes on the way; aiming at the victim takes the turret
+back (`combat::crusader_turret_fires_at_passing_enemies_on_its_approach`).
+
+Retaliation mode (the options default; the toggle and MSG_ENABLE_RETALIATION_MODE are
+not ported, so it is always on): at the end of `ActiveBody::attemptDamage`, even when the
+victim died, a hit on a human player's object by an enemy that is not an airborne target,
+within AIData `MaxRetaliationDistance` (bounding circles) and not on a drone, calls its
+own and allied units within `RetaliationFriendsRadius` plus its radius. Each that is idle
+(a jet with a pending command is not), mobile, not a drone or CANNOT_RETALIATE, not
+stealthed undetected, not using an ability and able to attack the damager gets
+`aiGuardRetaliate(damager, its own position)` from the AI; a parked jet takes off for it.
+AI_GUARD_RETALIATE runs AIGuardRetaliateMachine (`ai/guard.rs`): it starts attacking
+the aggressor, never pursues beyond the standard guard range of its post and gives up on
+an aggressor outside the aggressor radius or after GuardChaseUnitsDuration; its scans
+reject buildings like idle acquisition; once its idle scan finds nothing it leaves the
+machine for AI_IDLE. A human unit's AI-sourced attack chases its victim while retaliating.
+`combat::idle_friends_retaliate_against_an_attacker`: an idle Crusader beyond reach
+joins the fight, the attacker dies and it drives back to its spot. Only worlds with a
+player registry have human players; repulsors and the guard crate state are not ported.
+
 Acquisition needs an attached partition; LOS geometry is supplied by movement.
-
-Evidence: source-derived partition radius tables for five configurations and
-synthetic timing/RNG, strict-range/tie/radius and no-command return-fire tests.
-Legacy probes remain frozen; object-world identity/state includes mood config and
-its random-offset flag. This is source-derived/local integration, not stock
-executable verification. Synthetic tests cover return fire.
-
-Full headless stock-profile acceptance passed:
-`artifacts/verify-acquire-accepted/summary.json` (including session replay).
+Evidence: source-derived partition radius tables, synthetic timing/RNG,
+strict-range/tie/radius, return-fire and retaliation-exit tests, and the stock-data
+gameplay tests above. This is source-derived/local integration, not stock executable
+verification.
 
 ## Weapons, armor and damage
 
@@ -323,7 +332,9 @@ Crusader and shoots back.
 
 Human automatic acquisition uses [fog visibility](PARTITION.md#shroud-and-fog),
 and targets pass [stealth detection](#stealth) and occupied-garrison checks.
-The insignificant-building filter is not ported. Team common targets:
+Mood scans also apply PartitionFilterInsignificantBuildings when AIData
+`AttackIgnoreInsignificantBuildings` (stock Yes): civilian structures with a contain
+module are skipped unless garrisoned. Team common targets:
 [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
 
 An object is an AIRBORNE_TARGET while its last AIUpdate left it higher above the terrain
@@ -418,7 +429,7 @@ kept, covered by synthetic tests:
 | Behavior | Source |
 |---|---|
 | `[Skirmish]My*Perimeter` becomes `Inner/OuterPerimeter<start+1>`; enemy names use the current enemy's index or -1; no match does nothing | `getQualifiedTriggerAreaByName`, `TerrainLogic::getTriggerAreaByName` |
-| The first guard command fills `m_guardTargetType[1]`; later ones fill slot 0, the state reads slot 1, and leaving the guard state shifts slot 0 into slot 1 | `privateGuardPosition/Area/Object`, `AIGuardState::onEnter/onExit`, `clearGuardTargetType` |
+| The first guard command fills `m_guardTargetType[1]`; later ones fill slot 0 before the machine is cleared, the state reads slot 1, and leaving the guard state shifts slot 0 into slot 1 (a retaliating unit is cleared first) | `privateGuardPosition/Area/Object`, `AIGuardState::onEnter/onExit`, `clearGuardTargetType`, `aiDoCommand` |
 | An area guard returns to the bounding-box center; the machine's guard position stays zero, so the inner attack exits at once and the outer state chases | `AIGuardReturn/Inner/OuterState::onEnter` |
 | Scan: closest enemy inside the polygon within `getRadius` (its half height adds the y bounds), only within GuardEnemyScanRate of the last area change | `lookForInnerTarget`, `PolygonTrigger::updateBounds` |
 | Area changes: object creation/destruction and integer-position moves across polygons, testing exits at the previous position, with the compaction loop as written | `Object::setTriggerAreaFlagsForChangeInPosition`, `updateTriggerAreaFlags` |
@@ -432,8 +443,8 @@ machine), and once it is gone the zero guard point stands in
 
 Not ported: enter/hijack guards,
 crates (the crate state ends at once), the machine lock, map-edge clipping of the guard point, flying-only prefilters beyond the
-AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal, the
-passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as AI).
+AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal and
+CMD_FROM_SCRIPT as its own source (scripts command as AI).
 
 ## Stealth
 

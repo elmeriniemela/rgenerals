@@ -238,6 +238,7 @@ impl World {
             let before = o.actor.health;
             o.actor.health = (o.actor.health + healing).min(o.max_health);
             o.last_damage_source = Some(source);
+            o.last_damage_type = Some(crate::damage_types::DamageType::Healing);
             o.last_damage_frame = now;
             o.last_damage_cleared.set(false);
             o.last_healing_frame = now;

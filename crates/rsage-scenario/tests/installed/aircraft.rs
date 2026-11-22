@@ -399,7 +399,7 @@ fn script_raptor_area_guard_reloads_and_returns() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "expect": [
             {"tick": 1300, "object": 909, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
-            {"tick": 1750, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
+            {"tick": 1900, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
             {"tick": 2300, "object": 909, "see": "It took off again to guard the area", "state": "AI_GUARD"},
             {"tick": 2800, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],

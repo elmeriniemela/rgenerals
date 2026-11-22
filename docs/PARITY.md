@@ -17,9 +17,7 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Retaliation mode (on by default): when a human's unit is hit, nearby idle friends that can attack chase the attacker | `ActiveBody::attemptDamage`, `aiGuardRetaliate`, `AIGuardRetaliate.cpp` | [ATTACK](ATTACK.md#idle-acquisition-and-return-fire) |
-| Computer units' passive mood answering the last damage source | `AIUpdateInterface` mood, `getNextMoodTarget` | [ATTACK](ATTACK.md#idle-acquisition-and-return-fire) |
-| Insignificant-building filter in automatic acquisition | `PartitionFilterInsignificantBuildings` | [ATTACK](ATTACK.md#targeting) |
+| The retaliation-mode toggle (options menu, MSG_ENABLE_RETALIATION_MODE); it is always on | `OptionsMenu`, `Player::update` | [ATTACK](ATTACK.md#idle-acquisition-and-return-fire) |
 | Attack-move and guard goals are not clipped to the map edge; attack-move shot limits | `AIAttackMoveToState`, `AIGuardMachine` | [ATTACK](ATTACK.md#attack-move) |
 | Guard machine lock, sleeping AI command refusal, contained units' guard vision | `AIGuardState::update`, `AIGuard.cpp` | [ATTACK](ATTACK.md#trigger-area-guards) |
 | Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |

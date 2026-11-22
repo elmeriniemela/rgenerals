@@ -695,8 +695,8 @@ fn elite_units_repair_themselves() {
         "expect": [
             {"tick": 900, "object": 1, "see": "The duel left it badly damaged", "level": 0, "experience": 100, "health": 60.0},
             {"tick": 2950, "object": 1, "see": "A veteran after the first plant, still damaged", "level": 1, "health": 72.0},
-            {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "health": 148.0},
-            {"tick": 3400, "object": 1, "see": "Ten health a second", "health": 198.0},
+            {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "health": 138.0},
+            {"tick": 3400, "object": 1, "see": "Ten health a second", "health": 188.0},
             {"tick": 3400, "object": 1, "see": "Score: a unit and two buildings destroyed", "score": 300},
         ],
     }));
@@ -1121,6 +1121,54 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
         "expect": [
             {"tick": 600, "object": 2, "see": "The Ranger stands within Burton's vision", "near": [620.0, 500.0], "within": 12.0},
             {"tick": 600, "object": 1, "see": "Burton never fired", "shots": 0, "state": "AI_IDLE"},
+        ],
+    }));
+}
+
+/// Retaliation mode: an enemy Crusader shells one of the human player's idle Crusaders
+/// from beyond its neighbour's reach. The victim already returns fire; its idle
+/// neighbour guard-retaliates (ActiveBody's aiGuardRetaliate), helps kill the
+/// attacker, returns to its spot and goes idle.
+#[test]
+fn idle_friends_retaliate_against_an_attacker() {
+    play(json!({
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [900.0, 700.0, 40.0]],
+            [901, 1, "AmericaTankCrusader", [1000.0, 700.0, 40.0]],
+            [902, 2, "AmericaTankCrusader", [1140.0, 700.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [2, 2, {"type": "do_attack_object", "target": 901}],
+        ],
+        "expect": [
+            {"tick": 120, "object": 900, "see": "The neighbour out of reach joins the fight", "state": "AI_GUARD_RETALIATE"},
+            {"tick": 120, "object": 901, "see": "The victim fights back on its own", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 900, "object": 902, "see": "Two against one: the attacker is dead", "removed": true},
+            {"tick": 1500, "object": 900, "see": "The neighbour went back to its spot and idles", "state": "AI_IDLE", "near": [900.0, 700.0], "within": 20},
+        ],
+    }));
+}
+
+/// A Crusader ordered to attack a distant Humvee drives toward it while its turret
+/// shoots another Humvee it passes (AIAttackApproachTargetState's temporary turret
+/// target on the initial approach); the ordered Humvee stays its victim.
+#[test]
+fn crusader_turret_fires_at_passing_enemies_on_its_approach() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [700.0, 650.0, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [900.0, 730.0, 40.0]],
+            [3, 2, "AmericaVehicleHumvee", [1400.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 500, "object": 2, "see": "The turret killed the passing Humvee on the way", "removed": true},
+            {"tick": 1200, "object": 3, "see": "Then it killed its ordered target", "removed": true},
         ],
     }));
 }

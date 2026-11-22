@@ -221,6 +221,7 @@ impl World {
     /// `AIGuardMachine::lookForInnerTarget`'s closest-object query: enemies the weapon
     /// can attack (new target), by 2D center distance from `center`, no range,
     /// sight or building filters; PartitionFilterPolygonTrigger when guarding `area`.
+    /// AIGuardRetaliateMachine adds PartitionFilterRejectBuildings.
     pub(super) fn guard_target(
         &self,
         id: u32,
@@ -228,7 +229,9 @@ impl World {
         range: f32,
         flying_only: bool,
         area: Option<usize>,
+        reject_buildings: bool,
     ) -> Option<u32> {
+        let computer = self.ai_controlled(id);
         let area = match area {
             Some(a) => Some(self.trigger_areas()?.get(a)?),
             None => None,
@@ -259,8 +262,28 @@ impl World {
                     })
                     && self.hostile(me, target)
                     && self.able_to_attack(me, target, false, false).possible()
+                    && !(reject_buildings && !computer && self.rejected_building(target))
             },
         )
+    }
+    /// PartitionFilterRejectBuildings for a human player's (enemy) target: buildings
+    /// other than base defenses and garrisons that can attack.
+    fn rejected_building(&self, target: &Object) -> bool {
+        let t = &self.templates[target.template];
+        t.is_kind_of("STRUCTURE")
+            && !t.is_kind_of("FS_BASE_DEFENSE")
+            && !self.garrison_can_attack(target)
+    }
+    /// PartitionFilterInsignificantBuildings(false, true) rejects: a civilian
+    /// (non-faction) structure with a contain module that is not a garrison with
+    /// occupants.
+    fn insignificant_building(&self, target: &Object) -> bool {
+        let t = &self.templates[target.template];
+        t.is_kind_of("STRUCTURE")
+            && !t.kind_of.iter().any(|k| k.starts_with("FS_"))
+            && Self::transport_data_of(target).is_some_and(|d| {
+                d.garrison.is_none() || target.contain.as_ref().is_none_or(|c| c.riders.is_empty())
+            })
     }
     /// `hasAttackedMeAndICanReturnFire`: consumes the clearable last attacker and
     /// returns it when it is a live enemy this object can attack.
@@ -311,7 +334,6 @@ impl World {
             let Some(target) = self.object(other) else {
                 return false;
             };
-            let t = &self.templates[target.template];
             // PartitionFilterLiveMapEnemies
             if Self::effectively_dead(target) || !self.hostile(me, target) {
                 return false;
@@ -324,11 +346,12 @@ impl World {
             }
             // PartitionFilterRejectBuildings: a computer player's units acquire
             // enemy buildings.
-            if !q.attack_buildings
-                && !computer
-                && t.is_kind_of("STRUCTURE")
-                && !t.is_kind_of("FS_BASE_DEFENSE")
-                && !self.garrison_can_attack(target)
+            if !q.attack_buildings && !computer && self.rejected_building(target) {
+                return false;
+            }
+            if q.ignore_insignificant
+                && self.ai_config.ignore_insignificant_buildings
+                && self.insignificant_building(target)
             {
                 return false;
             }

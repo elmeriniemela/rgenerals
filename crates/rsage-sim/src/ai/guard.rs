@@ -9,6 +9,11 @@
 //! An object guard follows the guarded object's current position, falling back to
 //! the (zero) guard point once it is gone, and returns when it moves.
 //!
+//! AI_GUARD_RETALIATE (AIGuardRetaliate.cpp) runs the same states with its own graph
+//! and radii: it starts by attacking the aggressor, rejects buildings when scanning,
+//! never pursues past the standard guard range and leaves the machine once its idle
+//! scan finds nothing.
+//!
 //! Explicit boundaries: enter/hijack guards,
 //! crates (the guard crate state ends at once), and the machine lock. An aggressor
 //! attack uses the ported approach rather than the `follow` variant.
@@ -45,10 +50,13 @@ pub(super) struct Exit {
     center: [f32; 3],
     radius_sqr: f32,
     give_up_frame: u32,
+    /// GuardRetaliateExitConditions: the owner never goes beyond this (squared)
+    /// distance from the center.
+    owner_range_sqr: Option<f32>,
 }
 impl Exit {
     /// `ExitConditions::shouldExit`; `goal` is the machine goal object's position.
-    pub(super) fn should_exit(&self, now: u32, goal: Option<[f32; 3]>) -> bool {
+    pub(super) fn should_exit(&self, now: u32, goal: Option<[f32; 3]>, owner: [f32; 3]) -> bool {
         let Some(goal) = goal else {
             return self.conditions & NO_UNIT_FOUND != 0;
         };
@@ -59,6 +67,12 @@ impl Exit {
             let (dx, dy) = (goal[0] - self.center[0], goal[1] - self.center[1]);
             if dx * dx + dy * dy > self.radius_sqr {
                 return true;
+            }
+            if let Some(limit) = self.owner_range_sqr {
+                let (dx, dy) = (owner[0] - self.center[0], owner[1] - self.center[1]);
+                if dx * dx + dy * dy > limit {
+                    return true;
+                }
             }
         }
         false
@@ -94,6 +108,8 @@ pub(super) struct Guard {
     next_enemy_scan: u32,
     ret: MoveState,
     pub used: bool,
+    /// The machine is AIGuardRetaliateMachine (state AI_GUARD_RETALIATE).
+    pub retaliate: bool,
 }
 impl Guard {
     pub(super) fn new() -> Self {
@@ -116,6 +132,7 @@ impl Guard {
             next_enemy_scan: 0,
             ret: MoveState::default(),
             used: false,
+            retaliate: false,
         }
     }
     pub(super) fn set_target(&mut self, kind: u8) {
@@ -150,6 +167,7 @@ impl Guard {
             self.nemesis.unwrap_or(u32::MAX),
             u32::from(self.mode),
             u32::from(self.attack_live),
+            u32::from(self.retaliate),
             self.next_return_scan,
             self.next_enemy_scan,
             self.exit.give_up_frame,
@@ -188,12 +206,55 @@ pub(super) fn machine() -> Machine {
     .unwrap()
 }
 
+/// AIGuardRetaliateMachine's state graph (the aggressor attack is the default).
+fn retaliate_machine() -> Machine {
+    let attacked = || {
+        vec![Transition {
+            condition: ATTACKED,
+            destination: AGGRESSOR,
+        }]
+    };
+    let state = |id, success, failure, transitions| Definition {
+        id,
+        success,
+        failure,
+        transitions,
+    };
+    Machine::new(vec![
+        state(AGGRESSOR, RETURN, RETURN, vec![]),
+        state(RETURN, IDLE, INNER, attacked()),
+        state(IDLE, INNER, sm::EXIT_SUCCESS, attacked()),
+        state(INNER, OUTER, OUTER, vec![]),
+        state(OUTER, GET_CRATE, GET_CRATE, vec![]),
+        state(GET_CRATE, RETURN, RETURN, vec![]),
+    ])
+    .unwrap()
+}
+
 impl<W: World> Bound<'_, '_, W> {
+    /// `AIGuardRetaliateState::onEnter`: guard the goal position against the goal
+    /// object, starting in the default (aggressor) state.
+    pub(super) fn retaliate_enter(&mut self) -> i32 {
+        let now = self.world.now();
+        let g = &mut self.ai.guard;
+        g.machine = Some(retaliate_machine());
+        g.retaliate = true;
+        g.goal = None;
+        g.position = self.ai.goal_position;
+        g.machine_area = None;
+        g.machine_object = None;
+        g.guardee = [0.0; 2];
+        g.nemesis = self.ai.goal_object;
+        g.attack_live = false;
+        g.used = true;
+        self.run_nest(Nest::Guard, |m, b| m.initialize(now, b))
+    }
     /// `AIGuardState::onEnter`: build the machine, enter its default state, then
     /// order it back to the guard point.
     pub(super) fn guard_enter(&mut self) -> i32 {
         let now = self.world.now();
         self.ai.guard.machine = Some(machine());
+        self.ai.guard.retaliate = false;
         self.ai.guard.nemesis = None;
         self.ai.guard.goal = None;
         // Tell the guarding machine what it is guarding with.
@@ -230,6 +291,7 @@ impl<W: World> Bound<'_, '_, W> {
             self.run_nest(Nest::Guard, |m, b| m.clear(b));
             self.ai.guard.machine = None;
         }
+        self.ai.guard.retaliate = false;
         self.ai.guard.clear_target();
     }
     /// `findTargetToGuardByID`'s position, else the machine's guard point.
@@ -276,10 +338,11 @@ impl<W: World> Bound<'_, '_, W> {
             };
             (center, range) = (c, radius);
         }
-        let flying = self.ai.guard.mode == FLYING_ONLY;
+        let retaliate = self.ai.guard.retaliate;
+        let flying = !retaliate && self.ai.guard.mode == FLYING_ONLY;
         match self
             .world
-            .guard_target(self.id, center, range, flying, area)
+            .guard_target(self.id, center, range, flying, area, retaliate)
         {
             Some(target) => {
                 self.ai.guard.nemesis = Some(target);
@@ -307,6 +370,9 @@ impl<W: World> Bound<'_, '_, W> {
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
         let position = self.guard_center();
+        if self.ai.guard.retaliate && matches!(state, INNER | OUTER | AGGRESSOR) {
+            return self.retaliate_attack_enter(state, position, inner, data.chase_frames);
+        }
         match state {
             INNER => {
                 let Some(nemesis) = self.nemesis() else {
@@ -317,6 +383,7 @@ impl<W: World> Bound<'_, '_, W> {
                     center: position,
                     radius_sqr: inner * inner,
                     give_up_frame: 0,
+                    owner_range_sqr: None,
                 };
                 self.guard_attack_enter(nemesis, exit, false)
             }
@@ -337,6 +404,7 @@ impl<W: World> Bound<'_, '_, W> {
                     center,
                     radius_sqr: range * range,
                     give_up_frame: now.wrapping_add(data.chase_frames),
+                    owner_range_sqr: None,
                 };
                 self.guard_attack_enter(nemesis, exit, false)
             }
@@ -352,6 +420,7 @@ impl<W: World> Bound<'_, '_, W> {
                     center: position,
                     radius_sqr: inner * inner,
                     give_up_frame: now.wrapping_add(data.chase_frames),
+                    owner_range_sqr: None,
                 };
                 self.guard_attack_enter(nemesis, exit, true)
             }
@@ -375,6 +444,49 @@ impl<W: World> Bound<'_, '_, W> {
             // AIGuardPickUpCrateState::onEnter: no crate exists to pick up.
             _ => sm::SUCCESS,
         }
+    }
+    /// AIGuardRetaliateInnerState, OuterState and AttackAggressorState::onEnter.
+    fn retaliate_attack_enter(
+        &mut self,
+        state: u32,
+        position: [f32; 3],
+        inner: f32,
+        chase_frames: u32,
+    ) -> i32 {
+        let now = self.world.now();
+        let vision = self.adjusted_vision_range(false);
+        if state == AGGRESSOR && self.nemesis().is_none() {
+            // No nemesis: the object that damaged us last, when an enemy.
+            if let Some(source) = self.world.last_damage_source(self.id)
+                && self.world.enemies(self.id, source)
+            {
+                self.ai.guard.nemesis = Some(source);
+            }
+        }
+        let Some(nemesis) = self.nemesis() else {
+            return sm::SUCCESS; // unexpected NULL nemesis
+        };
+        let (conditions, radius, give_up_frame) = match state {
+            INNER => (OUTSIDE_RADIUS | NO_UNIT_FOUND, 1.5 * inner, 0),
+            OUTER => (
+                EXPIRED_DURATION | OUTSIDE_RADIUS | NO_UNIT_FOUND,
+                0.67 * (vision + inner),
+                now.wrapping_add(chase_frames),
+            ),
+            _ => (
+                EXPIRED_DURATION | OUTSIDE_RADIUS | NO_UNIT_FOUND,
+                vision + inner,
+                now.wrapping_add(chase_frames),
+            ),
+        };
+        let exit = Exit {
+            conditions,
+            center: position,
+            radius_sqr: radius * radius,
+            give_up_frame,
+            owner_range_sqr: Some(inner * inner),
+        };
+        self.guard_attack_enter(nemesis, exit, false)
     }
     pub(super) fn guard_state_update(&mut self, state: u32) -> i32 {
         let now = self.world.now();
@@ -429,6 +541,10 @@ impl<W: World> Bound<'_, '_, W> {
                 if self.look_for_inner_target() {
                     return sm::SUCCESS;
                 }
+                // AIGuardRetaliateIdleState: nothing to attack leaves the machine.
+                if self.ai.guard.retaliate {
+                    return sm::FAILURE;
+                }
                 // See if the object we are guarding moved.
                 if let Some(f) = self
                     .ai
@@ -475,5 +591,32 @@ impl<W: World> Bound<'_, '_, W> {
     /// The guard machine's transition conditions.
     pub(super) fn guard_condition(&mut self, condition: u32) -> bool {
         condition == ATTACKED && self.world.attacker_to_return_fire(self.id).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GuardRetaliateExitConditions also ends the attack once the owner itself is
+    /// beyond the standard guard range of the guarded point.
+    #[test]
+    fn retaliation_exit_limits_the_owner_distance() {
+        let exit = Exit {
+            conditions: OUTSIDE_RADIUS | NO_UNIT_FOUND,
+            center: [0.0; 3],
+            radius_sqr: 300.0 * 300.0,
+            give_up_frame: 0,
+            owner_range_sqr: Some(100.0 * 100.0),
+        };
+        let goal = Some([250.0, 0.0, 0.0]);
+        assert!(!exit.should_exit(5, goal, [90.0, 0.0, 0.0]));
+        assert!(exit.should_exit(5, goal, [110.0, 0.0, 0.0]));
+        assert!(exit.should_exit(5, None, [0.0; 3]));
+        let guard = Exit {
+            owner_range_sqr: None,
+            ..exit
+        };
+        assert!(!guard.should_exit(5, goal, [110.0, 0.0, 0.0]));
     }
 }

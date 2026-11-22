@@ -139,6 +139,7 @@ fn player_defeats_the_usa_ai() {
             [2, 1, {"type": "do_attack_object", "target": 914}],
             [1500, 1, {"type": "do_attack_object", "target": 916}],
             [2400, 1, {"type": "do_attack_object", "target": 1164}],
+            [3000, 1, {"type": "do_attack_object", "target": 913}],
         ],
         "expect": [
             {"tick": 1, "object": 914, "see": "The AI's Command Center", "unit": "AmericaCommandCenter", "player": 2},
@@ -148,9 +149,9 @@ fn player_defeats_the_usa_ai() {
             {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "removed": true},
             {"tick": 2400, "object": 1071, "see": "It built a Supply Center", "unit": "AmericaSupplyCenter", "player": 2},
             {"tick": 3000, "object": 1164, "see": "Its next plant site is destroyed", "removed": true},
-            {"tick": 3100, "object": 913, "see": "and the idle Crusaders destroyed its dozer", "removed": true},
-            {"tick": 4000, "object": 1071, "see": "The AI sold its last structure", "removed": true},
-            {"tick": 4000, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
+            {"tick": 3600, "object": 913, "see": "and the Crusaders destroyed its dozer", "removed": true},
+            {"tick": 4800, "object": 1071, "see": "The AI sold its last structure", "removed": true},
+            {"tick": 4800, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
         ],
     }));
 }
@@ -186,7 +187,7 @@ fn script_team_attacks_an_area() {
 }
 
 /// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 2
-/// destroys player 1's Command Center and both its dozers. The outcome moves with any change to combat (riders aiming before they
+/// destroys player 1's Command Center and all its dozers. The outcome moves with any change to combat (riders aiming before they
 /// launch flipped it); re-pin it from the current match when it does.
 #[test]
 fn usa_ai_fights_the_usa_ai() {
@@ -196,9 +197,10 @@ fn usa_ai_fights_the_usa_ai() {
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
-            {"tick": 24000, "object": 285, "see": "Player 1 trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
-            {"tick": 38000, "object": 152, "see": "Player 1 lost its second dozer", "removed": true},
-            {"tick": 38000, "object": 285, "see": "and the replacement", "removed": true},
+            {"tick": 18000, "object": 291, "see": "Player 1 trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 38000, "object": 144, "see": "Player 1 lost its first dozer", "removed": true},
+            {"tick": 38000, "object": 152, "see": "its second dozer", "removed": true},
+            {"tick": 38000, "object": 291, "see": "and the replacement", "removed": true},
             {"tick": 38000, "object": 147, "see": "Player 1 lost its Command Center", "removed": true},
             {"tick": 38000, "object": 148, "see": "Player 2's Command Center still stands", "unit": "AmericaCommandCenter", "player": 2},
         ],
