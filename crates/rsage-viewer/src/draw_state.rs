@@ -61,6 +61,9 @@ pub struct Track {
     fx_frame: u32,
     /// W3DTruckDraw/W3DTankDraw tires, treads and their systems.
     pub vehicle: vehicle::State,
+    /// The last condition flags and the state they matched, reused while the
+    /// flags repeat (presentation cost only).
+    matched: Option<(Vec<String>, Option<usize>)>,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -88,6 +91,7 @@ impl Track {
             recoils: Default::default(),
             fx_frame: 0,
             vehicle: Default::default(),
+            matched: None,
         }
     }
     pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
@@ -114,10 +118,25 @@ pub struct Inputs {
     selling: BTreeMap<u32, f32>,
     local: Option<u32>,
     vehicles: BTreeMap<u32, vehicle::Motion>,
+    /// Each template's actor indices, in actor order.
+    by_template: std::collections::HashMap<usize, Vec<usize>>,
+    /// Each actor's index by object id.
+    order: std::collections::HashMap<u32, usize>,
 }
 impl Inputs {
     pub fn new(world: &rsage_scenario::World, local: Option<u32>) -> Self {
+        let core = world.core();
+        let mut by_template = std::collections::HashMap::<usize, Vec<usize>>::new();
+        let mut order = std::collections::HashMap::new();
+        for (index, actor) in world.actors().iter().enumerate() {
+            order.insert(actor.id, index);
+            if let Some(o) = core.object(actor.id) {
+                by_template.entry(o.template).or_default().push(index);
+            }
+        }
         Self {
+            by_template,
+            order,
             local,
             conditions: world.conditions().unwrap_or_default(),
             motion: crate::rifle::motion_inputs(world),
@@ -126,6 +145,8 @@ impl Inputs {
         }
     }
 }
+/// A state's barrels of each weapon slot.
+pub type Barrels = [Vec<effects::Barrel>; 3];
 pub struct Binding {
     pub draw: DrawData,
     pub states: Vec<ConditionModel>,
@@ -137,6 +158,8 @@ pub struct Binding {
     pub supply_bones: u32,
     /// W3DTankDraw's scrolling treads of each model (lowercase name).
     pub treads: BTreeMap<String, Vec<vehicle::Tread>>,
+    /// Each state's weapon barrels on the first model asked for, found once.
+    barrels: Vec<std::sync::OnceLock<(String, Barrels)>>,
 }
 /// `getPristineBonePositionsForConditionState` counting: `<prefix>01`, `<prefix>02`, ...
 /// up to the first missing bone (99 at most).
@@ -160,13 +183,14 @@ impl Binding {
         templates: Vec<usize>,
         night: bool,
     ) -> Self {
-        let states = draw
+        let states: Vec<_> = draw
             .condition_models
             .iter()
             .chain(&draw.transitions)
             .cloned()
             .collect();
         Self {
+            barrels: states.iter().map(|_| Default::default()).collect(),
             draw,
             states,
             metrics,
@@ -188,6 +212,22 @@ impl Binding {
     }
     pub fn state<'a>(&'a self, track: &Track) -> Option<&'a ConditionModel> {
         track.current.map(|i| &self.states[i])
+    }
+    /// W3DModelDraw::validateWeaponBarrelInfo's barrels of the track's state on
+    /// `model`; found once per state for the model first asked for.
+    pub fn barrels(
+        &self,
+        track: &Track,
+        model: &rsage_assets::w3d::LoadedModel,
+    ) -> Option<std::borrow::Cow<'_, Barrels>> {
+        let i = track.current?;
+        let find = || std::array::from_fn(|slot| effects::barrels(model, &self.states[i], slot));
+        let (name, barrels) = self.barrels[i].get_or_init(|| (model.name.clone(), find()));
+        Some(if *name == model.name {
+            std::borrow::Cow::Borrowed(barrels)
+        } else {
+            std::borrow::Cow::Owned(find())
+        })
     }
     pub fn clip<'a>(&self, track: &'a Track) -> Option<&'a str> {
         track.playing.as_deref()
@@ -350,7 +390,17 @@ impl Binding {
         duration: Option<u32>,
         pause: bool,
     ) {
-        let Some(requested) = matched(&self.draw, flags) else {
+        let repeated = (track.matched.as_ref())
+            .filter(|(last, _)| last.iter().map(String::as_str).eq(flags.iter().copied()));
+        let found = match repeated {
+            Some(&(_, found)) => found,
+            None => {
+                let found = matched(&self.draw, flags);
+                track.matched = Some((flags.iter().map(|&f| f.into()).collect(), found));
+                found
+            }
+        };
+        let Some(requested) = found else {
             return;
         };
         let mut changed = self.request(track, requested);
@@ -502,17 +552,23 @@ impl Binding {
             selling,
             local,
             vehicles,
+            by_template,
+            order,
         } = inputs;
         let mut tracks = std::mem::take(&mut self.tracks);
         tracks.retain(|t| {
             core.object(t.id)
                 .is_some_and(|o| self.templates.contains(&o.template))
         });
-        for (index, actor) in world.actors().iter().enumerate() {
-            let Some(object) = core
-                .object(actor.id)
-                .filter(|o| self.templates.contains(&o.template))
-            else {
+        let mut indices: Vec<usize> = (self.templates.iter())
+            .filter_map(|t| by_template.get(t))
+            .flatten()
+            .copied()
+            .collect();
+        indices.sort_unstable();
+        for index in indices {
+            let actor = &world.actors()[index];
+            let Some(object) = core.object(actor.id) else {
                 continue;
             };
             let at = tracks
@@ -742,7 +798,7 @@ impl Binding {
             tracks[at].ability_completion = ability_completion;
         }
         // Mesh instance regions use actor order, even after a deletion or production.
-        tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));
+        tracks.sort_by_key(|t| order.get(&t.id));
         self.tracks = tracks;
     }
 }

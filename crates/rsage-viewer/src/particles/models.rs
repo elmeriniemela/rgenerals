@@ -7,14 +7,63 @@ pub struct Model {
     pub model: w3d::LoadedModel,
     bind: animation::Clip,
     clips: HashMap<String, animation::LoadedClip>,
+    /// Lowercase pivot names to pivot indices (a repeated name keeps its last pivot).
+    names: Names,
+}
+/// An object's effect bones this frame: each draw module's model in module order.
+/// Drawable searches its draw modules in order, so the first with a bone owns it.
+#[derive(Default)]
+pub struct Pose(Vec<(Names, Arc<Vec<Matrix>>)>);
+/// Lowercase pivot names to pivot indices.
+type Names = Arc<HashMap<String, usize>>;
+/// A draw module's last sampled bones and what they were sampled from.
+pub(super) struct Sampled {
+    state: usize,
+    clip: Option<String>,
+    frame: u32,
+    controls: Vec<(usize, w3d::Matrix)>,
+    bones: Arc<Vec<Matrix>>,
+}
+impl Pose {
+    pub fn get(&self, name: &str) -> Option<&Matrix> {
+        (self.0.iter()).find_map(|(names, bones)| bones.get(*names.get(name)?))
+    }
+    /// Each draw module's bone matrices, in module order.
+    #[cfg(test)]
+    pub fn matrices(&self) -> Vec<Vec<[[f32; 4]; 3]>> {
+        (self.0.iter())
+            .map(|(_, b)| b.iter().map(|m| m.0).collect())
+            .collect()
+    }
+    /// Each bone name once.
+    #[cfg(test)]
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        let mut names: Vec<&str> = (self.0.iter())
+            .flat_map(|(n, _)| n.keys().map(String::as_str))
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names.into_iter()
+    }
+}
+impl Models {
+    /// `name` on the object's latest sampled draw module, else identity.
+    fn own_bone(&self, id: u32, name: &str) -> Matrix {
+        (self.poses.get(&id).and_then(|p| p.0.last()))
+            .and_then(|(names, bones)| bones.get(*names.get(name)?))
+            .copied()
+            .unwrap_or(IDENTITY)
+    }
 }
 #[derive(Default)]
 pub struct Models {
     assets: HashMap<String, Model>,
-    pub poses: HashMap<u32, HashMap<String, Matrix>>,
-    pub previous: HashMap<u32, HashMap<String, Matrix>>,
+    pub poses: HashMap<u32, Pose>,
+    pub previous: HashMap<u32, Pose>,
     pub fire: HashMap<(u32, usize, u32), Matrix>,
     pub active: bool,
+    /// Each (object, draw module)'s last sample, reused while its inputs repeat.
+    pub(super) sampled: HashMap<(u32, usize), Sampled>,
 }
 impl Models {
     pub fn prepare(
@@ -35,12 +84,21 @@ impl Models {
                     let Ok(bind) = animation::bind_clip(&model) else {
                         continue;
                     };
+                    let names = animation::hierarchy(&model).map_or_else(
+                        |_| HashMap::new(),
+                        |tree| {
+                            (tree.pivots.iter().enumerate())
+                                .map(|(i, p)| (p.name.to_ascii_lowercase(), i))
+                                .collect()
+                        },
+                    );
                     self.assets.insert(
                         key.clone(),
                         Model {
                             model,
                             bind,
                             clips: HashMap::new(),
+                            names: Arc::new(names),
                         },
                     );
                 }
@@ -60,6 +118,11 @@ impl Models {
     }
 }
 impl Particles {
+    /// Drops the reused bone samples, so the next frame samples every bone afresh.
+    #[cfg(test)]
+    pub fn forget_samples(&mut self) {
+        self.models.sampled.clear();
+    }
     pub fn prepare_models(
         &mut self,
         vfs: &rsage_assets::vfs::VirtualFileSystem,
@@ -81,6 +144,7 @@ impl Particles {
         self.models.previous = std::mem::take(&mut self.models.poses);
         self.models.fire.clear();
         let mut alive = std::collections::HashSet::new();
+        let mut sampled = std::collections::HashSet::new();
         let mut workspace = animation::Workspace::default();
         for (d, (_, binding)) in bindings.iter().enumerate() {
             for track in &binding.tracks {
@@ -113,46 +177,78 @@ impl Particles {
                         ),
                     );
                 }
-                controls.extend(track.recoil_controls(&asset.model, state));
+                let barrels = binding.barrels(track, &asset.model);
+                if let Some(barrels) = &barrels {
+                    controls.extend(track.recoil_controls(barrels));
+                }
                 let clip = binding
                     .clip(track)
                     .and_then(|n| asset.clips.get(n))
                     .map_or(&asset.bind, |c| &c.clip);
-                let Ok(tree) = animation::hierarchy(&asset.model) else {
-                    continue;
+                let key = (track.id, d);
+                let current = track.current.unwrap_or(usize::MAX);
+                let repeated = self.models.sampled.get(&key).filter(|s| {
+                    s.state == current
+                        && s.clip.as_deref() == binding.clip(track)
+                        && s.frame == track.frame.to_bits()
+                        && s.controls == controls
+                });
+                let matrices = match repeated {
+                    Some(s) => s.bones.clone(),
+                    None => {
+                        let Ok(tree) = animation::hierarchy(&asset.model) else {
+                            continue;
+                        };
+                        if animation::transforms_into(
+                            clip,
+                            tree,
+                            track.frame,
+                            &controls,
+                            &mut workspace,
+                        )
+                        .is_err()
+                        {
+                            continue;
+                        }
+                        let bones = Arc::new(
+                            (workspace.transforms.iter())
+                                .take(tree.pivots.len())
+                                .map(|m| Matrix(*m))
+                                .collect::<Vec<_>>(),
+                        );
+                        self.models.sampled.insert(
+                            key,
+                            Sampled {
+                                state: current,
+                                clip: binding.clip(track).map(Into::into),
+                                frame: track.frame.to_bits(),
+                                controls,
+                                bones: bones.clone(),
+                            },
+                        );
+                        bones
+                    }
                 };
-                if animation::transforms_into(clip, tree, track.frame, &controls, &mut workspace)
-                    .is_err()
-                {
-                    continue;
-                }
-                let bones: HashMap<String, Matrix> = tree
-                    .pivots
-                    .iter()
-                    .zip(&workspace.transforms)
-                    .map(|(p, m)| (p.name.to_ascii_lowercase(), Matrix(*m)))
-                    .collect();
-                // Drawable searches its draw modules in order; auxiliary models
-                // (including the Particle Cannon dish) also own effect bones.
-                let pose = self.models.poses.entry(track.id).or_default();
-                for (name, matrix) in &bones {
-                    pose.entry(name.clone()).or_insert(*matrix);
-                }
-                for slot in 0..3 {
-                    let barrels = crate::draw_state::effects::barrels(&asset.model, state, slot);
+                sampled.insert(key);
+                for (slot, barrels) in barrels.iter().flat_map(|b| b.iter()).enumerate() {
                     for (index, barrel) in barrels.iter().enumerate().filter(|(_, b)| b.fx != 0) {
-                        self.models
-                            .fire
-                            .entry((track.id, slot, index as u32))
-                            .or_insert(Matrix(workspace.transforms[barrel.fx]));
+                        if let Some(&m) = matrices.get(barrel.fx) {
+                            self.models
+                                .fire
+                                .entry((track.id, slot, index as u32))
+                                .or_insert(m);
+                        }
                     }
                 }
+                // Auxiliary models (including the Particle Cannon dish) also own
+                // effect bones.
+                let pose = self.models.poses.entry(track.id).or_default();
+                pose.0.push((asset.names.clone(), matrices));
                 if core.missile(track.id).is_some_and(|m| m.hidden)
                     || (core.enclosed(track.id) && !core.parachuting(track.id))
                 {
                     continue;
                 }
-                let key = (track.id, d);
                 alive.insert(key);
                 let state_key = track.current.unwrap_or(usize::MAX);
                 if self
@@ -169,7 +265,7 @@ impl Particles {
                     for (bone, name) in &state.particles {
                         if let Some(id) = self.attach(name, track.id) {
                             let i = self.index(id).unwrap();
-                            let m = bones.get(bone).copied().unwrap_or(IDENTITY);
+                            let m = self.models.own_bone(track.id, bone);
                             self.systems[i].set_position(m.translation());
                             self.systems[i].local.rotate_z(m.0[1][0].atan2(m.0[0][0]));
                             systems.push(id);
@@ -182,7 +278,7 @@ impl Particles {
                     let systems = &self.bone_systems[&key].1;
                     for ((bone, _), id) in state.particles.iter().zip(systems) {
                         if let Some(i) = self.index(*id) {
-                            let m = bones.get(bone).copied().unwrap_or(IDENTITY);
+                            let m = self.models.own_bone(track.id, bone);
                             self.systems[i].local = IDENTITY;
                             self.systems[i].set_position(m.translation());
                             self.systems[i].local.rotate_z(m.0[1][0].atan2(m.0[0][0]));
@@ -191,6 +287,7 @@ impl Particles {
                 }
             }
         }
+        self.models.sampled.retain(|k, _| sampled.contains(k));
         let gone: Vec<_> = self
             .bone_systems
             .keys()

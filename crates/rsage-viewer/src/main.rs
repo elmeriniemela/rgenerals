@@ -43,7 +43,7 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
@@ -61,7 +61,7 @@ struct Args {
     paused: bool,
     #[arg(
         long,
-        help = "Session scenario written by the P key",
+        help = "Session scenario the viewer keeps rewriting with this play-test",
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
@@ -97,10 +97,14 @@ struct App<'a> {
     alt: bool,
     scenario: PathBuf,
     export: PathBuf,
+    /// The tick the session scenario was last written at.
+    saved: u32,
     log: log::Log,
     perf: perf::Perf,
     laps: perf::Laps,
     event_start: Option<Instant>,
+    /// When the event loop went to sleep, for the frame's `idle` phase.
+    wait_start: Option<Instant>,
     error: Option<String>,
 }
 impl App<'_> {
@@ -108,6 +112,16 @@ impl App<'_> {
     fn event_time(&mut self) {
         if let Some(start) = self.event_start.take() {
             self.laps.add("events", start.elapsed());
+        }
+    }
+    /// Rewrites the session scenario with this play-test's messages up to the tick
+    /// reached, so it always replays the latest play-test.
+    fn save_session(&mut self) {
+        self.saved = self.player.world.tick();
+        if let Err(error) = input::export(&self.scenario, &self.player, &self.export) {
+            let line = format!("Session save failed: {error}");
+            eprintln!("{line}");
+            self.log.line(&self.player, &line);
         }
     }
     fn window_focus(&mut self, focused: bool) {
@@ -151,6 +165,7 @@ impl App<'_> {
                 player.restart();
                 self.audio.reset();
                 self.triggers.reset();
+                self.save_session();
             }
             // Developer keys without stock windows report on the terminal and the log.
             Action::Slower | Action::Faster => {
@@ -754,15 +769,6 @@ impl ApplicationHandler for App<'_> {
                         self.group_key(digit(code).unwrap());
                         None
                     }
-                    PhysicalKey::Code(KeyCode::KeyP) => {
-                        let line = match input::export(&self.scenario, &self.player, &self.export) {
-                            Ok(path) => format!("Session saved: {}", path.display()),
-                            Err(error) => format!("Session export failed: {error}"),
-                        };
-                        eprintln!("{line}");
-                        self.log.line(&self.player, &line);
-                        None
-                    }
                     PhysicalKey::Code(KeyCode::Space) => Some(Action::Pause),
                     PhysicalKey::Code(KeyCode::ArrowRight) => Some(Action::Step),
                     PhysicalKey::Code(KeyCode::F5) => Some(Action::Restart),
@@ -939,8 +945,17 @@ impl ApplicationHandler for App<'_> {
                     self.laps.lap("frame");
                     let drawn = renderer.draw(&canvas, Some(&self.terrain.camera), frame);
                     self.laps.lap_parts("draw", &mut renderer.laps);
-                    if let Err(error) = drawn {
-                        self.fail(event_loop, error);
+                    match drawn {
+                        // The next frame follows at once; presenting paces it to the
+                        // display (Fifo; Wayland frame callbacks), not a timer beating
+                        // against vsync. Frames not shown fall back to the 16 ms timer.
+                        Ok(true) => {
+                            if let Some(window) = &self.window {
+                                window.request_redraw();
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => self.fail(event_loop, error),
                     }
                 }
                 let p = &mut self.player;
@@ -963,6 +978,10 @@ impl ApplicationHandler for App<'_> {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.event_time();
+        // Every 10 s of game time the session is rewritten.
+        if self.player.world.tick() >= self.saved + 300 {
+            self.save_session();
+        }
         let now = Instant::now();
         if now >= self.next_redraw {
             if let Some(window) = &self.window
@@ -974,6 +993,12 @@ impl ApplicationHandler for App<'_> {
             self.next_redraw = now + Duration::from_millis(16);
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_redraw));
+        self.wait_start = Some(Instant::now());
+    }
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: StartCause) {
+        if let Some(start) = self.wait_start.take() {
+            self.laps.add("idle", start.elapsed());
+        }
     }
 }
 /// The key's lowercase letter.
@@ -1430,7 +1455,7 @@ fn attach_model_states(
         binding.supply_bones = supply_bones;
         binding.treads = treads.remove(&unit).unwrap_or_default();
         binding.step(&player.world, &inputs);
-        player.model_states.push((unit, binding));
+        player.bind(unit, binding);
     }
 }
 fn prepare_model_anim(
@@ -1728,10 +1753,14 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         perf: perf::Perf::create(&args.export.with_file_name("perf.log")),
         laps: Default::default(),
         event_start: None,
+        wait_start: None,
         export: args.export,
+        saved: 0,
         error: None,
     };
+    app.save_session();
     EventLoop::new()?.run_app(&mut app)?;
+    app.save_session();
     if let Some(error) = app.error {
         return Err(error.into());
     }
@@ -2508,7 +2537,7 @@ mod installed_team_preparation {
                 .iter()
                 .position(|t| t.name == "AmericaInfantryRanger")
                 .unwrap();
-            player.model_states.push((
+            player.bind(
                 "AmericaInfantryRanger".into(),
                 crate::draw_state::Binding::new(
                     player.templates[index].draw.clone().unwrap(),
@@ -2516,7 +2545,7 @@ mod installed_team_preparation {
                     vec![index],
                     false,
                 ),
-            ));
+            );
             let (mut rappelled, mut closed, mut interrupted) = (false, false, false);
             for _ in 0..1100 {
                 player.single_step();
@@ -2818,7 +2847,7 @@ mod installed_team_preparation {
                 view.model = Some(rsage_assets::w3d::load(vfs, "art/w3d/abwarfact.w3d").unwrap());
                 view.model_plan = view.model.as_ref().map(crate::model::prepare);
                 view.set_primary_units(vec!["AmericaWarFactory".into()]);
-                player.model_states.clear();
+                player.clear_bindings();
                 super::attach_model_states(vfs, &mut player, &mut view);
             }
             player.single_step();
@@ -3246,28 +3275,129 @@ mod installed_team_preparation {
         assert!(writes < 48, "{writes} writes per frame");
     }
 
+    /// Local integration: the presentation's reused samples change nothing. Two
+    /// lockstep copies of the frame-cost skirmish, one dropping every reuse before
+    /// each frame, keep the same particle bone poses, fire bones, condition states
+    /// and shadow volumes.
+    #[test]
+    fn reused_bone_samples_and_shadow_volumes_match_fresh_ones() {
+        const TICKS: u32 = 2400;
+        let Some((mut reused, mut view)) = frame_cost_skirmish(TICKS) else {
+            return;
+        };
+        let (mut fresh, fresh_view) = frame_cost_skirmish(TICKS).unwrap();
+        let (mut compared, mut shadowed) = (0, 0);
+        while !reused.finished() {
+            fresh.particles.as_mut().unwrap().forget_samples();
+            reused.single_step();
+            fresh.single_step();
+            let (a, b) = (
+                reused.particles.as_ref().unwrap(),
+                fresh.particles.as_ref().unwrap(),
+            );
+            let poses = |p: &crate::particles::Particles| {
+                let mut v: Vec<_> = (p.models.poses.iter())
+                    .map(|(id, pose)| (*id, pose.matrices()))
+                    .collect();
+                v.sort_by_key(|e| e.0);
+                v
+            };
+            assert!(
+                poses(a) == poses(b),
+                "bone poses differ at T{}",
+                reused.world.tick()
+            );
+            let fire = |p: &crate::particles::Particles| {
+                let mut v: Vec<_> = p.models.fire.iter().map(|(k, m)| (*k, m.0)).collect();
+                v.sort_by_key(|e| e.0);
+                v
+            };
+            assert!(
+                fire(a) == fire(b),
+                "fire bones differ at T{}",
+                reused.world.tick()
+            );
+            for ((_, x), (_, y)) in reused.model_states.iter().zip(&fresh.model_states) {
+                let states = |b: &crate::draw_state::Binding| {
+                    b.tracks
+                        .iter()
+                        .map(|t| (t.id, t.current))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(states(x), states(y));
+            }
+            compared += a.models.poses.len();
+            view.update_actor_poses(&reused).unwrap();
+            let cached = view.shadow_volumes(&reused);
+            view.forget_shadows();
+            assert!(
+                cached == view.shadow_volumes(&reused),
+                "T{}",
+                reused.world.tick()
+            );
+            shadowed += cached.len();
+        }
+        drop(fresh_view);
+        assert!(compared > 0 && shadowed > 0);
+    }
+
     /// Local integration GPU frame cost: the same skirmish drawn through
     /// `Renderer::draw` into an offscreen texture at the window's 1920x1200, waiting
     /// for the GPU after every frame, prints CPU, encode, submit and GPU milliseconds.
     /// Timing is printed, not asserted; without a GPU adapter it only says so.
     #[test]
     fn skirmish_frames_render_offscreen() {
-        const TICKS: u32 = 5400;
-        let Some((mut player, mut view)) = frame_cost_skirmish(TICKS) else {
+        let Some((player, view)) = frame_cost_skirmish(5400) else {
             return;
         };
-        let mut renderer = match pollster::block_on(crate::render::Renderer::offscreen(1920, 1200))
-        {
-            Ok(renderer) => renderer,
-            Err(error) => return eprintln!("no GPU adapter: {error}"),
+        match pollster::block_on(crate::render::Renderer::offscreen(1920, 1200)) {
+            Ok(renderer) => draw_frames(player, view, Some(renderer)),
+            Err(error) => eprintln!("no GPU adapter: {error}"),
+        }
+    }
+
+    /// Local integration: replays the user's latest play-test, the session the viewer
+    /// keeps in `artifacts/sessions/session.json`, to the tick it reached, through the
+    /// same frame path and offscreen draw as `skirmish_frames_render_offscreen` (CPU
+    /// phases only without a GPU adapter). Reproduces a reported `perf.log` headlessly
+    /// with its own world, units and particles; the camera stays fixed.
+    #[test]
+    fn latest_session_frames_render_offscreen() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
         };
-        eprintln!("adapter {}", renderer.adapter);
-        renderer.set_terrain(&view);
-        view.camera.screen = renderer.size();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("artifacts/sessions/session.json");
+        if !path.exists() {
+            return eprintln!("no session at {}", path.display());
+        }
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let (player, view, _) = super::present(vfs, &path).unwrap();
+        eprintln!("replaying {} to T{}", path.display(), player.tick_limit);
+        let renderer = pollster::block_on(crate::render::Renderer::offscreen(1920, 1200))
+            .map_err(|error| eprintln!("no GPU adapter, CPU phases only: {error}"))
+            .ok();
+        draw_frames(player, view, renderer);
+    }
+
+    /// Steps `player` one frame per tick to its tick limit through the live CPU frame
+    /// path and, with `renderer`, `Renderer::draw` waiting for the GPU, printing every
+    /// 900 ticks.
+    fn draw_frames(
+        mut player: crate::playback::Playback,
+        mut view: crate::terrain::View,
+        mut renderer: Option<crate::render::Renderer>,
+    ) {
+        if let Some(renderer) = &mut renderer {
+            eprintln!("adapter {}", renderer.adapter);
+            renderer.set_terrain(&view);
+            view.camera.screen = renderer.size();
+        }
         let canvas = crate::render::Canvas::default();
         let mut laps = crate::perf::Laps::default();
         let mut report = FrameReport::default();
-        while player.world.tick() < TICKS {
+        while !player.finished() {
             player.single_step();
             laps.start();
             view.update_actor_poses(&player).unwrap();
@@ -3285,10 +3415,12 @@ mod installed_team_preparation {
             let mut frame = view.frame(&player, &instances, &extra);
             frame.particles = (&vertices, &batches);
             laps.lap("frame");
-            renderer.draw(&canvas, Some(&view.camera), frame).unwrap();
-            laps.lap_parts("draw", &mut renderer.laps);
-            renderer.wait();
-            laps.lap("gpu");
+            if let Some(renderer) = &mut renderer {
+                renderer.draw(&canvas, Some(&view.camera), frame).unwrap();
+                laps.lap_parts("draw", &mut renderer.laps);
+                renderer.wait();
+                laps.lap("gpu");
+            }
             report.frame(&mut player, &mut laps);
             report.print(&player, "");
         }

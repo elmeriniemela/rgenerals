@@ -288,13 +288,20 @@ rule instances, shadows and fog ghosts share); its regions in the other conditio
 models keep their last pose until selected. Their instances are parked at
 `terrain::PARKED` and get no draw call, and models without instances record no
 commands (synthetic
-`model::pose_tests::actor_vertex_regions_and_instance_indices_stay_aligned`). Pose upload skips models whose
+`model::pose_tests::actor_vertex_regions_and_instance_indices_stay_aligned`). As W3D
+culls render objects outside the view frustum, an independently posed instance whose
+bind-pose bounding sphere, doubled for animation, misses the frustum gets no draw
+call either (synthetic `terrain::tests::frustum_culling_keeps_spheres_reaching_the_view`);
+shared-instance draws and shadow volumes are not culled. Pose upload skips models whose
 pose revision is unchanged and otherwise writes only the 128-vertex blocks that
 changed; instance buffers are written only when they change, and the frame reuses the
 instances computed while posing (synthetic
 `model::tests::pose_uploads_skip_unchanged_regions`; local integration
 `installed_team_preparation::pose_revisions_change_whenever_pose_vertices_do`, which
-also resamples every drawn region from scratch and requires the same pose).
+also resamples every drawn region from scratch and requires the same pose). Particle
+effect bones and shadow volumes reuse the last sample while its inputs repeat
+(local integration
+`installed_team_preparation::reused_bone_samples_and_shadow_volumes_match_fresh_ones`).
 
 Source-derived synthetic tests cover binary keys, quaternion interpolation,
 16-frame packet boundaries, signed deltas, per-component packets, raw defaults,

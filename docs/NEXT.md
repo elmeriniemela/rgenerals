@@ -26,8 +26,8 @@ boundaries remain in [TERRAIN](TERRAIN.md#remaining-scope).
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#standing-water-and-map-props),
   [MODELS](MODELS.md#usa-lighting-materials-and-textures), [VIEWER audio](VIEWER.md#audio)
   and [WORKFLOW](WORKFLOW.md#verification).
-- The user's play-test notes and `artifacts/sessions/perf.log` when available;
-  relevant original classes via [SOURCE_INDEX](SOURCE_INDEX.md).
+- The user's play-test notes and `perf.log`, replaying its `session.json` for lag
+  ([WORKFLOW](WORKFLOW.md#viewer-frame-cost)); classes via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 

@@ -137,8 +137,8 @@ assert the stock route and arrival.
 Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert cliff
 band in columns and finish near (1900, 1600) at about 68 s. Left-click selects one;
 Shift-left-click adds another; right-click ground orders the selection. A click
-inside the scaled group rectangle gathers the members. X stops and P saves a
-replayable session.
+inside the scaled group rectangle gathers the members. X stops; the viewer
+keeps a replayable session.
 
 AIData supplies MinInfantryForGroup, MinDistanceForGroup and DistanceRequiresGroup;
 GameData supplies GroupMoveClickToGatherFactor. The ground search uses diameter six

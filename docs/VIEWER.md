@@ -20,14 +20,14 @@ driver are needed for viewing; automated verification needs neither. Packages:
 
 The screen shows only the stock in-game interface ([Stock interface](#stock-interface)).
 Developer controls without a stock window (pause, step, restart, speed, spectate, the
-pathfinder overlay, session save) are keys only; the terminal reports speed changes
+pathfinder overlay) are keys only; the terminal reports speed changes
 and issued commands.
 
 The debug log `viewer.log`, written beside the session export (default
 `artifacts/sessions/viewer.log`, truncated at start), records each line with its tick:
 
 - issued and rejected commands
-- pause, step, restart and speed changes, and session saves
+- pause, step, restart and speed changes, and failed session saves
 - each unported boundary the world reports (`World::boundaries`), once per note, with
   its object
 - AI state changes of the local player's selection
@@ -37,14 +37,26 @@ It is presentation only and never enters the world. Synthetic evidence: `log::te
 
 The frame timing log `perf.log` sits beside it (also truncated at start). A redraw
 whose work or gap since the previous redraw reaches 40 ms logs one `slow frame` line:
-ticks run, the slowest `World::step`, per-phase milliseconds (playback: sim, audio,
-forest, tracks, particles, states, history; host: hear/log, poses, cursor, hud, ghost,
-instances, geometry, decals, frame, draw; inside poses: fog, rods, terrain, static poses,
-primary poses, ghosts, frozen poses; inside draw: acquire = swapchain wait, upload,
-encode, submit, present; events = input handling between redraws) and object,
-particle-system and particle counts. Every 10 s a `summary` line gives frame counts,
-averages per phase and worst values. Host clocks never enter the world. Synthetic
-evidence: `perf::tests`.
+ticks run, the slowest `World::step`, per-phase milliseconds and object,
+particle-system and particle counts. Phases:
+
+- playback: sim, audio, forest, tracks, states, particle models, particle vehicles,
+  particle specials, particle hooks, particles (emission and update), history
+- host: hear/log, poses, cursor, hud, ghost, instances, geometry, decals, frame, draw;
+  inside poses: fog, rods, terrain, static poses, primary poses, ghosts, frozen poses
+- inside draw: acquire (swapchain wait, including vsync), upload, encode, submit,
+  present, and `gpu time` (the latest completed frame's GPU time from timestamp
+  queries, where the device supports them; it overlaps the CPU phases)
+- between redraws: events (input handling) and idle (the event loop asleep, waiting
+  for the display or the 16 ms fallback timer)
+
+Every 10 s a `summary` line gives frame counts, average work per frame, `other` (wall
+time outside work, events and idle, such as blocking in the compositor), averages per
+phase and worst values. A presented frame requests the next one at once, so the
+display paces redraws. As in GameEngine::update, which runs one logic frame per
+rendered frame, a slow machine slows the game: a redraw runs at most twice the
+speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. Host clocks never enter the world. Synthetic evidence:
+`perf::tests`.
 
 | Control | Action |
 |---|---|
@@ -71,7 +83,6 @@ evidence: `perf::tests`.
 | Right arrow | Pause and advance exactly one simulation tick |
 | F5 | Restore initial world, RNG, command cursor and indicators |
 | Minus / Plus | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| P | Save the session scenario |
 | Escape | Cancel the armed command, else exit |
 
 Not ported from the original `CommandMap.ini`: E (select matching units), Ctrl+arrows
@@ -194,10 +205,13 @@ footprint is a box turned by the object's angle (else a circle of the major radi
 raised to the object's height, with each extent at least 8 units. Nearer objects, such
 as a tall building in front, take the click. The original's W3D render-object picking
 is not ported. The local player
-owns the first non-map object. P writes the session scenario (default
-`artifacts/sessions/session.json`, `--export` overrides); it drops the source's review and
-expectations; replay one with
-`target/release/rsage sim run artifacts/sessions/session.json`.
+owns the first non-map object. The viewer keeps the session scenario (default
+`artifacts/sessions/session.json`, `--export` overrides) as the latest play-test only:
+it rewrites the file at start, every 10 s of game time, after a restart and on exit,
+with the messages so far and the tick reached as its tick limit. It drops the
+source's review and expectations; replay it with
+`target/release/rsage sim run artifacts/sessions/session.json`, or through the frame
+path with [WORKFLOW](WORKFLOW.md#viewer-frame-cost).
 
 Model animation and condition states: [MODELS](MODELS.md#condition-models).
 

@@ -10,8 +10,14 @@ pub struct Playback {
     pub tick_limit: u32,
     pub paused: bool,
     pub recent: Vec<Event>,
-    /// Per-template client model-condition state and animation tracks.
+    /// Per-template client model-condition state and animation tracks; `bind` adds
+    /// them and `clear_bindings` removes them (both keep the name indices).
     pub model_states: Vec<(String, crate::draw_state::Binding)>,
+    /// Each unit's first binding, and each `key:` prefix's bindings in order.
+    binding_index: std::collections::HashMap<String, usize>,
+    variant_index: std::collections::HashMap<String, Vec<usize>>,
+    /// Each template's index by name.
+    template_index: std::collections::HashMap<String, usize>,
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     /// The human player: the first object's owner that is not a map player.
@@ -80,11 +86,53 @@ impl Playback {
             stepped: 0,
             worst_step: Duration::ZERO,
             model_states: vec![],
+            binding_index: Default::default(),
+            variant_index: Default::default(),
+            template_index: (prepared.templates.iter().enumerate())
+                .rev()
+                .map(|(i, t)| (t.name.clone(), i))
+                .collect(),
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
         }
+    }
+    /// Adds a unit's draw binding.
+    pub fn bind(&mut self, unit: String, binding: crate::draw_state::Binding) {
+        let index = self.model_states.len();
+        self.binding_index.entry(unit.clone()).or_insert(index);
+        for (at, _) in unit.match_indices(':') {
+            let prefix = &unit[..=at];
+            self.variant_index
+                .entry(prefix.into())
+                .or_default()
+                .push(index);
+        }
+        self.model_states.push((unit, binding));
+    }
+    /// The first template named `name`.
+    pub fn template(&self, name: &str) -> Option<&rsage_sim::objects::ThingTemplate> {
+        Some(&self.templates[*self.template_index.get(name)?])
+    }
+    /// Removes every draw binding.
+    #[cfg(test)]
+    pub fn clear_bindings(&mut self) {
+        self.model_states.clear();
+        self.binding_index.clear();
+        self.variant_index.clear();
+    }
+    /// The first binding of `unit`.
+    pub fn binding(&self, unit: &str) -> Option<&crate::draw_state::Binding> {
+        Some(&self.model_states[*self.binding_index.get(unit)?].1)
+    }
+    /// The bindings whose unit starts with `key:` (auxiliary draws), in order.
+    pub fn variants<'a>(
+        &'a self,
+        key: &str,
+    ) -> impl Iterator<Item = &'a (String, crate::draw_state::Binding)> + 'a {
+        let prefix = format!("{key}:");
+        (self.variant_index.get(&prefix).into_iter().flatten()).map(|&i| &self.model_states[i])
     }
     pub fn finished(&self) -> bool {
         self.world.tick() >= self.tick_limit
@@ -137,13 +185,21 @@ impl Playback {
             return;
         }
         let (numerator, denominator) = SPEEDS[self.speed];
-        // A stalled window slows playback. It never skips simulation ticks.
-        self.credit +=
-            elapsed.min(Duration::from_millis(250)).as_nanos() * 30 * u128::from(numerator);
+        self.credit += elapsed.as_nanos() * 30 * u128::from(numerator);
         let threshold = 1_000_000_000 * u128::from(denominator);
-        while self.credit >= threshold && !self.finished() {
+        // GameEngine::update runs one logic frame per rendered frame, so a slow
+        // machine slows the game instead of bunching frames. Redraws run twice the
+        // speed's tick rate at most (30 Hz logic behind 60 Hz redraws, with jitter);
+        // a slower window drops the excess credit. Ticks are never skipped.
+        let most = 2 * numerator.div_ceil(denominator);
+        let mut ran = 0;
+        while self.credit >= threshold && !self.finished() && ran < most {
             self.credit -= threshold;
             self.tick();
+            ran += 1;
+        }
+        if ran == most {
+            self.credit %= threshold;
         }
     }
     fn tick(&mut self) {
@@ -187,7 +243,9 @@ impl Playback {
         self.laps.lap("states");
         if let Some(particles) = &mut self.particles {
             particles.model_frame(&self.model_states, self.world.core());
+            self.laps.lap("particle models");
             particles.vehicle_frame(&self.model_states);
+            self.laps.lap("particle vehicles");
             let scene = crate::particles::Scene {
                 core: self.world.core(),
                 local: self.local,
@@ -198,7 +256,7 @@ impl Playback {
                 crate::particles::set_translation(&mut m, *at);
                 particles.fx_at(fx, *at, &m, &scene, None);
             }
-            particles.step(&scene);
+            particles.step(&scene, &mut self.laps);
             self.sounds.fx.append(&mut particles.sounds);
         }
         self.laps.lap("particles");
@@ -353,6 +411,44 @@ pub(crate) mod tests {
     }
     pub(crate) fn playback() -> Playback {
         object_playback(vec![])
+    }
+    /// Synthetic: the kept session is the source scenario with this play-test's
+    /// messages, ending at the tick reached and without the source's expectations.
+    #[test]
+    fn the_session_ends_at_the_tick_reached() {
+        let mut player = playback();
+        for _ in 0..10 {
+            player.single_step();
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!("session-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut source: serde_json::Value = serde_json::from_str(OBJECT_WORLD).unwrap();
+        source["expect"] = serde_json::json!({"ticks": 1});
+        let (from, to) = (dir.join("source.json"), dir.join("sessions/session.json"));
+        std::fs::write(&from, source.to_string()).unwrap();
+        crate::input::export(&from, &player, &to).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&to).unwrap()).unwrap();
+        assert_eq!(saved["tick_limit"], 10);
+        assert_eq!(saved["messages"].as_array().unwrap().len(), 2);
+        assert!(saved.get("expect").is_none());
+        assert_eq!(saved["objects"], source["objects"]);
+        // A command queued this frame runs on the next tick, which the session keeps.
+        let stop = rsage_sim::objects::MessageRecord {
+            tick: 10,
+            player: 1,
+            message: rsage_sim::objects::Message::DoStop,
+        };
+        player.world.core_mut().queue_message(stop).unwrap();
+        crate::input::export(&from, &player, &to).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&to).unwrap()).unwrap();
+        assert_eq!(saved["tick_limit"], 11);
+        let replay: rsage_sim::objects::Scenario = serde_json::from_value(saved).unwrap();
+        assert_eq!(replay.messages.last().unwrap().tick, 10);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     /// Synthetic: the attacking Ranger's shots wait for the sound host, and restart
     /// drops them.

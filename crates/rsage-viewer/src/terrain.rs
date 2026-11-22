@@ -157,6 +157,21 @@ impl Camera {
         let (x, y) = (dot(right) * projection[0] / z, dot(up) * projection[1] / z);
         Some([(x + 1.0) * 0.5 * WIDTH, (1.0 - y) * 0.5 * HEIGHT])
     }
+    /// Whether a view-space sphere reaches inside the view frustum.
+    pub fn sees(&self, center: [f32; 3], radius: f32) -> bool {
+        let [eye, right, up, forward, projection] = self.vectors();
+        let delta = sub(center, [eye[0], eye[1], eye[2]]);
+        let dot = |a: [f32; 4]| delta[0] * a[0] + delta[1] * a[1] + delta[2] * a[2];
+        let z = dot(forward);
+        if z + radius < projection[2] || z - radius > projection[3] {
+            return false;
+        }
+        // Each side plane's distance: (focal * lateral - z) / |(focal, -1)|.
+        let outside = |lateral: f32, focal: f32| {
+            (focal * lateral.abs() - z) / (focal * focal + 1.0).sqrt() > radius
+        };
+        !outside(dot(right), projection[0]) && !outside(dot(up), projection[1])
+    }
     /// The view-space ray (eye, direction) through a logical canvas pixel.
     pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
         let [eye, right, up, forward, projection] = self.vectors();
@@ -769,8 +784,8 @@ fn effect_visibility(
     track: &crate::draw_state::Track,
 ) -> Vec<bool> {
     let mut mask = hidden_meshes(model, track.visibility());
-    if let Some(state) = binding.state(track) {
-        track.muzzle_visibility(model, state, &mut mask);
+    if let Some(barrels) = binding.barrels(track, model) {
+        track.muzzle_visibility(model, &barrels, &mut mask);
     }
     mask
 }
@@ -787,13 +802,7 @@ fn draw_of<'a>(
     player: &'a crate::playback::Playback,
     key: &str,
 ) -> Option<&'a rsage_sim::objects::DrawData> {
-    let name = key.split(':').next()?;
-    player
-        .templates
-        .iter()
-        .find(|t| t.name == name)?
-        .draw
-        .as_ref()
+    player.template(key.split(':').next()?)?.draw.as_ref()
 }
 /// The static model key of a template key's condition model.
 pub fn condition_key(key: &str, model: &str) -> String {
@@ -831,6 +840,24 @@ pub struct ModelAnim {
         rsage_assets::w3d::animation::Pose,
     )>,
     keys: Vec<Option<PoseKey>>,
+}
+/// An object's last shadow volume and what it was extruded from.
+type CachedVolume = (VolumeKey, Vec<[f32; 3]>);
+/// Static model slots by unit, and each unit's slots (`View::slot_names`).
+#[derive(Default)]
+struct SlotNames(
+    std::collections::HashMap<String, usize>,
+    std::collections::HashMap<String, Vec<usize>>,
+);
+/// Everything a cached shadow volume was extruded from: the caster, the sampled
+/// pose, the transform, the sun and the terrain under it.
+#[derive(Clone, Copy, PartialEq)]
+struct VolumeKey {
+    caster: usize,
+    pose: Option<PoseKey>,
+    transform: [[u32; 4]; 3],
+    sun: [u32; 3],
+    terrain: u32,
 }
 #[derive(Clone, Copy, PartialEq)]
 struct PoseKey {
@@ -991,6 +1018,9 @@ pub struct View {
     /// The terrain identity and construction-site count the classification shows.
     classified: Option<(u32, usize)>,
     terrain_revision: u32,
+    /// Each object's last shadow volume and what it was extruded from.
+    shadow_cache: std::cell::RefCell<std::collections::HashMap<u32, CachedVolume>>,
+    slot_names: std::cell::RefCell<Option<(usize, std::rc::Rc<SlotNames>)>>,
     pub plan: Plan,
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
@@ -1045,6 +1075,8 @@ impl View {
             terrain_dirty: None,
             classified: None,
             terrain_revision: 0,
+            shadow_cache: Default::default(),
+            slot_names: Default::default(),
             plan,
             model_plan: model.as_ref().map(crate::model::prepare),
             map,
@@ -1366,7 +1398,8 @@ impl View {
         for &slot in self.frozen_vertices.keys() {
             extras.entry(slot).or_default();
         }
-        let (instances, extra_instances) = self.instances(player, None);
+        // frame_instances places the ghost and lights these once per frame.
+        let (instances, extra_instances) = self.unplaced_instances(player);
         let counts: Vec<usize> = extra_instances.iter().map(Vec::len).collect();
         let primary_count = instances.len();
         self.posed = Some((instances, extra_instances));
@@ -1409,10 +1442,8 @@ impl View {
         let core = player.world.core();
         let percent = core.construction_percent(id);
         let adjust = player
-            .model_states
-            .iter()
-            .find(|(unit, _)| unit == key)
-            .and_then(|(_, b)| {
+            .binding(key)
+            .and_then(|b| {
                 b.tracks
                     .iter()
                     .find(|t| t.id == id)
@@ -1432,7 +1463,7 @@ impl View {
     /// The matched model slot and whether it owns per-actor pose regions.
     fn slot(
         &self,
-        index: &std::collections::HashMap<&str, usize>,
+        index: &std::collections::HashMap<String, usize>,
         key: &str,
         draw: Option<&rsage_sim::objects::DrawData>,
         flags: &[&str],
@@ -1640,7 +1671,7 @@ impl View {
         for (slot, m) in self.static_models.iter_mut().enumerate() {
             let Some(anim) = &mut m.anim else { continue };
             let base = m.unit.split(":@").next().unwrap_or(&m.unit);
-            let Some((_, binding)) = player.model_states.iter().find(|(u, _)| u == base) else {
+            let Some(binding) = player.binding(base) else {
                 continue;
             };
             let count = binding.tracks.len();
@@ -1688,8 +1719,8 @@ impl View {
                     .turret
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
-                if let Some(state) = binding.state(track) {
-                    controls.extend(track.recoil_controls(&m.model, state));
+                if let Some(barrels) = binding.barrels(track, &m.model) {
+                    controls.extend(track.recoil_controls(&barrels));
                 }
                 controls.extend(track.vehicle_controls(&binding.draw.vehicle, &m.model));
                 let (workspace, pose) = &mut anim.samples[index];
@@ -1733,7 +1764,7 @@ impl View {
                     {
                         return None;
                     }
-                    let (_, binding) = player.model_states.iter().find(|(u, _)| u == unit)?;
+                    let binding = player.binding(unit)?;
                     binding
                         .tracks
                         .iter()
@@ -1774,8 +1805,8 @@ impl View {
                     .turret
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
-                if let Some(state) = binding.state(track) {
-                    controls.extend(track.recoil_controls(model, state));
+                if let Some(barrels) = binding.barrels(track, model) {
+                    controls.extend(track.recoil_controls(&barrels));
                 }
                 controls.extend(track.vehicle_controls(&binding.draw.vehicle, model));
                 let (workspace, pose) = &mut anim.samples[index];
@@ -2078,7 +2109,12 @@ impl View {
     /// extrusion floor (airborne: the terrain's lowest point; immobile:
     /// `updateOptimalExtrusionPadding`; others SHADOW_EXTRUSION_BUFFER), and the
     /// silhouette volumes.
-    fn shadow_volumes(&self, player: &crate::playback::Playback) -> Vec<[f32; 3]> {
+    /// Drops the reused shadow volumes, so the next frame extrudes every one afresh.
+    #[cfg(test)]
+    pub fn forget_shadows(&self) {
+        self.shadow_cache.borrow_mut().clear();
+    }
+    pub(crate) fn shadow_volumes(&self, player: &crate::playback::Playback) -> Vec<[f32; 3]> {
         let core = player.world.core();
         let Some((_, objects)) = self
             .map
@@ -2099,6 +2135,8 @@ impl View {
                 .map_or(0.0, |s| s.height)
         };
         let mut out = vec![];
+        let mut cache = self.shadow_cache.borrow_mut();
+        let mut seen = std::collections::HashSet::new();
         for o in core.objects() {
             let Some(Some(caster)) = self.casters.get(o.template) else {
                 continue;
@@ -2115,11 +2153,26 @@ impl View {
             crate::particles::set_translation(&mut m, o.position);
             let m = m.0;
             // The drawn model's own geometry in this actor's sampled pose.
-            let posed = self.actor_shadow_pose(player, o);
+            let posed = self.actor_shadow_pose_keyed(player, o);
             let (geometry, pose) = match &posed {
-                Some((g, p)) => (*g, Some(p)),
+                Some((g, p, _)) => (*g, Some(p)),
                 None => (&**caster, None),
             };
+            let key = VolumeKey {
+                caster: std::ptr::from_ref(geometry) as usize,
+                pose: posed.as_ref().map(|p| p.2),
+                transform: m.map(|row| row.map(f32::to_bits)),
+                sun: sun.map(f32::to_bits),
+                terrain: self.terrain_revision,
+            };
+            seen.insert(o.actor.id);
+            if let Some((_, volume)) = cache.get(&o.actor.id).filter(|(k, _)| *k == key) {
+                if out.len() + volume.len() > VOLUME_VERTICES {
+                    break;
+                }
+                out.extend_from_slice(volume);
+                continue;
+            }
             let ground = height(o.position[0], o.position[1]);
             let mut scale = caster.length_scale;
             let padding = if core.templates()[o.template].is_kind_of("IMMOBILE") {
@@ -2146,19 +2199,31 @@ impl View {
                 out.truncate(start);
                 break;
             }
+            cache.insert(o.actor.id, (key, out[start..].to_vec()));
         }
+        cache.retain(|id, _| seen.contains(id));
         out.iter().map(|p| [p[0], p[2], p[1]]).collect()
     }
     /// The shadow geometry and current pose of a primary or animated static actor:
     /// the model its condition state selects (as `instances` does), the pose
     /// `update_animation` last sampled for its track and its hide/show visibility.
+    #[cfg(test)]
     pub(crate) fn actor_shadow_pose<'a>(
         &'a self,
         player: &'a crate::playback::Playback,
         o: &rsage_sim::objects::Object,
     ) -> Option<(&'a crate::shadow::Caster, crate::shadow::Posed<'a>)> {
+        self.actor_shadow_pose_keyed(player, o)
+            .map(|(caster, posed, _)| (caster, posed))
+    }
+    /// `actor_shadow_pose` with the sampled pose's key.
+    fn actor_shadow_pose_keyed<'a>(
+        &'a self,
+        player: &'a crate::playback::Playback,
+        o: &rsage_sim::objects::Object,
+    ) -> Option<(&'a crate::shadow::Caster, crate::shadow::Posed<'a>, PoseKey)> {
         let key = model_key(player, o);
-        let (_, binding) = player.model_states.iter().find(|(u, _)| *u == key)?;
+        let binding = player.binding(&key)?;
         let index = binding.tracks.iter().position(|t| t.id == o.actor.id)?;
         let track = &binding.tracks[index];
         let state = binding.state(track)?;
@@ -2193,14 +2258,14 @@ impl View {
                 self.slot_casters.get(slot)?.as_ref()?,
             )
         };
-        anim.keys.get(index)?.as_ref()?;
+        let key = (*anim.keys.get(index)?)?;
         let (_, pose) = anim.samples.get(index)?;
         let positions = pose.meshes.iter().map(|m| m.positions.as_slice()).collect();
         let mut hidden = hidden_meshes(model, track.visibility());
         for (h, m) in hidden.iter_mut().zip(&pose.meshes) {
             *h |= !m.visible;
         }
-        Some((caster, crate::shadow::Posed { positions, hidden }))
+        Some((caster, crate::shadow::Posed { positions, hidden }, key))
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
@@ -2289,26 +2354,35 @@ impl View {
             fill(instances, &model.plan);
         }
     }
+    /// Each static model slot by unit, and each unit's slots (its own and its `:@`
+    /// condition models) in slot order; rebuilt when the slots change.
+    fn slot_names(&self) -> std::rc::Rc<SlotNames> {
+        let mut cached = self.slot_names.borrow_mut();
+        if let Some((count, names)) = &*cached
+            && *count == self.static_models.len()
+        {
+            return names.clone();
+        }
+        let mut names = SlotNames::default();
+        for (i, m) in self.static_models.iter().enumerate() {
+            // A repeated unit keeps its last slot.
+            names.0.insert(m.unit.clone(), i);
+            let base = m.unit.split(":@").next().unwrap_or(&m.unit);
+            names.1.entry(base.into()).or_default().push(i);
+        }
+        let names = std::rc::Rc::new(names);
+        *cached = Some((self.static_models.len(), names.clone()));
+        names
+    }
     fn unplaced_instances(
         &self,
         player: &crate::playback::Playback,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
         let mut primary = vec![];
         let mut extra: Vec<Vec<Instance>> = vec![vec![]; self.static_models.len()];
-        let index: std::collections::HashMap<&str, usize> = self
-            .static_models
-            .iter()
-            .enumerate()
-            .map(|(i, m)| (m.unit.as_str(), i))
-            .collect();
-        // Each unit's model slots (the unit's own and its `:@` condition models), in
-        // slot order.
-        let mut variants: std::collections::HashMap<&str, Vec<usize>> = Default::default();
-        for (i, m) in self.static_models.iter().enumerate() {
-            let base = m.unit.split(":@").next().unwrap_or(&m.unit);
-            variants.entry(base).or_default().push(i);
-        }
-        let variants = |unit: &str| variants.get(unit).map_or(&[][..], Vec::as_slice);
+        let names = self.slot_names();
+        let index = &names.0;
+        let variants = |unit: &str| names.1.get(unit).map_or(&[][..], Vec::as_slice);
         let core = player.world.core();
         for (i, actor) in crate::presentation::actors(player).iter().enumerate() {
             let Some(o) = core.object(actor.id) else {
@@ -2361,17 +2435,13 @@ impl View {
                 0
             };
             let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_set_flags);
-            let bound = player
-                .model_states
-                .iter()
-                .find(|(unit, _)| unit == &s.key)
-                .and_then(|(_, binding)| {
-                    binding
-                        .tracks
-                        .iter()
-                        .find(|t| t.id == actor.id)
-                        .map(|track| (binding, track))
-                });
+            let bound = player.binding(&s.key).and_then(|binding| {
+                binding
+                    .tracks
+                    .iter()
+                    .find(|t| t.id == actor.id)
+                    .map(|track| (binding, track))
+            });
             let state = bound.and_then(|(b, t)| b.state(t));
             let animated = primary_actor
                 && state.is_none_or(|s| {
@@ -2394,7 +2464,7 @@ impl View {
                     slot.is_some_and(|s| self.static_models[s].anim.is_some()),
                 )
             } else {
-                self.slot(&index, &s.key, draw, &flags)
+                self.slot(index, &s.key, draw, &flags)
             };
             if !animated && slot.is_none() && bound.is_none() {
                 continue;
@@ -2436,12 +2506,7 @@ impl View {
             }
             // The scaffold's own state machine selects geometry/poses independently
             // of the body's height offset; retain actor slots for inactive variants.
-            let prefix = format!("{}:", s.key);
-            for (module_key, binding) in player
-                .model_states
-                .iter()
-                .filter(|(unit, _)| unit.starts_with(&prefix))
-            {
+            for (module_key, binding) in player.variants(&s.key) {
                 let Some(track) = binding.tracks.iter().find(|t| t.id == actor.id) else {
                     continue;
                 };
@@ -2754,6 +2819,19 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusSt
 /// The volume shadow vertex buffer's size.
 const VOLUME_VERTICES: usize = 600_000;
 /// Decal shadow vertices, indices and per-texture ranges.
+/// Writes `new` at the start of `buffer` unless it repeats `last`.
+fn write_changed<T: bytemuck::Pod>(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    last: &mut Vec<T>,
+    new: &[T],
+) {
+    if bytemuck::cast_slice::<_, u8>(last) != bytemuck::cast_slice::<_, u8>(new) {
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(new));
+        last.clear();
+        last.extend_from_slice(new);
+    }
+}
 type DecalMesh = (Vec<Vertex>, Vec<u32>, Vec<(String, std::ops::Range<u32>)>);
 /// The decal shadow buffer's size.
 const DECAL_VERTICES: usize = 65536;
@@ -2878,6 +2956,9 @@ pub struct Gpu {
     volume_pipelines: [wgpu::RenderPipeline; 2],
     shadow_pipeline: wgpu::RenderPipeline,
     volume_vertices: wgpu::Buffer,
+    /// The decal and shadow volume geometry last written, so unchanged frames skip
+    /// the transfer.
+    written: (Vec<Vertex>, Vec<u32>, Vec<[f32; 3]>),
     volume_count: u32,
     road_vertices: wgpu::Buffer,
     road_indices: wgpu::Buffer,
@@ -3936,6 +4017,7 @@ impl Gpu {
             volume_pipelines,
             shadow_pipeline,
             volume_vertices,
+            written: Default::default(),
             volume_count: 0,
             road_vertices,
             road_indices,
@@ -4013,10 +4095,10 @@ impl Gpu {
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
         queue.write_buffer(&self.sway_uniform, 0, bytemuck::cast_slice(&sway));
-        queue.write_buffer(&self.decal_vertices, 0, bytemuck::cast_slice(&decals.0));
-        queue.write_buffer(&self.decal_indices, 0, bytemuck::cast_slice(&decals.1));
+        write_changed(queue, &self.decal_vertices, &mut self.written.0, &decals.0);
+        write_changed(queue, &self.decal_indices, &mut self.written.1, &decals.1);
         self.decal_draws = decals.2;
-        queue.write_buffer(&self.volume_vertices, 0, bytemuck::cast_slice(&volumes));
+        write_changed(queue, &self.volume_vertices, &mut self.written.2, &volumes);
         self.volume_count = volumes.len() as u32;
         if self.track_revision != Some(tracks.revision) {
             let (v, i, draws) = tracks.mesh();
@@ -4221,7 +4303,7 @@ impl Gpu {
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         for (m, instances) in self.props.iter().zip(&props) {
-            m.draw(&mut pass, instances, false);
+            m.draw(&mut pass, instances, false, camera);
         }
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
         {
@@ -4230,7 +4312,7 @@ impl Gpu {
                 Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
                 None => instances.len(),
             };
-            m.draw(&mut pass, &instances[..count], vertices.is_some());
+            m.draw(&mut pass, &instances[..count], vertices.is_some(), camera);
         }
         if let Some(m) = &self.model {
             m.draw(
@@ -4238,6 +4320,7 @@ impl Gpu {
                 instances,
                 animation_vertices
                     .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
+                camera,
             );
         }
         if !self.show_grid && self.volume_count > 0 {
@@ -4258,7 +4341,7 @@ impl Gpu {
             pass.set_bind_group(2, &self.texture_bind, &[]);
             self.water.draw(&mut pass);
             if let Some(m) = &self.sky_box {
-                m.draw(&mut pass, &sky_box, false);
+                m.draw(&mut pass, &sky_box, false, camera);
                 pass.set_bind_group(0, &self.bind_group, &[]);
             }
         }
@@ -4700,6 +4783,40 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn frustum_culling_keeps_spheres_reaching_the_view() {
+        let camera = Camera {
+            shake_intensity: 0.0,
+            shake_direction: [0.0; 2],
+            shake_offset: [0.0; 2],
+            target: [0.0; 3],
+            distance: 150.0,
+            yaw: 0.8,
+            elevation: 0.65,
+            span: 1000.0,
+            keys: [false; 6],
+            screen: [WIDTH, HEIGHT],
+            home: 1.0,
+        };
+        let [eye, right, _, forward, _] = camera.vectors();
+        let along = |d: f32, side: f32| {
+            std::array::from_fn(|i| camera.target[i] + forward[i] * d + right[i] * side)
+        };
+        assert!(camera.sees(camera.target, 1.0));
+        // Behind the eye, past the far plane, and far off to the side.
+        assert!(!camera.sees(std::array::from_fn(|i| eye[i] - forward[i] * 50.0), 10.0));
+        assert!(!camera.sees(along(30_000.0, 0.0), 10.0));
+        assert!(!camera.sees(along(0.0, 900.0), 10.0));
+        // A sphere just past the right edge reaches in with enough radius.
+        let edge = 150.0 * 25f32.to_radians().tan();
+        assert!(!camera.sees(along(0.0, edge + 40.0), 20.0));
+        assert!(camera.sees(along(0.0, edge + 40.0), 60.0));
+        // Every point the camera projects onto the canvas is seen.
+        for side in [-edge * 0.9, 0.0, edge * 0.9] {
+            let p = along(0.0, side);
+            assert!(camera.project(p).is_some() && camera.sees(p, 0.0));
         }
     }
     #[test]

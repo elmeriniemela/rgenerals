@@ -118,12 +118,11 @@ impl Track {
     /// Bone controls and visibility use the same barrel projection as FireFX.
     pub fn recoil_controls(
         &self,
-        model: &LoadedModel,
-        state: &ConditionModel,
+        barrels: &[Vec<Barrel>; 3],
     ) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
         let mut controls = vec![];
-        for slot in 0..3 {
-            for (index, barrel) in barrels(model, state, slot).iter().enumerate() {
+        for (slot, barrels) in barrels.iter().enumerate() {
+            for (index, barrel) in barrels.iter().enumerate() {
                 if barrel.recoil == 0 {
                     continue;
                 }
@@ -138,11 +137,11 @@ impl Track {
     pub fn muzzle_visibility(
         &self,
         model: &LoadedModel,
-        state: &ConditionModel,
+        barrels: &[Vec<Barrel>; 3],
         mask: &mut [bool],
     ) {
-        for slot in 0..3 {
-            for (index, barrel) in barrels(model, state, slot).iter().enumerate() {
+        for (slot, barrels) in barrels.iter().enumerate() {
+            for (index, barrel) in barrels.iter().enumerate() {
                 if barrel.muzzle == 0 {
                     continue;
                 }

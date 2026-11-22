@@ -7,7 +7,7 @@ use crate::terrain::View;
 use rsage_sim::command::{Availability, Button};
 use rsage_sim::objects::{Message, MessageRecord, Object};
 use rsage_sim::partition::Shape;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Smallest pick cylinder around an object's origin (view units).
 const PICK_RADIUS: f32 = 8.0;
@@ -1019,14 +1019,17 @@ fn special_power_press(
     }
 }
 
-/// Write the source scenario with the session's full command list; `rsage sim run`
-/// replays it to the same checksums.
-pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf, String> {
+/// Write the source scenario with the session's full command list, ending at the tick
+/// reached; `rsage sim run` replays it to the same checksums.
+pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<(), String> {
     let core = player.world.core();
     let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
     let mut scenario: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     scenario["messages"] = serde_json::to_value(core.messages()).map_err(|e| e.to_string())?;
+    // Commands queued this frame run on the next tick; the limit must pass them.
+    let queued = core.messages().last().map_or(0, |m| m.tick + 1);
+    scenario["tick_limit"] = core.tick().max(queued).into();
     // A recorded session has its own outcome; the source's expectations no longer apply.
     if let Some(object) = scenario.as_object_mut() {
         object.remove("expect");
@@ -1035,8 +1038,7 @@ pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let text = serde_json::to_string_pretty(&scenario).map_err(|e| e.to_string())?;
-    std::fs::write(output, text + "\n").map_err(|e| e.to_string())?;
-    Ok(output.to_path_buf())
+    std::fs::write(output, text + "\n").map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

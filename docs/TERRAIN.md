@@ -560,8 +560,9 @@ bridges. No stock map uses custom blend edges. Stock GameData uses WaterType 0,
 so the mirror-reflection water types are not needed. The WaveGuide water grid and
 script water (`WATER_CHANGE_HEIGHT`, `WATER_CHANGE_HEIGHT_OVER_TIME`) only occur
 in campaign maps (GLA01, USA06 and others) and are not ported until campaigns
-are. Prop view-frustum culling and non-mesh HLOD bounding subobjects, which
-change draw cost but not the picture, are not ported; shadow limits are
+are. View-frustum culling of props and shared-instance models (posed actors are
+culled, [MODELS](MODELS.md#compressed-animation-and-visibility)) and non-mesh HLOD bounding
+subobjects, which change draw cost but not the picture, are not ported; shadow limits are
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

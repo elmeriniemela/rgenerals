@@ -137,16 +137,25 @@ impl Perf {
         if now - self.since >= SUMMARY {
             let w = std::mem::take(&mut self.window);
             let frames = w.frames.max(1);
+            let wall = now - self.since;
+            // Wall time outside redraws, input handling and the event loop's sleep:
+            // blocking in the windowing system or compositor.
+            let outside: Duration = (w.phases.phases.iter())
+                .filter(|(n, _)| matches!(*n, "events" | "idle"))
+                .map(|p| p.1)
+                .sum();
+            let other = wall.saturating_sub(w.work + outside);
             let mut phases = w.phases.phases;
             phases.sort_by_key(|p| std::cmp::Reverse(p.1));
             self.write(format!(
-                "T{} summary {:.1}s: frames {} slow {} ticks {} avg frame {} worst {} worst gap {} worst step {} | avg {} | {counts}",
+                "T{} summary {:.1}s: frames {} slow {} ticks {} avg frame {} other {} worst {} worst gap {} worst step {} | avg {} | {counts}",
                 frame.tick,
-                (now - self.since).as_secs_f32(),
+                wall.as_secs_f32(),
                 w.frames,
                 w.slow,
                 w.ticks,
                 ms(w.work / frames),
+                ms(other / frames),
                 ms(w.worst),
                 ms(w.worst_gap),
                 ms(w.worst_step),
@@ -205,5 +214,31 @@ mod tests {
         assert!(first.contains("| sim 45.0ms draw 2.0ms |"), "{first}");
         // The second frame is fast but follows a long gap.
         assert!(text.lines().nth(1).unwrap().starts_with("T8 slow frame"));
+    }
+    /// Synthetic: the summary charges wall time outside redraws, input handling and
+    /// the event loop's sleep to `other`.
+    #[test]
+    fn summaries_report_unattributed_wall_time() {
+        let buffer = Arc::new(Mutex::new(vec![]));
+        let mut perf = Perf::to(Some(Box::new(Shared(buffer.clone()))));
+        let (mut host, mut play) = (Laps::default(), Laps::default());
+        // 10 s of wall time: one redraw of almost no work, 4 s asleep, 1 s of input.
+        perf.since = Instant::now() - SUMMARY;
+        host.add("idle", Duration::from_secs(4));
+        host.add("events", Duration::from_secs(1));
+        let frame = Frame {
+            tick: 3,
+            ticks: 1,
+            worst_step: Duration::ZERO,
+            objects: 0,
+            particles: 0,
+            systems: 0,
+        };
+        perf.frame(Instant::now(), &mut host, &mut play, frame);
+        let text = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
+        let summary = text.lines().find(|l| l.contains("summary")).unwrap();
+        let other = summary.split(" other ").nth(1).unwrap();
+        let other: f64 = other.split("ms").next().unwrap().parse().unwrap();
+        assert!((4990.0..5100.0).contains(&other), "{summary}");
     }
 }

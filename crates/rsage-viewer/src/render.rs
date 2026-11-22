@@ -139,6 +139,93 @@ impl Canvas {
 pub fn text_width(text: &str, size: f32) -> f32 {
     text.chars().count() as f32 * 6.0 * size
 }
+/// Times whole frames on the GPU with two encoder timestamps. A frame is timed only
+/// while the previous reading is not in flight, and each draw reports the latest
+/// completed reading, so `gpu time` lags a frame or two (host timing only).
+struct GpuTimer {
+    set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    /// Nanoseconds per tick.
+    period: f64,
+    /// 0 idle, 1 mapping, 2 mapped.
+    state: Arc<std::sync::atomic::AtomicU8>,
+    latest: Option<std::time::Duration>,
+}
+impl GpuTimer {
+    const FEATURES: wgpu::Features =
+        wgpu::Features::TIMESTAMP_QUERY.union(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
+        if !device.features().contains(Self::FEATURES) {
+            return None;
+        }
+        let buffer = |label, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 16,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        use wgpu::BufferUsages as U;
+        Some(Self {
+            set: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("frame timestamps"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            }),
+            resolve: buffer("frame timestamps", U::QUERY_RESOLVE | U::COPY_SRC),
+            readback: buffer("frame timestamp readback", U::COPY_DST | U::MAP_READ),
+            period: f64::from(queue.get_timestamp_period()),
+            state: Default::default(),
+            latest: None,
+        })
+    }
+    /// Collects a completed reading; returns the latest one.
+    fn read(&mut self, device: &wgpu::Device) -> Option<std::time::Duration> {
+        use std::sync::atomic::Ordering;
+        if self.state.load(Ordering::Acquire) == 1 {
+            let _ = device.poll(wgpu::PollType::Poll);
+        }
+        if self.state.load(Ordering::Acquire) == 2 {
+            let ticks: [u64; 2] = {
+                let view = self.readback.slice(..).get_mapped_range();
+                bytemuck::pod_read_unaligned(&view)
+            };
+            self.readback.unmap();
+            self.state.store(0, Ordering::Release);
+            let nanos = ticks[1].saturating_sub(ticks[0]) as f64 * self.period;
+            self.latest = Some(std::time::Duration::from_nanos(nanos as u64));
+        }
+        self.latest
+    }
+    /// Starts timing this frame unless a reading is in flight.
+    fn begin(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
+        let idle = self.state.load(std::sync::atomic::Ordering::Acquire) == 0;
+        if idle {
+            encoder.write_timestamp(&self.set, 0);
+        }
+        idle
+    }
+    fn end(&self, encoder: &mut wgpu::CommandEncoder) {
+        encoder.write_timestamp(&self.set, 1);
+        encoder.resolve_query_set(&self.set, 0..2, &self.resolve, 0);
+        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, 0, 16);
+    }
+    /// After submitting a timed frame: maps its reading.
+    fn map(&self) {
+        use std::sync::atomic::Ordering;
+        self.state.store(1, Ordering::Release);
+        let state = self.state.clone();
+        self.readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                // A failed mapping leaves the buffer unmapped; try again next frame.
+                state.store(if result.is_ok() { 2 } else { 0 }, Ordering::Release);
+            });
+    }
+}
+
 /// Where frames go: the window, or (benchmarks) an offscreen texture.
 enum Target {
     Window {
@@ -159,6 +246,8 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     hud_images: wgpu::BindGroup,
     terrain: Option<crate::terrain::Gpu>,
+    /// GPU frame time from timestamp queries, where the device supports them.
+    timer: Option<GpuTimer>,
     pub adapter: String,
 }
 impl Renderer {
@@ -174,6 +263,7 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rsage viewer"),
+                required_features: adapter.features() & GpuTimer::FEATURES,
                 ..Default::default()
             })
             .await?;
@@ -208,6 +298,7 @@ impl Renderer {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("rsage offscreen viewer"),
+                required_features: adapter.features() & GpuTimer::FEATURES,
                 ..Default::default()
             })
             .await?;
@@ -315,6 +406,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let timer = GpuTimer::new(&device, &queue);
         Self {
             laps: Default::default(),
             terrain: None,
@@ -325,6 +417,7 @@ impl Renderer {
             config,
             pipeline,
             hud_images,
+            timer,
             adapter: adapter.get_info().name,
         }
     }
@@ -416,7 +509,13 @@ impl Renderer {
                 contents: bytemuck::cast_slice(&canvas.vertices),
                 usage: wgpu::BufferUsages::VERTEX,
             });
+        if let Some(timer) = &mut self.timer
+            && let Some(spent) = timer.read(&self.device)
+        {
+            self.laps.add("gpu time", spent);
+        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let timed = self.timer.as_mut().is_some_and(|t| t.begin(&mut encoder));
         {
             let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("background"),
@@ -466,9 +565,15 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..canvas.vertices.len() as u32, 0..1);
         }
+        if let (Some(timer), true) = (&self.timer, timed) {
+            timer.end(&mut encoder);
+        }
         self.laps.lap("encode");
         self.queue.submit([encoder.finish()]);
         self.laps.lap("submit");
+        if let (Some(timer), true) = (&self.timer, timed) {
+            timer.map();
+        }
         if let (Some(frame), Target::Window { window, surface }) = (frame, &self.target) {
             window.pre_present_notify();
             frame.present();

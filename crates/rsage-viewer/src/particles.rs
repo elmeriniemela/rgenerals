@@ -1619,7 +1619,7 @@ pub struct Particles {
     damage: HashMap<u32, [Vec<u32>; 4]>,
     /// Per object and bone draw: the current condition state and its systems.
     bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
-    models: models::Models,
+    pub(crate) models: models::Models,
     special: special::State,
     traces: Vec<traces::Tracer>,
     pub shakes: Vec<([f32; 3], usize)>,
@@ -1662,13 +1662,15 @@ impl Particles {
         self.models.poses.clear();
         self.models.previous.clear();
         self.models.fire.clear();
+        self.models.sampled.clear();
         self.special = Default::default();
         self.traces.clear();
         self.shakes.clear();
         self.hit_times.clear();
     }
+    /// `systems` stays in id order: `create` appends fresh ids and removal keeps order.
     fn index(&self, id: u32) -> Option<usize> {
-        self.systems.iter().position(|s| s.id == id)
+        self.systems.binary_search_by_key(&id, |s| s.id).ok()
     }
     /// `createParticleSystem` (with its slave, `createSlaveSystem`).
     pub fn create(&mut self, name: &str, slaves: bool) -> Option<u32> {
@@ -1855,12 +1857,15 @@ impl Particles {
     }
     /// One logic frame: the projectile hooks, `ParticleSystemManager::update`, then
     /// the render frame's dynamic light updates (logic frames stand in for client frames).
-    pub fn step(&mut self, scene: &Scene) {
+    /// One logic frame; `laps` gets its sub-phases (host timing only).
+    pub fn step(&mut self, scene: &Scene, laps: &mut crate::perf::Laps) {
         self.frame = scene.core.tick();
         self.traces.retain(|t| self.frame < t.death);
         self.lights.end_frame();
         self.special_frame(scene);
+        laps.lap("particle specials");
         self.hooks(scene);
+        laps.lap("particle hooks");
         self.update(scene);
         self.lights.frame();
     }
@@ -3012,6 +3017,7 @@ mod tests {
     ) {
         let templates: std::collections::BTreeSet<_> =
             player.world.core().objects().map(|o| o.template).collect();
+        let mut bound = vec![];
         for i in templates {
             let t = &player.templates[i];
             let mut draws = vec![];
@@ -3040,11 +3046,14 @@ mod tests {
                         crate::prepare_model_anim(vfs, &model, draw, &mut metrics, false);
                     }
                 }
-                player.model_states.push((
+                bound.push((
                     key,
                     crate::draw_state::Binding::new(draw.clone(), metrics, vec![i], false),
                 ));
             }
+        }
+        for (key, binding) in bound {
+            player.bind(key, binding);
         }
         player
             .particles
@@ -3185,7 +3194,9 @@ mod tests {
                 )
                 .unwrap();
                 recoiled |= track
-                    .recoil_controls(&model, state)
+                    .recoil_controls(&std::array::from_fn(|slot| {
+                        crate::draw_state::effects::barrels(&model, state, slot)
+                    }))
                     .iter()
                     .any(|(_, m)| m[0][3] < 0.0);
             }
@@ -3474,7 +3485,7 @@ mod tests {
                     .get(&3)
                     .or_else(|| p.models.previous.get(&3))
                     .unwrap();
-                let points = bones.keys().filter(|n| n.starts_with("firepoint")).count();
+                let points = bones.names().filter(|n| n.starts_with("firepoint")).count();
                 assert!(points > 1);
                 let names: Vec<_> = p.lib.fx["FX_FlashBangBuilding"]
                     .iter()
@@ -3490,7 +3501,7 @@ mod tests {
                     "{} systems for {points} fire points: {:?}",
                     systems.len(),
                     bones
-                        .keys()
+                        .names()
                         .filter(|n| n.starts_with("firepoint"))
                         .collect::<Vec<_>>()
                 );

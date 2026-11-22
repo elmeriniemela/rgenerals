@@ -276,14 +276,18 @@ pub fn prepare(model: &LoadedModel) -> Plan {
 }
 /// Shared indices/materials with either one shared or one vertex region per actor;
 /// per-actor regions skip parked (off-screen placeholder) instances.
+/// Each independently posed instance draws its own region; `sees` culls those the
+/// camera cannot see (W3D's view-frustum culling of render objects).
 pub fn pose_draws(
     vertices: u32,
     instances: &[crate::terrain::Instance],
     independent: bool,
+    sees: impl Fn(&crate::terrain::Instance) -> bool,
 ) -> Vec<(i32, std::ops::Range<u32>)> {
     if independent {
         (0..instances.len() as u32)
             .filter(|&i| instances[i as usize].position[1] != crate::terrain::PARKED)
+            .filter(|&i| sees(&instances[i as usize]))
             .map(|i| ((i * vertices) as i32, i..i + 1))
             .collect()
     } else if instances.is_empty() {
@@ -304,6 +308,8 @@ pub struct Gpu {
     pub instances: wgpu::Buffer,
     draws: Vec<Draw>,
     vertex_count: u32,
+    /// The bind pose's bounding sphere (model space).
+    bounds: ([f32; 3], f32),
     vertex_capacity: usize,
     uploads: Uploads,
 }
@@ -696,6 +702,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
             vertex_count: plan.vertices.len() as u32,
+            bounds: (plan.center, plan.radius),
             vertex_capacity: plan.vertices.len(),
             uploads: Uploads::new(&plan.vertices),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -752,8 +759,19 @@ impl Gpu {
         pass: &mut wgpu::RenderPass<'_>,
         instances: &[crate::terrain::Instance],
         independent: bool,
+        camera: &crate::terrain::Camera,
     ) {
-        let draws = pose_draws(self.vertex_count, instances, independent);
+        // Animation can reach past the bind pose's sphere; cull with twice its radius.
+        let (center, radius) = self.bounds;
+        let draws = pose_draws(self.vertex_count, instances, independent, |i| {
+            let at = std::array::from_fn(|k| {
+                i.position[k] + (0..3).map(|j| i.rotation[j][k] * center[j]).sum::<f32>()
+            });
+            let scale = (i.rotation.iter())
+                .map(|c| (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt())
+                .fold(0.0, f32::max);
+            camera.sees(at, 2.0 * radius * scale)
+        });
         if draws.is_empty() {
             return;
         }
@@ -1177,14 +1195,23 @@ mod pose_tests {
         };
         let two = [at(0.0), at(1.0)];
         assert_eq!(
-            super::pose_draws(250, &two, true),
+            super::pose_draws(250, &two, true, |_| true),
             vec![(0, 0..1), (250, 1..2)]
         );
-        assert_eq!(super::pose_draws(250, &two, false), vec![(0, 0..2)]);
-        assert_eq!(super::pose_draws(250, &two[..1], true), vec![(0, 0..1)]);
+        assert_eq!(
+            super::pose_draws(250, &two, false, |_| true),
+            vec![(0, 0..2)]
+        );
+        assert_eq!(
+            super::pose_draws(250, &two[..1], true, |_| true),
+            vec![(0, 0..1)]
+        );
         // Parked placeholders keep their regions but draw nothing.
         let parked = [at(crate::terrain::PARKED), at(1.0)];
-        assert_eq!(super::pose_draws(250, &parked, true), vec![(250, 1..2)]);
-        assert!(super::pose_draws(250, &[], false).is_empty());
+        assert_eq!(
+            super::pose_draws(250, &parked, true, |_| true),
+            vec![(250, 1..2)]
+        );
+        assert!(super::pose_draws(250, &[], false, |_| true).is_empty());
     }
 }
