@@ -71,6 +71,13 @@ pub struct ControlBar {
     pub schemes: BTreeMap<String, Vec<Entry>>,
     /// The stock control bar, generals' promotion and build tooltip window layouts.
     pub windows: Vec<rsage_assets::wnd::Window>,
+    /// HeaderTemplate name -> its font (`HeaderTemplateManager`).
+    pub header_fonts: BTreeMap<String, rsage_assets::wnd::Font>,
+    /// Language.ini's font descriptions (`DefaultWindowFont`, `TooltipFontName`,
+    /// `DrawableCaptionFont`, `DrawGroupInfoFont`, ...).
+    pub language_fonts: BTreeMap<String, rsage_assets::wnd::Font>,
+    /// Language.ini `ResolutionFontAdjustment` (`GlobalLanguage::adjustFontSize`).
+    pub font_adjustment: f32,
     /// Lowercased `generals.csf` label -> text, for the interface's fixed strings.
     pub text: BTreeMap<String, String>,
     /// Template name -> `RadarPriority` index (`RadarPriorityNames`; absent is
@@ -1113,7 +1120,51 @@ impl Store {
                 .read(path)
                 .ok()
                 .and_then(|bytes| rsage_assets::wnd::parse(&String::from_utf8_lossy(&bytes)).ok());
-            bar.windows.extend(parsed.unwrap_or_default());
+            // Parent indices count from the start of the whole list.
+            let base = bar.windows.len();
+            bar.windows
+                .extend(parsed.unwrap_or_default().into_iter().map(|mut w| {
+                    w.parent = w.parent.map(|p| p + base);
+                    w
+                }));
+        }
+        // GlobalLanguage::parseFontDesc: a quoted name, a point size and a bool.
+        let font_desc = |tokens: &[String]| {
+            let [name @ .., size, bold] = tokens else {
+                return None;
+            };
+            Some(rsage_assets::wnd::Font {
+                name: name.join(" ").trim_matches('"').to_owned(),
+                size: size.parse().ok()?,
+                bold: bold.eq_ignore_ascii_case("yes"),
+            })
+        };
+        for block in self.catalog.of_kind("Language") {
+            for e in &block.fields {
+                match &e.value {
+                    Value::Tokens(t) => {
+                        if let Some(font) = font_desc(t) {
+                            bar.language_fonts.insert(e.token.clone(), font);
+                        }
+                    }
+                    Value::Real(r) if e.token == "ResolutionFontAdjustment" => {
+                        bar.font_adjustment = *r;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for block in self.catalog.of_kind("HeaderTemplate") {
+            let (mut font, fields) = (rsage_assets::wnd::Font::default(), &block.fields);
+            for e in fields {
+                match (e.token.as_str(), &e.value) {
+                    ("Font", Value::Str(name)) => font.name.clone_from(name),
+                    ("Point", Value::Int(size)) => font.size = (*size).max(0) as u32,
+                    ("Bold", Value::Bool(bold)) => font.bold = *bold,
+                    _ => {}
+                }
+            }
+            bar.header_fonts.insert(block.name().to_owned(), font);
         }
         for label in bar.windows.iter().filter_map(|w| w.text.as_deref()) {
             if let Some(value) = translate(label) {

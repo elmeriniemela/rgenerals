@@ -111,8 +111,32 @@ in-game page (`PopulateInGameDiplomacyPopup`). It has a row per occupied slot, d
 the player's color: the name, the side's DisplayName, the team and the status, green
 alive or red defeated. An AI slot is named by its difficulty and has team `Team:AI`.
 The human slot shows the scenario's player name, since there are no lobby names or
-teams. Mute buttons stay hidden: the local player and AI players cannot be muted. The
-buddy page is not ported.
+teams. Mute buttons stay hidden: the local player and AI players cannot be muted. As
+without GameSpy, both page buttons hide. The buddy page is not ported.
+
+The quit, diplomacy and options menus draw from their WND data as
+`GameWindowManager::drawWindow` does: windows in file order, hidden windows skipping
+their children and `SEE_THRU` windows only their own draw. Each window type uses its
+default draw. User windows use `W3DGameWinDefaultDraw`: their image, or a one-pixel
+border around their fill color. Push buttons use the three-piece
+`W3DGadgetPushButtonImageDrawThree` (end caps at their pixel width and a repeated middle)
+or the one-image form. Static text uses `W3DGadgetStaticTextDraw` and volume sliders
+`W3DGadgetHorizontalSliderImageDraw`. `MOUSETRACK` windows hilite under the cursor and
+show their pushed images while the left button is held on them. Text colors and drop
+borders come from `TEXTCOLOR`. The control bar's money, construction percent, shortcut
+counts, promotion captions and build tooltip draw through the same windows.
+
+Text follows `FontCharsClass` and `Render2DSentenceClass`. A window's font is its
+HeaderTemplate's, else its `FONT`, else Language.ini's `DefaultWindowFont`. Mouse
+tooltips, construction captions and group numbers use Language.ini's
+`TooltipFontName`, `DrawableCaptionFont` and `DrawGroupInfoFont`. Header template,
+tooltip and caption sizes grow with the window width (`adjustFontSize`,
+`ResolutionFontAdjustment`). Point sizes become pixels at 96 DPI, and characters advance
+by whole pixels without kerning. "Generals" is Arial squeezed to an average width of
+40% of its height. Glyphs rasterize at the window's pixel size into rows below the HUD
+images. The faces load read-only from the system font folders: Arial and Times New
+Roman, else Liberation Sans and Serif, else DejaVu. Text does not draw without any of
+them.
 
 While Alt is held (waypoint mode), `W3DWaypointBuffer::drawWaypoints` draws each selected
 object's goal path still ahead while it follows a path (`friend_getCurrentGoalPathIndex`).
@@ -345,8 +369,8 @@ W3D/DX8 cursor modes remain unported.
 Local integration decodes the installed cursor bank and Chem Suit image headlessly;
 checks cover ANI bounds, transparency, hotspots, timing and cursor context selection.
 
-Boundaries: the viewer's 5x7 font replaces Arial/Times; no tooltip delay or window
-animation; the beacon button only draws;
+Boundaries: glyphs are unhinted rather than GDI's hinted ones; no tooltip delay,
+tooltip highlight sweep or window animation; the beacon button only draws;
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
 warning lines, observer and OCL-timer windows, superweapon countdown timers, floating
@@ -401,7 +425,9 @@ sites.
 | Feedback | RallyPointSet/UnableToSetRallyPoint; ResearchSound and the upgrade's UnitSpecificSound; InitiateSound and InitiateAtLocationSound; MiscAudio money deposit/withdraw, UnitPromoted, Building/Vehicle Disabled/Reenabled for power, EMP, subdual and hacking | `Triggers::notice`, `Triggers::observe` |
 | Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
-The Options button opens the audio controls from OptionsMenu.wnd. Accepted volumes
+The Options button opens the audio controls from OptionsMenu.wnd; its video, network
+and scrolling panels, check boxes, combo boxes and version label are not ported and
+stay hidden. Accepted volumes
 persist in `artifacts/audio-options.json`; the installed game's preferences stay read-only.
 Stock Raptor data leaves DeathLoopSound commented out, so it has no extra falling loop.
 

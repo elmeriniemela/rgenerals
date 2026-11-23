@@ -32,7 +32,10 @@ pub struct Canvas {
     /// Screen offset of everything drawn (the moved control bar's windows).
     pub offset: [f32; 2],
 }
-const WHITE_TEXEL: [f32; 2] = [0.5 / crate::ui_art::SIZE as f32; 2];
+const WHITE_TEXEL: [f32; 2] = [
+    0.5 / crate::ui_art::SIZE as f32,
+    0.5 / crate::ui_art::HEIGHT as f32,
+];
 impl Canvas {
     fn push(&mut self, [px, py]: [f32; 2], color: [f32; 4], uv: [f32; 2], gray: bool) {
         let [px, py] = [px + self.offset[0], py + self.offset[1]];
@@ -60,9 +63,6 @@ impl Canvas {
         ] {
             self.push(p, color, uv, gray);
         }
-    }
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, [r, g, b]: [f32; 3]) {
-        self.fill([x, y, w, h], [r, g, b, 1.0]);
     }
     pub fn fill(&mut self, rect: [f32; 4], color: [f32; 4]) {
         let [u, v] = WHITE_TEXEL;
@@ -111,33 +111,30 @@ impl Canvas {
     pub fn image_gray(&mut self, rect: [f32; 4], uv: [f32; 4]) {
         self.quad(rect, uv, [1.0; 4], true);
     }
-    pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 3]) {
-        for (index, ch) in text.to_ascii_uppercase().chars().enumerate() {
-            let rows = crate::font::glyph(ch);
-            for (row, bits) in rows.into_iter().enumerate() {
-                for col in 0..5 {
-                    if bits & (1 << (4 - col)) != 0 {
-                        self.rect(
-                            x + (index as f32 * 6.0 + col as f32) * size,
-                            y + row as f32 * size,
-                            size,
-                            size,
-                            color,
-                        );
-                    }
-                }
-            }
+    /// One line (or `\n`-separated lines) of `font` text with its top-left at `x, y`.
+    pub fn text(&mut self, x: f32, y: f32, font: &crate::text::Font, text: &str, color: [f32; 4]) {
+        for (rect, uv) in crate::text::quads(font, text, [x, y]) {
+            self.quad(rect, uv, color, false);
         }
     }
-    /// Text with the windows' black drop border (`DisplayString::draw` drop color).
-    pub fn text_dropped(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 3]) {
-        self.text(x + 1.0, y + 1.0, size, text, [0.0; 3]);
-        self.text(x, y, size, text, color);
+    /// `W3DDisplayString::draw`: the drop color one window pixel down and right, then
+    /// the text; an undefined (zero alpha) color draws nothing.
+    pub fn text_dropped(
+        &mut self,
+        x: f32,
+        y: f32,
+        font: &crate::text::Font,
+        text: &str,
+        [color, drop]: [[f32; 4]; 2],
+    ) {
+        let pixel = crate::text::pixel();
+        if drop[3] > 0.0 {
+            self.text(x + pixel[0], y + pixel[1], font, text, drop);
+        }
+        if color[3] > 0.0 {
+            self.text(x, y, font, text, color);
+        }
     }
-}
-/// Width of `text` in the viewer's 6-pixel-advance font.
-pub fn text_width(text: &str, size: f32) -> f32 {
-    text.chars().count() as f32 * 6.0 * size
 }
 /// Times whole frames on the GPU with two encoder timestamps. A frame is timed only
 /// while the previous reading is not in flight, and each draw reports the latest
@@ -245,6 +242,8 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     hud_images: wgpu::BindGroup,
+    /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
+    hud_texture: wgpu::Texture,
     terrain: Option<crate::terrain::Gpu>,
     /// GPU frame time from timestamp queries, where the device supports them.
     timer: Option<GpuTimer>,
@@ -380,7 +379,9 @@ impl Renderer {
                 },
             ],
         });
-        let hud_images = upload_art(&device, &queue, &hud_layout, &crate::ui_art::Art::default());
+        crate::text::set_screen([config.width, config.height]);
+        let (hud_texture, hud_images) =
+            upload_art(&device, &queue, &hud_layout, &crate::ui_art::Art::default());
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("HUD"),
             bind_group_layouts: &[Some(&hud_layout)],
@@ -426,6 +427,7 @@ impl Renderer {
             config,
             pipeline,
             hud_images,
+            hud_texture,
             timer,
             adapter: adapter.get_info().name,
             capture: false,
@@ -433,12 +435,13 @@ impl Renderer {
         }
     }
     pub fn set_terrain(&mut self, view: &crate::terrain::View) {
-        self.hud_images = upload_art(
+        (self.hud_texture, self.hud_images) = upload_art(
             &self.device,
             &self.queue,
             &self.pipeline.get_bind_group_layout(0),
             &view.art,
         );
+        crate::text::mark_dirty();
         self.terrain = Some(crate::terrain::Gpu::new(
             &self.device,
             &self.queue,
@@ -455,6 +458,7 @@ impl Renderer {
             }
             self.config.width = width;
             self.config.height = height;
+            crate::text::set_screen([width, height]);
             match &self.target {
                 Target::Window { surface, .. } => surface.configure(&self.device, &self.config),
                 #[cfg(test)]
@@ -513,6 +517,30 @@ impl Renderer {
             (None, Target::Texture(texture)) => texture.create_view(&Default::default()),
             _ => unreachable!("a window frame is always acquired"),
         };
+        if let Some(band) = crate::text::take_upload() {
+            let size = crate::ui_art::SIZE;
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: crate::text::TOP,
+                        z: 0,
+                    },
+                    ..self.hud_texture.as_image_copy()
+                },
+                &band,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size * 4),
+                    rows_per_image: Some(crate::text::ROWS),
+                },
+                wgpu::Extent3d {
+                    width: size,
+                    height: crate::text::ROWS,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let buffer = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -658,13 +686,13 @@ fn upload_art(
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
     art: &crate::ui_art::Art,
-) -> wgpu::BindGroup {
+) -> (wgpu::Texture, wgpu::BindGroup) {
     let size = crate::ui_art::SIZE;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("stock HUD atlas"),
         size: wgpu::Extent3d {
             width: size,
-            height: size,
+            height: crate::ui_art::HEIGHT,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -680,7 +708,7 @@ fn upload_art(
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(size * 4),
-            rows_per_image: Some(size),
+            rows_per_image: Some(crate::ui_art::HEIGHT),
         },
         texture.size(),
     );
@@ -689,7 +717,7 @@ fn upload_art(
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("HUD images"),
         layout,
         entries: &[
@@ -704,5 +732,6 @@ fn upload_art(
                 resource: wgpu::BindingResource::Sampler(&sampler),
             },
         ],
-    })
+    });
+    (texture, group)
 }

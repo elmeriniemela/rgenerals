@@ -2,7 +2,9 @@
 use rsage_assets::{data::Value, texture, vfs::VirtualFileSystem};
 use rsage_scenario::templates::ControlBar;
 use std::collections::{BTreeMap, BTreeSet};
+/// The atlas width and the MappedImage rows; `text` glyphs take the rows below.
 pub const SIZE: u32 = 2048;
+pub const HEIGHT: u32 = SIZE + crate::text::ROWS;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,
 /// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`).
@@ -97,7 +99,7 @@ pub struct Art {
 }
 impl Default for Art {
     fn default() -> Self {
-        let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
+        let mut rgba = vec![0; (SIZE * HEIGHT * 4) as usize];
         rgba[..4].fill(255);
         Self {
             rgba,
@@ -121,7 +123,7 @@ impl Art {
         for map in [&bar.portraits, &bar.template_images, &bar.upgrade_images] {
             names.extend(map.values().map(String::as_str));
         }
-        names.extend(bar.windows.iter().filter_map(|w| w.image.as_deref()));
+        names.extend(bar.windows.iter().flat_map(|w| w.images()));
         // Every scheme image: its parsed MappedImage fields and ImagePart names.
         for fields in bar.schemes.values() {
             for e in fields {
@@ -260,9 +262,9 @@ impl Art {
                 Region {
                     uv: [
                         x as f32 / SIZE as f32,
-                        y as f32 / SIZE as f32,
+                        y as f32 / HEIGHT as f32,
                         (x + w) as f32 / SIZE as f32,
-                        (y + h) as f32 / SIZE as f32,
+                        (y + h) as f32 / HEIGHT as f32,
                     ],
                     size: [w as f32, h as f32],
                 },

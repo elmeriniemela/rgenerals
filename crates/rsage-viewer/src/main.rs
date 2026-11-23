@@ -3,7 +3,6 @@ mod cursor;
 mod decal;
 mod draw_state;
 mod eva;
-mod font;
 mod ghost;
 mod input;
 mod light;
@@ -25,6 +24,7 @@ mod shadow;
 mod sounds;
 mod sway;
 mod terrain;
+mod text;
 mod tracks;
 mod tree;
 mod ui_art;
@@ -1061,7 +1061,9 @@ impl ApplicationHandler for App<'_> {
                         .hypot(self.cursor[1] - self.pressed[0][1])
                         >= 4.0)
                     .then_some(self.pressed[0]);
+                text::begin_frame();
                 let canvas = scene::draw(&scene::Hud {
+                    held: self.dragging[0].then_some(self.pressed[0]),
                     player: &self.player,
                     view: Some(&self.terrain),
                     cursor: self.cursor,
@@ -2275,6 +2277,51 @@ mod installed_team_preparation {
         assert_eq!(
             crate::scene::diplomacy_hit_test(&player, center("Diplomacy.wnd:ButtonHide")),
             Some(Action::Diplomacy)
+        );
+        // The stock buttons take MainButton's "Generals" 15 (unscaled at 800 wide),
+        // the rows LabelRegular's Arial 10, unnamed windows Language.ini's default.
+        crate::text::set_screen([800, 600]);
+        let font = |name: &str| {
+            let w = player.control_bar.windows.iter().find(|w| w.name == name);
+            let font = crate::scene::window_font(&player, w.unwrap());
+            (font.name, font.size, font.bold)
+        };
+        assert_eq!(
+            font("QuitMenu.wnd:ButtonOptions"),
+            ("Generals".into(), 15, false)
+        );
+        assert_eq!(
+            font("Diplomacy.wnd:StaticTextPlayer0"),
+            ("Arial".into(), 10, false)
+        );
+        crate::text::set_screen([1600, 1200]);
+        assert_eq!(font("QuitMenu.wnd:ButtonOptions").1, 25, "adjustFontSize");
+        let options = player
+            .control_bar
+            .windows
+            .iter()
+            .find(|w| w.name == "QuitMenu.wnd:ButtonOptions")
+            .unwrap();
+        let images: Vec<_> = options.images().collect();
+        for image in [
+            "Buttons-Left",
+            "Buttons-Middle",
+            "Buttons-Right",
+            "Buttons-HiLite-Left",
+        ] {
+            assert!(images.contains(&image), "{image}");
+        }
+        let parent = player
+            .control_bar
+            .windows
+            .iter()
+            .find(|w| w.name == "QuitMenu.wnd:QuitMenuParent")
+            .unwrap();
+        assert_eq!(parent.enabled[0].color, [2, 2, 2, 190]);
+        assert_eq!(parent.enabled[0].border, [47, 55, 168, 255]);
+        assert!(
+            player.control_bar.windows[options.parent.unwrap()].name == parent.name,
+            "parents index the merged layouts"
         );
         for message in [
             Message::CreateSelectedGroup {
@@ -5043,7 +5090,7 @@ mod installed_team_preparation {
                 .control_bar
                 .windows
                 .iter()
-                .any(|w| w.name == side.parent && w.image.as_deref() == Some("SATraySmall"))
+                .any(|w| w.name == side.parent && w.image() == Some("SATraySmall"))
         );
         let (_, side_mode) = input::press_shortcut(&side);
         assert!(

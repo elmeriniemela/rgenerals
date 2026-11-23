@@ -4,7 +4,8 @@
 //! 800x600 creation resolution. Only stock windows draw; nothing here enters the world.
 use crate::input::Slot;
 use crate::radar::{CELLS, Radar};
-use crate::render::{Canvas, HEIGHT, WIDTH, text_width};
+use crate::render::{Canvas, HEIGHT, WIDTH};
+use crate::text::Font;
 use crate::ui_art::Region;
 use crate::{playback::Playback, terrain::View};
 use rsage_assets::data::{Entry, Value};
@@ -13,13 +14,13 @@ use rsage_sim::command::Availability;
 use rsage_sim::objects::body::BodyDamage;
 use rsage_sim::partition::Shape;
 
-/// Static text `ENABLEDTEXT 254 254 254` with its black drop border.
-const TEXT: [f32; 3] = [254.0 / 255.0; 3];
-/// Arial 8 and 14 at 800x600 in the viewer's 5x7 font.
-const SMALL: f32 = 1.0;
-const LARGE: f32 = 1.4;
+/// White text with a black drop (`Drawable::drawConstructPercent`).
+const TEXT: [[f32; 4]; 2] = [[1.0; 4], [0.0, 0.0, 0.0, 1.0]];
 /// `Mouse.ini` tooltip colors.
-const TIP_TEXT: [f32; 3] = [220.0 / 255.0; 3];
+const TIP_TEXT: [[f32; 4]; 2] = [
+    [220.0 / 255.0, 220.0 / 255.0, 220.0 / 255.0, 1.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 const TIP_BACK: [f32; 4] = [20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, 1.0];
 const TIP_BORDER: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 155.0 / 255.0, 1.0];
 /// `WIN_STATUS_ALWAYS_COLOR` disabled buttons: color multiplier 0xff909090.
@@ -333,6 +334,8 @@ pub struct Hud<'a> {
     pub cursor: [f32; 2],
     /// Box-select drag start.
     pub drag: Option<[f32; 2]>,
+    /// Where the held left button went down.
+    pub held: Option<[f32; 2]>,
     /// The promotions window is open.
     pub generals: bool,
     pub options: Option<[f32; 3]>,
@@ -353,6 +356,7 @@ impl<'a> Hud<'a> {
             view: None,
             cursor: [0.0; 2],
             drag: None,
+            held: None,
             generals: false,
             options: None,
             groups: &NO_GROUPS,
@@ -458,48 +462,298 @@ fn label<'a>(player: &'a Playback, label: &'a str) -> &'a str {
         .get(&label.to_ascii_lowercase())
         .map_or(label, String::as_str)
 }
-/// A layout button: the options menu's flat look, its label, grayed when disabled.
-fn layout_button(c: &mut Canvas, hud: &Hud, w: &Window, enabled: bool) {
-    let at @ [x, y, width, height] = rect(w);
-    let fill = if !enabled {
-        [0.10, 0.12, 0.13]
-    } else if hud.hot(at) {
-        [0.23, 0.34, 0.40]
+fn rgba(c: [u8; 4]) -> [f32; 4] {
+    c.map(|v| f32::from(v) / 255.0)
+}
+/// A window's font (`parseGameWindow`): its HeaderTemplate's, grown with the
+/// resolution (`HeaderTemplateManager::populateGameFonts`), else its own `FONT`, else
+/// Language.ini's `DefaultWindowFont`.
+pub(crate) fn window_font(player: &Playback, w: &Window) -> Font {
+    let bar = &player.control_bar;
+    if let Some(font) = w.header.as_ref().and_then(|h| bar.header_fonts.get(h)) {
+        return crate::text::adjust(font, bar.font_adjustment);
+    }
+    w.font
+        .clone()
+        .unwrap_or_else(|| language_font(player, "DefaultWindowFont", false))
+}
+/// A Language.ini font; `adjusted` ones grow with the resolution (`adjustFontSize`).
+fn language_font(player: &Playback, key: &str, adjusted: bool) -> Font {
+    let bar = &player.control_bar;
+    let font = bar.language_fonts.get(key).cloned().unwrap_or(Font {
+        name: "Times New Roman".into(),
+        size: 14,
+        bold: false,
+    });
+    if adjusted {
+        crate::text::adjust(&font, bar.font_adjustment)
     } else {
-        [0.15, 0.23, 0.28]
-    };
-    c.rect(x, y, width, height, fill);
-    hud.image(c, w.image.as_deref(), at);
-    if let Some(text) = w.text.as_deref() {
-        let text = label(hud.player, text);
-        let left = x + (width - crate::render::text_width(text, LARGE)) / 2.0;
-        let color = if enabled { TEXT } else { [0.5; 3] };
-        c.text_dropped(left, y + (height - 7.0 * LARGE) / 2.0, LARGE, text, color);
+        font
     }
 }
-fn layout_parent(c: &mut Canvas, hud: &Hud, name: &str) {
-    if let Some(w) = window(hud.player, name) {
-        let [x, y, width, height] = rect(w);
-        c.rect(x, y, width, height, [0.06, 0.09, 0.12]);
-        hud.image(c, w.image.as_deref(), rect(w));
+/// `winOpenRect`/`winFillRect` with one window pixel lines: the border, then the fill
+/// inside it; undefined (zero alpha) colors draw nothing.
+fn box_and_border(c: &mut Canvas, [x, y, w, h]: [f32; 4], color: [u8; 4], border: [u8; 4]) {
+    let [px, py] = crate::text::pixel();
+    if border[3] > 0 {
+        let b = rgba(border);
+        c.fill([x, y, w, py], b);
+        c.fill([x, y + h - py, w, py], b);
+        c.fill([x, y, px, h], b);
+        c.fill([x + w - px, y, px, h], b);
+    }
+    if color[3] > 0 {
+        c.fill([x + px, y + py, w - 2.0 * px, h - 2.0 * py], rgba(color));
+    }
+}
+/// What a menu's callbacks change on one of its windows.
+#[derive(Default)]
+struct Look {
+    disabled: bool,
+    /// `GadgetStaticTextSetText`/`GadgetButtonSetText`, else the WND `TEXT`.
+    text: Option<String>,
+    /// `winSetEnabledTextColors`.
+    colors: Option<[[u8; 4]; 2]>,
+    /// A slider's position, 0 to 1.
+    value: f32,
+    /// `winSetPosition`/`winSetSize` moves.
+    rect: Option<[f32; 4]>,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    Enabled,
+    Disabled,
+    Hilite,
+}
+/// `GameWindowManager::drawWindow` over one layout in file order: hidden windows and
+/// the ones `look` hides skip their children, see-through windows skip only their own
+/// draw.
+fn draw_layout(
+    c: &mut Canvas,
+    hud: &Hud,
+    prefix: &str,
+    look: impl Fn(&str, &Window) -> Option<Look>,
+) {
+    let windows = &hud.player.control_bar.windows;
+    let mut skipped = vec![false; windows.len()];
+    for (i, w) in windows.iter().enumerate() {
+        let Some(name) = w.name.strip_prefix(prefix) else {
+            continue;
+        };
+        let look = (!w.has("HIDDEN") && !w.parent.is_some_and(|p| skipped[p]))
+            .then(|| look(name, w))
+            .flatten();
+        let Some(look) = look else {
+            skipped[i] = true;
+            continue;
+        };
+        if !w.has("SEE_THRU") {
+            draw_window(c, hud, w, &look);
+        }
+    }
+}
+/// The window's default draw function for its type and `IMAGE` status.
+fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
+    let at = look.rect.unwrap_or_else(|| rect(w));
+    let state = if !w.has("ENABLED") || look.disabled {
+        State::Disabled
+    } else if w.style.iter().any(|s| s == "MOUSETRACK") && hud.hot(at) {
+        State::Hilite
+    } else {
+        State::Enabled
+    };
+    // WIN_STATE_SELECTED: the left button went down on the hilited window.
+    let selected = state == State::Hilite && hud.held.is_some_and(|p| inside(p, at));
+    let data = match state {
+        State::Enabled => &w.enabled,
+        State::Disabled => &w.disabled,
+        State::Hilite => &w.hilite,
+    };
+    let entry = |i: usize| data.get(i).cloned().unwrap_or_default();
+    let image = |i: usize| entry(i).image.and_then(|n| hud.art(&n));
+    let text = look
+        .text
+        .clone()
+        .or_else(|| w.text.as_deref().map(|t| label(hud.player, t).to_owned()));
+    let text_colors = |i: usize| {
+        look.colors
+            .unwrap_or([w.text_colors[i], w.text_colors[i + 1]])
+    };
+    match w.kind.as_str() {
+        "PUSHBUTTON" => {
+            let pair = match state {
+                State::Enabled => 0,
+                State::Disabled => 2,
+                State::Hilite => 4,
+            };
+            if !w.has("IMAGE") {
+                let e = entry(usize::from(selected));
+                box_and_border(c, at, e.color, e.border);
+            } else if w.enabled.get(5).is_some_and(|d| d.image.is_some()) {
+                // W3DGadgetPushButtonImageDrawThree: the ends at their pixel widths
+                // and the middle repeated between them, the last piece clipped.
+                let [l, m, r] = if selected { [1, 3, 4] } else { [0, 5, 6] };
+                if let (Some(left), Some(middle), Some(right)) = (image(l), image(m), image(r)) {
+                    three_piece(c, at, [left, middle, right]);
+                }
+            } else {
+                // W3DGadgetPushButtonImageDrawOne: the state's own image, or the
+                // hilite-selected one while an enabled button is held.
+                let one = match (state, selected) {
+                    (State::Enabled, true) => w.hilite.get(1),
+                    (_, selected) => data.get(usize::from(selected)),
+                };
+                if let Some(region) = one
+                    .and_then(|d| d.image.as_deref())
+                    .and_then(|n| hud.art(n))
+                {
+                    c.image(at, region.uv, [1.0; 3]);
+                }
+            }
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                // drawButtonText: centered on the button.
+                let font = window_font(hud.player, w);
+                let x = at[0] + at[2] / 2.0 - crate::text::width(&font, &text) / 2.0;
+                let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
+                c.text_dropped(x, y, &font, &text, text_colors(pair).map(rgba));
+            }
+        }
+        "STATICTEXT" => {
+            let e = entry(0);
+            if w.has("IMAGE") {
+                if let Some(region) = image(0) {
+                    c.image(at, region.uv, [1.0; 3]);
+                }
+            } else {
+                box_and_border(c, at, e.color, e.border);
+            }
+            let pair = if state == State::Disabled { 2 } else { 0 };
+            if let Some(text) = text {
+                static_text(c, hud.player, w, at, &text, text_colors(pair));
+            }
+        }
+        "HORZSLIDER" => slider(c, hud, w, at, state, look.value),
+        _ => {
+            // W3DGameWinDefaultDraw.
+            if w.has("IMAGE") {
+                if let Some(region) = image(0) {
+                    c.image(at, region.uv, [1.0; 3]);
+                }
+            } else {
+                let e = entry(0);
+                box_and_border(c, at, e.color, e.border);
+            }
+        }
+    }
+}
+/// `W3DGadgetPushButtonImageDrawThree`: images keep their pixel widths at any display
+/// size while the window stretches.
+fn three_piece(c: &mut Canvas, [x, y, w, h]: [f32; 4], [left, middle, right]: [Region; 3]) {
+    let [px, _] = crate::text::pixel();
+    let [lw, mw, rw] = [left, middle, right].map(|r| r.size[0] * px);
+    let (left_end, right_start) = (x + lw, x + w - rw);
+    if right_start - left_end <= 0.0 {
+        c.image([x, y, w / 2.0, h], left.uv, [1.0; 3]);
+        c.image([x + w / 2.0, y, w / 2.0, h], right.uv, [1.0; 3]);
+        return;
+    }
+    let mut start = left_end;
+    while start + mw <= right_start {
+        c.image([start, y, mw, h], middle.uv, [1.0; 3]);
+        start += mw;
+    }
+    if right_start > start {
+        let [u0, v0, u1, v1] = middle.uv;
+        let cut = (right_start - start) / mw;
+        c.image(
+            [start, y, right_start - start, h],
+            [u0, v0, u0 + (u1 - u0) * cut, v1],
+            [1.0; 3],
+        );
+    }
+    c.image([x, y, lw, h], left.uv, [1.0; 3]);
+    c.image([right_start, y, rw, h], right.uv, [1.0; 3]);
+}
+/// `drawStaticTextText`: wrapped at the width less 10 pixels, centered or at the
+/// 7 pixel left margin, and centered vertically.
+fn static_text(
+    c: &mut Canvas,
+    player: &Playback,
+    w: &Window,
+    [x, y, width, height]: [f32; 4],
+    text: &str,
+    colors: [[u8; 4]; 2],
+) {
+    let font = window_font(player, w);
+    let [px, _] = crate::text::pixel();
+    let lines = crate::text::wrap(&font, text, width - 10.0 * px);
+    let line = crate::text::height(&font);
+    let top = y + height / 2.0 - lines.len() as f32 * line / 2.0;
+    for (row, l) in lines.iter().enumerate() {
+        let left = if w.centered {
+            x + width / 2.0 - crate::text::width(&font, l) / 2.0
+        } else {
+            x + 7.0 * px
+        };
+        c.text_dropped(left, top + row as f32 * line, &font, l, colors.map(rgba));
+    }
+}
+/// `W3DGadgetHorizontalSliderImageDraw`: square boxes of the fill image's width times
+/// the display scale, two pixels apart and centered, filled up to the position, over
+/// a row of hilite boxes while moused over.
+fn slider(c: &mut Canvas, hud: &Hud, w: &Window, at: [f32; 4], state: State, value: f32) {
+    let image = |data: &[rsage_assets::wnd::DrawData], i: usize| {
+        data.get(i)
+            .and_then(|d| d.image.as_deref())
+            .and_then(|n| hud.art(n))
+    };
+    let (Some(fill), Some(blank)) = (image(&w.disabled, 0), image(&w.disabled, 1)) else {
+        return;
+    };
+    let [px, py] = crate::text::pixel();
+    let [sx, sy] = [1.0 / px, 1.0 / py];
+    let [mut ox, oy] = [(at[0] * sx).round(), (at[1] * sy).round()];
+    let size = (at[2] * sx).round();
+    let boxed = (fill.size[0] * sx).floor();
+    let pad = 2.0;
+    let max_selected = ox + (value * size).floor();
+    let (mut start, mut end, mut boxes, mut selected) = (ox, ox + boxed, 0, 0);
+    while end < ox + size {
+        if start <= max_selected && value > 0.0 {
+            selected += 1;
+        }
+        start = end + pad;
+        end = start + boxed;
+        boxes += 1;
+    }
+    ox += ((size - (end - ox - boxed)) / 2.0).floor();
+    let to_canvas = |[x, y, w, h]: [f32; 4]| [x * px, y * py, w * px, h * py];
+    if state == State::Hilite
+        && let Some(hilite) = image(&w.hilite, 0)
+    {
+        let [hx, hy] = [-((boxed + pad) / 2.0).floor(), (boxed / 3.0).floor()];
+        for i in 0..=boxes {
+            let x = ox + hx + i as f32 * (boxed + pad);
+            let rect = to_canvas([x, oy + hy, boxed + pad, boxed + pad]);
+            c.image(rect, hilite.uv, [1.0; 3]);
+        }
+    }
+    for i in 0..boxes {
+        let square = if i < selected { fill } else { blank };
+        let rect = to_canvas([ox + i as f32 * (boxed + pad), oy, boxed, boxed]);
+        c.image(rect, square.uv, [1.0; 3]);
     }
 }
 /// QuitMenu.wnd (the skirmish `fullQuitMenuLayout`): Options, Restart, Exit and Return
 /// to Game. Save and load is not ported, so its button stays disabled; Exit and
 /// Restart skip their confirmation boxes.
 fn quit_menu(c: &mut Canvas, hud: &Hud) {
-    layout_parent(c, hud, &format!("{QUIT}QuitMenuParent"));
-    for (name, enabled) in [
-        ("ButtonSaveLoad", false),
-        ("ButtonOptions", true),
-        ("ButtonRestart", true),
-        ("ButtonExit", true),
-        ("ButtonReturn", true),
-    ] {
-        if let Some(w) = window(hud.player, &format!("{QUIT}{name}")) {
-            layout_button(c, hud, w, enabled);
-        }
-    }
+    draw_layout(c, hud, QUIT, |name, _| {
+        Some(Look {
+            disabled: name == "ButtonSaveLoad",
+            ..Look::default()
+        })
+    });
 }
 pub fn quit_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
     for (name, action) in [
@@ -581,42 +835,49 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
 /// slot. Mute buttons stay hidden (the local player and AI players cannot be muted);
 /// the buddy page is not ported.
 fn diplomacy(c: &mut Canvas, hud: &Hud) {
-    let player = hud.player;
-    layout_parent(c, hud, &format!("{DIPLOMACY}Parent"));
-    let text = |c: &mut Canvas, name: &str, value: &str, color: [f32; 3]| {
-        if let Some(w) = window(player, &format!("{DIPLOMACY}{name}")) {
-            let [x, y, _, height] = rect(w);
-            c.text_dropped(x, y + (height - 7.0 * SMALL) / 2.0, SMALL, value, color);
-        }
-    };
-    for name in [
-        "RadioButtonInGame",
-        "StaticTextMuteTitle",
-        "StaticTextPlayerTitle",
-        "StaticTextSideTitle",
-        "StaticTextTeamTitle",
-        "StaticTextStatusTitle",
-    ] {
-        if let Some(label_key) =
-            window(player, &format!("{DIPLOMACY}{name}")).and_then(|w| w.text.as_deref())
+    let rows = diplomacy_rows(hud.player);
+    let black = [0, 0, 0, 255];
+    draw_layout(c, hud, DIPLOMACY, |name, _| {
+        // Without GameSpy both page buttons and the solo and buddy pages hide.
+        if matches!(
+            name,
+            "SoloParent" | "BuddiesParent" | "RadioButtonInGame" | "RadioButtonBuddies"
+        ) || name.starts_with("ButtonMute")
+            || name.starts_with("ButtonUnMute")
         {
-            text(c, name, label(player, label_key), TEXT);
+            return None;
         }
-    }
-    for (i, row) in diplomacy_rows(player).iter().enumerate().take(8) {
-        text(c, &format!("StaticTextPlayer{i}"), &row.name, row.color);
-        text(c, &format!("StaticTextSide{i}"), &row.side, row.color);
-        text(c, &format!("StaticTextTeam{i}"), &row.team, row.color);
-        let status = if row.alive {
-            [0.0, 1.0, 0.0]
-        } else {
-            [1.0, 0.0, 0.0]
-        };
-        text(c, &format!("StaticTextStatus{i}"), &row.status, status);
-    }
-    if let Some(w) = window(player, &format!("{DIPLOMACY}ButtonHide")) {
-        layout_button(c, hud, w, true);
-    }
+        for column in ["Player", "Side", "Team", "Status"] {
+            let Some(i) = name
+                .strip_prefix("StaticText")
+                .and_then(|n| n.strip_prefix(column))
+                .and_then(|n| n.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            let row = rows.get(i)?;
+            let color = match column {
+                "Status" if row.alive => [0, 255, 0, 255],
+                "Status" => [255, 0, 0, 255],
+                _ => {
+                    let [r, g, b] = row.color.map(|v| (v * 255.0).round() as u8);
+                    [r, g, b, 255]
+                }
+            };
+            let text = match column {
+                "Player" => &row.name,
+                "Side" => &row.side,
+                "Team" => &row.team,
+                _ => &row.status,
+            };
+            return Some(Look {
+                text: Some(text.clone()),
+                colors: Some([color, black]),
+                ..Look::default()
+            });
+        }
+        Some(Look::default())
+    });
 }
 /// Diplomacy's ButtonHide closes it; the rest of its parent keeps clicks.
 pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action> {
@@ -653,77 +914,28 @@ pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
     }
     Action::Panel
 }
+/// OptionsMenu.wnd with only its audio controls and the common buttons: the video,
+/// network and scrolling panels, check boxes, combo boxes and the version label are not
+/// ported and stay hidden.
 fn options(c: &mut Canvas, hud: &Hud, values: [f32; 3]) {
-    let player = hud.player;
-    if let Some(w) = window(player, &format!("{OPTIONS}OptionsMenuParent")) {
-        let [x, y, width, height] = rect(w);
-        c.rect(x, y, width, height, [0.06, 0.09, 0.12]);
-        hud.image(c, w.image.as_deref(), rect(w));
-    }
-    // The audio controls and the common buttons; unmodelled options stay absent.
-    for w in player
-        .control_bar
-        .windows
-        .iter()
-        .filter(|w| w.name.starts_with(OPTIONS))
-    {
-        let name = w.name.strip_prefix(OPTIONS).unwrap();
-        let title = w
-            .text
-            .as_deref()
-            .is_some_and(|t| t == "GUI:AudioOptions" || t == "GUI:Options");
-        if !title
-            && ![
-                "ButtonAccept",
-                "ButtonBack",
-                "ButtonDefaults",
-                "AudioParent",
-                "SFXVolumeLabel",
-                "VoiceVolumeLabel",
-                "MusicVolumeLabel",
-            ]
-            .contains(&name)
-        {
-            continue;
+    draw_layout(c, hud, OPTIONS, |name, w| {
+        if matches!(
+            name,
+            "VideoParent" | "NetworkParent" | "ScrollParent" | "LabelVersion"
+        ) || matches!(
+            w.kind.as_str(),
+            "CHECKBOX" | "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD"
+        ) {
+            return None;
         }
-        let at = rect(w);
-        if name.starts_with("Button") {
-            c.rect(
-                at[0],
-                at[1],
-                at[2],
-                at[3],
-                if hud.hot(at) {
-                    [0.23, 0.34, 0.40]
-                } else {
-                    [0.15, 0.23, 0.28]
-                },
-            );
-        }
-        hud.image(c, w.image.as_deref(), at);
-        if let Some(label) = w.text.as_deref() {
-            let text = player
-                .control_bar
-                .text
-                .get(&label.to_ascii_lowercase())
-                .map(String::as_str)
-                .unwrap_or(label);
-            c.text_dropped(at[0] + 4.0, at[1] + 4.0, LARGE, text, TEXT);
-        }
-    }
-    for (i, name) in SLIDERS.iter().enumerate() {
-        if let Some(w) = window(player, &format!("{OPTIONS}{name}")) {
-            let [x, y, width, height] = rect(w);
-            c.rect(x, y + height * 0.4, width, height * 0.2, [0.3, 0.4, 0.45]);
-            c.rect(
-                x + (width - 8.0) * values[i],
-                y,
-                8.0,
-                height,
-                [0.75, 0.85, 0.9],
-            );
-        }
-    }
+        Some(Look {
+            value: SLIDERS
+                .iter()
+                .position(|s| *s == name)
+                .map_or(0.0, |i| values[i]),
+            ..Look::default()
+        })
+    });
 }
 
 /// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
@@ -944,7 +1156,7 @@ fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut O
             continue;
         };
         if let Some(parent) = window(player, &shortcut.parent) {
-            hud.image(c, parent.image.as_deref(), rect(parent));
+            hud.image(c, parent.image(), rect(parent));
         }
         if shortcut.slot.availability == Availability::Hidden {
             continue;
@@ -965,14 +1177,14 @@ fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut O
             shortcut.percent.map(|p| (p, clock)),
         );
         if shortcut.ready > 1 {
-            // Arial 12 bold in ENABLED text color 255 212 0, drawn at origin + (2, 0).
-            let color = [1.0, 212.0 / 255.0, 0.0];
+            // drawButtonText's shortcut button case: the window's font and enabled
+            // colors at its origin plus two pixels.
             c.text_dropped(
-                at[0] + 2.0,
+                at[0] + 2.0 * crate::text::pixel()[0],
                 at[1],
-                SMALL,
+                &window_font(player, w),
                 &shortcut.ready.to_string(),
-                color,
+                [w.text_colors[0], w.text_colors[1]].map(rgba),
             );
         }
         if hud.hot(at) {
@@ -1015,14 +1227,21 @@ fn under_construction(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<T
         window(player, &format!("{BAR}UnderConstructionDesc")),
         core.construction_report().and_then(|r| r.sites.get(&id)),
     ) {
-        let [x, y, _, h] = rect(w);
         let format = player
             .control_bar
             .text
             .get("controlbar:underconstructiondesc")
             .map_or("%.0f%%", String::as_str);
         let text = printf(format, &[f64::from(site.percent)]);
-        c.text_dropped(x, y + (h - 7.0 * LARGE) / 2.0, LARGE, &text, TEXT);
+        draw_window(
+            c,
+            hud,
+            w,
+            &Look {
+                text: Some(text),
+                ..Look::default()
+            },
+        );
     }
 }
 
@@ -1228,9 +1447,10 @@ fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     else {
         return;
     };
-    let (Some(p), Some([x, y, w, h])) = (
+    let (Some(p), Some(at), Some(w)) = (
         report.players.get(&local),
         placed(player, scheme, "MoneyDisplay"),
+        window(player, &format!("{BAR}MoneyDisplay")),
     ) else {
         return;
     };
@@ -1240,13 +1460,15 @@ fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         .get("gui:controlbarmoneydisplay")
         .map_or("$ %d", String::as_str);
     let text = printf(format, &[f64::from(p.money)]);
-    let width = text_width(&text, SMALL);
-    c.text_dropped(
-        x + (w - width) / 2.0,
-        y + (h - 7.0 * SMALL) / 2.0,
-        SMALL,
-        &text,
-        TEXT,
+    draw_window(
+        c,
+        hud,
+        w,
+        &Look {
+            text: Some(text),
+            rect: Some(at),
+            ..Look::default()
+        },
     );
 }
 /// `W3DPowerDraw`: a log-scale production bar of repeating PowerPoint images in
@@ -1343,17 +1565,14 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
     hud.image(c, background, [px, py, pw, ph]);
     let core = player.world.core();
     let rank = player.local.and_then(|l| core.rank_of(l));
+    // GadgetStaticTextSetText on a window of the layout.
     let centered = |c: &mut Canvas, name: &str, text: &str| {
         if let Some(w) = window(player, &format!("{PROMOTIONS}{name}")) {
-            let [x, y, w, h] = rect(w);
-            let width = text_width(text, SMALL);
-            c.text_dropped(
-                x + (w - width) / 2.0,
-                y + (h - 7.0 * SMALL) / 2.0,
-                SMALL,
-                text,
-                TEXT,
-            );
+            let look = Look {
+                text: Some(text.to_owned()),
+                ..Look::default()
+            };
+            draw_window(c, hud, w, &look);
         }
     };
     if let Some(rank) = rank {
@@ -1381,7 +1600,7 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
                     .clamp(0.0, 1.0)
             };
             let [x, y, width, height] = rect(w);
-            if let Some(region) = w.image.as_deref().and_then(|n| hud.art(n)) {
+            if let Some(region) = w.image().and_then(|n| hud.art(n)) {
                 let [u0, v0, u1, v1] = region.uv;
                 c.image(
                     [x, y, width * fraction, height],
@@ -1409,29 +1628,21 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
             *tooltip = Some(slot_tooltip(player, &slot, true));
         }
     }
-    // The window's fixed captions and the exit button's text (WND `TEXT`).
-    for w in player
-        .control_bar
-        .windows
-        .iter()
-        .filter(|w| w.name.starts_with(PROMOTIONS))
-    {
-        let Some(text) = w
-            .text
-            .as_ref()
-            .and_then(|t| player.control_bar.text.get(&t.to_ascii_lowercase()))
-        else {
-            continue;
-        };
-        let [x, y, width, height] = rect(w);
-        let shown = text_width(text, SMALL);
-        c.text_dropped(
-            x + (width - shown) / 2.0,
-            y + (height - 7.0 * SMALL) / 2.0,
-            SMALL,
-            text,
-            TEXT,
-        );
+    // The window's fixed captions and the exit button (WND `TEXT`); the title and
+    // points take their text above.
+    for w in player.control_bar.windows.iter().filter(|w| {
+        w.name.starts_with(PROMOTIONS)
+            && !w.has("HIDDEN")
+            && !w.name.ends_with(":StaticTextTitle")
+            && !w.name.ends_with(":StaticTextRankPointsAvailable")
+            && w.text.as_ref().is_some_and(|t| {
+                player
+                    .control_bar
+                    .text
+                    .contains_key(&t.to_ascii_lowercase())
+            })
+    }) {
+        draw_window(c, hud, w, &Look::default());
     }
 }
 
@@ -1446,40 +1657,35 @@ fn build_tooltip(c: &mut Canvas, hud: &Hud, tip: &Tooltip) {
         return;
     };
     let [px, py, pw, ph] = rect(parent);
-    let [dx, dy, dw, dh] = rect(desc);
-    let line = 9.0 * SMALL;
-    let lines = wrap(&tip.description, ((dw - 10.0) / (6.0 * SMALL)) as usize);
-    let mut diff = lines.len() as f32 * line - dh;
+    let [_, _, dw, dh] = rect(desc);
+    // The description's wrapped height less its window's, at least 102 tall in all.
+    let font = window_font(player, desc);
+    let lines = crate::text::wrap(&font, &tip.description, dw - 10.0 * crate::text::pixel()[0]);
+    let mut diff = lines.len() as f32 * crate::text::height(&font) - dh;
     if ph + diff < 102.0 {
         diff = 102.0 - ph;
     }
-    let top = py - diff;
-    hud.image(c, parent.image.as_deref(), [px, top, pw, ph + diff]);
-    let text = |c: &mut Canvas, name: &str, text: &str, center: bool| {
+    let parent_look = Look {
+        rect: Some([px, py - diff, pw, ph + diff]),
+        ..Look::default()
+    };
+    draw_window(c, hud, parent, &parent_look);
+    let mut child = |name: &str, text: &str, grow: f32| {
         if let Some(w) = window(player, &format!("{POPUP}{name}")) {
-            let [x, y, w, h] = rect(w);
-            let y = y - py + top;
-            let x = if center {
-                x + (w - text_width(text, SMALL)) / 2.0
-            } else {
-                x + 4.0
+            let [x, y, width, height] = rect(w);
+            let look = Look {
+                text: Some(text.to_owned()),
+                rect: Some([x, y - diff, width, height + grow]),
+                ..Look::default()
             };
-            c.text_dropped(x, y + (h - 7.0 * SMALL) / 2.0, SMALL, text, TEXT);
+            draw_window(c, hud, w, &look);
         }
     };
-    text(c, "StaticTextName", &tip.name, true);
+    child("StaticTextName", &tip.name, 0.0);
     if let Some(cost) = &tip.cost {
-        text(c, "StaticTextCost", cost, false);
+        child("StaticTextCost", cost, 0.0);
     }
-    for (row, words) in lines.iter().enumerate() {
-        c.text_dropped(
-            dx + 5.0,
-            dy - py + top + 2.0 + row as f32 * line,
-            SMALL,
-            words,
-            TEXT,
-        );
-    }
+    child("StaticTextDescription", &tip.description, diff);
 }
 
 /// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
@@ -1514,29 +1720,37 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         text += &printf(format, &[cash as f64]);
     }
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    // Mouse::drawTooltip in window pixels: the text wrapped at 120, 20 right of the
+    // cursor (left of it near the right edge), in a box two pixels larger.
+    let font = language_font(player, "TooltipFontName", true);
+    let [px, py] = crate::text::pixel();
+    let lines: Vec<String> = text
+        .lines()
+        .flat_map(|l| crate::text::wrap(&font, l.trim(), 120.0 * px))
+        .collect();
     let width = lines
         .iter()
-        .map(|l| text_width(l, SMALL))
+        .map(|l| crate::text::width(&font, l))
         .fold(0.0, f32::max);
-    let height = lines.len() as f32 * 9.0 * SMALL;
-    let [mut x, mut y] = [hud.cursor[0] + 20.0, hud.cursor[1]];
-    if x + width + 4.0 > crate::render::WIDTH {
-        x -= 20.0 + width;
+    let line = crate::text::height(&font);
+    let height = lines.len() as f32 * line;
+    let [mut x, mut y] = [hud.cursor[0] + 20.0 * px, hud.cursor[1]];
+    if x + width + 4.0 * px > crate::render::WIDTH {
+        x -= 20.0 * px + width;
     }
-    if y + height + 4.0 > crate::render::HEIGHT {
+    if y + height + 4.0 * py > crate::render::HEIGHT {
         y -= height;
     }
-    c.fill([x, y, width + 4.0, height + 2.0], TIP_BACK);
-    c.open_rect([x, y, width + 4.0, height + 2.0], TIP_BORDER);
+    let size = [width + 2.0 * px, height + 2.0 * py];
+    c.fill([x, y, size[0], size[1]], TIP_BACK);
+    box_and_border(
+        c,
+        [x, y, size[0], size[1]],
+        [0; 4],
+        TIP_BORDER.map(|v| (v * 255.0).round() as u8),
+    );
     for (row, l) in lines.iter().enumerate() {
-        c.text_dropped(
-            x + 2.0,
-            y + 2.0 + row as f32 * 9.0 * SMALL,
-            SMALL,
-            l,
-            TIP_TEXT,
-        );
+        c.text_dropped(x + 2.0 * px, y + py + row as f32 * line, &font, l, TIP_TEXT);
     }
 }
 
@@ -1557,9 +1771,15 @@ fn outcome(c: &mut Canvas, player: &Playback) {
         .text
         .get(label)
         .map_or(label, String::as_str);
-    let size = 3.0;
-    let x = (crate::render::WIDTH - text_width(text, size)) / 2.0;
-    c.text_dropped(x, 180.0, size, text, TEXT);
+    // Not a stock window: the Title header template's font, centered.
+    let font = player
+        .control_bar
+        .header_fonts
+        .get("Title")
+        .map(|f| crate::text::adjust(f, player.control_bar.font_adjustment))
+        .unwrap_or_else(|| language_font(player, "DefaultWindowFont", false));
+    let x = (crate::render::WIDTH - crate::text::width(&font, text)) / 2.0;
+    c.text_dropped(x, 180.0, &font, text, TEXT);
 }
 
 /// Health bars over the selection and the moused-over object, and the drag box.
@@ -1639,7 +1859,8 @@ fn group_number(c: &mut Canvas, player: &Playback, view: &View, id: u32, digit: 
     };
     let x = (origin[0] - width * 0.2) * scale[0];
     let y = (origin[1] - 10.0) * scale[1];
-    c.text_dropped(x, y, scale[1], &digit.to_string(), TEXT);
+    let font = language_font(player, "DrawGroupInfoFont", false);
+    c.text_dropped(x, y, &font, &digit.to_string(), TEXT);
 }
 /// `Drawable::drawHealthBar` in `computeHealthRegion`'s display-pixel box, drawn on the
 /// stretched canvas.
@@ -1813,6 +2034,7 @@ fn construct_percents(c: &mut Canvas, hud: &Hud, view: &View) {
         .text
         .get("controlbar:underconstructiondesc")
         .map_or("%.0f%%", String::as_str);
+    let font = language_font(player, "DrawableCaptionFont", true);
     for (&id, site) in &report.sites {
         let Some(o) = core.object(id) else { continue };
         if !site.under_construction
@@ -1837,12 +2059,11 @@ fn construct_percents(c: &mut Canvas, hud: &Hud, view: &View) {
         else {
             continue;
         };
-        let size = HEIGHT / view.camera.screen[1];
         let text = printf(format, &[f64::from(site.percent)]);
         c.text_dropped(
-            at[0] - text_width(&text, size) / 2.0,
+            at[0] - crate::text::width(&font, &text) / 2.0,
             at[1],
-            size,
+            &font,
             &text,
             TEXT,
         );
@@ -2254,24 +2475,6 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
     let at = |t: f32| [a[0] + d[0] * t, a[1] + d[1] * t];
     (lo <= hi).then(|| (at(lo), at(hi)))
 }
-/// Greedy word wrap for the 6-pixel-per-character font.
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines: Vec<String> = vec![];
-    for paragraph in text.split('\n') {
-        let mut fresh = true;
-        for word in paragraph.split_whitespace() {
-            match lines.last_mut() {
-                Some(line) if !fresh && line.len() + 1 + word.len() <= width => {
-                    line.push(' ');
-                    line.push_str(word);
-                }
-                _ => lines.push(word.chars().take(width).collect()),
-            }
-            fresh = false;
-        }
-    }
-    lines
-}
 
 #[cfg(test)]
 mod tests {
@@ -2313,7 +2516,6 @@ mod tests {
         assert_eq!(super::printf("$ %d", &[10000.0]), "$ 10000");
         assert_eq!(super::printf("Building: %.0f%%", &[45.7]), "Building: 45%");
         assert_eq!(super::printf("\n $%d remain", &[750.0]), "\n $750 remain");
-        assert_eq!(super::wrap("one two\nthree", 7), ["one two", "three"]);
     }
     #[test]
     fn the_build_clock_darkens_only_the_remaining_sweep() {
