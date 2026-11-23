@@ -50,6 +50,17 @@ pub struct Sets {
     pub named: std::collections::BTreeMap<String, Vec<String>>,
 }
 
+/// `CanMakeType`: why `BuildAssistant::canMakeUnit` refuses a build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanMake {
+    Ok,
+    NoPrereq,
+    NoMoney,
+    QueueFull,
+    ParkingPlacesFull,
+    MaxedOutForPlayer,
+}
+
 /// `CommandAvailability`: how the control bar shows a button for one object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Availability {

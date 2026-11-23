@@ -244,7 +244,7 @@ impl World {
     }
     /// `Object::affectedByUpgrade`: one of the object's upgrade modules would fire with
     /// the player's and object's completed upgrades plus `name`.
-    pub(super) fn affected_by_upgrade(&self, id: u32, name: &str) -> bool {
+    pub fn affected_by_upgrade(&self, id: u32, name: &str) -> bool {
         let Some(o) = self.object(id) else {
             return false;
         };

@@ -1198,6 +1198,10 @@ pub enum Message {
     },
     /// MSG_INTERNET_HACK: the selected Hackers start hacking.
     InternetHack,
+    /// MSG_ENABLE_RETALIATION_MODE: the sending player's logical retaliation mode
+    /// (`Player::setLogicalRetaliationModeEnabled`), which its client posts once a
+    /// second while its option differs (`Player::update`).
+    EnableRetaliationMode { enabled: bool },
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
     Dock { target: u32 },
     /// MSG_GET_REPAIRED: the selected vehicles dock at a repair pad.
@@ -1870,6 +1874,22 @@ pub enum Notice {
         position: [f32; 3],
         set: bool,
     },
+    /// DozerAIUpdate's repair task found its target at full health. The original
+    /// shows `DOZER:RepairComplete` whoever owns the dozer.
+    RepairComplete { dozer: u32 },
+    /// `InGameUI::addFloatingText` of `GUI:AddCash` in the owner's color: a Supply
+    /// Center paid for a docker's boxes (at the ground under the docker), or an
+    /// AutoDepositUpdate paid its deposit or capture bonus (10 above the object;
+    /// `scatter` structures jitter by 30% of their radii). With `stealth`, the client
+    /// skips it when `object` is stealthed, not its own and not detected.
+    Cash {
+        object: u32,
+        player: u32,
+        amount: i32,
+        position: [f32; 3],
+        scatter: bool,
+        stealth: bool,
+    },
 }
 /// Where a call site's sound comes from; the client resolves the event name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1998,6 +2018,8 @@ pub struct World {
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
     player_upgrades: BTreeMap<u32, crate::upgrade::PlayerState>,
     deposit_upgrade: Option<String>,
+    /// Players whose `m_logicalRetaliationModeEnabled` is on (off until a message).
+    retaliation: BTreeSet<u32>,
     /// Each player's `ScoreKeeper`.
     scores: BTreeMap<u32, score::ScoreKeeper>,
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
@@ -2808,6 +2830,7 @@ impl World {
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
             deposit_upgrade: None,
+            retaliation: BTreeSet::new(),
             scores: BTreeMap::new(),
             shared_power_timers: vec![],
             battle_plans: BTreeMap::new(),
@@ -4928,6 +4951,11 @@ impl World {
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
     /// for armed templates (every set shares the geometry), else from the partition.
+    /// `GeometryInfo::getMajorRadius` and `getMinorRadius` of a template.
+    pub fn geometry_radii(&self, template: usize) -> Option<(f32, f32)> {
+        let g = self.retained.geometries.get(template)?;
+        Some((g.major, g.minor))
+    }
     pub fn bounding_circle_radius(&self, template: usize) -> Option<f32> {
         if let Some(r) = self.templates[template]
             .weapon_sets
@@ -5987,6 +6015,13 @@ impl World {
                             )
                         },
                     );
+                }
+            }
+            Message::EnableRetaliationMode { enabled } => {
+                if enabled {
+                    self.retaliation.insert(player);
+                } else {
+                    self.retaliation.remove(&player);
                 }
             }
             Message::InternetHack => {
@@ -8548,6 +8583,10 @@ impl World {
             for byte in name.bytes() {
                 word(u32::from(byte));
             }
+        }
+        word(self.retaliation.len() as u32);
+        for &player in &self.retaliation {
+            word(player);
         }
         for v in self.hash_upgrades() {
             word(v);

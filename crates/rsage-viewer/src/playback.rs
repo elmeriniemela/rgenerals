@@ -46,6 +46,11 @@ pub struct Playback {
     /// The latest `flashAsSelected` of each capture target: logic frame and the
     /// capturing player (presentation only).
     pub flashes: std::collections::HashMap<u32, (u32, u32)>,
+    /// InGameUI's messages, superweapon timers and floating text (presentation only).
+    pub in_game: crate::ingame::InGameUi,
+    /// The interactive client's retaliation option (`m_clientRetaliationModeEnabled`);
+    /// replays and benchmarks have none and send nothing.
+    pub retaliation: Option<bool>,
     /// Host timing of the ticks since the frame last took them (presentation only).
     pub laps: crate::perf::Laps,
     pub stepped: u32,
@@ -85,6 +90,8 @@ impl Playback {
             tracks: Default::default(),
             sway: Default::default(),
             flashes: Default::default(),
+            in_game: Default::default(),
+            retaliation: None,
             laps: Default::default(),
             stepped: 0,
             worst_step: Duration::ZERO,
@@ -166,6 +173,7 @@ impl Playback {
         self.tracks.reset();
         self.sway.reset();
         self.flashes.clear();
+        self.in_game.reset();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -217,6 +225,19 @@ impl Playback {
         self.stepped += 1;
         self.worst_step = self.worst_step.max(spent);
         self.clouds.step();
+        // Player::update for the local player: on every whole second it posts
+        // MSG_ENABLE_RETALIATION_MODE for the next frame while the option differs.
+        let frame = self.world.tick() - 1;
+        if let (Some(local), Some(option)) = (self.local, self.retaliation)
+            && frame.is_multiple_of(30)
+            && self.world.core().retaliation_mode(local) != option
+            && let Err(error) = crate::input::send(
+                self,
+                rsage_sim::objects::Message::EnableRetaliationMode { enabled: option },
+            )
+        {
+            eprintln!("input rejected: {error}");
+        }
         self.sounds.frame(self.world.core());
         self.laps.lap("audio");
         let now = self.world.tick();
@@ -234,6 +255,14 @@ impl Playback {
         }
         self.flashes
             .retain(|_, (tick, _)| now.saturating_sub(*tick) < 8);
+        let (core, bar, local) = (self.world.core(), &self.control_bar, self.local);
+        self.in_game.frame(
+            core,
+            bar,
+            local,
+            |owner| crate::presentation::house_of(bar, local, owner),
+            |id| crate::scene::player_name(core, bar, id),
+        );
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);

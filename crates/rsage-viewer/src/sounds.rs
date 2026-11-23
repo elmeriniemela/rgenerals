@@ -94,6 +94,8 @@ pub struct Triggers {
     statics: HashMap<&'static str, Event>,
     pub eva: Eva,
     pub radar: Radar,
+    /// `InGameUI::message` labels from the radar's call sites, for the host.
+    pub messages: Vec<&'static str>,
     seen: Seen,
     /// Per object: its drawable, move state and turret sounds.
     units: HashMap<u32, Unit>,
@@ -433,6 +435,7 @@ impl Triggers {
             statics: HashMap::new(),
             eva: Eva::load(catalog),
             radar: Radar::default(),
+            messages: vec![],
             seen: Seen::default(),
             units: HashMap::new(),
             loads: HashMap::new(),
@@ -603,7 +606,9 @@ impl Triggers {
             Notice::HelicopterCrash { .. }
             | Notice::SpectreStrafe { .. }
             | Notice::ClearScenery { .. }
-            | Notice::CaptureFlash { .. } => {}
+            | Notice::CaptureFlash { .. }
+            | Notice::Cash { .. }
+            | Notice::RepairComplete { .. } => {}
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);
@@ -618,6 +623,7 @@ impl Triggers {
                     return;
                 }
                 self.radar.create(RADAR_INFILTRATION, frame, t.position);
+                self.messages.push("RADAR:Infiltration");
                 if let Some(name) = self.misc.get("RadarNotifyInfiltrationSound").cloned() {
                     self.statically(audio, world, "infiltrationWarningSound", &name, |e| {
                         e.player = local;
@@ -891,11 +897,15 @@ impl Triggers {
         let structure = "RadarNotifyStructureUnderAttackSound";
         if t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE") {
             // The original plays the structure sound for units other than harvesters.
-            let field = if t.is_kind_of("HARVESTER") {
-                "RadarNotifyHarvesterUnderAttackSound"
+            let (field, label) = if t.is_kind_of("HARVESTER") {
+                (
+                    "RadarNotifyHarvesterUnderAttackSound",
+                    "RADAR:HarvesterUnderAttack",
+                )
             } else {
-                structure
+                (structure, "RADAR:UnitUnderAttack")
             };
+            self.messages.push(label);
             if let Some(mut e) = self.misc(field) {
                 e.player = local;
                 audio.add(&mut e, world);
@@ -904,8 +914,10 @@ impl Triggers {
         }
         let site = if t.is_kind_of("STRUCTURE") && t.is_kind_of("MP_COUNT_FOR_VICTORY") {
             self.eva.set("BaseUnderAttack");
+            self.messages.push("RADAR:StructureUnderAttack");
             "structureAttackSound"
         } else {
+            self.messages.push("RADAR:UnderAttack");
             "underAttackSound"
         };
         if let Some(name) = self.misc.get(structure).cloned() {
@@ -1246,6 +1258,7 @@ impl Triggers {
         self.module_loops.clear();
         self.eva.reset();
         self.radar = Radar::default();
+        self.messages.clear();
         self.seen = Seen::default();
         self.units.clear();
         self.loads.clear();

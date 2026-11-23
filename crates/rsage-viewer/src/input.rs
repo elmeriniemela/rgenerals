@@ -597,6 +597,46 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
         }
     }
 }
+/// A click's command (`evaluateContextCommand` DO_COMMAND): a picked object with
+/// nothing more specific to do is no move target.
+pub fn click_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
+    let message = context_message(player, pick)?;
+    let onto = matches!(pick, Some(Pick::Actor(_))) && matches!(message, Message::DoMoveTo { .. });
+    (!onto).then_some(message)
+}
+/// SelectionInfo's `contextCommandForNewSelection` for a point left click on an object
+/// in the default mouse scheme: whether the click commands the selection instead of
+/// selecting the object. `prefer_selection` is the Shift selection modifier.
+pub fn click_commands(player: &Playback, target: u32, prefer_selection: bool) -> bool {
+    let (Some(local), core) = (player.local, player.world.core()) else {
+        return false;
+    };
+    let mine: Vec<&Object> = selection(player)
+        .iter()
+        .filter_map(|&id| core.object(id))
+        .filter(|o| o.actor.player == local)
+        .collect();
+    let Some(o) = core.object(target) else {
+        return false;
+    };
+    if mine.is_empty() {
+        return false;
+    }
+    let valid = || click_message(player, Some(Pick::Actor(target))).is_some();
+    if core.player_enemies(local, o.actor.player) {
+        return valid();
+    }
+    if o.actor.player == local {
+        return !prefer_selection && valid();
+    }
+    if core.player_allies(local, o.actor.player) {
+        return valid();
+    }
+    if mine.iter().any(|m| kind(player, m, "INFANTRY")) && core.garrisonable(target) {
+        return true;
+    }
+    valid()
+}
 /// A left click while a command mode is armed; returns the message and the next mode.
 pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Option<Message> {
     if let Mode::Power {

@@ -243,6 +243,18 @@ impl World {
                 p.earned = p.earned.wrapping_add(amount);
             }
         }
+        // The floating text stands on the ground under the docker.
+        for (dock, at, player, amount) in effects.cash.drain(..) {
+            let z = self.ground_height(at[0], at[1]);
+            self.notices.push(Notice::Cash {
+                object: dock,
+                player,
+                amount: amount as i32,
+                position: [at[0], at[1], z],
+                scatter: false,
+                stealth: true,
+            });
+        }
         for id in effects.destroy.drain(..) {
             self.queue_destroy(id);
         }

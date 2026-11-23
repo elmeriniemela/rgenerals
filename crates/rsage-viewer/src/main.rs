@@ -4,6 +4,7 @@ mod decal;
 mod draw_state;
 mod eva;
 mod ghost;
+mod ingame;
 mod input;
 mod light;
 mod log;
@@ -76,7 +77,9 @@ struct App<'a> {
     dragging: [bool; 3],
     mode: input::Mode,
     generals: bool,
-    options: Option<[f32; 3]>,
+    options: Option<scene::Options>,
+    /// The applied mouse mode check boxes (`TheGlobalData`'s options).
+    controls: scene::Controls,
     /// QuitMenu.wnd is up (the skirmish game pauses under it).
     quit: bool,
     /// Diplomacy.wnd is up.
@@ -91,7 +94,9 @@ struct App<'a> {
     /// LookAtXlat's camera bookmarks (Ctrl+F1-F8 save, F1-F8 recall).
     views: [Option<terrain::Location>; 8],
     /// The last left click, for double-click detection.
-    last_click: Option<(Instant, u32)>,
+    last_click: Option<(Instant, Option<u32>)>,
+    /// The last alternate-scheme right click, for its double click.
+    last_right: Option<Instant>,
     cursor_inside: bool,
     focused: bool,
     name: String,
@@ -291,7 +296,10 @@ impl App<'_> {
             }
             Action::Options => {
                 self.ui("GUIClick");
-                self.options = Some(self.audio.preferences());
+                self.options = Some(scene::Options {
+                    volumes: self.audio.preferences(),
+                    controls: self.controls,
+                });
                 self.terrain.camera.clear_keys();
                 self.dragging = [false; 3];
                 self.shift = false;
@@ -300,15 +308,24 @@ impl App<'_> {
             }
             Action::Volume(index, value) => {
                 if let Some(values) = &mut self.options {
-                    values[index] = value;
+                    values.volumes[index] = value;
                 }
                 self.volume_drag = Some(index);
             }
+            Action::Check(index) => {
+                if let Some(values) = &mut self.options {
+                    values.controls.toggle(index);
+                }
+            }
             Action::AcceptOptions => {
                 if let Some(values) = self.options.take() {
-                    self.audio.set_preferences(values);
-                    if let Err(error) = save_audio_preferences(values) {
+                    self.audio.set_preferences(values.volumes);
+                    if let Err(error) = save_audio_preferences(values.volumes) {
                         eprintln!("Audio options: {error}");
+                    }
+                    self.apply_controls(values.controls);
+                    if let Err(error) = save_controls(values.controls) {
+                        eprintln!("Mouse options: {error}");
                     }
                 }
                 self.volume_drag = None;
@@ -320,7 +337,10 @@ impl App<'_> {
                 self.ui("GUIClick");
             }
             Action::DefaultOptions => {
-                self.options = Some(self.audio.bank.settings.defaults);
+                self.options = Some(scene::Options {
+                    volumes: self.audio.bank.settings.defaults,
+                    controls: scene::Controls::default(),
+                });
                 self.ui("GUIClick");
             }
             Action::Panel => {}
@@ -347,6 +367,13 @@ impl App<'_> {
         let local = self.player.local;
         self.audio.set_local(local);
         self.triggers.frame(&mut self.audio, core, pending, local);
+        for label in std::mem::take(&mut self.triggers.messages) {
+            self.message(label);
+        }
+        for name in std::mem::take(&mut self.player.in_game.sounds) {
+            self.ui(name);
+        }
+        let core = self.player.world.core();
         self.audio.music(core);
         let listener = self.listener();
         self.audio.update(core, &listener);
@@ -360,6 +387,18 @@ impl App<'_> {
             local: self.player.local,
             view: Some(self.terrain.camera.vectors()),
         }
+    }
+    /// OptionsMenu's saveOptions: the mouse mode applies at once; retaliation reaches
+    /// the logic through Player::update's next whole second.
+    fn apply_controls(&mut self, controls: scene::Controls) {
+        self.controls = controls;
+        self.player.retaliation = Some(controls.retaliation);
+    }
+    /// `InGameUI::message` of a label on the current frame.
+    fn message(&mut self, label: &str) {
+        let p = &mut self.player;
+        let frame = p.world.tick();
+        p.in_game.message(&p.control_bar, label, frame);
     }
     /// An interface sound of the local player.
     fn ui(&mut self, name: &str) {
@@ -462,12 +501,26 @@ impl App<'_> {
             anchor: Some(position),
         } = self.mode.clone()
         {
-            // PlaceEventTranslator: the money is checked again, then the location.
+            // PlaceEventTranslator: canMakeUnit again (a hacker may have stolen the
+            // cash), then the location. Its four refusals keep the placement armed.
+            use rsage_sim::command::CanMake;
             let core = self.player.world.core();
-            let player = core.object(builder).map(|o| o.actor.player);
-            if player.is_some_and(|p| !core.can_afford_build(p, &unit)) {
-                self.triggers.eva.set("InsufficientFunds");
-                self.mode = input::Mode::Normal;
+            let label = match core.can_make_unit(builder, &unit) {
+                CanMake::Ok => None,
+                CanMake::NoMoney => {
+                    self.triggers.eva.set("InsufficientFunds");
+                    Some("GUI:NotEnoughMoneyToBuild")
+                }
+                CanMake::QueueFull => Some("GUI:ProductionQueueFull"),
+                CanMake::ParkingPlacesFull => Some("GUI:ParkingPlacesFull"),
+                CanMake::MaxedOutForPlayer => Some("GUI:UnitMaxedOut"),
+                CanMake::NoPrereq => {
+                    self.mode = input::Mode::Normal;
+                    return;
+                }
+            };
+            if let Some(label) = label {
+                self.message(label);
                 return;
             }
             if !core.placement_legal(builder, &unit, position, angle) {
@@ -487,22 +540,9 @@ impl App<'_> {
             return;
         }
         if self.mode != input::Mode::Normal {
+            // GUICommandTranslator fires the armed command in either mouse scheme.
             let pick = input::pick(&self.terrain, &self.player, self.cursor);
-            if let Some(message) = input::mode_message(&self.player, &self.mode, pick) {
-                self.send(message);
-                // issueSpecialPowerCommand: a shortcut-fired power that takes driving
-                // input (Particle Cannon, Spectre) selects its source.
-                if let input::Mode::Power {
-                    source,
-                    shortcut: true,
-                    ..
-                } = self.mode
-                    && self.player.world.core().has_overridable_destination(source)
-                {
-                    self.select(vec![source]);
-                }
-                self.mode = input::Mode::Normal;
-            }
+            self.fire_mode(pick);
             return;
         }
         if moved >= 4.0 {
@@ -515,51 +555,159 @@ impl App<'_> {
         }
         let pick = input::pick(&self.terrain, &self.player, self.cursor);
         let now = Instant::now();
+        // The force attack mode commands with the default scheme's left button.
         if self.ctrl
+            && !self.controls.alternate_mouse
             && let Some(message) = input::force_fire_message(&self.player, pick)
         {
             self.send(message);
             self.last_click = None;
             return;
         }
-        if let (Some(input::Pick::Actor(id)), Some((at, last))) = (pick, self.last_click)
+        let double = self
+            .last_click
+            .filter(|(at, _)| now.duration_since(*at) < Duration::from_millis(DOUBLE_CLICK_MS));
+        if let (Some(input::Pick::Actor(id)), Some((_, Some(last)))) = (pick, double)
             && id == last
-            && now.duration_since(at) < Duration::from_millis(400)
         {
             let group = input::same_type_on_screen(&self.terrain, &self.player, id);
             self.select(group);
             self.last_click = None;
             return;
         }
-        self.last_click = match pick {
-            Some(input::Pick::Actor(id)) => Some((now, id)),
-            _ => None,
-        };
+        self.last_click = Some((
+            now,
+            pick.and_then(|p| match p {
+                input::Pick::Actor(id) => Some(id),
+                input::Pick::Ground(_) => None,
+            }),
+        ));
+        let alternate = self.controls.alternate_mouse;
+        if let Some(input::Pick::Ground(position)) = pick
+            && !alternate
+            && self.controls.double_click_guard
+            && double.is_some_and(|(_, last)| last.is_none())
+        {
+            // CommandXlat MSG_MOUSE_LEFT_DOUBLE_CLICK: guard the spot (GUARDMODE_NORMAL).
+            self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            self.last_click = None;
+            return;
+        }
+        // The default scheme's left click commands on the ground and, by
+        // contextCommandForNewSelection, on an object the selection can act on.
+        let commands = !alternate
+            && match pick {
+                Some(input::Pick::Ground(_)) => true,
+                Some(input::Pick::Actor(id)) => input::click_commands(&self.player, id, self.shift),
+                None => false,
+            };
+        if commands {
+            self.command(pick);
+            return;
+        }
+        if !alternate && !matches!(pick, Some(input::Pick::Actor(_))) {
+            return;
+        }
         if let Some(message) = input::select_message(&self.player, pick, self.shift) {
             self.send(message);
         }
     }
-    /// A right click: cancel the armed command, else the context command.
+    /// The armed command's left click; a refused target keeps it armed.
+    fn fire_mode(&mut self, pick: Option<input::Pick>) {
+        let Some(message) = input::mode_message(&self.player, &self.mode, pick) else {
+            return;
+        };
+        self.send(message);
+        // issueSpecialPowerCommand: a shortcut-fired power that takes driving
+        // input (Particle Cannon, Spectre) selects its source.
+        if let input::Mode::Power {
+            source,
+            shortcut: true,
+            ..
+        } = self.mode
+            && self.player.world.core().has_overridable_destination(source)
+        {
+            self.select(vec![source]);
+        }
+        self.mode = input::Mode::Normal;
+    }
+    /// CommandXlat's click command: evaluateContextCommand (DO_COMMAND); Alt is the
+    /// waypoint mode, which turns a move into MSG_ADD_WAYPOINT
+    /// (issueMoveToLocationCommand).
+    fn command(&mut self, pick: Option<input::Pick>) {
+        let message = input::click_message(&self.player, pick).map(|m| match m {
+            rsage_sim::objects::Message::DoMoveTo { position } if self.alt => {
+                rsage_sim::objects::Message::AddWaypoint { position }
+            }
+            m => m,
+        });
+        if let Some(message) = message {
+            self.send(message);
+        }
+    }
+    /// A right click (SelectionXlat MSG_RAW_MOUSE_RIGHT_BUTTON_UP): cancel the armed
+    /// command; else the default scheme deselects, and the alternate scheme commands
+    /// (deselecting first while placing a structure).
     fn right_click(&mut self) {
+        let placing = matches!(self.mode, input::Mode::Place { .. });
         if self.mode != input::Mode::Normal {
             self.mode = input::Mode::Normal;
+            if !(placing && !input::selection(&self.player).is_empty()) {
+                return;
+            }
+            self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+            return;
+        }
+        if !self.controls.alternate_mouse {
+            if !input::selection(&self.player).is_empty() {
+                self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+            }
             return;
         }
         let pick = input::pick(&self.terrain, &self.player, self.cursor);
-        // Ctrl is the force attack mode; Alt is waypoint mode, which turns a move into
-        // MSG_ADD_WAYPOINT (CommandXlat::issueMoveToLocationCommand).
-        let message = if self.ctrl {
-            input::force_fire_message(&self.player, pick)
-        } else {
-            input::context_message(&self.player, pick).map(|m| match m {
-                rsage_sim::objects::Message::DoMoveTo { position } if self.alt => {
-                    rsage_sim::objects::Message::AddWaypoint { position }
-                }
-                m => m,
-            })
-        };
-        if let Some(message) = message {
-            self.send(message);
+        let now = Instant::now();
+        let double = self
+            .last_right
+            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(DOUBLE_CLICK_MS));
+        self.last_right = (!double).then_some(now);
+        if let Some(input::Pick::Ground(position)) = pick
+            && double
+            && self.controls.double_click_guard
+        {
+            // CommandXlat MSG_MOUSE_RIGHT_DOUBLE_CLICK in the alternate scheme.
+            self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            return;
+        }
+        if self.ctrl {
+            if let Some(message) = input::force_fire_message(&self.player, pick) {
+                self.send(message);
+            }
+            return;
+        }
+        self.command(pick);
+    }
+    /// LeftHUDInput: a radar press looks there with nothing selected, on the default
+    /// scheme's right press or the alternate scheme's left press; otherwise it fires an
+    /// armed position power there, attack-moves with Attack Move armed, or moves.
+    fn radar_press(&mut self, at: [f32; 2], right: bool) {
+        if input::selection(&self.player).is_empty() || right != self.controls.alternate_mouse {
+            self.terrain.camera.set_look_at(at);
+            return;
+        }
+        let core = self.player.world.core();
+        let z = core
+            .terrain()
+            .and_then(|t| t.sample(at[0], at[1]).ok())
+            .map_or(0.0, |s| s.height);
+        let position = [at[0], at[1], z];
+        match self.mode {
+            input::Mode::Power {
+                at_object: false, ..
+            } => self.fire_mode(Some(input::Pick::Ground(position))),
+            input::Mode::AttackMove => {
+                self.send(rsage_sim::objects::Message::DoAttackMoveTo { position });
+            }
+            _ => self.send(rsage_sim::objects::Message::DoMoveTo { position }),
         }
     }
     /// A letter key presses the visible, matching command button.
@@ -702,7 +850,7 @@ impl ApplicationHandler for App<'_> {
                             && let Some(value) = scene::volume_at(&self.player, i, next)
                             && let Some(values) = &mut self.options
                         {
-                            values[i] = value;
+                            values.volumes[i] = value;
                         }
                         return;
                     }
@@ -781,7 +929,7 @@ impl ApplicationHandler for App<'_> {
                 let moved = (self.cursor[0] - self.pressed[index][0])
                     .hypot(self.cursor[1] - self.pressed[index][1]);
                 if down {
-                    if index == 0
+                    if index < 2
                         && let Some(action) = scene::hit_test(
                             &self.player,
                             self.terrain.radar.as_ref(),
@@ -789,7 +937,12 @@ impl ApplicationHandler for App<'_> {
                             self.cursor,
                         )
                     {
-                        self.action(action);
+                        // The windows eat the right button, except the radar's.
+                        match action {
+                            Action::Look(at) => self.radar_press(at, index == 1),
+                            action if index == 0 => self.action(action),
+                            _ => {}
+                        }
                         return;
                     }
                     self.pressed[index] = self.cursor;
@@ -963,7 +1116,15 @@ impl ApplicationHandler for App<'_> {
                     code if function(code).is_some() => {
                         let slot = function(code).unwrap();
                         if ctrl {
+                            // LookAtXlat's MSG_META_SAVE_VIEW: "Bookmark #%d set".
                             self.views[slot] = Some(self.terrain.camera.location());
+                            let p = &mut self.player;
+                            let line = ingame::format(
+                                ingame::text(&p.control_bar, "GUI:BookmarkXSet"),
+                                &[ingame::Arg::Num(slot as f64 + 1.0)],
+                            );
+                            let frame = p.world.tick();
+                            p.in_game.add_message_text(&p.control_bar, line, frame);
                         } else if let Some(at) = self.views[slot] {
                             self.terrain.camera.set_location(at);
                         }
@@ -1062,6 +1223,10 @@ impl ApplicationHandler for App<'_> {
                         >= 4.0)
                     .then_some(self.pressed[0]);
                 text::begin_frame();
+                let p = &mut self.player;
+                let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
+                p.in_game
+                    .superweapons(core, bar, |owner| presentation::house_of(bar, local, owner));
                 let canvas = scene::draw(&scene::Hud {
                     held: self.dragging[0].then_some(self.pressed[0]),
                     player: &self.player,
@@ -1946,6 +2111,16 @@ fn save_screenshot((width, height, rgb): (u32, u32, Vec<u8>)) -> std::io::Result
     std::fs::write(&path, bmp)?;
     Ok(path)
 }
+/// The mouse mode check boxes persist beside the audio options (`Options.ini`'s
+/// UseAlternateMouse, Retaliation and UseDoubleClickAttackMove stay read-only).
+const CONTROLS: &str = "artifacts/mouse-options.json";
+/// The double click interval for selecting the same type and the guard click.
+const DOUBLE_CLICK_MS: u64 = 400;
+fn save_controls(controls: scene::Controls) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all("artifacts")?;
+    std::fs::write(CONTROLS, serde_json::to_vec_pretty(&controls)?)?;
+    Ok(())
+}
 fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all("artifacts")?;
     std::fs::write(
@@ -1974,6 +2149,19 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => eprintln!("Audio options: {error}"),
     }
+    let controls = match std::fs::read(CONTROLS) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            eprintln!("Mouse options: {error}");
+            scene::Controls::default()
+        }),
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("Mouse options: {error}");
+            }
+            scene::Controls::default()
+        }
+    };
+    player.retaliation = Some(controls.retaliation);
     let triggers = sounds::Triggers::load(&catalog, &player.templates);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
@@ -1988,6 +2176,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         mode: input::Mode::Normal,
         generals: false,
         options: None,
+        controls,
         quit: false,
         diplomacy: false,
         exit: false,
@@ -1996,6 +2185,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         last_group: None,
         views: [None; 8],
         last_click: None,
+        last_right: None,
         cursor_inside: false,
         focused: false,
         window: None,
@@ -2348,6 +2538,63 @@ mod installed_team_preparation {
         assert!(
             (last[0] - 1150.0).abs() < 10.0 && (last[1] - 795.0).abs() < 10.0,
             "{nodes:?}"
+        );
+    }
+    #[test]
+    fn default_mouse_left_clicks_command_or_select() {
+        use crate::input::{self, Pick};
+        use rsage_sim::objects::Message;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, x: f32| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [x, 649.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaInfantryRanger", 1010.0),
+                object(2, 1, "AmericaVehicleHumvee", 1060.0),
+                object(3, 1, "AmericaInfantryRanger", 1110.0),
+                object(4, 2, "AmericaInfantryRanger", 1160.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.single_step();
+        // contextCommandForNewSelection: nothing selected always selects.
+        assert!(!input::click_commands(&player, 4, false));
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![1],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        // The Ranger enters its Humvee and attacks the enemy; Shift prefers selection.
+        assert!(input::click_commands(&player, 2, false));
+        assert!(!input::click_commands(&player, 2, true));
+        assert!(input::click_commands(&player, 4, true));
+        assert_eq!(
+            input::click_message(&player, Some(Pick::Actor(2))),
+            Some(Message::Enter { target: 2 })
+        );
+        // Another own Ranger has nothing to do, so it is selected, not moved onto.
+        assert!(!input::click_commands(&player, 3, false));
+        assert_eq!(input::click_message(&player, Some(Pick::Actor(3))), None);
+        let ground = [1010.0, 700.0, 40.0];
+        assert_eq!(
+            input::click_message(&player, Some(Pick::Ground(ground))),
+            Some(Message::DoMoveTo { position: ground })
         );
     }
     #[test]

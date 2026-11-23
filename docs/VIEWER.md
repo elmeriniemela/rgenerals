@@ -60,14 +60,15 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 
 | Control | Action |
 |---|---|
-| Left click | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); empty ground deselects |
+| Left click on an object | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); with a selection, the context command instead when the object has one (below) |
+| Left click on the ground | Default scheme: the selection's context command; alternate scheme: deselect |
 | Left drag | Box-select your units |
-| Ctrl plus left click on empty ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)) |
-| Ctrl plus left click on an object | Force attack it, friend or foe ([ATTACK](ATTACK.md#ground-position-attacks)) |
-| Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
-| Ctrl plus right click | Force attack, as with the left button (the original force-attack mode) |
-| Alt plus right click | Waypoint mode: a move instead adds a waypoint to each unit's path (MSG_ADD_WAYPOINT, the Waypoint cursor; only units not already moving answer) |
-| Right click with Spectre selected | Redirect its fire within the original attack area ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)) |
+| Ctrl plus click on the ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)); the left button in the default scheme, the right in the alternate one |
+| Ctrl plus click on an object | Force attack it, friend or foe ([ATTACK](ATTACK.md#ground-position-attacks)) |
+| Right click | Cancel an armed command or placement; else deselect (default scheme) or the context command (alternate scheme) |
+| Context command | Attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters; a Spectre redirects its fire within the original attack area ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)) |
+| Alt plus a move | Waypoint mode: the move instead adds a waypoint to each unit's path (MSG_ADD_WAYPOINT, the Waypoint cursor; only units not already moving answer) |
+| Double click on the ground | With the double-click option, guard there (MSG_DO_GUARD_POSITION, GUARDMODE_NORMAL); the left button in the default scheme, the right in the alternate one |
 | Command buttons or their letter | The selected object's stock command set (below) |
 | Production queue button | Cancel that entry |
 | General button (top right of the bar) | Open/close the generals' promotions |
@@ -85,7 +86,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | F12 | Save a screenshot as the first free `artifacts/sshotNNN.bmp` |
 | F1-F8, Ctrl+F1-F8 | Recall, save a camera bookmark |
 | F9 | Hide/show the control bar and power shortcuts |
-| Radar click | Look there |
+| Radar click | With nothing selected, or the default scheme's right / alternate scheme's left button: look there. Otherwise fire an armed position power there, attack-move with Attack Move armed, else move (`LeftHUDInput`) |
 | Mouse at the window edge, arrows, right drag | Pan |
 | Keypad 4/6, 8/2, 5; middle drag / wheel | Rotate, zoom, reset the camera angle; orbit / zoom |
 | Ctrl+Shift+F | Viewer: spectate, dropping the fog (no gameplay effect) |
@@ -100,8 +101,17 @@ A letter matching a visible command button is that button's hotkey first. Escape
 longer cancels an armed command (a right click does, as in the original). Ctrl+B and
 Delete (beacons), Ctrl+C (cheer) and Backspace/Enter (chat) do nothing, as in the
 original outside network games (`isInMultiplayerGame`). Not ported: Shift+Ctrl+Alt+T
-(camera tracking). Only the alternate mouse scheme (right click commands)
-exists, not the default left-click one (`m_useAlternateMouse`).
+(camera tracking).
+
+The options menu's Alternate Mouse Setup checkbox (`m_useAlternateMouse`, off by default)
+picks the mouse scheme. The default scheme's left click on an object follows
+SelectionInfo's `contextCommandForNewSelection`: with your units selected it commands
+instead of selecting when the object is an enemy, a friend or civilian with a context
+command, your own unit with one (not with Shift), or a garrisonable building for your
+infantry. A picked object with nothing specific to do is never a move target
+(`evaluateContextCommand`), so it is selected instead. An armed command fires on the left
+button in both schemes (GUICommandTranslator), and the windows eat the right button except
+for the radar.
 
 The quit menu is QuitMenu.wnd, the skirmish `fullQuitMenuLayout`. Options opens the
 options menu, Restart restarts the match, Exit leaves the viewer and Return to Game
@@ -181,8 +191,7 @@ While a special power button is armed, the mouse shows the button's `CursorName`
 target and its `InvalidCursorName` elsewhere, or the Target cursor (CROSS) when the button names
 none (InGameUI MOUSEMODE_GUI_COMMAND).
 Weapon-radius cursors (ATTACK_*_AREA, CLEARMINES) and radar-window positions are not
-ported. The double-click attack-move
-guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
+ported. The double-click guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: unported commands
 stay gray, a rising model stands in
@@ -295,7 +304,7 @@ height does not change with the stage.
 | GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window | `W3DCommandBarGenExpDraw` |
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions; a hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
 | GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The slide-in animation and SELECT_ALL_UNITS_OF_TYPE shortcuts are not ported | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
-| ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels | `populateBuildTooltipLayout` |
+| ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
 | Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse` | `InGameUI` mouse-over, `Mouse::drawTooltip` |
 
 `MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
@@ -369,12 +378,35 @@ W3D/DX8 cursor modes remain unported.
 Local integration decodes the installed cursor bank and Chem Suit image headlessly;
 checks cover ANI bounds, transparency, hotspots, timing and cursor context selection.
 
+`InGameUI::message` keeps six lines at MessagePosition in MessageFont, newest on top,
+alternating MessageColor1 and MessageColor2. After MessageDelayMS each fades by a
+growing step per frame, and a faded line leaves its slot empty until the next message
+rotates them. The ported messages are:
+- the radar's under-attack lines (harvester, unit, structure, generic) and infiltration;
+- upgrade complete, construction complete for your dozers and repair complete for
+  any player's dozer (the original quirk);
+- rally point set or no path, bookmark set, and a player's defeat (with
+  GUIMessageReceived);
+- placement refusals for no money (with the InsufficientFunds EVA), a full queue, full
+  parking or a maxed unit; these keep the placement armed.
+
+Superweapon timers (`InGameUI::addSuperweapon`) register when a structure with a
+PublicTimer power completes, hidden for good if its RequiredScience is missing then.
+They list by player index and power at SuperweaponCountdownPosition as the power's
+`GUI:` name and `m:ss`, a SharedSyncedTimer power once. A ready timer switches to the
+ready font and flashes between the flash color and its player's color every
+SuperweaponCountdownFlashDuration; lines past 82% of the view height become "...".
+Floating text (`addFloatingText`) rises from Supply Center drop-offs
+(`SupplyCenterDockUpdate`), oil derrick deposits and capture bonuses (`AutoDepositUpdate`)
+as `GUI:AddCash` in the player color. It shows only on clear cells and not for an
+undetected stealthed enemy center, rising and vanishing at the InGameUI FloatingText
+rates. Synthetic evidence: `ingame::tests`.
+
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no tooltip delay,
 tooltip highlight sweep or window animation; the beacon button only draws;
 the general button does not flash; science buttons do not hide on missing root
-prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
-warning lines, observer and OCL-timer windows, superweapon countdown timers, floating
-cash text (`addFloatingText`) and the game shell (main menus, skirmish lobby, score
+prerequisites and omit science costs; military subtitles, popup messages, named timers,
+observer and OCL-timer windows, the scroll-speed and video options and the game shell (main menus, skirmish lobby, score
 screen, chat) are not ported. `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
 healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
@@ -412,7 +444,7 @@ sites.
 | Playing | `MilesAudioManager::processRequestList` (Delay), `playAudioEvent`, `killLowestPrioritySoundImmediately`, `processPlayingList` (3-D volume, dead owners stop, MinSampleVolume cull), `notifyOfAudioCompletion` (loops, Attack/Sound/Decay, music streams loop), `stopAudioEvent` (a stopped loop finishes its clip and decay), `processFadingList` over TimeToFadeAudio | `Audio::update` |
 | 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
 | Muffling | `MilesAudioManager::initFilters3D`: LowPassCutoff on an off-screen 3-D sample at start, retained across its queued clips | `Audio::off_screen`, `Mixer::set_low_pass` |
-| Options | `OptionsMenu` SFX, voice and music sliders; Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings; Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
+| Options | `OptionsMenu` SFX, voice and music sliders and the Alternate Mouse, Retaliation and double-click guard checkboxes (`W3DGadgetCheckBoxImageDraw`); Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings and the `setDefaults` checkboxes (off, on, off); Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 | Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, ActiveBody's damage-state change and fear roll, finished research, `onStructureConstructionComplete` with its dozer, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT, OpenContain's add and remove); the client decides from its local player | `World::notices`, `Triggers::notice` |
@@ -428,7 +460,8 @@ sites.
 The Options button opens the audio controls from OptionsMenu.wnd; its video, network
 and scrolling panels, check boxes, combo boxes and version label are not ported and
 stay hidden. Accepted volumes
-persist in `artifacts/audio-options.json`; the installed game's preferences stay read-only.
+persist in `artifacts/audio-options.json` and the checkboxes in
+`artifacts/mouse-options.json`; the installed game's preferences stay read-only.
 Stock Raptor data leaves DeathLoopSound commented out, so it has no extra falling loop.
 
 Approximations: LowPassCutoff uses a software one-pole filter in place of Miles'

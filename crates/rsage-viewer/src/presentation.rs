@@ -160,16 +160,21 @@ pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
 /// The owner's house color: the stock `ColorBlue` for the local player and `ColorRed`
 /// for every other skirmish player; map players keep their materials.
 pub fn house(player: &Playback, owner: u32) -> [f32; 3] {
-    let name = if Some(owner) == player.local {
+    house_of(&player.control_bar, player.local, owner)
+}
+pub fn house_of(
+    bar: &rsage_scenario::templates::ControlBar,
+    local: Option<u32>,
+    owner: u32,
+) -> [f32; 3] {
+    let name = if Some(owner) == local {
         "ColorBlue"
     } else if owner < rsage_sim::objects::MAP_PLAYER_BASE {
         "ColorRed"
     } else {
         return crate::ghost::NO_HOUSE;
     };
-    player
-        .control_bar
-        .multiplayer_colors
+    bar.multiplayer_colors
         .get(name)
         .map_or(crate::ghost::NO_HOUSE, |c| c.map(|v| v as f32 / 255.0))
 }
@@ -256,6 +261,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::Enter { target } => format!("ENTER #{target}"),
         Message::Evacuate => "EVACUATE".into(),
         Message::InternetHack => "INTERNET HACK".into(),
+        Message::EnableRetaliationMode { enabled } => format!("RETALIATION {enabled}"),
         Message::QueueUnitCreate {
             unit,
             production_id,

@@ -133,6 +133,25 @@ impl World {
             1.0 - left / (template.reload.max(1) as f32),
         ))
     }
+    /// `SpecialPowerModule::getReadyFrame`: the player's frame for a shared power,
+    /// else the module's, pushed back by the frames paused so far.
+    pub fn special_power_ready_frame(&self, id: u32, power: &str) -> Option<u32> {
+        let o = self.object(id)?;
+        let t = o.special_powers.iter().find(|t| t.power == power)?;
+        if self.retained.special_powers.get(power)?.shared {
+            return Some(
+                self.shared_power_timers
+                    .iter()
+                    .find(|(p, n, _)| *p == o.actor.player && n == power)
+                    .map_or(self.tick, |t| t.2),
+            );
+        }
+        Some(if t.paused > 0 {
+            t.available_on + (self.tick - t.paused_on)
+        } else {
+            t.available_on
+        })
+    }
     /// `Player::findMostReadyShortcutSpecialPowerOfType` (`doFindSpecialPowerSourceObject`):
     /// the player's first object whose first module of the power's SpecialPowerType is
     /// ready, else the one ready soonest; a disabled one only as a last resort. A `None`

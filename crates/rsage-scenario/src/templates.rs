@@ -34,6 +34,15 @@ pub struct ControlBar {
     pub shortcut_bars: BTreeMap<String, ShortcutBar>,
     /// Button name -> translated label, with the `&` hotkey mark.
     pub labels: BTreeMap<String, String>,
+    /// Button name -> translated `PurchasedLabel` and `ConflictingLabel`.
+    pub purchased_labels: BTreeMap<String, String>,
+    pub conflicting_labels: BTreeMap<String, String>,
+    /// Upgrade name -> translated `DisplayName` (UPGRADE:UpgradeComplete's name).
+    pub upgrade_names: BTreeMap<String, String>,
+    /// SpecialPower name -> translated `GUI:<name>` (the superweapon countdown's name).
+    pub power_names: BTreeMap<String, String>,
+    /// SpecialPowers with `PublicTimer` (InGameUI's superweapon countdowns).
+    pub public_timers: std::collections::BTreeSet<String>,
     /// Button name -> stock MappedImage name.
     pub button_images: BTreeMap<String, String>,
     /// Stock mapped image definitions, retained as presentation-only fields.
@@ -107,9 +116,51 @@ pub struct ControlBar {
     pub ammo_pip_offsets: ([f32; 3], [f32; 2]),
     /// GameData `ContainerPipWorldOffset` and `ContainerPipScreenOffset`.
     pub container_pip_offsets: ([f32; 3], [f32; 2]),
+    /// InGameUI.ini's message, superweapon countdown and floating text fields.
+    pub in_game_ui: InGameUi,
+}
+/// The InGameUI fields the HUD's text uses, with the constructor's defaults. Colors are
+/// RGBA, positions display pixels or fractions, times and speeds per logic frame.
+#[derive(Debug, Clone)]
+pub struct InGameUi {
+    pub message_colors: [[u8; 4]; 2],
+    pub message_position: [i32; 2],
+    pub message_font: rsage_assets::wnd::Font,
+    pub message_delay_ms: i32,
+    pub superweapon_position: [f32; 2],
+    pub superweapon_flash: f32,
+    pub superweapon_flash_color: [u8; 4],
+    pub superweapon_normal_font: rsage_assets::wnd::Font,
+    pub superweapon_ready_font: rsage_assets::wnd::Font,
+    pub floating_timeout: u32,
+    pub floating_move_up: f32,
+    pub floating_vanish: f32,
+}
+impl Default for InGameUi {
+    fn default() -> Self {
+        let arial = |bold| rsage_assets::wnd::Font {
+            name: "Arial".into(),
+            size: 10,
+            bold,
+        };
+        Self {
+            message_colors: [[255, 255, 255, 255], [180, 180, 180, 255]],
+            message_position: [10, 10],
+            message_font: arial(false),
+            message_delay_ms: 5000,
+            superweapon_position: [0.7, 0.7],
+            superweapon_flash: 1.0,
+            superweapon_flash_color: [0, 0, 0, 0],
+            superweapon_normal_font: arial(false),
+            superweapon_ready_font: arial(false),
+            floating_timeout: 0,
+            floating_move_up: 0.0,
+            floating_vanish: 0.0,
+        }
+    }
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 19] = [
+const INTERFACE_TEXT: [&str; 47] = [
     "GUI:PlayerAlive",
     "GUI:PlayerDead",
     "GUI:EasyAI",
@@ -129,6 +180,36 @@ const INTERFACE_TEXT: [&str; 19] = [
     "SCIENCE:Rank3",
     "SCIENCE:Rank4",
     "SCIENCE:Rank5",
+    // InGameUI messages.
+    "GUI:NotEnoughMoneyToBuild",
+    "GUI:ProductionQueueFull",
+    "GUI:ParkingPlacesFull",
+    "GUI:UnitMaxedOut",
+    "RADAR:HarvesterUnderAttack",
+    "RADAR:UnitUnderAttack",
+    "RADAR:StructureUnderAttack",
+    "RADAR:UnderAttack",
+    "RADAR:Infiltration",
+    "UPGRADE:UpgradeComplete",
+    "DOZER:ConstructionComplete",
+    "DOZER:RepairComplete",
+    "GUI:RallyPointSet",
+    "GUI:RallyPointNoPath",
+    "GUI:PlayerHasBeenDefeated",
+    "GUI:BookmarkXSet",
+    "GUI:AddCash",
+    // populateBuildTooltipLayout's warning and requirement lines.
+    "TOOLTIP:TooltipNotEnoughMoneyToBuild",
+    "TOOLTIP:TooltipCannotPurchaseBecauseQueueFull",
+    "TOOLTIP:TooltipCannotBuildUnitBecauseParkingFull",
+    "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber",
+    "TOOLTIP:TooltipCannotBuildUnitBecauseMaximumNumber",
+    "TOOLTIP:HasConflictingUpgradeDefault",
+    "TOOLTIP:AlreadyUpgradedDefault",
+    "CONTROLBAR:Requirements",
+    "CONTROLBAR:OrRequirement",
+    "CONTROLBAR:GeneralsPromotion",
+    "INI:MissingDisplayName",
 ];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
 /// `ControlBarPopupDescription`), the options and quit menus and the diplomacy window.
@@ -1154,6 +1235,61 @@ impl Store {
                 }
             }
         }
+        let ui = &mut bar.in_game_ui;
+        for e in self
+            .catalog
+            .of_kind("InGameUI")
+            .flat_map(|b| b.fields.iter())
+        {
+            let color = |c: &[i32]| -> Option<[u8; 4]> {
+                let [r, g, b, a] = c else { return None };
+                Some([*r, *g, *b, *a].map(|v| v.clamp(0, 255) as u8))
+            };
+            match (e.token.as_str(), &e.value) {
+                ("MessageColor1", Value::Ints(c)) => {
+                    ui.message_colors[0] = color(c).unwrap_or(ui.message_colors[0])
+                }
+                ("MessageColor2", Value::Ints(c)) => {
+                    ui.message_colors[1] = color(c).unwrap_or(ui.message_colors[1])
+                }
+                ("MessagePosition", Value::Ints(p)) if p.len() == 2 => {
+                    ui.message_position = [p[0], p[1]]
+                }
+                ("MessageFont", Value::Str(n)) => ui.message_font.name.clone_from(n),
+                ("MessagePointSize", Value::Int(v)) => ui.message_font.size = (*v).max(0) as u32,
+                ("MessageBold", Value::Bool(v)) => ui.message_font.bold = *v,
+                ("MessageDelayMS", Value::Int(v)) => ui.message_delay_ms = *v,
+                ("SuperweaponCountdownPosition", Value::Reals(p)) if p.len() == 2 => {
+                    ui.superweapon_position = [p[0], p[1]]
+                }
+                ("SuperweaponCountdownFlashDuration", Value::Real(v)) => ui.superweapon_flash = *v,
+                ("SuperweaponCountdownFlashColor", Value::Ints(c)) => {
+                    ui.superweapon_flash_color = color(c).unwrap_or_default()
+                }
+                ("SuperweaponCountdownNormalFont", Value::Str(n)) => {
+                    ui.superweapon_normal_font.name.clone_from(n)
+                }
+                ("SuperweaponCountdownNormalPointSize", Value::Int(v)) => {
+                    ui.superweapon_normal_font.size = (*v).max(0) as u32
+                }
+                ("SuperweaponCountdownNormalBold", Value::Bool(v)) => {
+                    ui.superweapon_normal_font.bold = *v
+                }
+                ("SuperweaponCountdownReadyFont", Value::Str(n)) => {
+                    ui.superweapon_ready_font.name.clone_from(n)
+                }
+                ("SuperweaponCountdownReadyPointSize", Value::Int(v)) => {
+                    ui.superweapon_ready_font.size = (*v).max(0) as u32
+                }
+                ("SuperweaponCountdownReadyBold", Value::Bool(v)) => {
+                    ui.superweapon_ready_font.bold = *v
+                }
+                ("FloatingTextTimeOut", Value::UInt(v)) => ui.floating_timeout = *v,
+                ("FloatingTextMoveUpSpeed", Value::Real(v)) => ui.floating_move_up = *v,
+                ("FloatingTextVanishRate", Value::Real(v)) => ui.floating_vanish = *v,
+                _ => {}
+            }
+        }
         for block in self.catalog.of_kind("HeaderTemplate") {
             let (mut font, fields) = (rsage_assets::wnd::Font::default(), &block.fields);
             for e in fields {
@@ -1194,6 +1330,23 @@ impl Store {
         for block in self.catalog.of_kind("Upgrade") {
             if let Some(image) = last(&block.fields, "ButtonImage") {
                 bar.upgrade_images.insert(block.name().to_owned(), image);
+            }
+            if let Some(name) = last(&block.fields, "DisplayName").and_then(|l| translate(&l)) {
+                bar.upgrade_names.insert(block.name().to_owned(), name);
+            }
+        }
+        for block in self.catalog.of_kind("SpecialPower") {
+            if let Some(name) = translate(&format!("GUI:{}", block.name())) {
+                bar.power_names.insert(block.name().to_owned(), name);
+            }
+            if block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "PublicTimer")
+                .is_some_and(|e| matches!(e.value, Value::Bool(true)))
+            {
+                bar.public_timers.insert(block.name().to_owned());
             }
         }
         for block in self.catalog.of_kind("PlayerTemplate") {
@@ -1420,6 +1573,14 @@ impl Store {
             }
             if let Some(border) = last(&block.fields, "ButtonBorderType") {
                 bar.borders.insert(block.name().to_owned(), border);
+            }
+            for (field, map) in [
+                ("PurchasedLabel", &mut bar.purchased_labels),
+                ("ConflictingLabel", &mut bar.conflicting_labels),
+            ] {
+                if let Some(label) = last(&block.fields, field).and_then(|l| translate(&l)) {
+                    map.insert(block.name().to_owned(), label);
+                }
             }
         }
         for block in self.catalog.of_kind("CommandButton") {

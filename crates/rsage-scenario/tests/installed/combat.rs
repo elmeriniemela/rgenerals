@@ -1126,11 +1126,38 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
 }
 
 /// Retaliation mode: an enemy Crusader shells one of the human player's idle Crusaders
-/// from beyond its neighbour's reach. The victim already returns fire; its idle
-/// neighbour guard-retaliates (ActiveBody's aiGuardRetaliate), helps kill the
-/// attacker, returns to its spot and goes idle.
+/// from beyond its neighbour's reach. The human's client turns its logical retaliation
+/// mode on at the first second (Player::update's MSG_ENABLE_RETALIATION_MODE). The
+/// victim already returns fire; its idle neighbour guard-retaliates (ActiveBody's
+/// aiGuardRetaliate), helps kill the attacker, returns to its spot and goes idle.
+/// Without the message the neighbour stays idle.
 #[test]
 fn idle_friends_retaliate_against_an_attacker() {
+    play(json!({
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [900.0, 700.0, 40.0]],
+            [901, 1, "AmericaTankCrusader", [1000.0, 700.0, 40.0]],
+            [902, 2, "AmericaTankCrusader", [1140.0, 700.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "enable_retaliation_mode", "enabled": true}],
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [2, 2, {"type": "do_attack_object", "target": 901}],
+        ],
+        "expect": [
+            {"tick": 120, "object": 900, "see": "The neighbour out of reach joins the fight", "state": "AI_GUARD_RETALIATE"},
+            {"tick": 120, "object": 901, "see": "The victim fights back on its own", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 900, "object": 902, "see": "Two against one: the attacker is dead", "removed": true},
+            {"tick": 1500, "object": 900, "see": "The neighbour went back to its spot and idles", "state": "AI_IDLE", "near": [900.0, 700.0], "within": 20},
+        ],
+    }));
+}
+
+/// The same attack without MSG_ENABLE_RETALIATION_MODE: the player's logical mode starts
+/// off (Player's constructor), so only the victim fights back.
+#[test]
+fn friends_stay_idle_until_retaliation_mode_is_enabled() {
     play(json!({
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [
@@ -1143,10 +1170,8 @@ fn idle_friends_retaliate_against_an_attacker() {
             [2, 2, {"type": "do_attack_object", "target": 901}],
         ],
         "expect": [
-            {"tick": 120, "object": 900, "see": "The neighbour out of reach joins the fight", "state": "AI_GUARD_RETALIATE"},
+            {"tick": 120, "object": 900, "see": "The neighbour out of reach stays put", "state": "AI_IDLE", "near": [900.0, 700.0], "within": 10},
             {"tick": 120, "object": 901, "see": "The victim fights back on its own", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 900, "object": 902, "see": "Two against one: the attacker is dead", "removed": true},
-            {"tick": 1500, "object": 900, "see": "The neighbour went back to its spot and idles", "state": "AI_IDLE", "near": [900.0, 700.0], "within": 20},
         ],
     }));
 }

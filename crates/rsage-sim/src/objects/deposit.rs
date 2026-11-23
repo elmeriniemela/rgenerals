@@ -65,7 +65,16 @@ impl World {
             return;
         }
         o.deposit.award = false;
+        let (object, at) = (o.actor.id, o.position);
         self.deposit_money(player, bonus, bonus);
+        self.notices.push(Notice::Cash {
+            object,
+            player,
+            amount: bonus,
+            position: [at[0], at[1], at[2] + 10.0],
+            scatter: false,
+            stealth: false,
+        });
     }
     /// `AutoDepositUpdate::update`: every period a complete, non-neutral object pays
     /// `DepositAmount` plus the first `UpgradedBoost` when the cached upgrade is
@@ -113,6 +122,17 @@ impl World {
         if actual_money {
             self.deposit_money(player, amount + extra, amount);
         }
+        let o = self.objects[index].as_ref().unwrap();
+        let at = o.position;
+        let scatter = self.templates[o.template].is_kind_of("STRUCTURE");
+        self.notices.push(Notice::Cash {
+            object: id,
+            player,
+            amount: amount + extra,
+            position: [at[0], at[1], at[2] + 10.0],
+            scatter,
+            stealth: true,
+        });
         SLEEP_NONE
     }
 }

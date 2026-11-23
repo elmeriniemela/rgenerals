@@ -905,6 +905,8 @@ impl World {
                     (g.actor.health, g.max_health)
                 };
                 if health == max {
+                    // "DOZER:RepairComplete" for every player's dozer.
+                    self.notices.push(Notice::RepairComplete { dozer: id });
                     self.complete_build_task(id);
                     return;
                 }

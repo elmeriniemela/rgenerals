@@ -582,6 +582,9 @@ pub struct Effects {
     pub boundaries: Vec<&'static str>,
     /// Player money deposits: (player, amount).
     pub deposits: Vec<(u32, u32)>,
+    /// SupplyCenterDockUpdate::action's floating cash: (dock, docker position, owner,
+    /// amount).
+    pub cash: Vec<(u32, [f32; 3], u32, u32)>,
     /// Objects the update destroys (an emptied supply pile).
     pub destroy: Vec<u32>,
     /// RepairDockUpdate::action's attemptHealing: (object, amount, source).

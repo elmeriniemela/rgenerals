@@ -39,13 +39,19 @@ impl World {
         self.ai_config = config;
         Ok(())
     }
-    /// The player is PLAYER_HUMAN. Retaliation mode is the options menu's default
-    /// (on); MSG_ENABLE_RETALIATION_MODE has no client toggle yet.
+    /// `Player::isLogicalRetaliationModeEnabled`.
+    pub fn retaliation_mode(&self, player: u32) -> bool {
+        self.retaliation.contains(&player)
+    }
+    /// `isLogicalRetaliationModeEnabled` (set by MSG_ENABLE_RETALIATION_MODE) and the
+    /// player is PLAYER_HUMAN.
     fn retaliating_player(&self, player: u32) -> bool {
-        self.players
-            .as_ref()
-            .and_then(|r| r.player(player))
-            .is_some_and(|p| p.kind == crate::players::Kind::Human)
+        self.retaliation.contains(&player)
+            && self
+                .players
+                .as_ref()
+                .and_then(|r| r.player(player))
+                .is_some_and(|p| p.kind == crate::players::Kind::Human)
     }
     /// The end of `ActiveBody::attemptDamage`, even when the victim died.
     pub(super) fn retaliate_on_damage(&mut self, j: usize, source: u32) {

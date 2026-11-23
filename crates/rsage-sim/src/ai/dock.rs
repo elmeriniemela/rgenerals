@@ -214,6 +214,9 @@ impl<W: World> DockBound<'_, '_, W> {
                 if value > 0 {
                     let owner = self.with_dock(|d| d.owner).unwrap();
                     self.effects.deposits.push((owner, value));
+                    self.effects
+                        .cash
+                        .push((self.goal, self.ctx.position, owner, value));
                 }
                 false
             }

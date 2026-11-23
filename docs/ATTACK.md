@@ -183,8 +183,10 @@ On a turreted weapon's first approach to its victim (`AIAttackApproachTargetStat
 Crusader shoots enemies it passes on the way; aiming at the victim takes the turret
 back (`combat::crusader_turret_fires_at_passing_enemies_on_its_approach`).
 
-Retaliation mode (the options default; the toggle and MSG_ENABLE_RETALIATION_MODE are
-not ported, so it is always on): at the end of `ActiveBody::attemptDamage`, even when the
+Retaliation mode: `Player::m_logicalRetaliationModeEnabled` starts off, and every 30th
+frame the local client's `Player::update` posts MSG_ENABLE_RETALIATION_MODE when it differs
+from the options menu's Retaliation checkbox (on by default). Replays and scenarios carry
+the message like any other. With the mode on, at the end of `ActiveBody::attemptDamage`, even when the
 victim died, a hit on a human player's object by an enemy that is not an airborne target,
 within AIData `MaxRetaliationDistance` (bounding circles) and not on a drone, calls its
 own and allied units within `RetaliationFriendsRadius` plus its radius. Each that is idle
@@ -197,7 +199,9 @@ an aggressor outside the aggressor radius or after GuardChaseUnitsDuration; its 
 reject buildings like idle acquisition; once its idle scan finds nothing it leaves the
 machine for AI_IDLE. A human unit's AI-sourced attack chases its victim while retaliating.
 `combat::idle_friends_retaliate_against_an_attacker`: an idle Crusader beyond reach
-joins the fight, the attacker dies and it drives back to its spot. Only worlds with a
+joins the fight, the attacker dies and it drives back to its spot; without the
+message it stays idle (`combat::friends_stay_idle_until_retaliation_mode_is_enabled`).
+Only worlds with a
 player registry have human players; repulsors and the guard crate state are not ported.
 
 Acquisition needs an attached partition; LOS geometry is supplied by movement.

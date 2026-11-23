@@ -245,6 +245,90 @@ impl World {
                 .and_then(|_| self.legal_build(o.actor.player, Some(builder), template, p, angle))
                 .is_ok()
     }
+    /// `BuildAssistant::canMakeUnit` without side effects, in its order: the player's
+    /// count limit, prerequisites, then `canQueueCreateUnit`'s queue room and runway
+    /// parking for a producer, then money.
+    pub fn can_make_unit(&self, builder: u32, unit: &str) -> crate::command::CanMake {
+        use crate::command::CanMake;
+        let (Some(o), Some(c)) = (self.object(builder), &self.construction) else {
+            return CanMake::NoPrereq;
+        };
+        let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
+            return CanMake::NoPrereq;
+        };
+        let player = o.actor.player;
+        if !self.can_build_more_of_type(player, template) {
+            return CanMake::MaxedOutForPlayer;
+        }
+        if !c.specs[template].buildable || !self.prerequisites_met(player, template) {
+            return CanMake::NoPrereq;
+        }
+        if let Some(spec) = self
+            .production
+            .as_ref()
+            .and_then(|p| p.specs[o.template].as_ref())
+        {
+            let queue = &self.production.as_ref().unwrap().queues;
+            if queue
+                .get(&builder)
+                .is_some_and(|q| q.entries.len() >= spec.max_queue as usize)
+            {
+                return CanMake::QueueFull;
+            }
+            let parking = matches!(spec.exit, crate::production::Exit::Parking(_));
+            let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
+            let free = self
+                .production
+                .as_ref()
+                .unwrap()
+                .parking
+                .get(&builder)
+                .is_none_or(|p| p.spaces.iter().any(|s| s.0 == 0 && !s.1));
+            if parking && !helipad && !free {
+                return CanMake::ParkingPlacesFull;
+            }
+        }
+        let money = c.report.players.get(&player).map_or(0, |p| p.money);
+        if self.build_cost(player, template) > money {
+            return CanMake::NoMoney;
+        }
+        CanMake::Ok
+    }
+    /// `ProductionPrerequisite::getRequiresList`'s input: each `Object` prerequisite
+    /// line (an OR group of template names) the player owns no complete, living object
+    /// of, and the number of `Science` prerequisites it lacks.
+    pub fn missing_prerequisites(&self, player: u32, unit: &str) -> (Vec<Vec<String>>, usize) {
+        let (Some(c), Some(template)) = (
+            &self.construction,
+            self.templates.iter().position(|t| t.name == unit),
+        ) else {
+            return (vec![], 0);
+        };
+        let spec = &c.specs[template];
+        let owned = |group: &[String]| {
+            self.objects().any(|o| {
+                o.actor.player == player
+                    && o.actor.health > 0.0
+                    && group.contains(&self.templates[o.template].name)
+                    && c.report
+                        .sites
+                        .get(&o.actor.id)
+                        .is_none_or(|s| !s.under_construction)
+            })
+        };
+        let groups = spec
+            .prerequisites
+            .iter()
+            .filter(|g| !owned(g))
+            .cloned()
+            .collect();
+        let sciences = spec
+            .sciences
+            .iter()
+            .filter(|s| !self.has_science(player, s))
+            .count();
+        (groups, sciences)
+    }
     /// BuildAssistant::canMakeUnit's money test: CANMAKE_NO_MONEY when the player has
     /// less than the build cost.
     pub fn can_afford_build(&self, player: u32, unit: &str) -> bool {

@@ -57,6 +57,8 @@ pub enum Action {
     /// ToggleDiplomacy (Tab, PopupCommunicator, Diplomacy ButtonHide).
     Diplomacy,
     Volume(usize, f32),
+    /// An options menu check box, by position in `CHECKS`.
+    Check(usize),
     AcceptOptions,
     CancelOptions,
     DefaultOptions,
@@ -338,7 +340,7 @@ pub struct Hud<'a> {
     pub held: Option<[f32; 2]>,
     /// The promotions window is open.
     pub generals: bool,
-    pub options: Option<[f32; 3]>,
+    pub options: Option<Options>,
     /// The local player's hotkey squads (`Player::m_squads`).
     pub groups: &'a [Vec<u32>; 10],
     /// `Radar::m_event`.
@@ -386,7 +388,9 @@ pub fn draw(hud: &Hud) -> Canvas {
     let mut c = Canvas::default();
     if let Some(view) = hud.view {
         world_markers(&mut c, hud, view);
+        floating_text(&mut c, player, view);
     }
+    in_game_text(&mut c, player);
     // The control bar's windows draw at its stage's offset.
     let lowered = Hud {
         cursor: [hud.cursor[0], hud.cursor[1] - bar_offset(player)],
@@ -446,7 +450,7 @@ pub fn draw(hud: &Hud) -> Canvas {
     if hud.quit {
         quit_menu(&mut c, hud);
     }
-    if let Some(values) = hud.options {
+    if let Some(values) = &hud.options {
         options(&mut c, hud, values);
     }
     c
@@ -516,6 +520,8 @@ struct Look {
     colors: Option<[[u8; 4]; 2]>,
     /// A slider's position, 0 to 1.
     value: f32,
+    /// A check box's WIN_STATE_SELECTED.
+    checked: bool,
     /// `winSetPosition`/`winSetSize` moves.
     rect: Option<[f32; 4]>,
 }
@@ -633,6 +639,31 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
             }
         }
         "HORZSLIDER" => slider(c, hud, w, at, state, look.value),
+        "CHECKBOX" => {
+            // W3DGadgetCheckBoxImageDraw: the state's unchecked (1) or checked (2)
+            // image in a square three window pixels inside the height, then
+            // drawCheckBoxText from one height in, vertically centered.
+            let [px, py] = crate::text::pixel();
+            let side = at[3] / py - 6.0;
+            if let Some(region) = image(if look.checked { 2 } else { 1 }) {
+                c.image(
+                    [at[0], at[1] + 3.0 * py, side * px, side * py],
+                    region.uv,
+                    [1.0; 3],
+                );
+            }
+            let pair = match state {
+                State::Enabled => 0,
+                State::Disabled => 2,
+                State::Hilite => 4,
+            };
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                let font = window_font(hud.player, w);
+                let x = at[0] + at[3] / py * px;
+                let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
+                c.text_dropped(x, y, &font, &text, text_colors(pair).map(rgba));
+            }
+        }
         _ => {
             // W3DGameWinDefaultDraw.
             if w.has("IMAGE") {
@@ -797,16 +828,7 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
         .into_iter()
         .map(|p| {
             let ai = p.kind == rsage_sim::players::Kind::Computer;
-            let name = if ai {
-                let key = match p.difficulty {
-                    rsage_sim::scripts::Difficulty::Easy => "GUI:EasyAI",
-                    rsage_sim::scripts::Difficulty::Normal => "GUI:MediumAI",
-                    rsage_sim::scripts::Difficulty::Hard => "GUI:HardAI",
-                };
-                label(player, key).to_owned()
-            } else {
-                p.name.clone()
-            };
+            let name = slot_name(bar, p);
             let alive = !core.player_defeated(p.id);
             DiplomacyRow {
                 name,
@@ -830,6 +852,31 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
             }
         })
         .collect()
+}
+/// A skirmish slot's name (`GameSlot::getName`): an AI's difficulty, else the
+/// scenario's player name.
+fn slot_name(
+    bar: &rsage_scenario::templates::ControlBar,
+    p: &rsage_sim::players::Player,
+) -> String {
+    if p.kind != rsage_sim::players::Kind::Computer {
+        return p.name.clone();
+    }
+    let key = match p.difficulty {
+        rsage_sim::scripts::Difficulty::Easy => "GUI:EasyAI",
+        rsage_sim::scripts::Difficulty::Normal => "GUI:MediumAI",
+        rsage_sim::scripts::Difficulty::Hard => "GUI:HardAI",
+    };
+    crate::ingame::text(bar, key).to_owned()
+}
+/// `Player::getPlayerDisplayName` of a skirmish slot's player.
+pub(crate) fn player_name(
+    core: &rsage_sim::objects::World,
+    bar: &rsage_scenario::templates::ControlBar,
+    id: u32,
+) -> Option<String> {
+    let p = core.players()?.player(id)?;
+    p.start_index.is_some().then(|| slot_name(bar, p))
 }
 /// Diplomacy.wnd's in-game page (`ShowDiplomacy`): the column titles and a row per
 /// slot. Mute buttons stay hidden (the local player and AI players cannot be muted);
@@ -897,10 +944,63 @@ pub fn volume_at(player: &Playback, index: usize, cursor: [f32; 2]) -> Option<f3
     let [x, _, width, _] = rect(w);
     Some(((cursor[0] - x) / width).clamp(0.0, 1.0))
 }
+/// The ScrollParent check boxes the viewer applies, in `Controls` order.
+const CHECKS: [&str; 3] = [
+    "CheckAlternateMouse",
+    "Retaliation",
+    "CheckDoubleClickAttackMove",
+];
+/// `OptionsMenu`'s mouse mode check boxes (`saveOptions`): the alternate mouse setup,
+/// retaliation and double click guard, with `setDefaults`' values.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Controls {
+    pub alternate_mouse: bool,
+    pub retaliation: bool,
+    pub double_click_guard: bool,
+}
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            alternate_mouse: false,
+            retaliation: true,
+            double_click_guard: false,
+        }
+    }
+}
+impl Controls {
+    pub fn get(&self, index: usize) -> bool {
+        [
+            self.alternate_mouse,
+            self.retaliation,
+            self.double_click_guard,
+        ][index]
+    }
+    pub fn toggle(&mut self, index: usize) {
+        let flag = match index {
+            0 => &mut self.alternate_mouse,
+            1 => &mut self.retaliation,
+            _ => &mut self.double_click_guard,
+        };
+        *flag = !*flag;
+    }
+}
+/// The options menu's values while it is open: SFX, voice and music volume and the
+/// check boxes.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Options {
+    pub volumes: [f32; 3],
+    pub controls: Controls,
+}
 pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
     for (i, name) in SLIDERS.iter().enumerate() {
         if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
             return Action::Volume(i, volume_at(player, i, cursor).unwrap_or(0.0));
+        }
+    }
+    for (i, name) in CHECKS.iter().enumerate() {
+        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+            return Action::Check(i);
         }
     }
     for (name, action) in [
@@ -914,25 +1014,30 @@ pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
     }
     Action::Panel
 }
-/// OptionsMenu.wnd with only its audio controls and the common buttons: the video,
-/// network and scrolling panels, check boxes, combo boxes and the version label are not
-/// ported and stay hidden.
-fn options(c: &mut Canvas, hud: &Hud, values: [f32; 3]) {
+/// OptionsMenu.wnd with its audio controls, the mouse mode check boxes and the
+/// common buttons: the video and network panels, the scroll speed slider, the other
+/// check boxes, combo boxes and the version label are not ported and stay hidden.
+fn options(c: &mut Canvas, hud: &Hud, values: &Options) {
     draw_layout(c, hud, OPTIONS, |name, w| {
+        let check = CHECKS.iter().position(|c| *c == name);
         if matches!(
             name,
-            "VideoParent" | "NetworkParent" | "ScrollParent" | "LabelVersion"
-        ) || matches!(
-            w.kind.as_str(),
-            "CHECKBOX" | "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD"
-        ) {
+            "VideoParent"
+                | "NetworkParent"
+                | "LabelVersion"
+                | "ScrollSpeedLabel"
+                | "SliderScrollSpeed"
+        ) || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
+            || (w.kind == "CHECKBOX" && check.is_none())
+        {
             return None;
         }
         Some(Look {
             value: SLIDERS
                 .iter()
                 .position(|s| *s == name)
-                .map_or(0.0, |i| values[i]),
+                .map_or(0.0, |i| values.volumes[i]),
+            checked: check.is_some_and(|i| values.controls.get(i)),
             ..Look::default()
         })
     });
@@ -965,19 +1070,152 @@ pub(crate) fn slot_tooltip(player: &Playback, slot: &Slot, science: bool) -> Too
                 .and_then(|s| bar.sciences.get(s))
         })
         .flatten();
-    let (name, description) = text.cloned().unwrap_or_else(|| {
-        let description = bar.descriptions.get(&slot.button.name).cloned();
-        (slot.label.clone(), description.unwrap_or_default())
-    });
+    let (name, description, cost) = match text {
+        Some((name, description)) => (name.clone(), description.clone(), slot.cost),
+        None => build_description(player, slot),
+    };
     Tooltip {
         name,
-        cost: slot.cost.filter(|&c| c > 0).map(|cost| {
+        cost: cost.filter(|&c| c > 0).map(|cost| {
             bar.text
                 .get(format)
                 .map_or_else(|| format!("{cost}"), |f| printf(f, &[cost as f64]))
         }),
         description,
     }
+}
+/// `populateBuildTooltipLayout` for a button that is not a science purchase: its
+/// label and `DescriptLabel`, then with a described button and a selection the reason
+/// `canMakeUnit` refuses a build (or an upgrade's full queue or missing money), then
+/// the prerequisites still missing (`CONTROLBAR:Requirements`). An upgrade button
+/// already purchased or conflicting shows its `PurchasedLabel`/`ConflictingLabel` (else
+/// the default) without a cost; one missing its science requires a General's
+/// Promotion. Returns the name, description and cost.
+fn build_description(player: &Playback, slot: &Slot) -> (String, String, Option<i32>) {
+    use crate::ingame::{Arg, format, text};
+    use rsage_sim::command::CanMake;
+    let bar = &player.control_bar;
+    let core = player.world.core();
+    let button = &slot.button;
+    let mut description = bar
+        .descriptions
+        .get(&button.name)
+        .cloned()
+        .unwrap_or_default();
+    let selected = crate::input::selection(player).first().copied();
+    let local = player.local;
+    let upgrades = local.and_then(|p| core.upgrades_of(p));
+    let upgrade_buttons = matches!(button.command.as_str(), "PLAYER_UPGRADE" | "OBJECT_UPGRADE");
+    let money = local
+        .and_then(|p| core.construction_report()?.players.get(&p).map(|p| p.money))
+        .unwrap_or(0);
+    if !description.is_empty()
+        && let Some(id) = selected
+    {
+        let mut warn = |label: &str| {
+            description += "\n\n";
+            description += text(bar, label);
+        };
+        if let Some(unit) = &button.object {
+            match core.can_make_unit(id, unit) {
+                CanMake::NoMoney => warn("TOOLTIP:TooltipNotEnoughMoneyToBuild"),
+                CanMake::QueueFull => warn("TOOLTIP:TooltipCannotPurchaseBecauseQueueFull"),
+                CanMake::ParkingPlacesFull => {
+                    warn("TOOLTIP:TooltipCannotBuildUnitBecauseParkingFull")
+                }
+                CanMake::MaxedOutForPlayer => {
+                    let structure = player
+                        .templates
+                        .iter()
+                        .find(|t| t.name == *unit)
+                        .is_some_and(|t| t.is_kind_of("STRUCTURE"));
+                    warn(if structure {
+                        "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber"
+                    } else {
+                        "TOOLTIP:TooltipCannotBuildUnitBecauseMaximumNumber"
+                    })
+                }
+                CanMake::Ok | CanMake::NoPrereq => {}
+            }
+        } else if let Some(upgrade) = &button.upgrade
+            && !upgrades.is_some_and(|u| u.in_production.contains(upgrade))
+            && upgrade_buttons
+        {
+            // MAX_BUILD_QUEUE_BUTTONS entries, then canAffordUpgrade.
+            let queued = core
+                .production_report()
+                .and_then(|p| p.queues.get(&id))
+                .map_or(0, |q| q.entries.len());
+            if queued == 9 {
+                warn("TOOLTIP:TooltipCannotPurchaseBecauseQueueFull");
+            } else if slot.cost.is_some_and(|c| i64::from(c) > i64::from(money)) {
+                warn("TOOLTIP:TooltipNotEnoughMoneyToBuild");
+            }
+        }
+    }
+    let requires = |list: &str| format(text(bar, "CONTROLBAR:Requirements"), &[Arg::Str(list)]);
+    let mut cost = slot.cost;
+    if let Some(unit) = &button.object {
+        // ProductionPrerequisite::getRequiresList per prerequisite, joined by ", ":
+        // an unowned OR chain names only its last two.
+        let (groups, sciences) = local.map_or((vec![], 0), |p| core.missing_prerequisites(p, unit));
+        let name = |t: &String| bar.names.get(t).cloned().unwrap_or_default();
+        let mut missing: Vec<String> = groups
+            .iter()
+            .filter_map(|g| match g.as_slice() {
+                [] => None,
+                [only] => Some(name(only)),
+                [.., a, b] => Some(format!(
+                    "{} {} {}",
+                    name(a),
+                    text(bar, "CONTROLBAR:OrRequirement"),
+                    name(b)
+                )),
+            })
+            .collect();
+        missing.extend((0..sciences).map(|_| text(bar, "CONTROLBAR:GeneralsPromotion").to_owned()));
+        if !missing.is_empty() {
+            if !description.is_empty() {
+                description += "\n";
+            }
+            description += &requires(&missing.join(", "));
+        }
+    } else if let Some(upgrade) = &button.upgrade {
+        let mut done = upgrades.is_some_and(|u| u.completed.contains(upgrade));
+        let mut conflicting = false;
+        if !done && let Some(id) = selected {
+            done = core.object_has_upgrade(id, upgrade);
+            conflicting =
+                button.command == "OBJECT_UPGRADE" && !core.affected_by_upgrade(id, upgrade);
+        }
+        if conflicting && !done {
+            description = bar
+                .conflicting_labels
+                .get(&button.name)
+                .cloned()
+                .unwrap_or_else(|| text(bar, "TOOLTIP:HasConflictingUpgradeDefault").to_owned());
+            cost = None;
+        } else if done && upgrade_buttons {
+            description = bar
+                .purchased_labels
+                .get(&button.name)
+                .cloned()
+                .unwrap_or_else(|| text(bar, "TOOLTIP:AlreadyUpgradedDefault").to_owned());
+            cost = None;
+        } else if done {
+            cost = None;
+        } else if button
+            .sciences
+            .iter()
+            .any(|s| local.is_none_or(|p| !core.has_science(p, s)))
+        {
+            if !description.is_empty() {
+                description += "\n";
+            }
+            description += &requires(text(bar, "CONTROLBAR:GeneralsPromotion"));
+        }
+    }
+    (slot.label.clone(), description, cost)
 }
 /// The `%d`/`%.0f`/`%%` subset of `UnicodeString::format` the interface strings use.
 fn printf(format: &str, args: &[f64]) -> String {
@@ -1688,6 +1926,77 @@ fn build_tooltip(c: &mut Canvas, hud: &Hud, tip: &Tooltip) {
     child("StaticTextDescription", &tip.description, diff);
 }
 
+/// `InGameUI::drawFloatingText`: each text centered over its world point, risen
+/// `FloatingTextMoveUpSpeed` window pixels a frame, in Language.ini's
+/// `DefaultDisplayStringFont`, while the local player sees the cell clear.
+fn floating_text(c: &mut Canvas, player: &Playback, view: &View) {
+    let state = &player.in_game;
+    if state.floating.is_empty() {
+        return;
+    }
+    let core = player.world.core();
+    let font = language_font(player, "DefaultDisplayStringFont", false);
+    let rise = player.control_bar.in_game_ui.floating_move_up * crate::text::pixel()[1];
+    for f in &state.floating {
+        let clear = view.reveal
+            || player.local.is_none_or(|local| {
+                core.shroud_status(local, [f.position[0], f.position[1]])
+                    .is_none_or(|s| s == rsage_sim::shroud::Status::Clear)
+            });
+        let at = [f.position[0], f.position[2], f.position[1]];
+        let Some(p) = view.camera.project(at).filter(|_| clear) else {
+            continue;
+        };
+        let width = crate::text::width(&font, &f.text);
+        let colors = [rgba(f.color), rgba(crate::ingame::drop(f.color))];
+        c.text_dropped(
+            p[0] - width / 2.0,
+            p[1] - f.frames as f32 * rise,
+            &font,
+            &f.text,
+            colors,
+        );
+    }
+}
+/// `InGameUI::postDraw`: the message lines from `MessagePosition` downward, oldest
+/// first, in the adjusted `MessageFont`; then from frame 1 the superweapon countdowns,
+/// each name right-aligned to `SuperweaponCountdownPosition` and its time left-aligned
+/// there, until a line would start below 82% of the view, where "..." stands instead.
+fn in_game_text(c: &mut Canvas, player: &Playback) {
+    let bar = &player.control_bar;
+    let ui = &bar.in_game_ui;
+    let state = &player.in_game;
+    let [px, py] = crate::text::pixel();
+    let font = crate::text::adjust(&ui.message_font, bar.font_adjustment);
+    let x = ui.message_position[0] as f32 * px;
+    let mut y = ui.message_position[1] as f32 * py;
+    for line in state.lines.iter().rev().flatten() {
+        let colors = [rgba(line.color), rgba(crate::ingame::drop(line.color))];
+        c.text_dropped(x, y, &font, &line.text, colors);
+        y += crate::text::height(&font);
+    }
+    let normal = crate::text::adjust(&ui.superweapon_normal_font, bar.font_adjustment);
+    let ready = crate::text::adjust(&ui.superweapon_ready_font, bar.font_adjustment);
+    let x = ui.superweapon_position[0] * WIDTH;
+    let mut y = ui.superweapon_position[1] * HEIGHT;
+    let black = [0.0, 0.0, 0.0, 1.0];
+    for &i in &state.shown {
+        let Some(t) = state.timers.get(i) else {
+            continue;
+        };
+        if y >= HEIGHT * 0.82 {
+            let flash = rgba(ui.superweapon_flash_color);
+            c.text_dropped(x, y, &ready, "...", [flash, black]);
+            break;
+        }
+        let font = if t.bold { &ready } else { &normal };
+        let color = rgba(t.color);
+        let name = crate::text::width(font, &t.name);
+        c.text_dropped(x - name, y, font, &t.name, [color, black]);
+        c.text_dropped(x, y, font, &t.time, [color, black]);
+        y += crate::text::height(font);
+    }
+}
 /// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
 /// (`TOOLTIP:SupplyWarehouse`), drawn as `Mouse::drawTooltip` while its cell is clear.
 fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {

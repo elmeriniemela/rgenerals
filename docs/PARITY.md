@@ -17,7 +17,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| The retaliation-mode toggle (options menu, MSG_ENABLE_RETALIATION_MODE); it is always on | `OptionsMenu`, `Player::update` | [ATTACK](ATTACK.md#idle-acquisition-and-return-fire) |
 | Attack-move and guard goals are not clipped to the map edge; attack-move shot limits | `AIAttackMoveToState`, `AIGuardMachine` | [ATTACK](ATTACK.md#attack-move) |
 | Guard machine lock, sleeping AI command refusal, contained units' guard vision | `AIGuardState::update`, `AIGuard.cpp` | [ATTACK](ATTACK.md#trigger-area-guards) |
 | Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |
@@ -44,11 +43,8 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | Camera tracking key (Shift+Ctrl+Alt+T) | `CommandMap.ini`, `LookAtXlat` | [VIEWER](VIEWER.md#playing) |
-| Only the alternate mouse scheme (right click commands); the default left-click scheme is missing | `GlobalData::m_useAlternateMouse` | [VIEWER](VIEWER.md#playing) |
 | Over-unit icons: the timed and remote charge icons and countdown, script emoticons and captions | `Drawable::drawBombed`, `drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
-| Floating cash text at Supply Centers and oil derricks | `SupplyCenterDockUpdate`, `AutoDepositUpdate`, `InGameUI::addFloatingText` | [VIEWER](VIEWER.md#stock-interface) |
-| Superweapon countdown timers, InGameUI messages, build-tooltip requirement lines | `InGameUI` | [VIEWER](VIEWER.md#stock-interface) |
-| Weapon-radius cursors and the double-click attack-move hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
+| Weapon-radius cursors and the double-click guard hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
 | Special power shortcut slide-in and select-all-of-type | `ControlBar` | [VIEWER](VIEWER.md#stock-interface) |
