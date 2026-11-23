@@ -674,6 +674,32 @@ fn ai_pilot_enters_a_vehicle() {
     }));
 }
 
+/// A human player's pilot ordered into a parked Comanche stays out, because
+/// `VeterancyCrateCollide::isValidToExecute` refuses aircraft (airborne locomotors);
+/// ordered into his own Crusader he climbs in and it takes his veteran level.
+#[test]
+fn ordered_pilot_enters_a_tank_but_not_an_aircraft() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryPilot", [1000.0, 1000.0, 0.0]],
+            [2, 1, "AmericaVehicleComanche", [900.0, 1000.0, 0.0]],
+            [3, 1, "AmericaTankCrusader", [1100.0, 1000.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 2}],
+            [200, 1, {"type": "enter", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 1, "see": "The pilot did not board the Comanche", "unit": "AmericaInfantryPilot"},
+            {"tick": 200, "object": 2, "see": "The Comanche stays a recruit", "level": 0},
+            {"tick": 400, "object": 1, "see": "He climbed into the Crusader", "removed": true},
+            {"tick": 400, "object": 3, "see": "The Crusader is a veteran", "level": 1},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Crusader wins a duel with another Crusader and destroys two power plants: the
 /// second plant makes it ELITE, whose `Upgrade_Veterancy_ELITE` starts the default
 /// self-repair (10 health a second).

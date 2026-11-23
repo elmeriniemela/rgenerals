@@ -5159,9 +5159,21 @@ mod installed_team_preparation {
         assert_eq!(hit(&player, [(x0 + x1) / 2.0, (y0 + y1) / 2.0]), None);
         player.bar_low = false;
         let (_, mode) = input::press_slot(&mut player, plant);
-        let Some(input::Mode::Place { unit, builder, .. }) = mode else {
+        let Some(input::Mode::Place {
+            unit,
+            builder,
+            angle,
+            ..
+        }) = mode
+        else {
             panic!("the Power Plant button arms a placement");
         };
+        // placeBuildAvailable: it starts at the template's PlacementViewAngle.
+        assert_ne!(angle, 0.0);
+        assert_eq!(
+            Some(&angle),
+            player.control_bar.placement_angles.get("AmericaPowerPlant")
+        );
         // Beside the Dozer: legal, and it is what the construct message will accept.
         let core = player.world.core();
         let at = core.object(builder).unwrap().position;

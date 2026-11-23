@@ -1126,9 +1126,15 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "DOZER_CONSTRUCT" => (
             None,
             button.object.clone().map(|unit| Mode::Place {
+                // InGameUI::placeBuildAvailable: the template's PlacementViewAngle.
+                angle: player
+                    .control_bar
+                    .placement_angles
+                    .get(&unit)
+                    .copied()
+                    .unwrap_or(0.0),
                 unit,
                 builder: first,
-                angle: 0.0,
                 anchor: None,
             }),
         ),

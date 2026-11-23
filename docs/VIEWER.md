@@ -181,7 +181,7 @@ following the window aspect; the orbit and zoom range are the viewer's own. The 
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
-a ghost follows the cursor in its normal colors when `isLocationLegalToBuild` passes,
+a ghost facing the template's `PlacementViewAngle` (`placeBuildAvailable`) follows the cursor in its normal colors when `isLocationLegalToBuild` passes,
 and red when placement is illegal; press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
 buttons arm the next ground click. An armed guard or targeted special power button

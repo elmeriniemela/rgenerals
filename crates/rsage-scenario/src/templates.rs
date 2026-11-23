@@ -74,6 +74,9 @@ pub struct ControlBar {
     /// Weapon name -> PrimaryDamageRadius, ScatterRadius plus ScatterTargetScalar, and
     /// ContinueAttackRange: the weapon-radius cursors' radii (`setRadiusCursor`).
     pub weapon_radii: BTreeMap<String, [f32; 3]>,
+    /// Template name -> nonzero `PlacementViewAngle` (radians): the facing of a
+    /// structure being placed until a drag turns it (`InGameUI::placeBuildAvailable`).
+    pub placement_angles: BTreeMap<String, f32>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
     /// Player template name -> translated `DisplayName` (the diplomacy window's side).
@@ -1681,6 +1684,12 @@ impl Store {
             ];
             if radii.iter().any(|r| *r > 0.0) {
                 bar.weapon_radii.insert(block.name().to_owned(), radii);
+            }
+        }
+        for block in self.catalog.of_kind("Object") {
+            let angle = self.placement_view_angle(block.name()).unwrap_or(0.0);
+            if angle != 0.0 {
+                bar.placement_angles.insert(block.name().to_owned(), angle);
             }
         }
         for block in self.catalog.of_kind("Science") {
