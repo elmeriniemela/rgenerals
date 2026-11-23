@@ -32,7 +32,12 @@ pub struct Spec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sciences: Vec<String>,
     pub buildable: bool,
+    /// `getMaxSimultaneousOfType`: `MaxSimultaneousOfType`, or the lobby's superweapon
+    /// restriction for `DeterminedBySuperweaponRestriction` (0 is unlimited).
     pub maximum: u32,
+    /// `MaxSimultaneousLinkKey`: templates sharing it count as one type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
     pub exit_width: f32,
     pub bib_width: f32,
 }

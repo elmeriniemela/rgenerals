@@ -77,15 +77,21 @@ pub fn bar_offset(player: &Playback) -> f32 {
     }
 }
 
-fn rect(w: &Window) -> [f32; 4] {
+pub fn rect(w: &Window) -> [f32; 4] {
     let [x0, y0, x1, y1] = w.rect.map(|v| v as f32);
     [x0, y0, x1 - x0, y1 - y0]
 }
-fn inside([x, y]: [f32; 2], [rx, ry, w, h]: [f32; 4]) -> bool {
+pub fn inside([x, y]: [f32; 2], [rx, ry, w, h]: [f32; 4]) -> bool {
     x >= rx && x <= rx + w && y >= ry && y <= ry + h
 }
 fn window<'a>(player: &'a Playback, name: &str) -> Option<&'a Window> {
-    player.control_bar.windows.iter().find(|w| w.name == name)
+    bar_window(&player.control_bar, name)
+}
+pub fn bar_window<'a>(
+    bar: &'a rsage_scenario::templates::ControlBar,
+    name: &str,
+) -> Option<&'a Window> {
+    bar.windows.iter().find(|w| w.name == name)
 }
 
 /// The local side's `ControlBarScheme` fields.
@@ -349,6 +355,11 @@ pub struct Hud<'a> {
     pub quit: bool,
     /// Diplomacy.wnd is up (ToggleDiplomacy).
     pub diplomacy: bool,
+    /// The quit menu's transitions (QuitFull, QuitFullBack) and their window changes.
+    pub transitions: Option<(
+        &'a crate::transition::Handler,
+        &'a crate::transition::Windows,
+    )>,
 }
 impl<'a> Hud<'a> {
     #[cfg(test)]
@@ -365,6 +376,7 @@ impl<'a> Hud<'a> {
             radar_events: &[],
             quit: false,
             diplomacy: false,
+            transitions: None,
         }
     }
     fn art(&self, name: &str) -> Option<Region> {
@@ -376,6 +388,32 @@ impl<'a> Hud<'a> {
         }
     }
     fn hot(&self, at: [f32; 4]) -> bool {
+        inside(self.cursor, at)
+    }
+    pub fn skin(&self) -> Skin<'a> {
+        Skin {
+            bar: &self.player.control_bar,
+            art: self.view.map(|v| &v.art),
+            cursor: self.cursor,
+            held: self.held,
+        }
+    }
+}
+/// What the window layer draws with: a layout set's interface data, its packed
+/// images and the mouse (`GameWindowManager` with its window images).
+#[derive(Clone, Copy)]
+pub struct Skin<'a> {
+    pub bar: &'a rsage_scenario::templates::ControlBar,
+    pub art: Option<&'a crate::ui_art::Art>,
+    pub cursor: [f32; 2],
+    /// Where the held left button went down.
+    pub held: Option<[f32; 2]>,
+}
+impl Skin<'_> {
+    pub fn art(&self, name: &str) -> Option<Region> {
+        self.art?.regions.get(name).copied()
+    }
+    pub fn hot(&self, at: [f32; 4]) -> bool {
         inside(self.cursor, at)
     }
 }
@@ -443,7 +481,7 @@ pub fn draw(hud: &Hud) -> Canvas {
     } else if let Some(view) = hud.view {
         cursor_tooltip(&mut c, hud, view);
     }
-    outcome(&mut c, player);
+    ending(&mut c, hud);
     if hud.diplomacy {
         diplomacy(&mut c, hud);
     }
@@ -451,7 +489,7 @@ pub fn draw(hud: &Hud) -> Canvas {
         quit_menu(&mut c, hud);
     }
     if let Some(values) = &hud.options {
-        options(&mut c, hud, values);
+        options(&mut c, &hud.skin(), values);
     }
     c
 }
@@ -460,30 +498,39 @@ const QUIT: &str = "QuitMenu.wnd:";
 const DIPLOMACY: &str = "Diplomacy.wnd:";
 /// A layout's translated label.
 fn label<'a>(player: &'a Playback, label: &'a str) -> &'a str {
-    player
-        .control_bar
-        .text
+    bar_label(&player.control_bar, label)
+}
+pub fn bar_label<'a>(bar: &'a rsage_scenario::templates::ControlBar, label: &'a str) -> &'a str {
+    bar.text
         .get(&label.to_ascii_lowercase())
         .map_or(label, String::as_str)
 }
-fn rgba(c: [u8; 4]) -> [f32; 4] {
+pub fn rgba(c: [u8; 4]) -> [f32; 4] {
     c.map(|v| f32::from(v) / 255.0)
 }
 /// A window's font (`parseGameWindow`): its HeaderTemplate's, grown with the
 /// resolution (`HeaderTemplateManager::populateGameFonts`), else its own `FONT`, else
 /// Language.ini's `DefaultWindowFont`.
 pub(crate) fn window_font(player: &Playback, w: &Window) -> Font {
-    let bar = &player.control_bar;
+    bar_font(&player.control_bar, w)
+}
+pub fn bar_font(bar: &rsage_scenario::templates::ControlBar, w: &Window) -> Font {
     if let Some(font) = w.header.as_ref().and_then(|h| bar.header_fonts.get(h)) {
         return crate::text::adjust(font, bar.font_adjustment);
     }
     w.font
         .clone()
-        .unwrap_or_else(|| language_font(player, "DefaultWindowFont", false))
+        .unwrap_or_else(|| bar_language_font(bar, "DefaultWindowFont", false))
 }
 /// A Language.ini font; `adjusted` ones grow with the resolution (`adjustFontSize`).
 fn language_font(player: &Playback, key: &str, adjusted: bool) -> Font {
-    let bar = &player.control_bar;
+    bar_language_font(&player.control_bar, key, adjusted)
+}
+pub fn bar_language_font(
+    bar: &rsage_scenario::templates::ControlBar,
+    key: &str,
+    adjusted: bool,
+) -> Font {
     let font = bar.language_fonts.get(key).cloned().unwrap_or(Font {
         name: "Times New Roman".into(),
         size: 14,
@@ -497,7 +544,7 @@ fn language_font(player: &Playback, key: &str, adjusted: bool) -> Font {
 }
 /// `winOpenRect`/`winFillRect` with one window pixel lines: the border, then the fill
 /// inside it; undefined (zero alpha) colors draw nothing.
-fn box_and_border(c: &mut Canvas, [x, y, w, h]: [f32; 4], color: [u8; 4], border: [u8; 4]) {
+pub fn box_and_border(c: &mut Canvas, [x, y, w, h]: [f32; 4], color: [u8; 4], border: [u8; 4]) {
     let [px, py] = crate::text::pixel();
     if border[3] > 0 {
         let b = rgba(border);
@@ -511,19 +558,19 @@ fn box_and_border(c: &mut Canvas, [x, y, w, h]: [f32; 4], color: [u8; 4], border
     }
 }
 /// What a menu's callbacks change on one of its windows.
-#[derive(Default)]
-struct Look {
-    disabled: bool,
+#[derive(Default, Clone)]
+pub struct Look {
+    pub disabled: bool,
     /// `GadgetStaticTextSetText`/`GadgetButtonSetText`, else the WND `TEXT`.
-    text: Option<String>,
+    pub text: Option<String>,
     /// `winSetEnabledTextColors`.
-    colors: Option<[[u8; 4]; 2]>,
+    pub colors: Option<[[u8; 4]; 2]>,
     /// A slider's position, 0 to 1.
-    value: f32,
+    pub value: f32,
     /// A check box's WIN_STATE_SELECTED.
-    checked: bool,
+    pub checked: bool,
     /// `winSetPosition`/`winSetSize` moves.
-    rect: Option<[f32; 4]>,
+    pub rect: Option<[f32; 4]>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -534,32 +581,145 @@ enum State {
 /// `GameWindowManager::drawWindow` over one layout in file order: hidden windows and
 /// the ones `look` hides skip their children, see-through windows skip only their own
 /// draw.
-fn draw_layout(
+pub fn draw_layout(
     c: &mut Canvas,
-    hud: &Hud,
+    skin: &Skin,
     prefix: &str,
     look: impl Fn(&str, &Window) -> Option<Look>,
 ) {
-    let windows = &hud.player.control_bar.windows;
+    draw_layout_with(
+        c,
+        skin.bar,
+        prefix,
+        |w| w.has("HIDDEN"),
+        |c, name, w| {
+            let look = look(name, w)?;
+            if !w.has("SEE_THRU") {
+                draw_window(c, skin, w, &look);
+            }
+            Some(())
+        },
+    );
+}
+/// The layout walk of `draw_layout` with the caller's hidden flags (`winHide`
+/// overrides) and draw: `each` returning None skips the window's children.
+pub fn draw_layout_with(
+    c: &mut Canvas,
+    bar: &rsage_scenario::templates::ControlBar,
+    prefix: &str,
+    hidden: impl Fn(&Window) -> bool,
+    mut each: impl FnMut(&mut Canvas, &str, &Window) -> Option<()>,
+) {
+    let windows = &bar.windows;
     let mut skipped = vec![false; windows.len()];
     for (i, w) in windows.iter().enumerate() {
         let Some(name) = w.name.strip_prefix(prefix) else {
             continue;
         };
-        let look = (!w.has("HIDDEN") && !w.parent.is_some_and(|p| skipped[p]))
-            .then(|| look(name, w))
-            .flatten();
-        let Some(look) = look else {
+        if hidden(w) || w.parent.is_some_and(|p| skipped[p]) || each(c, name, w).is_none() {
             skipped[i] = true;
-            continue;
-        };
-        if !w.has("SEE_THRU") {
-            draw_window(c, hud, w, &look);
         }
     }
 }
+/// `MessageBoxYesNo`/`MessageBoxOk` and the logo `QuitMessageBoxYesNo`
+/// (`GameWindowManager::gogoMessageBox`): the title and message, Yes at the Ok
+/// button's place and No at Cancel's, or Ok alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessageBox {
+    /// `MessageBox.wnd:` or `QuitMessageBox.wnd:`.
+    pub prefix: &'static str,
+    pub title: String,
+    pub message: String,
+    pub yes_no: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Answer {
+    Yes,
+    No,
+    Ok,
+}
+impl MessageBox {
+    pub fn new(
+        bar: &rsage_scenario::templates::ControlBar,
+        quit: bool,
+        title: &str,
+        message: &str,
+        yes_no: bool,
+    ) -> Self {
+        Self {
+            prefix: if quit {
+                "QuitMessageBox.wnd:"
+            } else {
+                "MessageBox.wnd:"
+            },
+            title: bar_label(bar, title).to_owned(),
+            message: bar_label(bar, message).to_owned(),
+            yes_no,
+        }
+    }
+    /// The shown buttons: name, rectangle and answer.
+    fn buttons(
+        &self,
+        bar: &rsage_scenario::templates::ControlBar,
+    ) -> Vec<(&'static str, [f32; 4], Answer)> {
+        let at = |name: &str| bar_window(bar, &format!("{}{name}", self.prefix)).map(rect);
+        let mut buttons = vec![];
+        if self.yes_no {
+            buttons.extend(at("ButtonOk").map(|r| ("ButtonYes", r, Answer::Yes)));
+            buttons.extend(at("ButtonCancel").map(|r| ("ButtonNo", r, Answer::No)));
+        } else {
+            buttons.extend(at("ButtonOk").map(|r| ("ButtonOk", r, Answer::Ok)));
+        }
+        buttons
+    }
+    pub fn draw(&self, c: &mut Canvas, skin: &Skin) {
+        let buttons = self.buttons(skin.bar);
+        draw_layout_with(
+            c,
+            skin.bar,
+            self.prefix,
+            |w| {
+                let short = w.name.strip_prefix(self.prefix).unwrap_or_default();
+                if short.starts_with("Button") {
+                    !buttons.iter().any(|(n, ..)| *n == short)
+                } else {
+                    w.has("HIDDEN")
+                }
+            },
+            |c, name, w| {
+                let look = Look {
+                    text: match name {
+                        "StaticTextTitle" => Some(self.title.clone()),
+                        "StaticTextMessage" => Some(self.message.clone()),
+                        _ => None,
+                    },
+                    rect: buttons
+                        .iter()
+                        .find(|(n, ..)| *n == name)
+                        .map(|(_, r, _)| *r),
+                    ..Look::default()
+                };
+                if !w.has("SEE_THRU") {
+                    draw_window(c, skin, w, &look);
+                }
+                Some(())
+            },
+        );
+    }
+    /// The answer under the cursor; the modal box keeps every other click.
+    pub fn hit(
+        &self,
+        bar: &rsage_scenario::templates::ControlBar,
+        cursor: [f32; 2],
+    ) -> Option<Answer> {
+        self.buttons(bar)
+            .into_iter()
+            .find(|(_, r, _)| inside(cursor, *r))
+            .map(|(.., a)| a)
+    }
+}
 /// The window's default draw function for its type and `IMAGE` status.
-fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
+pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
     let at = look.rect.unwrap_or_else(|| rect(w));
     let state = if !w.has("ENABLED") || look.disabled {
         State::Disabled
@@ -580,7 +740,7 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
     let text = look
         .text
         .clone()
-        .or_else(|| w.text.as_deref().map(|t| label(hud.player, t).to_owned()));
+        .or_else(|| w.text.as_deref().map(|t| bar_label(hud.bar, t).to_owned()));
     let text_colors = |i: usize| {
         look.colors
             .unwrap_or([w.text_colors[i], w.text_colors[i + 1]])
@@ -622,7 +782,7 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
             }
             if let Some(text) = text.filter(|t| !t.is_empty()) {
                 // drawButtonText: centered on the button.
-                let font = window_font(hud.player, w);
+                let font = bar_font(hud.bar, w);
                 let x = at[0] + at[2] / 2.0 - crate::text::width(&font, &text) / 2.0;
                 let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
                 c.text_dropped(x, y, &font, &text, text_colors(pair).map(rgba));
@@ -639,7 +799,7 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
             }
             let pair = if state == State::Disabled { 2 } else { 0 };
             if let Some(text) = text {
-                static_text(c, hud.player, w, at, &text, text_colors(pair));
+                static_text(c, hud.bar, w, at, &text, text_colors(pair));
             }
         }
         "HORZSLIDER" => slider(c, hud, w, at, state, look.value),
@@ -662,7 +822,7 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
                 State::Hilite => 4,
             };
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                let font = window_font(hud.player, w);
+                let font = bar_font(hud.bar, w);
                 let x = at[0] + at[3] / py * px;
                 let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
                 c.text_dropped(x, y, &font, &text, text_colors(pair).map(rgba));
@@ -684,7 +844,7 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
 /// `W3DCommandBarHelpPopupDraw`: Helpbox-top at the top and Helpbox-bottom at the
 /// bottom at their pixel heights, Helpbox-middle repeated between them with the last
 /// piece clipped; a window too short for a middle stacks the top on the bottom.
-fn help_popup(c: &mut Canvas, hud: &Hud, [x, y, w, h]: [f32; 4]) {
+fn help_popup(c: &mut Canvas, hud: &Skin, [x, y, w, h]: [f32; 4]) {
     let (Some(top), Some(bottom), Some(middle)) = (
         hud.art("Helpbox-top"),
         hud.art("Helpbox-bottom"),
@@ -719,7 +879,7 @@ fn help_popup(c: &mut Canvas, hud: &Hud, [x, y, w, h]: [f32; 4]) {
 }
 /// `W3DGadgetPushButtonImageDrawThree`: images keep their pixel widths at any display
 /// size while the window stretches.
-fn three_piece(c: &mut Canvas, [x, y, w, h]: [f32; 4], [left, middle, right]: [Region; 3]) {
+pub fn three_piece(c: &mut Canvas, [x, y, w, h]: [f32; 4], [left, middle, right]: [Region; 3]) {
     let [px, _] = crate::text::pixel();
     let [lw, mw, rw] = [left, middle, right].map(|r| r.size[0] * px);
     let (left_end, right_start) = (x + lw, x + w - rw);
@@ -747,15 +907,15 @@ fn three_piece(c: &mut Canvas, [x, y, w, h]: [f32; 4], [left, middle, right]: [R
 }
 /// `drawStaticTextText`: wrapped at the width less 10 pixels, centered or at the
 /// 7 pixel left margin, and centered vertically.
-fn static_text(
+pub fn static_text(
     c: &mut Canvas,
-    player: &Playback,
+    bar: &rsage_scenario::templates::ControlBar,
     w: &Window,
     [x, y, width, height]: [f32; 4],
     text: &str,
     colors: [[u8; 4]; 2],
 ) {
-    let font = window_font(player, w);
+    let font = bar_font(bar, w);
     let [px, _] = crate::text::pixel();
     let lines = crate::text::wrap(&font, text, width - 10.0 * px);
     let line = crate::text::height(&font);
@@ -772,7 +932,7 @@ fn static_text(
 /// `W3DGadgetHorizontalSliderImageDraw`: square boxes of the fill image's width times
 /// the display scale, two pixels apart and centered, filled up to the position, over
 /// a row of hilite boxes while moused over.
-fn slider(c: &mut Canvas, hud: &Hud, w: &Window, at: [f32; 4], state: State, value: f32) {
+fn slider(c: &mut Canvas, hud: &Skin, w: &Window, at: [f32; 4], state: State, value: f32) {
     let image = |data: &[rsage_assets::wnd::DrawData], i: usize| {
         data.get(i)
             .and_then(|d| d.image.as_deref())
@@ -819,12 +979,31 @@ fn slider(c: &mut Canvas, hud: &Hud, w: &Window, at: [f32; 4], state: State, val
 /// to Game. Save and load is not ported, so its button stays disabled; Exit and
 /// Restart skip their confirmation boxes.
 fn quit_menu(c: &mut Canvas, hud: &Hud) {
-    draw_layout(c, hud, QUIT, |name, _| {
-        Some(Look {
-            disabled: name == "ButtonSaveLoad",
-            ..Look::default()
-        })
-    });
+    let skin = hud.skin();
+    let windows = hud.transitions.map(|(_, w)| w);
+    draw_layout_with(
+        c,
+        skin.bar,
+        QUIT,
+        |w| {
+            windows
+                .and_then(|o| o.hidden.get(&w.name).copied())
+                .unwrap_or_else(|| w.has("HIDDEN"))
+        },
+        |c, name, w| {
+            let look = Look {
+                disabled: name == "ButtonSaveLoad",
+                ..Look::default()
+            };
+            if !w.has("SEE_THRU") {
+                draw_window(c, &skin, w, &look);
+            }
+            Some(())
+        },
+    );
+    if let Some((handler, _)) = hud.transitions {
+        handler.draw(c, &skin);
+    }
 }
 pub fn quit_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
     for (name, action) in [
@@ -894,13 +1073,13 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
         .collect()
 }
 /// A skirmish slot's name (`GameSlot::getName`): an AI's difficulty, else the
-/// scenario's player name.
+/// lobby's player name, else the scenario's.
 fn slot_name(
     bar: &rsage_scenario::templates::ControlBar,
     p: &rsage_sim::players::Player,
 ) -> String {
     if p.kind != rsage_sim::players::Kind::Computer {
-        return p.name.clone();
+        return p.display_name.clone().unwrap_or_else(|| p.name.clone());
     }
     let key = match p.difficulty {
         rsage_sim::scripts::Difficulty::Easy => "GUI:EasyAI",
@@ -924,7 +1103,7 @@ pub(crate) fn player_name(
 fn diplomacy(c: &mut Canvas, hud: &Hud) {
     let rows = diplomacy_rows(hud.player);
     let black = [0, 0, 0, 255];
-    draw_layout(c, hud, DIPLOMACY, |name, _| {
+    draw_layout(c, &hud.skin(), DIPLOMACY, |name, _| {
         // Without GameSpy both page buttons and the solo and buddy pages hide.
         if matches!(
             name,
@@ -979,8 +1158,12 @@ pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action>
 /// voice, music order, matching Audio's preferences.
 const OPTIONS: &str = "OptionsMenu.wnd:";
 const SLIDERS: [&str; 3] = ["SliderSFXVolume", "SliderVoiceVolume", "SliderMusicVolume"];
-pub fn volume_at(player: &Playback, index: usize, cursor: [f32; 2]) -> Option<f32> {
-    let w = window(player, &format!("{OPTIONS}{}", SLIDERS.get(index)?))?;
+pub fn volume_at(
+    bar: &rsage_scenario::templates::ControlBar,
+    index: usize,
+    cursor: [f32; 2],
+) -> Option<f32> {
+    let w = bar_window(bar, &format!("{OPTIONS}{}", SLIDERS.get(index)?))?;
     let [x, _, width, _] = rect(w);
     Some(((cursor[0] - x) / width).clamp(0.0, 1.0))
 }
@@ -1032,14 +1215,14 @@ pub struct Options {
     pub volumes: [f32; 3],
     pub controls: Controls,
 }
-pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
+pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f32; 2]) -> Action {
     for (i, name) in SLIDERS.iter().enumerate() {
-        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
-            return Action::Volume(i, volume_at(player, i, cursor).unwrap_or(0.0));
+        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+            return Action::Volume(i, volume_at(bar, i, cursor).unwrap_or(0.0));
         }
     }
     for (i, name) in CHECKS.iter().enumerate() {
-        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
             return Action::Check(i);
         }
     }
@@ -1048,7 +1231,7 @@ pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
         ("ButtonBack", Action::CancelOptions),
         ("ButtonDefaults", Action::DefaultOptions),
     ] {
-        if window(player, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
             return action;
         }
     }
@@ -1057,8 +1240,8 @@ pub fn options_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
 /// OptionsMenu.wnd with its audio controls, the mouse mode check boxes and the
 /// common buttons: the video and network panels, the scroll speed slider, the other
 /// check boxes, combo boxes and the version label are not ported and stay hidden.
-fn options(c: &mut Canvas, hud: &Hud, values: &Options) {
-    draw_layout(c, hud, OPTIONS, |name, w| {
+pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
+    draw_layout(c, skin, OPTIONS, |name, w| {
         let check = CHECKS.iter().position(|c| *c == name);
         if matches!(
             name,
@@ -1513,7 +1696,7 @@ fn under_construction(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<T
         let text = printf(format, &[f64::from(site.percent)]);
         draw_window(
             c,
-            hud,
+            &hud.skin(),
             w,
             &Look {
                 text: Some(text),
@@ -1740,7 +1923,7 @@ fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     let text = printf(format, &[f64::from(p.money)]);
     draw_window(
         c,
-        hud,
+        &hud.skin(),
         w,
         &Look {
             text: Some(text),
@@ -1850,7 +2033,7 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
                 text: Some(text.to_owned()),
                 ..Look::default()
             };
-            draw_window(c, hud, w, &look);
+            draw_window(c, &hud.skin(), w, &look);
         }
     };
     if let Some(rank) = rank {
@@ -1920,7 +2103,7 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
                     .contains_key(&t.to_ascii_lowercase())
             })
     }) {
-        draw_window(c, hud, w, &Look::default());
+        draw_window(c, &hud.skin(), w, &Look::default());
     }
 }
 
@@ -1947,7 +2130,7 @@ fn build_tooltip(c: &mut Canvas, hud: &Hud, tip: &Tooltip) {
         rect: Some([px, py - diff, pw, ph + diff]),
         ..Look::default()
     };
-    draw_window(c, hud, parent, &parent_look);
+    draw_window(c, &hud.skin(), parent, &parent_look);
     let mut child = |name: &str, text: &str, grow: f32| {
         if let Some(w) = window(player, &format!("{POPUP}{name}")) {
             let [x, y, width, height] = rect(w);
@@ -1956,7 +2139,7 @@ fn build_tooltip(c: &mut Canvas, hud: &Hud, tip: &Tooltip) {
                 rect: Some([x, y - diff, width, height + grow]),
                 ..Look::default()
             };
-            draw_window(c, hud, w, &look);
+            draw_window(c, &hud.skin(), w, &look);
         }
     };
     child("StaticTextName", &tip.name, 0.0);
@@ -2104,31 +2287,27 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
 }
 
 /// `GUI:Victory` or `GUI:Defeat` once the local player's match is decided.
-fn outcome(c: &mut Canvas, player: &Playback) {
-    let (Some(report), Some(local)) = (player.world.core().victory_report(), player.local) else {
+/// The end-of-game message window the scripts opened (`ScriptActions::doVictory`,
+/// `doDefeat`, `doLocalDefeat`): Victorious.wnd, Defeat.wnd, LocalDefeat.wnd or
+/// ObserverQuit.wnd over the game.
+fn ending(c: &mut Canvas, hud: &Hud) {
+    use rsage_sim::scripts::Outcome;
+    let Some((outcome, _)) = hud
+        .player
+        .world
+        .core()
+        .script_engine()
+        .and_then(|e| e.ending.window)
+    else {
         return;
     };
-    let label = if report.winners.contains(&local) {
-        "gui:victory"
-    } else if report.defeated.iter().any(|(p, _)| *p == local) {
-        "gui:defeat"
-    } else {
-        return;
+    let prefix = match outcome {
+        Outcome::Victory => "Victorious.wnd:",
+        Outcome::Defeat => "Defeat.wnd:",
+        Outcome::LocalDefeat => "LocalDefeat.wnd:",
+        Outcome::Observer => "ObserverQuit.wnd:",
     };
-    let text = player
-        .control_bar
-        .text
-        .get(label)
-        .map_or(label, String::as_str);
-    // Not a stock window: the Title header template's font, centered.
-    let font = player
-        .control_bar
-        .header_fonts
-        .get("Title")
-        .map(|f| crate::text::adjust(f, player.control_bar.font_adjustment))
-        .unwrap_or_else(|| language_font(player, "DefaultWindowFont", false));
-    let x = (crate::render::WIDTH - crate::text::width(&font, text)) / 2.0;
-    c.text_dropped(x, 180.0, &font, text, TEXT);
+    draw_layout(c, &hud.skin(), prefix, |_, _| Some(Look::default()));
 }
 
 /// Health bars over the selection and the moused-over object, and the drag box.
@@ -2848,17 +3027,20 @@ mod tests {
         });
         for i in 0..3 {
             assert_eq!(
-                options_hit_test(&player, [200.0, i as f32 * 40.0 + 10.0]),
+                options_hit_test(&player.control_bar, [200.0, i as f32 * 40.0 + 10.0]),
                 Action::Volume(i, 0.5)
             );
-            assert_eq!(volume_at(&player, i, [0.0; 2]), Some(0.0));
-            assert_eq!(volume_at(&player, i, [400.0; 2]), Some(1.0));
+            assert_eq!(volume_at(&player.control_bar, i, [0.0; 2]), Some(0.0));
+            assert_eq!(volume_at(&player.control_bar, i, [400.0; 2]), Some(1.0));
         }
         assert_eq!(
-            options_hit_test(&player, [150.0, 210.0]),
+            options_hit_test(&player.control_bar, [150.0, 210.0]),
             Action::AcceptOptions
         );
-        assert_eq!(options_hit_test(&player, [700.0, 500.0]), Action::Panel);
+        assert_eq!(
+            options_hit_test(&player.control_bar, [700.0, 500.0]),
+            Action::Panel
+        );
     }
     #[test]
     fn interface_strings_format_like_the_original() {

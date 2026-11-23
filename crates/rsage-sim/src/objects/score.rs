@@ -25,11 +25,7 @@ impl World {
     /// `ScoreKeeper::calculateScore`: 100 a unit or building built or destroyed (other
     /// players' only), plus the money earned.
     pub fn calculate_score(&self, player: u32) -> i32 {
-        let earned = self
-            .construction
-            .as_ref()
-            .and_then(|c| c.report.players.get(&player))
-            .map_or(0, |p| p.earned as i32);
+        let earned = self.money_earned(player);
         let Some(s) = self.scores.get(&player) else {
             return earned;
         };
@@ -41,6 +37,17 @@ impl World {
             .map(|(_, n)| n)
             .sum();
         s.units_built * 100 + earned + s.buildings_built * 100 + destroyed * 100
+    }
+    /// The player's ScoreKeeper, once anything scored.
+    pub fn score(&self, player: u32) -> Option<&ScoreKeeper> {
+        self.scores.get(&player)
+    }
+    /// `ScoreKeeper::getTotalMoneyEarned`.
+    pub fn money_earned(&self, player: u32) -> i32 {
+        self.construction
+            .as_ref()
+            .and_then(|c| c.report.players.get(&player))
+            .map_or(0, |p| p.earned as i32)
     }
     /// The scoring class of a template: Some(true) a building, Some(false) a unit;
     /// `extra` is SCORE_CREATE or SCORE_DESTROY.

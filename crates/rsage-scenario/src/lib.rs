@@ -5,6 +5,7 @@ mod construction;
 mod definitions;
 pub mod expect;
 pub mod factory;
+pub mod lobby;
 pub mod map_objects;
 pub mod ocl;
 pub mod pathfinding;
@@ -53,6 +54,10 @@ pub struct Prepared {
     pub control_bar: templates::ControlBar,
     /// Each skirmish slot's player and PlayerTemplate.
     pub player_templates: Vec<(u32, String)>,
+    /// The resolved lobby: each slot's side, start, color and team.
+    pub seats: Vec<Seat>,
+    /// Each skirmish player's house color (`MultiplayerColor` RGBColor).
+    pub colors: Vec<(u32, [i32; 3])>,
 }
 
 /// A skirmish lobby (GameInfo): the starting cash and each slot's player, PlayerTemplate
@@ -62,14 +67,27 @@ pub struct Prepared {
 pub struct Skirmish {
     pub money: u32,
     pub players: Vec<Slot>,
+    /// GameInfo `m_superweaponRestriction`: one of each superweapon type at a time.
+    #[serde(default)]
+    pub superweapon_limit: bool,
 }
-#[derive(Debug, Clone, serde::Deserialize)]
+/// One occupied lobby slot (GameSlot). An absent template, start or color is the
+/// lobby's Random choice, which `lobby::resolve` settles with the scenario seed.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
     pub player: u32,
-    pub template: String,
+    /// The human slot's lobby name (`TextEntryPlayerName`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
     /// 1-based: the `Player_N_Start` and `Player_N_Rally` waypoints.
-    pub start: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
+    /// A `MultiplayerColor` index in definition order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<usize>,
     /// A computer (skirmish AI) slot; otherwise human.
     #[serde(default)]
     pub ai: bool,
@@ -77,12 +95,24 @@ pub struct Slot {
     #[serde(default)]
     pub difficulty: SkirmishDifficulty,
     /// Equal nonnegative team numbers ally occupied slots; absent or -1 is solo.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<i32>,
+}
+/// A lobby slot with its random choices settled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seat {
+    pub player: u32,
+    pub name: Option<String>,
+    pub template: String,
+    pub start: u32,
+    pub color: usize,
+    pub ai: bool,
+    pub difficulty: SkirmishDifficulty,
     pub team: Option<i32>,
 }
 
 /// Easy/Hard/Brutal labels in the original skirmish lobby.
-#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkirmishDifficulty {
     Easy,
@@ -134,6 +164,26 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         None => None,
     };
     let mut store = templates::Store::new(vfs)?;
+    // GameLogic::startNewGame: the lobby's random sides, colors and start spots.
+    let seats = match &skirmish {
+        Some(lobby) => {
+            let map = header
+                .pointer("/terrain/map")
+                .and_then(|m| m.as_str())
+                .ok_or_else(|| Error("a skirmish needs terrain".into()))?;
+            let waypoints = map_objects::waypoints(vfs, map)?;
+            let starts: Vec<Option<[f32; 2]>> = (1..=lobby::MAX_SLOTS)
+                .map(|i| waypoints.get(&format!("Player_{i}_Start")))
+                .take_while(Option::is_some)
+                .map(|p| p.map(|p| [p[0], p[1]]))
+                .collect();
+            let seed = header.get("seed").and_then(|s| s.as_u64()).unwrap_or(0) as u32;
+            let colors = store.multiplayer_colors().len();
+            store.superweapon_restriction = u32::from(lobby.superweapon_limit);
+            lobby::resolve(&lobby.players, &store.factions(), colors, &starts, seed)?
+        }
+        None => vec![],
+    };
     if header.get("schema_version").and_then(|v| v.as_u64()) != Some(2) {
         return Err(Error("scenarios are schema-2 object worlds".into()));
     }
@@ -149,7 +199,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         // Player::init: the PlayerTemplate's StartMoney, else the lobby's starting cash.
         let mut starts = vec![];
         let mut start_money = vec![];
-        for slot in skirmish.iter().flat_map(|s| &s.players) {
+        for slot in &seats {
             let lobby = skirmish.as_ref().unwrap().money;
             if slot.player == 0
                 || slot.player >= rsage_sim::objects::MAP_PLAYER_BASE
@@ -213,12 +263,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let mut ai_rules = None;
         let mut team_specs = vec![];
         let mut triggers = None;
-        if let Some(lobby) = &skirmish {
+        if skirmish.is_some() {
             // GameLogic::startNewGame: every multiplayer/skirmish game plays to
             // VICTORY_NOBUILDINGS.
             source.victory = true;
             let map = &source.terrain.as_ref().unwrap().map;
-            let game = players::skirmish(vfs, map, &store, &lobby.players)?;
+            let game = players::skirmish(vfs, map, &store, &seats)?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
                 let (rules, build_list, gatherers, base_defense) =
                     store.skirmish_ai(&p.side, p.difficulty)?;
@@ -763,9 +813,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         initial
             .enable_temp_weapons(store.temp_weapons())
             .map_err(Error)?;
-        let sciences: Vec<(u32, Vec<String>, i32)> = skirmish
+        let sciences: Vec<(u32, Vec<String>, i32)> = seats
             .iter()
-            .flat_map(|s| &s.players)
             .map(|slot| {
                 let (intrinsic, points) = store.player_sciences(&slot.template);
                 (slot.player, intrinsic, points)
@@ -786,11 +835,17 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let tick_limit = source.tick_limit;
         let initial: World = initial.into();
         expect::validate(&expectations, &initial, tick_limit)?;
-        let player_templates = skirmish
+        let player_templates = seats
             .iter()
-            .flat_map(|s| &s.players)
             .map(|slot| (slot.player, slot.template.clone()))
             .collect();
+        let palette = store.multiplayer_colors();
+        let colors: Vec<_> = seats
+            .iter()
+            .filter_map(|s| palette.get(s.color).map(|c| (s.player, c.rgb)))
+            .collect();
+        let mut control_bar = control_bar;
+        control_bar.house_colors = colors.iter().copied().collect();
         Ok(Prepared {
             tick_limit,
             initial,
@@ -801,6 +856,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_objects: map_count,
             control_bar,
             player_templates,
+            seats,
+            colors,
         })
     }
 }

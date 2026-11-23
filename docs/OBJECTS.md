@@ -155,8 +155,17 @@ re-baselined.
 
 ## Skirmish start
 
-A scenario's `skirmish` table is the lobby: starting cash and, per slot, a player, a
-PlayerTemplate and a 1-based start position. As `placeNetworkBuildingsForPlayer` /
+A scenario's `skirmish` table is the lobby ([VIEWER](VIEWER.md#game-shell) writes one):
+starting cash, the superweapon limit and, per slot, a player, the human's name, a
+PlayerTemplate, a 1-based start position, a `MultiplayerColor` and a team. An absent
+template, start or color is Random: `lobby::resolve` follows
+`populateRandomSideAndColor` and `populateRandomStartPosition` with the scenario seed
+(teammates start near their team's first position, others farthest from the taken
+ones). Equal teams are allies (`startNewGame`), and with two or more teams
+MultiplayerScripts.scb's first list joins the neutral side's scripts. Each slot's color
+recolors its models. The superweapon limit makes `DeterminedBySuperweaponRestriction`
+templates one at a time, counting `MaxSimultaneousLinkKey` siblings together
+(`Player::canBuildMoreOfType`). As `placeNetworkBuildingsForPlayer` /
 `placeObjectAtPosition` do, the StartingBuilding is created on `Player_N_Start` (ground
 height, PlacementViewAngle) and each set StartingUnit0..9 goes to `findPositionAround`
 the `Player_N_Rally` waypoint, else half the building's bounding-sphere radius south
@@ -167,8 +176,8 @@ construction exist; the building's power counts at once. Their `onBuildComplete`
 effects (special powers, supply centers, granted upgrades, weapon locks) run as the
 host enables those systems; player stats are a boundary. Tournament Desert has no rally
 waypoints. Evidence: `skirmish::skirmish_start` checks the start objects; the playable
-skirmish is a game against the stock-script USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
-Not ported: the lobby's player colors and superweapon limit.
+skirmish is a game against the stock-script USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building));
+`lobby::tests` cover the random choices (source-derived).
 
 ## Message and frame loop
 

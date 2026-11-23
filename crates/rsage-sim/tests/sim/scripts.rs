@@ -26,6 +26,7 @@ fn world() -> World {
         id,
         name: name.into(),
         key: name.into(),
+        display_name: None,
         faction: String::new(),
         side: String::new(),
         kind: Kind::Computer,

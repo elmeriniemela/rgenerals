@@ -17,6 +17,6 @@ machine-readable report.
 | `rsage assets animation <clip> [--model <w3d>] [--frame F]` | Sample a raw animation's pose |
 | `rsage sim factory [--frames N]` | Create every stock template in one world; ported and stub counts per module type |
 | `rsage sim run <scenario> [--notes]` | Run a scenario (an exported viewer session) to its tick limit; `--notes` lists reached unported boundaries |
-| `rsage-viewer <scenario> [--paused] [--export <file>]` | Play a scenario (`scenarios/skirmish-play*.json`); keeps the latest session in `--export`. User only; controls in [VIEWER](VIEWER.md) |
+| `rsage-viewer [scenario] [--paused] [--export <file>]` | Play a scenario (`scenarios/skirmish-play*.json`), or without one open the [game shell](VIEWER.md#game-shell); keeps the latest session in `--export`. User only; controls in [VIEWER](VIEWER.md) |
 
 `cargo build --profile profiling` keeps symbols for external profilers such as `perf`.

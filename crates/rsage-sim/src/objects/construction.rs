@@ -508,7 +508,8 @@ impl World {
             && spec.maximum > 0
             && self
                 .objects()
-                .filter(|o| o.actor.player == player && o.template == template)
+                .filter(|o| o.actor.player == player && !Self::effectively_dead(o))
+                .filter(|o| self.same_type(template, o.template))
                 .count()
                 >= spec.maximum as usize
         {

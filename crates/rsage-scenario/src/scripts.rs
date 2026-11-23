@@ -3,7 +3,7 @@
 //! and the conditions/actions the sim ports by their parameters; every other one
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
-use rsage_sim::scripts::{Action, Comparison, Condition, Difficulty, Group, List, Script};
+use rsage_sim::scripts::{Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script};
 
 /// Scripts.h THIS_TEAM.
 const THIS_TEAM: &str = "<This Team>";
@@ -96,6 +96,9 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             None => Condition::False,
         },
         "TIMER_EXPIRED" => Condition::TimerExpired { counter: s(0) },
+        "MULTIPLAYER_ALLIED_VICTORY" => Condition::LocalAlliedVictory,
+        "MULTIPLAYER_ALLIED_DEFEAT" => Condition::LocalAlliedDefeat,
+        "MULTIPLAYER_PLAYER_DEFEAT" => Condition::LocalDefeat,
         "MUSIC_TRACK_HAS_COMPLETED" => Condition::MusicCompleted {
             track: s(0),
             times: int(1),
@@ -451,6 +454,19 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         }
         "DRAW_SKYBOX_BEGIN" | "DRAW_SKYBOX_END" => Action::DrawSkyBox {
             draw: ACTIONS[a.kind].value.ends_with("BEGIN"),
+        },
+        "SPEECH_PLAY" => Action::SpeechPlay {
+            dialog: s(0),
+            overlap: int(1) != 0,
+        },
+        "VICTORY" => Action::EndGame {
+            outcome: Outcome::Victory,
+        },
+        "DEFEAT" => Action::EndGame {
+            outcome: Outcome::Defeat,
+        },
+        "LOCALDEFEAT" => Action::EndGame {
+            outcome: Outcome::LocalDefeat,
         },
         name => Action::Unported { name: name.into() },
     }

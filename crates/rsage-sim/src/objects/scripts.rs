@@ -68,6 +68,23 @@ impl World {
         let Some(mut engine) = self.scripts.take() else {
             return;
         };
+        // ScriptEngine::update: the close-window and end-game countdowns, then no
+        // script runs while the game is ending.
+        let ending = &mut engine.ending;
+        if let Some(t) = ending.close_timer.as_mut().filter(|t| **t > 0) {
+            *t -= 1;
+            if *t < 1 {
+                ending.window = None;
+                ending.close_timer = None;
+            }
+        }
+        if let Some(t) = ending.end_timer.as_mut().filter(|t| **t > 0) {
+            *t -= 1;
+        }
+        if ending.end_timer.is_some() {
+            self.scripts = Some(engine);
+            return;
+        }
         for c in engine.counters.iter_mut().filter(|c| c.timer) {
             if c.value >= 0 {
                 c.value -= 1;
@@ -172,6 +189,16 @@ impl World {
             self.boundary(0, format!("script: unported {note}"));
             engine.unported.push((note, self.tick));
         }
+    }
+    /// ThePlayerList->getLocalPlayer() when it plays (not the replay observer).
+    pub fn local_player(&self) -> Option<u32> {
+        let registry = self.players.as_ref()?;
+        registry
+            .players
+            .iter()
+            .find(|p| p.kind == crate::players::Kind::Human)
+            .filter(|p| p.faction != "FactionObserver")
+            .map(|p| p.id)
     }
     /// getPlayerFromAsciiString.
     fn script_player(&self, current: u32, side: &str) -> Option<u32> {
@@ -572,6 +599,9 @@ impl World {
             | Condition::SpecialPowerReady { .. } => {
                 unreachable!()
             }
+            Condition::LocalAlliedVictory => this.local_victory_state()[0],
+            Condition::LocalAlliedDefeat => this.local_victory_state()[1],
+            Condition::LocalDefeat => this.local_victory_state()[2],
             Condition::Unported { name } => return Eval::Unported(name.clone()),
         };
         if let Counted::Stale = counted {
@@ -939,6 +969,36 @@ impl World {
                     }
                 }
                 Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,
+                Action::SpeechPlay { dialog, .. } => {
+                    engine.speech.push((self.tick, dialog.clone()));
+                }
+                Action::EndGame { outcome } => {
+                    use crate::scripts::{FRAMES_TO_SHOW_WIN_LOSE_MESSAGE, Outcome};
+                    let tick = self.tick;
+                    let observer = self.local_player().is_none();
+                    let e = &mut engine.ending;
+                    // closeWindows: the open message window goes first.
+                    e.window = None;
+                    match outcome {
+                        Outcome::LocalDefeat => {
+                            e.local_defeat_shown = true;
+                            if !observer {
+                                e.window = Some((Outcome::LocalDefeat, tick));
+                            }
+                            e.close_timer = Some(FRAMES_TO_SHOW_WIN_LOSE_MESSAGE);
+                        }
+                        _ => {
+                            e.input_disabled = true;
+                            let shown = if observer || e.local_defeat_shown {
+                                Outcome::Observer
+                            } else {
+                                *outcome
+                            };
+                            e.window = Some((shown, tick));
+                            e.end_timer = Some(FRAMES_TO_SHOW_WIN_LOSE_MESSAGE);
+                        }
+                    }
+                }
                 Action::Unported { name } => self.script_boundary(engine, "action", name),
             }
         }

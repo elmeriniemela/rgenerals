@@ -109,6 +109,8 @@ pub struct ControlBar {
     pub no_dynamic_lights: std::collections::BTreeSet<String>,
     /// `MultiplayerColor` name -> `RGBColor` (0-255), the skirmish house colors.
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
+    /// Each lobby player's house color (its slot's `MultiplayerColor`).
+    pub house_colors: BTreeMap<u32, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
     pub move_hint: Option<String>,
     /// GameData `DownwindAngle` (GlobalData default -0.785): the rally flag's facing.
@@ -168,7 +170,11 @@ impl Default for InGameUi {
     }
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 47] = [
+const INTERFACE_TEXT: [&str; 51] = [
+    "GUI:QuitPopupTitle",
+    "GUI:QuitPopupMessage",
+    "GUI:RestartConfirmationTitle",
+    "GUI:RestartConfirmation",
     "GUI:PlayerAlive",
     "GUI:PlayerDead",
     "GUI:EasyAI",
@@ -221,19 +227,44 @@ const INTERFACE_TEXT: [&str; 47] = [
 ];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
 /// `ControlBarPopupDescription`), the options and quit menus and the diplomacy window.
-const LAYOUTS: [&str; 6] = [
+/// In game the quit menu's confirmation boxes (`QuitMessageBoxYesNo`,
+/// `MessageBoxYesNo`) and the end-of-game windows (`doVictory`, `doDefeat`,
+/// `doLocalDefeat`) load too.
+const LAYOUTS: [&str; 12] = [
     "window/menus/quitmenu.wnd",
     "window/diplomacy.wnd",
     "window/controlbar.wnd",
     "window/generalsexppoints.wnd",
     "window/controlbarpopupdescription.wnd",
     "window/menus/optionsmenu.wnd",
+    "window/menus/messagebox.wnd",
+    "window/menus/quitmessagebox.wnd",
+    "window/menus/victorious.wnd",
+    "window/menus/defeat.wnd",
+    "window/menus/localdefeat.wnd",
+    "window/menus/observerquit.wnd",
+];
+/// The shell's layouts: Shell::showShellMap(FALSE)'s BlankWindow backdrop, the main
+/// menu, the skirmish lobby and map list, the score screen, the options menu and
+/// both message boxes.
+pub const SHELL_LAYOUTS: [&str; 8] = [
+    "window/menus/blankwindow.wnd",
+    "window/menus/mainmenu.wnd",
+    "window/menus/skirmishgameoptionsmenu.wnd",
+    "window/menus/skirmishmapselectmenu.wnd",
+    "window/menus/scorescreen.wnd",
+    "window/menus/optionsmenu.wnd",
+    "window/menus/messagebox.wnd",
+    "window/menus/quitmessagebox.wnd",
 ];
 pub struct Store {
     pub(crate) catalog: Catalog,
     things: Things,
     globals: factory::Globals,
     templates: BTreeMap<String, ThingTemplate>,
+    /// GameLogic `m_superweaponRestriction` (the lobby's superweapon limit, 0 or 1):
+    /// the `MaxSimultaneousOfType` of `DeterminedBySuperweaponRestriction` templates.
+    pub superweapon_restriction: u32,
 }
 /// `SpecialPowerShortcutWinName`, `SpecialPowerShortcutButtonCount` and the slots of
 /// `SpecialPowerShortcutCommandSet` (`ControlBar::initSpecialPowershortcutBar`).
@@ -261,6 +292,7 @@ impl Store {
             things,
             globals,
             templates: Default::default(),
+            superweapon_restriction: 0,
         })
     }
     /// GameData veterancy tables (`WeaponBonus`, `HealthBonus_*`).
@@ -1114,9 +1146,32 @@ impl Store {
         }
         Ok(lists)
     }
+    /// The shell's interface data: the shell layouts instead of the control bar's,
+    /// no control bar schemes, and every generals.csf string (map names, colors,
+    /// sides and the menus' own labels).
+    pub fn shell_bar(&self, vfs: &VirtualFileSystem) -> ControlBar {
+        let mut bar = self.control_bar_layouts(vfs, &[], &SHELL_LAYOUTS);
+        bar.schemes.clear();
+        if let Some(strings) = vfs
+            .read("data/english/generals.csf")
+            .ok()
+            .and_then(|bytes| rsage_assets::csf::parse(&bytes).ok())
+        {
+            bar.text.extend(strings);
+        }
+        bar
+    }
     /// Host-only control bar data: each template's `CommandSet` slots and display names,
     /// and each button's translated `TextLabel`.
     pub fn control_bar(&self, vfs: &VirtualFileSystem, templates: &[ThingTemplate]) -> ControlBar {
+        self.control_bar_layouts(vfs, templates, &LAYOUTS)
+    }
+    fn control_bar_layouts(
+        &self,
+        vfs: &VirtualFileSystem,
+        templates: &[ThingTemplate],
+        layouts: &[&str],
+    ) -> ControlBar {
         let text = |v: &Value| match v {
             Value::Str(s) => Some(s.clone()),
             Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
@@ -1212,7 +1267,7 @@ impl Store {
                 Value::Tokens(t) => t.first().cloned(),
                 _ => None,
             });
-        for path in LAYOUTS {
+        for &path in layouts {
             let parsed = vfs
                 .read(path)
                 .ok()

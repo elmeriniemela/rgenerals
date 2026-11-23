@@ -137,6 +137,10 @@ pub struct Expectation {
     /// The music track the scripts last started (MUSIC_SET_TRACK).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<String>,
+    /// The end-of-game scripts' state: the open window (`victory`, `defeat`,
+    /// `local_defeat`, `observer`), `over` once MSG_CLEAR_GAME_DATA is sent, or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ending: Option<String>,
     /// Move sounds started (`AIInternalMoveToState::startMoveSound` calls).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_sounds: Option<u32>,
@@ -301,6 +305,7 @@ impl Checker {
                     && e.music
                         .as_ref()
                         .is_none_or(|m| music(world).is_some_and(|t| t == m))
+                    && e.ending.as_ref().is_none_or(|m| ending(world) == m)
                     && {
                         let s = world.core().sounding(e.object).unwrap_or_default();
                         e.move_sounds.is_none_or(|m| s.move_sounds == m)
@@ -354,6 +359,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.level.is_some()
                 || e.defeated.is_some()
                 || e.music.is_some()
+                || e.ending.is_some()
                 || e.move_sounds.is_some()
                 || e.turret_sound.is_some()
                 || e.inside.is_some()
@@ -387,6 +393,22 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
     Ok(())
 }
 
+fn ending(world: &World) -> &'static str {
+    use rsage_sim::scripts::Outcome;
+    let Some(e) = world.core().script_engine().map(|engine| &engine.ending) else {
+        return "none";
+    };
+    if e.game_over() {
+        return "over";
+    }
+    match e.window {
+        Some((Outcome::Victory, _)) => "victory",
+        Some((Outcome::Defeat, _)) => "defeat",
+        Some((Outcome::LocalDefeat, _)) => "local_defeat",
+        Some((Outcome::Observer, _)) => "observer",
+        None => "none",
+    }
+}
 fn music(world: &World) -> Option<&str> {
     let engine = world.core().script_engine()?;
     engine.music.as_ref().map(|m| m.track.as_str())
@@ -449,6 +471,7 @@ pub fn describe(world: &World, id: u32) -> String {
     if let Some(track) = music(world) {
         observed.push_str(&format!(" music {track}"));
     }
+    observed.push_str(&format!(" ending {}", ending(world)));
     if let Some(s) = world.core().sounding(id) {
         observed.push_str(&format!(
             " move sounds {} turret sound {}",

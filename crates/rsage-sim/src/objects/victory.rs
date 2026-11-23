@@ -154,6 +154,29 @@ impl World {
             },
         })
     }
+    /// `isLocalAlliedVictory`, `isLocalAlliedDefeat` and `isLocalDefeat`: an observer
+    /// (no local player) never wins or is defeated itself, and sees the allied defeat
+    /// once one alliance remains.
+    pub(super) fn local_victory_state(&self) -> [bool; 3] {
+        let Some(v) = &self.victory else {
+            return [false; 3];
+        };
+        let Some(local) = self.local_player().filter(|p| v.players.contains(p)) else {
+            return [false, v.single_alliance, false];
+        };
+        // hasAchievedVictory: a surviving player is the local one or its ally.
+        let achieved = v.single_alliance
+            && v.players.iter().any(|&p| {
+                !self.single_player_defeated(p)
+                    && (p == local
+                        || (self.player_allies(p, local) && self.player_allies(local, p)))
+            });
+        [
+            achieved,
+            v.single_alliance && !achieved,
+            v.defeated.contains_key(&local),
+        ]
+    }
     pub fn player_defeated(&self, player: u32) -> bool {
         self.victory
             .as_ref()

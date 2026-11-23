@@ -1,8 +1,9 @@
 # Scenario viewer
 
 There is one way to look at progress: play a skirmish (`scenarios/skirmish-play*.json`,
-D35). The viewer renders the scenario's map and units over the same authoritative
-`World` that `rsage sim run` steps (D29). Scenarios without a map are headless-only.
+D35), or set one up in the original [game shell](#game-shell). The viewer renders the
+scenario's map and units over the same authoritative `World` that `rsage sim run` steps
+(D29). Scenarios without a map are headless-only.
 
 ## User visual verification
 
@@ -10,6 +11,7 @@ From the repository root (the profile defaults to `artifacts/stock.json`):
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
+cargo run --release -p rsage-viewer    # the main menu
 # Extracted release package:
 ./rsage-viewer --profile <profile.json> scenarios/skirmish-play-usa.json --paused
 ```
@@ -113,15 +115,17 @@ infantry. A picked object with nothing specific to do is never a move target
 button in both schemes (GUICommandTranslator), and the windows eat the right button except
 for the radar.
 
-The quit menu is QuitMenu.wnd, the skirmish `fullQuitMenuLayout`. Options opens the
-options menu, Restart restarts the match, Exit leaves the viewer and Return to Game
-closes the menu. Save and load stays disabled because saving is not ported, and Exit
-and Restart skip their confirmation boxes. The diplomacy window is Diplomacy.wnd's
+The quit menu is QuitMenu.wnd, the skirmish `fullQuitMenuLayout`, opening and closing
+with its `QuitFull`/`QuitFullBack` transitions (refused while the end-game timer runs).
+Options opens the options menu and Return to Game closes the menu. Exit and Restart ask
+first in QuitMessageBox.wnd (`GUI:QuitPopupMessage`, `GUI:RestartConfirmation`); Exit
+ends the game to the score screen and Restart restarts the match. Save and load stays
+disabled because saving is not ported. The diplomacy window is Diplomacy.wnd's
 in-game page (`PopulateInGameDiplomacyPopup`). It has a row per occupied slot, drawn in
 the player's color: the name, the side's DisplayName, the team and the status, green
 alive or red defeated. An AI slot is named by its difficulty and has team `Team:AI`.
-The human slot shows the scenario's player name, since there are no lobby names or
-teams. Mute buttons stay hidden: the local player and AI players cannot be muted. As
+The human slot shows the lobby's player name (`Player::m_playerDisplayName`), else the
+scenario's. Mute buttons stay hidden: the local player and AI players cannot be muted. As
 without GameSpy, both page buttons hide. The buddy page is not ported.
 
 The quit, diplomacy and options menus draw from their WND data as
@@ -255,6 +259,49 @@ warehouses draw their W3DSupplyDraw crate pile beside the building, showing
 ceil(bones x boxes left / StartingBoxes) of its numbered `SupplyBonePrefix` bones. Map ObjectsList objects with
 a model draw too; trees and bushes use W3DTreeDraw ([TERRAIN](TERRAIN.md#trees-and-bushes)).
 
+## Game shell
+
+Without a scenario the viewer opens the original shell; with one it starts the game at
+once, as `-file` does. Either way a finished or exited game shows the score screen,
+then the main menu. The shell runs its windows at 30 frames per second with
+WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over BlankWindow.wnd's
+backdrop. Its options, career statistics and last lobby scenario live in `artifacts/`
+(`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
+
+- **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits
+  for a key or a mouse move before fading in; Single Player, Multiplayer and Load/Replay
+  slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
+  opens the options menu and Exit asks with QuitMessageBox.wnd. Campaign USA/GLA/China,
+  Challenge, Online, Network, Load, Replay and Credits draw and slide but are disabled.
+- **Skirmish lobby** (SkirmishGameOptionsMenu.wnd, `SkirmishGameOptionsMenuInit`):
+  the player name, eight slots (Open, Closed, Easy/Medium/Hard AI; `GameSlot::setState`
+  resets a slot's choices unless an AI only changes difficulty), each slot's color,
+  side (every playable PlayerTemplate, or Random), team and start, which a click on the
+  map preview also picks (`handleStartPositionSelection`). Starting cash, the
+  superweapon limit and the FPS limit (`reallyDoStart`: past 60 none, at least 15)
+  are saved with the slots. Select Map opens SkirmishMapSelectMenu.wnd: MapCache.ini's
+  multiplayer maps grouped by player count, the official ones starred. The preview is
+  the map's TGA letterboxed by `findDrawPositions`, with start buttons, tech building
+  and supply markers and a skinny border. Start refuses too many players
+  (`GUI:TooManyPlayers`) or a missing map (`GUI:CantFindMap`), then writes the lobby
+  as a skirmish scenario whose Random choices `lobby::resolve` settles with the seed.
+  A scenario the loader cannot prepare (the GLA Stealth general's supply stash grants
+  unported temporary stealth) stays in the lobby with `GUI:ErrorStartingGame`.
+- **Score screen** (ScoreScreen.wnd, skirmish `ScoreScreenInit`): a row per player in
+  score order (`std::map` order, with its tie `adder`) with units, buildings and money
+  counts, the side's score music, and the career `updateSkirmishBattleHonors`: wins,
+  losses and streaks, the apocalypse, battle tank, air wing, blitz and endurance honors,
+  shown in the lobby's honor list (`populateSkirmishBattleHonors`).
+
+Evidence: local integration `shell::tests::installed_shell_reaches_a_skirmish_and_scores_it`
+drives the stock shell from the first key to a prepared lobby scenario and a scored
+victory; source-derived `shell::tests` and `transition::tests` cover the map cache,
+letterboxing, slot states and transitions.
+
+Not ported: the ShellMapMD shell map behind the menus, campaigns, the Generals
+Challenge, online and network play, loading saves, replays, credits, the War School
+advice, tooltips, chat, user maps and dragging a list's scroll thumb.
+
 ## Host/core boundary
 
 `rsage-scenario` shares profile verification, definitions, JSON parsing, initial
@@ -344,8 +391,11 @@ of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECO
 meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with the stock `ColorBlue` for you and
 `ColorRed` for other skirmish players; map players keep their materials, `ZHC` palette
 textures are not remapped, and selection still brightens the whole model.
-`GUI:Victory`/`GUI:Defeat`
-shows once the local player's match is decided.
+The end-of-game scripts' windows draw over the game: Victorious.wnd, Defeat.wnd,
+LocalDefeat.wnd (the local player lost while others play on) or ObserverQuit.wnd
+([SCRIPTS](SCRIPTS.md#victory-conditions)); while one shows, input is off
+(`doDisableInput`), and when the end-game timer sends MSG_CLEAR_GAME_DATA the game ends
+to the score screen. SPEECH_PLAY dialog events play as the local player's speech.
 
 The radar follows `W3DRadar`. Its 128x128 terrain image is built once per map
 (`buildTerrainTexture`). Each texel averages the 3x3 neighbouring samples of the source
@@ -416,8 +466,8 @@ Boundaries: glyphs are unhinted rather than GDI's hinted ones; no tooltip delay,
 tooltip highlight sweep or window animation; the beacon button only draws;
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; military subtitles, popup messages, named timers,
-observer and OCL-timer windows, the scroll-speed and video options and the game shell (main menus, skirmish lobby, score
-screen, chat) are not ported. `Drawable::drawIconUI` draws,
+observer and OCL-timer windows, the scroll-speed and video options and chat are not
+ported ([Game shell](#game-shell) for the menus). `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
 healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
 the local player's ammo and container pips (`getContainerPipsToShow`: green for

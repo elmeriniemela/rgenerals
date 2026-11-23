@@ -182,10 +182,12 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
         return;
     };
     let store = rsage_scenario::templates::Store::new(vfs).unwrap();
-    let slot = |player, start, ai| rsage_scenario::Slot {
+    let slot = |player, start, ai| rsage_scenario::Seat {
         player,
+        name: None,
         template: "FactionAmerica".into(),
         start,
+        color: player as usize,
         ai,
         difficulty: Default::default(),
         team: None,

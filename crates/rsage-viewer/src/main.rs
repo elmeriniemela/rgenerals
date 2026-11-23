@@ -22,11 +22,13 @@ mod road;
 mod scene;
 mod scorch;
 mod shadow;
+mod shell;
 mod sounds;
 mod sway;
 mod terrain;
 mod text;
 mod tracks;
+mod transition;
 mod tree;
 mod ui_art;
 mod water;
@@ -51,9 +53,13 @@ use winit::{
 };
 
 #[derive(Parser)]
-#[command(about = "Live scenario viewer: the scenario's map and units over the shared simulation")]
+#[command(
+    about = "Live viewer: the game shell, or a scenario's map and units over the shared simulation"
+)]
 struct Args {
-    /// Scenario with a map; scenarios without one are headless-only (`rsage sim run`).
+    /// Scenario with a map, played at once (the original's `-file`); without one the
+    /// viewer opens the game shell's main menu. Scenarios without a map are
+    /// headless-only (`rsage sim run`).
     scenario: Option<PathBuf>,
     /// Content profile (default: the nearest artifacts/stock.json).
     #[arg(long)]
@@ -84,8 +90,20 @@ struct App<'a> {
     quit: bool,
     /// Diplomacy.wnd is up.
     diplomacy: bool,
-    /// QuitMenu ButtonExit: leave at the next event.
+    /// The game is over (QuitMenu's Exit, or MSG_CLEAR_GAME_DATA after the
+    /// end-of-game window): the host shows the score screen next.
     exit: bool,
+    /// The quit menu's transitions (QuitFull, QuitFullBack) at the shell's 30 frames a
+    /// second, and the reversed menu still drawing while QuitFullBack plays.
+    transitions: transition::Handler,
+    windows: transition::Windows,
+    transition_credit: f32,
+    quit_closing: bool,
+    /// The quit menu's confirmation box (QuitMessageBoxYesNo for Exit,
+    /// MessageBoxYesNo for Restart) and the action its Yes takes.
+    confirm: Option<(scene::MessageBox, Action)>,
+    /// The scripts' SPEECH_PLAY requests already played.
+    speech: usize,
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
     groups: [Vec<u32>; 10],
@@ -160,6 +178,23 @@ impl App<'_> {
             }
         }
     }
+    /// Takes over the host's window and renderer: the game's world and art upload,
+    /// the arrow cursor and the window's focus.
+    fn attach(&mut self, window: Arc<Window>, mut renderer: Renderer) {
+        renderer.set_terrain(&self.terrain);
+        self.terrain.camera.screen = renderer.size();
+        self.cursors.set(&window, "Arrow");
+        window.set_title(&format!("rsage / {}", self.name));
+        let focused = window.has_focus();
+        self.window = Some(window);
+        self.renderer = Some(renderer);
+        self.window_focus(focused);
+        self.last = Instant::now();
+    }
+    /// doDisableInput: the end-of-game window took the local player's input.
+    fn input_disabled(&self) -> bool {
+        (self.player.world.core().script_engine()).is_some_and(|e| e.ending.input_disabled)
+    }
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
         self.error = Some(error.to_string());
         event_loop.exit();
@@ -179,6 +214,8 @@ impl App<'_> {
             Action::Restart => {
                 // QuitMenu's Restart leaves the menu and its pause behind.
                 self.quit = false;
+                self.quit_closing = false;
+                self.speech = 0;
                 player.restart();
                 player.paused = false;
                 self.audio.reset();
@@ -267,22 +304,31 @@ impl App<'_> {
                 // ToggleQuitMenu: an open options menu goes back first; otherwise the
                 // menu toggles, pausing a skirmish game while it is up.
                 self.ui("GUIClick");
+                let ending = (self.player.world.core().script_engine())
+                    .is_some_and(|e| e.ending.end_timer.is_some());
                 if self.options.is_some() {
                     self.options = None;
                     self.volume_drag = None;
-                } else {
-                    self.quit = !self.quit;
-                    self.player.paused = self.quit;
-                    if self.quit {
-                        self.diplomacy = false;
-                        self.generals = false;
-                        self.terrain.camera.clear_keys();
-                        self.dragging = [false; 3];
-                    }
+                } else if self.quit {
+                    self.quit = false;
+                    self.player.paused = false;
+                    let (bar, w) = (&self.player.control_bar, &mut self.windows);
+                    self.transitions.reverse("QuitFullBack", bar, w);
+                    self.quit_closing = true;
+                } else if !ending {
+                    // The script engine's game ending refuses the menu.
+                    self.quit = true;
+                    self.player.paused = true;
+                    self.diplomacy = false;
+                    self.generals = false;
+                    self.terrain.camera.clear_keys();
+                    self.dragging = [false; 3];
+                    let (bar, w) = (&self.player.control_bar, &mut self.windows);
+                    self.transitions.remove("QuitFull", false, w);
+                    self.transitions.set_group("QuitFull", false, bar, w);
                 }
             }
             Action::Exit => {
-                self.ui("GUIClick");
                 self.exit = true;
             }
             Action::Diplomacy => {
@@ -374,6 +420,15 @@ impl App<'_> {
             self.ui(name);
         }
         let core = self.player.world.core();
+        // SPEECH_PLAY's dialog events.
+        if let Some(engine) = core.script_engine() {
+            for (_, name) in engine.speech.iter().skip(self.speech) {
+                let mut event = audio::Event::new(name);
+                event.player = self.player.local;
+                self.audio.add(&mut event, core);
+            }
+            self.speech = engine.speech.len();
+        }
         self.audio.music(core);
         let listener = self.listener();
         self.audio.update(core, &listener);
@@ -793,40 +848,11 @@ impl App<'_> {
     }
 }
 impl ApplicationHandler for App<'_> {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
-        }
-        let result = (|| -> Result<_, Box<dyn Error>> {
-            let window = Arc::new(
-                event_loop.create_window(
-                    Window::default_attributes()
-                        .with_title(format!("rsage / {}", self.name))
-                        .with_inner_size(PhysicalSize::new(1920, 1200))
-                        .with_min_inner_size(LogicalSize::new(640.0, 480.0)),
-                )?,
-            );
-            let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
-            renderer.set_terrain(&self.terrain);
-            Ok((window, renderer))
-        })();
-        match result {
-            Ok((window, renderer)) => {
-                eprintln!("Viewer adapter: {}", renderer.adapter);
-                self.terrain.camera.screen = renderer.size();
-                self.cursors.install(event_loop);
-                self.cursors.set(&window, "Arrow");
-                self.window = Some(window);
-                self.renderer = Some(renderer);
-                self.window_focus(self.window.as_ref().unwrap().has_focus());
-                self.last = Instant::now();
-            }
-            Err(error) => self.fail(event_loop, error),
-        }
-    }
+    /// The host creates the window and renderer (`Host::resumed`) and hands them over
+    /// through `attach`.
+    fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         if self.exit {
-            event_loop.exit();
             return;
         }
         self.event_time();
@@ -847,7 +873,7 @@ impl ApplicationHandler for App<'_> {
                     if self.options.is_some() {
                         self.cursor = next;
                         if let Some(i) = self.volume_drag
-                            && let Some(value) = scene::volume_at(&self.player, i, next)
+                            && let Some(value) = scene::volume_at(&self.player.control_bar, i, next)
                             && let Some(values) = &mut self.options
                         {
                             values.volumes[i] = value;
@@ -898,17 +924,67 @@ impl ApplicationHandler for App<'_> {
                 if self.options.is_some() {
                     if button == MouseButton::Left {
                         if down {
-                            self.action(scene::options_hit_test(&self.player, self.cursor));
+                            self.action(scene::options_hit_test(
+                                &self.player.control_bar,
+                                self.cursor,
+                            ));
                         } else {
                             self.volume_drag = None;
                         }
                     }
                     return;
                 }
+                if let Some((message, then)) = &self.confirm {
+                    if button == MouseButton::Left && down {
+                        let then = *then;
+                        match message.hit(&self.player.control_bar, self.cursor) {
+                            Some(scene::Answer::Yes | scene::Answer::Ok) => {
+                                self.ui("GUIClick");
+                                self.confirm = None;
+                                self.action(then);
+                            }
+                            Some(scene::Answer::No) => {
+                                self.ui("GUIClick");
+                                self.confirm = None;
+                            }
+                            None => {}
+                        }
+                    }
+                    return;
+                }
                 if self.quit {
                     if button == MouseButton::Left && down {
-                        self.action(scene::quit_hit_test(&self.player, self.cursor));
+                        // QuitMenu's Exit and Restart ask first (QuitMessageBoxYesNo,
+                        // MessageBoxYesNo); a skirmish is not a multiplayer game.
+                        let action = scene::quit_hit_test(&self.player, self.cursor);
+                        let bar = &self.player.control_bar;
+                        let ask = match action {
+                            Action::Exit => Some(scene::MessageBox::new(
+                                bar,
+                                true,
+                                "GUI:QuitPopupTitle",
+                                "GUI:QuitPopupMessage",
+                                true,
+                            )),
+                            Action::Restart => Some(scene::MessageBox::new(
+                                bar,
+                                false,
+                                "GUI:RestartConfirmationTitle",
+                                "GUI:RestartConfirmation",
+                                true,
+                            )),
+                            _ => None,
+                        };
+                        if let Some(message) = ask {
+                            self.ui("GUIClick");
+                            self.confirm = Some((message, action));
+                        } else {
+                            self.action(action);
+                        }
                     }
+                    return;
+                }
+                if self.input_disabled() {
                     return;
                 }
                 if self.diplomacy
@@ -974,6 +1050,15 @@ impl ApplicationHandler for App<'_> {
                     } else if down && event.physical_key == PhysicalKey::Code(KeyCode::Enter) {
                         self.action(Action::AcceptOptions);
                     }
+                    return;
+                }
+                if self.confirm.is_some() {
+                    if down && event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                        self.confirm = None;
+                    }
+                    return;
+                }
+                if self.input_disabled() {
                     return;
                 }
                 // MSG_META_OPTIONS (Escape) toggles the quit menu, which keeps the
@@ -1144,6 +1229,17 @@ impl ApplicationHandler for App<'_> {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
                 self.player.advance(elapsed);
+                self.transition_credit = (self.transition_credit + elapsed.as_secs_f32()).min(0.25);
+                while self.transition_credit >= 1.0 / 30.0 {
+                    self.transition_credit -= 1.0 / 30.0;
+                    self.transitions.update(&mut self.windows);
+                }
+                if self.quit_closing && self.transitions.finished() {
+                    self.quit_closing = false;
+                }
+                for name in std::mem::take(&mut self.windows.sounds) {
+                    self.ui(&name);
+                }
                 self.laps.start();
                 self.hear();
                 self.log.observe(&self.player);
@@ -1237,9 +1333,23 @@ impl ApplicationHandler for App<'_> {
                     options: self.options,
                     groups: &self.groups,
                     radar_events: &self.triggers.radar.events,
-                    quit: self.quit,
+                    quit: self.quit || self.quit_closing,
                     diplomacy: self.diplomacy,
+                    transitions: Some((&self.transitions, &self.windows)),
                 });
+                let mut canvas = canvas;
+                if let Some((message, _)) = &self.confirm {
+                    // gogoMessageBox's modal dimming under the box.
+                    let screen = [0.0, 0.0, render::WIDTH, render::HEIGHT];
+                    canvas.fill(screen, [0.0, 0.0, 0.0, 0.5]);
+                    let skin = scene::Skin {
+                        bar: &self.player.control_bar,
+                        art: Some(&self.terrain.art),
+                        cursor: self.cursor,
+                        held: self.dragging[0].then_some(self.pressed[0]),
+                    };
+                    message.draw(&mut canvas, &skin);
+                }
                 self.laps.lap("hud");
                 let placement = self.placement();
                 let ghost = placement
@@ -1317,7 +1427,7 @@ impl ApplicationHandler for App<'_> {
                     let mut frame = self.terrain.frame(&self.player, &instances, &extra);
                     frame.particles = (&vertices, &batches);
                     self.laps.lap("frame");
-                    let drawn = renderer.draw(&canvas, Some(&self.terrain.camera), frame);
+                    let drawn = renderer.draw(&canvas, Some((&self.terrain.camera, frame)));
                     self.laps.lap_parts("draw", &mut renderer.laps);
                     if let Some(shot) = renderer.captured.take() {
                         match save_screenshot(shot) {
@@ -1358,6 +1468,10 @@ impl ApplicationHandler for App<'_> {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.event_time();
+        // MSG_CLEAR_GAME_DATA: the end-of-game window's timer ran out.
+        if (self.player.world.core().script_engine()).is_some_and(|e| e.ending.game_over()) {
+            self.exit = true;
+        }
         // Every 10 s of game time the session is rewritten.
         if self.player.world.tick() >= self.saved + 300 {
             self.save_session();
@@ -2155,24 +2269,12 @@ fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
 }
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
-    let path = args.scenario.clone().ok_or("a scenario path is required")?;
     let profile = args
         .profile
         .clone()
         .or_else(rsage_assets::profile::local)
         .ok_or("no content profile; create artifacts/stock.json")?;
     let vfs = session.mount(&profile)?;
-    let (mut player, terrain, catalog) = present(vfs, &path)?;
-    player.paused = args.paused;
-    let mut audio = audio::Audio::new(vfs, audio::Bank::load(&catalog), true);
-    match std::fs::read("artifacts/audio-options.json") {
-        Ok(bytes) => match serde_json::from_slice::<[f32; 3]>(&bytes) {
-            Ok(values) => audio.set_preferences(values),
-            Err(error) => eprintln!("Audio options: {error}"),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => eprintln!("Audio options: {error}"),
-    }
     let controls = match std::fs::read(CONTROLS) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
             eprintln!("Mouse options: {error}");
@@ -2185,59 +2287,449 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             scene::Controls::default()
         }
     };
-    player.retaliation = Some(controls.retaliation);
-    let triggers = sounds::Triggers::load(&catalog, &player.templates);
-    let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
-    let name = path.display().to_string();
-    let mut app = App {
-        player,
-        audio,
-        triggers,
-        terrain,
-        cursors,
-        name,
-        dragging: [false; 3],
-        mode: input::Mode::Normal,
-        generals: false,
-        options: None,
-        controls,
-        quit: false,
-        diplomacy: false,
-        exit: false,
-        volume_drag: None,
-        groups: Default::default(),
-        last_group: None,
-        views: [None; 8],
-        last_click: None,
-        last_right: None,
-        cursor_inside: false,
-        focused: false,
+    let mut host = Host {
+        vfs,
+        export: args.export.clone(),
+        paused: args.paused,
+        shell: None,
+        app: None,
         window: None,
         renderer: None,
+        audio: None,
+        cursors: None,
+        controls,
         last: Instant::now(),
         next_redraw: Instant::now(),
-        cursor: [0.0; 2],
-        pressed: [[0.0; 2]; 3],
-        shift: false,
-        ctrl: false,
-        alt: false,
-        scenario: path,
-        log: log::Log::create(&args.export.with_file_name("viewer.log")),
-        perf: perf::Perf::create(&args.export.with_file_name("perf.log")),
-        laps: Default::default(),
-        event_start: None,
-        wait_start: None,
-        export: args.export,
-        saved: 0,
         error: None,
     };
-    app.save_session();
-    EventLoop::new()?.run_app(&mut app)?;
-    app.save_session();
-    if let Some(error) = app.error {
+    // The original's `-file` starts straight in the game; otherwise the shell.
+    match args.scenario {
+        Some(path) => host.start_game(path, 30)?,
+        None => host.open_shell()?,
+    }
+    EventLoop::new()?.run_app(&mut host)?;
+    if let Some(app) = &mut host.app {
+        app.save_session();
+        if let Some(error) = app.error.take() {
+            host.error = Some(error);
+        }
+    }
+    if let Some(error) = host.error {
         return Err(error.into());
     }
     Ok(())
+}
+
+/// The viewer's window, renderer, audio and cursors, which pass between the shell
+/// (`Shell`'s menus) and a game (`App`); the shell stays loaded during a game.
+struct Host<'a> {
+    vfs: &'a rsage_assets::vfs::VirtualFileSystem,
+    export: PathBuf,
+    paused: bool,
+    shell: Option<shell::Shell>,
+    app: Option<Box<App<'a>>>,
+    window: Option<Arc<Window>>,
+    renderer: Option<Renderer>,
+    audio: Option<audio::Audio<'a>>,
+    cursors: Option<cursor::Bank>,
+    controls: scene::Controls,
+    last: Instant,
+    next_redraw: Instant,
+    error: Option<String>,
+}
+impl<'a> Host<'a> {
+    fn new_audio(&self, catalog: &rsage_assets::data::Catalog) -> audio::Audio<'a> {
+        let mut audio = audio::Audio::new(self.vfs, audio::Bank::load(catalog), true);
+        match std::fs::read("artifacts/audio-options.json") {
+            Ok(bytes) => match serde_json::from_slice::<[f32; 3]>(&bytes) {
+                Ok(values) => audio.set_preferences(values),
+                Err(error) => eprintln!("Audio options: {error}"),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => eprintln!("Audio options: {error}"),
+        }
+        audio
+    }
+    fn open_shell(&mut self) -> Result<(), Box<dyn Error>> {
+        if self.shell.is_none() {
+            let mut shell = shell::Shell::load(self.vfs, PathBuf::from("artifacts"))?;
+            if self.audio.is_none() {
+                let catalog = rsage_assets::data::Catalog::load(self.vfs)?;
+                self.audio = Some(self.new_audio(&catalog));
+            }
+            if self.cursors.is_none() {
+                self.cursors = Some(cursor::Bank::load(&shell.bar, self.vfs)?);
+            }
+            if let Some(audio) = &self.audio {
+                shell.option_defaults = audio.bank.settings.defaults;
+            }
+            self.shell = Some(shell);
+        }
+        if let (Some(renderer), Some(shell)) = (&mut self.renderer, &mut self.shell) {
+            renderer.clear_terrain();
+            renderer.set_art(&shell.art);
+            shell.art_dirty = false;
+        }
+        Ok(())
+    }
+    /// GameLogic::startNewGame of a scenario at the lobby's FPS limit.
+    fn start_game(&mut self, path: PathBuf, fps: u32) -> Result<(), Box<dyn Error>> {
+        let vfs = self.vfs;
+        let (mut player, terrain, catalog) = present(vfs, &path)?;
+        player.paused = self.paused;
+        player.fps = fps;
+        player.retaliation = Some(self.controls.retaliation);
+        let audio = match self.audio.take() {
+            Some(audio) => audio,
+            None => self.new_audio(&catalog),
+        };
+        let triggers = sounds::Triggers::load(&catalog, &player.templates);
+        let cursors = match self.cursors.take() {
+            Some(cursors) => cursors,
+            None => cursor::Bank::load(&player.control_bar, vfs)?,
+        };
+        let name = path.display().to_string();
+        let mut app = App {
+            player,
+            audio,
+            triggers,
+            terrain,
+            cursors,
+            name,
+            dragging: [false; 3],
+            mode: input::Mode::Normal,
+            generals: false,
+            options: None,
+            controls: self.controls,
+            quit: false,
+            diplomacy: false,
+            exit: false,
+            transitions: transition::Handler::parse(&String::from_utf8_lossy(
+                &vfs.read("data/ini/windowtransitions.ini")
+                    .unwrap_or_default(),
+            )),
+            windows: Default::default(),
+            transition_credit: 0.0,
+            quit_closing: false,
+            confirm: None,
+            speech: 0,
+            volume_drag: None,
+            groups: Default::default(),
+            last_group: None,
+            views: [None; 8],
+            last_click: None,
+            last_right: None,
+            cursor_inside: false,
+            focused: false,
+            window: None,
+            renderer: None,
+            last: Instant::now(),
+            next_redraw: Instant::now(),
+            cursor: [0.0; 2],
+            pressed: [[0.0; 2]; 3],
+            shift: false,
+            ctrl: false,
+            alt: false,
+            scenario: path,
+            log: log::Log::create(&self.export.with_file_name("viewer.log")),
+            perf: perf::Perf::create(&self.export.with_file_name("perf.log")),
+            laps: Default::default(),
+            event_start: None,
+            wait_start: None,
+            export: self.export.clone(),
+            saved: 0,
+            error: None,
+        };
+        app.save_session();
+        if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
+            app.attach(window, renderer);
+        }
+        self.app = Some(Box::new(app));
+        Ok(())
+    }
+    /// The game is over: its devices go back to the host, and the score screen
+    /// (ScoreScreen.wnd) shows its results before the main menu.
+    fn end_game(&mut self) -> Result<(), Box<dyn Error>> {
+        let Some(mut app) = self.app.take() else {
+            return Ok(());
+        };
+        app.save_session();
+        self.open_shell()?;
+        let shell = self.shell.as_mut().unwrap();
+        let result = shell::game_result(&app.player, &shell.factions);
+        let App {
+            mut audio,
+            cursors,
+            window,
+            renderer,
+            controls,
+            ..
+        } = *app;
+        audio.reset();
+        self.audio = Some(audio);
+        self.cursors = Some(cursors);
+        self.controls = controls;
+        self.window = window;
+        self.renderer = renderer;
+        if let Some(window) = &self.window {
+            window.set_title("rsage");
+        }
+        self.open_shell()?;
+        if let Some(shell) = &mut self.shell {
+            shell.show_score(result);
+        }
+        self.last = Instant::now();
+        Ok(())
+    }
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
+        self.error = Some(error.to_string());
+        event_loop.exit();
+    }
+    /// The shell's requests to the host.
+    fn shell_requests(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(shell) = &mut self.shell else {
+            return;
+        };
+        for request in std::mem::take(&mut shell.requests) {
+            match request {
+                shell::Request::Start { scenario, fps } => {
+                    if let Err(error) = self.start_game(scenario, fps) {
+                        eprintln!("Starting the skirmish: {error}");
+                        if let Some(shell) = &mut self.shell {
+                            shell.requests.clear();
+                            shell.start_failed(&error.to_string());
+                        }
+                    }
+                    return;
+                }
+                shell::Request::Quit => event_loop.exit(),
+                shell::Request::Sound(name) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.add_to(&mut audio::Event::new(&name), None);
+                    }
+                }
+                shell::Request::Music(name) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.add_to(&mut audio::Event::new(&name), None);
+                    }
+                }
+                shell::Request::Silence => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.reset();
+                    }
+                }
+                shell::Request::Options => {
+                    if let (Some(audio), Some(shell)) = (&self.audio, &mut self.shell) {
+                        shell.options = Some(scene::Options {
+                            volumes: audio.preferences(),
+                            controls: self.controls,
+                        });
+                    }
+                }
+                shell::Request::ApplyOptions(values) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.set_preferences(values.volumes);
+                    }
+                    if let Err(error) = save_audio_preferences(values.volumes) {
+                        eprintln!("Audio options: {error}");
+                    }
+                    self.controls = values.controls;
+                    if let Err(error) = save_controls(values.controls) {
+                        eprintln!("Mouse options: {error}");
+                    }
+                }
+            }
+        }
+    }
+    /// One shell frame: its 30 Hz updates, the map preview, the window draw and the
+    /// interface sounds.
+    fn shell_frame(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last).as_secs_f32();
+        self.last = now;
+        let Some(shell) = &mut self.shell else {
+            return;
+        };
+        shell.advance(elapsed);
+        shell.load_preview(self.vfs);
+        if let Some(renderer) = &mut self.renderer
+            && shell.art_dirty
+        {
+            renderer.set_art(&shell.art);
+            shell.art_dirty = false;
+        }
+        text::begin_frame();
+        let canvas = shell.draw();
+        if let (Some(window), Some(cursors)) = (&self.window, &mut self.cursors) {
+            cursors.set(window, "Arrow");
+        }
+        if let Some(audio) = &mut self.audio {
+            let listener = audio::Listener {
+                ground: [0.0; 3],
+                camera: [0.0; 3],
+                local: None,
+                view: None,
+            };
+            audio.update_with(None, &listener);
+        }
+        if let Some(renderer) = &mut self.renderer {
+            match renderer.draw(&canvas, None) {
+                Ok(true) => {
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => self.fail(event_loop, error),
+            }
+        }
+        self.shell_requests(event_loop);
+    }
+}
+impl ApplicationHandler for Host<'_> {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() || self.app.as_ref().is_some_and(|a| a.window.is_some()) {
+            return;
+        }
+        let result = (|| -> Result<_, Box<dyn Error>> {
+            let window = Arc::new(
+                event_loop.create_window(
+                    Window::default_attributes()
+                        .with_title("rsage")
+                        .with_inner_size(PhysicalSize::new(1920, 1200))
+                        .with_min_inner_size(LogicalSize::new(640.0, 480.0)),
+                )?,
+            );
+            let renderer = pollster::block_on(Renderer::new(window.clone()))?;
+            Ok((window, renderer))
+        })();
+        match result {
+            Ok((window, mut renderer)) => {
+                eprintln!("Viewer adapter: {}", renderer.adapter);
+                let cursors = match (&mut self.app, &mut self.cursors) {
+                    (Some(app), _) => &mut app.cursors,
+                    (None, Some(cursors)) => cursors,
+                    (None, None) => return,
+                };
+                cursors.install(event_loop);
+                cursors.set(&window, "Arrow");
+                if let Some(app) = &mut self.app {
+                    app.attach(window, renderer);
+                } else {
+                    if let Some(shell) = &mut self.shell {
+                        renderer.set_art(&shell.art);
+                        shell.art_dirty = false;
+                    }
+                    let _ = window.set_cursor_grab(CursorGrabMode::Confined);
+                    self.window = Some(window);
+                    self.renderer = Some(renderer);
+                }
+                self.last = Instant::now();
+            }
+            Err(error) => self.fail(event_loop, error),
+        }
+    }
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::CloseRequested) {
+            event_loop.exit();
+            return;
+        }
+        if let Some(app) = &mut self.app {
+            app.window_event(event_loop, id, event);
+            if let Some(error) = app.error.take() {
+                self.error = Some(error);
+                return;
+            }
+            if app.exit
+                && let Err(error) = self.end_game()
+            {
+                self.fail(event_loop, error);
+            }
+            return;
+        }
+        let Some(shell) = &mut self.shell else {
+            return;
+        };
+        match event {
+            WindowEvent::Resized(size) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some(renderer) = &self.renderer {
+                    shell.mouse_move(renderer.logical_position(position.x, position.y));
+                }
+            }
+            WindowEvent::Focused(focused) => {
+                if let Some(window) = &self.window {
+                    let mode = if focused {
+                        CursorGrabMode::Confined
+                    } else {
+                        CursorGrabMode::None
+                    };
+                    let _ = window.set_cursor_grab(mode);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
+                };
+                shell.wheel(lines);
+            }
+            WindowEvent::MouseInput { state, button, .. } => match (state, button) {
+                (ElementState::Pressed, MouseButton::Left) => shell.press(false),
+                (ElementState::Pressed, MouseButton::Right) => shell.press(true),
+                (ElementState::Released, MouseButton::Left) => shell.release(),
+                _ => {}
+            },
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed {
+                    let code = event.physical_key;
+                    shell.key(
+                        code == PhysicalKey::Code(KeyCode::Escape),
+                        matches!(
+                            code,
+                            PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter)
+                        ),
+                        code == PhysicalKey::Code(KeyCode::Backspace),
+                        event.text.as_deref(),
+                    );
+                }
+            }
+            WindowEvent::RedrawRequested => self.shell_frame(event_loop),
+            _ => {}
+        }
+        self.shell_requests(event_loop);
+    }
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(app) = &mut self.app {
+            app.about_to_wait(event_loop);
+            if app.exit
+                && let Err(error) = self.end_game()
+            {
+                self.fail(event_loop, error);
+            }
+            return;
+        }
+        let now = Instant::now();
+        if now >= self.next_redraw {
+            if let Some(window) = &self.window
+                && window.inner_size().width > 0
+                && window.inner_size().height > 0
+            {
+                window.request_redraw();
+            }
+            self.next_redraw = now + Duration::from_millis(16);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_redraw));
+    }
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        if let Some(app) = &mut self.app {
+            app.new_events(event_loop, cause);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2492,6 +2984,39 @@ mod installed_team_preparation {
             crate::scene::diplomacy_hit_test(&player, center("Diplomacy.wnd:ButtonHide")),
             Some(Action::Diplomacy)
         );
+        // QuitMenu's Exit asks with the logo QuitMessageBoxYesNo: Yes at Ok's place.
+        let ask = crate::scene::MessageBox::new(
+            &player.control_bar,
+            true,
+            "GUI:QuitPopupTitle",
+            "GUI:QuitPopupMessage",
+            true,
+        );
+        assert!(!ask.title.is_empty() && !ask.message.starts_with("GUI:"));
+        assert_eq!(
+            ask.hit(&player.control_bar, center("QuitMessageBox.wnd:ButtonOk")),
+            Some(crate::scene::Answer::Yes)
+        );
+        assert_eq!(
+            ask.hit(
+                &player.control_bar,
+                center("QuitMessageBox.wnd:ButtonCancel")
+            ),
+            Some(crate::scene::Answer::No)
+        );
+        // The script engine's end-game windows load with the in-game layouts.
+        for prefix in [
+            "Victorious.wnd:",
+            "Defeat.wnd:",
+            "LocalDefeat.wnd:",
+            "ObserverQuit.wnd:",
+        ] {
+            let windows = &player.control_bar.windows;
+            assert!(
+                windows.iter().any(|w| w.name.starts_with(prefix)),
+                "{prefix}"
+            );
+        }
         // The stock buttons take MainButton's "Generals" 15 (unscaled at 800 wide),
         // the rows LabelRegular's Arial 10, unnamed windows Language.ini's default.
         crate::text::set_screen([800, 600]);
@@ -4257,7 +4782,7 @@ mod installed_team_preparation {
             frame.particles = (&vertices, &batches);
             laps.lap("frame");
             if let Some(renderer) = &mut renderer {
-                renderer.draw(&canvas, Some(&view.camera), frame).unwrap();
+                renderer.draw(&canvas, Some((&view.camera, frame))).unwrap();
                 laps.lap_parts("draw", &mut renderer.laps);
                 renderer.wait();
                 laps.lap("gpu");

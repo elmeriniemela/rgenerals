@@ -464,9 +464,21 @@ VICTORY_NOBUILDINGS); other scenarios opt in with `"victory": true`. The players
 the owners of the scenario's objects (and of its construction setup), including lobby
 start objects. `skirmish::player_defeats_the_usa_ai` relies on the lobby alone.
 
-Not ported: observers, the local-player defeat UI and radar,
-`hasAnyUnits`/`NOUNITS` rules, script victory/defeat, and object kill order within a
-defeated team (object ID order is used; the original walks the team member list).
+MultiplayerScripts.scb ends the game through script conditions and actions.
+MULTIPLAYER_ALLIED_VICTORY, MULTIPLAYER_ALLIED_DEFEAT and MULTIPLAYER_PLAYER_DEFEAT
+read `isLocalAlliedVictory`, `isLocalAlliedDefeat` and `isLocalDefeat` (no local player
+means an observer, which sees the allied defeat once one alliance remains). VICTORY
+and DEFEAT (`doVictory`, `doDefeat`) close the open window, open Victorious.wnd or
+Defeat.wnd (ObserverQuit.wnd after a local defeat or for an observer), disable input
+and start the end-game timer; LOCALDEFEAT opens LocalDefeat.wnd and the close-window
+timer. Both run `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE` (120) frames in
+`ScriptEngine::update`, which runs no script while the game ends; the end timer then
+sends MSG_CLEAR_GAME_DATA (`Ending::game_over`). SPEECH_PLAY queues its dialog event
+for the client. `skirmish::player_defeats_the_usa_ai` checks the game ends.
+
+Not ported: the local-player defeat radar, `hasAnyUnits`/`NOUNITS` rules, and object
+kill order within a defeated team (object ID order is used; the original walks the
+team member list).
 
 ## Faction script calls
 

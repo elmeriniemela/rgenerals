@@ -36,6 +36,7 @@ fn world() -> World {
             id: 1,
             name: "ai".into(),
             key: "ai".into(),
+            display_name: None,
             faction: String::new(),
             side: String::new(),
             kind: crate::players::Kind::Computer,
@@ -105,6 +106,7 @@ fn world() -> World {
         prerequisites: vec![],
         buildable: true,
         maximum: 0,
+        link: None,
         exit_width: 0.0,
         bib_width: 0.0,
     };

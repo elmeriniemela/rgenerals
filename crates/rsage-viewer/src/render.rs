@@ -108,6 +108,18 @@ impl Canvas {
     pub fn image(&mut self, rect: [f32; 4], uv: [f32; 4], [r, g, b]: [f32; 3]) {
         self.quad(rect, uv, [r, g, b, 1.0], false);
     }
+    /// `Display::drawImage` with a color multiplier and alpha.
+    pub fn image_rgba(&mut self, rect: [f32; 4], uv: [f32; 4], color: [f32; 4]) {
+        self.quad(rect, uv, color, false);
+    }
+    /// `Display::drawOpenRect` one window pixel wide.
+    pub fn open_rect_px(&mut self, [x, y, w, h]: [f32; 4], color: [f32; 4]) {
+        let [px, py] = crate::text::pixel();
+        self.fill([x, y, w, py], color);
+        self.fill([x, y + h - py, w, py], color);
+        self.fill([x, y + py, px, h - 2.0 * py], color);
+        self.fill([x + w - px, y + py, px, h - 2.0 * py], color);
+    }
     pub fn image_gray(&mut self, rect: [f32; 4], uv: [f32; 4]) {
         self.quad(rect, uv, [1.0; 4], true);
     }
@@ -434,14 +446,22 @@ impl Renderer {
             captured: None,
         }
     }
-    pub fn set_terrain(&mut self, view: &crate::terrain::View) {
+    /// Uploads a window art atlas (the shell's, or a game's at `set_terrain`).
+    pub fn set_art(&mut self, art: &crate::ui_art::Art) {
         (self.hud_texture, self.hud_images) = upload_art(
             &self.device,
             &self.queue,
             &self.pipeline.get_bind_group_layout(0),
-            &view.art,
+            art,
         );
         crate::text::mark_dirty();
+    }
+    /// Leaves the 3D world (the shell draws windows only).
+    pub fn clear_terrain(&mut self) {
+        self.terrain = None;
+    }
+    pub fn set_terrain(&mut self, view: &crate::terrain::View) {
+        self.set_art(&view.art);
         self.terrain = Some(crate::terrain::Gpu::new(
             &self.device,
             &self.queue,
@@ -479,8 +499,7 @@ impl Renderer {
     pub fn draw(
         &mut self,
         canvas: &Canvas,
-        camera: Option<&crate::terrain::Camera>,
-        models: crate::terrain::ModelFrame<'_>,
+        scene: Option<(&crate::terrain::Camera, crate::terrain::ModelFrame<'_>)>,
     ) -> Result<bool, Box<dyn Error>> {
         self.laps.start();
         let (frame, suboptimal) = match &mut self.target {
@@ -575,7 +594,7 @@ impl Renderer {
                 ..Default::default()
             });
         }
-        if let (Some(terrain), Some(camera)) = (&mut self.terrain, camera) {
+        if let (Some(terrain), Some((camera, models))) = (&mut self.terrain, scene) {
             terrain.draw(
                 &mut encoder,
                 (&self.device, &self.queue),

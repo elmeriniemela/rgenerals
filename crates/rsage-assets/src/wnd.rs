@@ -53,6 +53,14 @@ pub struct Window {
     pub text: Option<String>,
     /// Index of the enclosing window.
     pub parent: Option<usize>,
+    /// `TOOLTIPTEXT`: a `generals.csf` label.
+    pub tooltip: Option<String>,
+    /// The `KEY: value` integers of `LISTBOXDATA`, `COMBOBOXDATA`, `TEXTENTRYDATA`,
+    /// `SLIDERDATA` and `RADIOBUTTONDATA` in file order (`COLUMNSWIDTH` repeats a column).
+    pub data: Vec<(String, i32)>,
+    /// The gadget children's draw data (`LISTBOXENABLEDUPBUTTONDRAWDATA` is
+    /// `LISTBOXENABLEDUPBUTTON`, `SLIDERTHUMBHILITEDRAWDATA` is `SLIDERTHUMBHILITE`).
+    pub extra: Vec<(String, Vec<DrawData>)>,
 }
 impl Window {
     pub fn has(&self, status: &str) -> bool {
@@ -66,8 +74,28 @@ impl Window {
     pub fn images(&self) -> impl Iterator<Item = &str> {
         [&self.enabled, &self.disabled, &self.hilite]
             .into_iter()
+            .chain(self.extra.iter().map(|(_, d)| d))
             .flatten()
             .filter_map(|d| d.image.as_deref())
+    }
+    /// A gadget data integer.
+    pub fn number(&self, key: &str) -> Option<i32> {
+        self.data.iter().find(|(k, _)| k == key).map(|&(_, v)| v)
+    }
+    /// Every value of a repeated gadget key, e.g. each `COLUMNSWIDTH` percentage.
+    pub fn numbers(&self, key: &str) -> Vec<i32> {
+        self.data
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|&(_, v)| v)
+            .collect()
+    }
+    /// A gadget child's draw data, e.g. `SLIDERTHUMBENABLED`.
+    pub fn draw_data(&self, key: &str) -> &[DrawData] {
+        self.extra
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or(&[], |(_, d)| d.as_slice())
     }
 }
 
@@ -203,6 +231,24 @@ pub fn parse(text: &str) -> Result<Vec<Window>> {
             "ENABLEDDRAWDATA" => window.enabled = draw_data(value),
             "DISABLEDDRAWDATA" => window.disabled = draw_data(value),
             "HILITEDRAWDATA" => window.hilite = draw_data(value),
+            "TOOLTIPTEXT" => {
+                window.tooltip = Some(quoted(value.trim_end().trim_end_matches(';')));
+            }
+            "LISTBOXDATA" | "COMBOBOXDATA" | "TEXTENTRYDATA" | "SLIDERDATA" | "RADIOBUTTONDATA" => {
+                for pair in value.trim().trim_end_matches(';').split(',') {
+                    let Some((k, v)) = pair.split_once(':') else {
+                        continue;
+                    };
+                    let k = k.trim();
+                    if let Some(n) = v.split_whitespace().next().and_then(|n| n.parse().ok()) {
+                        window.data.push((k.to_owned(), n));
+                    }
+                }
+            }
+            other if other.ends_with("DRAWDATA") => {
+                let key = other.trim_end_matches("DRAWDATA").to_owned();
+                window.extra.push((key, draw_data(value)));
+            }
             _ => {}
         }
     }
@@ -241,5 +287,22 @@ mod tests {
         assert!(windows[1].centered && windows[0].header.is_none());
         assert_eq!(windows[1].text.as_deref(), Some("GUI:Close"));
         assert!(super::parse("WINDOW\nNAME = \"x\";\n").is_err());
+        let combo = "WINDOW\n  WINDOWTYPE = COMBOBOX;\n  TOOLTIPTEXT = \"TOOLTIP:StartingMoney\";\n  COMBOBOXDATA = ISEDITABLE: 0,\n                 MAXCHARS: 16,\n                 MAXDISPLAY: 5;\n  LISTBOXDATA = LENGTH: 5,\n                COLUMNS: 6,\n                COLUMNSWIDTH: 16,\n                COLUMNSWIDTH: 20;\n  SLIDERTHUMBENABLEDDRAWDATA = IMAGE: Thumb, COLOR: 1 2 3 4;\nEND\n";
+        let w = &super::parse(combo).unwrap()[0];
+        assert_eq!(w.tooltip.as_deref(), Some("TOOLTIP:StartingMoney"));
+        assert_eq!(
+            [
+                w.number("ISEDITABLE"),
+                w.number("MAXDISPLAY"),
+                w.number("COLUMNSWIDTH")
+            ],
+            [Some(0), Some(5), Some(16)]
+        );
+        assert_eq!(w.numbers("COLUMNSWIDTH"), [16, 20]);
+        assert_eq!(
+            w.draw_data("SLIDERTHUMBENABLED")[0].image.as_deref(),
+            Some("Thumb")
+        );
+        assert_eq!(w.images().collect::<Vec<_>>(), ["Thumb"]);
     }
 }

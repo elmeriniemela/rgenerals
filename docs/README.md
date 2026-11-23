@@ -40,6 +40,7 @@ cd assets && sha256sum -c --quiet Generals.sha256 ZeroHour.sha256
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+cargo run --release -p rsage-viewer    # the original main menu and skirmish lobby
 ```
 
 `skirmish-play-china.json`, `skirmish-play-gla.json` and `skirmish-play-green-pastures.json`

@@ -207,6 +207,12 @@ pub enum Condition {
         track: String,
         times: i32,
     },
+    /// MULTIPLAYER_ALLIED_VICTORY (`VictoryConditions::isLocalAlliedVictory`).
+    LocalAlliedVictory,
+    /// MULTIPLAYER_ALLIED_DEFEAT (`isLocalAlliedDefeat`).
+    LocalAlliedDefeat,
+    /// MULTIPLAYER_PLAYER_DEFEAT (`isLocalDefeat`).
+    LocalDefeat,
     /// Any other condition: its internal name.
     Unported {
         name: String,
@@ -472,6 +478,15 @@ pub enum Action {
     DrawSkyBox {
         draw: bool,
     },
+    /// SPEECH_PLAY (doPlayDialog): a dialog event the client plays.
+    SpeechPlay {
+        dialog: String,
+        overlap: bool,
+    },
+    /// VICTORY, DEFEAT and LOCALDEFEAT (doVictory, doDefeat, doLocalDefeat).
+    EndGame {
+        outcome: Outcome,
+    },
     Unported {
         name: String,
     },
@@ -569,6 +584,45 @@ pub struct Engine {
     pub music_lengths: Vec<(String, u32)>,
     /// GlobalData m_drawSkyBox, which W3DDisplay::reset clears for every game.
     pub draw_sky_box: bool,
+    /// SPEECH_PLAY requests: (frame, dialog event), for the client to play.
+    pub speech: Vec<(u32, String)>,
+    pub ending: Ending,
+}
+/// The message window the end-of-game scripts open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Menus/Victorious.wnd.
+    Victory,
+    /// Menus/Defeat.wnd.
+    Defeat,
+    /// Menus/LocalDefeat.wnd: the local player lost while the game goes on.
+    LocalDefeat,
+    /// Menus/ObserverQuit.wnd: the game ended after the local defeat window.
+    Observer,
+}
+/// The end-of-game windows and timers (`ScriptActions::m_messageWindow`,
+/// `ScriptEngine::m_endGameTimer`, `m_closeWindowTimer`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Ending {
+    /// The open message window and the frame it opened.
+    pub window: Option<(Outcome, u32)>,
+    /// startEndGameTimer: frames until MSG_CLEAR_GAME_DATA; `Some(0)` once sent.
+    pub end_timer: Option<i32>,
+    /// startCloseWindowTimer: frames until the window closes.
+    pub close_timer: Option<i32>,
+    /// m_shownMPLocalDefeatWindow.
+    pub local_defeat_shown: bool,
+    /// doDisableInput: the local player's input is off.
+    pub input_disabled: bool,
+}
+/// `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE`.
+pub const FRAMES_TO_SHOW_WIN_LOSE_MESSAGE: i32 = 120;
+impl Ending {
+    /// MSG_CLEAR_GAME_DATA has been sent: the game is over.
+    pub fn game_over(&self) -> bool {
+        self.end_timer == Some(0)
+    }
 }
 /// A MUSIC_SET_TRACK request: the client stops the music (fading it out when
 /// `fade_out`) and plays `track`, looping it, from frame `start`.

@@ -1,0 +1,3028 @@
+//! The game shell without its shell map (`Shell::showShellMap(FALSE)`): the BlankWindow
+//! backdrop, MainMenu.wnd and its drop-down menus, the skirmish lobby
+//! (SkirmishGameOptionsMenu with SkirmishMapSelectMenu over it), the skirmish score
+//! screen, the options menu and the message boxes, driven by the window transitions
+//! at the shell's 30 frames a second. See docs/VIEWER.md#game-shell.
+use crate::render::Canvas;
+use crate::scene::{
+    self, Answer, Look, MessageBox, Skin, bar_font, bar_label, bar_window, inside, rect, rgba,
+    three_piece,
+};
+use crate::transition::{Handler, Windows};
+use crate::ui_art::{Art, Region};
+use rsage_assets::vfs::VirtualFileSystem;
+use rsage_assets::wnd::Window;
+use rsage_scenario::lobby::{Color, Faction, MAX_SLOTS};
+use rsage_scenario::templates::ControlBar;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// The raw picture region the selected map's preview is written into.
+pub const PREVIEW: &str = "MapPreview";
+const PREVIEW_SIZE: u32 = 128;
+const BLANK: &str = "BlankWindow.wnd:";
+const MAIN: &str = "MainMenu.wnd:";
+const LOBBY: &str = "SkirmishGameOptionsMenu.wnd:";
+const SELECT: &str = "SkirmishMapSelectMenu.wnd:";
+const SCORE: &str = "ScoreScreen.wnd:";
+/// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
+/// viewer's other local preferences.
+const PREFS: &str = "skirmish-options.json";
+const STATS: &str = "skirmish-stats.json";
+/// The scenario the lobby's Start writes and the viewer then plays.
+const SCENARIO: &str = "skirmish.json";
+/// `GREATER_NO_FPS_LIMIT`.
+const NO_FPS_LIMIT: i32 = 60;
+/// The shell's frame (`GameEngine` at its 30 frames a second).
+const FRAME: f32 = 1.0 / 30.0;
+/// `SUPPLY_TECH_SIZE`.
+const MARKER: f32 = 15.0;
+/// `MAX_BATTLE_HONOR_IMAGE_WIDTH`/`HEIGHT`.
+const HONOR: [f32; 2] = [40.0, 41.0];
+/// The combo box drop button's width (`GadgetComboBox` creation).
+const DROP: f32 = 21.0;
+/// The main menu buttons rsage does not port: they draw disabled.
+const UNPORTED: [&str; 9] = [
+    "ButtonUSA",
+    "ButtonGLA",
+    "ButtonChina",
+    "ButtonChallenge",
+    "ButtonOnline",
+    "ButtonNetwork",
+    "ButtonLoadGame",
+    "ButtonReplay",
+    "ButtonCredits",
+];
+
+/// What the shell asks of the host.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// reallyDoStart: play the written lobby scenario at its FPS limit.
+    Start {
+        scenario: PathBuf,
+        fps: u32,
+    },
+    Quit,
+    Sound(String),
+    /// The score screen's ScoreScreenMusic.
+    Music(String),
+    /// Stop every sound and the music.
+    Silence,
+    /// The options menu opens: the host fills `Shell::options` with its values.
+    Options,
+    ApplyOptions(scene::Options),
+}
+
+/// One `MapCache` entry (maps/MapCache.ini).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapInfo {
+    /// The cache key, `maps\name\name.map` in lowercase.
+    pub key: String,
+    pub display: String,
+    pub players: usize,
+    pub multiplayer: bool,
+    pub official: bool,
+    /// extentMin and extentMax (x, y).
+    pub extent: [f32; 4],
+    /// `Player_N_Start` in order.
+    pub starts: Vec<[f32; 2]>,
+    pub techs: Vec<[f32; 2]>,
+    pub supplies: Vec<[f32; 2]>,
+}
+impl MapInfo {
+    /// The installed file path.
+    pub fn path(&self) -> String {
+        self.key.replace('\\', "/")
+    }
+}
+/// MapCache.ini in key order (`std::map`), its names unescaped (`_XX` hex bytes) and
+/// display names as `MapCache::addMap` builds them.
+pub fn parse_map_cache(text: &str, bar: &ControlBar) -> Vec<MapInfo> {
+    fn point(value: &str) -> [f32; 2] {
+        let mut p = [0.0; 2];
+        for part in value.split_whitespace() {
+            if let Some(v) = part.strip_prefix("X:") {
+                p[0] = v.parse().unwrap_or(0.0);
+            } else if let Some(v) = part.strip_prefix("Y:") {
+                p[1] = v.parse().unwrap_or(0.0);
+            }
+        }
+        p
+    }
+    fn unescape(name: &str) -> String {
+        let bytes = name.as_bytes();
+        let mut out = vec![];
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'_'
+                && i + 2 < bytes.len()
+                && let Ok(b) = u8::from_str_radix(&name[i + 1..i + 3], 16)
+            {
+                out.push(b);
+                i += 3;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&out).to_ascii_lowercase()
+    }
+    let mut maps = BTreeMap::new();
+    let mut current: Option<(MapInfo, String, BTreeMap<usize, [f32; 2]>)> = None;
+    for line in text.lines() {
+        let line = line.split(';').next().unwrap_or_default().trim();
+        if let Some(name) = line.strip_prefix("MapCache ") {
+            current = Some((
+                MapInfo {
+                    key: unescape(name.trim()),
+                    display: String::new(),
+                    players: 0,
+                    multiplayer: false,
+                    official: false,
+                    extent: [0.0; 4],
+                    starts: vec![],
+                    techs: vec![],
+                    supplies: vec![],
+                },
+                String::new(),
+                BTreeMap::new(),
+            ));
+            continue;
+        }
+        if line.eq_ignore_ascii_case("END") {
+            if let Some((mut map, tag, starts)) = current.take() {
+                map.starts = starts.into_values().collect();
+                let name = if tag.is_empty() {
+                    map.key.rsplit('\\').next().unwrap_or_default().to_owned()
+                } else {
+                    bar_label(bar, &tag).to_owned()
+                };
+                map.display = if map.players >= 2 {
+                    format!("{name} ({})", map.players)
+                } else {
+                    name
+                };
+                maps.insert(map.key.clone(), map);
+            }
+            continue;
+        }
+        let Some((map, tag, starts)) = &mut current else {
+            continue;
+        };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        let yes = value.eq_ignore_ascii_case("yes");
+        match key {
+            "isOfficial" => map.official = yes,
+            "isMultiplayer" => map.multiplayer = yes,
+            "numPlayers" => map.players = value.parse().unwrap_or(0),
+            "extentMin" => [map.extent[0], map.extent[1]] = point(value),
+            "extentMax" => [map.extent[2], map.extent[3]] = point(value),
+            "nameLookupTag" => *tag = value.to_owned(),
+            "techPosition" => map.techs.push(point(value)),
+            "supplyPosition" => map.supplies.push(point(value)),
+            _ => {
+                if let Some(n) = key
+                    .strip_prefix("Player_")
+                    .and_then(|k| k.strip_suffix("_Start"))
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    starts.insert(n, point(value));
+                }
+            }
+        }
+    }
+    maps.into_values().collect()
+}
+
+/// `SlotState`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotState {
+    Open,
+    Closed,
+    EasyAi,
+    MediumAi,
+    HardAi,
+    Player,
+}
+/// One `GameSlot`: -1 is the lobby's random color, side, start and no team.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LobbySlot {
+    pub state: SlotState,
+    pub color: i32,
+    pub template: i32,
+    pub start: i32,
+    pub team: i32,
+}
+impl LobbySlot {
+    fn new(state: SlotState) -> Self {
+        Self {
+            state,
+            color: -1,
+            template: -1,
+            start: -1,
+            team: -1,
+        }
+    }
+    pub fn ai(&self) -> bool {
+        matches!(
+            self.state,
+            SlotState::EasyAi | SlotState::MediumAi | SlotState::HardAi
+        )
+    }
+    pub fn occupied(&self) -> bool {
+        self.ai() || self.state == SlotState::Player
+    }
+    /// `GameSlot::setState`: anything but one AI becoming another resets the choices.
+    fn set_state(&mut self, state: SlotState) {
+        let ai = |s| {
+            matches!(
+                s,
+                SlotState::EasyAi | SlotState::MediumAi | SlotState::HardAi
+            )
+        };
+        if !(self.ai() && ai(state)) {
+            *self = Self::new(state);
+        }
+        self.state = state;
+    }
+    fn difficulty(&self) -> rsage_scenario::SkirmishDifficulty {
+        use rsage_scenario::SkirmishDifficulty as D;
+        match self.state {
+            SlotState::EasyAi => D::Easy,
+            SlotState::HardAi => D::Brutal,
+            _ => D::Hard,
+        }
+    }
+}
+/// SkirmishPreferences.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub name: String,
+    pub slots: Vec<LobbySlot>,
+    pub map: String,
+    pub money: Option<u32>,
+    pub superweapon_limit: bool,
+    pub fps: i32,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            slots: vec![],
+            map: String::new(),
+            money: None,
+            superweapon_limit: false,
+            fps: 30,
+        }
+    }
+}
+/// SkirmishBattleHonors.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Stats {
+    pub wins: i32,
+    pub losses: i32,
+    pub streak: i32,
+    pub best_streak: i32,
+    /// `BATTLE_HONOR_*` bits.
+    pub honors: u32,
+    pub built_scud: bool,
+    pub built_particle_cannon: bool,
+    pub built_nuke: bool,
+    /// Per map key: the most easy, medium and brutal opponents beaten at once.
+    pub endurance: BTreeMap<String, [i32; 3]>,
+    pub last_general: String,
+    pub games_loyal: i32,
+}
+pub const HONOR_STREAK: u32 = 0x0002;
+pub const HONOR_BATTLE_TANK: u32 = 0x0020;
+pub const HONOR_AIR_WING: u32 = 0x0040;
+pub const HONOR_APOCALYPSE: u32 = 0x0400;
+pub const HONOR_BLITZ5: u32 = 0x0800;
+pub const HONOR_BLITZ10: u32 = 0x1000;
+impl Stats {
+    fn endurance(&self, map: &str, index: usize) -> i32 {
+        self.endurance.get(map).map_or(0, |e| e[index])
+    }
+}
+
+/// What the host reports when a lobby game ends (ScoreScreen's skirmish data).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GameResult {
+    pub rows: Vec<ScoreRow>,
+    /// The local player won, lost, or neither (the game was quit).
+    pub victory: Option<bool>,
+    /// The game was decided (`TheVictoryConditions->isLocalAlliedVictory()` or
+    /// defeat), or the local player is gone.
+    pub decided: bool,
+    pub frame: u32,
+    /// The local player's built templates and their counts.
+    pub built: BTreeMap<String, i32>,
+    /// Non-aircraft vehicles and aircraft the local player built.
+    pub vehicles: i32,
+    pub aircraft: i32,
+    /// The local PlayerTemplate's side and ScoreScreenMusic.
+    pub side: String,
+    pub music: String,
+}
+/// One `populatePlayerInfo` row.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScoreRow {
+    pub name: String,
+    pub color: [u8; 4],
+    pub score: i32,
+    pub counts: [i32; 7],
+    pub side_icon: String,
+}
+/// The score screen's count windows, in `ScoreRow::counts` order.
+const COUNTS: [&str; 7] = [
+    "StaticTextUnitsBuilt",
+    "StaticTextUnitsLost",
+    "StaticTextUnitsDestroyed",
+    "StaticTextBuildingsBuilt",
+    "StaticTextBuildingsLost",
+    "StaticTextBuildingsDestroyed",
+    "StaticTextResources",
+];
+
+/// A combo box's entries: text, color and item data.
+type Entries = Vec<(String, [u8; 4], i32)>;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Screen {
+    Main,
+    Lobby,
+    Score,
+}
+/// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Next {
+    Lobby,
+    Main,
+}
+/// What a message box's Yes or Ok does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Then {
+    Quit,
+    Close,
+}
+/// MainMenu.cpp's statics.
+#[derive(Debug, Clone, Default)]
+struct MainMenu {
+    not_shown: bool,
+    first_mouse: Option<[f32; 2]>,
+    just_entered: bool,
+    delay: i32,
+    dont_allow: bool,
+    button_pushed: bool,
+    campaign_selected: bool,
+    /// showLogo's faction group.
+    show_logo: Option<&'static str>,
+}
+/// The open combo box list: its window and the first shown entry.
+#[derive(Debug, Clone, PartialEq)]
+struct Dropped {
+    window: String,
+    top: usize,
+}
+
+pub struct Shell {
+    pub bar: ControlBar,
+    pub art: Art,
+    /// The art changed (a new map preview) and needs uploading.
+    pub art_dirty: bool,
+    handler: Handler,
+    w: Windows,
+    screen: Screen,
+    main: MainMenu,
+    /// SkirmishGameOptionsMenu's shutdown: the transition back, then the pop.
+    leaving: Option<Next>,
+    lobby_entered: Option<i32>,
+    select: bool,
+    /// The map list's selected row and first visible row.
+    select_row: usize,
+    select_top: usize,
+    slots: [LobbySlot; MAX_SLOTS],
+    name: String,
+    map: String,
+    money: u32,
+    superweapon_limit: bool,
+    fps: i32,
+    dropped: Option<Dropped>,
+    /// TextEntryPlayerName has the keyboard focus.
+    typing: bool,
+    pub maps: Vec<MapInfo>,
+    pub factions: Vec<Faction>,
+    pub colors: Vec<Color>,
+    pub money_choices: Vec<u32>,
+    pub stats: Stats,
+    score: Option<GameResult>,
+    pub options: Option<scene::Options>,
+    pub option_defaults: [f32; 3],
+    volume_drag: Option<usize>,
+    message: Option<(MessageBox, Then)>,
+    /// The map whose preview the art holds, and whether it has one.
+    preview: Option<String>,
+    preview_found: bool,
+    /// The content the written scenario names (`content_fingerprint`).
+    fingerprint: String,
+    /// The shell frame of the last map list click, for its double click.
+    last_click: Option<u32>,
+    /// The lobby game running, for the score screen's honors.
+    launched: Option<(String, [LobbySlot; MAX_SLOTS])>,
+    pub requests: Vec<Request>,
+    pub cursor: [f32; 2],
+    held: Option<[f32; 2]>,
+    /// The window under the mouse at the last move (GBM_MOUSE_ENTERING/LEAVING).
+    hot: Option<String>,
+    credit: f32,
+    frame: u32,
+    /// Where the options, statistics and written scenario live.
+    dir: PathBuf,
+}
+
+impl Shell {
+    pub fn load(vfs: &VirtualFileSystem, dir: PathBuf) -> Result<Self, String> {
+        let store = rsage_scenario::templates::Store::new(vfs).map_err(|e| e.to_string())?;
+        let bar = store.shell_bar(vfs);
+        let factions = store.factions();
+        let colors = store.multiplayer_colors();
+        let (money_choices, default_money) = store.starting_money();
+        let text = |path: &str| {
+            vfs.read(path)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default()
+        };
+        let handler = Handler::parse(&text("data/ini/windowtransitions.ini"));
+        let maps = parse_map_cache(&text("maps/mapcache.ini"), &bar);
+        let mut extra: Vec<&str> = vec![
+            "MutiPlayer_ScoreScreen",
+            "UnknownMap",
+            "TecBuilding",
+            "Cash",
+            "Gradient",
+            "FrameT",
+            "FrameB",
+            "FrameL",
+            "FrameR",
+            "FrameCornerUL",
+            "FrameCornerUR",
+            "FrameCornerLL",
+            "FrameCornerLR",
+            "Star-Bronze",
+            "Star-Silver",
+            "Star-Gold",
+            "RedYell_Star",
+        ];
+        extra.extend(HONOR_IMAGES);
+        let icons: Vec<String> = factions.iter().map(|f| f.side_icon.clone()).collect();
+        extra.extend(icons.iter().map(String::as_str));
+        let blank = vec![0u8; (PREVIEW_SIZE * PREVIEW_SIZE * 4) as usize];
+        let art = Art::load_with(
+            vfs,
+            &bar,
+            &extra,
+            &[(PREVIEW, PREVIEW_SIZE, PREVIEW_SIZE, &blank)],
+        )?;
+        let prefs: Prefs = read_json(&dir.join(PREFS));
+        let stats: Stats = read_json(&dir.join(STATS));
+        let mut shell = Self {
+            bar,
+            art,
+            art_dirty: true,
+            handler,
+            w: Windows::default(),
+            screen: Screen::Main,
+            main: MainMenu::default(),
+            leaving: None,
+            lobby_entered: None,
+            select: false,
+            select_row: 0,
+            select_top: 0,
+            slots: [LobbySlot::new(SlotState::Closed); MAX_SLOTS],
+            name: String::new(),
+            map: String::new(),
+            money: default_money.unwrap_or(10000),
+            superweapon_limit: false,
+            fps: 30,
+            dropped: None,
+            typing: false,
+            maps,
+            factions,
+            colors,
+            money_choices,
+            stats,
+            score: None,
+            options: None,
+            option_defaults: [1.0; 3],
+            volume_drag: None,
+            message: None,
+            preview: None,
+            preview_found: false,
+            fingerprint: vfs.fingerprint.clone(),
+            last_click: None,
+            launched: None,
+            requests: vec![],
+            cursor: [-1.0; 2],
+            held: None,
+            hot: None,
+            credit: 0.0,
+            frame: 0,
+            dir,
+        };
+        shell.apply_prefs(&prefs);
+        shell.enter_main(true);
+        Ok(shell)
+    }
+    fn skin(&self, cursor: [f32; 2]) -> Skin<'_> {
+        Skin {
+            bar: &self.bar,
+            art: Some(&self.art),
+            cursor,
+            held: self.held,
+        }
+    }
+    fn sound(&mut self, name: &str) {
+        self.requests.push(Request::Sound(name.to_owned()));
+    }
+    fn hide(&mut self, name: &str, hidden: bool) {
+        self.w.hide(name, hidden);
+    }
+    /// `winIsHidden` of the window or any parent.
+    fn shown(&self, index: usize) -> bool {
+        let mut at = Some(index);
+        while let Some(i) = at {
+            let win = &self.bar.windows[i];
+            if self
+                .w
+                .hidden
+                .get(&win.name)
+                .copied()
+                .unwrap_or_else(|| win.has("HIDDEN"))
+            {
+                return false;
+            }
+            at = win.parent;
+        }
+        true
+    }
+    fn set_group(&mut self, name: &str, immediate: bool) {
+        self.handler
+            .set_group(name, immediate, &self.bar, &mut self.w);
+    }
+    fn reverse(&mut self, name: &str) {
+        self.handler.reverse(name, &self.bar, &mut self.w);
+    }
+    fn remove(&mut self, name: &str) {
+        self.handler.remove(name, false, &mut self.w);
+    }
+
+    // ----- Main menu (MainMenu.cpp) -----
+
+    /// MainMenuInit: the drop-downs and faction logos hidden; the first run fades the
+    /// whole screen in and waits for the mouse or a key, later entries fade the logo
+    /// and the main drop-down in after two frames.
+    fn enter_main(&mut self, first: bool) {
+        self.screen = Screen::Main;
+        self.w = Windows::default();
+        for name in [
+            "MapBorder",
+            "MapBorder1",
+            "MapBorder2",
+            "MapBorder3",
+            "MapBorder4",
+        ] {
+            self.hide(&format!("{MAIN}{name}"), true);
+        }
+        for side in ["Training", "Skirmish", "US", "GLA", "China"] {
+            for size in ["", "Small", "Medium"] {
+                self.hide(&format!("{MAIN}WinFaction{side}{size}"), true);
+            }
+        }
+        self.hide(&format!("{MAIN}WinGrowMarker"), true);
+        for button in [
+            "ButtonUSARecentSave",
+            "ButtonUSALoadGame",
+            "ButtonGLARecentSave",
+            "ButtonGLALoadGame",
+            "ButtonChinaRecentSave",
+            "ButtonChinaLoadGame",
+        ] {
+            self.hide(&format!("{MAIN}{button}"), true);
+        }
+        self.main = MainMenu::default();
+        if first {
+            self.hide(&format!("{MAIN}MainMenuRuler"), true);
+            self.main.not_shown = true;
+            self.reverse("FadeWholeScreen");
+        } else {
+            self.main.just_entered = true;
+            self.main.delay = 2;
+        }
+    }
+    /// The first run's GWM_MOUSE_POS (more than 20 pixels moved) or GWM_CHAR.
+    fn reveal_main(&mut self) {
+        if !self.main.not_shown {
+            return;
+        }
+        self.main.delay = 1;
+        self.hide(&format!("{MAIN}MapBorder2"), false);
+        self.set_group("MainMenuFade", true);
+        self.set_group("MainMenuDefaultMenu", false);
+        self.main.not_shown = false;
+    }
+    fn main_update(&mut self) {
+        let m = &mut self.main;
+        if m.just_entered {
+            if m.delay == 1 {
+                m.delay = 2;
+                m.just_entered = false;
+                self.set_group("MainMenuDefaultMenuLogoFade", false);
+            } else {
+                m.delay -= 1;
+            }
+        }
+        if self.main.dont_allow && self.handler.finished() {
+            self.main.dont_allow = false;
+        }
+        if let Some(group) = self.main.show_logo
+            && !self.main.dont_allow
+        {
+            self.set_group(group, false);
+            self.main.show_logo = None;
+        }
+        if self.leaving == Some(Next::Lobby) && self.handler.finished() {
+            self.leaving = None;
+            self.enter_lobby();
+        }
+    }
+    /// GBM_MOUSE_ENTERING/LEAVING of Skirmish, the only enabled faction button.
+    fn main_hover(&mut self, name: &str, entering: bool) {
+        if name != "ButtonSkirmish" {
+            return;
+        }
+        let group = "MainMenuFactionSkirmish";
+        let m = &mut self.main;
+        if entering {
+            if m.dont_allow && !m.campaign_selected {
+                m.show_logo = Some(group);
+            }
+            if m.campaign_selected || m.dont_allow {
+                return;
+            }
+            self.set_group(group, false);
+        } else {
+            if m.dont_allow && !m.campaign_selected && m.show_logo.is_some() {
+                m.show_logo = None;
+            }
+            if m.campaign_selected || m.dont_allow {
+                return;
+            }
+            self.reverse(group);
+        }
+    }
+    fn main_button(&mut self, name: &str) {
+        if self.main.button_pushed {
+            return;
+        }
+        let border = |i: &str| format!("{MAIN}MapBorder{i}");
+        match name {
+            "ButtonSinglePlayer" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.hide(&border(""), false);
+                self.remove("MainMenuDefaultMenu");
+                self.reverse("MainMenuDefaultMenuBack");
+                self.set_group("MainMenuSinglePlayerMenu", false);
+            }
+            "ButtonSingleBack" => {
+                if self.main.campaign_selected || self.main.dont_allow {
+                    return;
+                }
+                self.hide(&border("2"), false);
+                self.remove("MainMenuSinglePlayerMenu");
+                self.reverse("MainMenuSinglePlayerMenuBack");
+                self.set_group("MainMenuDefaultMenu", false);
+                self.main.dont_allow = true;
+            }
+            "ButtonMultiplayer" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.hide(&border("1"), false);
+                self.remove("MainMenuDefaultMenu");
+                self.reverse("MainMenuDefaultMenuBack");
+                self.set_group("MainMenuMultiPlayerMenu", false);
+            }
+            "ButtonMultiBack" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.hide(&border("2"), false);
+                self.remove("MainMenuMultiPlayerMenu");
+                self.reverse("MainMenuMultiPlayerMenuReverse");
+                self.set_group("MainMenuDefaultMenu", false);
+            }
+            "ButtonLoadReplay" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.hide(&border("3"), false);
+                self.remove("MainMenuDefaultMenu");
+                self.reverse("MainMenuDefaultMenuBack");
+                self.set_group("MainMenuLoadReplayMenu", false);
+            }
+            "ButtonLoadReplayBack" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.hide(&border("2"), false);
+                self.remove("MainMenuLoadReplayMenu");
+                self.reverse("MainMenuLoadReplayMenuBack");
+                self.set_group("MainMenuDefaultMenu", false);
+            }
+            "ButtonSkirmish" => {
+                self.main.button_pushed = true;
+                self.main.campaign_selected = true;
+                self.hide(&border(""), false);
+                self.remove("MainMenuFactionSkirmish");
+                self.reverse("MainMenuSinglePlayerMenuBackSkirmish");
+                self.leaving = Some(Next::Lobby);
+            }
+            "ButtonOptions" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.requests.push(Request::Options);
+            }
+            "ButtonExit" => {
+                self.message = Some((
+                    MessageBox::new(
+                        &self.bar,
+                        true,
+                        "GUI:QuitPopupTitle",
+                        "GUI:QuitPopupMessage",
+                        true,
+                    ),
+                    Then::Quit,
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    // ----- Skirmish lobby (SkirmishGameOptionsMenu.cpp) -----
+
+    fn apply_prefs(&mut self, prefs: &Prefs) {
+        // SkirmishGameOptionsMenuInit: slot 0 is the local player, slot 1 an AI by
+        // the career wins, then the saved slot list.
+        let player = if prefs.name.is_empty() {
+            bar_label(&self.bar, "GUI:Player").to_owned()
+        } else {
+            prefs.name.clone()
+        };
+        self.name = player;
+        self.slots = [LobbySlot::new(SlotState::Open); MAX_SLOTS];
+        self.slots[0] = LobbySlot::new(SlotState::Player);
+        let wins = self.stats.wins;
+        self.slots[1] = LobbySlot::new(if wins > 10 {
+            SlotState::HardAi
+        } else if wins > 5 {
+            SlotState::MediumAi
+        } else {
+            SlotState::EasyAi
+        });
+        for (i, s) in prefs.slots.iter().enumerate().take(MAX_SLOTS) {
+            if i == 0 {
+                let mut s = *s;
+                s.state = SlotState::Player;
+                self.slots[0] = s;
+            } else if s.state != SlotState::Player {
+                self.slots[i] = *s;
+            }
+        }
+        let colors = self.colors.len() as i32;
+        let templates = self.factions.len() as i32;
+        for s in &mut self.slots {
+            if s.color >= colors {
+                s.color = -1;
+            }
+            if s.template >= templates
+                || (s.template >= 0 && !self.factions[s.template as usize].playable())
+            {
+                s.template = -1;
+            }
+        }
+        self.map = if self
+            .maps
+            .iter()
+            .any(|m| m.key == prefs.map && m.multiplayer)
+        {
+            prefs.map.clone()
+        } else {
+            // getDefaultMap: the first multiplayer map in the cache.
+            self.maps
+                .iter()
+                .find(|m| m.multiplayer)
+                .map_or_else(String::new, |m| m.key.clone())
+        };
+        if let Some(money) = prefs.money.filter(|m| self.money_choices.contains(m)) {
+            self.money = money;
+        }
+        self.superweapon_limit = prefs.superweapon_limit;
+        self.fps = prefs.fps.clamp(15, 61);
+    }
+    fn prefs(&self) -> Prefs {
+        Prefs {
+            name: self.name.clone(),
+            slots: self.slots.to_vec(),
+            map: self.map.clone(),
+            money: Some(self.money),
+            superweapon_limit: self.superweapon_limit,
+            fps: self.fps,
+        }
+    }
+    fn enter_lobby(&mut self) {
+        self.screen = Screen::Lobby;
+        self.w = Windows::default();
+        self.select = false;
+        self.dropped = None;
+        self.typing = false;
+        self.lobby_entered = Some(2);
+        // populateSkirmishBattleHonors' career numbers.
+        let s = &self.stats;
+        for (name, value) in [
+            ("StaticTextStreakValue", s.streak),
+            ("StaticTextBestStreakValue", s.best_streak),
+            ("StaticTextWinsValue", s.wins),
+            ("StaticTextLossesValue", s.losses),
+        ] {
+            self.w
+                .text
+                .insert(format!("{LOBBY}{name}"), value.to_string());
+        }
+    }
+    fn map_info(&self) -> Option<&MapInfo> {
+        self.maps.iter().find(|m| m.key == self.map)
+    }
+    fn lobby_update(&mut self) {
+        if let Some(delay) = &mut self.lobby_entered {
+            if *delay <= 1 {
+                self.lobby_entered = None;
+                self.set_group("SkirmishGameOptionsMenuFade", false);
+            } else {
+                *delay -= 1;
+            }
+        }
+        if self.leaving == Some(Next::Main) && self.handler.finished() {
+            self.leaving = None;
+            self.enter_main(false);
+        }
+    }
+    /// The Back button and Escape (SkirmishGameOptionsMenuShutdown).
+    fn leave_lobby(&mut self) {
+        if self.leaving.is_some() {
+            return;
+        }
+        write_json(&self.dir, PREFS, &self.prefs());
+        self.dropped = None;
+        self.typing = false;
+        self.reverse("SkirmishGameOptionsMenuFade");
+        self.leaving = Some(Next::Main);
+    }
+    fn player_entries(&self, index: usize) -> Entries {
+        let white = [255; 4];
+        let mut entries = vec![];
+        for (label, state) in [
+            ("GUI:Open", SlotState::Open),
+            ("GUI:Closed", SlotState::Closed),
+            ("GUI:EasyAI", SlotState::EasyAi),
+            ("GUI:MediumAI", SlotState::MediumAi),
+            ("GUI:HardAI", SlotState::HardAi),
+        ] {
+            entries.push((bar_label(&self.bar, label).to_owned(), white, state as i32));
+        }
+        let _ = index;
+        entries
+    }
+    /// PopulateColorComboBox: `???`, then the colors no other slot holds.
+    fn color_entries(&self, index: usize) -> Entries {
+        let mut entries = vec![(bar_label(&self.bar, "GUI:???").to_owned(), [255; 4], -1)];
+        for (c, color) in self.colors.iter().enumerate() {
+            let taken = self
+                .slots
+                .iter()
+                .enumerate()
+                .any(|(i, s)| i != index && s.color == c as i32);
+            if !taken {
+                let [r, g, b] = color.rgb.map(|v| v.clamp(0, 255) as u8);
+                entries.push((
+                    bar_label(&self.bar, &color.tooltip).to_owned(),
+                    [r, g, b, 255],
+                    c as i32,
+                ));
+            }
+        }
+        entries
+    }
+    /// PopulatePlayerTemplateComboBox: Random, then one entry a side.
+    fn template_entries(&self) -> Entries {
+        let mut entries = vec![(bar_label(&self.bar, "GUI:Random").to_owned(), [255; 4], -1)];
+        let mut seen = vec![];
+        for (i, f) in self.factions.iter().enumerate() {
+            if !f.playable() || seen.contains(&&f.side) {
+                continue;
+            }
+            seen.push(&f.side);
+            let label = format!("SIDE:{}", f.side);
+            entries.push((bar_label(&self.bar, &label).to_owned(), [255; 4], i as i32));
+        }
+        entries
+    }
+    fn team_entries(&self) -> Entries {
+        let mut entries = vec![(bar_label(&self.bar, "Team:0").to_owned(), [255; 4], -1)];
+        for t in 1..=4 {
+            let label = format!("Team:{t}");
+            entries.push((bar_label(&self.bar, &label).to_owned(), [255; 4], t - 1));
+        }
+        entries
+    }
+    fn money_entries(&self) -> Entries {
+        self.money_choices
+            .iter()
+            .map(|&m| {
+                // formatMoneyForStartingCashComboBox.
+                let text = crate::ingame::format(
+                    bar_label(&self.bar, "GUI:StartingMoneyFormat"),
+                    &[crate::ingame::Arg::Num(f64::from(m))],
+                );
+                (text, [255; 4], m as i32)
+            })
+            .collect()
+    }
+    /// A lobby combo box's entries and its selected item data.
+    fn combo(&self, short: &str) -> Option<(Entries, i32)> {
+        if short == "ComboBoxStartingCash" {
+            return Some((self.money_entries(), self.money as i32));
+        }
+        let digit = |prefix: &str| {
+            short
+                .strip_prefix(prefix)
+                .and_then(|d| d.parse::<usize>().ok())
+                .filter(|&i| i < MAX_SLOTS)
+        };
+        if let Some(i) = digit("ComboBoxPlayerTemplate") {
+            return Some((self.template_entries(), self.slots[i].template));
+        }
+        if let Some(i) = digit("ComboBoxPlayer") {
+            return Some((self.player_entries(i), self.slots[i].state as i32));
+        }
+        if let Some(i) = digit("ComboBoxColor") {
+            return Some((self.color_entries(i), self.slots[i].color));
+        }
+        if let Some(i) = digit("ComboBoxTeam") {
+            return Some((self.team_entries(), self.slots[i].team));
+        }
+        None
+    }
+    /// GCM_SELECTED: handlePlayerSelection, handleColorSelection,
+    /// handlePlayerTemplateSelection, handleTeamSelection, handleStartingCashSelection.
+    fn combo_selected(&mut self, short: &str, data: i32) {
+        if short == "ComboBoxStartingCash" {
+            self.money = data as u32;
+            return;
+        }
+        let digit = |prefix: &str| {
+            short
+                .strip_prefix(prefix)
+                .and_then(|d| d.parse::<usize>().ok())
+                .filter(|&i| i < MAX_SLOTS)
+        };
+        if let Some(i) = digit("ComboBoxPlayerTemplate") {
+            self.slots[i].template = data;
+        } else if let Some(i) = digit("ComboBoxPlayer") {
+            if i == 0 {
+                return;
+            }
+            let state = [
+                SlotState::Open,
+                SlotState::Closed,
+                SlotState::EasyAi,
+                SlotState::MediumAi,
+                SlotState::HardAi,
+            ][data.clamp(0, 4) as usize];
+            self.slots[i].set_state(state);
+        } else if let Some(i) = digit("ComboBoxColor") {
+            let taken = data >= 0
+                && self
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .any(|(j, s)| j != i && s.color == data);
+            if !taken {
+                self.slots[i].color = data;
+            }
+        } else if let Some(i) = digit("ComboBoxTeam") {
+            self.slots[i].team = data;
+        }
+    }
+    /// The slot's controls are enabled (UpdateSlotList's EnableAcceptControls: the
+    /// local slot and AI slots).
+    fn slot_enabled(&self, i: usize) -> bool {
+        i == 0 || self.slots[i].ai()
+    }
+    /// The start position button clicks (GBM_SELECTED and GBM_SELECTED_RIGHT).
+    fn start_clicked(&mut self, spot: i32, right: bool) {
+        let holder = self.slots.iter().position(|s| s.start == spot);
+        let next = |slots: &[LobbySlot; MAX_SLOTS], from: usize| {
+            (from..MAX_SLOTS).find(|&j| slots[j].start == -1 && (j == 0 || slots[j].ai()))
+        };
+        match holder {
+            Some(j) if j == 0 || self.slots[j].ai() => {
+                self.slots[j].start = -1;
+                if !right && let Some(n) = next(&self.slots, j + 1) {
+                    self.take_start(n, spot);
+                }
+            }
+            Some(_) => {}
+            None if !right => {
+                let n = next(&self.slots, 0).unwrap_or(0);
+                self.take_start(n, spot);
+            }
+            None => {}
+        }
+    }
+    /// handleStartPositionSelection.
+    fn take_start(&mut self, index: usize, spot: i32) {
+        if self
+            .slots
+            .iter()
+            .enumerate()
+            .all(|(i, s)| i == index || s.start != spot)
+        {
+            self.slots[index].start = spot;
+        }
+    }
+    /// startPressed: more players than the map's start spots refuse to start.
+    fn start_pressed(&mut self) {
+        let players = self.slots.iter().filter(|s| s.occupied()).count();
+        let Some(map) = self.map_info().cloned() else {
+            self.message = Some((
+                MessageBox::new(
+                    &self.bar,
+                    false,
+                    "GUI:ErrorStartingGame",
+                    "GUI:CantFindMap",
+                    false,
+                ),
+                Then::Close,
+            ));
+            return;
+        };
+        if players > map.players {
+            let mut message = MessageBox::new(
+                &self.bar,
+                false,
+                "GUI:ErrorStartingGame",
+                "GUI:TooManyPlayers",
+                false,
+            );
+            message.message = crate::ingame::format(
+                bar_label(&self.bar, "GUI:TooManyPlayers"),
+                &[crate::ingame::Arg::Num(map.players as f64)],
+            );
+            self.message = Some((message, Then::Close));
+            return;
+        }
+        write_json(&self.dir, PREFS, &self.prefs());
+        match self.write_scenario(&map) {
+            Ok(path) => {
+                // reallyDoStart: the slider's FPS limit, none past 60, at least 15.
+                let fps = if self.fps > NO_FPS_LIMIT {
+                    1000
+                } else {
+                    self.fps.max(15)
+                };
+                self.launched = Some((map.key.clone(), self.slots));
+                self.requests.push(Request::Start {
+                    scenario: path,
+                    fps: fps as u32,
+                });
+            }
+            Err(error) => eprintln!("Skirmish scenario: {error}"),
+        }
+    }
+    /// The host could not prepare the written scenario (an unported boundary of the
+    /// chosen sides or map): the lobby stays, with the error in the startPressed
+    /// message box.
+    pub fn start_failed(&mut self, error: &str) {
+        self.launched = None;
+        let mut message = MessageBox::new(&self.bar, false, "GUI:ErrorStartingGame", "", false);
+        message.message = error.to_owned();
+        self.message = Some((message, Then::Close));
+    }
+    /// The lobby as a skirmish scenario (GameInfo for GameLogic::startNewGame), the
+    /// random choices left for the loader's `lobby::resolve`.
+    fn write_scenario(&self, map: &MapInfo) -> Result<PathBuf, String> {
+        let players: Vec<rsage_scenario::Slot> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.occupied())
+            .map(|(i, s)| rsage_scenario::Slot {
+                player: i as u32 + 1,
+                name: (i == 0).then(|| self.name.clone()),
+                template: (s.template >= 0)
+                    .then(|| self.factions[s.template as usize].name.clone()),
+                start: (s.start >= 0).then(|| s.start as u32 + 1),
+                color: (s.color >= 0).then_some(s.color as usize),
+                ai: s.ai(),
+                difficulty: s.difficulty(),
+                team: (s.team >= 0).then_some(s.team),
+            })
+            .collect();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_millis() as u32);
+        let fingerprint = self.fingerprint.clone();
+        let scenario = serde_json::json!({
+            "schema_version": 2,
+            "rules": "zero_hour_1_04_source_subset_v1",
+            "content_fingerprint": fingerprint,
+            "seed": seed,
+            "terrain": { "map": map.path(), "active_boundary": 0 },
+            "skirmish": {
+                "money": self.money,
+                "players": players,
+                "superweapon_limit": self.superweapon_limit,
+            },
+            "objects": [],
+            "map_objects": true,
+            "tick_limit": 432000,
+            "messages": [],
+        });
+        let path = self.dir.join(SCENARIO);
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec_pretty(&scenario).map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(path)
+    }
+    /// positionStartSpots/positionStartSpotControls: the map's start buttons at their
+    /// map positions (relative to MapWindow; the overlap nudge compares them with the
+    /// earlier buttons' screen positions, as the original does).
+    fn start_rects(&self, map_window: &str) -> Vec<Option<[f32; 4]>> {
+        let prefix = if map_window == "WinMapPreview" {
+            SELECT
+        } else {
+            LOBBY
+        };
+        let map = if map_window == "WinMapPreview" {
+            self.select_map()
+        } else {
+            self.map_info()
+        };
+        let mut rects: Vec<Option<[f32; 4]>> = vec![None; MAX_SLOTS];
+        let (Some(map), Some(window)) =
+            (map, bar_window(&self.bar, &format!("{prefix}{map_window}")))
+        else {
+            return rects;
+        };
+        let [wx, wy, ww, wh] = rect(window);
+        let [ul, lr] = draw_positions([0.0, 0.0, ww, wh], map.extent);
+        let (small_w, small_h) = (lr[0] - ul[0], lr[1] - ul[1]);
+        let mut screen: Vec<[f32; 2]> = vec![];
+        for (i, start) in map.starts.iter().enumerate().take(MAX_SLOTS) {
+            let Some(button) = bar_window(&self.bar, &format!("{prefix}ButtonMapStartPosition{i}"))
+            else {
+                continue;
+            };
+            let [bx, by, bw, bh] = rect(button);
+            let [lx, ly, hx, hy] = map.extent;
+            let px = (start[0] - lx) / (hx - lx);
+            let py = (start[1] - ly) / (hy - ly);
+            let mut x = (px * small_w).trunc() - (bw / 2.0).trunc() + ul[0];
+            let mut y = ((1.0 - py) * small_h).trunc() - (bh / 2.0).trunc() + ul[1];
+            x = x.trunc();
+            y = y.trunc();
+            for j in 0..i {
+                let [tx, ty] = screen.get(j).copied().unwrap_or([bx, by]);
+                if x > tx && x < tx + bw && y > ty && y < ty + bh {
+                    let right = tx + bw - x;
+                    let bottom = ty + bh - y;
+                    if right < bottom {
+                        x = tx + bw + 1.0;
+                    } else if bottom < right {
+                        y = ty + bh + 1.0;
+                    } else {
+                        x = tx + bw + 1.0;
+                        y = ty + bh + 1.0;
+                    }
+                }
+            }
+            screen.push([wx + x, wy + y]);
+            rects[i] = Some([wx + x, wy + y, bw, bh]);
+        }
+        rects
+    }
+    /// The map the preview shows: the map list's selection, else the lobby's map.
+    fn select_map(&self) -> Option<&MapInfo> {
+        if self.select {
+            self.map_rows().get(self.select_row).copied()
+        } else {
+            self.map_info()
+        }
+    }
+    /// populateMapListboxNoReset: system multiplayer maps grouped by start spots, each
+    /// group sorted by display name without case (equal names keep the last), Armored
+    /// Fury and Scorched Earth left out.
+    fn map_rows(&self) -> Vec<&MapInfo> {
+        let mut rows = vec![];
+        let most = self.maps.iter().map(|m| m.players).max().unwrap_or(0);
+        for players in 0..=most {
+            let mut group: BTreeMap<String, &MapInfo> = BTreeMap::new();
+            for m in self.maps.iter().filter(|m| m.players == players) {
+                group.insert(m.display.to_lowercase(), m);
+            }
+            for m in group.into_values() {
+                if m.key == "maps\\armored fury\\armored fury.map"
+                    || m.key == "maps\\scorched earth\\scorched earth.map"
+                {
+                    continue;
+                }
+                if m.key.starts_with("maps\\") && m.multiplayer && !m.display.is_empty() {
+                    rows.push(m);
+                }
+            }
+        }
+        rows
+    }
+    /// The map list's star (column 0) by the endurance medals won on the map.
+    fn map_star(&self, map: &MapInfo) -> Option<&'static str> {
+        let [easy, medium, brutal] = [0, 1, 2].map(|i| self.stats.endurance(&map.key, i));
+        if brutal > 0 {
+            Some(if brutal == map.players as i32 - 1 {
+                "RedYell_Star"
+            } else {
+                "Star-Gold"
+            })
+        } else if medium > 0 {
+            Some("Star-Silver")
+        } else if easy > 0 {
+            Some("Star-Bronze")
+        } else {
+            None
+        }
+    }
+    /// SkirmishMapSelectMenuInit: hides the lobby's map controls, selects the current
+    /// map's row.
+    fn open_select(&mut self) {
+        self.select = true;
+        self.dropped = None;
+        self.typing = false;
+        let rows = self.map_rows();
+        self.select_row = rows.iter().position(|m| m.key == self.map).unwrap_or(0);
+        let visible = self.list_visible(&format!("{SELECT}ListboxMap"));
+        self.select_top = if self.select_row >= visible {
+            self.select_row.saturating_sub((visible / 2).max(1))
+        } else {
+            0
+        };
+    }
+    fn close_select(&mut self, accept: bool) {
+        if accept && let Some(map) = self.map_rows().get(self.select_row).map(|m| m.key.clone()) {
+            if map != self.map {
+                for s in &mut self.slots {
+                    s.start = -1;
+                }
+            }
+            self.map = map;
+        }
+        self.select = false;
+    }
+    /// The lobby windows SkirmishMapSelectMenu hides (`ShowUnderlyingGUIElements`).
+    fn under_select(short: &str) -> bool {
+        matches!(
+            short,
+            "MapWindow"
+                | "StaticTextTeam"
+                | "StaticTextFaction"
+                | "StaticTextColor"
+                | "TextEntryMapDisplay"
+                | "ButtonSelectMap"
+                | "ButtonStart"
+                | "StaticTextMapPreview"
+        ) || short.starts_with("ComboBoxTeam")
+            || short.starts_with("ComboBoxColor")
+            || short.starts_with("ComboBoxPlayerTemplate")
+    }
+    /// Writes the shown map's preview TGA into the art (getMapPreviewImage), or
+    /// nothing when it has none (UnknownMap draws instead).
+    pub fn load_preview(&mut self, vfs: &VirtualFileSystem) {
+        let Some(map) = self.select_map().map(|m| m.key.clone()) else {
+            return;
+        };
+        if self.preview.as_deref() == Some(map.as_str()) {
+            return;
+        }
+        let path = format!("{}.tga", map.trim_end_matches(".map").replace('\\', "/"));
+        let image = vfs
+            .read(&path)
+            .ok()
+            .and_then(|b| rsage_assets::texture::decode_tga(&b).ok())
+            .filter(|i| i.width == PREVIEW_SIZE && i.height == PREVIEW_SIZE);
+        self.preview_found = image.is_some();
+        if let Some(image) = image {
+            self.art.write(PREVIEW, &image.rgba);
+            self.art_dirty = true;
+        }
+        self.preview = Some(map);
+    }
+
+    // ----- Score screen (ScoreScreen.cpp) -----
+
+    /// ScoreScreenInit's skirmish screen with the game's results; a lobby game first
+    /// updates the career (the score screen's SkirmishBattleHonors update).
+    pub fn show_score(&mut self, result: GameResult) {
+        self.screen = Screen::Score;
+        self.w = Windows::default();
+        self.message = None;
+        self.options = None;
+        if let Some((map, slots)) = self.launched.take()
+            && (result.decided || result.victory.is_some())
+        {
+            self.update_honors(&result, &map, &slots);
+            write_json(&self.dir, STATS, &self.stats);
+        }
+        for name in [
+            "TextEntryChat",
+            "ButtonEmote",
+            "ButtonBuddy",
+            "ButtonContinue",
+            "ListboxChatWindowScoreScreen",
+            "StaticTextGameSaveComplete",
+        ] {
+            self.hide(&format!("{SCORE}{name}"), true);
+        }
+        // hideWindows, then populatePlayerInfo for each row in score order.
+        for i in 0..MAX_SLOTS {
+            for prefix in ["StaticTextPlayer", "StaticTextObserver", "GameWindowWinner"]
+                .into_iter()
+                .chain(COUNTS)
+            {
+                self.hide(&format!("{SCORE}{prefix}{i}"), true);
+            }
+        }
+        let mut sorted: BTreeMap<i32, ScoreRow> = BTreeMap::new();
+        let mut adder = 1;
+        for row in &result.rows {
+            let mut score = row.score;
+            if sorted.contains_key(&score) {
+                score += adder;
+                adder += 1;
+            }
+            sorted.insert(score, row.clone());
+        }
+        for (i, row) in sorted.into_values().rev().enumerate().take(MAX_SLOTS) {
+            let name = format!("{SCORE}StaticTextPlayer{i}");
+            self.w.text.insert(name.clone(), row.name.clone());
+            self.hide(&name, false);
+            for (window, value) in COUNTS.iter().zip(row.counts) {
+                let name = format!("{SCORE}{window}{i}");
+                self.w.text.insert(name.clone(), value.to_string());
+                self.hide(&name, false);
+            }
+            self.hide(&format!("{SCORE}GameWindowWinner{i}"), false);
+        }
+        if !result.music.is_empty() {
+            self.requests.push(Request::Music(result.music.clone()));
+        }
+        self.score = Some(result);
+        // The lobby's transitions ended with the shell; the score screen's play alone.
+        self.set_group("", true);
+        self.set_group("ScoreScreenShow", false);
+    }
+    fn score_row(&self, i: usize) -> Option<ScoreRow> {
+        let result = self.score.as_ref()?;
+        let mut sorted: BTreeMap<i32, &ScoreRow> = BTreeMap::new();
+        let mut adder = 1;
+        for row in &result.rows {
+            let mut score = row.score;
+            if sorted.contains_key(&score) {
+                score += adder;
+                adder += 1;
+            }
+            sorted.insert(score, row);
+        }
+        sorted.into_values().rev().nth(i).cloned()
+    }
+    /// updateSkirmishBattleHonors with the win, loss and streak counts before it.
+    fn update_honors(&mut self, result: &GameResult, map: &str, slots: &[LobbySlot; MAX_SLOTS]) {
+        let s = &mut self.stats;
+        if result.victory == Some(true) {
+            s.wins += 1;
+            s.streak += 1;
+            s.best_streak = s.best_streak.max(s.streak);
+        } else {
+            s.losses += 1;
+            s.streak = 0;
+        }
+        if s.last_general == result.side {
+            s.games_loyal += 1;
+        } else {
+            s.last_general = result.side.clone();
+            s.games_loyal = 1;
+        }
+        if result.victory != Some(true) {
+            return;
+        }
+        if s.streak >= 5 {
+            s.honors |= HONOR_STREAK;
+        }
+        let built = |names: &[&str]| {
+            names
+                .iter()
+                .any(|n| result.built.get(*n).is_some_and(|&c| c > 0))
+        };
+        if built(&[
+            "GLAScudStorm",
+            "Boss_GLAScudStorm",
+            "Chem_GLAScudStorm",
+            "Slth_GLAScudStorm",
+            "Demo_GLAScudStorm",
+        ]) {
+            s.built_scud = true;
+        }
+        if built(&[
+            "AmericaParticleCannonUplink",
+            "AirF_AmericaParticleCannonUplink",
+            "Lazr_AmericaParticleCannonUplink",
+            "SupW_AmericaParticleCannonUplink",
+            "Boss_ParticleCannonUplink",
+        ]) {
+            s.built_particle_cannon = true;
+        }
+        if built(&[
+            "ChinaNuclearMissileLauncher",
+            "Boss_NuclearMissileLauncher",
+            "Infa_ChinaNuclearMissileLauncher",
+            "Nuke_ChinaNuclearMissileLauncher",
+            "Tank_ChinaNuclearMissileLauncher",
+        ]) {
+            s.built_nuke = true;
+        }
+        if s.built_nuke && s.built_particle_cannon && s.built_scud {
+            s.honors |= HONOR_APOCALYPSE;
+        }
+        if result.vehicles >= 50 {
+            s.honors |= HONOR_BATTLE_TANK;
+        }
+        if result.aircraft >= 20 {
+            s.honors |= HONOR_AIR_WING;
+        }
+        let minutes = result.frame / 30 / 60;
+        if minutes < 5 {
+            s.honors |= HONOR_BLITZ5;
+        }
+        if minutes < 10 {
+            s.honors |= HONOR_BLITZ10;
+        }
+        // The endurance medal: the opponents (AI slots not on the local team) beaten.
+        let ally = |slot: &LobbySlot| slot.team >= 0 && slot.team == slots[0].team;
+        let mut counts = [0; 3];
+        for slot in slots.iter().filter(|s| s.ai() && !ally(s)) {
+            match slot.state {
+                SlotState::EasyAi => counts[0] += 1,
+                SlotState::MediumAi => counts[1] += 1,
+                _ => counts[2] += 1,
+            }
+        }
+        let [easy, medium, brutal] = counts;
+        if easy + medium + brutal > 0 {
+            let medal = s.endurance.entry(map.to_owned()).or_default();
+            if easy > 0 {
+                medal[0] = medal[0].max(easy + medium + brutal);
+            }
+            if medium > 0 {
+                medal[1] = medal[1].max(medium + brutal);
+            }
+            if brutal > 0 {
+                medal[2] = medal[2].max(brutal);
+            }
+        }
+    }
+    fn leave_score(&mut self) {
+        self.remove("ScoreScreenShow");
+        self.score = None;
+        self.requests.push(Request::Silence);
+        self.enter_main(false);
+    }
+
+    // ----- Frames, drawing and input -----
+
+    /// Runs the shell's 30 Hz frames for `elapsed` seconds.
+    pub fn advance(&mut self, elapsed: f32) {
+        self.credit = (self.credit + elapsed).min(0.25);
+        while self.credit >= FRAME {
+            self.credit -= FRAME;
+            self.update();
+        }
+    }
+    fn update(&mut self) {
+        self.frame += 1;
+        self.handler.update(&mut self.w);
+        match self.screen {
+            Screen::Main => self.main_update(),
+            Screen::Lobby => self.lobby_update(),
+            Screen::Score => {}
+        }
+        for sound in std::mem::take(&mut self.w.sounds) {
+            self.sound(&sound);
+        }
+    }
+    fn modal(&self) -> bool {
+        self.message.is_some() || self.options.is_some()
+    }
+    pub fn draw(&self) -> Canvas {
+        let mut c = Canvas::default();
+        let cursor = if self.modal() { [-1.0; 2] } else { self.cursor };
+        let skin = self.skin(cursor);
+        self.layout(&mut c, &skin, BLANK);
+        match self.screen {
+            Screen::Main => self.layout(&mut c, &skin, MAIN),
+            Screen::Lobby => {
+                self.layout(&mut c, &skin, LOBBY);
+                if self.select {
+                    self.layout(&mut c, &skin, SELECT);
+                }
+                if let Some(d) = &self.dropped {
+                    self.combo_list(&mut c, &skin, d);
+                }
+            }
+            Screen::Score => self.layout(&mut c, &skin, SCORE),
+        }
+        self.handler.draw(&mut c, &skin);
+        let skin = self.skin(self.cursor);
+        if let Some(values) = &self.options {
+            scene::options(&mut c, &skin, values);
+        }
+        if let Some((message, _)) = &self.message {
+            // gogoMessageBox's modal dimming under the box.
+            c.fill(
+                [0.0, 0.0, crate::render::WIDTH, crate::render::HEIGHT],
+                [0.0, 0.0, 0.0, 0.5],
+            );
+            message.draw(&mut c, &skin);
+        }
+        c
+    }
+    /// The screen's changes to one window (its text, enabled state and moves).
+    fn look(&self, prefix: &str, short: &str, w: &Window) -> Option<Look> {
+        let mut look = Look::default();
+        match prefix {
+            MAIN => {
+                look.disabled = UNPORTED.contains(&short);
+            }
+            LOBBY => {
+                if self.select && Self::under_select(short) {
+                    return None;
+                }
+                let digit = short
+                    .chars()
+                    .last()
+                    .and_then(|c| c.to_digit(10))
+                    .map(|d| d as usize);
+                if let Some(i) = digit
+                    && (short.starts_with("ComboBoxColor")
+                        || short.starts_with("ComboBoxPlayerTemplate")
+                        || short.starts_with("ComboBoxTeam"))
+                {
+                    look.disabled = !self.slot_enabled(i);
+                }
+                if short.starts_with("ButtonMapStartPosition") {
+                    let i = digit?;
+                    let rects = self.start_rects("MapWindow");
+                    look.rect = Some(rects.get(i).copied().flatten()?);
+                    // updateMapStartSpots: the slot number on its start.
+                    look.text = Some(
+                        self.slots
+                            .iter()
+                            .position(|s| s.start == i as i32)
+                            .map(|j| bar_label(&self.bar, &format!("NUMBER:{}", j + 1)).to_owned())
+                            .unwrap_or_default(),
+                    );
+                }
+                match short {
+                    "ButtonSelectMap" | "ButtonStart" | "ButtonBack" if self.select => {
+                        look.disabled = true;
+                    }
+                    "ButtonReset" | "ButtonBack" if self.select => look.disabled = true,
+                    "TextEntryMapDisplay" => {
+                        look.text = Some(
+                            self.map_info()
+                                .map_or_else(String::new, |m| m.display.clone()),
+                        );
+                    }
+                    "CheckboxLimitSuperweapons" => look.checked = self.superweapon_limit,
+                    "SliderGameSpeed" => {
+                        look.value = (self.fps - 15) as f32 / (61 - 15) as f32;
+                    }
+                    "StaticTextGameSpeed" => {
+                        // setFPSTextBox: "--" past the limit, disabled at the default.
+                        look.text = Some(if self.fps > NO_FPS_LIMIT {
+                            "--".into()
+                        } else {
+                            format!("{:2}", self.fps)
+                        });
+                        look.disabled = self.fps == 30;
+                    }
+                    _ => {}
+                }
+            }
+            SELECT => {
+                if short.starts_with("ButtonMapStartPosition") {
+                    let i = short.chars().last()?.to_digit(10)? as usize;
+                    look.rect = Some(
+                        self.start_rects("WinMapPreview")
+                            .get(i)
+                            .copied()
+                            .flatten()?,
+                    );
+                    look.disabled = true;
+                }
+                if short == "RadioButtonUserMaps" {
+                    look.disabled = true;
+                }
+                look.checked = short == "RadioButtonSystemMaps";
+            }
+            SCORE => {
+                if short == "ButtonSaveReplay" {
+                    look.disabled = true;
+                }
+                if let Some(i) = short
+                    .strip_prefix("StaticTextPlayer")
+                    .and_then(|d| d.parse().ok())
+                    .or_else(|| {
+                        COUNTS
+                            .iter()
+                            .find_map(|c| short.strip_prefix(c).and_then(|d| d.parse().ok()))
+                    })
+                    && let Some(row) = self.score_row(i)
+                {
+                    // winSetEnabledTextColors: the player's color over the window's border.
+                    look.colors = Some([row.color, w.text_colors[1]]);
+                }
+            }
+            _ => {}
+        }
+        Some(look)
+    }
+    /// One layout through `draw_layout_with`: the hidden overrides, the screen's look,
+    /// the transition text and the shell's gadget draws.
+    fn layout(&self, c: &mut Canvas, skin: &Skin, prefix: &str) {
+        scene::draw_layout_with(
+            c,
+            &self.bar,
+            prefix,
+            |w| {
+                self.w
+                    .hidden
+                    .get(&w.name)
+                    .copied()
+                    .unwrap_or_else(|| w.has("HIDDEN"))
+            },
+            |c, short, w| {
+                let mut look = self.look(prefix, short, w)?;
+                if let Some(text) = self.w.text.get(&w.name) {
+                    look.text = Some(text.clone());
+                }
+                let at = look.rect.unwrap_or_else(|| rect(w));
+                if w.draw == "W3DNoDraw" || self.gadget(c, skin, prefix, short, w, &look, at) {
+                    return Some(());
+                }
+                if !w.has("SEE_THRU") {
+                    scene::draw_window(c, skin, w, &look);
+                }
+                Some(())
+            },
+        );
+    }
+    /// The gadgets `scene::draw_window` does not draw; true when drawn here.
+    #[allow(clippy::too_many_arguments)]
+    fn gadget(
+        &self,
+        c: &mut Canvas,
+        skin: &Skin,
+        prefix: &str,
+        short: &str,
+        w: &Window,
+        look: &Look,
+        at: [f32; 4],
+    ) -> bool {
+        let state = gadget_state(skin, w, look, at);
+        match (prefix, short) {
+            (SCORE, "ParentScoreScreen") => {
+                // grabMultiPlayerInfo's MutiPlayer_ScoreScreen.
+                if let Some(r) = skin.art("MutiPlayer_ScoreScreen") {
+                    c.image(at, r.uv, [1.0; 3]);
+                }
+                true
+            }
+            (SCORE, s) if s.starts_with("GameWindowWinner") => {
+                let i: usize = s["GameWindowWinner".len()..].parse().unwrap_or(0);
+                if let Some(r) = self.score_row(i).and_then(|row| skin.art(&row.side_icon)) {
+                    c.image(at, r.uv, [1.0; 3]);
+                }
+                true
+            }
+            (LOBBY, "MapWindow") | (SELECT, "WinMapPreview") => {
+                self.map_preview(c, skin, at);
+                true
+            }
+            (LOBBY, "ListboxInfo") => {
+                self.honors(c, skin, w, at);
+                true
+            }
+            (SELECT, "ListboxMap") => {
+                self.map_list(c, skin, w, at, state);
+                true
+            }
+            (LOBBY, "TextEntryPlayerName") => {
+                let text = if self.typing && (self.frame / 15).is_multiple_of(2) {
+                    format!("{}_", self.name)
+                } else {
+                    self.name.clone()
+                };
+                text_entry(c, skin, w, at, state, &text, None);
+                true
+            }
+            _ if w.kind == "COMBOBOX" => {
+                let (entries, selected) = self.combo(short).unwrap_or_default();
+                let entry = entries.iter().find(|e| e.2 == selected);
+                let open = self.dropped.as_ref().is_some_and(|d| d.window == w.name);
+                combo_closed(c, skin, w, at, state, entry, open);
+                true
+            }
+            _ if w.kind == "RADIOBUTTON" => {
+                radio(c, skin, w, at, state, look);
+                true
+            }
+            _ if w.kind == "SCROLLLISTBOX" => {
+                // An empty list (the War School advice is not ported).
+                scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
+                true
+            }
+            _ => false,
+        }
+    }
+    /// W3DDrawMapPreview with drawSkinnyBorder.
+    fn map_preview(&self, c: &mut Canvas, skin: &Skin, [x, y, w, h]: [f32; 4]) {
+        let Some(map) = self.select_map() else {
+            skinny_border(c, skin, [x - 1.0, y - 1.0, w + 2.0, h + 2.0]);
+            return;
+        };
+        let [ul, lr] = draw_positions([x, y, w, h], map.extent);
+        let black = [0.0, 0.0, 0.0, 1.0];
+        let line = rgba([50, 50, 50, 255]);
+        let ex = map.extent[2] - map.extent[0];
+        let ey = map.extent[3] - map.extent[1];
+        if ex / w >= ey / h {
+            c.fill([x, y, w, ul[1] - y - 1.0], black);
+            c.fill([x, lr[1] + 1.0, w, y + h - lr[1] - 1.0], black);
+            c.fill([x, ul[1], w, 1.0], line);
+            c.fill([x, lr[1] + 1.0, w, 1.0], line);
+        } else {
+            c.fill([x, y, ul[0] - x - 1.0, h], black);
+            c.fill([lr[0] + 1.0, y, w - (lr[0] - x) - 1.0, h], black);
+            c.fill([ul[0], y, 1.0, h], line);
+            c.fill([lr[0] + 1.0, y, 1.0, h], line);
+        }
+        let inner = [ul[0], ul[1], lr[0] - ul[0], lr[1] - ul[1]];
+        let image = if self.preview_found {
+            skin.art(PREVIEW)
+        } else {
+            skin.art("UnknownMap")
+        };
+        match image {
+            Some(r) => c.image(inner, r.uv, [1.0; 3]),
+            None => c.fill(inner, line),
+        }
+        // positionAdditionalImages: each marker pushed to the front of its list.
+        let [ul0, lr0] = draw_positions([0.0, 0.0, w, h], map.extent);
+        let (sw, sh) = (lr0[0] - ul0[0], lr0[1] - ul0[1]);
+        let marker = |p: &[f32; 2]| {
+            let px = (p[0] - map.extent[0]) / ex;
+            let py = (p[1] - map.extent[1]) / ey;
+            [
+                x + ((px * sw) - (MARKER / 2.0).trunc() + ul0[0]).trunc(),
+                y + (((1.0 - py) * sh) - (MARKER / 2.0).trunc() + ul0[1]).trunc(),
+            ]
+        };
+        for (image, points) in [("TecBuilding", &map.techs), ("Cash", &map.supplies)] {
+            if let Some(r) = skin.art(image) {
+                for p in points.iter().rev() {
+                    let [mx, my] = marker(p);
+                    c.image([mx, my, MARKER, MARKER], r.uv, [1.0; 3]);
+                }
+            }
+        }
+        skinny_border(c, skin, [x - 1.0, y - 1.0, w + 2.0, h + 2.0]);
+    }
+    /// populateSkirmishBattleHonors in ListboxInfo's six columns.
+    fn honors(&self, c: &mut Canvas, skin: &Skin, w: &Window, at: [f32; 4]) {
+        scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
+        let s = &self.stats;
+        let has = |bit: u32| s.honors & bit != 0;
+        let official: Vec<&MapInfo> = self
+            .maps
+            .iter()
+            .filter(|m| m.official && m.multiplayer)
+            .collect();
+        let medal = |i: usize| {
+            official
+                .iter()
+                .all(|m| (i..3).any(|j| s.endurance(&m.key, j) > 0))
+        };
+        let endurance = if medal(2) {
+            ("Endurance_G", true)
+        } else if medal(1) {
+            ("Endurance_S", true)
+        } else if medal(0) {
+            ("Endurance_B", true)
+        } else {
+            ("Endurance_B", false)
+        };
+        let blitz = if has(HONOR_BLITZ5) {
+            ("HonorBlitz5", true)
+        } else {
+            ("HonorBlitz10", has(HONOR_BLITZ10))
+        };
+        let streak = match s.best_streak {
+            n if n >= 1000 => ("HonorStreak_1000", true),
+            n if n >= 500 => ("HonorStreak_500", true),
+            n if n >= 100 => ("HonorStreak_100", true),
+            n if n >= 25 => ("HonorStreak_G", true),
+            n if n >= 10 => ("HonorStreak_S", true),
+            n if n >= 3 => ("HonorStreak_B", true),
+            _ => ("HonorStreak_B", false),
+        };
+        let wins = match s.wins {
+            n if n >= 10000 => ("Domination_10000", true),
+            n if n >= 1000 => ("Domination_1000", true),
+            n if n >= 500 => ("Domination_500", true),
+            n if n >= 100 => ("Domination_100", true),
+            _ => ("Domination_100", false),
+        };
+        let ultimate = official
+            .iter()
+            .all(|m| s.endurance(&m.key, 2) >= m.players as i32 - 1);
+        // Campaign and challenge honors are never won: their games are not ported.
+        let rows: [[(&str, bool); 6]; 2] = [
+            [
+                ("ChinaCampaign_B", false),
+                ("GLACampaign_B", false),
+                ("USACampaign_B", false),
+                ("Challenge_Bronz", false),
+                ("HonorAirWing", has(HONOR_AIR_WING)),
+                ("HonorBattleTank", has(HONOR_BATTLE_TANK)),
+            ],
+            [
+                endurance,
+                ("Apocalypse", has(HONOR_APOCALYPSE)),
+                blitz,
+                streak,
+                wins,
+                ("Ultimate", ultimate),
+            ],
+        ];
+        // Rows 0 and 2 hold a 10 pixel spacer image (11 high with its pad).
+        let [px, py] = crate::text::pixel();
+        let widths: Vec<f32> = w
+            .numbers("COLUMNSWIDTH")
+            .iter()
+            .map(|&p| (at[2] * p as f32 / 100.0 / px).trunc() * px)
+            .collect();
+        let mut row_y = at[1] + 4.0 * py + 12.0 * py;
+        for row in rows {
+            let height = HONOR[1] + 1.0;
+            let mut column_x = at[0];
+            for (j, (image, enabled)) in row.into_iter().enumerate() {
+                let column = widths.get(j).copied().unwrap_or(at[2] / 6.0);
+                let mut width = HONOR[0];
+                if j == 0 {
+                    width -= 1.0;
+                }
+                let ox = if width < column {
+                    column_x + ((column - width) / 2.0).trunc()
+                } else {
+                    column_x
+                };
+                if let Some(r) = skin.art(image) {
+                    let color = if enabled {
+                        [1.0; 4]
+                    } else {
+                        rgba([80, 80, 80, 255])
+                    };
+                    c.image_rgba(
+                        [ox.max(at[0] + 1.0), row_y + 1.0, width, HONOR[1]],
+                        r.uv,
+                        color,
+                    );
+                }
+                column_x += column;
+            }
+            row_y += height + 1.0 + 12.0 * py;
+        }
+    }
+    /// ListboxMap: the star and map name rows with the selection's hilite bar.
+    fn map_list(&self, c: &mut Canvas, skin: &Skin, w: &Window, at: [f32; 4], state: usize) {
+        scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
+        let rows = self.map_rows();
+        let font = bar_font(&self.bar, w);
+        let line = crate::text::height(&font).max(11.0) + 1.0;
+        let bar_w = scroll_width(skin, w);
+        let width = at[2] - bar_w - 3.0;
+        let visible = self.list_visible(&w.name);
+        let widths = w.numbers("COLUMNSWIDTH");
+        let star_w = (width * widths.first().copied().unwrap_or(5) as f32 / 100.0).trunc();
+        let star = skin
+            .art("Star-Gold")
+            .map_or(10.0, |r| r.size[0])
+            .min(star_w);
+        let data = if state == 2 { &w.hilite } else { &w.enabled };
+        for (n, map) in rows.iter().enumerate().skip(self.select_top).take(visible) {
+            let y = at[1] + 4.0 + (n - self.select_top) as f32 * line;
+            if n == self.select_row {
+                let piece = |i: usize| {
+                    data.get(i)
+                        .and_then(|d| d.image.as_deref())
+                        .and_then(|n| skin.art(n))
+                };
+                if let (Some(l), Some(r), Some(m)) = (piece(1), piece(2), piece(3)) {
+                    three_piece(c, [at[0] + 1.0, y, width - 1.0, line], [l, m, r]);
+                }
+            }
+            if let Some(r) = self.map_star(map).and_then(|n| skin.art(n)) {
+                let offset = ((star_w - star) / 2.0).trunc().max(0.0);
+                c.image(
+                    [
+                        at[0] + 1.0 + offset,
+                        y + 1.0 + ((line - 1.0 - star) / 2.0).trunc(),
+                        star - 1.0,
+                        star,
+                    ],
+                    r.uv,
+                    [1.0; 3],
+                );
+            }
+            c.text_dropped(
+                at[0] + star_w + 1.0,
+                y,
+                &font,
+                &map.display,
+                [[1.0; 4], [0.0, 0.0, 0.0, 1.0]],
+            );
+        }
+        scroll_bar(
+            c,
+            skin,
+            w,
+            [at[0] + at[2] - bar_w, at[1], bar_w, at[3]],
+            self.select_top,
+            rows.len(),
+            visible,
+        );
+    }
+    fn list_visible(&self, name: &str) -> usize {
+        let Some(w) = bar_window(&self.bar, name) else {
+            return 1;
+        };
+        let font = bar_font(&self.bar, w);
+        let line = crate::text::height(&font).max(11.0) + 1.0;
+        (((rect(w)[3] - 4.0) / line).floor() as usize).max(1)
+    }
+    /// The open combo box's list (GadgetComboBox's drop-down list box).
+    fn combo_list(&self, c: &mut Canvas, skin: &Skin, d: &Dropped) {
+        let Some(w) = bar_window(&self.bar, &d.window) else {
+            return;
+        };
+        let short = d.window.rsplit(':').next().unwrap_or_default();
+        let Some((entries, selected)) = self.combo(short) else {
+            return;
+        };
+        let (list, rows) = combo_rect(w, entries.len());
+        let data = w.draw_data("COMBOBOXLISTBOXENABLED");
+        if let Some(r) = data
+            .first()
+            .and_then(|d| d.image.as_deref())
+            .and_then(|n| skin.art(n))
+        {
+            c.image(list, r.uv, [1.0; 3]);
+        }
+        let font = bar_font(&self.bar, w);
+        let line = crate::text::height(&font) + 2.0;
+        let scrolled = entries.len() > rows;
+        let bar_w = if scrolled { scroll_width(skin, w) } else { 0.0 };
+        let hot = self.combo_row(d).filter(|_| inside(self.cursor, list));
+        for (n, (text, color, data_value)) in entries.iter().enumerate().skip(d.top).take(rows) {
+            let y = list[1] + 2.0 + (n - d.top) as f32 * line;
+            let row = [list[0] + 1.0, y, list[2] - bar_w - 2.0, line];
+            let highlight = if hot == Some(n) {
+                Some(w.draw_data("COMBOBOXLISTBOXHILITE"))
+            } else if *data_value == selected && hot.is_none() {
+                Some(w.draw_data("COMBOBOXLISTBOXENABLED"))
+            } else {
+                None
+            };
+            if let Some(data) = highlight {
+                let piece = |i: usize| {
+                    data.get(i)
+                        .and_then(|d| d.image.as_deref())
+                        .and_then(|n| skin.art(n))
+                };
+                if let (Some(l), Some(r), Some(m)) = (piece(1), piece(2), piece(3)) {
+                    three_piece(c, row, [l, m, r]);
+                }
+            }
+            c.text_dropped(
+                row[0] + 2.0,
+                y + 1.0,
+                &font,
+                text,
+                [rgba(*color), [0.0, 0.0, 0.0, 1.0]],
+            );
+        }
+        if scrolled {
+            let at = [list[0] + list[2] - bar_w, list[1], bar_w, list[3]];
+            scroll_bar(c, skin, w, at, d.top, entries.len(), rows);
+        }
+    }
+    /// The open list's row under the cursor.
+    fn combo_row(&self, d: &Dropped) -> Option<usize> {
+        let w = bar_window(&self.bar, &d.window)?;
+        let short = d.window.rsplit(':').next().unwrap_or_default();
+        let (entries, _) = self.combo(short)?;
+        let (list, rows) = combo_rect(w, entries.len());
+        let font = bar_font(&self.bar, w);
+        let line = crate::text::height(&font) + 2.0;
+        let bar_w = if entries.len() > rows {
+            scroll_width_bar(&self.bar, &self.art, w)
+        } else {
+            0.0
+        };
+        if !inside(self.cursor, [list[0], list[1], list[2] - bar_w, list[3]]) {
+            return None;
+        }
+        let n = ((self.cursor[1] - list[1] - 2.0) / line).floor();
+        (n >= 0.0 && (n as usize) < rows)
+            .then(|| d.top + n as usize)
+            .filter(|&n| n < entries.len())
+    }
+
+    /// The topmost enabled, shown window of the screen's layouts under the cursor.
+    fn hit(&self) -> Option<(String, &'static str)> {
+        let prefixes: &[&'static str] = match self.screen {
+            Screen::Main => &[MAIN],
+            Screen::Lobby if self.select => &[SELECT, LOBBY],
+            Screen::Lobby => &[LOBBY],
+            Screen::Score => &[SCORE],
+        };
+        for &prefix in prefixes {
+            for (i, w) in self.bar.windows.iter().enumerate().rev() {
+                let Some(short) = w.name.strip_prefix(prefix) else {
+                    continue;
+                };
+                if !matches!(
+                    w.kind.as_str(),
+                    "PUSHBUTTON"
+                        | "CHECKBOX"
+                        | "COMBOBOX"
+                        | "SCROLLLISTBOX"
+                        | "ENTRYFIELD"
+                        | "RADIOBUTTON"
+                        | "HORZSLIDER"
+                ) || !w.has("ENABLED")
+                    || !self.shown(i)
+                {
+                    continue;
+                }
+                let Some(look) = self.look(prefix, short, w) else {
+                    continue;
+                };
+                if look.disabled {
+                    continue;
+                }
+                if inside(self.cursor, look.rect.unwrap_or_else(|| rect(w))) {
+                    return Some((short.to_owned(), prefix));
+                }
+            }
+            if prefix == SELECT
+                && bar_window(&self.bar, &format!("{SELECT}WinGadgetBorder"))
+                    .is_some_and(|w| inside(self.cursor, rect(w)))
+            {
+                return None;
+            }
+        }
+        None
+    }
+    pub fn mouse_move(&mut self, at: [f32; 2]) {
+        self.cursor = at;
+        if let Some(i) = self.volume_drag
+            && let Some(value) = scene::volume_at(&self.bar, i, at)
+            && let Some(values) = &mut self.options
+        {
+            values.volumes[i] = value;
+        }
+        if self.screen == Screen::Main && self.main.not_shown {
+            let first = *self.main.first_mouse.get_or_insert(at);
+            // 20 window pixels in the original's 800x600 shell.
+            if (at[0] - first[0]).abs() > 20.0 || (at[1] - first[1]).abs() > 20.0 {
+                self.reveal_main();
+            }
+            return;
+        }
+        if self.held.is_some()
+            && self.screen == Screen::Lobby
+            && self.hot.as_deref() == Some("SliderGameSpeed")
+        {
+            self.slide(at);
+        }
+        let hot = if self.modal() {
+            None
+        } else {
+            self.hit().map(|(n, _)| n)
+        };
+        if hot != self.hot {
+            if self.screen == Screen::Main {
+                if let Some(old) = self.hot.clone() {
+                    self.main_hover(&old, false);
+                }
+                if let Some(new) = hot.clone() {
+                    self.main_hover(&new, true);
+                }
+            }
+            self.hot = hot;
+        }
+    }
+    fn slide(&mut self, at: [f32; 2]) {
+        if let Some(w) = bar_window(&self.bar, &format!("{LOBBY}SliderGameSpeed")) {
+            let [x, _, width, _] = rect(w);
+            let t = ((at[0] - x) / width).clamp(0.0, 1.0);
+            self.fps = (15.0 + t * 46.0).round() as i32;
+        }
+    }
+    pub fn wheel(&mut self, lines: f32) {
+        let step = if lines > 0.0 { -1i32 } else { 1 };
+        if let Some(d) = &self.dropped {
+            let short = d.window.rsplit(':').next().unwrap_or_default().to_owned();
+            if let (Some((entries, _)), Some(w)) =
+                (self.combo(&short), bar_window(&self.bar, &d.window))
+            {
+                let (_, rows) = combo_rect(w, entries.len());
+                let most = entries.len().saturating_sub(rows) as i32;
+                if let Some(d) = &mut self.dropped {
+                    d.top = (d.top as i32 + step).clamp(0, most) as usize;
+                }
+            }
+            return;
+        }
+        if self.select {
+            let most = self
+                .map_rows()
+                .len()
+                .saturating_sub(self.list_visible(&format!("{SELECT}ListboxMap")));
+            self.select_top = (self.select_top as i32 + step).clamp(0, most as i32) as usize;
+        }
+    }
+    pub fn press(&mut self, right: bool) {
+        if !right {
+            self.held = Some(self.cursor);
+        }
+        if let Some((message, then)) = &self.message {
+            if right {
+                return;
+            }
+            let then = *then;
+            match message.hit(&self.bar, self.cursor) {
+                Some(Answer::Yes | Answer::Ok) => {
+                    self.sound("GUIClick");
+                    self.message = None;
+                    if then == Then::Quit {
+                        self.requests.push(Request::Quit);
+                    }
+                    self.main.dont_allow = false;
+                }
+                Some(Answer::No) => {
+                    self.sound("GUIClick");
+                    self.message = None;
+                }
+                None => {}
+            }
+            return;
+        }
+        if self.options.is_some() {
+            if !right {
+                let action = scene::options_hit_test(&self.bar, self.cursor);
+                self.options_action(action);
+            }
+            return;
+        }
+        if self.screen == Screen::Main && self.main.not_shown {
+            return;
+        }
+        // A dropped list takes the next click: a row selects, anything else closes it.
+        if let Some(d) = self.dropped.clone() {
+            if right {
+                return;
+            }
+            let row = self.combo_row(&d);
+            let short = d.window.rsplit(':').next().unwrap_or_default().to_owned();
+            if let Some(n) = row
+                && let Some((entries, _)) = self.combo(&short)
+                && let Some(entry) = entries.get(n)
+            {
+                self.combo_selected(&short, entry.2);
+                self.dropped = None;
+                return;
+            }
+            if let Some(w) = bar_window(&self.bar, &d.window) {
+                let entries = self.combo(&short).map_or(0, |e| e.0.len());
+                let (list, rows) = combo_rect(w, entries);
+                if inside(self.cursor, list) {
+                    self.scroll_click(list, entries, rows);
+                    return;
+                }
+            }
+            self.dropped = None;
+            if self.hit().is_some_and(|(n, _)| n == short) {
+                return;
+            }
+        }
+        let Some((short, prefix)) = self.hit() else {
+            self.typing = false;
+            return;
+        };
+        if right {
+            if prefix == LOBBY
+                && let Some(i) = short
+                    .strip_prefix("ButtonMapStartPosition")
+                    .and_then(|d| d.parse().ok())
+            {
+                self.start_clicked(i, true);
+            }
+            return;
+        }
+        self.typing = short == "TextEntryPlayerName";
+        match prefix {
+            MAIN => {
+                self.sound("GUIClick");
+                self.main_button(&short);
+            }
+            LOBBY => self.lobby_click(&short),
+            SELECT => self.select_click(&short),
+            SCORE if short == "ButtonOk" => {
+                self.sound("GUIClick");
+                self.leave_score();
+            }
+            _ => {}
+        }
+    }
+    pub fn release(&mut self) {
+        self.held = None;
+        self.volume_drag = None;
+    }
+    fn scroll_click(&mut self, list: [f32; 4], entries: usize, rows: usize) {
+        let most = entries.saturating_sub(rows);
+        if let Some(d) = &mut self.dropped {
+            if self.cursor[1] < list[1] + list[3] / 2.0 {
+                d.top = d.top.saturating_sub(1);
+            } else {
+                d.top = (d.top + 1).min(most);
+            }
+        }
+    }
+    fn lobby_click(&mut self, short: &str) {
+        if self.leaving.is_some() {
+            return;
+        }
+        let w = bar_window(&self.bar, &format!("{LOBBY}{short}")).cloned();
+        match w.as_ref().map(|w| w.kind.as_str()) {
+            Some("COMBOBOX") => {
+                self.sound("GUIClick");
+                let entries = self.combo(short).map_or(0, |e| e.0.len());
+                let w = w.unwrap();
+                let (_, rows) = combo_rect(&w, entries);
+                let selected = self
+                    .combo(short)
+                    .and_then(|(e, s)| e.iter().position(|x| x.2 == s))
+                    .unwrap_or(0);
+                self.dropped = Some(Dropped {
+                    window: w.name.clone(),
+                    top: selected.min(entries.saturating_sub(rows)),
+                });
+                return;
+            }
+            Some("HORZSLIDER") => {
+                self.slide(self.cursor);
+                return;
+            }
+            _ => {}
+        }
+        if let Some(i) = short
+            .strip_prefix("ButtonMapStartPosition")
+            .and_then(|d| d.parse().ok())
+        {
+            self.sound("GUIClick");
+            self.start_clicked(i, false);
+            return;
+        }
+        match short {
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.leave_lobby();
+            }
+            "ButtonSelectMap" => {
+                self.sound("GUIClick");
+                self.open_select();
+            }
+            "ButtonStart" => {
+                self.sound("GUIClick");
+                self.start_pressed();
+            }
+            "CheckboxLimitSuperweapons" => {
+                self.sound("GUIClick");
+                self.superweapon_limit = !self.superweapon_limit;
+            }
+            _ => {}
+        }
+    }
+    fn select_click(&mut self, short: &str) {
+        match short {
+            "ButtonOK" => {
+                self.sound("GUIClick");
+                self.close_select(true);
+            }
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.close_select(false);
+            }
+            "ListboxMap" => {
+                let name = format!("{SELECT}ListboxMap");
+                let Some(w) = bar_window(&self.bar, &name) else {
+                    return;
+                };
+                let at = rect(w);
+                let skin_w = scroll_width_bar(&self.bar, &self.art, w);
+                let rows = self.map_rows().len();
+                let visible = self.list_visible(&name);
+                if self.cursor[0] > at[0] + at[2] - skin_w {
+                    let most = rows.saturating_sub(visible);
+                    if self.cursor[1] < at[1] + at[3] / 2.0 {
+                        self.select_top = self.select_top.saturating_sub(1);
+                    } else {
+                        self.select_top = (self.select_top + 1).min(most);
+                    }
+                    return;
+                }
+                let font = bar_font(&self.bar, w);
+                let line = crate::text::height(&font).max(11.0) + 1.0;
+                let n = ((self.cursor[1] - at[1] - 4.0) / line).floor();
+                if n >= 0.0 {
+                    let row = self.select_top + n as usize;
+                    if row < rows {
+                        // A double click on a row is OK.
+                        let again = row == self.select_row && self.double_click();
+                        self.select_row = row;
+                        if again {
+                            self.close_select(true);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn double_click(&mut self) -> bool {
+        let now = self.frame;
+        let double = self.last_click.is_some_and(|f| now.saturating_sub(f) <= 12);
+        self.last_click = Some(now);
+        double
+    }
+    fn options_action(&mut self, action: scene::Action) {
+        use scene::Action;
+        match action {
+            Action::Volume(index, value) => {
+                if let Some(values) = &mut self.options {
+                    values.volumes[index] = value;
+                }
+                self.volume_drag = Some(index);
+            }
+            Action::Check(index) => {
+                if let Some(values) = &mut self.options {
+                    values.controls.toggle(index);
+                }
+            }
+            Action::AcceptOptions => {
+                self.sound("GUIClick");
+                if let Some(values) = self.options.take() {
+                    self.requests.push(Request::ApplyOptions(values));
+                }
+                self.main.dont_allow = false;
+            }
+            Action::CancelOptions => {
+                self.sound("GUIClick");
+                self.options = None;
+                self.main.dont_allow = false;
+            }
+            Action::DefaultOptions => {
+                self.sound("GUIClick");
+                if let Some(values) = &mut self.options {
+                    values.volumes = self.option_defaults;
+                    values.controls = scene::Controls::default();
+                }
+            }
+            _ => {}
+        }
+    }
+    /// A key press: `text` is its typed characters.
+    pub fn key(&mut self, escape: bool, enter: bool, backspace: bool, text: Option<&str>) {
+        if self.message.is_some() {
+            if escape || enter {
+                let then = self.message.take().map(|(_, t)| t);
+                if enter && then == Some(Then::Quit) {
+                    self.requests.push(Request::Quit);
+                }
+            }
+            return;
+        }
+        if self.options.is_some() {
+            if escape {
+                self.options_action(scene::Action::CancelOptions);
+            } else if enter {
+                self.options_action(scene::Action::AcceptOptions);
+            }
+            return;
+        }
+        if self.screen == Screen::Main && self.main.not_shown {
+            self.reveal_main();
+            return;
+        }
+        if self.typing && self.screen == Screen::Lobby {
+            if backspace {
+                self.name.pop();
+            } else if escape || enter {
+                self.typing = false;
+            } else if let Some(text) = text {
+                for ch in text.chars().filter(|c| !c.is_control()) {
+                    if self.name.chars().count() < 12 {
+                        self.name.push(ch);
+                    }
+                }
+            }
+            return;
+        }
+        if !escape {
+            return;
+        }
+        if self.dropped.take().is_some() {
+            return;
+        }
+        match self.screen {
+            Screen::Lobby if self.select => self.close_select(false),
+            Screen::Lobby => self.leave_lobby(),
+            Screen::Score => self.leave_score(),
+            Screen::Main => {}
+        }
+    }
+}
+
+/// `findDrawPositions`: the extent letterboxed into the window, upper left and lower
+/// right.
+fn draw_positions([x, y, w, h]: [f32; 4], extent: [f32; 4]) -> [[f32; 2]; 2] {
+    let (ex, ey) = (extent[2] - extent[0], extent[3] - extent[1]);
+    let (rw, rh) = (ex / w, ey / h);
+    let (ul, lr) = if rw >= rh {
+        let my = ey / rw;
+        let uy = ((h - my) / 2.0).trunc();
+        ([0.0, uy], [(ex / rw).trunc(), (h - uy).trunc()])
+    } else {
+        let mx = ex / rh;
+        let ux = ((w - mx) / 2.0).trunc();
+        ([ux, 0.0], [(w - ux).trunc(), (ey / rh).trunc()])
+    };
+    [[ul[0] + x, ul[1] + y], [lr[0] + x, lr[1] + y]]
+}
+/// `drawSkinnyBorder`: 5 pixel frame pieces around the window.
+fn skinny_border(c: &mut Canvas, skin: &Skin, [x, y, w, h]: [f32; 4]) {
+    let size = 5.0;
+    let piece = |n: &str| skin.art(n);
+    let (max_x, max_y) = (x + w, y + h);
+    if let (Some(t), Some(b)) = (piece("FrameT"), piece("FrameB")) {
+        let mut px = x + 3.0;
+        while px <= max_x - (5.0 + size) {
+            c.image([px, y - 2.0, size, size], t.uv, [1.0; 3]);
+            c.image([px, max_y - 5.0 + 2.0, size, size], b.uv, [1.0; 3]);
+            px += size;
+        }
+    }
+    if let (Some(l), Some(r)) = (piece("FrameL"), piece("FrameR")) {
+        let mut py = y + 3.0;
+        while py <= max_y - (5.0 + size) {
+            c.image([x - 2.0, py, size, size], l.uv, [1.0; 3]);
+            c.image([max_x - 5.0 + 2.0, py, size, size], r.uv, [1.0; 3]);
+            py += size;
+        }
+    }
+    for (name, at) in [
+        ("FrameCornerUL", [x - 2.0, y - 2.0]),
+        ("FrameCornerUR", [max_x - 3.0, y - 2.0]),
+        ("FrameCornerLL", [x - 2.0, max_y - 3.0]),
+        ("FrameCornerLR", [max_x - 3.0, max_y - 3.0]),
+    ] {
+        if let Some(r) = piece(name) {
+            c.image([at[0], at[1], size, size], r.uv, [1.0; 3]);
+        }
+    }
+}
+/// The window's draw state: 0 enabled, 1 disabled, 2 hilited.
+fn gadget_state(skin: &Skin, w: &Window, look: &Look, at: [f32; 4]) -> usize {
+    if !w.has("ENABLED") || look.disabled {
+        1
+    } else if skin.hot(at) {
+        2
+    } else {
+        0
+    }
+}
+fn data_of(w: &Window, state: usize) -> &[rsage_assets::wnd::DrawData] {
+    match state {
+        1 => &w.disabled,
+        2 => &w.hilite,
+        _ => &w.enabled,
+    }
+}
+fn image_at<'a>(skin: &Skin<'a>, data: &[rsage_assets::wnd::DrawData], i: usize) -> Option<Region> {
+    data.get(i)
+        .and_then(|d| d.image.as_deref())
+        .and_then(|n| skin.art(n))
+}
+/// W3DGadgetTextEntryImageDraw: the left and right ends with the center repeated,
+/// then the text from the left.
+fn text_entry(
+    c: &mut Canvas,
+    skin: &Skin,
+    w: &Window,
+    at: [f32; 4],
+    state: usize,
+    text: &str,
+    color: Option<[u8; 4]>,
+) {
+    let data = data_of(w, state);
+    if let (Some(l), Some(r), Some(m)) = (
+        image_at(skin, data, 0),
+        image_at(skin, data, 1),
+        image_at(skin, data, 2),
+    ) {
+        three_piece(c, at, [l, m, r]);
+    }
+    let font = bar_font(skin.bar, w);
+    let pair = [0, 2, 4][state];
+    let colors = [
+        color.unwrap_or(w.text_colors[pair]),
+        w.text_colors[pair + 1],
+    ];
+    let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
+    c.text_dropped(at[0] + 4.0, y, &font, text, colors.map(rgba));
+}
+/// A closed combo box: the edit box with the selected entry and the drop button.
+fn combo_closed(
+    c: &mut Canvas,
+    skin: &Skin,
+    w: &Window,
+    at: [f32; 4],
+    state: usize,
+    entry: Option<&(String, [u8; 4], i32)>,
+    open: bool,
+) {
+    let edit = [
+        "COMBOBOXEDITBOXENABLED",
+        "COMBOBOXEDITBOXDISABLED",
+        "COMBOBOXEDITBOXHILITE",
+    ][state];
+    let data = w.draw_data(edit);
+    let box_at = [at[0], at[1], at[2] - DROP, at[3]];
+    if let (Some(l), Some(r), Some(m)) = (
+        image_at(skin, data, 0),
+        image_at(skin, data, 1),
+        image_at(skin, data, 2),
+    ) {
+        three_piece(c, box_at, [l, m, r]);
+    }
+    let button = [
+        "COMBOBOXDROPDOWNBUTTONENABLED",
+        "COMBOBOXDROPDOWNBUTTONDISABLED",
+        "COMBOBOXDROPDOWNBUTTONHILITE",
+    ][state];
+    let data = w.draw_data(button);
+    if let Some(r) =
+        image_at(skin, data, usize::from(open && state != 1)).or_else(|| image_at(skin, data, 0))
+    {
+        c.image([at[0] + at[2] - DROP, at[1], DROP, at[3]], r.uv, [1.0; 3]);
+    }
+    if let Some((text, color, _)) = entry {
+        let font = bar_font(skin.bar, w);
+        let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
+        let color = if state == 1 {
+            rgba(w.text_colors[2])
+        } else {
+            rgba(*color)
+        };
+        c.text_dropped(at[0] + 4.0, y, &font, text, [color, [0.0, 0.0, 0.0, 1.0]]);
+    }
+}
+/// The drop-down list under a combo box and its shown rows (`MAXDISPLAY`).
+fn combo_rect(w: &Window, entries: usize) -> ([f32; 4], usize) {
+    let at = rect(w);
+    let rows = entries.min(w.number("MAXDISPLAY").unwrap_or(5).max(1) as usize);
+    let font_height = crate::text::height(&w.font.clone().unwrap_or(crate::text::Font {
+        name: "Arial".into(),
+        size: 10,
+        bold: false,
+    }));
+    let height = (font_height + 2.0) * rows as f32 + 4.0;
+    ([at[0], at[1] + at[3], at[2], height], rows)
+}
+fn scroll_width(skin: &Skin, w: &Window) -> f32 {
+    image_at(skin, w.draw_data("LISTBOXENABLEDUPBUTTON"), 0).map_or(DROP, |r| r.size[0].min(DROP))
+}
+fn scroll_width_bar(bar: &ControlBar, art: &Art, w: &Window) -> f32 {
+    let skin = Skin {
+        bar,
+        art: Some(art),
+        cursor: [-1.0; 2],
+        held: None,
+    };
+    scroll_width(&skin, w)
+}
+/// A list box's slider: the up and down buttons and the thumb over the shown rows.
+fn scroll_bar(
+    c: &mut Canvas,
+    skin: &Skin,
+    w: &Window,
+    [x, y, bw, h]: [f32; 4],
+    top: usize,
+    rows: usize,
+    visible: usize,
+) {
+    let up = image_at(skin, w.draw_data("LISTBOXENABLEDUPBUTTON"), 0);
+    let down = image_at(skin, w.draw_data("LISTBOXENABLEDDOWNBUTTON"), 0);
+    let thumb = image_at(skin, w.draw_data("SLIDERTHUMBENABLED"), 0);
+    let button = up.map_or(bw, |r| r.size[1].min(h / 3.0));
+    if let Some(r) = up {
+        c.image([x, y, bw, button], r.uv, [1.0; 3]);
+    }
+    if let Some(r) = down {
+        c.image([x, y + h - button, bw, button], r.uv, [1.0; 3]);
+    }
+    if let Some(r) = thumb
+        && rows > visible
+    {
+        let track = h - 2.0 * button;
+        let size = (track * visible as f32 / rows as f32).max(button.min(track));
+        let offset = (track - size) * top as f32 / (rows - visible) as f32;
+        c.image([x, y + button + offset, bw, size], r.uv, [1.0; 3]);
+    }
+}
+/// W3DGadgetRadioButtonImageDraw with the button's centered text.
+fn radio(c: &mut Canvas, skin: &Skin, w: &Window, at: [f32; 4], state: usize, look: &Look) {
+    let (data, base) = if look.checked {
+        (&w.hilite[..], 3)
+    } else {
+        (data_of(w, state), 0)
+    };
+    let piece = |i| image_at(skin, data, base + i).or_else(|| image_at(skin, &w.enabled, i));
+    if let (Some(l), Some(m), Some(r)) = (piece(0), piece(1), piece(2)) {
+        three_piece(c, at, [l, m, r]);
+    }
+    let text = look
+        .text
+        .clone()
+        .or_else(|| w.text.as_deref().map(|t| bar_label(skin.bar, t).to_owned()))
+        .unwrap_or_default();
+    let font = bar_font(skin.bar, w);
+    let pair = if state == 1 {
+        2
+    } else if look.checked || state == 2 {
+        4
+    } else {
+        0
+    };
+    let x = at[0] + at[2] / 2.0 - crate::text::width(&font, &text) / 2.0;
+    let y = at[1] + at[3] / 2.0 - crate::text::height(&font) / 2.0;
+    c.text_dropped(
+        x,
+        y,
+        &font,
+        &text,
+        [w.text_colors[pair], w.text_colors[pair + 1]].map(rgba),
+    );
+}
+/// The battle honor images the lobby's ListboxInfo can show.
+const HONOR_IMAGES: [&str; 26] = [
+    "ChinaCampaign_B",
+    "GLACampaign_B",
+    "USACampaign_B",
+    "Challenge_Bronz",
+    "HonorAirWing",
+    "HonorBattleTank",
+    "Endurance_B",
+    "Endurance_S",
+    "Endurance_G",
+    "Apocalypse",
+    "HonorBlitz5",
+    "HonorBlitz10",
+    "HonorStreak_B",
+    "HonorStreak_S",
+    "HonorStreak_G",
+    "HonorStreak_100",
+    "HonorStreak_500",
+    "HonorStreak_1000",
+    "Domination_100",
+    "Domination_500",
+    "Domination_1000",
+    "Domination_10000",
+    "Ultimate",
+    "ChinaCampaign_G",
+    "GLACampaign_G",
+    "USACampaign_G",
+];
+fn read_json<T: serde::de::DeserializeOwned + Default>(file: &std::path::Path) -> T {
+    let path = file.display();
+    match std::fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            eprintln!("{path}: {error}");
+            T::default()
+        }),
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("{path}: {error}");
+            }
+            T::default()
+        }
+    }
+}
+fn write_json<T: serde::Serialize>(dir: &std::path::Path, name: &str, value: &T) {
+    let path = dir.join(name);
+    let result = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&path, serde_json::to_vec_pretty(value).unwrap_or_default()));
+    if let Err(error) = result {
+        eprintln!("{}: {error}", path.display());
+    }
+}
+
+/// The score screen's rows and the honors' facts from a finished game.
+pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> GameResult {
+    let core = player.world.core();
+    let bar = &player.control_bar;
+    let mut result = GameResult {
+        frame: core.tick(),
+        ..GameResult::default()
+    };
+    let Some(registry) = core.players() else {
+        return result;
+    };
+    let mut slots: Vec<_> = registry
+        .players
+        .iter()
+        .filter(|p| p.start_index.is_some() && p.key != "ReplayObserver")
+        .collect();
+    slots.sort_by_key(|p| p.id);
+    for p in slots {
+        let s = core.score(p.id);
+        let sum = |m: Option<&BTreeMap<u32, i32>>| m.map_or(0, |m| m.values().sum());
+        let [r, g, b] = crate::presentation::house(player, p.id).map(|v| (v * 255.0).round() as u8);
+        result.rows.push(ScoreRow {
+            name: scene::player_name(core, bar, p.id).unwrap_or_else(|| p.name.clone()),
+            color: [r, g, b, 255],
+            score: core.calculate_score(p.id),
+            counts: [
+                s.map_or(0, |s| s.units_built),
+                s.map_or(0, |s| s.units_lost),
+                sum(s.map(|s| &s.units_destroyed)),
+                s.map_or(0, |s| s.buildings_built),
+                s.map_or(0, |s| s.buildings_lost),
+                sum(s.map(|s| &s.buildings_destroyed)),
+                core.money_earned(p.id),
+            ],
+            side_icon: factions
+                .iter()
+                .find(|f| f.name == p.faction)
+                .map_or_else(String::new, |f| f.side_icon.clone()),
+        });
+    }
+    if let Some(local) = player.local {
+        if let Some(s) = core.score(local) {
+            result.built = s.objects_built.clone();
+            for (name, count) in &s.objects_built {
+                let Some(t) = core.templates().iter().find(|t| &t.name == name) else {
+                    continue;
+                };
+                if t.is_kind_of("AIRCRAFT") {
+                    result.aircraft += count;
+                } else if t.is_kind_of("VEHICLE") {
+                    result.vehicles += count;
+                }
+            }
+        }
+        if let Some(report) = core.victory_report() {
+            if report.winners.contains(&local) {
+                result.victory = Some(true);
+            } else if report.defeated.iter().any(|(p, _)| *p == local) {
+                result.victory = Some(false);
+            }
+        }
+        result.decided = result.victory.is_some() || core.player_defeated(local);
+        if let Some(p) = registry.player(local) {
+            result.side = p.side.clone();
+        }
+        result.music = player
+            .local_template
+            .as_ref()
+            .and_then(|t| factions.iter().find(|f| &f.name == t))
+            .map_or_else(String::new, |f| f.score_music.clone());
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived: MapCache.ini names unescape, display names take the lookup tag
+    /// and the start count, and the starts keep their order.
+    #[test]
+    fn map_cache_entries_unescape_and_name_their_maps() {
+        let text = "MapCache maps_5Ctournament_20desert_5Ctournament_20desert_2Emap\n  isOfficial = yes\n  isMultiplayer = yes\n  numPlayers = 2\n  extentMin = X:0.00 Y:0.00 Z:0.00\n  extentMax = X:2000.00 Y:2700.00 Z:0.00\n  nameLookupTag = MAP:TourneyArena\n  Player_1_Start = X:1004.83 Y:583.63 Z:0.00\n  Player_2_Start = X:1010.81 Y:2102.69 Z:0.00\n  techPosition = X:1764.65 Y:1876.99 Z:0.00\nEND\nMapCache maps_5Cmine_5Cmine_2Emap\n  isMultiplayer = no\n  numPlayers = 1\n  nameLookupTag = \nEND\n";
+        let mut bar = ControlBar::default();
+        bar.text
+            .insert("map:tourneyarena".into(), "Tournament Desert".into());
+        let maps = parse_map_cache(text, &bar);
+        assert_eq!(maps.len(), 2);
+        assert_eq!(maps[0].key, "maps\\mine\\mine.map");
+        assert_eq!(maps[0].display, "mine.map");
+        let t = &maps[1];
+        assert_eq!(t.key, "maps\\tournament desert\\tournament desert.map");
+        assert_eq!(t.path(), "maps/tournament desert/tournament desert.map");
+        assert_eq!(t.display, "Tournament Desert (2)");
+        assert_eq!(t.starts, vec![[1004.83, 583.63], [1010.81, 2102.69]]);
+        assert_eq!(t.extent, [0.0, 0.0, 2000.0, 2700.0]);
+        assert_eq!(t.techs.len(), 1);
+    }
+
+    /// Source-derived: findDrawPositions letterboxes a tall map into a square window.
+    #[test]
+    fn map_previews_letterbox_their_extent() {
+        let [ul, lr] = draw_positions([100.0, 50.0, 164.0, 136.0], [0.0, 0.0, 2000.0, 2700.0]);
+        assert_eq!(ul, [100.0 + 31.0, 50.0]);
+        assert_eq!(lr, [100.0 + 133.0, 50.0 + 136.0]);
+    }
+
+    /// Source-derived: GameSlot::setState keeps an AI's choices when it only changes
+    /// difficulty and resets them otherwise.
+    #[test]
+    fn slot_states_reset_their_choices_like_game_slots() {
+        let mut slot = LobbySlot {
+            state: SlotState::EasyAi,
+            color: 2,
+            template: 3,
+            start: 1,
+            team: 0,
+        };
+        slot.set_state(SlotState::HardAi);
+        assert_eq!(
+            (slot.color, slot.template, slot.start, slot.team),
+            (2, 3, 1, 0)
+        );
+        slot.set_state(SlotState::Closed);
+        assert_eq!(slot, LobbySlot::new(SlotState::Closed));
+    }
+
+    /// Runs the shell's frames for `seconds`.
+    fn run(shell: &mut Shell, seconds: u32) {
+        for _ in 0..seconds * 30 {
+            shell.advance(FRAME);
+        }
+    }
+    /// Clicks a window of the current screen at its centre.
+    fn click(shell: &mut Shell, name: &str) {
+        let w = bar_window(&shell.bar, name).unwrap_or_else(|| panic!("{name}"));
+        let [x, y, width, height] = rect(w);
+        shell.mouse_move([x + width / 2.0, y + height / 2.0]);
+        shell.press(false);
+        shell.release();
+    }
+
+    /// Local integration: the stock shell reveals the main menu on a key, reaches the
+    /// skirmish lobby through Single Player, writes a lobby scenario the loader
+    /// prepares, and the score screen counts the victory into the career honors.
+    #[test]
+    fn installed_shell_reaches_a_skirmish_and_scores_it() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut shell = Shell::load(vfs, dir.clone()).unwrap();
+        assert!(shell.factions.iter().filter(|f| f.playable()).count() >= 12);
+        let desert = "maps\\tournament desert\\tournament desert.map";
+        assert!(shell.maps.iter().any(|m| m.key == desert && m.official));
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSinglePlayer"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSkirmish"));
+        run(&mut shell, 3);
+        assert_eq!(shell.screen, Screen::Lobby);
+        assert_eq!(shell.slots[0].state, SlotState::Player);
+        assert_eq!(shell.slots[1].state, SlotState::EasyAi);
+        shell.map = desert.into();
+        // Random sides may draw the Stealth general, whose stash is unported.
+        let usa = shell
+            .factions
+            .iter()
+            .position(|f| f.name == "FactionAmerica");
+        for slot in &mut shell.slots[..2] {
+            slot.template = usa.unwrap() as i32;
+        }
+        shell.draw();
+        click(&mut shell, &format!("{LOBBY}ButtonStart"));
+        let Some(Request::Start { scenario, fps }) = shell
+            .requests
+            .iter()
+            .find(|r| matches!(r, Request::Start { .. }))
+            .cloned()
+        else {
+            panic!("no start: {:?}", shell.requests);
+        };
+        assert_eq!(fps, 30);
+        let prepared = rsage_scenario::load_with_vfs(vfs, &scenario).unwrap();
+        assert_eq!(
+            prepared.map.as_deref(),
+            Some("maps/tournament desert/tournament desert.map")
+        );
+        assert_eq!(prepared.seats.len(), 2);
+        assert!(prepared.seats[1].ai && !prepared.seats[0].ai);
+        assert_ne!(prepared.seats[0].start, prepared.seats[1].start);
+        shell.start_failed("unported");
+        assert_eq!(
+            shell.message.as_ref().map(|(m, _)| m.message.as_str()),
+            Some("unported")
+        );
+        shell.draw();
+        shell.key(false, true, false, None);
+        assert!(shell.message.is_none() && shell.launched.is_none());
+        click(&mut shell, &format!("{LOBBY}ButtonStart"));
+        assert!(shell.launched.is_some());
+
+        let row = |name: &str, score| ScoreRow {
+            name: name.into(),
+            score,
+            ..ScoreRow::default()
+        };
+        shell.show_score(GameResult {
+            rows: vec![row("Player", 500), row("AI", 500), row("Third", 900)],
+            victory: Some(true),
+            decided: true,
+            frame: 30 * 60 * 7,
+            side: "America".into(),
+            ..GameResult::default()
+        });
+        let s = &shell.stats;
+        assert_eq!((s.wins, s.losses, s.streak, s.best_streak), (1, 0, 1, 1));
+        assert_eq!(s.honors & (HONOR_BLITZ5 | HONOR_BLITZ10), HONOR_BLITZ10);
+        assert_eq!(s.endurance.get(desert), Some(&[1, 0, 0]));
+        // The tied second score sorts above the first (std::map with the adder).
+        let text = |i: usize| shell.w.text[&format!("{SCORE}StaticTextPlayer{i}")].clone();
+        assert_eq!([text(0), text(1), text(2)], ["Third", "AI", "Player"]);
+        shell.draw();
+        let saved: Stats = read_json(&dir.join(STATS));
+        assert_eq!(saved.wins, 1);
+    }
+}

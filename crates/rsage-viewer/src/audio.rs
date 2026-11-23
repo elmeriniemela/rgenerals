@@ -444,12 +444,12 @@ impl Event {
         }
     }
     /// `getCurrentPosition`: an object's position, else where it died.
-    fn current_position(&mut self, world: &rsage_sim::objects::World) -> Option<[f32; 3]> {
+    fn current_position(&mut self, world: Option<&rsage_sim::objects::World>) -> Option<[f32; 3]> {
         match self.owner {
             Owner::None => None,
             Owner::Position(p) | Owner::Dead(p) => Some(p),
             Owner::Beam(id) => {
-                if let Some(p) = world.particle_beam_position(id) {
+                if let Some(p) = world.and_then(|w| w.particle_beam_position(id)) {
                     self.last_position = p;
                 } else {
                     self.owner = Owner::Dead(self.last_position);
@@ -457,7 +457,7 @@ impl Event {
                 Some(self.last_position)
             }
             Owner::Object(id) => {
-                match world.object(id) {
+                match world.and_then(|w| w.object(id)) {
                     Some(o) => self.last_position = o.position,
                     None => self.owner = Owner::Dead(self.last_position),
                 }
@@ -466,9 +466,12 @@ impl Event {
         }
     }
     /// `getPlayerIndex`: the owning object's controller, else the set player.
-    fn player_index(&self, world: &rsage_sim::objects::World) -> Option<u32> {
+    fn player_index(&self, world: Option<&rsage_sim::objects::World>) -> Option<u32> {
         match self.owner {
-            Owner::Object(id) => world.object(id).map(|o| o.actor.player).or(self.player),
+            Owner::Object(id) => world
+                .and_then(|w| w.object(id))
+                .map(|o| o.actor.player)
+                .or(self.player),
             _ => self.player,
         }
     }
@@ -735,7 +738,7 @@ impl<'a> Audio<'a> {
         }
     }
     /// `AudioManager::shouldPlayLocally`.
-    fn plays_locally(&self, e: &Event, world: &rsage_sim::objects::World) -> bool {
+    fn plays_locally(&self, e: &Event, world: Option<&rsage_sim::objects::World>) -> bool {
         let info = e.info();
         if info.kind == Kind::Music {
             return true;
@@ -756,7 +759,7 @@ impl<'a> Audio<'a> {
             return owner == local;
         }
         use rsage_sim::players::Relationship;
-        let relation = match world.players() {
+        let relation = match world.and_then(|w| w.players()) {
             Some(r) => r.relationship(owner, local),
             None if owner == local => Some(Relationship::Allies),
             None => Some(Relationship::Enemies),
@@ -768,6 +771,10 @@ impl<'a> Audio<'a> {
     }
     /// `AudioManager::addAudioEvent`: the copy that plays, its handle, or why not.
     pub fn add(&mut self, event: &mut Event, world: &rsage_sim::objects::World) -> u32 {
+        self.add_to(event, Some(world))
+    }
+    /// `addAudioEvent` without a game (the shell's interface sounds and music).
+    pub fn add_to(&mut self, event: &mut Event, world: Option<&rsage_sim::objects::World>) -> u32 {
         if event.name.is_empty() || event.name == "NoSound" {
             return AHSV_NO_SOUND;
         }
@@ -784,7 +791,9 @@ impl<'a> Audio<'a> {
         e.handle = self.next_handle;
         self.next_handle += 1;
         if let Owner::Object(id) = e.owner {
-            e.last_position = world.object(id).map_or([0.0; 3], |o| o.position);
+            e.last_position = world
+                .and_then(|w| w.object(id))
+                .map_or([0.0; 3], |o| o.position);
         }
         self.generate_filename(&mut e);
         event.playing_index = e.playing_index;
@@ -850,7 +859,7 @@ impl<'a> Audio<'a> {
         }
     }
     /// `SoundManager::canPlayNow`.
-    fn can_play_now(&mut self, e: &mut Event, world: &rsage_sim::objects::World) -> bool {
+    fn can_play_now(&mut self, e: &mut Event, world: Option<&rsage_sim::objects::World>) -> bool {
         let info = e.info.clone().expect("event info");
         if e.positional()
             && !info.has_type(ST_GLOBAL)
@@ -863,7 +872,7 @@ impl<'a> Audio<'a> {
             if info.has_type(ST_SHROUDED)
                 && let Some(local) = self.local
                 && world
-                    .shroud_status(local, [p[0], p[1]])
+                    .and_then(|w| w.shroud_status(local, [p[0], p[1]]))
                     .is_some_and(|s| s != rsage_sim::shroud::Status::Clear)
             {
                 return false;
@@ -957,7 +966,7 @@ impl<'a> Audio<'a> {
         }
     }
     /// The left/right volume of a playing event this frame.
-    fn gains(&mut self, p: &mut Playing, world: &rsage_sim::objects::World) -> [f32; 2] {
+    fn gains(&mut self, p: &mut Playing, world: Option<&rsage_sim::objects::World>) -> [f32; 2] {
         let e = &mut p.event;
         let mut volume = e.volume() * e.volume_shift;
         let pan = match p.channel {
@@ -1007,7 +1016,7 @@ impl<'a> Audio<'a> {
         [volume * (1.0 - pan).min(1.0), volume * (1.0 + pan).min(1.0)]
     }
     /// Start the event's current portion on a voice.
-    fn start(&mut self, p: &mut Playing, world: &rsage_sim::objects::World) -> bool {
+    fn start(&mut self, p: &mut Playing, world: Option<&rsage_sim::objects::World>) -> bool {
         let path = Self::portion_file(&p.event).to_owned();
         let clip = match p.channel {
             Channel::Stream => self
@@ -1092,7 +1101,7 @@ impl<'a> Audio<'a> {
         }
     }
     /// `playAudioEvent`.
-    fn play_event(&mut self, mut e: Event, world: &rsage_sim::objects::World) {
+    fn play_event(&mut self, mut e: Event, world: Option<&rsage_sim::objects::World>) {
         let info = e.info.clone().expect("event info");
         let kill = e.kill;
         match info.kind {
@@ -1285,6 +1294,10 @@ impl<'a> Audio<'a> {
     /// `AudioManager::update` with MilesAudioManager's: the microphone and zoom volume,
     /// then the requests, the playing lists and the fades. Called once per frame.
     pub fn update(&mut self, world: &rsage_sim::objects::World, listener: &Listener) {
+        self.update_with(Some(world), listener);
+    }
+    /// `update` without a game: the shell's sounds.
+    pub fn update_with(&mut self, world: Option<&rsage_sim::objects::World>, listener: &Listener) {
         self.local = listener.local;
         self.listen(listener);
         // processRequestList.
@@ -1343,7 +1356,7 @@ impl<'a> Audio<'a> {
         self.sound_3d = (zoom * self.volumes[1]).clamp(0.0, 1.0);
     }
     /// `processPlayingList` with the end-of-sample callbacks.
-    fn process_playing(&mut self, world: &rsage_sim::objects::World) {
+    fn process_playing(&mut self, world: Option<&rsage_sim::objects::World>) {
         for channel in [Channel::Sample, Channel::Sample3D, Channel::Stream] {
             let list = std::mem::take(match channel {
                 Channel::Sample => &mut self.sounds,
@@ -1420,7 +1433,7 @@ impl<'a> Audio<'a> {
         }
     }
     /// `processFadingList`.
-    fn process_fading(&mut self, world: &rsage_sim::objects::World) {
+    fn process_fading(&mut self, world: Option<&rsage_sim::objects::World>) {
         let frames = self.bank.settings.fade_frames;
         let fading = std::mem::take(&mut self.fading);
         for mut p in fading {
@@ -1585,7 +1598,7 @@ pub(crate) mod tests {
                 let mut p = audio.sounds.remove(0);
                 p.channel = Channel::Stream;
                 Arc::make_mut(p.event.info.as_mut().unwrap()).kind = kind;
-                assert_eq!(audio.gains(&mut p, world), [expected; 2]);
+                assert_eq!(audio.gains(&mut p, Some(world)), [expected; 2]);
                 p.channel = Channel::Sample;
                 audio.sounds.push(p);
             }
@@ -1631,7 +1644,7 @@ pub(crate) mod tests {
                 true => audio.sounds_3d.remove(0),
                 false => audio.sounds.remove(0),
             };
-            let gain = audio.gains(&mut p, world)[1];
+            let gain = audio.gains(&mut p, Some(world))[1];
             let mut out = [0.0; 2];
             audio.mixer.render(&mut out);
             let alpha = if filtered {
@@ -1698,7 +1711,7 @@ pub(crate) mod tests {
         audio.add(&mut Event::at("Shot", [1350.0, 1350.0, 0.0]), world);
         audio.update(world, &listener);
         let mut p = audio.sounds_3d.remove(0);
-        let [left, right] = audio.gains(&mut p, world);
+        let [left, right] = audio.gains(&mut p, Some(world));
         let d = distance(audio.microphone, [1350.0, 1350.0, 0.0]);
         // ZoomMaxDistance is exceeded: 3-D sounds play at 80 % of the 3-D volume.
         let expected = 0.8 * 0.8 * 100.0 / d;

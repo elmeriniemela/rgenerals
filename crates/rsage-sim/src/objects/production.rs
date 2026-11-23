@@ -60,6 +60,16 @@ impl World {
     }
     /// Player::canBuildMoreOfType: living objects of the type plus, for mobile types,
     /// queued entries of every living producer of that player.
+    /// `countExisting`'s match: the same template, or one sharing its
+    /// `MaxSimultaneousLinkKey`.
+    pub(super) fn same_type(&self, template: usize, other: usize) -> bool {
+        let specs = &self.construction.as_ref().unwrap().specs;
+        other == template
+            || specs[template]
+                .link
+                .as_ref()
+                .is_some_and(|key| specs[other].link.as_ref() == Some(key))
+    }
     pub(super) fn can_build_more_of_type(&self, player: u32, template: usize) -> bool {
         let c = self.construction.as_ref().unwrap();
         let maximum = c.specs[template].maximum;
@@ -72,7 +82,7 @@ impl World {
             if o.actor.health <= 0.0 {
                 continue;
             }
-            if o.template == template {
+            if self.same_type(template, o.template) {
                 count += 1;
             }
             if queued && let Some(q) = self.production.as_ref().unwrap().queues.get(&o.actor.id) {

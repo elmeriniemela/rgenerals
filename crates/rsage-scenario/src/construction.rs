@@ -93,7 +93,21 @@ impl Store {
                 sciences
             },
             buildable: !matches!(t.field("Buildable"), Some(Value::Index(2 | 3))),
-            maximum: integer("MaxSimultaneousOfType", 0).max(0) as u32,
+            // ThingTemplate::parseMaxSimultaneous and getMaxSimultaneousOfType.
+            maximum: match t.field("MaxSimultaneousOfType") {
+                Some(v)
+                    if name(v).is_some_and(|n| {
+                        n.eq_ignore_ascii_case("DeterminedBySuperweaponRestriction")
+                    }) =>
+                {
+                    self.superweapon_restriction
+                }
+                _ => integer("MaxSimultaneousOfType", 0).max(0) as u32,
+            },
+            link: t
+                .field("MaxSimultaneousLinkKey")
+                .and_then(name)
+                .map(str::to_owned),
             exit_width: real("FactoryExitWidth", 0.0),
             bib_width: real("FactoryExtraBibWidth", 0.0),
         })

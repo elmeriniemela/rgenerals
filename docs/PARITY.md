@@ -29,8 +29,7 @@ player's commands or are presentation.
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Dozer repair ordered while a build task is pending (noted), repair conditions | `DozerAIUpdate` | [CONSTRUCTION](CONSTRUCTION.md#dozer-repair) |
-| Lobby options: player colors, the superweapon limit | `GameInfo`, `GameSlot` | [OBJECTS](OBJECTS.md#skirmish-start) |
-| Victory: script victory, NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
+| Victory: NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Bridge destruction and repair on maps with bridges | `BridgeBehavior` | [TERRAIN](TERRAIN.md#bridges) |
 | Saving, loading and replays | `GameState`, `Recorder` | [PLAN](PLAN.md#milestones) |
 
@@ -44,7 +43,7 @@ player's commands or are presentation.
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
 | Special power shortcut slide-in and select-all-of-type | `ControlBar` | [VIEWER](VIEWER.md#stock-interface) |
-| The game shell: main menus, skirmish lobby, score screen, chat, the quit menu's confirmation boxes and save/load | `Shell`, `ScoreScreen`, `QuitMenu` | [VIEWER](VIEWER.md#stock-interface) |
+| The game shell: the shell map, War School advice, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
 
 ## Presentation
 

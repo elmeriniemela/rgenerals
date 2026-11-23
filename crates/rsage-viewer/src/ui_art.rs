@@ -2,9 +2,12 @@
 use rsage_assets::{data::Value, texture, vfs::VirtualFileSystem};
 use rsage_scenario::templates::ControlBar;
 use std::collections::{BTreeMap, BTreeSet};
-/// The atlas width and the MappedImage rows; `text` glyphs take the rows below.
+/// The atlas width and its MappedImage rows (the shell's three full-screen
+/// backdrops and faction logos need more than a square); `text` glyphs take the
+/// rows below.
 pub const SIZE: u32 = 2048;
-pub const HEIGHT: u32 = SIZE + crate::text::ROWS;
+pub const IMAGES: u32 = 3072;
+pub const HEIGHT: u32 = IMAGES + crate::text::ROWS;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,
 /// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`, `W3DCommandBarHelpPopupDraw`).
@@ -117,9 +120,25 @@ impl Art {
         bar: &ControlBar,
         radar: Option<&[u8]>,
     ) -> Result<Self, String> {
+        let cells = crate::radar::CELLS as u32;
+        let raw: Vec<(&str, u32, u32, &[u8])> = radar
+            .map(|r| (crate::radar::IMAGE, cells, cells, r))
+            .into_iter()
+            .collect();
+        Self::load_with(vfs, bar, &[], &raw)
+    }
+    /// `load` with the images code finds by name (`findImageByName`) and raw RGBA
+    /// pictures packed under their own names (the radar terrain, a map preview).
+    pub fn load_with(
+        vfs: &VirtualFileSystem,
+        bar: &ControlBar,
+        extra: &[&str],
+        raw: &[(&str, u32, u32, &[u8])],
+    ) -> Result<Self, String> {
         let mut art = Self::default();
         let mut names: BTreeSet<&str> = bar.button_images.values().map(String::as_str).collect();
         names.extend(FIXED);
+        names.extend(extra.iter().copied());
         for icon in ICON_ANIMS {
             names.extend(Anim::of(bar, icon).map_or(vec![], |a| a.images));
         }
@@ -147,29 +166,21 @@ impl Art {
         let mut textures = BTreeMap::new();
         // (name, page, texture rectangle, rotated, upright width and height).
         let mut placed = vec![];
-        let radar_page = crate::radar::IMAGE.to_string();
-        if let Some(rgba) = radar {
-            let cells = crate::radar::CELLS as u32;
+        let pages: Vec<String> = raw.iter().map(|(name, ..)| name.to_string()).collect();
+        for (&(name, width, height, rgba), page) in raw.iter().zip(&pages) {
             textures.insert(
-                radar_page.clone(),
+                page.clone(),
                 texture::Image {
-                    format: "radar",
-                    width: cells,
-                    height: cells,
+                    format: "raw",
+                    width,
+                    height,
                     stored_mip_count: 1,
                     decoded_mip_count: 1,
                     rgba: rgba.to_vec(),
                     lower_mips: vec![],
                 },
             );
-            placed.push((
-                crate::radar::IMAGE,
-                &radar_page,
-                [0, 0, cells],
-                false,
-                cells,
-                cells,
-            ));
+            placed.push((name, page, [0, 0, width], false, width, height));
         }
         for name in names {
             // ImageCollection::findImageByName uses a lower-case name key.
@@ -196,9 +207,12 @@ impl Art {
             let Some(Value::Tokens(coords)) = value("Coords") else {
                 continue;
             };
+            // INI::getNextSubToken separates on ':' too: stock GameinfoBOSS writes
+            // `Right: 85`.
             let coords: Vec<u32> = coords
                 .iter()
-                .filter_map(|c| c.split_once(':')?.1.parse().ok())
+                .flat_map(|c| c.split(':'))
+                .filter_map(|c| c.trim().parse().ok())
                 .collect();
             let &[left, top, right, bottom] = coords.as_slice() else {
                 return Err(format!("{name}: invalid MappedImage coordinates"));
@@ -218,15 +232,19 @@ impl Art {
                 }
             }
             let image = &textures[file];
-            if right > image.width || bottom > image.height {
-                return Err(format!("{name}: MappedImage outside {file}"));
+            // Image::parseImageCoords never checks the page size, and the clamped
+            // texture repeats its edge past it (stock WarSchoolWindow overhangs
+            // WarSchoolBar.tga): keep the part on the page.
+            let (right, bottom) = (right.min(image.width), bottom.min(image.height));
+            if right <= left || bottom <= top {
+                continue;
             }
             // Image::parseImageCoords: width/height are right-left/bottom-top, swapped
             // for ROTATED_90_CLOCKWISE pages, which the copy below turns upright.
             let rotated = matches!(value("Status"), Some(Value::Tokens(t) | Value::Flags(t)) if t.iter().any(|s| s == "ROTATED_90_CLOCKWISE"));
             let (tw, th) = (right - left, bottom - top);
             let (w, h) = if rotated { (th, tw) } else { (tw, th) };
-            if w + 4 > SIZE || h + 4 > SIZE {
+            if w + 4 > SIZE || h + 4 > IMAGES {
                 return Err(format!("{name}: HUD image exceeds atlas dimensions"));
             }
             placed.push((name, file, [left, top, right], rotated, w, h));
@@ -241,7 +259,7 @@ impl Art {
                 y += row_height + 2;
                 row_height = 0;
             }
-            if y + h + 1 > SIZE {
+            if y + h + 1 > IMAGES {
                 return Err("HUD image atlas capacity exceeded".into());
             }
             for row in 0..h {
@@ -277,6 +295,28 @@ impl Art {
             row_height = row_height.max(h);
         }
         Ok(art)
+    }
+}
+
+impl Art {
+    /// Replaces a raw picture packed by `load_with` (same size), for re-upload.
+    pub fn write(&mut self, name: &str, rgba: &[u8]) {
+        let Some(region) = self.regions.get(name) else {
+            return;
+        };
+        let [w, h] = region.size.map(|v| v as u32);
+        let x = (region.uv[0] * SIZE as f32).round() as u32;
+        let y = (region.uv[1] * HEIGHT as f32).round() as u32;
+        if rgba.len() < (w * h * 4) as usize {
+            return;
+        }
+        for row in 0..h {
+            let dst = (((y + row) * SIZE + x) * 4) as usize;
+            let src = (row * w * 4) as usize;
+            self.rgba[dst..dst + (w * 4) as usize]
+                .copy_from_slice(&rgba[src..src + (w * 4) as usize]);
+        }
+        extrude(&mut self.rgba, [x, y, w, h]);
     }
 }
 

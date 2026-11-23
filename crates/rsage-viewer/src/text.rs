@@ -11,7 +11,7 @@ pub use rsage_assets::wnd::Font;
 
 /// Atlas rows reserved for glyphs, below the packed MappedImages.
 pub const ROWS: u32 = 512;
-pub const TOP: u32 = crate::ui_art::SIZE;
+pub const TOP: u32 = crate::ui_art::IMAGES;
 const SIZE: u32 = crate::ui_art::SIZE;
 /// Arial's OS/2 `xAvgCharWidth` per em, GDI's average width for `lfWidth` scaling.
 const ARIAL_AVERAGE: f32 = 904.0 / 2048.0;

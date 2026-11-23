@@ -4,7 +4,7 @@
 //! per lobby slot plus the replay observer, SidesList::validateSides,
 //! PlayerList::newGame / Player::initFromDict (a skirmish AI takes its skirmish side's
 //! qualified name and teams) and TeamFactory::initFromSides.
-use crate::{Slot, templates::Store};
+use crate::{Seat as Slot, templates::Store};
 use rsage_assets::map::objects::Dict;
 use rsage_assets::map::scripts::{self, ScriptList};
 use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
@@ -303,6 +303,7 @@ pub fn skirmish(
         id: neutral_id,
         name: String::new(),
         key: String::new(),
+        display_name: None,
         faction: String::new(),
         side: String::new(),
         kind: Kind::Computer,
@@ -331,6 +332,10 @@ pub fn skirmish(
             id: s.id,
             name: s.name.clone(),
             key: s.name.clone(),
+            display_name: slots
+                .iter()
+                .find(|slot| slot.player == s.id && !slot.ai)
+                .and_then(|slot| slot.name.clone()),
             faction: s.faction.clone(),
             side: side.clone(),
             kind: Kind::Computer,
@@ -497,6 +502,41 @@ pub fn skirmish(
             qualify.as_ref(),
             player.difficulty,
         ));
+    }
+    // startNewGame: with two or more lobby teams, MultiplayerScripts.scb's first list
+    // goes into side 0's (the neutral side's) list, each script added at the front.
+    let (mut count, mut last) = (0, -1);
+    for slot in slots {
+        let team = slot.team.unwrap_or(-1);
+        if team == -1 || team != last {
+            count += 1;
+            last = team;
+        }
+    }
+    if count > 1 {
+        let file = scripts::decode(&vfs.read("data/scripts/multiplayerscripts.scb")?)?;
+        if let Some(source) = file.lists.first() {
+            let neutral = registry.player(neutral_id).unwrap();
+            let added = crate::scripts::list(neutral_id, source, None, neutral.difficulty);
+            let at = match lists.iter().position(|l| l.player == neutral_id) {
+                Some(at) => at,
+                None => {
+                    lists.insert(
+                        0,
+                        rsage_sim::scripts::List {
+                            player: neutral_id,
+                            difficulty: neutral.difficulty,
+                            scripts: vec![],
+                            groups: vec![],
+                        },
+                    );
+                    0
+                }
+            };
+            for script in added.scripts {
+                lists[at].scripts.insert(0, script);
+            }
+        }
     }
     let waypoints = crate::map_objects::waypoints(vfs, map_path)?;
     let production = teams

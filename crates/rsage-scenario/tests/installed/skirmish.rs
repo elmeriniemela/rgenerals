@@ -152,6 +152,7 @@ fn player_defeats_the_usa_ai() {
             {"tick": 3600, "object": 913, "see": "and the Crusaders destroyed its dozer", "removed": true},
             {"tick": 4800, "object": 1071, "see": "The AI sold its last structure", "removed": true},
             {"tick": 4800, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
+            {"tick": 4800, "object": 910, "see": "MultiplayerScripts showed Victorious.wnd for its 120 frames and ended the game", "ending": "over"},
         ],
     }));
 }

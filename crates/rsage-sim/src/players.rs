@@ -29,6 +29,9 @@ pub struct Player {
     pub name: String,
     /// The side's `playerName` (Player::m_playerNameKey).
     pub key: String,
+    /// Player::m_playerDisplayName: a named human lobby slot's `GameSlot::getName`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     pub faction: String,
     /// PlayerTemplate Side.
     pub side: String,
@@ -116,6 +119,7 @@ mod tests {
             id,
             name: name.into(),
             key: name.into(),
+            display_name: None,
             faction: String::new(),
             side: String::new(),
             kind: Kind::Computer,

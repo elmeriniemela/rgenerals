@@ -50,6 +50,7 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Special powers: OCL powers and payload delivery | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Spectre Gunship: deployment, orbit, cannons and retargeting | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Live viewer: playable skirmish input, minimap, fog, audio and music | Preview | S, L | [VIEWER](VIEWER.md) |
+| Game shell: main menu, skirmish lobby, map select, score screen and honors | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
 | Stock map terrain, standing water, rivers, skyboxes, trees and map scenery | Subset | D, S, L | [TERRAIN](TERRAIN.md) |
 | Road and landmark bridges: meshes and pathfinding layers | Subset | D, S, L | [TERRAIN](TERRAIN.md#bridges) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |

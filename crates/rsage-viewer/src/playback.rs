@@ -58,6 +58,10 @@ pub struct Playback {
     initial: World,
     credit: u128,
     speed: usize,
+    /// The lobby's FPS limit (reallyDoStart's MSG_NEW_GAME argument; 30 by default):
+    /// one logic frame a rendered frame, at most this many a second, here at most the
+    /// 60 Hz redraw.
+    pub fps: u32,
 }
 impl Playback {
     pub fn new(prepared: Prepared, verify: bool) -> Self {
@@ -106,6 +110,7 @@ impl Playback {
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
+            fps: 30,
         }
     }
     /// Adds a unit's draw binding.
@@ -196,13 +201,14 @@ impl Playback {
             return;
         }
         let (numerator, denominator) = SPEEDS[self.speed];
-        self.credit += elapsed.as_nanos() * 30 * u128::from(numerator);
+        let rate = self.fps.clamp(15, 60);
+        self.credit += elapsed.as_nanos() * u128::from(rate * numerator);
         let threshold = 1_000_000_000 * u128::from(denominator);
         // GameEngine::update runs one logic frame per rendered frame, so a slow
         // machine slows the game instead of bunching frames. Redraws run twice the
         // speed's tick rate at most (30 Hz logic behind 60 Hz redraws, with jitter);
         // a slower window drops the excess credit. Ticks are never skipped.
-        let most = 2 * numerator.div_ceil(denominator);
+        let most = 2 * (numerator * rate).div_ceil(30 * denominator);
         let mut ran = 0;
         while self.credit >= threshold && !self.finished() && ran < most {
             self.credit -= threshold;
@@ -437,6 +443,8 @@ pub(crate) mod tests {
                 map_objects: 0,
                 control_bar: Default::default(),
                 player_templates: vec![],
+                seats: vec![],
+                colors: vec![],
             },
             true,
         )

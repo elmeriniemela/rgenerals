@@ -167,6 +167,11 @@ pub fn house_of(
     local: Option<u32>,
     owner: u32,
 ) -> [f32; 3] {
+    // A lobby slot's color (GameSlot::getColor); scenarios without a lobby keep the
+    // local player blue and the others red.
+    if let Some(c) = bar.house_colors.get(&owner) {
+        return c.map(|v| v as f32 / 255.0);
+    }
     let name = if Some(owner) == local {
         "ColorBlue"
     } else if owner < rsage_sim::objects::MAP_PLAYER_BASE {
