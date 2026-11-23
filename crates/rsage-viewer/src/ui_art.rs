@@ -7,8 +7,8 @@ pub const SIZE: u32 = 2048;
 pub const HEIGHT: u32 = SIZE + crate::text::ROWS;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,
-/// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`).
-const FIXED: [&str; 21] = [
+/// `W3DRadar::drawHeroIcon`, `Drawable::drawAmmo`, `W3DCommandBarHelpPopupDraw`).
+const FIXED: [&str; 24] = [
     "Cameo_hilited",
     "Cameo_push",
     "PowerPointY",
@@ -30,6 +30,9 @@ const FIXED: [&str; 21] = [
     "SCVeter1",
     "SCVeter2",
     "SCVeter3",
+    "Helpbox-top",
+    "Helpbox-middle",
+    "Helpbox-bottom",
 ];
 /// `Drawable::initStaticImages`' icon animations (`TheDrawableIconNames`) the viewer
 /// draws: the healing icons and the disabled lightning.
@@ -257,6 +260,7 @@ impl Art {
                         .copy_from_slice(&image.rgba[src..src + w as usize * 4]);
                 }
             }
+            extrude(&mut art.rgba, [x, y, w, h]);
             art.regions.insert(
                 name.into(),
                 Region {
@@ -276,9 +280,47 @@ impl Art {
     }
 }
 
+/// Copies an image's edge texels one texel out into the packing gap, so linear
+/// filtering of a scaled piece clamps to its own edge (as the original's 1:1 pixel
+/// draws do) instead of fading into the transparent gap and leaving seams.
+fn extrude(rgba: &mut [u8], [x, y, w, h]: [u32; 4]) {
+    let at = |col: u32, row: u32| ((row * SIZE + col) * 4) as usize;
+    for row in y..y + h {
+        rgba.copy_within(at(x, row)..at(x, row) + 4, at(x - 1, row));
+        rgba.copy_within(at(x + w - 1, row)..at(x + w - 1, row) + 4, at(x + w, row));
+    }
+    let span = (w as usize + 2) * 4;
+    rgba.copy_within(at(x - 1, y)..at(x - 1, y) + span, at(x - 1, y - 1));
+    rgba.copy_within(
+        at(x - 1, y + h - 1)..at(x - 1, y + h - 1) + span,
+        at(x - 1, y + h),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each packed image's border texels repeat one texel outward on all sides.
+    #[test]
+    fn packed_images_extrude_their_edges() {
+        let mut rgba = vec![0; (SIZE * 8 * 4) as usize];
+        let at = |col: u32, row: u32| ((row * SIZE + col) * 4) as usize;
+        for (i, (col, row)) in [(2, 2), (3, 2), (2, 3), (3, 3)].into_iter().enumerate() {
+            rgba[at(col, row)..at(col, row) + 4].fill(i as u8 + 1);
+        }
+        extrude(&mut rgba, [2, 2, 2, 2]);
+        let texel = |col, row| rgba[at(col, row)];
+        assert_eq!(
+            [texel(1, 2), texel(4, 2), texel(1, 3), texel(4, 3)],
+            [1, 2, 3, 4]
+        );
+        assert_eq!(
+            [texel(2, 1), texel(3, 4), texel(1, 1), texel(4, 4)],
+            [1, 4, 1, 4]
+        );
+        assert_eq!(texel(5, 2), 0);
+    }
 
     /// Source-derived `Anim2D::tryNextFrame`: LOOP wraps, PING_PONG turns back at
     /// either end without repeating the end frame, ONCE holds the last frame.
@@ -338,6 +380,9 @@ mod tests {
             "SCVeter1",
             "SCVeter2",
             "SCVeter3",
+            "Helpbox-top",
+            "Helpbox-middle",
+            "Helpbox-bottom",
         ] {
             assert!(art.regions.contains_key(name), "{name}");
         }

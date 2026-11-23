@@ -608,6 +608,16 @@ pub fn move_hints(player: &crate::playback::Playback) -> Vec<(u32, [f32; 3])> {
     }
     out
 }
+/// The static model key prefix of the RallyPointMarker's looping SCMRally frames.
+pub const RALLY_MARKER: &str = "RallyPointMarker";
+/// `ControlBar::showRallyPoint` from the command context: the single selected
+/// producer's rally point, where its RallyPointMarker stands.
+pub fn rally_marker(player: &crate::playback::Playback) -> Option<[f32; 3]> {
+    let &[id] = crate::input::selection(player).as_slice() else {
+        return None;
+    };
+    rally_path(player, id)?.0.last().copied()
+}
 /// A rally line's points and its node marker positions.
 pub type RallyPath = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 /// The waypoint node marker model (`W3DWaypointBuffer`'s SCMNode).
@@ -1073,6 +1083,8 @@ pub struct View {
     pub show_grid: bool,
     /// InGameUI::isInWaypointMode (MSG_META_BEGIN_WAYPOINTS: Alt held).
     pub waypoint_mode: bool,
+    /// The RallyPointMarker loop's length in logic frames (its posed static models).
+    pub rally_frames: u32,
     pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
@@ -1129,6 +1141,7 @@ impl View {
             model,
             show_grid: false,
             waypoint_mode: false,
+            rally_frames: 0,
             primary_anim: None,
             actor_poses: vec![],
             actor_vertices: vec![],
@@ -2703,6 +2716,28 @@ impl View {
                     });
                 }
             }
+        }
+        // ControlBar::showRallyPoint: the RallyPointMarker drawable (SCMRally, its
+        // clip looping) at the rally point, facing downwind in the local player's color.
+        let frames = self.rally_frames.max(1);
+        if let Some(at) = rally_marker(player)
+            && let Some(&slot) =
+                index.get(format!("{RALLY_MARKER}:{}", player.world.tick() % frames).as_str())
+        {
+            let rotation =
+                rsage_sim::matrix::Matrix::from_yaw([0.0; 3], player.control_bar.downwind_angle);
+            extra[slot].push(Instance {
+                position: [at[0], FOOT + at[2], at[1]],
+                rotation: view_rotation(rotation),
+                color: [1.0; 3],
+                effect_visible: 0.0,
+                house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
+                    crate::presentation::house(player, p)
+                }),
+                hidden: 0,
+                params: [1.0, 1.0, 0.0, 0.0],
+                environment: [[0.0; 4]; 13],
+            });
         }
         // InGameUI move hints: GlobalData MoveHintName played once at the destination
         // of the local player's recent move orders, for 40 frames.

@@ -585,6 +585,10 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
         look.colors
             .unwrap_or([w.text_colors[i], w.text_colors[i + 1]])
     };
+    if w.draw == "W3DCommandBarHelpPopupDraw" {
+        help_popup(c, hud, at);
+        return;
+    }
     match w.kind.as_str() {
         "PUSHBUTTON" => {
             let pair = match state {
@@ -676,6 +680,42 @@ fn draw_window(c: &mut Canvas, hud: &Hud, w: &Window, look: &Look) {
             }
         }
     }
+}
+/// `W3DCommandBarHelpPopupDraw`: Helpbox-top at the top and Helpbox-bottom at the
+/// bottom at their pixel heights, Helpbox-middle repeated between them with the last
+/// piece clipped; a window too short for a middle stacks the top on the bottom.
+fn help_popup(c: &mut Canvas, hud: &Hud, [x, y, w, h]: [f32; 4]) {
+    let (Some(top), Some(bottom), Some(middle)) = (
+        hud.art("Helpbox-top"),
+        hud.art("Helpbox-bottom"),
+        hud.art("Helpbox-middle"),
+    ) else {
+        return;
+    };
+    let [_, py] = crate::text::pixel();
+    let [th, bh, mh] = [top, bottom, middle].map(|r| r.size[1] * py);
+    let bottom_y = y + h - bh;
+    if h - th - bh <= 0.0 {
+        c.image([x, bottom_y, w, bh], bottom.uv, [1.0; 3]);
+        c.image([x, bottom_y - th, w, th], top.uv, [1.0; 3]);
+        return;
+    }
+    let mut start = y + th;
+    while start + mh <= bottom_y {
+        c.image([x, start, w, mh], middle.uv, [1.0; 3]);
+        start += mh;
+    }
+    if bottom_y > start {
+        let [u0, v0, u1, v1] = middle.uv;
+        let cut = (bottom_y - start) / mh;
+        c.image(
+            [x, start, w, bottom_y - start],
+            [u0, v0, u1, v0 + (v1 - v0) * cut],
+            [1.0; 3],
+        );
+    }
+    c.image([x, bottom_y, w, bh], bottom.uv, [1.0; 3]);
+    c.image([x, y, w, th], top.uv, [1.0; 3]);
 }
 /// `W3DGadgetPushButtonImageDrawThree`: images keep their pixel widths at any display
 /// size while the window stretches.

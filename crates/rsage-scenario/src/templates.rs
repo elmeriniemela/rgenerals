@@ -108,6 +108,8 @@ pub struct ControlBar {
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
     pub move_hint: Option<String>,
+    /// GameData `DownwindAngle` (GlobalData default -0.785): the rally flag's facing.
+    pub downwind_angle: f32,
     /// GameData `SelectionFlashSaturationFactor` (GlobalData default 0.5).
     pub selection_flash_saturation: f32,
     /// Button name -> `CursorName` and `InvalidCursorName`.
@@ -1188,6 +1190,14 @@ impl Store {
             .last()
             .and_then(|e| e.value.real())
             .unwrap_or(0.5);
+        bar.downwind_angle = self
+            .catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "DownwindAngle")
+            .last()
+            .and_then(|e| e.value.real())
+            .unwrap_or(-0.785);
         bar.move_hint = self
             .catalog
             .of_kind("GameData")

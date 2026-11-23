@@ -134,7 +134,11 @@ or the one-image form. Static text uses `W3DGadgetStaticTextDraw` and volume sli
 `W3DGadgetHorizontalSliderImageDraw`. `MOUSETRACK` windows hilite under the cursor and
 show their pushed images while the left button is held on them. Text colors and drop
 borders come from `TEXTCOLOR`. The control bar's money, construction percent, shortcut
-counts, promotion captions and build tooltip draw through the same windows.
+counts, promotion captions and build tooltip draw through the same windows; the
+tooltip's parent uses `W3DCommandBarHelpPopupDraw` (Helpbox-top and Helpbox-bottom at
+their pixel heights, Helpbox-middle repeated and clipped between them). The HUD atlas
+repeats each image's edge texels one texel into the packing gap, so scaled, linearly
+filtered pieces (the repeated button middles) meet without seams.
 
 Text follows `FontCharsClass` and `Render2DSentenceClass`. A window's font is its
 HeaderTemplate's, else its `FONT`, else Language.ini's `DefaultWindowFont`. Mouse
@@ -216,7 +220,10 @@ destination for 40 frames (`W3DInGameUI::drawMoveHints`; logic ticks stand in fo
 client frames, and the hint lies flat rather than aligned to the terrain). A selected
 producer with a rally point draws `W3DWaypointBuffer`'s rally line from its exit
 through the natural rally point, wrapping the footprint's corners when the rally point
-lies behind the door, with SCMNode markers at the natural rally point and corners. The
+lies behind the door, with SCMNode markers at the natural rally point and corners. A
+single selected producer also shows `ControlBar::showRallyPoint`'s RallyPointMarker at
+the rally point: SCMRally with its SCMRally clip looping (one pose per logic frame),
+facing GameData `DownwindAngle` and wearing the local player's house color. The
 line is `setDefaultLineStyle`'s SegmentedLineClass: EXLaser.tga tiled once per point
 (TILED_TEXTURE_MAP), width 1.5, color (0.25, 0.5, 1.0), additive and drawn over
 everything; the segment line's subdivision noise and intersection merging are not

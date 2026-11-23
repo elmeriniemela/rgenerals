@@ -158,7 +158,7 @@ also rejects unfinished construction before weapon selection.
 
 | Behavior | Source | Rust |
 |---|---|---|
-| Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst, anti masks; the chosen slot fires when its weapon is in the ported subset ([AIRCRAFT](AIRCRAFT.md#air-attacks)) | `weapon_set::choose`, `definitions` slot candidates |
+| Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst (`isKindOfMulti`: the victim needs every listed kind, so the Comanche missiles' `VEHICLE STRUCTURE` prefers nothing and its ready cannon fires while they reload; `aircraft::comanche_uses_its_cannon_on_buildings_while_missiles_reload`), anti masks; the chosen slot fires when its weapon is in the ported subset ([AIRCRAFT](AIRCRAFT.md#air-attacks)) | `weapon_set::choose`, `definitions` slot candidates |
 | Turret pitch | `TurretAIAimTurretState::update`: target pitch `ASin`, `MinPhysicalPitch`, `GroundUnitPitch` scaled by distance over range; idle scan intervals/angles | `turret::desired_pitch` |
 | Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> `disableRadar`/`enableRadar` (`m_radarDisabled`: only a disable-proof radar survives a brown-out; `base::brown_out_disables_radar`), then DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out`, `has_radar` |
 | Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |

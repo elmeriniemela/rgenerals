@@ -150,7 +150,8 @@ impl Victim<'_> {
 /// outranks every unready candidate; a valid backup is selected if none is ready.
 /// Slots whose AutoChooseSources exclude `source` are skipped (unless the
 /// DEFAULT_SWITCH_WEAPON test, really the FROM_AI bit, passes); PreferredAgainst
-/// victims magnify the damage and count the weapon ready.
+/// victims magnify the damage and count the weapon ready. `isKindOfMulti` needs every
+/// listed kind, so the Comanche missiles' `VEHICLE STRUCTURE` prefers nothing.
 pub fn choose(
     slots: &[Option<Candidate>; 3],
     target: Target,
@@ -182,7 +183,8 @@ pub fn choose(
             continue;
         }
         let mut is_ready = ready[slot];
-        if weapon.preferred.iter().any(|k| victim_kinds.contains(k)) {
+        if !weapon.preferred.is_empty() && weapon.preferred.iter().all(|k| victim_kinds.contains(k))
+        {
             // HUGE_DAMAGE; auto-reloading weapons are never OUT_OF_AMMO here.
             damage = 1e10;
             is_ready = true;
@@ -309,6 +311,27 @@ mod tests {
                 [true, true, true],
                 FROM_PLAYER,
                 &[]
+            ),
+            Some(0)
+        );
+        // Every PreferredAgainst kind must match: a structure is not VEHICLE STRUCTURE,
+        // so the ready gun beats the reloading missiles.
+        let missiles = Candidate {
+            preferred: vec!["VEHICLE".into(), "STRUCTURE".into()],
+            ..slots[0].clone().unwrap()
+        };
+        let slots = [slots[0].clone(), Some(missiles), None];
+        assert_eq!(
+            choose(
+                &slots,
+                Target::Ground,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
+                [true, false, false],
+                FROM_PLAYER,
+                &["STRUCTURE".to_string()]
             ),
             Some(0)
         );

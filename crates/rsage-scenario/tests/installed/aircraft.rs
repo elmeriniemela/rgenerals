@@ -141,8 +141,8 @@ fn comanche_attack() {
         ],
         "expect": [
             {"tick": 150, "object": 1, "see": "The Comanche attacks the Crusader", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 600, "object": 1, "see": "It fired one missile clip and is still reloading (15 s)", "shots": 4},
-            {"tick": 650, "object": 2, "see": "Four missiles hit the Crusader", "health": 280},
+            {"tick": 600, "object": 1, "see": "While its missiles reload (15 s) the cannon keeps firing at the tank", "slot": 0, "shots": 109},
+            {"tick": 650, "object": 2, "see": "Missiles and cannon fire wore the Crusader down", "health": 104.5},
             {"tick": 1600, "object": 2, "see": "The Comanche went back to the Crusader by itself and destroyed it", "removed": true},
             {"tick": 1600, "object": 3, "see": "The cannon killed the ordered Ranger", "removed": true},
             {"tick": 1600, "object": 4, "see": "The last Ranger is dead", "removed": true},
@@ -180,7 +180,7 @@ fn comanche_repeated_attack_and_move() {
         ],
         "expect": [
             {"tick": 300, "object": 2, "see": "Repeated attack orders still let the cannon kill infantry", "health": 0},
-            {"tick": 700, "object": 3, "see": "The cannon fires again after a move and another attack", "health": 0},
+            {"tick": 700, "object": 3, "see": "The cannon fires again after a move and another attack", "removed": true},
             {"tick": 2000, "object": 4, "see": "Missiles resume after an interrupted attack and reload", "removed": true},
         ],
     }));
@@ -558,7 +558,7 @@ fn helix_napalm_bomb() {
             {"tick": 1300, "object": 1, "see": "Upgraded, the Helix flies toward the plant", "state": "AI_MOVE_TO"},
             {"tick": 1500, "object": 2, "see": "The first napalm bomb hit the plant", "health": 725.0},
             {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1002.0, 1324.0], "within": 3.0},
-            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 702.0393},
+            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 701.7993},
         ],
     }));
 }
@@ -589,18 +589,18 @@ fn veteran_comanche_pilot_parachutes_down() {
         ],
         "expect": [
             {"tick": 1600, "object": 1, "see": "The Comanche is a veteran", "level": 1},
-            {"tick": 1990, "object": 53, "see": "Its veteran pilot hangs under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 52, "altitude": 91.9, "near": [1154, 477], "within": 2},
-            {"tick": 2155, "object": 52, "see": "The parachute is nearly down", "unit": "AmericaParachute", "altitude": 2.4},
-            {"tick": 2170, "object": 52, "see": "On landing the parachute is gone", "removed": true},
-            {"tick": 2170, "object": 53, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1154, 477], "within": 2, "health": 120.00001},
+            {"tick": 1990, "object": 49, "see": "Its veteran pilot hangs under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 48, "altitude": 82.4, "near": [1154, 477], "within": 2},
+            {"tick": 2132, "object": 48, "see": "The parachute is nearly down", "unit": "AmericaParachute", "altitude": 2.3},
+            {"tick": 2170, "object": 48, "see": "On landing the parachute is gone", "removed": true},
+            {"tick": 2170, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1154, 477], "within": 2, "health": 120.00001},
         ],
     }));
     assert_eq!(
         sounds,
         vec![
-            (1945, 1, "SoundDeathLoop".into(), Some(true)),
-            (2028, 53, "ParachuteOpenSound".into(), None),
-            (2099, 1, "SoundDeathLoop".into(), Some(false)),
+            (1924, 1, "SoundDeathLoop".into(), Some(true)),
+            (2007, 49, "ParachuteOpenSound".into(), None),
+            (2076, 1, "SoundDeathLoop".into(), Some(false)),
         ]
     );
 }
@@ -1339,6 +1339,29 @@ fn chinook_repairs_at_an_airfield() {
             {"tick": 300, "object": 2, "see": "It landed beside the Airfield and is healing", "state": "AI_IDLE", "near": [461.0, 601.0], "within": 5.0, "health": 159},
             {"tick": 900, "object": 2, "see": "The Airfield keeps healing it while landed", "state": "AI_IDLE", "health": 259},
             {"tick": 1500, "object": 2, "see": "Fully healed, it takes off again", "health": 300, "altitude": 100.0},
+        ],
+    }));
+}
+
+/// A Comanche attacking a building fires its four missiles, then its 20mm cannon while
+/// they reload: the missiles' `PreferredAgainst VEHICLE STRUCTURE` needs both kinds
+/// (`isKindOfMulti`), so they are not preferred and the ready gun wins.
+#[test]
+fn comanche_uses_its_cannon_on_buildings_while_missiles_reload() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "AmericaVehicleComanche", [700.0, 1000.0, 40.0]],
+            [2, "AmericaPowerPlant", [1000.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 40, "object": 1, "see": "The Comanche picks its missiles first", "slot": 1, "shots": 0},
+            {"tick": 300, "object": 1, "see": "While they reload, the cannon keeps firing", "slot": 0, "shots": 68},
         ],
     }));
 }

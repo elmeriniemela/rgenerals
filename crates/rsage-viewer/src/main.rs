@@ -1595,6 +1595,30 @@ fn prepare(
             anim: None,
         });
     }
+    // RallyPointMarker: SCMRally with its looping SCMRally clip, one pose per frame.
+    if let Ok(model) = rsage_assets::w3d::load(vfs, "art/w3d/scmrally.w3d") {
+        let plan = model::prepare(&model);
+        let clip = "SCMRally.SCMRally";
+        let frames = rifle::clip_path(clip)
+            .ok()
+            .and_then(|path| rsage_assets::w3d::animation::load(vfs, &path, &model).ok())
+            .map_or(1, |a| {
+                (a.clip.frame_count * 30 / a.clip.frame_rate.max(1)).max(1)
+            });
+        for frame in 0..frames {
+            let Ok(copy) = rsage_assets::w3d::load(vfs, "art/w3d/scmrally.w3d") else {
+                break;
+            };
+            let plan = posed(vfs, &model, &plan, clip, Some(frame)).unwrap_or(plan.clone());
+            view.static_models.push(terrain::StaticModel {
+                unit: format!("{}:{frame}", terrain::RALLY_MARKER),
+                model: copy,
+                plan,
+                anim: None,
+            });
+        }
+        view.rally_frames = frames;
+    }
     // GlobalData MoveHintName with its same-named clip, one pose per shown frame.
     if let Some(name) = &player.control_bar.move_hint {
         let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
@@ -3365,6 +3389,61 @@ mod installed_team_preparation {
         );
         assert!(player.world.core().object(53).is_some());
         assert!(player.world.core().object(52).is_none());
+    }
+
+    /// Local integration: the single selected War Factory with a rally point shows the
+    /// RallyPointMarker there (`ControlBar::showRallyPoint`); a second selected object
+    /// (no command context) hides it.
+    #[test]
+    fn rally_point_marker_follows_the_selected_factory() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, position| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": position,
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 20,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaWarFactory", [500.0, 500.0, 40.0]),
+                object(2, "AmericaInfantryRanger", [800.0, 500.0, 40.0])],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 2, "player": 1, "message": {"type": "set_rally_point", "object": 1, "position": [650.0, 300.0, 0.0]}},
+                {"tick": 10, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1, 2]}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        assert_eq!(player.control_bar.downwind_angle, -0.785);
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/scmrally.w3d").unwrap();
+        let path = crate::rifle::clip_path("SCMRally.SCMRally").unwrap();
+        let clip = rsage_assets::w3d::animation::load(vfs, &path, &model)
+            .unwrap()
+            .clip;
+        assert!(clip.frame_count > 1, "the flag's looping clip");
+        assert!(
+            crate::model::prepare(&model)
+                .batches
+                .iter()
+                .any(|b| b.house)
+        );
+        for _ in 0..5 {
+            player.single_step();
+        }
+        let at =
+            crate::terrain::rally_marker(&player).expect("the selected factory shows its flag");
+        assert_eq!([at[0], at[1]], [650.0, 300.0]);
+        for _ in 0..10 {
+            player.single_step();
+        }
+        assert_eq!(crate::terrain::rally_marker(&player), None);
     }
 
     /// Local integration: an armed FIRE_WEAPON button shows its weapon-radius cursor
