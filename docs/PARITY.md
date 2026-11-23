@@ -24,15 +24,11 @@ player's commands or are presentation.
 | Fire angle sweeps, an unturreted weapon's `PreAttackDelay`, scatter target patterns | `Weapon`, `TurretAI` | [ATTACK](ATTACK.md#weapon-coverage) |
 | Recovery of a blocked-and-stuck unit (`patchPath`, blocked `findClosestPath`), noted when reached | `AIUpdateInterface::computePath` | [MOVEMENT](MOVEMENT.md#collisions) |
 | AI_PANIC and AI_BUSY states | `AIStates.cpp` | [MOVEMENT](MOVEMENT.md#collisions) |
-| Damaged Chinooks ordered to an Airfield for repair | `ChinookAIUpdate::privateGetRepaired` | [PRODUCTION](PRODUCTION.md#repair-docks) |
 | Better-parking reassignment, aircraft goal cells (flyers can share a spot), tree collisions for aircraft | `ParkingPlaceBehavior` | [AIRCRAFT](AIRCRAFT.md#not-ported) |
 | The minimum-range retreat of an air attack's approach | `Weapon::computeApproachTarget` | [AIRCRAFT](AIRCRAFT.md#air-attacks) |
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
-| Neutral units are not moved off a new building's footprint | `BuildAssistant::moveObjectsForConstruction` | [CONSTRUCTION](CONSTRUCTION.md#clearing-the-footprint) |
-| Trees under new construction are not removed | `W3DTreeBuffer`, `BuildAssistant` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
 | Dozer repair ordered while a build task is pending (noted), repair conditions | `DozerAIUpdate` | [CONSTRUCTION](CONSTRUCTION.md#dozer-repair) |
-| Radar loss on power brown-out | `RadarUpdate`, `Player::onPowerBrownOutChange` | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Lobby options: player colors, the superweapon limit | `GameInfo`, `GameSlot` | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Victory: script victory, NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Bridge destruction and repair on maps with bridges | `BridgeBehavior` | [TERRAIN](TERRAIN.md#bridges) |
@@ -44,7 +40,7 @@ player's commands or are presentation.
 |---|---|---|
 | Camera tracking key (Shift+Ctrl+Alt+T) | `CommandMap.ini`, `LookAtXlat` | [VIEWER](VIEWER.md#playing) |
 | Over-unit icons: the timed and remote charge icons and countdown, script emoticons and captions | `Drawable::drawBombed`, `drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
-| Weapon-radius cursors and the double-click guard hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
+| The double-click guard hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
 | Special power shortcut slide-in and select-all-of-type | `ControlBar` | [VIEWER](VIEWER.md#stock-interface) |
@@ -64,7 +60,7 @@ player's commands or are presentation.
 | Patriot assistance lasers | `PatriotBinaryDataStream` | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Stealth opacity transitions and detection FX | `StealthUpdate` | [ATTACK](ATTACK.md#stealth) |
 | Particles: heat haze, volume depth layers, LOD skipping, BoneFX, script FX | `ParticleSystem`, `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
-| Audio: EVA detection, beacon and sabotage lines, radar online/offline, lock-on and cheer sounds, map ambient sounds | `Eva`, `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
+| Audio: EVA detection, beacon and sabotage lines, lock-on and cheer sounds, map ambient sounds | `Eva`, `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
 | Scorches left by the Particle Cannon beam | `ParticleUplinkCannonUpdate` | [TERRAIN](TERRAIN.md#scorch-marks) |
 | Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
 | Occluder stencil, alpha and additive decals | `W3DShadow`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |

@@ -348,6 +348,10 @@ pub trait World {
     fn facts(&self, _id: u32) -> Option<Facts> {
         None
     }
+    /// The object has a ParkingPlaceBehavior (ChinookAIUpdate's getPP).
+    fn has_parking(&self, _id: u32) -> bool {
+        false
+    }
     /// AIDockProcessDockState::findMyDrone: the player's KINDOF_DRONE produced by `id`.
     fn my_drone(&self, _id: u32) -> Option<u32> {
         None
@@ -628,6 +632,8 @@ pub struct Effects {
     pub release_space: bool,
     /// Locomotor::setMaxLift.
     pub loco_max_lift: Option<f32>,
+    /// ParkingPlaceBehavior::setHealee calls: (airfield, add), in order.
+    pub healees: Vec<(u32, bool)>,
     /// AIAttackState::onEnter's `setMaxShotCount(NO_MAX_SHOTS_LIMIT)` per slot.
     pub reset_max_shots: Vec<usize>,
 }
@@ -1358,6 +1364,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
 
 impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
+        // MOVE_TO_AND_LAND is an AIMoveToState.
+        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+            AI_MOVE_TO
+        } else {
+            state
+        };
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_enter(state);
         }
@@ -1476,6 +1488,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn update(&mut self, state: u32) -> i32 {
+        // MOVE_TO_AND_LAND is an AIMoveToState.
+        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+            AI_MOVE_TO
+        } else {
+            state
+        };
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_update();
         }
@@ -1592,6 +1610,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        // MOVE_TO_AND_LAND is an AIMoveToState.
+        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+            AI_MOVE_TO
+        } else {
+            state
+        };
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             self.chinook_flight_exit(state);
             return;

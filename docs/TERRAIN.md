@@ -367,8 +367,11 @@ bounce, settle, sink and removal, a fogged landing, and push-aside timing, offse
 darkening. `stock_tournament_desert_trees_and_bushes_load_with_textures` loads
 Tournament Desert's 300+ trees and bushes, their types, textures, buffer limits and
 ground placement. `stock_crusader_topples_a_tournament_desert_dogwood` drives a
-Crusader through a dogwood until it topples, sinks and goes. Not ported: removal of
-trees under new construction, decal shadows (DoShadow), the breeze script action,
+Crusader through a dogwood until it topples, sinks and goes.
+`W3DTreeBuffer::removeTreesForConstruction` deletes every tree whose 7-radius cylinder
+collides with a new building's footprint (BuildAssistant's client notice), as
+`tournament_desert_props_load_and_construction_clears_scenery` checks. Not ported:
+decal shadows (DoShadow), the breeze script action,
 camera-distance sort order, logic-side topple forces (`W3D_TOPPLE_OPTIONS`) and the
 Z offset of an HLOD's bone under a non-unit Scale.
 

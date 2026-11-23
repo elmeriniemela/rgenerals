@@ -563,19 +563,33 @@ impl World {
             });
         }
     }
-    /// `Player::hasRadar`: a living fired RadarUpgrade, not disabled unless disable-proof.
+    /// `Player::hasRadar`: `m_radarCount`, the living fired RadarUpgrades of enabled
+    /// objects (`Object::onDisabledEdge` takes a disabled object's away), unless a
+    /// brown-out set `m_radarDisabled` and none of them is disable-proof.
     pub fn has_radar(&self, player: u32) -> bool {
-        self.objects().any(|o| {
-            o.actor.player == player
-                && !Self::effectively_dead(o)
-                && o.upgraded.iter().any(|&slot| match o.modules[slot] {
-                    ModuleData::Upgrade {
-                        effect: Effect::Radar { disable_proof },
-                        ..
-                    } => disable_proof || !(o.underpowered || o.subdued || o.hacked),
-                    _ => false,
-                })
-        })
+        let now = self.tick;
+        let (mut count, mut proof) = (false, false);
+        for o in self.objects() {
+            if o.actor.player != player || Self::effectively_dead(o) || o.disabled(now) {
+                continue;
+            }
+            for &slot in &o.upgraded {
+                if let ModuleData::Upgrade {
+                    effect: Effect::Radar { disable_proof },
+                    ..
+                } = o.modules[slot]
+                {
+                    count = true;
+                    proof |= disable_proof;
+                }
+            }
+        }
+        let disabled = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.players.get(&player))
+            .is_some_and(|p| p.radar_disabled);
+        count && (proof || !disabled)
     }
     /// `ThingTemplate::calcCostToBuild`: `BuildCost` under the player's living
     /// CostModifierUpgrades.

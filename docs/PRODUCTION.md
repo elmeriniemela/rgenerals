@@ -161,8 +161,12 @@ vehicle that leaves early hands its rate to the next one (original quirk). A dro
 docker produced is healed fully on each action. Being a rally-point dock type, the
 pad sends the docker on to its rally point when one is set. Evidence:
 `base::war_factory_repairs_vehicles`. Aircraft land at an airfield instead
-([AIRCRAFT](AIRCRAFT.md#landing-at-an-airfield)). Not ported:
-`ChinookAIUpdate::privateGetRepaired`, the shroud test, the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
+([AIRCRAFT](AIRCRAFT.md#landing-at-an-airfield)). A Chinook (`ChinookAIUpdate::privateGetRepaired`,
+after taking off if landed) keeps the airfield as `m_airfieldForHealing`, moves to a free
+spot within 100 times its bounding radius (MOVE_TO_AND_LAND, an AIMoveToState that lands
+on success) and stays landed as a `setHealee` of its ParkingPlaceBehavior until fully
+healed, then takes off; any new command forgets the airfield. Evidence:
+`aircraft::chinook_repairs_at_an_airfield`. Not ported: the shroud test, the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
 
 ## China and GLA gatherers
 

@@ -58,6 +58,8 @@ pub struct Player {
     pub spent: u32,
     /// ScoreKeeper::addMoneyEarned.
     pub earned: u32,
+    /// `Player::m_radarDisabled`: set by a power brown-out.
+    pub radar_disabled: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Site {

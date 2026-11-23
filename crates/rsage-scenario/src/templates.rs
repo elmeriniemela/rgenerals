@@ -71,6 +71,9 @@ pub struct ControlBar {
     pub radius_cursor_types: BTreeMap<String, String>,
     /// TheRadiusCursorNames entry -> InGameUI's `*RadiusCursor` RadiusDecalTemplate.
     pub radius_cursors: BTreeMap<String, RadiusCursor>,
+    /// Weapon name -> PrimaryDamageRadius, ScatterRadius plus ScatterTargetScalar, and
+    /// ContinueAttackRange: the weapon-radius cursors' radii (`setRadiusCursor`).
+    pub weapon_radii: BTreeMap<String, [f32; 3]>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
     /// Player template name -> translated `DisplayName` (the diplomacy window's side).
@@ -1655,6 +1658,20 @@ impl Store {
                     .map_or_else(|| kind.to_ascii_uppercase(), |n| (*n).to_owned()),
             };
             bar.radius_cursors.insert(name, cursor);
+        }
+        for block in self.catalog.of_kind("Weapon") {
+            let real = |token: &str| match crate::factory::last(&block.fields, token) {
+                Some(Value::Real(v)) => *v,
+                _ => 0.0,
+            };
+            let radii = [
+                real("PrimaryDamageRadius"),
+                real("ScatterRadius") + real("ScatterTargetScalar"),
+                real("ContinueAttackRange"),
+            ];
+            if radii.iter().any(|r| *r > 0.0) {
+                bar.weapon_radii.insert(block.name().to_owned(), radii);
+            }
         }
         for block in self.catalog.of_kind("Science") {
             let label = |token| {

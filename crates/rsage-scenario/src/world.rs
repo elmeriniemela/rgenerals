@@ -92,6 +92,11 @@ impl World {
                         rsage_sim::ai::chinook::LANDING if ai.is_some_and(|a| a.is_chinook()) => {
                             "CHINOOK_LANDING"
                         }
+                        rsage_sim::ai::chinook::MOVE_TO_AND_LAND
+                            if ai.is_some_and(|a| a.is_chinook()) =>
+                        {
+                            "MOVE_TO_AND_LAND"
+                        }
                         rsage_sim::ai::jet::TAXI_FROM_HANGAR => "TAXI_FROM_HANGAR",
                         rsage_sim::ai::jet::ORIENT_FOR_PARKING_PLACE => "ORIENT_FOR_PARKING_PLACE",
                         rsage_sim::ai::jet::RELOAD_AMMO => "RELOAD_AMMO",

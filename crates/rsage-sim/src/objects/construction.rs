@@ -1,6 +1,7 @@
 use super::*;
 use crate::construction::{self as build, Stage};
 use crate::partition::{Geometry, Shape};
+use crate::players::Relationship;
 use crate::shroud::Status;
 use rsage_compat::numeric::{real_to_int_ceil, real_to_int_floor};
 impl World {
@@ -40,6 +41,7 @@ impl World {
                             built: 0,
                             spent: 0,
                             earned: 0,
+                            radar_disabled: false,
                         },
                     )
                     .is_some()
@@ -126,8 +128,11 @@ impl World {
         let t = &self.templates[o.template];
         t.is_kind_of("CLEARED_BY_BUILD") || t.is_kind_of("SHRUBBERY") || Self::effectively_dead(o)
     }
-    /// BuildAssistant::moveObjectsForConstruction: the player's units in the footprint
-    /// move to a random point around it. The builder is idled by construct instead.
+    /// BuildAssistant::moveObjectsForConstruction: units with an AI that the player
+    /// does not see as enemies (its own, allied and neutral ones) move to a random
+    /// point around the footprint: the template's box, or a 10-high box of its major
+    /// radius. The builder is idled by construct instead; enemies and units without
+    /// an AI already made the location illegal for a human.
     fn move_objects_for_construction(
         &mut self,
         builder: u32,
@@ -137,12 +142,25 @@ impl World {
         g: Geometry,
         height: f32,
     ) {
+        let (g, height) = if g.shape == Shape::Box {
+            (g, height)
+        } else {
+            let major = g.major;
+            let g = Geometry {
+                shape: Shape::Box,
+                small: false,
+                major,
+                minor: major,
+            };
+            (g, 10.0)
+        };
         let in_way: Vec<u32> = self
             .objects()
             .filter(|other| {
                 let t = &self.templates[other.template];
                 other.actor.id != builder
-                    && other.actor.player == player
+                    && other.ai.is_some()
+                    && !self.player_enemies(player, other.actor.player)
                     && !t.is_kind_of("MINE")
                     && !t.is_kind_of("INERT")
                     && !t.is_kind_of("ALWAYS_SELECTABLE")
@@ -151,11 +169,7 @@ impl World {
             })
             .map(|other| other.actor.id)
             .collect();
-        let minor = if g.shape == Shape::Box {
-            g.minor
-        } else {
-            g.major
-        };
+        let minor = g.minor;
         let radius = (g.major * g.major + minor * minor).sqrt() * 1.4;
         for id in in_way {
             let varied = self.random.logic.real(0.5, 1.5) * radius;
@@ -199,18 +213,31 @@ impl World {
         {
             return Err("construction: restricted terrain");
         }
+        // isLocationClearOfObjects: moveObjectsForConstruction moves the rest away. The
+        // relationship is the builder's; without one every object is neutral.
         for other in self.objects() {
             if self.build_collision(p, spec.geometry, spec.height, a, other) {
                 let t = &self.templates[other.template];
-                if t.is_kind_of("MINE") || t.is_kind_of("INERT") {
-                    continue;
+                let rel = match builder {
+                    Some(_) => self.player_relationship(player, other.actor.player),
+                    None => Relationship::Neutral,
+                };
+                // Patch 1.01: a busy ally (using an ability) is not moved.
+                if rel == Relationship::Allies && other.ability.is_some_and(|a| a.using) {
+                    return Err("construction: objects in the way");
                 }
                 // Rubble, scrap, dead units, trees and props are removable for construction.
-                if self.removable_for_construction(other) {
+                if self.removable_for_construction(other)
+                    || t.is_kind_of("MINE")
+                    || t.is_kind_of("INERT")
+                {
                     continue;
                 }
-                // moveObjectsForConstruction moves the owner's (and neutral) units away.
-                if t.is_kind_of("IMMOBILE") || other.actor.player != player {
+                // A disabled object cannot move out of the way.
+                if t.is_kind_of("IMMOBILE")
+                    || other.disabled(self.tick)
+                    || rel == Relationship::Enemies
+                {
                     return Err("construction: objects in the way");
                 }
             }
@@ -1362,9 +1389,17 @@ impl World {
             self.power_brown_out(owner, brown_out);
         }
     }
-    /// `Player::onPowerBrownOutChange` (every energy change): POWERED objects of the
-    /// player are set or cleared DISABLED_UNDERPOWERED. Radar is not ported.
+    /// `Player::onPowerBrownOutChange` (every energy change): `disableRadar` or
+    /// `enableRadar`, then POWERED objects of the player are set or cleared
+    /// DISABLED_UNDERPOWERED.
     pub(super) fn power_brown_out(&mut self, player: u32, brown_out: bool) {
+        if let Some(p) = self
+            .construction
+            .as_mut()
+            .and_then(|c| c.report.players.get_mut(&player))
+        {
+            p.radar_disabled = brown_out;
+        }
         let templates = self.templates.clone();
         for o in self.objects.iter_mut().flatten() {
             if o.actor.player == player && templates[o.template].is_kind_of("POWERED") {

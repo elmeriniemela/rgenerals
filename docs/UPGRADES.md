@@ -161,7 +161,10 @@ template's alternative sets), `WeaponBonusUpgrade`, `StealthUpgrade`, `Locomotor
 `ReplaceObjectUpgrade` and `GrantUpgradeCreate` take effect when triggered; `RemovesUpgrades`
 forgets the upgrade and resets the modules it activated. `RadarUpgrade` and
 `CostModifierUpgrade` are read from the player's living fired modules (`has_radar`, `build_cost`),
-so deletion and capture need no bookkeeping. Without radar the minimap is dark. Not ported:
+so deletion and capture need no bookkeeping. As `Object::onDisabledEdge` counts it, a
+disabled object's radar does not count, and a brown-out disables every radar that is not
+disable-proof (`Player::hasRadar`). Without radar the minimap is dark, and the local
+player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes. Not ported:
 `ModelConditionUpgrade`, RadarUpdate's extension animation and slaves'
 `giveSlavesStealthUpgrade`.
 

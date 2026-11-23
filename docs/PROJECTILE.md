@@ -160,7 +160,7 @@ also rejects unfinished construction before weapon selection.
 |---|---|---|
 | Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst, anti masks; the chosen slot fires when its weapon is in the ported subset ([AIRCRAFT](AIRCRAFT.md#air-attacks)) | `weapon_set::choose`, `definitions` slot candidates |
 | Turret pitch | `TurretAIAimTurretState::update`: target pitch `ASin`, `MinPhysicalPitch`, `GroundUnitPitch` scaled by distance over range; idle scan intervals/angles | `turret::desired_pitch` |
-| Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out` |
+| Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> `disableRadar`/`enableRadar` (`m_radarDisabled`: only a disable-proof radar survives a brown-out; `base::brown_out_disables_radar`), then DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out`, `has_radar` |
 | Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |
 | Assistance | `Weapon::processRequestAssistance` before each shot at an object; `AssistedTargetingUpdate::isFreeToAssist` and `assistAttack`: a free neighbor temporarily locks AssistingWeaponSlot and attacks with AssistingClipSize as its shot limit | `request_assistance` |
 | Shot limit | `privateAttackObject` sets `Weapon::m_maxShotCount` after AIAttackState::onEnter resets it; each shot decrements it and the attack fails at zero, or when the locked entry weapon stops being current | `max_shots`, `attack_enter`/`attack_update` |
@@ -171,5 +171,5 @@ also rejects unfinished construction before weapon selection.
 
 The assistance feedback lasers (PatriotBinaryDataStream),
 firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary),
-radar loss on brown-out, power sabotage, other disabled types,
+power sabotage, other disabled types,
 `StealthDetectorUpdate`, `BaseRegenerateUpdate`, flame and damage effects.

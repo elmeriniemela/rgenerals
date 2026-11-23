@@ -42,6 +42,8 @@ pub enum Mode {
     },
     /// FIRE_WEAPON: the next click fires the slot at a location or an object.
     Weapon {
+        /// The armed CommandButton, for its RadiusCursorType.
+        button: String,
         slot: usize,
         max_shots: i32,
         at_object: bool,
@@ -673,6 +675,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
         max_shots,
         at_object,
         at_position,
+        ..
     } = mode
     {
         let core = player.world.core();
@@ -1162,6 +1165,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "FIRE_WEAPON" => (
             None,
             Some(Mode::Weapon {
+                button: button.name.clone(),
                 slot: button.weapon_slot,
                 max_shots: button.max_shots,
                 at_object: button.has_option("NEED_TARGET_ENEMY_OBJECT")
@@ -1188,12 +1192,16 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
 /// `InGameUI::setRadiusCursor` for the armed mode: the InGameUI decal, its radius and
 /// the owner whose color a 0 `Color` takes. GUARD buttons use GUARD_AREA with
 /// `getStdGuardRange`; special power buttons their `RadiusCursorType` with the power's
-/// `RadiusCursorRadius`. Weapon-radius types (ATTACK_*_AREA, CLEARMINES) are not ported.
+/// `RadiusCursorRadius`; FIRE_WEAPON buttons theirs with the first selected unit's
+/// weapon in the button's slot: its PrimaryDamageRadius (ATTACK_DAMAGE_AREA),
+/// ScatterRadius plus ScatterTargetScalar (ATTACK_SCATTER_AREA) or ContinueAttackRange
+/// (ATTACK_CONTINUE_AREA, CLEARMINES).
 pub fn radius_cursor<'a>(
     player: &'a Playback,
     mode: &Mode,
 ) -> Option<(&'a rsage_scenario::templates::RadiusCursor, f32, u32)> {
     let core = player.world.core();
+    let bar = &player.control_bar;
     let (kind, radius, source) = match mode {
         Mode::Guard(_) => {
             let first = *selection(player).first()?;
@@ -1205,14 +1213,31 @@ pub fn radius_cursor<'a>(
             source,
             ..
         } => (
-            player.control_bar.radius_cursor_types.get(button)?.as_str(),
+            bar.radius_cursor_types.get(button)?.as_str(),
             core.special_power_template(power)?.radius,
             *source,
         ),
+        Mode::Weapon { button, slot, .. } => {
+            let kind = bar.radius_cursor_types.get(button)?.as_str();
+            let first = *selection(player).first()?;
+            let o = core.object(first)?;
+            let weapon = &core.templates()[o.template]
+                .weapons(o.weapon_set)?
+                .slot(*slot)?
+                .weapon;
+            let radii = bar.weapon_radii.get(weapon).copied().unwrap_or_default();
+            let radius = match kind {
+                "ATTACK_DAMAGE_AREA" => radii[0],
+                "ATTACK_SCATTER_AREA" => radii[1],
+                "ATTACK_CONTINUE_AREA" | "CLEARMINES" => radii[2],
+                _ => 0.0,
+            };
+            (kind, radius, first)
+        }
         _ => return None,
     };
     let owner = core.object(source)?.actor.player;
-    let cursor = player.control_bar.radius_cursors.get(kind)?;
+    let cursor = bar.radius_cursors.get(kind)?;
     (radius > 0.0 && (!cursor.owner_only || Some(owner) == player.local))
         .then_some((cursor, radius, owner))
 }

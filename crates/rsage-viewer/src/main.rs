@@ -3367,6 +3367,61 @@ mod installed_team_preparation {
         assert!(player.world.core().object(52).is_none());
     }
 
+    /// Local integration: an armed FIRE_WEAPON button shows its weapon-radius cursor
+    /// (`InGameUI::setRadiusCursor`): once upgraded, the Comanche rocket pods'
+    /// ATTACK_SCATTER_AREA spans the tertiary weapon's ScatterRadius plus
+    /// ScatterTargetScalar.
+    #[test]
+    fn rocket_pods_show_the_scatter_area_radius_cursor() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, position| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": position,
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaVehicleComanche", [700.0, 1000.0, 40.0]),
+                object(2, "AmericaAirfield", [400.0, 1000.0, 40.0])],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
+                {"tick": 2, "player": 1, "message": {"type": "queue_upgrade", "upgrade": "Upgrade_ComancheRocketPods"}},
+                {"tick": 3, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        for _ in 0..1300 {
+            player.single_step();
+        }
+        let button = "Command_AmericaVehicleComancheFireRocketPods";
+        assert_eq!(
+            player.control_bar.radius_cursor_types[button],
+            "ATTACK_SCATTER_AREA"
+        );
+        let mode = crate::input::Mode::Weapon {
+            button: button.into(),
+            slot: 2,
+            max_shots: 0,
+            at_object: true,
+            at_position: true,
+        };
+        let (decal, radius, owner) = crate::input::radius_cursor(&player, &mode).unwrap();
+        assert_eq!(radius, 50.0);
+        assert_eq!(Some(owner), player.local);
+        assert_eq!(
+            decal.texture,
+            player.control_bar.radius_cursors["ATTACK_SCATTER_AREA"].texture
+        );
+    }
+
     /// Local stock-data integration: a Tomahawk loses its visible missile while
     /// Weapon::getRemainingAmmo reports a reload, then restores it at the deadline.
     #[test]

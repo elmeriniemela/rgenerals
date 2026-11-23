@@ -190,8 +190,11 @@ house color) and throbbing between OpacityMin and OpacityMax every OpacityThrobT
 While a special power button is armed, the mouse shows the button's `CursorName` over a valid
 target and its `InvalidCursorName` elsewhere, or the Target cursor (CROSS) when the button names
 none (InGameUI MOUSEMODE_GUI_COMMAND).
-Weapon-radius cursors (ATTACK_*_AREA, CLEARMINES) and radar-window positions are not
-ported. The double-click guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
+An armed FIRE_WEAPON button with a weapon-radius type uses the first selected unit's
+weapon in its slot: PrimaryDamageRadius (ATTACK_DAMAGE_AREA), ScatterRadius plus
+ScatterTargetScalar (ATTACK_SCATTER_AREA, the Comanche's rocket pods) or
+ContinueAttackRange (ATTACK_CONTINUE_AREA, CLEARMINES), without weapon bonuses.
+Radar-window positions and the double-click guard hint are not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: unported commands
 stay gray, a rising model stands in
@@ -477,8 +480,11 @@ ambient and jet engine state is likewise read once per rendered frame (a move th
 starts and ends between two frames plays its start but no loop), and a copied event
 picks its sound afresh rather than continuing the template's rotation.
 
-Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; radar
-online/offline (radar is not modelled); crate, defector, lock-on and cheer sounds;
+The local player's radar edges (`Player::addRadar`, `removeRadar`, `disableRadar`,
+`enableRadar`) play RadarNotifyOnlineSound or RadarNotifyOfflineSound after frame 0
+until defeat, read once per rendered frame.
+
+Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; crate, defector, lock-on and cheer sounds;
 map-customized and script-toggled ambient sounds; train and
 bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 

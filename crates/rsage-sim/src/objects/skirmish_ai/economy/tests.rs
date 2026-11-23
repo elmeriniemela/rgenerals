@@ -124,6 +124,7 @@ fn world() -> World {
                     built: 0,
                     spent: 0,
                     earned: 0,
+                    radar_disabled: false,
                 },
             )]
             .into(),

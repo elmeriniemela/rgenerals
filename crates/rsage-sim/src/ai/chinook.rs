@@ -1,10 +1,12 @@
-//! ChinookAIUpdate's transport flight and command deferral, from
-//! ChinookAIUpdate.cpp. Airfield healing remains unported.
+//! ChinookAIUpdate's transport flight, command deferral and airfield healing, from
+//! ChinookAIUpdate.cpp.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use super::*;
 
 pub const TAKING_OFF: u32 = 1001;
 pub const LANDING: u32 = 1002;
+/// An AIMoveToState that lands on success (privateGetRepaired).
+pub const MOVE_TO_AND_LAND: u32 = 1003;
 pub const MOVE_TO_COMBAT_DROP: u32 = 1012;
 pub const DO_COMBAT_DROP: u32 = 1013;
 
@@ -60,6 +62,8 @@ pub(super) struct Chinook {
     ropes: Vec<Rope>,
     dest: [f32; 3],
     pub pending: Option<Order>,
+    /// `m_airfieldForHealing`.
+    pub airfield: Option<u32>,
 }
 #[derive(Debug, Clone)]
 pub(super) struct Order {
@@ -130,6 +134,7 @@ impl Chinook {
             }
         }
         crc.update(&[self.flight as u8, self.pending.is_some() as u8]);
+        crc.update(&self.airfield.unwrap_or(0).to_le_bytes());
         for v in self.dest {
             crc.update(&v.to_bits().to_le_bytes());
         }
@@ -163,19 +168,25 @@ pub(super) fn is_drop_state(state: u32) -> bool {
     matches!(state, MOVE_TO_COMBAT_DROP | DO_COMBAT_DROP)
 }
 pub(super) fn definitions() -> Vec<Definition> {
-    [TAKING_OFF, LANDING, MOVE_TO_COMBAT_DROP, DO_COMBAT_DROP]
-        .into_iter()
-        .map(|id| Definition {
-            id,
-            success: if id == MOVE_TO_COMBAT_DROP {
-                DO_COMBAT_DROP
-            } else {
-                AI_IDLE
-            },
-            failure: AI_IDLE,
-            transitions: vec![],
-        })
-        .collect()
+    [
+        TAKING_OFF,
+        LANDING,
+        MOVE_TO_AND_LAND,
+        MOVE_TO_COMBAT_DROP,
+        DO_COMBAT_DROP,
+    ]
+    .into_iter()
+    .map(|id| Definition {
+        id,
+        success: match id {
+            MOVE_TO_COMBAT_DROP => DO_COMBAT_DROP,
+            MOVE_TO_AND_LAND => LANDING,
+            _ => AI_IDLE,
+        },
+        failure: AI_IDLE,
+        transitions: vec![],
+    })
+    .collect()
 }
 impl Ai {
     /// ChinookAIUpdate::aiDoCommand stores orders before the base private command's
@@ -198,6 +209,8 @@ impl Ai {
         ctx: Option<&mut motion::Ctx>,
         order: Order,
     ) {
+        // aiDoCommand: every command resets the airfield for healing.
+        self.set_airfield(None, effects);
         let flight = self.s.chinook.as_ref().unwrap().flight;
         if self.defers_chinook_command() {
             self.s.chinook.as_mut().unwrap().pending = Some(order);
@@ -232,6 +245,8 @@ impl Ai {
                 state,
                 |_| {},
             );
+        } else if order.state == MOVE_TO_AND_LAND {
+            self.chinook_get_repaired(world, id, rng, effects, ctx, order);
         } else {
             self.command_raw(
                 world,
@@ -245,18 +260,129 @@ impl Ai {
             );
         }
     }
-    pub(super) fn update_chinook<W: World>(
+    /// `ChinookAIUpdate::setAirfieldForHealing`: leaves the old airfield's healees.
+    fn set_airfield(&mut self, airfield: Option<u32>, effects: &mut Effects) {
+        let c = self.s.chinook.as_mut().unwrap();
+        if let Some(old) = c.airfield
+            && Some(old) != airfield
+        {
+            effects.healees.push((old, false));
+        }
+        c.airfield = airfield;
+    }
+    /// `ChinookAIUpdate::privateGetRepaired` once flying (aiDoCommand takes off first):
+    /// the airfield heals it after it moves to a free spot around the airfield and
+    /// lands (MOVE_TO_AND_LAND). MSG_GET_REPAIRED checked `canGetRepairedAt` when the
+    /// order was given, not again here.
+    fn chinook_get_repaired<W: World>(
         &mut self,
         world: &W,
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
         ctx: Option<&mut motion::Ctx>,
+        order: Order,
     ) {
-        if self.s.chinook.is_none()
-            || self.dead
-            || world.effectively_dead(id)
-            || !matches!(self.state(), None | Some(AI_IDLE))
+        let Some(depot) = order.goals.object else {
+            return;
+        };
+        self.set_airfield(Some(depot), effects);
+        let Some(facts) = world.facts(depot) else {
+            return;
+        };
+        let mut position = facts.position;
+        if let Some(c) = ctx.as_deref() {
+            let options = FindOptions {
+                max_radius: facts.bounding_radius * 100.0,
+                min_radius: 0.0,
+                ignore: 0,
+                source_to_path: 0,
+                max_z_delta: 1e10,
+            };
+            if let Some(found) = world.find_position_around(position, &options, rng, c) {
+                position = found;
+            }
+        }
+        self.command_raw(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            order.source,
+            MOVE_TO_AND_LAND,
+            |s| {
+                order.goals.restore(s);
+                s.goal_object = None;
+                s.goal_position = position;
+            },
+        );
+    }
+    /// MSG_GET_REPAIRED at an airfield: aiDoCommand(AICMD_GET_REPAIRED).
+    #[allow(clippy::too_many_arguments)]
+    pub fn chinook_get_repaired_command<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        depot: u32,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, source) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            MOVE_TO_AND_LAND,
+            |s| {
+                s.goal_object = Some(depot);
+            },
+        );
+        true
+    }
+    pub(super) fn update_chinook<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        mut ctx: Option<&mut motion::Ctx>,
+    ) {
+        let Some(c) = self.s.chinook.as_ref() else {
+            return;
+        };
+        // ChinookAIUpdate::update: healed at the airfield, it takes off again.
+        if let Some(airfield) = c.airfield {
+            if world.has_parking(airfield) {
+                let landed = c.flight == Flight::Landed;
+                let healed = world.facts(id).is_some_and(|f| f.health == f.max_health);
+                if landed && c.pending.is_none() && healed {
+                    effects.healees.push((airfield, false));
+                    self.command_raw(
+                        world,
+                        id,
+                        rng,
+                        effects,
+                        ctx.as_deref_mut(),
+                        CommandSource::Ai,
+                        TAKING_OFF,
+                        |_| {},
+                    );
+                } else {
+                    effects.healees.push((airfield, landed));
+                }
+            } else {
+                self.s.chinook.as_mut().unwrap().airfield = None;
+            }
+        }
+        if self.dead || world.effectively_dead(id) || !matches!(self.state(), None | Some(AI_IDLE))
         {
             return;
         }
@@ -267,7 +393,7 @@ impl Ai {
             let wanters = world.transport_wanters(id);
             let state = if wanters && !landed {
                 Some(LANDING)
-            } else if !wanters && landed {
+            } else if !wanters && landed && self.s.chinook.as_ref().unwrap().airfield.is_none() {
                 Some(TAKING_OFF)
             } else {
                 None

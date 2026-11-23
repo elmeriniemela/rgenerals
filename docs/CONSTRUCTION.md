@@ -198,9 +198,15 @@ model conditions, shroud checks, and the other dozer types' tasks.
 ## Clearing the footprint
 
 `BuildAssistant::clearRemovableForConstruction` destroys shrubbery, CLEARED_BY_BUILD
-objects and dead objects in the footprint; `moveObjectsForConstruction` orders the player's
-other units in it to a random point around the structure. Enemy and immobile objects make
-the location illegal. Neutral units do not move yet.
+objects and dead objects in the footprint, and the client removes map trees and props
+under it ([TERRAIN](TERRAIN.md#trees-and-bushes)). `moveObjectsForConstruction` orders
+every unit with an AI that the player does not see as an enemy (its own, allied and
+neutral units) to a random point around the structure, searching the template's box or a
+10-high box of its major radius. `isLocationClearOfObjects` makes the location illegal
+for immobile, disabled and (with a builder) enemy objects, and for a builder's ally that
+is using an ability (Patch 1.01). Without a builder, as for the AI's placement probes,
+every object counts as neutral. Evidence: `base::construction_moves_neutral_units_off_the_footprint`.
+Not ported: the AI_BUSY half of the busy-ally test and IGNORE_STEALTHED.
 
 ## GLA rebuild holes
 

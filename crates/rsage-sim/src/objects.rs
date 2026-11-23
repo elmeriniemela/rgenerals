@@ -2424,6 +2424,9 @@ impl ai::World for View<'_> {
     fn facts(&self, id: u32) -> Option<ai::Facts> {
         self.0.object_facts(id)
     }
+    fn has_parking(&self, id: u32) -> bool {
+        self.0.parking_spec(id).is_some()
+    }
     fn my_drone(&self, id: u32) -> Option<u32> {
         let player = self.0.object(id)?.actor.player;
         self.0
@@ -7904,6 +7907,9 @@ impl World {
             && let Some(loco) = self.locomotors.get_mut(&id)
         {
             loco.set_ultra_accurate(on);
+        }
+        for &(airfield, add) in &effects.healees {
+            self.set_healee(airfield, id, add);
         }
         if let Some(at) = effects.park_at {
             if let Some((_, physics)) = self.physics.get_mut(&id) {

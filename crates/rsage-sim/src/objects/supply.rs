@@ -334,11 +334,32 @@ impl World {
             if !self.can_get_repaired_at(id, depot) {
                 continue;
             }
-            if self.templates[self.object(id).unwrap().template].is_kind_of("AIRCRAFT") {
-                self.boundary(
+            if self
+                .object(id)
+                .unwrap()
+                .ai
+                .as_ref()
+                .is_some_and(|a| a.is_chinook())
+            {
+                self.command(
                     id,
-                    "repair: a Chinook's airfield landing (MOVE_TO_AND_LAND) not ported",
+                    CommandSource::Player,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.chinook_get_repaired_command(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            depot,
+                            CommandSource::Player,
+                        )
+                    },
                 );
+                continue;
+            }
+            if self.templates[self.object(id).unwrap().template].is_kind_of("AIRCRAFT") {
+                self.boundary(id, "repair: an aircraft without a jet or Chinook AI");
                 continue;
             }
             self.command(

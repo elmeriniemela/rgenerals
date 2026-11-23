@@ -258,6 +258,7 @@ impl Radar {
 #[derive(Default)]
 struct Seen {
     money: Option<u32>,
+    radar: Option<bool>,
     rank: Option<i32>,
     levels: HashMap<u32, u8>,
     disabled: HashMap<u32, bool>,
@@ -1103,6 +1104,24 @@ impl Triggers {
                 }
             }
             self.seen.money = money;
+            // Player::addRadar/removeRadar/disableRadar/enableRadar: the local player's
+            // radar edge (okToPlayRadarEdgeSound: not on frame 0 or once defeated).
+            let radar = world.has_radar(local);
+            if self.seen.radar.is_some_and(|old| old != radar)
+                && frame > 0
+                && !world.player_defeated(local)
+            {
+                let field = if radar {
+                    "RadarNotifyOnlineSound"
+                } else {
+                    "RadarNotifyOfflineSound"
+                };
+                if let Some(mut e) = self.misc(field) {
+                    e.player = Some(local);
+                    audio.add(&mut e, world);
+                }
+            }
+            self.seen.radar = Some(radar);
             // Player::setRankLevel: the local general's new rank.
             let rank = world.rank_of(local).map(|r| r.level);
             if self.seen.rank.is_some() && rank != self.seen.rank {

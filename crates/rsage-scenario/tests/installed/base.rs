@@ -43,6 +43,30 @@ fn base_expansion() {
     }));
 }
 
+/// A neutral unit on a new building's footprint moves away
+/// (BuildAssistant::moveObjectsForConstruction); an enemy one makes the location
+/// illegal (isLocationClearOfObjects), so the second order is refused.
+#[test]
+fn construction_moves_neutral_units_off_the_footprint() {
+    play(json!({
+        "allowed_boundaries": [],
+        "money": [[1, 10000]],
+        "objects": [
+            [1, "AmericaVehicleDozer", [450, 500, 60.0]],
+            [1000, "AmericaInfantryRanger", [600, 500, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [600, 500, 0], "angle": 0}],
+        ],
+        "expect": [
+            {"tick": 31, "object": 3, "see": "The plant is placed over the neutral Ranger", "construction": 0, "money": 9200},
+            {"tick": 31, "object": 2, "see": "The neutral Ranger walks off the footprint", "state": "AI_MOVE_TO"},
+            {"tick": 1200, "object": 3, "see": "The plant completes", "construction": -1},
+        ],
+    }));
+}
+
 /// A dozer builds, stops and resumes a power plant, cancels a second one for a full
 /// refund, builds a replacement and sells the first.
 #[test]
@@ -285,6 +309,29 @@ fn radar() {
         "expect": [
             {"tick": 5, "object": 1, "see": "The Command Center gives player 1 a radar", "radar": true},
             {"tick": 5, "object": 2, "see": "Player 2 has no radar", "radar": false},
+        ],
+    }));
+}
+
+/// A power brown-out disables the player's radar (Player::onPowerBrownOutChange,
+/// disableRadar): selling the only power plant under a Patriot darkens the minimap.
+#[test]
+fn brown_out_disables_radar() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, "AmericaCommandCenter", [800.0, 1000.0, 40.0]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaPatriotBattery", [650.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [11, 1, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 1, "see": "The powered base has radar", "radar": true},
+            {"tick": 300, "object": 2, "see": "The sold power plant is gone", "removed": true},
+            {"tick": 300, "object": 1, "see": "The brown-out took the radar away", "radar": false},
         ],
     }));
 }

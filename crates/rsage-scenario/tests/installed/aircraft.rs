@@ -1316,3 +1316,29 @@ fn raptor_steers_at_its_victim_between_missiles() {
         ],
     }));
 }
+
+/// A damaged Chinook ordered to an Airfield (ChinookAIUpdate::privateGetRepaired) moves
+/// to a free spot beside it, lands, is healed (ParkingPlaceBehavior::setHealee) and
+/// takes off again once fully healed.
+#[test]
+fn chinook_repairs_at_an_airfield() {
+    play(json!({
+        "money": [[1, 0]],
+        "allowed_boundaries": [],
+        "initial_health": [[2, 50]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaVehicleChinook", [1000.0, 560.0, 260.0]],
+        ],
+        "messages": [
+            [2, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [3, 1, {"type": "get_repaired", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 2, "see": "The Chinook flies to the Airfield", "state": "MOVE_TO_AND_LAND", "health": 150},
+            {"tick": 300, "object": 2, "see": "It landed beside the Airfield and is healing", "state": "AI_IDLE", "near": [461.0, 601.0], "within": 5.0, "health": 159},
+            {"tick": 900, "object": 2, "see": "The Airfield keeps healing it while landed", "state": "AI_IDLE", "health": 259},
+            {"tick": 1500, "object": 2, "see": "Fully healed, it takes off again", "health": 300, "altitude": 100.0},
+        ],
+    }));
+}
