@@ -75,12 +75,12 @@ Source-derived synthetic AI selection and mutual-victory tests supplement
 `skirmish::lobby_allies_share_vision_healing_and_victory` (local stock-data integration).
 Team relationship overrides and script-driven relationship changes remain unported.
 
-Each AI lobby slot accepts `"difficulty": "easy"`, `"hard"` (the default) or
-`"brutal"`. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
+Each AI lobby slot accepts `"difficulty": "easy"`, `"medium"` (the default) or
+`"hard"`, the lobby's Easy, Medium and Hard Army. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
 Player::getPlayerDifficulty to internal Easy/Normal/Hard; human and map players use
 global Normal. These select executeScript's easy/normal/hard flags and
 TeamPrototype's production conditions. The stock USA opening is power first on
-Easy/Hard and barracks first on Brutal; an installed gameplay test checks all three.
+Easy/Medium and barracks first on Hard; an installed gameplay test checks all three.
 This is source-derived and local integration evidence. Squad chooseVictim's
 random/closest/first-member choices remain unported; campaign difficulty health and
 weapon bonuses are outside this skirmish path.

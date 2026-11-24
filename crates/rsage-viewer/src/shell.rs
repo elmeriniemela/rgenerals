@@ -253,8 +253,8 @@ impl LobbySlot {
         use rsage_scenario::SkirmishDifficulty as D;
         match self.state {
             SlotState::EasyAi => D::Easy,
-            SlotState::HardAi => D::Brutal,
-            _ => D::Hard,
+            SlotState::HardAi => D::Hard,
+            _ => D::Medium,
         }
     }
 }
@@ -294,7 +294,7 @@ pub struct Stats {
     pub built_scud: bool,
     pub built_particle_cannon: bool,
     pub built_nuke: bool,
-    /// Per map key: the most easy, medium and brutal opponents beaten at once.
+    /// Per map key: the most easy, medium and hard opponents beaten at once.
     pub endurance: BTreeMap<String, [i32; 3]>,
     pub last_general: String,
     pub games_loyal: i32,
@@ -1280,9 +1280,9 @@ impl Shell {
     }
     /// The map list's star (column 0) by the endurance medals won on the map.
     fn map_star(&self, map: &MapInfo) -> Option<&'static str> {
-        let [easy, medium, brutal] = [0, 1, 2].map(|i| self.stats.endurance(&map.key, i));
-        if brutal > 0 {
-            Some(if brutal == map.players as i32 - 1 {
+        let [easy, medium, hard] = [0, 1, 2].map(|i| self.stats.endurance(&map.key, i));
+        if hard > 0 {
+            Some(if hard == map.players as i32 - 1 {
                 "RedYell_Star"
             } else {
                 "Star-Gold"
@@ -1518,17 +1518,17 @@ impl Shell {
                 _ => counts[2] += 1,
             }
         }
-        let [easy, medium, brutal] = counts;
-        if easy + medium + brutal > 0 {
+        let [easy, medium, hard] = counts;
+        if easy + medium + hard > 0 {
             let medal = s.endurance.entry(map.to_owned()).or_default();
             if easy > 0 {
-                medal[0] = medal[0].max(easy + medium + brutal);
+                medal[0] = medal[0].max(easy + medium + hard);
             }
             if medium > 0 {
-                medal[1] = medal[1].max(medium + brutal);
+                medal[1] = medal[1].max(medium + hard);
             }
-            if brutal > 0 {
-                medal[2] = medal[2].max(brutal);
+            if hard > 0 {
+                medal[2] = medal[2].max(hard);
             }
         }
     }

@@ -34,14 +34,14 @@ fn lobby_allies_share_vision_healing_and_victory() {
     }));
 }
 
-/// The lobby labels map to the original Easy/Normal/Hard script branches: Brutal
-/// opens with a barracks, while Easy and Hard open with power.
+/// Easy, Medium and Hard Army map to the original Easy/Normal/Hard script branches:
+/// Hard opens with a barracks, while Easy and Medium open with power.
 #[test]
 fn lobby_difficulty_selects_the_stock_usa_opening() {
     for (difficulty, id, first) in [
         ("easy", 148, "AmericaPowerPlant"),
-        ("hard", 149, "AmericaPowerPlant"),
-        ("brutal", 149, "AmericaBarracks"),
+        ("medium", 149, "AmericaPowerPlant"),
+        ("hard", 149, "AmericaBarracks"),
     ] {
         play(json!({
             "map_objects": true,

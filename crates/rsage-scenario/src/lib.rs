@@ -111,22 +111,23 @@ pub struct Seat {
     pub team: Option<i32>,
 }
 
-/// Easy/Hard/Brutal labels in the original skirmish lobby.
+/// An AI slot's lobby difficulty: Easy, Medium and Hard Army (`GUI:EasyAI`,
+/// `GUI:MediumAI`, `GUI:HardAI`; SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SkirmishDifficulty {
     Easy,
     #[default]
+    Medium,
     Hard,
-    Brutal,
 }
 impl SkirmishDifficulty {
     pub fn simulation(self) -> rsage_sim::scripts::Difficulty {
         use rsage_sim::scripts::Difficulty;
         match self {
             Self::Easy => Difficulty::Easy,
-            Self::Hard => Difficulty::Normal,
-            Self::Brutal => Difficulty::Hard,
+            Self::Medium => Difficulty::Normal,
+            Self::Hard => Difficulty::Hard,
         }
     }
 }
