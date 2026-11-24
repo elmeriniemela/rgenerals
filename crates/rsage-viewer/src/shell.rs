@@ -554,7 +554,8 @@ impl Shell {
         };
         let short = d.window.rsplit(':').next().unwrap_or_default();
         let entries = self.combo(short).map_or(0, |e| e.0.len());
-        bar_window(&self.bar, &d.window).is_some_and(|w| inside(at, combo_rect(w, entries).0))
+        bar_window(&self.bar, &d.window)
+            .is_some_and(|w| inside(at, combo_rect(&self.bar, w, entries).0))
     }
     fn sound(&mut self, name: &str) {
         self.requests.push(Request::Sound(name.to_owned()));
@@ -2034,7 +2035,7 @@ impl Shell {
         let Some((entries, selected)) = self.combo(short) else {
             return;
         };
-        let (list, rows) = combo_rect(w, entries.len());
+        let (list, rows) = combo_rect(&self.bar, w, entries.len());
         let data = w.draw_data("COMBOBOXLISTBOXENABLED");
         // The list box's fill and border color under its image.
         if let Some(d) = data.first() {
@@ -2091,7 +2092,7 @@ impl Shell {
         let w = bar_window(&self.bar, &d.window)?;
         let short = d.window.rsplit(':').next().unwrap_or_default();
         let (entries, _) = self.combo(short)?;
-        let (list, rows) = combo_rect(w, entries.len());
+        let (list, rows) = combo_rect(&self.bar, w, entries.len());
         let font = bar_font(&self.bar, w);
         let line = crate::text::height(&font) + 2.0;
         let bar_w = if entries.len() > rows {
@@ -2210,7 +2211,7 @@ impl Shell {
             if let (Some((entries, _)), Some(w)) =
                 (self.combo(&short), bar_window(&self.bar, &d.window))
             {
-                let (_, rows) = combo_rect(w, entries.len());
+                let (_, rows) = combo_rect(&self.bar, w, entries.len());
                 let most = entries.len().saturating_sub(rows) as i32;
                 if let Some(d) = &mut self.dropped {
                     d.top = (d.top as i32 + step).clamp(0, most) as usize;
@@ -2279,7 +2280,7 @@ impl Shell {
             }
             if let Some(w) = bar_window(&self.bar, &d.window) {
                 let entries = self.combo(&short).map_or(0, |e| e.0.len());
-                let (list, rows) = combo_rect(w, entries);
+                let (list, rows) = combo_rect(&self.bar, w, entries);
                 if inside(self.cursor, list) {
                     self.scroll_click(list, entries, rows);
                     return;
@@ -2343,7 +2344,7 @@ impl Shell {
                 self.sound("GUIClick");
                 let entries = self.combo(short).map_or(0, |e| e.0.len());
                 let w = w.unwrap();
-                let (_, rows) = combo_rect(&w, entries);
+                let (_, rows) = combo_rect(&self.bar, &w, entries);
                 let selected = self
                     .combo(short)
                     .and_then(|(e, s)| e.iter().position(|x| x.2 == s))
@@ -2673,14 +2674,12 @@ fn combo_closed(
     }
 }
 /// The drop-down list under a combo box and its shown rows (`MAXDISPLAY`).
-fn combo_rect(w: &Window, entries: usize) -> ([f32; 4], usize) {
+/// The dropped list under a combo box: MAXDISPLAY rows of the font its rows draw
+/// in (the header font grows with the resolution, `adjustFontSize`).
+fn combo_rect(bar: &ControlBar, w: &Window, entries: usize) -> ([f32; 4], usize) {
     let at = rect(w);
     let rows = entries.min(w.number("MAXDISPLAY").unwrap_or(5).max(1) as usize);
-    let font_height = crate::text::height(&w.font.clone().unwrap_or(crate::text::Font {
-        name: "Arial".into(),
-        size: 10,
-        bold: false,
-    }));
+    let font_height = crate::text::height(&bar_font(bar, w));
     let height = (font_height + 2.0) * rows as f32 + 4.0;
     ([at[0], at[1] + at[3], at[2], height], rows)
 }
@@ -2983,12 +2982,16 @@ mod tests {
         assert_eq!(shell.screen, Screen::Lobby);
         assert_eq!(shell.slots[0].state, SlotState::Player);
         assert_eq!(shell.slots[1].state, SlotState::EasyAi);
-        // An open list takes the click on its row, not the slot box under it.
+        // An open list takes the click on its row, not the slot box under it; at a
+        // large screen its header font grows and the list with it.
+        crate::text::set_screen([1920, 1200]);
         click(&mut shell, &format!("{LOBBY}ComboBoxPlayer1"));
         assert!(shell.dropped.is_some());
         let w = bar_window(&shell.bar, &format!("{LOBBY}ComboBoxPlayer1")).unwrap();
-        let (list, _) = combo_rect(w, 5);
+        let (list, _) = combo_rect(&shell.bar, w, 5);
         let line = (list[3] - 4.0) / 5.0;
+        assert_eq!(line, crate::text::height(&bar_font(&shell.bar, w)) + 2.0);
+        assert!(line > crate::text::height(w.font.as_ref().unwrap()) + 2.0);
         shell.mouse_move([list[0] + 20.0, list[1] + 2.0 + 3.5 * line]);
         shell.press(false);
         shell.release();
@@ -2996,6 +2999,7 @@ mod tests {
             (shell.dropped.clone(), shell.slots[1].state),
             (None, SlotState::MediumAi)
         );
+        crate::text::set_screen([800, 600]);
         assert_eq!(
             shell.combo("ComboBoxStartingCash").map(|e| e.0.len()),
             Some(4)
