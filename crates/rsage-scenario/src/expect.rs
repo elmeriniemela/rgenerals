@@ -147,6 +147,10 @@ pub struct Expectation {
     /// Whether the turret's TurretMoveLoop plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret_sound: Option<bool>,
+    /// [CommandButton name, `ControlBar::getCommandAvailability` for the object]:
+    /// `Hidden`, `Restricted`, `Done`, `NotReady` or `Ready`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<[String; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -290,6 +294,11 @@ impl Checker {
                     && e.slot.is_none_or(|s| object.current_slot() == s)
                     && e.healing_icon
                         .is_none_or(|h| world.core().healing_icon(e.object) == h)
+                    && e.button.as_ref().is_none_or(|[name, want]| {
+                        world.core().command_button(name).is_some_and(|b| {
+                            format!("{:?}", world.core().command_availability(e.object, b)) == *want
+                        })
+                    })
                     && e.flags
                         .as_ref()
                         .is_none_or(|f| world.core().model_flags(e.object) == *f)
@@ -340,6 +349,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.ammo_pips.is_some()
                 || e.subobjects.is_some()
                 || e.healing_icon.is_some()
+                || e.button.is_some()
                 || e.flags.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()

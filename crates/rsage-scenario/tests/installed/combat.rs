@@ -632,6 +632,48 @@ fn nuke_cannon_deploy() {
     }));
 }
 
+/// A Sentry Drone told to guard its spot unpacks there (DeployStyleAIUpdate deploys in
+/// guard idle). A second, upgraded drone ordered to fire at the ground unpacks for a second
+/// before its turret turns and fires; ordered away, it keeps DEPLOYED while the turret
+/// recenters at half its turn rate (ALIGNING_TURRETS, TurretsMustCenterBeforePacking),
+/// then packs for a second and drives off.
+#[test]
+fn sentry_drone_deploys_to_guard_and_fire_at_the_ground() {
+    play(json!({
+        "money": [[1, 3000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaWarFactory", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaVehicleSentryDrone", [1300.0, 1000.0, 40.0]],
+            [3, 1, "AmericaVehicleSentryDrone", [1300.0, 700.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaSentryDroneGun"}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 1, {"type": "do_guard_position", "position": [1300.0, 700.0, 40.0], "mode": 0}],
+            [999, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1000, 1, {"type": "do_force_attack_ground", "position": [1300.0, 1100.0, 40.0]}],
+            [1150, 1, {"type": "do_move_to", "position": [1150.0, 1000.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 6, "object": 3, "see": "The guarding drone has not started yet", "state": "AI_GUARD", "flags": []},
+            {"tick": 7, "object": 3, "see": "Guarding, it unpacks", "state": "AI_GUARD", "flags": ["UNPACKING"]},
+            {"tick": 36, "object": 3, "see": "Unpacking takes a second", "flags": ["UNPACKING"]},
+            {"tick": 37, "object": 3, "see": "It is deployed on guard", "state": "AI_GUARD", "flags": ["DEPLOYED"]},
+            {"tick": 1001, "object": 2, "see": "The ground attack unpacks the upgraded drone", "state": "AI_ATTACK_POSITION", "flags": ["ATTACKING", "UNPACKING"]},
+            {"tick": 1031, "object": 2, "see": "Deployed", "flags": ["ATTACKING", "DEPLOYED"], "shots": 0},
+            {"tick": 1045, "object": 2, "see": "Its turret still turns toward the spot", "shots": 0},
+            {"tick": 1046, "object": 2, "see": "It fires at the ground", "shots": 1},
+            {"tick": 1151, "object": 2, "see": "Ordered away, it stays deployed while the turret recenters", "state": "AI_MOVE_TO", "flags": ["DEPLOYED"], "shots": 18},
+            {"tick": 1181, "object": 2, "see": "The turret is still turning back", "flags": ["DEPLOYED"]},
+            {"tick": 1182, "object": 2, "see": "Centered, it packs", "flags": ["PACKING"], "near": [1300.0, 1000.0], "within": 1.0},
+            {"tick": 1211, "object": 2, "see": "Packing takes a second", "flags": ["PACKING"], "near": [1300.0, 1000.0], "within": 1.0},
+            {"tick": 1212, "object": 2, "see": "Packed", "flags": []},
+            {"tick": 1295, "object": 2, "see": "It drives off", "state": "AI_MOVE_TO", "near": [1203.0, 1007.0], "within": 3.0},
+        ],
+    }));
+}
+
 /// A Ranger keeps its rifle after the flash-bang upgrade: LockWeaponCreate locked the
 /// primary weapon permanently and the upgraded set shares the lock, so it answers the
 /// approaching Rebel with rifle bursts only (unlocked, it adds a grenade).

@@ -447,6 +447,32 @@ fn supply_drop_zone() {
     }));
 }
 
+/// An underpowered Particle Cannon's countdown waits: Object::setDisabled pauses every
+/// special power (pauseAllSpecialPowers) until the plant's control rods power it at frame
+/// 902, so the cannon is ready 900 frames after a powered one would be.
+#[test]
+fn particle_cannon_countdown_waits_while_underpowered() {
+    let fire = "Command_FireParticleUplinkCannon";
+    play(json!({
+        "money": [[1, 500], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaAdvancedControlRods"}],
+        ],
+        "expect": [
+            {"tick": 901, "object": 1, "see": "One plant cannot power the cannon", "button": [fire, "Restricted"]},
+            {"tick": 902, "object": 1, "see": "The control rods power it; its countdown resumes", "button": [fire, "NotReady"]},
+            {"tick": 7300, "object": 1, "see": "A cannon powered from the start would be ready by now", "button": [fire, "NotReady"]},
+            {"tick": 8100, "object": 1, "see": "The paused frames are added to the countdown", "button": [fire, "NotReady"]},
+            {"tick": 8101, "object": 1, "see": "The cannon is ready", "button": [fire, "Ready"]},
+        ],
+    }));
+}
+
 /// The Particle Cannon fires across an enemy War Factory: a slow beam burns through it.
 #[test]
 fn particle_cannon() {
@@ -557,8 +583,8 @@ fn helix_napalm_bomb() {
         "expect": [
             {"tick": 1300, "object": 1, "see": "Upgraded, the Helix flies toward the plant", "state": "AI_MOVE_TO"},
             {"tick": 1500, "object": 2, "see": "The first napalm bomb hit the plant", "health": 725.0},
-            {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1002.0, 1324.0], "within": 3.0},
-            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 701.7993},
+            {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1000.0, 1317.0], "within": 3.0},
+            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 702.0393},
         ],
     }));
 }

@@ -2,6 +2,8 @@
 //! effect (capture, hacks, cash theft, charges), optionally repeats it, then packs up.
 //! DISABLED_HACKED and `StickyBombUpdate` live here too. See docs/ATTACK.md#special-abilities.
 use super::*;
+use crate::pathfinding::CELL_SIZE;
+use crate::projectile as proj;
 use crate::special_power::Target;
 
 /// `SpecialAbilityUpdateModuleData`, durations in frames.
@@ -33,6 +35,11 @@ pub struct AbilityData {
     pub lose_stealth_on_trigger: bool,
     pub pre_trigger_unstealth: u32,
     pub persistence_requires_recharge: bool,
+    /// NeedToFaceTarget and ApproachRequiresLOS (both default on).
+    #[serde(default = "yes")]
+    pub need_to_face: bool,
+    #[serde(default = "yes")]
+    pub approach_requires_los: bool,
     /// DoCaptureFX: the target flashes in the capturer's house color.
     #[serde(default)]
     pub do_capture_fx: bool,
@@ -45,6 +52,9 @@ pub struct AbilityData {
     pub prep_sound_loop: String,
     #[serde(default)]
     pub trigger_sound: String,
+}
+fn yes() -> bool {
+    true
 }
 /// `StickyBombUpdateModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -74,7 +84,8 @@ pub enum Packing {
     Unpacked,
     Packing,
 }
-/// An active SpecialAbilityUpdate (`m_active`) and its module slot.
+/// An active SpecialAbilityUpdate (`m_active`) and its module slot; each module runs
+/// on its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ability {
     pub slot: usize,
@@ -85,8 +96,9 @@ pub struct Ability {
     pub packing: Packing,
     pub within_range: bool,
     pub no_target: bool,
-    /// `m_facingInitiated`: facing completes the next frame (no turn is ported).
-    pub facing: bool,
+    /// `m_facingInitiated` and `m_facingComplete`.
+    pub facing_initiated: bool,
+    pub facing_complete: bool,
     /// OBJECT_STATUS_IS_USING_ABILITY: set once the preparation starts.
     pub using: bool,
     /// The model condition flags the update sets.
@@ -272,9 +284,9 @@ impl World {
         };
         let no_target = target_id.is_none() && position.is_none();
         let unpacked = data.unpack == 0 || no_target && data.skip_packing_with_no_target;
-        // One ability runs at a time: starting one replaces (onExit) the running one.
         let o = self.objects[index].as_mut().unwrap();
-        o.ability = Some(Ability {
+        o.abilities.retain(|a| a.slot != slot);
+        o.abilities.push(Ability {
             slot,
             target: target_id,
             position,
@@ -287,37 +299,78 @@ impl World {
             },
             within_range: false,
             no_target,
-            facing: false,
+            facing_initiated: false,
+            facing_complete: false,
             using: false,
             conditions: AbilityConditions::default(),
             completion: None,
             flash_phase: 0.0,
         });
+        o.abilities.sort_by_key(|a| a.slot);
+        // Mutually exclusive specials stop (onExit) when another one starts.
+        let others: Vec<usize> = o
+            .abilities
+            .iter()
+            .map(|a| a.slot)
+            .filter(|&s| s != slot)
+            .collect();
+        for other in others {
+            let ModuleData::SpecialAbility { data, .. } =
+                &self.objects[index].as_ref().unwrap().modules[other]
+            else {
+                continue;
+            };
+            let exclusive = matches!(
+                self.power_kind(&data.power),
+                "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK"
+                    | "SPECIAL_BLACKLOTUS_STEAL_CASH_HACK"
+                    | "SPECIAL_BLACKLOTUS_CAPTURE_BUILDING"
+                    | "SPECIAL_REMOTE_CHARGES"
+                    | "SPECIAL_TIMED_CHARGES"
+                    | "SPECIAL_INFANTRY_CAPTURE_BUILDING"
+                    | "SPECIAL_BOOBY_TRAP"
+            );
+            if exclusive {
+                self.exit_ability(index, other, false);
+            }
+        }
     }
     /// The model conditions an active ability sets, and its latest
     /// `setAnimationCompletionTime` (frame, frames), for the client.
     pub fn ability_conditions(&self, id: u32) -> Option<(AbilityConditions, Option<(u32, u32)>)> {
-        let a = self.object(id)?.ability?;
-        Some((a.conditions, a.completion))
+        let abilities = &self.object(id)?.abilities;
+        let mut c = AbilityConditions::default();
+        for a in abilities {
+            c.unpacking |= a.conditions.unpacking;
+            c.packing |= a.conditions.packing;
+            c.firing_a |= a.conditions.firing_a;
+            c.raising_flag |= a.conditions.raising_flag;
+        }
+        let completion = abilities.iter().filter_map(|a| a.completion).max();
+        (!abilities.is_empty()).then_some((c, completion))
+    }
+    /// OBJECT_STATUS_IS_USING_ABILITY.
+    pub(super) fn using_ability_status(o: &Object) -> bool {
+        o.abilities.iter().any(|a| a.using)
     }
     /// The started abilities, once a frame.
     pub(super) fn update_special_abilities(&mut self) {
         let now = self.tick;
-        let active: Vec<usize> = (0..self.objects.len())
-            .filter(|&i| {
-                self.objects[i]
-                    .as_ref()
-                    .is_some_and(|o| o.ability.is_some() && !o.disabled(now))
-            })
+        let active: Vec<(usize, usize)> = (0..self.objects.len())
+            .filter_map(|i| self.objects[i].as_ref().map(|o| (i, o)))
+            .filter(|(_, o)| !o.disabled(now))
+            .flat_map(|(i, o)| o.abilities.iter().map(move |a| (i, a.slot)))
             .collect();
-        for index in active {
-            self.update_special_ability(index);
+        for (index, slot) in active {
+            self.update_special_ability(index, slot);
         }
     }
-    /// `SpecialAbilityUpdate::update`.
-    fn update_special_ability(&mut self, index: usize) {
-        let o = self.objects[index].as_ref().unwrap();
-        let Some(mut a) = o.ability else {
+    /// `SpecialAbilityUpdate::update` of the module in `slot`.
+    fn update_special_ability(&mut self, index: usize, slot: usize) {
+        let Some(o) = self.objects[index].as_ref() else {
+            return;
+        };
+        let Some(mut a) = o.abilities.iter().find(|a| a.slot == slot).copied() else {
             return;
         };
         let ModuleData::SpecialAbility { data, .. } = &o.modules[a.slot] else {
@@ -329,14 +382,24 @@ impl World {
         };
         let id = o.actor.id;
         if Self::effectively_dead(o) {
-            self.exit_ability(index, true);
+            self.exit_ability(index, slot, true);
             return;
         }
         if o.ai
             .as_ref()
             .is_none_or(|ai| ai.last_source() != Some(CommandSource::Ai))
         {
-            self.exit_ability(index, false);
+            self.exit_ability(index, slot, false);
+            return;
+        }
+        // Moving breaks a capture as a direct order would (but not the facing turn).
+        if o.ai.as_ref().is_some_and(Ai::is_moving)
+            && a.packing != Packing::None
+            && a.within_range
+            && !a.facing_initiated
+            && matches!(kind, Kind::InfantryCapture | Kind::LotusCapture)
+        {
+            self.exit_ability(index, slot, false);
             return;
         }
         // handlePackingProcessing.
@@ -403,7 +466,7 @@ impl World {
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
             });
-            self.exit_ability(index, false);
+            self.exit_ability(index, slot, false);
             return;
         }
         let persistent_recharge = data.persistent > 0 && data.persistence_requires_recharge;
@@ -433,12 +496,20 @@ impl World {
             }
         } else if self.within_start_range(index, &a, &data) {
             a.within_range = true;
-            if !a.facing {
-                // startFacing: the AI goes idle to turn.
-                a.facing = true;
-                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                    ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
-                });
+            // isFacing: an initiated turn completes once the AI is idle again; while it
+            // is still turning the ability goes on (unpacking cuts the turn short).
+            let idle = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .ai
+                .as_ref()
+                .is_some_and(Ai::is_idle);
+            let facing = a.facing_initiated && !a.facing_complete && !idle;
+            if a.facing_initiated && !a.facing_complete && idle {
+                a.facing_complete = true;
+            }
+            if !facing && data.need_to_face && !(a.facing_initiated && a.facing_complete) {
+                self.start_facing(index, &mut a);
                 self.store_ability(index, a);
                 return;
             }
@@ -473,30 +544,75 @@ impl World {
             .as_ref()
             .is_some_and(Ai::is_idle)
         {
-            // approachTarget.
-            let goal = match (a.target.and_then(|t| self.object(t)), a.position) {
-                (Some(t), _) => Some(t.position),
-                (None, p) => p,
-            };
-            if let Some(goal) = goal {
-                // aiMoveToObject, ignoring the target as an obstacle.
-                self.ability_move(index, goal, a.target);
-            }
+            self.approach_target(index, &a);
         }
         self.store_ability(index, a);
     }
-    fn ability_move(&mut self, index: usize, goal: [f32; 3], ignore: Option<u32>) {
+    /// `approachTarget`: ignoreObstacle(target) then aiMoveToObject, or aiMoveToPosition.
+    fn approach_target(&mut self, index: usize, a: &Ability) {
         let o = self.objects[index].as_mut().unwrap();
         let id = o.actor.id;
-        if let (Some(ai), Some(t)) = (o.ai.as_mut(), ignore) {
-            ai.ignore_obstacle(t);
+        match (a.target, a.position) {
+            (Some(t), _) => {
+                if self.object(t).is_none() {
+                    return;
+                }
+                if let Some(ai) = self.objects[index].as_mut().unwrap().ai.as_mut() {
+                    ai.ignore_obstacle(t);
+                }
+                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                    ai.move_to_object(view, id, rng, effects, ctx, t, CommandSource::Ai)
+                });
+            }
+            (None, Some(p)) => self.ability_move_to(index, p),
+            (None, None) => {}
         }
-        self.group_move_to_position(&[id], goal, CommandSource::Ai);
+    }
+    /// `aiMoveToPosition(CMD_FROM_AI)`: a busy unit takes it as a temporary move.
+    fn ability_move_to(&mut self, index: usize, goal: [f32; 3]) {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let mobile = self.is_mobile(o);
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                goal,
+                mobile,
+                false,
+                CommandSource::Ai,
+            )
+        });
     }
     fn store_ability(&mut self, index: usize, a: Ability) {
-        if let Some(o) = self.objects[index].as_mut().filter(|o| o.ability.is_some()) {
-            o.ability = Some(a);
+        if let Some(stored) = self.objects[index]
+            .as_mut()
+            .and_then(|o| o.abilities.iter_mut().find(|s| s.slot == a.slot))
+        {
+            *stored = a;
         }
+    }
+    /// `startFacing`: idle, reset the dynamic physics, then face the target or spot.
+    fn start_facing(&mut self, index: usize, a: &mut Ability) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
+        });
+        if let Some((_, physics)) = self.physics.get_mut(&id) {
+            physics.reset_dynamic_physics();
+        }
+        a.facing_initiated = true;
+        let target = match (a.target.filter(|&t| self.object(t).is_some()), a.position) {
+            (Some(t), _) => Ok(t),
+            (None, Some(p)) => Err(p),
+            (None, None) => return,
+        };
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.face(view, id, rng, effects, ctx, target, CommandSource::Ai)
+        });
     }
     fn flip(&mut self, id: u32) {
         let angle = self
@@ -579,13 +695,121 @@ impl World {
         };
         self.trigger_special_power(id, slot, power, None);
     }
-    /// `isWithinStartAbilityRange` (2D bounding-sphere distance; no LOS or contact test).
+    /// `isWithinStartAbilityRange`: within StartAbilityRange (2D bounding spheres), and
+    /// for a range under a quarter cell colliding with the target, else (with
+    /// ApproachRequiresLOS) the target in line of sight within that undersized range.
     fn within_start_range(&self, index: usize, a: &Ability, data: &AbilityData) -> bool {
         if a.within_range {
             return true;
         }
-        self.ability_distance(index, a)
-            .is_none_or(|d| d <= data.start_range)
+        let Some(d) = self.ability_distance(index, a) else {
+            return true; // No target: this step is useless.
+        };
+        if d > data.start_range {
+            return false;
+        }
+        let range = (data.start_range - CELL_SIZE * 0.25).max(0.0);
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let target = a.target.filter(|&t| self.object(t).is_some());
+        if range == 0.0 && a.target.is_some() {
+            return target.is_some_and(|t| self.would_collide(id, t));
+        }
+        if data.approach_requires_los {
+            // iterateObjectsInRange(range) with PartitionFilterLineOfSight finds the
+            // target object (a position target is never found).
+            return target.is_some_and(|t| d <= range && self.line_of_sight_filter(id, t));
+        }
+        true
+    }
+    /// `isWithinAbilityAbortRange`: within AbilityAbortRange, and still colliding with the
+    /// target when StartAbilityRange is under a quarter cell.
+    fn within_abort_range(&self, index: usize, a: &Ability, data: &AbilityData) -> bool {
+        let Some(d) = self.ability_distance(index, a) else {
+            return true;
+        };
+        if d > data.abort_range {
+            return false;
+        }
+        let range = (data.start_range - CELL_SIZE * 0.25).max(0.0);
+        if range == 0.0 && a.target.is_some() {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            return a
+                .target
+                .filter(|&t| self.object(t).is_some())
+                .is_some_and(|t| self.would_collide(id, t));
+        }
+        true
+    }
+    /// `SpecialAbilityUpdate::isPowerCurrentlyInUse(command)` of the object's first module
+    /// of the button's power type: the remote charges' detonate button (no
+    /// CONTEXTMODE_COMMAND) without charges, or an ability within range of its target
+    /// (a zero-reload power stays usable while packed or packing).
+    pub(super) fn power_in_use(&self, id: u32, power: &str, context_command: bool) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let kind = self.power_kind(power);
+        let Some(slot) = o.modules.iter().position(|m| {
+            matches!(m, ModuleData::SpecialAbility { data, .. } if self.power_kind(&data.power) == kind)
+        }) else {
+            return false;
+        };
+        if kind == "SPECIAL_REMOTE_CHARGES" && !context_command {
+            return self.special_objects(id, slot).is_empty();
+        }
+        let Some(a) = o.abilities.iter().find(|a| a.slot == slot) else {
+            return false;
+        };
+        let reload = self
+            .retained
+            .special_powers
+            .get(power)
+            .map_or(1, |p| p.reload);
+        if matches!(a.packing, Packing::Packing | Packing::Packed) && reload == 0 {
+            return false;
+        }
+        a.packing != Packing::None && a.within_range
+    }
+    /// `iteratePotentialCollisions(position, geometry, 0)` finds `other`.
+    fn would_collide(&self, id: u32, other: u32) -> bool {
+        let (Some(mut this), Some(that)) = (self.collider(id), self.collider(other)) else {
+            return false;
+        };
+        this.angle = 0.0;
+        proj::collides(&this, &that) == Some(true)
+    }
+    /// `PartitionFilterLineOfSight`: clear terrain between the tops of both geometries and
+    /// no obstacle blocking the view of a target on the ground.
+    fn line_of_sight_filter(&self, id: u32, other: u32) -> bool {
+        let (Some(o), Some(t)) = (self.object(id), self.object(other)) else {
+            return false;
+        };
+        let top = |template: usize| self.attack_geometry[template].0;
+        let from = [
+            o.position[0],
+            o.position[1],
+            o.position[2] + top(o.template),
+        ];
+        let to = [
+            t.position[0],
+            t.position[1],
+            t.position[2] + top(t.template),
+        ];
+        let terrain_clear = self
+            .terrain
+            .as_ref()
+            .is_none_or(|terrain| terrain.clear_line_of_sight(from, to).unwrap_or(true));
+        if !terrain_clear {
+            return false;
+        }
+        if self.significantly_above_terrain(t) {
+            return true;
+        }
+        let finder = self.pathfinder.as_ref();
+        !self.attack_target(id, other).is_some_and(|mut q| {
+            q.query.line_of_sight = self.attack_geometry[o.template].2;
+            finder.is_some_and(|f| f.attack_view_blocked(&q.query, o.position))
+        })
     }
     /// `getDistanceSquared(FROM_BOUNDINGSPHERE_2D)` to the target, None without one.
     fn ability_distance(&self, index: usize, a: &Ability) -> Option<f32> {
@@ -682,11 +906,7 @@ impl World {
         data: &AbilityData,
         kind: Kind,
     ) -> bool {
-        if data.abort_range < HUGE_DISTANCE
-            && self
-                .ability_distance(index, a)
-                .is_some_and(|d| d > data.abort_range)
-        {
+        if data.abort_range < HUGE_DISTANCE && !self.within_abort_range(index, a, data) {
             return false;
         }
         let o = self.objects[index].as_ref().unwrap();
@@ -889,21 +1109,28 @@ impl World {
                 position[1] + sign * rsage_compat::numeric::sin(angle) * data.flee_range,
                 position[2],
             ];
-            self.ability_move(index, goal, a.target);
+            // aiMoveToPosition, then ignoreObstacle(target).
+            self.ability_move_to(index, goal);
+            if let Some(t) = a.target.filter(|&t| self.object(t).is_some())
+                && let Some(ai) = self.objects[index].as_mut().unwrap().ai.as_mut()
+            {
+                ai.ignore_obstacle(t);
+            }
         } else {
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
             });
         }
-        self.exit_ability(index, false);
+        self.exit_ability(index, a.slot, false);
     }
     /// `onExit`: non-persistent special objects go (persistent ones too when the owner
     /// dies, unless they outlive it).
-    fn exit_ability(&mut self, index: usize, cleanup: bool) {
+    fn exit_ability(&mut self, index: usize, slot: usize, cleanup: bool) {
         let o = self.objects[index].as_mut().unwrap();
-        let Some(a) = o.ability.take() else {
+        let Some(at) = o.abilities.iter().position(|a| a.slot == slot) else {
             return;
         };
+        let a = o.abilities.remove(at);
         let ModuleData::SpecialAbility { data, .. } = &o.modules[a.slot] else {
             return;
         };

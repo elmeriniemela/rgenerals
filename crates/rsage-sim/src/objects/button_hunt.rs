@@ -139,7 +139,7 @@ impl World {
                     }
                     return SLEEP_FOREVER;
                 };
-                if o.ability.is_some_and(|a| a.slot == ability) {
+                if o.abilities.iter().any(|a| a.slot == ability) {
                     return scan_frames;
                 }
                 if let Some(victim) = self.scan_hunt_target(index, power, scan_range)

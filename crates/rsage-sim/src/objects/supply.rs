@@ -177,6 +177,7 @@ impl World {
         if o.conditions.attacking {
             flags.push("ATTACKING");
         }
+        flags.extend(super::deploy::flag(o.deploy.0));
         if o.ai()
             .and_then(|ai| ai.motion())
             .is_some_and(|m| m.snapshot().climbing)

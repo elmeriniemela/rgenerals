@@ -1487,7 +1487,9 @@ pub struct Object {
     /// FlammableUpdate's state.
     flame: payload::FlameState,
     /// The running SpecialAbilityUpdate.
-    ability: Option<ability::Ability>,
+    abilities: Vec<ability::Ability>,
+    /// The disabled edge has paused the special power countdowns (pauseAllSpecialPowers).
+    powers_paused: bool,
     /// CommandButtonHuntUpdate's m_commandButtonName.
     hunt_button: Option<String>,
     /// DISABLED_HACKED and its end frame.
@@ -2237,7 +2239,7 @@ impl Units for UnitsView<'_> {
         self.0.object(id).is_some_and(|o| {
             o.ai.as_ref()
                 .is_some_and(|a| !a.is_moving() && !a.in_attack_state() && !a.is_busy())
-                && o.ability.is_none()
+                && o.abilities.is_empty()
         })
     }
 }
@@ -2570,6 +2572,15 @@ impl ai::World for View<'_> {
     fn suitable_airfield(&self, id: u32) -> bool {
         self.0.suitable_airfield(id).0.is_some()
     }
+    fn object_position(&self, id: u32) -> Option<[f32; 3]> {
+        self.0.object(id).map(|o| o.position)
+    }
+    fn turns_in_place(&self, id: u32) -> bool {
+        self.0.turns_in_place(id)
+    }
+    fn mobile(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| self.0.is_mobile(o))
+    }
     fn orientation(&self, id: u32) -> f32 {
         self.0
             .partition
@@ -2586,9 +2597,7 @@ impl ai::World for View<'_> {
             .filter(|_| o.last_damage_type != Some(crate::damage_types::DamageType::Healing))
     }
     fn using_ability(&self, id: u32) -> bool {
-        self.0
-            .object(id)
-            .is_some_and(|o| o.ability.is_some_and(|a| a.using))
+        self.0.object(id).is_some_and(World::using_ability_status)
     }
     fn clip_goal(&self, id: u32, position: [f32; 3]) -> [f32; 3] {
         self.0.clip_goal_position(id, position)
@@ -3189,7 +3198,8 @@ impl World {
             cannon_status: payload::CannonStatus::default(),
             cannon_beam_sound: false,
             flame: Default::default(),
-            ability: None,
+            abilities: vec![],
+            powers_paused: false,
             hunt_button: None,
             slaver: None,
             slave: Default::default(),
@@ -6230,18 +6240,16 @@ impl World {
                     if let Some(ratio) = assault {
                         self.update_assault(index, ratio);
                     }
-                    // DeployStyleAIUpdate::update: (un)packing holds the AI busy.
-                    if let Some(d) = deploy
-                        && self.update_deploy(index, &d)
-                    {
-                        self.scheduler.finish_update(self.tick, SLEEP_NONE as i32);
-                        continue;
+                    // DeployStyleAIUpdate::update runs before the AI update.
+                    if let Some(d) = &deploy {
+                        self.update_deploy(index, d);
                     }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
-                    // AssaultTransportAIUpdate::update and WanderAIUpdate::update never
-                    // sleep either.
-                    let sleep = if jet.is_some() || assault.is_some() || wander {
+                    // AssaultTransportAIUpdate, DeployStyleAIUpdate and WanderAIUpdate
+                    // never sleep either.
+                    let sleep = if jet.is_some() || assault.is_some() || deploy.is_some() || wander
+                    {
                         SLEEP_NONE
                     } else {
                         sleep
@@ -6442,6 +6450,7 @@ impl World {
         if let (Some(contacts), true) = (contacts, self.projectiles.is_some()) {
             self.process_contacts(&contacts, &mut emit);
         }
+        self.update_power_pauses();
         self.update_payloads(&mut emit);
         self.update_crates();
         self.update_subdual_healing();

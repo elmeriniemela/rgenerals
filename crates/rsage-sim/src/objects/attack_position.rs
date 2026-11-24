@@ -12,7 +12,7 @@ impl World {
         Some(slot)
     }
 
-    fn position_in_range(&self, id: u32, position: [f32; 3]) -> bool {
+    pub(super) fn position_in_range(&self, id: u32, position: [f32; 3]) -> bool {
         let Some(o) = self.object(id) else {
             return false;
         };

@@ -37,6 +37,8 @@ pub const AI_ATTACK_POSITION: u32 = 9;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
 pub const AI_ENTER: u32 = 15;
+pub const AI_FACE_OBJECT: u32 = 33;
+pub const AI_FACE_POSITION: u32 = 34;
 pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
@@ -424,6 +426,18 @@ pub trait World {
     fn orientation(&self, _id: u32) -> f32 {
         0.0
     }
+    /// An object's position (`getPosition`).
+    fn object_position(&self, _id: u32) -> Option<[f32; 3]> {
+        None
+    }
+    /// The current locomotor's MinSpeed is zero (AIFaceState::m_canTurnInPlace).
+    fn turns_in_place(&self, _id: u32) -> bool {
+        true
+    }
+    /// `Object::isMobile`.
+    fn mobile(&self, _id: u32) -> bool {
+        true
+    }
     /// Clip state of each firing weapon slot.
     fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
         vec![]
@@ -686,6 +700,10 @@ enum Nest {
 struct AiState {
     // AIStateMachine goals
     goal_object: Option<u32>,
+    /// AIFaceState::m_canTurnInPlace.
+    face_turns_in_place: bool,
+    /// privateMoveToObject: AI_MOVE_TO follows the goal object.
+    move_to_object: bool,
     goal_position: [f32; 3],
     current_victim: Option<u32>,
     // AIIdleState
@@ -1403,6 +1421,48 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     }
 }
 
+impl<W: World> Bound<'_, '_, W> {
+    /// privateMoveToObject's goal object and its position, while it exists.
+    fn move_goal_object(&self) -> Option<(u32, [f32; 3])> {
+        let t = self.ai.goal_object.filter(|_| self.ai.move_to_object)?;
+        Some((t, self.world.object_position(t)?))
+    }
+    /// AIFaceState's goal: the machine goal object's position, or its goal position.
+    fn face_goal(&self) -> Option<[f32; 3]> {
+        self.ai
+            .goal_object
+            .and_then(|t| self.world.object_position(t))
+    }
+    /// AIFaceState::update: done within REL_THRESH, else turn in place or steer at it.
+    fn face_state_update(&mut self, state: u32) -> i32 {
+        let goal = if state == AI_FACE_OBJECT {
+            match self.face_goal() {
+                Some(p) => p,
+                None => return sm::FAILURE,
+            }
+        } else {
+            self.ai.goal_position
+        };
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref()) else {
+            return sm::FAILURE;
+        };
+        let orientation = self.world.orientation(self.id);
+        let rel = crate::objects::relative_angle(
+            goal[0] - c.position[0],
+            goal[1] - c.position[1],
+            orientation,
+        );
+        if rel.abs() < 0.035 {
+            return sm::SUCCESS;
+        }
+        if self.ai.face_turns_in_place {
+            m.set_goal_orientation(orientation + rel);
+        } else {
+            m.set_goal_position_explicit(goal);
+        }
+        sm::CONTINUE
+    }
+}
 impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
         // MOVE_TO_AND_LAND is an AIMoveToState.
@@ -1419,6 +1479,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
         let now = self.world.now();
         match state {
+            AI_FACE_OBJECT | AI_FACE_POSITION => {
+                // AIFaceState::onEnter.
+                self.ai.face_turns_in_place = self.world.turns_in_place(self.id);
+                if state == AI_FACE_OBJECT && self.face_goal().is_none() {
+                    return sm::FAILURE;
+                }
+                sm::CONTINUE
+            }
             AI_RAPPEL_INTO => self.rappel_enter(),
             AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 // AIMoveOutOfTheWayState::onEnter: the existing path is required.
@@ -1437,9 +1505,13 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 sm::CONTINUE
             }
             AI_MOVE_TO => {
-                let goal = self.ai.goal_position;
+                // AIMoveToState::onEnter: a goal object is the goal; when it is the
+                // ignored obstacle the destination is not adjusted (to get really close).
+                let object = self.move_goal_object();
+                let goal = object.map_or(self.ai.goal_position, |(_, p)| p);
                 if let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
-                    return m.enter_move_to(&mut self.ai.move_to, c, goal);
+                    let adjusts = object.is_none_or(|(t, _)| m.mover.ignored_obstacle != t);
+                    return m.enter_move_with(&mut self.ai.move_to, c, goal, adjusts);
                 }
                 // Without movement services the unit holds position.
                 self.effects
@@ -1543,6 +1615,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
         let now = self.world.now();
         match state {
+            AI_FACE_OBJECT | AI_FACE_POSITION => self.face_state_update(state),
             AI_RAPPEL_INTO => self.rappel_update(),
             AI_MOVE_OUT_OF_THE_WAY => {
                 if self.world.effectively_dead(self.id) {
@@ -1604,8 +1677,18 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     && matches!(self.ai.attitude, AI_ALERT | AI_AGGRESSIVE)
                     && self.world.mood_adjusts(self.id)
                 {
-                    self.effects.attack_move = Some(self.ai.goal_position);
+                    // The state's m_goalPosition: a goal object's position.
+                    let goal = if self.ai.move_to_object {
+                        self.ai.move_to.goal
+                    } else {
+                        self.ai.goal_position
+                    };
+                    self.effects.attack_move = Some(goal);
                     return sm::CONTINUE;
+                }
+                // AIMoveToState::update: follow a goal object that may have moved.
+                if let Some((_, p)) = self.move_goal_object() {
+                    self.ai.move_to.goal = p;
                 }
                 match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                     (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
@@ -1795,12 +1878,16 @@ impl Ai {
                 state(AI_ENTER),
                 state(AI_EXIT),
                 state(AI_RAPPEL_INTO),
+                state(AI_FACE_OBJECT),
+                state(AI_FACE_POSITION),
                 state(AI_BUSY),
                 state(AI_GUARD_RETALIATE),
             ])
             .unwrap(),
             s: AiState {
                 goal_object: None,
+                face_turns_in_place: false,
+                move_to_object: false,
                 goal_position: [0.0; 3],
                 current_victim: None,
                 idle_inited: false,
@@ -2596,6 +2683,32 @@ impl Ai {
             ret
         })
     }
+    /// `setTemporaryState(AI_BUSY, UPDATE_SLEEP_NONE)`: DeployStyleAIUpdate holds the
+    /// machine busy for this frame and the next while it (un)packs or aligns its turret.
+    pub fn busy_for_a_frame<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+    ) {
+        self.set_temporary(world, id, rng, effects, ctx, AI_BUSY, 1);
+    }
+    /// `StateMachine::isInGuardIdleState`: AIGuardState's machine is in AIGuardIdleState.
+    pub fn in_guard_idle(&self) -> bool {
+        self.state() == Some(AI_GUARD)
+            && self
+                .s
+                .guard
+                .machine
+                .as_ref()
+                .is_some_and(|m| m.snapshot().current == Some(guard::IDLE))
+    }
+    /// `getWhichTurretForCurWeapon` is valid: the turret controls weapon `slot`.
+    pub fn turret_controls(&self, slot: usize) -> bool {
+        self.turret.as_ref().is_some_and(|t| t.controls(slot))
+    }
     /// The temporary state, if any (getTemporaryState).
     pub fn temporary_state(&self) -> Option<u32> {
         self.s.temporary.map(|t| t.0)
@@ -2764,6 +2877,7 @@ impl Ai {
             }
             // internalClear: goals reset before the command sets its own.
             b.ai.goal_object = None;
+            b.ai.move_to_object = false;
             b.ai.position_attack = false;
             b.ai.goal_position = [0.0; 3];
             b.ai.goal_path.clear();
@@ -3393,6 +3507,69 @@ impl Ai {
             CommandSource::Ai,
             AI_BUSY,
             |_| {},
+        );
+        true
+    }
+    /// aiMoveToObject -> privateMoveToObject: AI_MOVE_TO following `target`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_to_object<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        target: u32,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !world.mobile(id) {
+            return false;
+        }
+        if let Some(m) = self.motion.as_mut() {
+            m.clear_blocked();
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
+            s.goal_object = Some(target);
+            s.move_to_object = true;
+        });
+        true
+    }
+    /// aiFaceObject / aiFacePosition -> privateFaceObject / privateFacePosition: an
+    /// immobile object ignores it. Returns whether the AI must wake.
+    #[allow(clippy::too_many_arguments)]
+    pub fn face<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        target: Result<u32, [f32; 3]>,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !world.mobile(id) {
+            return false;
+        }
+        if let Some(m) = self.motion.as_mut() {
+            m.clear_blocked();
+        }
+        let state = if target.is_ok() {
+            AI_FACE_OBJECT
+        } else {
+            AI_FACE_POSITION
+        };
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            state,
+            |s| match target {
+                Ok(t) => s.goal_object = Some(t),
+                Err(p) => s.goal_position = p,
+            },
         );
         true
     }

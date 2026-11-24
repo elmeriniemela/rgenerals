@@ -50,6 +50,8 @@ impl World {
                     let state = ai.and_then(|a| a.state()).map(|s| match s {
                         rsage_sim::ai::AI_IDLE => "AI_IDLE",
                         rsage_sim::ai::AI_BUSY => "AI_BUSY",
+                        rsage_sim::ai::AI_FACE_OBJECT => "AI_FACE_OBJECT",
+                        rsage_sim::ai::AI_FACE_POSITION => "AI_FACE_POSITION",
                         rsage_sim::ai::AI_MOVE_TO => "AI_MOVE_TO",
                         rsage_sim::ai::AI_FOLLOW_PATH => "AI_FOLLOW_PATH",
                         rsage_sim::ai::AI_FOLLOW_EXITPRODUCTION_PATH => {

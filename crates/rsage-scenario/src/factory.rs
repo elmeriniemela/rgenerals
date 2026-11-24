@@ -978,6 +978,7 @@ fn ai_update(
                     "TurretsFunctionOnlyWhenDeployed",
                     false,
                 ),
+                turrets_must_center: boolean(fields, "TurretsMustCenterBeforePacking", false),
             }
         }),
         assault: (m.module.name == "AssaultTransportAIUpdate")
@@ -1392,6 +1393,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         false,
                     ),
                     do_capture_fx: boolean(fields, "DoCaptureFX", false),
+                    need_to_face: boolean(fields, "NeedToFaceTarget", true),
+                    approach_requires_los: boolean(fields, "ApproachRequiresLOS", true),
                     pack_sound: field_text(fields, "PackSound").unwrap_or_default(),
                     unpack_sound: field_text(fields, "UnpackSound").unwrap_or_default(),
                     prep_sound_loop: field_text(fields, "PrepSoundLoop").unwrap_or_default(),

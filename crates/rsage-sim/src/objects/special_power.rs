@@ -41,6 +41,22 @@ impl World {
         }
         Ok(())
     }
+    /// `Object::setDisabled` and `clearDisabled` (any type but HELD) call
+    /// `pauseAllSpecialPowers`: every countdown stops while the object is disabled and
+    /// resumes, credited with the paused frames, once it is not.
+    pub(super) fn update_power_pauses(&mut self) {
+        let now = self.tick;
+        for o in self.objects.iter_mut().flatten() {
+            let disabled = o.disabled(now);
+            if o.special_powers.is_empty() || disabled == o.powers_paused {
+                continue;
+            }
+            o.powers_paused = disabled;
+            for t in &mut o.special_powers {
+                t.pause(disabled, now);
+            }
+        }
+    }
     /// The SpecialPowerModule constructors: a pre-built object starts each non-shared
     /// recharge; StartsPaused modules pause. Construction sites reset the recharge.
     pub(super) fn create_special_powers(&mut self, index: usize) {

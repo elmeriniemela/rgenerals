@@ -127,8 +127,7 @@ impl World {
         // JetAIUpdate::isIdle: a pending command is not idle.
         let idle = o.ai.as_ref().is_some_and(|ai| ai.is_idle())
             && o.jet.as_ref().is_none_or(|j| j.pending.is_none());
-        idle && !(o.stealthed && self.tick >= o.detected_until)
-            && !o.ability.is_some_and(|a| a.using)
+        idle && !(o.stealthed && self.tick >= o.detected_until) && !World::using_ability_status(o)
     }
     /// `aiGuardRetaliate(victim, pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI)`.
     pub(super) fn guard_retaliate_order(&mut self, id: u32, victim: u32, position: [f32; 3]) {

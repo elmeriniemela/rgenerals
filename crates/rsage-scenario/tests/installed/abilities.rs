@@ -48,6 +48,42 @@ fn charges() {
     }));
 }
 
+/// Colonel Burton, touching an enemy plant behind him, is ordered to plant a remote charge:
+/// he faces it (AIFaceState) for a frame before unpacking (aiBusy) cuts the face state
+/// short, and the locomotor keeps turning him during the unpack. The detonate button is
+/// grayed until a charge exists, the remote charge button while he is at his target
+/// (isPowerCurrentlyInUse); the timed charge button stays usable.
+#[test]
+fn burton_faces_his_target_and_grays_his_buttons() {
+    let (detonate, remote, timed) = (
+        "Command_ColonelBurtonDetonateCharges",
+        "Command_ColonelBurtonRemoteDemoCharge",
+        "Command_ColonelBurtonTimedDemoCharge",
+    );
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [3, 1, "AmericaInfantryColonelBurton", [1333.0, 1000.0, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1300.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [10, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonRemoteCharges", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 3, "see": "No charge to detonate yet", "button": [detonate, "Restricted"]},
+            {"tick": 5, "object": 3, "see": "The remote charge button is ready", "button": [remote, "Ready"]},
+            {"tick": 11, "object": 3, "see": "Touching the plant, he turns to face it", "state": "AI_FACE_OBJECT", "facing": 0.0},
+            {"tick": 12, "object": 3, "see": "Unpacking replaces the face state", "state": "AI_BUSY"},
+            {"tick": 22, "object": 3, "see": "He keeps turning while he unpacks", "state": "AI_BUSY", "facing": 181.0},
+            {"tick": 30, "object": 3, "see": "The remote charge button is in use", "button": [remote, "Restricted"]},
+            {"tick": 30, "object": 3, "see": "The timed charge button is not", "button": [timed, "Ready"]},
+            {"tick": 30, "object": 3, "see": "Still nothing to detonate", "button": [detonate, "Restricted"]},
+            {"tick": 250, "object": 3, "see": "The charge is planted; he flees and may detonate it", "state": "AI_MOVE_TO", "near": [1398.0, 1001.0], "within": 3.0, "button": [detonate, "Ready"]},
+        ],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15
@@ -185,15 +221,15 @@ fn ranger_captures_an_oil_derrick() {
             [4000, 2, {"type": "do_special_power_at_object", "power": "SpecialAbilityBlackLotusCaptureBuilding", "target": 4, "source": null}],
         ],
         "expect": [
-            {"tick": 2552, "object": 4, "see": "The neutral derrick pays nobody", "player": 1000},
-            {"tick": 2552, "object": 1, "see": "Player 1 paid for the capture upgrade", "money": 4000},
-            {"tick": 2553, "object": 4, "see": "The Ranger captured the derrick", "player": 1},
-            {"tick": 2553, "object": 1, "see": "The capture bonus is paid at once", "money": 5000},
-            {"tick": 2912, "object": 1, "see": "The capture restarted the deposit timer", "money": 5000},
-            {"tick": 2913, "object": 1, "see": "Twelve seconds later the derrick pays $200", "money": 5200},
-            {"tick": 3273, "object": 1, "see": "And again", "money": 5400},
+            {"tick": 2555, "object": 4, "see": "The neutral derrick pays nobody", "player": 1000},
+            {"tick": 2555, "object": 1, "see": "Player 1 paid for the capture upgrade", "money": 4000},
+            {"tick": 2556, "object": 4, "see": "The Ranger captured the derrick", "player": 1},
+            {"tick": 2556, "object": 1, "see": "The capture bonus is paid at once", "money": 5000},
+            {"tick": 2915, "object": 1, "see": "The capture restarted the deposit timer", "money": 5000},
+            {"tick": 2916, "object": 1, "see": "Twelve seconds later the derrick pays $200", "money": 5200},
+            {"tick": 3276, "object": 1, "see": "And again", "money": 5400},
             {"tick": 3999, "object": 4, "see": "The derrick belongs to its first captor", "player": 1},
-            {"tick": 5500, "object": 4, "see": "Lotus recaptures the derrick without another initial bonus", "player": 2, "money": 400, "score": 400},
+            {"tick": 5500, "object": 4, "see": "Lotus recaptures the derrick without another initial bonus", "player": 2, "money": 200, "score": 200},
             {"tick": 5500, "object": 1, "see": "The old owner stops receiving deposits", "money": 6200},
         ],
     }));

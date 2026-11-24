@@ -236,7 +236,7 @@ impl World {
                 };
                 // Patch 1.01: a busy ally (using an ability or AI_BUSY) is not moved.
                 if rel == Relationship::Allies
-                    && (other.ability.is_some_and(|a| a.using)
+                    && (World::using_ability_status(other)
                         || other.ai.as_ref().is_some_and(|ai| ai.is_busy()))
                 {
                     return Err("construction: objects in the way");

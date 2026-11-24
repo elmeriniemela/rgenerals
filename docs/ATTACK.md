@@ -490,13 +490,26 @@ and the Avenger/IR effects.
 disable, the Black Lotus's vehicle disable and cash theft, the Tank Hunter's TNT, Colonel Burton's
 timed and remote charges, the Rebel's booby traps, the Missile Defender's laser-guided missiles and the Helix's napalm bomb. The button's
 `canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
-stealth, friendly riders). The unit walks until the 2D bounding-sphere distance is within
-StartAbilityRange, goes idle for a frame (facing), unpacks (UnpackTime with the variation draw),
+stealth, friendly riders). The unit walks to its target (`aiMoveToObject` ignoring it as an
+obstacle, so the destination is not adjusted; a position by `aiMoveToPosition`) until the 2D
+bounding-sphere distance is within StartAbilityRange; a range under a quarter cell (Burton's 0)
+also needs the unit to collide with its target, otherwise ApproachRequiresLOS needs the target in
+line of sight within that range less a quarter cell (the Ranger's capture effectively closes to
+2.5). With NeedToFaceTarget it then idles and faces the target (AI_FACE_OBJECT or
+AI_FACE_POSITION); unpacking starts the next frame and cuts the face state short, while the
+locomotor goes on turning to the last facing goal. It unpacks (UnpackTime with the variation draw),
 starts preparation (the power's recharge starts here: `UpdateModuleStartsAttack`) and triggers once
 PreparationTime ends; a PersistentPrepTime repeats the trigger (the Hacker's 333 ms pulses), others
-pack (PackTime) and finish, fleeing FleeRangeAfterCompletion. A new player order (the last command
-source is no longer the AI), the target's death, a colleague's capture or a hidden target stops it;
-AbilityAbortRange aborts preparation. Triggering awards AwardXPForTriggering and its skill points.
+pack (PackTime) and finish, fleeing FleeRangeAfterCompletion (`aiMoveToPosition`, a temporary
+move for a busy unit). A new player order (the last command source is no longer the AI), the
+target's death, a colleague's capture, a hidden target or, for a capture, moving stops it;
+AbilityAbortRange (with the same contact test) aborts preparation. Triggering awards
+AwardXPForTriggering and its skill points. Each SpecialAbilityUpdate module runs on its own;
+starting the capture, charge, booby trap or Black Lotus hacks stops the others of that list.
+`ControlBar` grays a ready ability button whose ability is within range of its target
+(`isPowerCurrentlyInUse`; a zero-reload power stays usable while packed or packing), and
+Burton's detonate button while he has no remote charge.
+`abilities::burton_faces_his_target_and_grays_his_buttons` covers facing and the buttons.
 
 Effects: the captured building defects (production refunded, power and team moved, new shroud
 look; a garrisonable building only ejects its riders); DISABLED_HACKED lasts EffectDuration (a hacked
@@ -538,22 +551,25 @@ RadarNotifyInfiltrationSound (`tryInfiltrationEvent`), and a finished capture pl
 BuildingStolen.
 
 Not ported:
-the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
-bounding circles), the detonate button's restriction without charges, the lasers and data streams
+the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), the lasers and data streams
 (visual special objects), charge pings and FX, the infiltration radar ping and its
 `RADAR:Infiltration` message, the capture's one-frame defection flash, splitting the completion time
-over a transition animation, shroud checks on targets, the disabled tint, special power pausing
-while disabled, and a second ability running beside the first (starting one replaces the running
-one).
+over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
+percentage display.
 
 ## Deploying units
 
-`DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) runs before the AI each frame: an attack whose
-victim is within range starts DEPLOY (UnpackTime), a path while deployed starts UNDEPLOY (PackTime),
-and either reverses mid-way keeping its progress. While (un)packing the AI is held busy and the
-locomotor goal cleared. With TurretsFunctionOnlyWhenDeployed the weapon is chosen but cannot fire
-until READY_TO_ATTACK. Not ported: deploying from guard idle, an attack at a position, turret
-recentering before packing (ALIGNING_TURRETS), and the manual deploy animation frames.
+`DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) runs before the AI every frame (it never sleeps):
+an attack whose victim or position (`getCurrentVictimPos`) is within range, or a unit idling in
+guard (`isInGuardIdleState`), starts DEPLOY (UnpackTime, condition UNPACKING), and a path while
+deployed starts UNDEPLOY (PackTime, PACKING); either reverses mid-way keeping its progress. With
+TurretsMustCenterBeforePacking and a turret on the current weapon, a deployed unit ordered to move
+first recenters the turret (ALIGNING_TURRETS, still DEPLOYED) and packs once it rests in its
+natural position; a new attack in range redeploys at once. While (un)packing or aligning, the AI
+holds the temporary AI_BUSY state (the turret goes on updating) and the locomotor goal is cleared.
+With TurretsFunctionOnlyWhenDeployed the weapon is chosen but cannot fire until READY_TO_ATTACK.
+`combat::sentry_drone_deploys_to_guard_and_fire_at_the_ground` covers guarding, a ground attack
+and packing. Not ported: the manual deploy animation frames.
 
 ## Weapon coverage
 

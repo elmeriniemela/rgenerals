@@ -182,8 +182,17 @@ impl World {
                 }
                 match self.special_power_status(id, power) {
                     None => Availability::Hidden,
-                    Some((true, _)) => Availability::Ready,
                     Some((false, _)) => Availability::NotReady,
+                    Some((true, _))
+                        if self.power_in_use(
+                            id,
+                            power,
+                            button.has_option("CONTEXTMODE_COMMAND"),
+                        ) =>
+                    {
+                        Availability::Restricted
+                    }
+                    Some((true, _)) => Availability::Ready,
                 }
             }
             // The weapon in the button's slot: SWITCH_WEAPON shows active while it is

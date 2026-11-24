@@ -703,11 +703,8 @@ impl World {
         if !self.ground_movement(id) || !self.ground_movement(other) {
             return false;
         }
-        let using_ability = |world: &World, id: u32| {
-            world
-                .object(id)
-                .is_some_and(|o| o.ability.is_some_and(|a| a.using))
-        };
+        let using_ability =
+            |world: &World, id: u32| world.object(id).is_some_and(World::using_ability_status);
         if moving {
             // AI_PANIC (bouncing infantry) is only entered by the unported TEAM_PANIC.
             if !self.blocked_by(id, other) {

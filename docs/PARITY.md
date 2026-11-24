@@ -17,8 +17,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |
-| Deploying units (Sentry Drone): deploying from guard idle, position attacks, turret recentering before packing | `DeployStyleAIUpdate` | [ATTACK](ATTACK.md#deploying-units) |
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Dozer repair ordered while a build task is pending (noted), repair conditions | `DozerAIUpdate` | [CONSTRUCTION](CONSTRUCTION.md#dozer-repair) |
