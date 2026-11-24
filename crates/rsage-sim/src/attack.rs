@@ -107,7 +107,8 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             *self.aiming = true;
             *self.set_locomotor = false;
         } else {
-            *self.firing = true; /* preFireCurrentWeapon: stock Ranger delay is zero */
+            // The caller sees FIRE entered and calls preFireCurrentWeapon.
+            *self.firing = true;
         }
         sm::CONTINUE
     }
@@ -212,14 +213,16 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         };
         match condition {
             // outOfWeaponRangeObject: the view check is for ground movement only
-            // (non-contact weapons, victims on the ground).
+            // (non-contact weapons, victims on the ground); a leech-range weapon
+            // has unlimited range.
             OUT_OF_RANGE => {
-                (!m.motion.mover.airborne
-                    && !m.target.query.is_contact()
-                    && m.ctx
-                        .finder
-                        .attack_view_blocked(&m.target.query, m.ctx.position))
-                    || !m.target.within_range
+                !m.target.leech
+                    && ((!m.motion.mover.airborne
+                        && !m.target.query.is_contact()
+                        && m.ctx
+                            .finder
+                            .attack_view_blocked(&m.target.query, m.ctx.position))
+                        || !m.target.within_range)
             }
             // wantToSquishTarget needs a turret weapon.
             WANT_TO_SQUISH => false,

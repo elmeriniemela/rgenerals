@@ -128,8 +128,7 @@ PRODUCTION; AI gatherer assignment and replacements are in
 stock displays, dock crippling and sabotage, captured or destroyed centers (their
 manager cleanup in the original is undefined), `findClosestByKindOf` order ties.
 Regroup orders use the AI's temporary move state when another task is running, and
-ignore dead trucks. Aircraft goal cells do not exist, so several flyers can share
-a spot. `ImmortalBody` loads as the ported body; its damage floor is unported.
+ignore dead trucks. `ImmortalBody` loads as the ported body; its damage floor is unported.
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Oil derrick income

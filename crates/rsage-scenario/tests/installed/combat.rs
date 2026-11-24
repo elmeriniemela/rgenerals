@@ -445,10 +445,14 @@ fn tomahawk_structure_attack() {
     }));
 }
 
-/// A Paladin beside the targeted power plant shoots the Tomahawk's missiles down (the
-/// same plant falls to six missiles without it, as in `tomahawk_structure_attack`).
+/// Source-derived (PointDefenseLaserUpdate::fireWhenReady): a Paladin beside the
+/// targeted power plant lasers each passing Tomahawk missile, but only once a second
+/// (PaladinPointDefenseLaser's DelayBetweenShots 1000). One hit of 100 LASER does 80 to
+/// the missile (BallisticMissileArmor 80%), leaving it 20 of its 100 InitialHealth, and
+/// it lands before the next shot: the plant still falls to six missiles, as in
+/// `tomahawk_structure_attack`.
 #[test]
-fn paladin_lasers_shoot_down_tomahawk_missiles() {
+fn paladin_laser_hits_each_tomahawk_missile_once() {
     play(json!({
         "money": [[1, 5000]],
         "objects": [
@@ -466,8 +470,11 @@ fn paladin_lasers_shoot_down_tomahawk_missiles() {
             [801, 1, {"type": "do_attack_object", "target": 4}],
         ],
         "expect": [
-            {"tick": 2200, "object": 6, "see": "The launcher keeps firing", "state": "AI_ATTACK_OBJECT", "shots": 7},
-            {"tick": 2200, "object": 4, "see": "No missile reached the plant", "health": 800},
+            {"tick": 912, "object": 7, "see": "The first missile nears the Paladin unhurt", "unit": "TomahawkMissile", "health": 100},
+            {"tick": 914, "object": 7, "see": "One laser shot leaves it 20", "health": 20},
+            {"tick": 950, "object": 4, "see": "It still hits the plant", "health": 650},
+            {"tick": 2200, "object": 4, "see": "Six missiles destroy the plant", "removed": true},
+            {"tick": 2200, "object": 6, "see": "and the launcher stops", "state": "AI_IDLE", "shots": 6},
         ],
     }));
 }
@@ -868,6 +875,36 @@ fn weapon_buttons() {
     }));
 }
 
+/// ComancheRocketPodWeapon's ScatterTarget table: each rocket of the 20-rocket clip
+/// lands on its own table offset (times ScatterTargetScalar 50) from the aim point, picked
+/// at random among those not yet used since the last reload (Weapon::privateFireWeapon,
+/// rebuildScatterTargets). A Ranger on the (-0.333, -0.8) offset survives the volley
+/// hurt, where a volley centred on the aim point kills it; a Ranger 110 away is untouched.
+#[test]
+fn comanche_rocket_pods_spread_over_their_scatter_pattern() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [3, 1, "AmericaAirfield", [400.0, 1000.0, 40.0]],
+            [4, 1, "AmericaVehicleComanche", [700.0, 1000.0, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [1283.35, 960.0, 40.0]],
+            [6, 2, "AmericaInfantryRanger", [1300.0, 1110.0, 40.0]],
+        ],
+        "messages": [
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ComancheRocketPods"}],
+            [1320, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [1321, 1, {"type": "do_weapon_at_location", "slot": 2, "position": [1300.0, 1000.0, 40.0], "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 1580, "object": 4, "see": "The Comanche emptied its 20 rockets at the spot", "shots": 20},
+            {"tick": 1580, "object": 5, "see": "The pattern hurt the Ranger on its offset without killing it", "health": 60, "dead": false},
+            {"tick": 1580, "object": 6, "see": "The far Ranger is untouched", "health": 180},
+        ],
+    }));
+}
+
 /// The Microwave Tank's WeaponSet: against an occupied garrison only the
 /// KILL_GARRISONED clearer estimates damage (one rider per shot, no structure
 /// damage); against a subduable structure the SUBDUAL_BUILDING disabler wins.
@@ -988,7 +1025,9 @@ fn destroyed_oil_derrick_reverts_to_neutral() {
 }
 
 /// Colonel Burton's knife button (FIRE_WEAPON, SECONDARY) sends him to stab an enemy
-/// Ranger: the locked contact weapon approaches to melee range and kills it.
+/// Ranger: the locked contact weapon approaches to melee range, and the stab lands
+/// after its PreAttackDelay (833 ms, the stabbing animation; AIAttackFireWeaponState
+/// calls preFireCurrentWeapon) and kills it.
 #[test]
 fn burton_knife_attack() {
     play(json!({
@@ -1003,8 +1042,35 @@ fn burton_knife_attack() {
         ],
         "expect": [
             {"tick": 140, "object": 2, "see": "Burton has walked up but not yet stabbed", "health": 180},
-            {"tick": 160, "object": 2, "see": "One knife stab kills the Ranger", "dead": true},
+            {"tick": 162, "object": 2, "see": "He is still winding up the stab", "health": 180},
+            {"tick": 170, "object": 2, "see": "One knife stab kills the Ranger", "dead": true},
             {"tick": 200, "object": 1, "see": "Burton stands at melee range", "state": "AI_IDLE", "near": [1134, 1000], "within": 2},
+        ],
+    }));
+}
+
+/// The knife is a LeechRangeWeapon: once Burton starts the stab, the attack has
+/// unlimited range (Weapon::preFireWeapon's setLeechRangeActive, outOfWeaponRangeObject's
+/// hasLeechRange), so a Ranger walking away during the wind-up is still stabbed.
+#[test]
+fn burton_knife_stab_lands_on_a_ranger_walking_away() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 2147483647}],
+            [143, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [144, 2, {"type": "do_move_to", "position": [1400.0, 1000.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 142, "object": 1, "see": "Burton starts the stab at melee range", "state": "AI_ATTACK_OBJECT", "near": [1134, 1000], "within": 1},
+            {"tick": 166, "object": 2, "see": "The Ranger walks away during the wind-up", "state": "AI_MOVE_TO", "near": [1163, 1001], "within": 2, "health": 180},
+            {"tick": 166, "object": 1, "see": "Burton does not follow", "near": [1134, 1000], "within": 1},
+            {"tick": 169, "object": 2, "see": "The stab still kills it", "dead": true},
         ],
     }));
 }

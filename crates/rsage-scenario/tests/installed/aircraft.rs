@@ -362,8 +362,8 @@ fn script_raptor_hunt_reloads_and_returns() {
         "expect": [
             {"tick": 1300, "object": 909, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
             {"tick": 1600, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
-            {"tick": 2000, "object": 909, "see": "It took off again to keep hunting", "state": "AI_HUNT"},
-            {"tick": 2300, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
+            {"tick": 1900, "object": 909, "see": "It took off again to keep hunting", "state": "AI_HUNT"},
+            {"tick": 2000, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],
     }));
 }
@@ -790,11 +790,11 @@ fn raptor_without_an_airfield_circles_until_destroyed() {
         ],
         "expect": [
             {"tick": 1118, "object": 1, "see": "The only airfield is destroyed", "removed": true},
-            {"tick": 1436, "object": 6, "see": "The Raptor is back over the airfield's site", "near": [448, 506], "within": 1, "health": 160.0},
-            {"tick": 1437, "object": 6, "see": "circling, it starts losing health", "health": 159.46666},
-            {"tick": 1600, "object": 6, "see": "still circling there", "near": [523, 437], "within": 1, "altitude": 100.0},
-            {"tick": 1735, "object": 6, "see": "nearly gone", "dead": false},
-            {"tick": 1736, "object": 6, "see": "destroyed after ten seconds", "dead": true},
+            {"tick": 1438, "object": 6, "see": "The Raptor is back over the airfield's site", "near": [454, 505], "within": 1, "health": 160.0},
+            {"tick": 1440, "object": 6, "see": "circling, it starts losing health", "health": 159.46666},
+            {"tick": 1600, "object": 6, "see": "still circling there", "near": [545, 468], "within": 1, "altitude": 100.0},
+            {"tick": 1738, "object": 6, "see": "nearly gone", "dead": false},
+            {"tick": 1740, "object": 6, "see": "destroyed after ten seconds", "dead": true},
         ],
     }));
 }
@@ -1087,9 +1087,9 @@ fn command_center_support_powers() {
 }
 
 /// The Strategy Center's MOAB upgrade turns the Command Center's Daisy Cutter into a
-/// B-3 that drops a MOAB. SmartBombTargetHomingUpdate slides the falling bomb 1% of the
-/// way to the drop point each frame (CourseCorrectionScalar 0.99), and its blast destroys
-/// the Crusader there.
+/// B-3 that drops a MOAB. The bomb leaves with the B-3's speed (KeepContainerVelocityOnExit),
+/// SmartBombTargetHomingUpdate slides it 1% of the way to the drop point each frame
+/// (CourseCorrectionScalar 0.99), and its blast destroys the Crusader there.
 #[test]
 fn moab_homes_onto_its_target() {
     let promote = json!({
@@ -1120,8 +1120,8 @@ fn moab_homes_onto_its_target() {
         "expect": [
             {"tick": 100, "object": 901, "see": "The Strategy Center researches the MOAB ($4000)", "queued": 1, "money": 6000},
             {"tick": 2050, "object": 910, "see": "A B-3 flies the Daisy Cutter run", "unit": "AmericaJetB3"},
-            {"tick": 2000, "object": 911, "see": "It has let go of a MOAB", "unit": "MOAB", "near": [1484.0, 334.0], "within": 2},
-            {"tick": 2060, "object": 911, "see": "which homes toward the drop point as it falls", "near": [1535.0, 408.0], "within": 2},
+            {"tick": 2000, "object": 911, "see": "It has let go of a MOAB", "unit": "MOAB", "near": [1498.0, 355.0], "within": 2},
+            {"tick": 2050, "object": 911, "see": "which homes onto the drop point as it falls", "near": [1598.0, 497.0], "within": 2},
             {"tick": 2150, "object": 904, "see": "The blast destroys the Crusader", "removed": true},
         ],
     }));
@@ -1159,7 +1159,7 @@ fn stealth_fighter_busts_a_bunker() {
                 json!({"tick": 1250, "object": 1, "see": "The upgrade is bought", "money": 3500, "queued": 0}),
                 json!({"tick": 1660, "object": 5, "see": "The bust throws one Ranger out hurt", "inside": 0, "health": 10}),
                 json!({"tick": 1660, "object": 6, "see": "and the other", "inside": 0, "health": 10}),
-                json!({"tick": 1700, "object": 3, "see": "The empty bunker is neutral again", "player": 1000, "health": 1700}),
+                json!({"tick": 1700, "object": 3, "see": "The empty bunker is neutral again, hit by both missiles", "player": 1000, "health": 1800}),
             ]);
         } else {
             expect.extend([
@@ -1313,6 +1313,65 @@ fn raptor_steers_at_its_victim_between_missiles() {
         "expect": [
             {"tick": 1150, "object": 4, "see": "The Raptor fired its whole clip", "ammo_pips": [4, 0]},
             {"tick": 1150, "object": 3, "see": "All four missiles hit the Crusader (100 each)", "health": 80},
+        ],
+    }));
+}
+
+/// Source-derived (Weapon::computeApproachTarget): an airborne Raptor ordered onto a
+/// Crusader inside its missiles' MinimumAttackRange (100) does not turn back at once; it
+/// heads for the far side, halfway between the minimum and maximum ranges, then turns
+/// and fires from there.
+#[test]
+fn raptor_too_close_to_its_target_flies_past_before_firing() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaTankCrusader", [980.0, 470.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [781, 1, {"type": "do_move_to", "position": [1600.0, 470.0, 0.0]}],
+            [1000, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 1040, "object": 4, "see": "It flies on past the Crusader without firing", "state": "AI_ATTACK_OBJECT", "shots": 0, "near": [1127, 505], "within": 3},
+            {"tick": 1080, "object": 4, "see": "and turns back on the far side", "shots": 0, "near": [1161, 642], "within": 3},
+            {"tick": 1110, "object": 4, "see": "then fires its clip and heads home", "state": "RETURNING_FOR_LANDING", "shots": 4},
+        ],
+    }));
+}
+
+/// Source-derived (HelicopterSlowDeathUpdate's hitATree): a Comanche shot down over a palm
+/// grove spirals down until it clips a tree (PhysicsBehavior's last collidee is
+/// SHRUBBERY); it crashes there and stays caught in the trees above the ground.
+#[test]
+fn comanche_shot_down_over_palms_crashes_into_them() {
+    let mut objects = vec![json!([1, "AmericaVehicleComanche", [1300.0, 1000.0, 40.0]])];
+    for i in -3..=3 {
+        for j in -3..=3 {
+            let (x, y) = (1445.0 + 12.0 * i as f32, 1000.0 + 12.0 * j as f32);
+            objects.push(json!([2, "TreePalm1", [x, y, 40.0]]));
+        }
+    }
+    objects.push(json!([2, "AmericaPatriotBattery", [1650.0, 1000.0, 40.0]]));
+    objects.push(json!([2, "AmericaPowerPlant", [1800.0, 1200.0, 41.25]]));
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": objects,
+        "initial_health": [[1, 10]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "do_move_to", "position": [1445.0, 1000.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 130, "object": 1, "see": "The Patriot shoots the Comanche down over the grove", "state": "AI_DEAD", "altitude": 99.9},
+            {"tick": 270, "object": 1, "see": "It spirals down toward the palms", "altitude": 23.3},
+            {"tick": 300, "object": 1, "see": "It crashed into the treetops and hangs there", "near": [1448, 974], "within": 1, "altitude": 14.1},
         ],
     }));
 }

@@ -840,8 +840,8 @@ impl AttackQuery {
             }
         };
         let dist = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
-        // The template's minimum range (the query holds it less the undersize).
-        if self.minimum_range + CELL_SIZE * 0.25 > CELL_SIZE && dist < self.minimum_range {
+        // getMinimumAttackRange (less the undersize, as the query holds it).
+        if self.minimum_range > CELL_SIZE && dist < self.minimum_range {
             return None;
         }
         if dist < 0.001 {
@@ -1606,6 +1606,12 @@ impl Pathfinder {
     /// TerrainLogic::getLayerForDestination.
     pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
         self.terrain.layer_for_destination(pos)
+    }
+    /// `Weapon.cpp`'s clipToTerrainExtent: one cell inside TerrainLogic::getExtent.
+    pub fn clip_to_terrain_extent(&self, p: &mut [f32; 3]) {
+        let e = self.terrain.info().extent;
+        p[0] = p[0].max(e.lo[0] + CELL_SIZE).min(e.hi[0] - CELL_SIZE);
+        p[1] = p[1].max(e.lo[1] + CELL_SIZE).min(e.hi[1] - CELL_SIZE);
     }
     pub fn ground_height(&self, x: f32, y: f32) -> f32 {
         self.terrain.sample(x, y).map(|s| s.height).unwrap_or(0.0)

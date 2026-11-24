@@ -360,6 +360,24 @@ fn parse_field(
                 names_for(r, "GeometryNames")?,
             )?))
         }
+        // TurretAIData::parseTurretSweep/parseTurretSweepSpeed: a weapon slot, then
+        // an angle in degrees or a speed factor for that slot.
+        "TurretAIData::parseTurretSweep" | "TurretAIData::parseTurretSweepSpeed" => {
+            let token = r.next_token()?;
+            let slot = scan_index(r, &token, names_for(r, "TheWeaponSlotTypeNames")?)?;
+            let v = real(r)?;
+            let v = if spec.parser == "TurretAIData::parseTurretSweep" {
+                v * RADS_PER_DEGREE
+            } else {
+                v
+            };
+            Some(Value::Keyed(slot.to_string(), v))
+        }
+        // INI::parseCoord2D appended to m_scatterTargets.
+        "WeaponTemplate::parseScatterTarget" => Some(Value::Reals(vec![
+            ini::scan_real(&r.sub_token("X")?)?,
+            ini::scan_real(&r.sub_token("Y")?)?,
+        ])),
         "GeometryInfo::parseGeometryIsSmall" => {
             Some(Value::Bool(ini::scan_bool(&r.next_token()?)?))
         }

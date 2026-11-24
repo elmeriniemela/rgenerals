@@ -1420,6 +1420,12 @@ pub struct Object {
     healer_until: u32,
     /// `Weapon::m_whenPreAttackFinished` of the current weapon.
     pre_attack_until: u32,
+    /// `Weapon::m_leechWeaponRangeActive` per weapon slot.
+    leech: [bool; 3],
+    /// `Weapon::m_scatterTargetsUnused` per weapon slot.
+    scatter_unused: [Vec<u8>; 3],
+    /// `PhysicsBehavior::m_lastCollidee` (never cleared).
+    last_collidee: Option<u32>,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
@@ -3113,6 +3119,9 @@ impl World {
             healer: None,
             healer_until: 0,
             pre_attack_until: 0,
+            leech: [false; 3],
+            scatter_unused: Default::default(),
+            last_collidee: None,
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
@@ -5187,12 +5196,14 @@ impl World {
             victim_pos: [0.0; 3],
             container: o.contained_by.unwrap_or(0),
         };
+        let leech = o.leech[o.current_slot.get()];
         let Some(v) = self.object(victim) else {
             return Some(motion::AttackTarget {
                 victim,
                 exists: false,
                 query,
                 within_range: false,
+                leech,
                 center: [0.0; 3],
                 orientation: 0.0,
                 victim_immobile: false,
@@ -5219,6 +5230,7 @@ impl World {
             exists: true,
             query,
             within_range: self.query(id, victim).is_some_and(|q| q.within_range),
+            leech,
             center: [v.position[0], v.position[1], v.position[2] + center_offset],
             orientation: self
                 .partition
@@ -5319,6 +5331,7 @@ impl World {
             pitch_vector,
             ground_target,
             attack_range: range * bonus.field(crate::veterancy::RANGE),
+            slot: source.current_slot.get(),
         })
     }
     fn death_status(&self, id: u32) -> Vec<&'static str> {
@@ -5554,6 +5567,9 @@ impl World {
         }
         for call in effects.weapon_calls {
             self.weapon_call(index, call);
+        }
+        if effects.clear_leech {
+            self.objects[index].as_mut().unwrap().leech = [false; 3];
         }
         self.apply_motion(index, outcome);
         if notified {
@@ -6756,6 +6772,9 @@ impl World {
         for call in effects.weapon_calls {
             self.weapon_call(index, call);
         }
+        if effects.clear_leech {
+            self.objects[index].as_mut().unwrap().leech = [false; 3];
+        }
         // Both body and turret fire inside AIUpdate before doLocomotor.
         self.apply_motion(index, outcome);
         let sleep = match effects.loco {
@@ -7467,7 +7486,7 @@ impl World {
         let mut destroyed = false;
         if h.hit_ground_frame == 0 {
             let ground = self.ground_height(position[0], position[1]);
-            if position[2] <= ground + 1.0 {
+            if position[2] <= ground + 1.0 || self.hit_a_tree(id) {
                 h.hit_ground_frame = now;
                 let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
                 self.sound_loop(id, source, false);
@@ -7549,7 +7568,9 @@ impl World {
         let mut destroyed = false;
         if j.on_ground_frame == 0 {
             // A jet stays on the ground layer: the height is above the terrain.
-            if position[2] - self.ground_height(position[0], position[1]) <= 0.0 {
+            if position[2] - self.ground_height(position[0], position[1]) <= 0.0
+                || self.hit_a_tree(id)
+            {
                 self.sound_loop(
                     id,
                     SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),
@@ -7579,6 +7600,14 @@ impl World {
             state.jet = Some(j);
         }
         destroyed
+    }
+    /// The slow deaths' hitATree: the last object physics collided with is SHRUBBERY,
+    /// so a falling aircraft that clipped a tree crashes at once.
+    fn hit_a_tree(&self, id: u32) -> bool {
+        self.object(id)
+            .and_then(|o| o.last_collidee)
+            .and_then(|tree| self.object(tree))
+            .is_some_and(|tree| self.templates[tree.template].is_kind_of("SHRUBBERY"))
     }
     /// The final rubble object with the copter's transform and team.
     fn create_rubble(&mut self, id: u32, name: &str) {
@@ -8066,10 +8095,9 @@ impl World {
         // Int * Real, truncated back to Int.
         let delay = (base as f32 * bonus.field(crate::veterancy::PRE_ATTACK)) as i32;
         if delay > 0 {
-            self.objects[index]
-                .as_mut()
-                .unwrap()
-                .set_pre_attack_finished(tick + delay as u32);
+            let o = self.objects[index].as_mut().unwrap();
+            o.set_pre_attack_finished(tick + delay as u32);
+            o.leech[slot] |= d.leech_range;
         }
     }
     /// The ported weapon/body arithmetic for one shot.
@@ -8112,6 +8140,12 @@ impl World {
         let auto_reload_when_idle = d.auto_reload_when_idle;
         let return_to_base = d.return_to_base;
         let damage_status = d.damage_status.clone();
+        let scatter_targets = d.scatter_targets.clone();
+        // Weapon::privateFireWeapon: a LeechRangeWeapon has unlimited range for the
+        // rest of the attack.
+        if d.leech_range {
+            self.objects[index].as_mut().unwrap().leech[slot] = true;
+        }
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(
@@ -8136,8 +8170,42 @@ impl World {
             self.request_assistance(id, target, request_assist_range);
         }
         let j = self.index(target);
+        // Weapon::privateFireWeapon: a ScatterTarget table turns the shot into one at
+        // the victim's position plus an offset not yet used since the last reload
+        // (rebuildScatterTargets refills the table with the clip), on the ground.
+        let scattered = if scatter_targets.is_empty() {
+            None
+        } else {
+            let o = self.objects[index].as_mut().unwrap();
+            let full = if clip == 0 { i32::MAX as u32 } else { clip };
+            let ammo = if slot == 0 {
+                o.actor.ammo
+            } else {
+                o.slots[slot - 1].ammo
+            };
+            if ammo == full {
+                o.scatter_unused[slot] = (0..scatter_targets.len() as u8).collect();
+            }
+            let count = o.scatter_unused[slot].len();
+            let base = position.or_else(|| j.map(|j| self.objects[j].as_ref().unwrap().position));
+            match base {
+                Some(base) if count > 0 => {
+                    let pick = self.random.logic.int(0, count as i32 - 1) as usize;
+                    let o = self.objects[index].as_mut().unwrap();
+                    let offset = scatter_targets[o.scatter_unused[slot].swap_remove(pick) as usize];
+                    let (x, y) = (base[0] + offset[0], base[1] + offset[1]);
+                    let z = self
+                        .terrain
+                        .as_ref()
+                        .and_then(|t| t.sample(x, y).ok())
+                        .map_or(0.0, |s| s.height);
+                    Some([x, y, z])
+                }
+                _ => None,
+            }
+        };
         // A sneaky targeting offset turns the shot into one at a position behind the jet.
-        let aim = position.or_else(|| {
+        let aim = scattered.or(position).or_else(|| {
             self.sneaky_offset(target).map(|offset| {
                 let p = self.objects[j.unwrap()].as_ref().unwrap().position;
                 [p[0] + offset[0], p[1] + offset[1], p[2]]

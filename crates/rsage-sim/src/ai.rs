@@ -652,6 +652,8 @@ pub struct Effects {
     pub healees: Vec<(u32, bool)>,
     /// AIAttackState::onEnter's `setMaxShotCount(NO_MAX_SHOTS_LIMIT)` per slot.
     pub reset_max_shots: Vec<usize>,
+    /// AIAttackState::onExit's `clearLeechRangeModeForAllWeapons`.
+    pub clear_leech: bool,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -1093,10 +1095,24 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         }
         status
     }
-    /// The attack machine entered its FIRE state (AIAttackFireWeaponState::onEnter).
+    /// The attack machine entered its FIRE state (AIAttackFireWeaponState::onEnter:
+    /// the team target, then `preFireCurrentWeapon`) or left it (`onExit` cancels a
+    /// pre-attack still running).
     fn fire_entered(&mut self, was_firing: bool, victim: u32) {
-        if !self.ai.position_attack && !was_firing && self.attack.snapshot().firing {
-            claim_team_target(self.world, self.effects, self.id, victim);
+        let firing = self.attack.snapshot().firing;
+        if !was_firing && firing {
+            if !self.ai.position_attack {
+                claim_team_target(self.world, self.effects, self.id, victim);
+            }
+            self.effects.weapon_calls.push(turret::Fire {
+                pre_fire: true,
+                cancel_pre_attack: false,
+            });
+        } else if was_firing && !firing {
+            self.effects.weapon_calls.push(turret::Fire {
+                pre_fire: false,
+                cancel_pre_attack: true,
+            });
         }
     }
     /// `AIAttackState::update`.
@@ -1242,11 +1258,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
+        let firing = self.attack.snapshot().firing;
         self.attack.stop_with(now, &context, mobile.as_mut());
+        self.fire_entered(firing, victim);
         if let Some(turret) = self.turret.as_deref_mut() {
             let fire = turret.set_target(None, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
         }
+        self.effects.clear_leech = true;
         self.ai.attacking = false;
         self.ai.position_attack = false;
         self.ai.current_victim = None;
@@ -1262,11 +1281,13 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let Some(t) = self.world.fixed_attack_target(self.id, victim, position) else {
             return false;
         };
-        !t.within_range
-            || self
-                .ctx
-                .as_deref()
-                .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position))
+        // A leech-range weapon has unlimited range and is locked onto its target.
+        !t.leech
+            && (!t.within_range
+                || self
+                    .ctx
+                    .as_deref()
+                    .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position)))
     }
     /// The machine goal object's position when it exists (`ExitConditions` input).
     fn own_position(&self) -> [f32; 3] {

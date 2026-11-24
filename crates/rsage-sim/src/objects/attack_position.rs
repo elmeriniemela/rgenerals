@@ -114,6 +114,7 @@ impl World {
             pitch_vector: [dx, dy, position[2] - o.position[2] - half_height],
             ground_target: true,
             attack_range: self.current_range(o)?.attack_range * self.range_bonus(id),
+            slot: o.current_slot.get(),
         })
     }
 

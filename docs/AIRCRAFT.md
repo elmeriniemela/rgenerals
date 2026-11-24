@@ -35,9 +35,11 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 `aircraft::comanche_attack` covers both weapons;
 `aircraft::raptor_steers_at_its_victim_between_missiles` lands all four Raptor missiles
 on a Crusader off the takeoff line. Not ported: the launcher's pitch and bank in the
-missile launch transform, and cycling through the launch bones. Aircraft goal cells are not
-tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
-minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
+missile launch transform, and cycling through the launch bones, and contact weapons. An aircraft inside its weapon's
+minimum range retreats to the far side of the victim at the mean of both ranges plus
+both radii, clipped one cell inside the map (`computeApproachTarget`,
+`clipToTerrainExtent`); `aircraft::raptor_too_close_to_its_target_flies_past_before_firing`
+covers it.
 The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
 `TurretAI::setTurretTargetObject` accepts only the selected weapon's controlled
 slot: the Comanche's fake turret controls its cannon, not its missiles.
@@ -211,10 +213,14 @@ stop projectiles either. Evidence: `aircraft::aurora_sortie_outruns_patriot` (SU
 attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fighter_sortie`
 (normal sets; a built Stealth Fighter needs SCIENCE_StealthFighter).
 
+A dying helicopter or jet whose last collision (`PhysicsBehavior::m_lastCollidee`) was
+shrubbery crashes as if it had hit the ground (`hitATree`);
+`aircraft::comanche_shot_down_over_palms_crashes_into_them` covers it.
+
 ## Not ported
 
-Better-parking-space reassignment, aircraft carriers, lockon; in the death spiral the blade bone position
-(blade debris start at the copter), tree collisions (helicopters and jets), bridge
+Aircraft carriers (`FlightDeckBehavior`, the only `calcBestParkingAssignment`), lockon; in
+the death spiral the blade bone position (blade debris start at the copter), bridge
 layers, the smoke trail, FX lists and sounds. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
 with stored UVs and later material passes are skipped.

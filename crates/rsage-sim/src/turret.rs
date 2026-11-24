@@ -20,6 +20,13 @@ const REL_THRESH: f32 = 0.035;
 #[serde(deny_unknown_fields)]
 pub struct Data {
     pub turn_rate: f32,
+    /// `TurretFireAngleSweep` per weapon slot: while firing, the turret swings this
+    /// far either side of the target.
+    #[serde(default)]
+    pub sweep: [f32; 3],
+    /// `TurretSweepSpeedModifier` per weapon slot: the turn rate factor while sweeping.
+    #[serde(default = "unit_sweep_speed")]
+    pub sweep_speed: [f32; 3],
     pub natural_angle: f32,
     pub min_idle_scan_angle: f32,
     pub max_idle_scan_angle: f32,
@@ -34,6 +41,9 @@ pub struct Data {
     /// while aiming and back to `natural_pitch` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch: Option<Pitch>,
+}
+fn unit_sweep_speed() -> [f32; 3] {
+    [1.0; 3]
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +76,8 @@ pub struct Inputs {
     pub ground_target: bool,
     /// The current weapon's `getAttackRange`.
     pub attack_range: f32,
+    /// The current weapon slot (its sweep).
+    pub slot: usize,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -105,10 +117,15 @@ pub struct Turret {
     /// (presentation only).
     sound: bool,
     sweep_until: u32,
+    /// `m_positiveSweep`.
+    positive_sweep: bool,
 }
 
 struct Bound<'a> {
     data: Data,
+    /// friend_isSweepEnabled: a shot within ENABLE_SWEEP_FRAME_COUNT frames.
+    sweep_enabled: bool,
+    positive_sweep: &'a mut bool,
     angle: &'a mut f32,
     pitch: &'a mut f32,
     next_idle_scan: &'a mut u32,
@@ -277,7 +294,22 @@ impl Bindings for Bound<'_> {
                 let Some(input) = self.input.filter(|i| i.victim_alive) else {
                     return sm::FAILURE;
                 };
-                let aligned = self.turn(input.relative_angle, 1.0, REL_THRESH);
+                // A sweeping weapon aims past the target, alternating sides each time
+                // the turret gets there, at the sweep speed; it is aligned (even with
+                // the sweep disabled) while within the sweep angle of the target.
+                let sweep = self.data.sweep[input.slot];
+                let (mut aim, mut modifier) = (input.relative_angle, 1.0);
+                if sweep > 0.0 && self.sweep_enabled {
+                    aim += if *self.positive_sweep { sweep } else { -sweep };
+                    modifier = self.data.sweep_speed[input.slot];
+                }
+                let mut aligned = self.turn(aim, modifier, REL_THRESH);
+                if sweep > 0.0 {
+                    if aligned {
+                        *self.positive_sweep = !*self.positive_sweep;
+                    }
+                    aligned = normalize(input.relative_angle - *self.angle).abs() < sweep;
+                }
                 let pitched = match self.data.pitch {
                     Some(p) => {
                         let desired = desired_pitch(&p, &input);
@@ -409,6 +441,7 @@ impl Turret {
             scan_angle: 0.0,
             sound: false,
             sweep_until: 0,
+            positive_sweep: true,
         };
         turret.bind(now, rng, None, now, |machine, bound| {
             machine.initialize(now, bound)
@@ -428,6 +461,8 @@ impl Turret {
             &mut self.machine,
             &mut Bound {
                 data: self.data,
+                sweep_enabled: self.sweep_until != 0 && self.sweep_until > now,
+                positive_sweep: &mut self.positive_sweep,
                 angle: &mut self.angle,
                 pitch: &mut self.pitch,
                 next_idle_scan: &mut self.next_idle_scan,
@@ -566,6 +601,8 @@ mod tests {
     fn data() -> Data {
         Data {
             turn_rate: 0.10471976,
+            sweep: [0.0; 3],
+            sweep_speed: [1.0; 3],
             natural_angle: 0.0,
             min_idle_scan_angle: 0.0,
             max_idle_scan_angle: 0.0,
@@ -588,6 +625,7 @@ mod tests {
             pitch_vector: [1.0, 0.0, 0.0],
             ground_target: true,
             attack_range: 100.0,
+            slot: 0,
         }
     }
 
@@ -656,6 +694,34 @@ mod tests {
         }
         assert_eq!(turret.snapshot().machine.current, Some(IDLE));
         assert_eq!(turret.snapshot().angle, 0.0);
+    }
+
+    /// TurretAIAimTurretState::update with TurretFireAngleSweep (the Ambulance's 25
+    /// degrees): once firing, the turret aims past the target on alternate sides,
+    /// flipping on arrival, and keeps firing while within the sweep of the target.
+    #[test]
+    fn a_firing_turret_sweeps_across_its_target() {
+        let sweep = 25.0_f32.to_radians();
+        let mut rng = Random::new(7);
+        let mut turret = Turret::new(
+            Data {
+                sweep: [sweep, 0.0, 0.0],
+                ..data()
+            },
+            0,
+            &mut rng,
+        );
+        turret.set_target(Some(9), 1, 600, &mut rng);
+        let (mut low, mut high, mut shots) = (0.0_f32, 0.0_f32, 0);
+        for tick in 1..90 {
+            let (_, shot, _) = turret.update(tick, &mut rng, Some(ready(0.0)), 600);
+            shots += shot.is_some() as u32;
+            let angle = turret.snapshot().angle;
+            (low, high) = (low.min(angle), high.max(angle));
+            assert!(angle.abs() <= sweep + REL_THRESH, "stays within the sweep");
+        }
+        assert!(high > sweep - REL_THRESH && low < -sweep + REL_THRESH);
+        assert!(shots > 20, "fires throughout the sweep");
     }
 
     #[test]

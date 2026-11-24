@@ -196,6 +196,8 @@ pub fn load_weapon_set(
         pre_attack_delay: 0,
         pre_attack_per_clip: false,
         pre_attack_per_attack: false,
+        leech_range: false,
+        scatter_targets: vec![],
         request_assist_range: 0.0,
         death_type: "NORMAL".into(),
         weapon_slots: None,
@@ -225,7 +227,7 @@ pub fn load_weapon_set(
         attack_garrisoned: false,
         excluded_modules: declared_behaviors(catalog, unit),
     };
-    apply_weapon(template, &one("Weapon", &weapon)?, &mut d)?;
+    apply_weapon(&one("Weapon", &weapon)?, &mut d)?;
     // Other slots fire too when their whole weapon is in the ported subset; otherwise
     // they only take part in weapon choice.
     for (slot, name) in &others {
@@ -238,6 +240,8 @@ pub fn load_weapon_set(
         w.pre_attack_delay = 0;
         w.pre_attack_per_clip = false;
         w.pre_attack_per_attack = false;
+        w.leech_range = false;
+        w.scatter_targets = vec![];
         w.request_assist_range = 0.0;
         w.death_type = "NORMAL".into();
         w.projectile = None;
@@ -254,7 +258,7 @@ pub fn load_weapon_set(
         w.damage_status = None;
         w.attack_garrisoned = false;
         w.weapon = name.clone();
-        if apply_weapon(template, &one("Weapon", name)?, &mut w).is_ok()
+        if apply_weapon(&one("Weapon", name)?, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
             && w.damage > 0.0
         {
@@ -412,13 +416,14 @@ pub fn load_armor_set(catalog: &Catalog, set: &[Entry]) -> Result<Option<ArmorTa
 }
 /// One weapon template's fields into the flattened weapon part of `d` (the primary
 /// weapon, or a scratch copy for another slot).
-fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions) -> Result<()> {
+fn apply_weapon(fields: &[Entry], d: &mut Definitions) -> Result<()> {
     // Projectile weapons: the shell and its detonation parameters.
     let mut projectile_name = None;
     let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
     let (mut scatter, mut scatter_infantry, mut speed) = (0.0, 0.0, None);
     let (mut min_pitch, mut max_pitch) = (-std::f32::consts::PI, std::f32::consts::PI);
     let mut detonation_ocl = None;
+    let mut scatter_target_scalar = 0.0;
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
         rsage_sim::projectile::AFFECTS_ALLIES
@@ -513,13 +518,7 @@ fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions)
                     Value::UInt(x) => *x,
                     _ => return Err(Error(format!("unsupported {}", e.token))),
                 };
-                // Only the turret FIRE state calls preFireCurrentWeapon in the port;
-                // an unturreted weapon fires without the aiming pause.
-                d.pre_attack_delay = if single_gun_turret(template) {
-                    frames
-                } else {
-                    0
-                };
+                d.pre_attack_delay = frames;
             }
             "PreAttackType" => match index_name("TheWeaponPrefireNames", v) {
                 Some("PER_SHOT") => {
@@ -661,17 +660,26 @@ fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions)
             | "ShockWaveRadius"
             | "ShockWaveTaperOff"
             | "MissileCallsOnDie"
-            | "ScatterTarget"
-            | "ScatterTargetScalar"
             | "ScatterLength"
-            | "LeechRangeWeapon"
             | "ContinuousFireOne"
             | "ContinuousFireTwo"
             | "ContinuousFireCoast" => {}
+            "ScatterTarget" => match v {
+                Value::Reals(xy) => d.scatter_targets.push([xy[0], xy[1]]),
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
+            "ScatterTargetScalar" => scatter_target_scalar = finite(&e.token, v.real())?,
+            "LeechRangeWeapon" => d.leech_range = matches!(v, Value::Bool(true)),
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             "AllowAttackGarrisonedBldgs" => d.attack_garrisoned = matches!(v, Value::Bool(true)),
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
+    }
+    for target in &mut d.scatter_targets {
+        *target = [
+            target[0] * scatter_target_scalar,
+            target[1] * scatter_target_scalar,
+        ];
     }
     match projectile_name {
         Some(template) => {

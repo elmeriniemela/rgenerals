@@ -1019,13 +1019,17 @@ impl Motion {
         let above_terrain =
             ctx.position[2] > ctx.finder.ground_height(ctx.position[0], ctx.position[1]);
         if self.mover.airborne && above_terrain {
+            // Too close for the minimum range: retreat to the far side, clipped
+            // inside the map (computeApproachTarget's clipToTerrainExtent).
             let mut approach = target
                 .query
                 .approach_target(ctx.position)
                 .unwrap_or_else(|| {
-                    target
+                    let mut p = target
                         .query
-                        .retreat_target(ctx.position, target.orientation)
+                        .retreat_target(ctx.position, target.orientation);
+                    ctx.finder.clip_to_terrain_extent(&mut p);
+                    p
                 });
             let mover = self.mover;
             ctx.finder
@@ -1106,6 +1110,8 @@ pub struct AttackTarget {
     pub query: AttackQuery,
     /// Weapon::isWithinAttackRange from the attacker's current position.
     pub within_range: bool,
+    /// Weapon::hasLeechRange: the attack has unlimited range and stays on its victim.
+    pub leech: bool,
     /// The victim's getCenterPosition (requestAttackPath's destination).
     pub center: [f32; 3],
     /// The attacker's orientation (`computeApproachTarget`'s retreat).

@@ -19,9 +19,6 @@ player's commands or are presentation.
 |---|---|---|
 | Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |
 | Deploying units (Sentry Drone): deploying from guard idle, position attacks, turret recentering before packing | `DeployStyleAIUpdate` | [ATTACK](ATTACK.md#deploying-units) |
-| Fire angle sweeps, an unturreted weapon's `PreAttackDelay`, scatter target patterns | `Weapon`, `TurretAI` | [ATTACK](ATTACK.md#weapon-coverage) |
-| Better-parking reassignment, aircraft goal cells (flyers can share a spot), tree collisions for aircraft | `ParkingPlaceBehavior` | [AIRCRAFT](AIRCRAFT.md#not-ported) |
-| The minimum-range retreat of an air attack's approach | `Weapon::computeApproachTarget` | [AIRCRAFT](AIRCRAFT.md#air-attacks) |
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Dozer repair ordered while a build task is pending (noted), repair conditions | `DozerAIUpdate` | [CONSTRUCTION](CONSTRUCTION.md#dozer-repair) |

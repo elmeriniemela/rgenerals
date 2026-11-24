@@ -329,6 +329,10 @@ impl World {
         if dist_sqr > reach * reach {
             return;
         }
+        if let Some(i) = self.index(id) {
+            self.objects[i].as_mut().unwrap().last_collidee = Some(other);
+        }
+        let (o, t) = (self.object(id).unwrap(), self.object(other).unwrap());
         let mut dist = dist_sqr.sqrt();
         let overlap = reach - dist;
         if dist < 1.0 {

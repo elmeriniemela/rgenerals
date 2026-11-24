@@ -62,8 +62,8 @@ Projectile guns (the Crusader) share this lifecycle and fire through [PROJECTILE
 
 The stock Humvee has one active ground weapon and a 0.10471976-radian/frame
 turret turn rate. Its air-only dummy weapon must be rejected for ground victims;
-upgraded missiles, passengers firing, pitch and fire-angle sweep need separate
-support rather than being folded into the gun path.
+upgraded missiles, passengers firing and pitch need separate support rather than being
+folded into the gun path.
 
 The source path is `GameLogicDispatch.cpp::MSG_DO_ATTACK_OBJECT` →
 `AIGroup::groupAttackObjectPrivate` → `AIUpdateInterface::privateAttackObject` →
@@ -148,8 +148,11 @@ and Fire Base) use the KINDOF_IMMOBILE graph: AIM/FIRE carry `outOfWeaponRangeOb
 FailureState, so the machine exits with failure on the update after the victim leaves
 range or the terrain firing line is blocked. The view is always checked as a ground
 attacker's. Their aim input is alive-only, as for movers.
-`combat::patriot_drops_a_tank_that_leaves_range` covers it on stock data. The
-portable-structure ContinueState chase and leech-range exemption are not ported.
+`combat::patriot_drops_a_tank_that_leaves_range` covers it on stock data. A
+`LeechRangeWeapon` (Burton's knife) skips both tests once it has wound up or fired
+(`hasLeechRange`) until the attack exits (`clearLeechRangeModeForAllWeapons`), so
+`combat::burton_knife_stab_lands_on_a_ranger_walking_away` lands the stab on a Ranger
+that walks off mid wind-up. The portable-structure ContinueState chase is not ported.
 
 ## Turning to aim
 
@@ -361,7 +364,9 @@ target is skipped unless disguised. Between scans it fires its own weapon at the
 target once per `DelayBetweenShots`. A target that leaves range, or dies, is dropped and
 the next scan comes within three frames (a random draw, at once on 0); until then the
 original keeps firing at a target that left range. `PredictTargetVelocityFactor` changes
-nothing, as in the original. Evidence: `combat::paladin_lasers_shoot_down_tomahawk_missiles`.
+nothing, as in the original. A Paladin's laser (100 LASER a second) leaves a passing
+Tomahawk missile 20 of its 100 health, so one Paladin does not stop them. Evidence:
+`combat::paladin_laser_hits_each_tomahawk_missile_once`.
 
 With a non-default `AttackPriorityInfo`, findClosestEnemy walks the in-range
 candidates near to far: priority 0 is skipped, a container takes its riders' highest
@@ -580,5 +585,15 @@ stock-data `combat::tomahawk_structure_attack` test covers the attack path; the
 headless [missile visibility check](MODELS.md#condition-models)
 also checks the seven-second reload against the live ammo counter.
 
-Not ported: fire angle sweeps (`TurretFireAngleSweep`), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns
-and the second life's slow death presentation.
+An unturreted weapon winds up its `PreAttackDelay` when `AIAttackFireWeaponState` enters
+(`preFireCurrentWeapon`); leaving the state cancels the wind-up (`combat::burton_knife_attack`).
+`ScatterTarget` offsets, scaled by `ScatterTargetScalar`, are drawn at random without
+replacement per clip and turn each shot into a ground shot at the offset
+(`Weapon::privateFireWeapon`, `rebuildScatterTargets`);
+`combat::comanche_rocket_pods_spread_over_their_scatter_pattern` covers the rocket pods.
+A turret whose weapon fired within three frames aims alternately at either side of its
+target by `TurretFireAngleSweep`, at `TurretSweepSpeedModifier` times its turn rate, and
+counts as aligned within the sweep (`TurretAIAimTurretState`; synthetic
+`turret::tests::a_firing_turret_sweeps_across_its_target`, as no USA unit sweeps).
+
+Not ported: `AltTurret`s and the second life's slow death presentation.

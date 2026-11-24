@@ -24,6 +24,12 @@ pub struct Definitions {
     pub pre_attack_per_clip: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pre_attack_per_attack: bool,
+    /// `LeechRangeWeapon`: once it pre-attacks or fires, the attack ignores its range.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leech_range: bool,
+    /// `ScatterTarget` offsets, already scaled by `ScatterTargetScalar`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scatter_targets: Vec<[f32; 2]>,
     /// `RequestAssistRange`: on firing, equal objects this close are asked to assist.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub request_assist_range: f32,
@@ -99,6 +105,10 @@ pub struct SlotWeapon {
     pub pre_attack_delay: u32,
     pub pre_attack_per_clip: bool,
     pub pre_attack_per_attack: bool,
+    #[serde(default)]
+    pub leech_range: bool,
+    #[serde(default)]
+    pub scatter_targets: Vec<[f32; 2]>,
     pub request_assist_range: f32,
     pub death_type: String,
     pub projectile: Option<crate::projectile::Weapon>,
@@ -129,6 +139,8 @@ impl SlotWeapon {
             pre_attack_delay: d.pre_attack_delay,
             pre_attack_per_clip: d.pre_attack_per_clip,
             pre_attack_per_attack: d.pre_attack_per_attack,
+            leech_range: d.leech_range,
+            scatter_targets: d.scatter_targets.clone(),
             request_assist_range: d.request_assist_range,
             death_type: d.death_type.clone(),
             projectile: d.projectile.clone(),

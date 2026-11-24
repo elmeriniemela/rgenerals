@@ -153,8 +153,25 @@ fn single_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     if !turn_rate.is_finite() || turn_rate < 0.0 || controlled_slots & 1 == 0 {
         return Err(Error("invalid turret rate/slots".into()));
     }
+    // TurretFireAngleSweep / TurretSweepSpeedModifier per weapon slot (defaults 0, 1).
+    let mut sweep = [0.0; 3];
+    let mut sweep_speed = [1.0; 3];
+    for e in data {
+        if let Value::Keyed(slot, v) = &e.value
+            && let Ok(slot) = slot.parse::<usize>()
+            && slot < 3
+        {
+            match e.token.as_str() {
+                "TurretFireAngleSweep" => sweep[slot] = *v,
+                "TurretSweepSpeedModifier" => sweep_speed[slot] = *v,
+                _ => {}
+            }
+        }
+    }
     Ok(rsage_sim::turret::Data {
         turn_rate,
+        sweep,
+        sweep_speed,
         natural_angle: real(data, "NaturalTurretAngle", 0.0),
         // TurretAIData defaults: no scan angle, an effectively endless interval.
         min_idle_scan_angle: real(data, "MinIdleScanAngle", 0.0),
