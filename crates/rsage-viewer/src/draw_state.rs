@@ -706,7 +706,11 @@ impl Binding {
                         flags.push(flag);
                     }
                 }
-                if let Some(open) = c.spectre_door_open.or(c.contain_door_open) {
+                if let Some(open) = c
+                    .spectre_door_open
+                    .or(c.delivery_door_open)
+                    .or(c.contain_door_open)
+                {
                     flags.push(if open {
                         "DOOR_1_OPENING"
                     } else {

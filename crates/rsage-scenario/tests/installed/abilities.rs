@@ -80,6 +80,29 @@ fn burton_faces_his_target_and_grays_his_buttons() {
             {"tick": 30, "object": 3, "see": "The timed charge button is not", "button": [timed, "Ready"]},
             {"tick": 30, "object": 3, "see": "Still nothing to detonate", "button": [detonate, "Restricted"]},
             {"tick": 250, "object": 3, "see": "The charge is planted; he flees and may detonate it", "state": "AI_MOVE_TO", "near": [1398.0, 1001.0], "within": 3.0, "button": [detonate, "Ready"]},
+            {"tick": 250, "object": 5, "see": "The plant carries the remote charge icon", "unit": "RemoteC4Charge", "charge": [4, 0]},
+        ],
+    }));
+}
+
+/// Colonel Burton plants a timed charge (LifetimeUpdate 20 seconds) on an enemy plant:
+/// Drawable::drawBombed counts its clock icon down over the plant, one frame per whole
+/// second left.
+#[test]
+fn burton_timed_charge_counts_down_over_its_target() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [3, 1, "AmericaInfantryColonelBurton", [1333.0, 1000.0, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1300.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [10, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonTimedCharges", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 5, "see": "Sixteen seconds are left on the plant's charge", "unit": "TimedC4Charge", "charge": [4, 16]},
+            {"tick": 600, "object": 5, "see": "then six", "charge": [4, 6]},
         ],
     }));
 }

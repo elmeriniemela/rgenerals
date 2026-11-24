@@ -689,7 +689,8 @@ impl World {
                 continue;
             }
             need = false;
-            if task.is_some_and(|t| !t.repair) {
+            // isTaskPending(DOZER_TASK_BUILD), worked on or waiting behind a repair.
+            if self.build_task_pending(o.actor.id) {
                 continue;
             }
             if task.is_none() {

@@ -567,7 +567,25 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             data.push(template);
         }
         for template in &mut data {
+            // ParachuteContain::updateBonePositions: the rider's PARA_MAN, else its
+            // geometry's height above its position.
+            if template.is_kind_of("INFANTRY") || template.is_kind_of("PARACHUTABLE") {
+                let [height, _] = store.geometry_heights(&template.name)?;
+                template.para_man = Some(
+                    store
+                        .pristine_bone(vfs, &template.name, "para_man")?
+                        .unwrap_or([0.0, 0.0, height]),
+                );
+            }
             for m in &mut template.modules {
+                if let rsage_sim::objects::ModuleData::Parachute { data, .. } = &mut m.data {
+                    data.cog = store
+                        .pristine_bone(vfs, &template.name, "para_cog")?
+                        .unwrap_or_default();
+                    data.attach = store
+                        .pristine_bone(vfs, &template.name, "para_attch")?
+                        .unwrap_or_default();
+                }
                 if let rsage_sim::objects::ModuleData::AiUpdate {
                     chinook: Some(data),
                     ..

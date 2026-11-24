@@ -132,6 +132,7 @@ fn world() -> World {
             .into(),
             sites: BTreeMap::new(),
             tasks: BTreeMap::new(),
+            pending: Default::default(),
         },
     });
     w.terrain = Some(Arc::new(
@@ -175,6 +176,7 @@ fn world() -> World {
         taxi: None,
         upgraded: None,
         panic: None,
+        freefall: None,
         supersonic: None,
         sluggish: None,
     };

@@ -205,6 +205,10 @@ pub enum ModuleData {
         /// WanderAIUpdate: an idle object walks off to a random nearby point.
         #[serde(default)]
         wander: bool,
+        /// DeliverPayloadAIUpdate: its delivery machine runs before the AI, and it
+        /// never sleeps.
+        #[serde(default)]
+        deliver: bool,
     },
     SlowDeath {
         tag: String,
@@ -534,6 +538,8 @@ pub enum ModuleData {
         damage_percent: f32,
         burned_death: bool,
         mux: death::DieMux,
+        #[serde(default)]
+        data: payload::ParachuteData,
     },
     /// AutoHealBehavior: healing pulses (an update and upgrade module).
     AutoHeal {
@@ -1052,6 +1058,10 @@ pub struct ThingTemplate {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
     pub draw: Option<DrawData>,
+    /// A parachutist's PARA_MAN bone (pristine, default model), else the geometry's
+    /// height above its position (`ParachuteContain::updateBonePositions`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub para_man: Option<[f32; 3]>,
 }
 impl ThingTemplate {
     pub fn is_kind_of(&self, kind: &str) -> bool {
@@ -1322,6 +1332,9 @@ pub struct Conditions {
     /// Spectre's orbit opens the gun door; insertion/departure closes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spectre_door_open: Option<bool>,
+    /// DeliveringState opens the payload doors; its onExit closes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_door_open: Option<bool>,
     /// TransportContain's first/last rider transitions (not generic OpenContain).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loaded: bool,
@@ -1519,6 +1532,11 @@ pub struct Object {
     barrel: [(u32, u32); 3],
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
+    /// StickyBombUpdate `m_dieFrame` (its LifetimeUpdate's, 0 for a remote charge) and
+    /// the frame `initStickyBomb` ran (where the over-unit icon starts).
+    sticky_frames: (u32, u32),
+    /// ParachuteContain's constructor draws: its initial pitch and roll rates.
+    para_rates: [f32; 2],
     booby_trapped: bool,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
@@ -1607,7 +1625,8 @@ pub struct JetData {
 }
 /// LocomotorSetType (TheLocomotorSetNames order).
 pub const LOCOMOTORSET_NORMAL: u8 = 0;
-pub const LOCOMOTORSET_PANIC: u8 = 2;
+pub const LOCOMOTORSET_FREEFALL: u8 = 2;
+pub const LOCOMOTORSET_PANIC: u8 = 4;
 pub const LOCOMOTORSET_TAXIING: u8 = 5;
 pub const LOCOMOTORSET_SUPERSONIC: u8 = 6;
 pub const LOCOMOTORSET_SLUGGISH: u8 = 7;
@@ -2151,6 +2170,9 @@ pub struct MoveSpec {
     pub supersonic: Option<Box<MoveSpec>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sluggish: Option<Box<MoveSpec>>,
+    /// SET_FREEFALL (an unopened parachute).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freefall: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -3014,6 +3036,7 @@ impl World {
         // effects run as each module is created, before registration.
         let now = self.tick;
         let mut handles = vec![];
+        let mut para_rates = [0.0; 2];
         let mut ai = None;
         for (slot, spec) in specs.iter().enumerate() {
             let handle = (spec.interfaces & MODULEINTERFACE_UPDATE != 0).then(|| {
@@ -3022,8 +3045,12 @@ impl World {
                 self.module_refs.push(ModuleRef { object: id, slot });
                 handle
             });
+            let mut draws = vec![];
             for step in &spec.construct {
-                self.apply_step(step, handle, now);
+                draws.extend(self.apply_step(step, handle, now));
+            }
+            if matches!(spec.data, ModuleData::Parachute { .. }) && draws.len() == 2 {
+                para_rates = [draws[0], draws[1]];
             }
             if let ModuleData::AiUpdate {
                 force_idle_frames,
@@ -3158,6 +3185,8 @@ impl World {
             hacking: None,
             special_objects: BTreeMap::new(),
             sticky_target: None,
+            sticky_frames: (0, 0),
+            para_rates,
             // BattlePlanUpdate's constructor: "lock it just till the weapon is empty or
             // the attack is done" (LOCKED_TEMPORARILY, PRIMARY).
             weapon_lock: specs
@@ -3334,11 +3363,17 @@ impl World {
         }
         Ok(id)
     }
-    fn apply_step(&mut self, step: &ConstructStep, handle: Option<Handle>, now: u32) {
+    /// One constructor effect; a logic real draw returns its value.
+    fn apply_step(
+        &mut self,
+        step: &ConstructStep,
+        handle: Option<Handle>,
+        now: u32,
+    ) -> Option<f32> {
         match *step {
             ConstructStep::Wake { phase, delay } => {
                 self.scheduler
-                    .construct_wake(handle.unwrap(), now, delay, phase)
+                    .construct_wake(handle.unwrap(), now, delay, phase);
             }
             ConstructStep::WakeRandom {
                 phase,
@@ -3351,18 +3386,19 @@ impl World {
                     delay = 1;
                 }
                 self.scheduler
-                    .construct_wake(handle.unwrap(), now, delay, phase)
+                    .construct_wake(handle.unwrap(), now, delay, phase);
             }
             ConstructStep::LogicInt { lo, hi } => {
                 self.random.logic.int(lo, hi);
             }
             ConstructStep::LogicReal { lo, hi } => {
-                self.random.logic.real(lo, hi);
+                return Some(self.random.logic.real(lo, hi));
             }
             ConstructStep::ClientReal { lo, hi } => {
                 self.random.client.real(lo, hi);
             }
         }
+        None
     }
     pub fn objects(&self) -> impl Iterator<Item = &Object> {
         self.objects.iter().flatten()
@@ -3831,6 +3867,7 @@ impl World {
             LOCOMOTORSET_SUPERSONIC => normal.supersonic.as_deref().cloned(),
             LOCOMOTORSET_SLUGGISH => normal.sluggish.as_deref().cloned(),
             LOCOMOTORSET_PANIC => normal.panic.as_deref().cloned(),
+            LOCOMOTORSET_FREEFALL => normal.freefall.as_deref().cloned(),
             _ => Some(match (&normal.upgraded, o.locomotor_upgrade) {
                 (Some(u), true) => (**u).clone(),
                 _ => normal.clone(),
@@ -5377,6 +5414,7 @@ impl World {
             }
             self.parachutes.remove(&id);
         }
+        self.flights.remove(&id);
         if let Some(rider) = self.objects[index].as_mut().unwrap().portable_rider.take() {
             let _ = self.destroy(rider);
         }
@@ -5432,6 +5470,7 @@ impl World {
         if let Some(c) = &mut self.construction {
             c.report.sites.remove(&id);
             c.report.tasks.retain(|&builder, _| builder != id);
+            c.report.pending.retain(|&builder, _| builder != id);
         }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
@@ -5510,6 +5549,10 @@ impl World {
         let Some(index) = self.index(id) else { return };
         // JetAIUpdate::aiDoCommand starts with getProducerLocation.
         self.jet_producer_location(index);
+        // DeliverPayloadAIUpdate::isAllowedToRespondToAiCommands.
+        if self.flights.get(&id).is_some_and(|f| !f.accepting) {
+            return;
+        }
         let o = self.objects[index].as_ref().unwrap();
         if o.dozer_idle_since.is_some() {
             let allowed = self.dozer_command_allowed(id, source);
@@ -6231,9 +6274,16 @@ impl World {
                     ref deploy,
                     assault,
                     wander,
+                    deliver,
                     ..
                 } => {
                     let deploy = deploy.clone();
+                    // DeliverPayloadAIUpdate::update: the delivery machine and the dive
+                    // run before AIUpdateInterface::update.
+                    if deliver {
+                        let id = self.objects[index].as_ref().unwrap().actor.id;
+                        self.update_delivery(id, &mut emit);
+                    }
                     if wander {
                         self.wander(index);
                     }
@@ -6246,9 +6296,13 @@ impl World {
                     }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
-                    // AssaultTransportAIUpdate, DeployStyleAIUpdate and WanderAIUpdate
-                    // never sleep either.
-                    let sleep = if jet.is_some() || assault.is_some() || deploy.is_some() || wander
+                    // AssaultTransportAIUpdate, DeployStyleAIUpdate, WanderAIUpdate and
+                    // DeliverPayloadAIUpdate never sleep either.
+                    let sleep = if jet.is_some()
+                        || assault.is_some()
+                        || deploy.is_some()
+                        || wander
+                        || deliver
                     {
                         SLEEP_NONE
                     } else {
@@ -6405,7 +6459,8 @@ impl World {
                     self.stub_updates += 1;
                     SLEEP_FOREVER
                 }
-                ModuleData::ClientOnly { .. } | ModuleData::Parachute { .. } => SLEEP_FOREVER,
+                ModuleData::ClientOnly { .. } => SLEEP_FOREVER,
+                ModuleData::Parachute { .. } => self.update_parachute(index),
                 ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
@@ -6451,7 +6506,7 @@ impl World {
             self.process_contacts(&contacts, &mut emit);
         }
         self.update_power_pauses();
-        self.update_payloads(&mut emit);
+        self.update_payloads();
         self.update_crates();
         self.update_subdual_healing();
         self.update_flames(&mut emit);
@@ -6639,8 +6694,10 @@ impl World {
                 .expect("physics transform yaw");
         }
         // obj->onCollide(NULL) for anything else: every collide module but
-        // ParachuteContain ignores the ground, and a parachute lands through its own
-        // update; doBounceSound is audio.
+        // ParachuteContain ignores the ground; doBounceSound is audio.
+        if result.landed && self.is_parachute(id) {
+            self.parachute_landed(id);
+        }
         if result.landed && projectile {
             // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
             if self.missile(id).is_some() {

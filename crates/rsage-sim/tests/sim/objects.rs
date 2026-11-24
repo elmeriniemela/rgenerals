@@ -39,6 +39,7 @@ fn ai() -> ModuleSpec {
             deploy: None,
             assault: None,
             wander: false,
+            deliver: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
@@ -960,6 +961,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         taxi: None,
         upgraded: None,
         panic: None,
+        freefall: None,
         supersonic: None,
         sluggish: None,
     });

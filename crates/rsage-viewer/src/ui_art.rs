@@ -38,8 +38,15 @@ const FIXED: [&str; 24] = [
     "Helpbox-bottom",
 ];
 /// `Drawable::initStaticImages`' icon animations (`TheDrawableIconNames`) the viewer
-/// draws: the healing icons and the disabled lightning.
-pub const ICON_ANIMS: [&str; 4] = ["DefaultHeal", "StructureHeal", "VehicleHeal", "Disabled"];
+/// draws: the healing icons, the disabled lightning and the charge icons.
+pub const ICON_ANIMS: [&str; 6] = [
+    "DefaultHeal",
+    "StructureHeal",
+    "VehicleHeal",
+    "Disabled",
+    "BombTimed",
+    "BombRemote",
+];
 /// One stock `Animation` (Anim2DTemplate): its frame images, `AnimationMode`
 /// (Anim2DModeNames index), `AnimationDelay` in logic frames and
 /// `RandomizeStartFrame`.
@@ -382,7 +389,7 @@ mod tests {
 
     /// Local integration: the stock StructureHeal and VehicleHeal icons ping-pong the
     /// ten wrench frames every two logic frames (60 ms) from a random start, and the
-    /// 5 x 10 ammo pips and every wrench frame are packed for the HUD.
+    /// 5 x 10 ammo pips, every wrench frame and the charge clocks are packed for the HUD.
     #[test]
     fn stock_heal_icon_and_ammo_pip_art() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -409,6 +416,16 @@ mod tests {
             assert_eq!((anim.mode, anim.delay, anim.randomize), (5, 2, true));
         }
         assert_eq!(Anim::of(bar, "DefaultHeal").unwrap().images.len(), 16);
+        // drawBombed: a 20-second ONCE countdown and the looping remote light, a
+        // frame a second.
+        let timed = Anim::of(bar, "BombTimed").unwrap();
+        assert_eq!((timed.images.len(), timed.mode, timed.delay), (21, 1, 30));
+        assert_eq!(
+            [timed.images[0], timed.images[20]],
+            ["SCPClock043", "SCPClock063"]
+        );
+        let remote = Anim::of(bar, "BombRemote").unwrap();
+        assert_eq!((remote.images.len(), remote.mode, remote.delay), (2, 3, 30));
         assert_eq!(bar.ammo_pip_offsets, ([0.0, 0.0, 10.0], [-1.0, 0.0]));
         assert_eq!(bar.container_pip_offsets, ([0.0, 0.0, 10.0], [1.0, 0.0]));
         let art = Art::load(vfs, bar, None).unwrap();
@@ -427,5 +444,7 @@ mod tests {
             assert!(art.regions.contains_key(name), "{name}");
         }
         assert!(art.regions.contains_key("SCPWrench009"));
+        assert!(art.regions.contains_key("SCPClock063"));
+        assert!(art.regions.contains_key("SCPClock001"));
     }
 }

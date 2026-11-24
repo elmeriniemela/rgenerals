@@ -48,7 +48,7 @@ impl World {
         Some((m, angle))
     }
     /// Read-only drawable transform, including THRUST's `buildTransformMatrix`
-    /// heading and PhysicsBehavior's pitch/roll. No client state enters World.
+    /// heading, PhysicsBehavior's pitch/roll and a parachute's sway. No client state enters World.
     pub fn object_transform(&self, id: u32) -> Option<Matrix> {
         let (mut transform, _) = self.transform_of(id)?;
         if let Some(heading) = self.locomotors.get(&id).and_then(|l| l.thrust_heading()) {
@@ -64,6 +64,9 @@ impl World {
             transform.0[0][..3].copy_from_slice(&[xy * cosy, -siny, -sinp * cosy]);
             transform.0[1][..3].copy_from_slice(&[xy * siny, cosy, -sinp * siny]);
             transform.0[2][..3].copy_from_slice(&[sinp, 0.0, xy]);
+        }
+        if let Some(sway) = self.sway_matrix(id) {
+            transform = Matrix::mul(&transform, &sway);
         }
         Some(transform)
     }
@@ -171,8 +174,6 @@ impl World {
                 self.destroy(id).ok();
                 return None;
             }
-            // The parachute positions itself (its physics is not run).
-            self.physics.remove(&id);
             let index = self.index(id).unwrap();
             self.objects[index].as_mut().unwrap().producer = source;
             Some(id)
@@ -220,7 +221,9 @@ impl World {
                 && !self.parachutes.contains_key(&chute)
             {
                 self.add_to_contain(chute, id);
-                self.parachutes.insert(chute, payload::Parachute::new(id));
+                let rates = self.object(chute).unwrap().para_rates;
+                self.parachutes
+                    .insert(chute, payload::Parachute::new(id, rates));
             }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
             self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source);
@@ -229,7 +232,7 @@ impl World {
             self.do_stuff_to_object(chute, None, g, position, &mtx, orientation, source);
         }
     }
-    fn lifetime_handle(&self, id: u32) -> Option<Handle> {
+    pub(super) fn lifetime_handle(&self, id: u32) -> Option<Handle> {
         let o = self.object(id)?;
         o.handles.iter().copied().find(|&h| {
             matches!(

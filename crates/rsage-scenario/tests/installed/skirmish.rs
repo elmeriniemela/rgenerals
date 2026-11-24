@@ -187,8 +187,8 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 2
-/// destroys player 1's Command Center and all its dozers. The outcome moves with any change to combat (riders aiming before they
+/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 1
+/// destroys player 2's Command Center and its dozers. The outcome moves with any change to combat (riders aiming before they
 /// launch flipped it); re-pin it from the current match when it does.
 #[test]
 fn usa_ai_fights_the_usa_ai() {
@@ -198,12 +198,11 @@ fn usa_ai_fights_the_usa_ai() {
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
-            {"tick": 18000, "object": 275, "see": "Player 1 trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
-            {"tick": 38000, "object": 144, "see": "Player 1 lost its first dozer", "removed": true},
-            {"tick": 38000, "object": 152, "see": "its second dozer", "removed": true},
-            {"tick": 38000, "object": 275, "see": "and the replacement", "removed": true},
-            {"tick": 38000, "object": 147, "see": "Player 1 lost its Command Center", "removed": true},
-            {"tick": 38000, "object": 148, "see": "Player 2's Command Center still stands", "unit": "AmericaCommandCenter", "player": 2},
+            {"tick": 18000, "object": 151, "see": "Player 2 trained another dozer", "unit": "AmericaVehicleDozer", "player": 2},
+            {"tick": 38000, "object": 146, "see": "Player 2 lost its first dozer", "removed": true},
+            {"tick": 38000, "object": 151, "see": "and the replacement", "removed": true},
+            {"tick": 38000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
+            {"tick": 38000, "object": 147, "see": "Player 1's Command Center still stands", "unit": "AmericaCommandCenter", "player": 1},
         ],
     }));
 }
@@ -230,7 +229,7 @@ fn usa_ai_replaces_supply_and_production() {
             {"tick": 10000, "object": 158, "see": "The war factory was sold", "removed": true},
             {"tick": 18000, "object": 194, "see": "The AI rebuilt its supply center", "unit": "AmericaSupplyCenter", "player": 2, "construction": -1.0},
             {"tick": 18000, "object": 195, "see": "The AI rebuilt its barracks", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
-            {"tick": 18000, "object": 196, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 203, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
         ],
     }));
 }

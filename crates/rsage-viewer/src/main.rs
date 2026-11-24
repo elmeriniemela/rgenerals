@@ -3878,7 +3878,7 @@ mod installed_team_preparation {
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 2180,
+            "seed": 1, "tick_limit": 2260,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]),
                 object(2, 2, "AmericaTankCrusader", [750.0, 500.0, 40.0]),
@@ -3897,19 +3897,19 @@ mod installed_team_preparation {
         })).unwrap();
         let mut player = crate::playback::Playback::new(prepared, false);
         let (mut freefall, mut opened) = (false, false);
-        for _ in 0..2180 {
+        for _ in 0..2260 {
             player.single_step();
             let core = player.world.core();
-            if let Some(pilot) = core.object(53) {
+            if let Some(pilot) = core.object(49) {
                 let c = &pilot.conditions;
                 assert!(!(c.freefall && c.parachuting));
                 freefall |= c.freefall;
                 opened |= c.parachuting;
                 if c.parachuting {
-                    assert!(core.object(52).unwrap().conditions.parachuting);
+                    assert!(core.object(48).unwrap().conditions.parachuting);
                 }
-                if core.tick() == 2170 {
-                    assert_eq!(core.contained_by(53), None);
+                if core.tick() == 2250 {
+                    assert_eq!(core.contained_by(49), None);
                     assert!(!c.freefall && !c.parachuting);
                 }
             }
@@ -3918,8 +3918,10 @@ mod installed_team_preparation {
             freefall && opened,
             "pilot passed through both descent phases"
         );
-        assert!(player.world.core().object(53).is_some());
-        assert!(player.world.core().object(52).is_none());
+        assert!(player.world.core().object(49).is_some());
+        // The landed canopy dies (its SlowDeathBehavior sinks it).
+        let chute = player.world.core().object(48);
+        assert!(chute.is_none_or(|o| o.actor.health <= 0.0));
     }
 
     /// Local integration: the single selected War Factory with a rally point shows the

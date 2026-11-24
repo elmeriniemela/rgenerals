@@ -37,6 +37,9 @@ pub struct TransportData {
     /// `KeepContainerVelocityOnExit`: a rider leaves with the container's velocity.
     #[serde(default)]
     pub keep_velocity: bool,
+    /// `ExitPitchRate` (radians per frame), scaled by the rider's center of mass.
+    #[serde(default)]
+    pub exit_pitch_rate: f32,
     /// `OrientLikeContainerOnExit`.
     #[serde(default)]
     pub orient_like_container: bool,
@@ -1316,16 +1319,12 @@ impl World {
     /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
     /// container scatters the rider.
     /// TransportContain::onRemoving's KeepContainerVelocityOnExit: the rider gets the
-    /// container's velocity times its own mass as a motive force (the kinematic
-    /// delivery flight's frame movement for a payload transport). The exit pitch rate
+    /// container's velocity times its own mass as a motive force. The exit pitch rate
     /// is presentation here.
-    fn keep_container_velocity(&mut self, container: u32, rider: u32) {
-        let velocity = match self.flights.get(&container) {
-            Some(f) => f.velocity,
-            None => match self.physics.get(&container) {
-                Some((_, p)) => p.snapshot().velocity,
-                None => return,
-            },
+    fn keep_container_velocity(&mut self, container: u32, rider: u32, pitch_rate: f32) {
+        let velocity = match self.physics.get(&container) {
+            Some((_, p)) => p.snapshot().velocity,
+            None => return,
         };
         let Some(angle) = self.object(rider).map(|o| o.angle) else {
             return;
@@ -1341,6 +1340,8 @@ impl World {
                 ],
                 now,
             );
+            let rate = physics.definition().center_of_mass_offset * pitch_rate;
+            physics.set_pitch_rate(rate);
         }
     }
     pub(super) fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
@@ -1395,11 +1396,12 @@ impl World {
             let angle = self.objects[ci].as_ref().unwrap().angle;
             let _ = self.set_orientation(rider, angle);
         }
-        if data.as_ref().is_some_and(|d| d.keep_velocity) {
-            self.keep_container_velocity(container, rider);
+        if let Some(d) = data.as_ref().filter(|d| d.keep_velocity) {
+            self.keep_container_velocity(container, rider, d.exit_pitch_rate);
         }
         if parachute {
             self.wake_falling_rider(rider, false);
+            self.parachute_on_removing(container, rider);
         }
         self.rider_changed(ci, ri, false);
         self.let_riders_upgrade_weapon_set(ci);

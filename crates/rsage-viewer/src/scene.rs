@@ -2326,6 +2326,7 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     }
     construct_percents(c, hud, view);
     healing_icons(c, hud, view);
+    bombed_icons(c, hud, view);
     disabled_icons(c, hud, view);
     for &id in &ids {
         ammo_pips(c, hud, view, id);
@@ -2496,6 +2497,74 @@ fn healing_icons(c: &mut Canvas, hud: &Hud, view: &View) {
             region.uv,
             [1.0; 3],
         );
+    }
+}
+/// `Drawable::drawBombed` on every drawn charge (StickyBombUpdate) with a target: its own
+/// health box holds the BombRemote light, and for a timed bomb the BombTimed countdown
+/// over it, both 65% of the box wide and centered 5 pixels below its middle. The
+/// countdown starts at the seconds left (at most the animation's last frame) and ticks
+/// down once a second from the frame the bomb was set (the icon's creation when drawn
+/// at once).
+fn bombed_icons(c: &mut Canvas, hud: &Hud, view: &View) {
+    const BOMB_ICON_EXTRA_OFFSET: i32 = 5;
+    let player = hud.player;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    let (Some(remote), Some(timed)) = (
+        crate::ui_art::Anim::of(&player.control_bar, "BombRemote"),
+        crate::ui_art::Anim::of(&player.control_bar, "BombTimed"),
+    ) else {
+        return;
+    };
+    for o in core.objects() {
+        let id = o.actor.id;
+        let Some((_, die, since)) = core.sticky_bomb(id) else {
+            continue;
+        };
+        if o.actor.health <= 0.0
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let Some((origin, width, scale)) = health_region(player, view, id) else {
+            continue;
+        };
+        let steps = |anim: &crate::ui_art::Anim| tick.saturating_sub(since) / anim.delay.max(1);
+        let mut frames = vec![(&remote, remote.frame(0, steps(&remote)))];
+        if let Some(die) = die {
+            let last = timed.images.len() - 1;
+            let seconds = (die.saturating_sub(since) as f32 / 30.0).ceil() as usize;
+            let start = last - seconds.min(last);
+            frames.push((&timed, timed.frame(start, steps(&timed))));
+        }
+        // A timed charge sizes both images from its clock's current frame.
+        let Some([w, h]) = frames
+            .last()
+            .and_then(|(anim, frame)| hud.art(anim.images[*frame]))
+            .map(|r| r.size)
+        else {
+            continue;
+        };
+        let size = (width * 0.65) as i32 as f32;
+        let height = (size / w * h) as i32 as f32;
+        let x = (origin[0] + width * 0.5 - size * 0.5) as i32 as f32;
+        let y = ((origin[1] + 1.5) as i32 + BOMB_ICON_EXTRA_OFFSET) as f32;
+        for (anim, frame) in frames {
+            let Some(region) = hud.art(anim.images[frame]) else {
+                continue;
+            };
+            c.image(
+                [
+                    x * scale[0],
+                    y * scale[1],
+                    size * scale[0],
+                    height * scale[1],
+                ],
+                region.uv,
+                [1.0; 3],
+            );
+        }
     }
 }
 /// `Drawable::drawAmmo` for the local player's selected or moused-over object: one

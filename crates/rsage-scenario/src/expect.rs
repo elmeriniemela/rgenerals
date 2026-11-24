@@ -41,6 +41,10 @@ pub struct Expectation {
     /// `Drawable::drawHealing` shows the healing (repair wrench) icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub healing_icon: Option<bool>,
+    /// A StickyBombUpdate charge as `Drawable::drawBombed` shows it over its target:
+    /// [target, whole seconds left on a timed charge's countdown (0 for a remote one)].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge: Option<[u32; 2]>,
     /// Exactly these logic-set model conditions (`World::model_flags`), for example
     /// `DOCKING`, `CARRYING` or `EXPLODED_FLAILING`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -294,6 +298,17 @@ impl Checker {
                     && e.slot.is_none_or(|s| object.current_slot() == s)
                     && e.healing_icon
                         .is_none_or(|h| world.core().healing_icon(e.object) == h)
+                    && e.charge.is_none_or(|[target, seconds]| {
+                        world
+                            .core()
+                            .sticky_bomb(e.object)
+                            .is_some_and(|(t, die, _)| {
+                                let now = world.core().tick();
+                                t == target
+                                    && die.map_or(0, |d| d.saturating_sub(now).div_ceil(30))
+                                        == seconds
+                            })
+                    })
                     && e.button.as_ref().is_none_or(|[name, want]| {
                         world.core().command_button(name).is_some_and(|b| {
                             format!("{:?}", world.core().command_availability(e.object, b)) == *want
@@ -349,6 +364,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.ammo_pips.is_some()
                 || e.subobjects.is_some()
                 || e.healing_icon.is_some()
+                || e.charge.is_some()
                 || e.button.is_some()
                 || e.flags.is_some()
                 || e.dead.is_some()

@@ -95,6 +95,14 @@ pub struct Delivery {
     pub turn_time: f32,
     /// The transport's `DoorDelay` in frames.
     pub door_delay: u32,
+    /// `StartAtPreferredHeight` (default true) and `StartAtMaxSpeed`.
+    #[serde(default)]
+    pub start_at_preferred_height: bool,
+    #[serde(default)]
+    pub start_at_max_speed: bool,
+    /// `ExitPitchRate` (radians per frame).
+    #[serde(default)]
+    pub exit_pitch_rate: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

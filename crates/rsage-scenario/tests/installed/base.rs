@@ -134,6 +134,36 @@ fn dozer_repair_shows_the_wrench() {
     }));
 }
 
+/// A dozer ordered to repair while it builds keeps the build as a pending task
+/// (DozerAIUpdate::newTask): the site pauses while the damaged plant is repaired, the
+/// repair ends once canRepairObject fails at full health, and getMostRecentCommand sends
+/// the dozer back to finish the site.
+#[test]
+fn dozer_repair_interrupts_and_resumes_its_build() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, 1, "AmericaVehicleDozer", [500.0, 400.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [600.0, 600.0, 40.0]],
+        ],
+        "initial_health": [[2, 50]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [600.0, 300.0, 0.0], "angle": 0.0}],
+            [300, 1, {"type": "do_repair", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "The new plant is half built", "unit": "AmericaPowerPlant", "construction": 54.33327},
+            {"tick": 700, "object": 2, "see": "The dozer repairs the damaged plant", "health": 534.7969, "healing_icon": true},
+            {"tick": 1000, "object": 3, "see": "while the site waits", "construction": 54.33327},
+            {"tick": 1200, "object": 2, "see": "The plant is whole", "health": 800},
+            {"tick": 1240, "object": 1, "see": "and the dozer heads back to its site", "state": "AI_MOVE_TO"},
+            {"tick": 1550, "object": 3, "see": "It resumes building", "construction": 65.66658},
+            {"tick": 1700, "object": 3, "see": "and finishes the plant", "construction": -1.0, "power": 10},
+        ],
+    }));
+}
+
 /// Bomb Trucks blow up a GLA Barracks: a hole remains, and after 20 seconds a Worker
 /// rises from it and rebuilds the Barracks.
 #[test]

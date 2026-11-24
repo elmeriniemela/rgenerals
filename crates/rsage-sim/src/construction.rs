@@ -101,7 +101,12 @@ pub struct Task {
 pub struct Report {
     pub players: BTreeMap<u32, Player>,
     pub sites: BTreeMap<u32, Site>,
+    /// Each dozer's most recently ordered task (`getMostRecentCommand`), which its
+    /// primary machine works on.
     pub tasks: BTreeMap<u32, Task>,
+    /// The dozer's other pending task (`m_task`), taken up when the first is done.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending: BTreeMap<u32, Task>,
 }
 #[derive(Debug, Clone)]
 pub struct System {
@@ -293,7 +298,8 @@ impl System {
             }
         }
         word(self.report.tasks.len() as u32);
-        for (&id, t) in &self.report.tasks {
+        word(self.report.pending.len() as u32);
+        for (&id, t) in self.report.tasks.iter().chain(&self.report.pending) {
             for v in [
                 id,
                 t.target,

@@ -430,8 +430,10 @@ fn raptor_force_fire_sortie() {
     }));
 }
 
-/// The Supply Drop Zone calls a cargo plane every two minutes; six crates parachute onto
-/// it and pay out.
+/// The Supply Drop Zone calls a cargo plane every two minutes; six crates parachute toward
+/// it (ParachuteDirectly, ultra-accurate) and pay out on landing. The last canopy opens
+/// within its 2D CloseEnoughDist of the zone, so its move ends at once and the cargo
+/// plane's speed carries it past the pad.
 #[test]
 fn supply_drop_zone() {
     play(json!({
@@ -442,7 +444,8 @@ fn supply_drop_zone() {
         ],
         "expect": [
             {"tick": 3599, "object": 1, "see": "The first timer has not run out yet", "money": 5000},
-            {"tick": 4600, "object": 1, "see": "All six crates landed on the zone and paid $250 each", "money": 6500},
+            {"tick": 4600, "object": 1, "see": "Five crates landed on the zone and paid $250 each", "money": 6250},
+            {"tick": 4600, "object": 14, "see": "The last crate lies beyond the pad", "near": [1000, 1061], "within": 5},
         ],
     }));
 }
@@ -615,17 +618,18 @@ fn veteran_comanche_pilot_parachutes_down() {
         ],
         "expect": [
             {"tick": 1600, "object": 1, "see": "The Comanche is a veteran", "level": 1},
-            {"tick": 1990, "object": 49, "see": "Its veteran pilot hangs under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 48, "altitude": 82.4, "near": [1154, 477], "within": 2},
-            {"tick": 2132, "object": 48, "see": "The parachute is nearly down", "unit": "AmericaParachute", "altitude": 2.3},
-            {"tick": 2170, "object": 48, "see": "On landing the parachute is gone", "removed": true},
-            {"tick": 2170, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1154, 477], "within": 2, "health": 120.00001},
+            {"tick": 2000, "object": 49, "see": "Its veteran pilot is thrown up under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 48, "altitude": 104.1, "near": [1185, 498], "within": 2},
+            {"tick": 2060, "object": 48, "see": "The open parachute steers to a clear spot", "unit": "AmericaParachute", "state": "AI_MOVE_TO", "altitude": 85.1},
+            {"tick": 2220, "object": 48, "see": "and sinks at its SpeedLimitZ", "state": "AI_IDLE", "altitude": 2.7},
+            {"tick": 2229, "object": 48, "see": "On landing the parachute dies", "health": 0},
+            {"tick": 2229, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1175, 495], "within": 2, "health": 120.00001},
         ],
     }));
     assert_eq!(
         sounds,
         vec![
             (1924, 1, "SoundDeathLoop".into(), Some(true)),
-            (2007, 49, "ParachuteOpenSound".into(), None),
+            (1992, 49, "ParachuteOpenSound".into(), None),
             (2076, 1, "SoundDeathLoop".into(), Some(false)),
         ]
     );
@@ -945,10 +949,10 @@ fn fuel_air_bomb_detonates_over_its_target() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 250, "object": 910, "see": "The bomb is away, short of the target", "unit": "DaisyCutterBomb", "near": [1523, 737], "within": 2},
-            {"tick": 325, "object": 910, "see": "and carries the B-52's speed over it", "near": [1620, 999], "within": 2},
-            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1631, 1029], "within": 2, "health": 1},
-            {"tick": 364, "object": 911, "see": "and dies at its own target height", "health": 0},
+            {"tick": 270, "object": 910, "see": "The bomb is still aboard, short of the target", "unit": "DaisyCutterBomb", "inside": 909, "near": [1600, 937], "within": 2},
+            {"tick": 300, "object": 910, "see": "Dropped, it carries the B-52's speed over the target", "near": [1631, 1020], "within": 2},
+            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1640, 1045], "within": 2, "health": 1},
+            {"tick": 356, "object": 911, "see": "and dies at its own target height", "health": 0},
             {"tick": 380, "object": 902, "see": "Only its midpoint flame has singed the Ranger", "health": 172.5},
             {"tick": 400, "object": 902, "see": "which kills it", "dead": true},
             {"tick": 400, "object": 903, "see": "and the Crusader", "dead": true},
@@ -998,9 +1002,9 @@ fn leaflet_drop_disables_enemies() {
             [1301, 2, {"type": "do_move_to", "position": [1650.0, 1400.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 375, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
-            {"tick": 375, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1629, 1023], "within": 2},
-            {"tick": 377, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
+            {"tick": 345, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
+            {"tick": 345, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1638, 1041], "within": 2},
+            {"tick": 347, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
             {"tick": 800, "object": 903, "see": "Disabled, the Crusader ignores the move order", "state": "AI_IDLE", "near": [1655, 1005], "within": 1},
             {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
             {"tick": 1300, "object": 903, "see": "Ending the disable does not replay the rejected order", "state": "AI_IDLE"},
@@ -1011,8 +1015,9 @@ fn leaflet_drop_disables_enemies() {
 }
 
 /// The Command Center's General's strike powers through their buttons: one A-10
-/// strafes past the target and its missiles kill an enemy Ranger and Crusader there, a Paradrop lands five
-/// Rangers by parachute and a Daisy Cutter kills a Crusader.
+/// strafes toward the target and its missiles kill an enemy Ranger and Crusader there, a
+/// Paradrop lands five Rangers by parachute and a Daisy Cutter kills a Crusader. Each
+/// plane flies its DeliverPayloadAIUpdate approach on its own locomotor and physics.
 #[test]
 fn command_center_strike_powers() {
     let promote = json!({
@@ -1046,15 +1051,14 @@ fn command_center_strike_powers() {
         "expect": [
             {"tick": 200, "object": 910, "see": "The A-10 flies in", "unit": "AmericaJetA10Thunderbolt"},
             {"tick": 200, "object": 912, "see": "Paradropped Rangers descend", "unit": "AmericaInfantryRanger", "inside": 913},
-            {"tick": 200, "object": 924, "see": "The B-52 has dropped its bomb", "unit": "DaisyCutterBomb"},
-            {"tick": 300, "object": 910, "see": "Outside DiveStartDistance the A-10 holds fire", "shots": 0},
-            {"tick": 380, "object": 910, "see": "then strafes from the target forward until DiveEndDistance", "shots": 28},
-            {"tick": 430, "object": 910, "see": "and stops", "shots": 28},
-            {"tick": 390, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
-
-            {"tick": 400, "object": 902, "see": "They kill it", "dead": true},
-            {"tick": 410, "object": 903, "see": "and the Crusader", "dead": true},
-            {"tick": 380, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
+            {"tick": 200, "object": 925, "see": "The B-52's bomb has already become its gas", "unit": "DaisyCutterGas"},
+            {"tick": 288, "object": 910, "see": "Outside DiveStartDistance the A-10 holds fire", "shots": 0},
+            {"tick": 352, "object": 910, "see": "then strafes toward the target until DiveEndDistance", "shots": 23},
+            {"tick": 430, "object": 910, "see": "and stops", "shots": 23},
+            {"tick": 340, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
+            {"tick": 360, "object": 902, "see": "They kill it", "dead": true},
+            {"tick": 380, "object": 903, "see": "and the Crusader", "dead": true},
+            {"tick": 280, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
             {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
         ],
     }));
@@ -1146,9 +1150,10 @@ fn moab_homes_onto_its_target() {
         "expect": [
             {"tick": 100, "object": 901, "see": "The Strategy Center researches the MOAB ($4000)", "queued": 1, "money": 6000},
             {"tick": 2050, "object": 910, "see": "A B-3 flies the Daisy Cutter run", "unit": "AmericaJetB3"},
-            {"tick": 2000, "object": 911, "see": "It has let go of a MOAB", "unit": "MOAB", "near": [1498.0, 355.0], "within": 2},
-            {"tick": 2050, "object": 911, "see": "which homes onto the drop point as it falls", "near": [1598.0, 497.0], "within": 2},
-            {"tick": 2150, "object": 904, "see": "The blast destroys the Crusader", "removed": true},
+            {"tick": 1980, "object": 911, "see": "The MOAB is still aboard", "unit": "MOAB", "inside": 910},
+            {"tick": 2000, "object": 911, "see": "It has been let go", "near": [1552.0, 429.0], "within": 2},
+            {"tick": 2030, "object": 911, "see": "and homes onto the drop point as it falls", "near": [1605.0, 506.0], "within": 2},
+            {"tick": 2100, "object": 904, "see": "The blast destroys the Crusader", "removed": true},
         ],
     }));
 }

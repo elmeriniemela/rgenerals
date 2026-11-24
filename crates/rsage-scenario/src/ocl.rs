@@ -159,6 +159,9 @@ fn delivery(fields: &[Entry]) -> Delivery {
             "TERTIARY" => Some(2),
             _ => None,
         }),
+        start_at_preferred_height: boolean(fields, "StartAtPreferredHeight", true),
+        start_at_max_speed: boolean(fields, "StartAtMaxSpeed", false),
+        exit_pitch_rate: real(fields, "ExitPitchRate", 0.0),
         ..Default::default()
     }
 }

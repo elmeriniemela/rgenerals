@@ -872,8 +872,8 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
 
 /// Modules a world system ports from the template's data rather than through the
 /// module itself: special powers (`special_power_spec`), production exits
-/// (`production_spec`), supply registration (the dock hub), payload delivery
-/// (`objects/payload.rs`), bomb height death and crushing.
+/// (`production_spec`), supply registration (the dock hub), bomb height death and
+/// crushing.
 const DELEGATED: &[&str] = &[
     "OCLSpecialPower",
     "CleanupAreaPower",
@@ -885,7 +885,6 @@ const DELEGATED: &[&str] = &[
     "SupplyCenterProductionExitUpdate",
     "SupplyWarehouseCreate",
     "SupplyCenterCreate",
-    "DeliverPayloadAIUpdate",
     "SquishCollide",
 ];
 
@@ -984,6 +983,7 @@ fn ai_update(
         assault: (m.module.name == "AssaultTransportAIUpdate")
             .then(|| real(fields, "MembersGetHealedAtLifeRatio", 0.0)),
         wander: m.module.name == "WanderAIUpdate",
+        deliver: m.module.name == "DeliverPayloadAIUpdate",
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -1139,6 +1139,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 damage_percent: real(fields, "DamagePercentToUnits", 0.0),
                 burned_death: boolean(fields, "BurnedDeathToUnits", true),
                 mux: die_mux(fields)?,
+                data: rsage_sim::objects::payload::ParachuteData {
+                    open_distance: real(fields, "ParachuteOpenDist", 0.0),
+                    low_altitude_damping: real(fields, "LowAltitudeDamping", 0.2),
+                    ..Default::default()
+                },
             },
             "ProductionUpdate" => ModuleData::Production { tag },
             "SpawnBehavior" if one_shot_spawn(fields).is_none() => ModuleData::Spawner {
@@ -1884,6 +1889,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         exit_paths: int(fields, "NumberOfExitPaths", 1),
                         go_aggressive: boolean(fields, "GoAggressiveOnExit", false),
                         keep_velocity: boolean(fields, "KeepContainerVelocityOnExit", false),
+                        exit_pitch_rate: real(fields, "ExitPitchRate", 0.0),
                         orient_like_container: boolean(fields, "OrientLikeContainerOnExit", false),
                         reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),
                         exit_bones: vec![],
@@ -2164,6 +2170,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "HackInternetAIUpdate"
             | "DeployStyleAIUpdate"
             | "WanderAIUpdate"
+            | "DeliverPayloadAIUpdate"
             | "AssaultTransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).
@@ -2262,6 +2269,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         armor_sets,
         modules,
         kind_of: thing.kind_of().to_vec(),
+        // PARA_MAN comes from the model (lib.rs).
+        para_man: None,
         // StealthUpdate's constructor sets CAN_STEALTH when InnateStealth (default Yes).
         can_stealth: thing.behaviors.iter().any(|m| {
             m.module.name == "StealthUpdate" && boolean(&m.module.fields, "InnateStealth", true)

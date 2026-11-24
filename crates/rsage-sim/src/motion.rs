@@ -122,6 +122,8 @@ pub struct Motion {
     requested_victim: u32,
     is_approach_path: bool,
     precise_air_movement: bool,
+    /// The current locomotor's UltraAccurate alone (an opened parachute's landing).
+    ultra_accurate: bool,
     /// The current locomotor's NO_SLOW_DOWN_AS_APPROACHING_DEST (contact attack paths).
     no_slow_down: bool,
     /// AIInternalMoveToState::onEnter's startMoveSound calls (presentation only).
@@ -132,6 +134,11 @@ impl Motion {
     /// AllowInvalidPosition + UltraAccurate: no airborne destination adjustment.
     pub fn set_precise_air_movement(&mut self, on: bool) {
         self.precise_air_movement = on;
+    }
+    /// `Locomotor::setUltraAccurate` on the current locomotor: a move started now
+    /// does not adjust its destination. A newly chosen locomotor clears it.
+    pub fn set_ultra_accurate(&mut self, on: bool) {
+        self.ultra_accurate = on;
     }
     pub fn allows_invalid_position(&self) -> bool {
         self.precise_air_movement
@@ -169,6 +176,7 @@ impl Motion {
             requested_victim: 0,
             is_approach_path: false,
             precise_air_movement: false,
+            ultra_accurate: false,
             no_slow_down: false,
         }
     }
@@ -242,6 +250,9 @@ impl Motion {
     pub fn hash_state(&self, crc: &mut Crc) {
         if self.precise_air_movement {
             crc.update(b"precise-air-movement");
+        }
+        if self.ultra_accurate {
+            crc.update(b"ultra-accurate");
         }
         crc.update(&[u8::from(self.close_enough_3d)]);
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
@@ -328,10 +339,16 @@ impl Motion {
         self.max_speed = max_speed;
         self.works_when_dead = works_when_dead;
         self.no_slow_down = false;
+        self.ultra_accurate = false;
     }
     /// The current locomotor's `getMaxSpeedForCondition`.
     pub fn set_max_speed(&mut self, max_speed: f32) {
         self.max_speed = max_speed;
+    }
+    /// `Locomotor::setCloseEnoughDist` and `setCloseEnoughDist3D`.
+    pub fn set_close_enough(&mut self, distance: f32, three_d: bool) {
+        self.close_enough = distance;
+        self.close_enough_3d = three_d;
     }
     pub fn set_close_enough_3d(&mut self, on: bool) {
         self.close_enough_3d = on;
@@ -516,10 +533,14 @@ impl Motion {
         if !self.blocked_and_stuck {
             self.destroy_path();
         }
-        self.retry_path = false;
-        if self.mover.airborne && self.precise_air_movement {
+        // canComputeQuickPath: a mover that can fly and is not doing ground movement
+        // (its current locomotor is an air one) flies straight.
+        if self.mover.airborne
+            && self.mover.surfaces & crate::pathfinding::LOCOMOTORSURFACE_AIR != 0
+        {
             return self.compute_quick_path(ctx, destination);
         }
+        self.retry_path = false;
         if !ctx.finder.in_maximum_extent(destination) && !ctx.finder.in_maximum_extent(ctx.position)
         {
             // Starting off the map: no pathfinding, just a straight path.
@@ -871,7 +892,7 @@ impl Motion {
         self.desired_speed = speed;
         self.path_extra_distance = extra;
         st.adjusts_destination = last && !self.mover.airborne;
-        if st.adjusts_destination && !self.precise_air_movement {
+        if st.adjusts_destination && !self.precise_air_movement && !self.ultra_accurate {
             let mut goal = st.goal;
             if !ctx
                 .finder
@@ -1166,7 +1187,7 @@ impl MoveState {
         self.try_one_more_repath = true;
         m.starting_move();
         // A motive physics object would set MOVING/CLIMBING (presentation only).
-        if self.adjusts_destination && !m.precise_air_movement {
+        if self.adjusts_destination && !m.precise_air_movement && !m.ultra_accurate {
             let mut goal = self.goal;
             if !ctx
                 .finder

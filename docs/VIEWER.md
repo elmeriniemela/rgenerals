@@ -473,8 +473,14 @@ healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpo
 the local player's ammo and container pips (`getContainerPipsToShow`: green for
 infantry, blue for other riders) under the selected or moused-over health bar, and
 the veterancy chevron (SCVeter1-3) of every visible ranked object, last. Battle plan
-icons are disabled for multiplayer in the original too. The timed and remote charge
-icons, emoticons and captions are not drawn. A container's EXIT_CONTAINER buttons and
+icons are disabled for multiplayer in the original too. `Drawable::drawBombed` draws over
+every visible charge with a target (StickyBombUpdate) on the charge's own health box. A
+remote charge shows the blinking BombRemote light. A timed one adds the BombTimed clock
+over it, starting at the whole seconds left (at most its last frame) and stepping once a
+second. Both are 65% of the box wide, sized from the clock's frame, 5 pixels below the
+box's middle. Evidence: the `charge` expectation of
+`abilities::burton_timed_charge_counts_down_over_its_target` and `ui_art::tests`.
+Emoticons and captions are not drawn. A container's EXIT_CONTAINER buttons and
 the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject`).
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only

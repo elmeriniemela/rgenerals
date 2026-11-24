@@ -1233,13 +1233,28 @@ impl World {
         }
         let booby =
             self.templates[self.objects[ci].as_ref().unwrap().template].is_kind_of("BOOBY_TRAP");
+        // LifetimeUpdate::getDieFrame makes a timed bomb.
+        let die = self
+            .lifetime_handle(charge)
+            .map_or(0, |h| self.scheduler.modules()[h].next_frame());
+        let now = self.tick;
         let o = self.objects[ci].as_mut().unwrap();
         o.sticky_target = Some(target);
+        o.sticky_frames = (die, now);
         o.producer = target;
         let _ = self.set_position(charge, position);
         if booby && let Some(ti) = self.index(target) {
             self.objects[ti].as_mut().unwrap().booby_trapped = true;
         }
+    }
+    /// `Drawable::drawBombed`'s view of a StickyBombUpdate: its living target, the
+    /// detonation frame of a timed bomb (None for a remote charge) and the frame the
+    /// bomb was set.
+    pub fn sticky_bomb(&self, id: u32) -> Option<(u32, Option<u32>, u32)> {
+        let o = self.object(id)?;
+        let target = o.sticky_target.filter(|&t| self.object(t).is_some())?;
+        let (die, since) = o.sticky_frames;
+        Some((target, (die > 0).then_some(die), since))
     }
     fn sticky_data(&self, index: usize) -> Option<StickyData> {
         self.objects[index]

@@ -241,33 +241,62 @@ also absent.
 
 ## Payload delivery
 
-`objects/payload.rs` ports the `DeliverPayload` nugget and `DeliverPayloadAIUpdate`'s
-states (approach, delivering, consider new approach, recover from off map, head off map),
+`objects/payload.rs` ports the `DeliverPayload` nugget, `DeliverPayloadAIUpdate`,
 `ParachuteContain`, `HeightDieUpdate`, and weapons fired by name
 (`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, the `FireWeapon` nugget). Stock
-Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. The B-52's
-`TransportContain` releases a payload facing like it (`OrientLikeContainerOnExit`) with
-its velocity times the payload's mass as a motive force (`KeepContainerVelocityOnExit`;
-the kinematic flight's frame movement), so a Fuel Air bomb or Leaflet canister glides on
-to the target. `HeightDieUpdate` kills its object, after InitialDelay and outside any
-container, once it is below TargetHeight above the terrain (with
-TargetHeightIncludesStructures, the bridge deck under it or the tallest structure within
-its bounding circle) and, with OnlyWhenMovingDown, lower than last frame;
+Paradrop, Daisy Cutter/MOAB, A-10 missile and supply-crate runs deliver through them.
+The transport flies on its own locomotor and physics: it starts at its preferred height
+(StartAtPreferredHeight) and, with StartAtMaxSpeed, at full speed. Its state machine
+issues AI moves:
+approach `moveTo` (failing if the AI idles), deliver (DOOR_1 opening, DoorDelay, then
+one exit per DropDelay), consider a new approach `2.2 × minTurnRadius` ahead, recover
+from off the map at the closest edge point, and head off map (self-destruct, or fly
+1.2 extent diagonals ahead, ultra-accurate, refusing commands, killed when it must turn
+back). Each exit gets DropVariance and DropOffset. A parachute with ParachuteDirectly
+gets the delivery target as its landing override; any other item with an AI moves to
+the transport's `moveTo`. Items carry the transport's velocity with
+InheritTransportVelocity. A visible payload gets the transport's velocity times its
+mass as a motive force and ExitPitchRate times its center of mass offset as a pitch
+rate. Payloads with `Locomotor = SET_NORMAL None` ignore the move ("a lot of bombs don't
+have locomotors"). `TransportContain` releases a rider facing like the container
+(`OrientLikeContainerOnExit`) and, with `KeepContainerVelocityOnExit`, with the
+container's velocity times the rider's mass as a motive force and ExitPitchRate times
+its center of mass offset as a pitch rate. So a Fuel Air bomb or Leaflet canister glides
+on to the target and pitches down. `HeightDieUpdate` kills its object, after
+InitialDelay and outside any container, once it is below TargetHeight above the terrain
+(with TargetHeightIncludesStructures, the bridge deck under it or the tallest structure
+within its bounding circle) and, with OnlyWhenMovingDown, lower than last frame;
 SnapToGroundOnDeath (or being below the terrain) puts it on the ground. The Fuel Air
 bomb dies 50 above the ground; its gas, created there, dies at 40 and its
 SlowDeathBehavior detonates. Evidence: `aircraft::fuel_air_bomb_detonates_over_its_target`.
-Not ported: the exit pitch rate (`ExitPitchRate`) and
-DestroyAttachedParticlesAtHeight (presentation). Subset: flight is
-kinematic (the transport's locomotor speed, turn rate and preferred height, no physics,
-banking or dives), parachutes descend at the locomotor's speeds without sway or sway bones,
-temp weapons deal blast damage at once. `update`'s dive logic runs after the states:
-within DiveStartDistance (2D) of the target the transport is diving until
-DiveEndDistance (3D) and, while its frame movement climbs under 5, temporarily locks
-StrafingWeaponSlot and fires it when ready at a point sweeping from the target ahead
-by the dive ratio (the A-10's Vulcan). The kinematic flight does not descend
-(setUsePreciseZPos). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
-StrafeWeaponFX and the delivery decal. Delivered objects set the
-`SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
+`update`'s dive logic runs before the AI: within DiveStartDistance (2D) of the target
+the transport is diving until DiveEndDistance (3D) with a precise Z position. While its
+physics velocity climbs under 5 it temporarily locks StrafingWeaponSlot and fires it
+when ready, at a point sweeping from the target ahead by the dive ratio (the A-10's
+Vulcan). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
+DestroyAttachedParticlesAtHeight, StrafeWeaponFX, the delivery decal and
+UseSpawnRallyPoint (only a non-USA reinforcement pad sets it). Temp weapons deal blast
+damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (see
+[SCRIPTS](SCRIPTS.md#faction-script-calls)).
+
+`ParachuteContain::update` holds while the canopy is aboard. It fudges a start height
+less than two ParachuteOpenDist above the ground. It opens once the canopy has moved
+ParachuteOpenDist from there; the test is `fabs`, so an ejected pilot thrown upward
+opens on the way up. On opening it plays ParachuteOpenSound and moves the canopy's AI to
+the landing override, ultra-accurate and without destination adjustment, or else to a
+clear spot within 100 (`findPositionAround`). Each frame it chooses the free-fall or
+parachute locomotor set (FreeFallLocomotor brakes at 0, which the original accepts).
+After opening, the landing override's 2D CloseEnoughDist is 10. The canopy sways on the
+locomotor's pitch/roll stiffness and damping, from random PitchRateMax/RollRateMax
+rates, damped by LowAltitudeDamping once the rider is within 20 of the ground. The sway
+is the drawable instance matrix (`calcSwayMtx`) of the canopy, about its PARA_COG, and
+of the held rider. The rider hangs from PARA_ATTCH by its PARA_MAN, clamped above the
+ground; both are pristine default-model bones, and the per-condition model is ignored.
+An empty canopy dies. The ground collision (`onCollide(NULL)`) releases the rider and
+kills the canopy (its SlowDeathBehavior sinks it). `onRemoving` places the rider. The
+rider hunts for a skirmish AI and idles for a human. It dies off the map or on a cliff,
+water or impassable cell; without water surfaces, the DEATH_FLOODED landing
+(KillWhenLandingInWaterSlop) is that water-cell kill.
 `ParachuteContain::onContaining` gives the rider `FREEFALL`; opening the canopy
 replaces it with `PARACHUTING` on rider and parachute. Removal on landing clears
 both rider conditions. If an airborne canopy dies, `ParachuteContain::onDie`
@@ -288,7 +317,8 @@ Comanche's pilot through the two descent phases and ground release;
 Evidence: source-derived with stock-data `play` tests
 `aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
 Command Center buttons; the A-10's missiles fly at the target's given height, which
-the original's GUI takes from the terrain) and `aircraft::leaflet_drop_disables_enemies`.
+the original's GUI takes from the terrain), `aircraft::leaflet_drop_disables_enemies`
+and `aircraft::supply_drop_zone`.
 
 `SmartBombTargetHomingUpdate` retains the delivery target and, each frame, multiplies
 the bomb's horizontal distance from it by `CourseCorrectionScalar` (stock MOAB
@@ -348,7 +378,10 @@ the visual EMP state.
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's
-cargo plane delivers crates onto it. `CrateCollide`: a crate on the ground (or touching a
+cargo plane delivers crates onto it. The crates' canopies steer to the zone
+(ParachuteDirectly). One that opens within its 2D CloseEnoughDist of the zone ends its
+move at once and drifts on the plane's speed, so in `aircraft::supply_drop_zone` the
+last of six crates lands beyond the pad. `CrateCollide`: a crate on the ground (or touching a
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
 `HealCrateCollide` or `VeterancyCrateCollide`, then goes. Crates from `CreateCrateDie` use the
 same modules. `DeletionUpdate` destroys its object at the random wake. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.

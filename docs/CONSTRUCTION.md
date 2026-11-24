@@ -181,6 +181,16 @@ Ranger chips at the replacement power plant; the idle dozer repairs it back to 8
 at 16 health per second, including while it is still under fire. In play, right click a
 damaged friendly structure with a dozer selected.
 
+A dozer holds a build and a repair task at once (`m_task[]`), as `DozerAIUpdate` does.
+A new task cancels a pending one of the same kind, which idles the dozer. A repair
+ordered while building idles the dozer only without a current task. The build waits
+(its site pauses) while the newest order, the repair, is worked on. The update cancels
+the repair once `canRepairObject` fails: the target is whole, dead, hostile or under
+construction. So the "DOZER:RepairComplete" branch is reached only in the same frame.
+The primary idle state then takes up the most recent remaining command
+(`getMostRecentCommand`) when the AI is idle. Repairing borrows ACTIVELY_CONSTRUCTING.
+Evidence: `base::dozer_repair_interrupts_and_resumes_its_build`.
+
 ### Original path and implemented subset
 
 | Step | Source | Rust |
@@ -191,9 +201,8 @@ damaged friendly structure with a dozer selected.
 | Heal | `DozerActionDoActionState` (repair), `attemptHealingFromSoleBenefactor`, `ActiveBody::attemptHealing` | `heal_from_sole_benefactor` |
 | Bored repair | `DozerPrimaryIdleState::update`, `findObjectToRepair` | `update_dozer_idle`, `find_object_to_repair` |
 
-Not ported: bridges (their towers and scaffolds), repairing while a build task is pending
-(recorded as a boundary), the mine-clearing branch of the bored search, repair sounds and
-model conditions, shroud checks, and the other dozer types' tasks.
+Not ported: bridges (their towers and scaffolds), the mine-clearing branch of the bored
+search, shroud checks, and the other dozer types' tasks.
 
 ## Clearing the footprint
 

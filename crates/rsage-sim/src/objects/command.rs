@@ -91,8 +91,7 @@ impl World {
                 if !spec.buildable {
                     return Availability::Hidden;
                 }
-                let busy = button.command == "DOZER_CONSTRUCT"
-                    && c.report.tasks.get(&id).is_some_and(|t| !t.repair);
+                let busy = button.command == "DOZER_CONSTRUCT" && self.build_task_pending(id);
                 if busy
                     || (button.command == "UNIT_BUILD" && maxed)
                     || !self.prerequisites_met(player, thing)

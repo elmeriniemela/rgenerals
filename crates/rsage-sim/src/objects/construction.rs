@@ -78,6 +78,7 @@ impl World {
                 players,
                 sites: Default::default(),
                 tasks: Default::default(),
+                pending: Default::default(),
             },
             restricted: restricted.into(),
             map_width: width,
@@ -683,17 +684,7 @@ impl World {
         })
     }
     fn new_build_task(&mut self, id: u32, site: u32) {
-        if self
-            .construction
-            .as_ref()
-            .unwrap()
-            .report
-            .tasks
-            .get(&id)
-            .is_some_and(|t| t.target != 0)
-        {
-            self.cancel_build_task(id);
-        }
+        self.cancel_task_kind(id, false);
         let dock = self.find_build_dock(id, site);
         let position = self.object(site).unwrap().position;
         self.construction
@@ -713,7 +704,7 @@ impl World {
             end[1] += dy / length * 50.0;
         }
         self.exit_supply_truck_state(id);
-        self.construction.as_mut().unwrap().report.tasks.insert(
+        self.insert_task(
             id,
             build::Task {
                 target: site,
@@ -726,6 +717,47 @@ impl World {
                 repair: false,
             },
         );
+    }
+    /// `newTask`'s "handle getting two tasks": a pending task of the same kind is
+    /// cancelled (`cancelTask`, which idles the dozer).
+    fn cancel_task_kind(&mut self, id: u32, repair: bool) {
+        let report = &self.construction.as_ref().unwrap().report;
+        let same = |t: &build::Task| t.repair == repair && t.target != 0;
+        if report.pending.get(&id).is_some_and(same) {
+            self.construction
+                .as_mut()
+                .unwrap()
+                .report
+                .pending
+                .remove(&id);
+            if let Some(i) = self.index(id) {
+                self.objects[i].as_mut().unwrap().conditions.constructing = false;
+            }
+            self.build_idle(id);
+        } else if report.tasks.get(&id).is_some_and(same) {
+            self.cancel_build_task(id);
+        }
+    }
+    /// `newTask` records the order and resets the primary machine: the newest order is
+    /// the most recent command, and the task being worked on waits as the other one.
+    fn insert_task(&mut self, id: u32, task: build::Task) {
+        let report = &mut self.construction.as_mut().unwrap().report;
+        if let Some(mut old) = report.tasks.insert(id, task)
+            && old.target != 0
+        {
+            old.stage = Stage::Idle;
+            old.subtask = 0;
+            report.pending.insert(id, old);
+        }
+    }
+    /// `isTaskPending(DOZER_TASK_BUILD)`.
+    pub(super) fn build_task_pending(&self, id: u32) -> bool {
+        self.construction.as_ref().is_some_and(|c| {
+            [c.report.tasks.get(&id), c.report.pending.get(&id)]
+                .into_iter()
+                .flatten()
+                .any(|t| !t.repair && t.target != 0)
+        })
     }
     fn find_build_dock(&mut self, id: u32, site: u32) -> [f32; 3] {
         let me = self.object(id).unwrap().position;
@@ -822,9 +854,14 @@ impl World {
         self.complete_build_task(id);
         self.build_idle(id);
     }
+    /// `internalTaskComplete` of the task being worked on; the primary machine then takes
+    /// up the other pending task once the AI is idle.
     fn complete_build_task(&mut self, id: u32) {
         if let Some(c) = &mut self.construction {
             c.report.tasks.remove(&id);
+            if let Some(next) = c.report.pending.remove(&id) {
+                c.report.tasks.insert(id, next);
+            }
         }
         if let Some(i) = self.index(id) {
             self.objects[i].as_mut().unwrap().conditions.constructing = false;
@@ -862,10 +899,26 @@ impl World {
             self.cancel_build_task(id);
             return;
         }
+        // DozerAIUpdate::update: the current repair is cancelled once canRepairObject
+        // fails (the target is whole, dead, hostile or under construction).
+        if task.repair
+            && task.stage != Stage::Idle
+            && !self.can_repair_object(self.objects[index].as_ref().unwrap(), goal)
+        {
+            self.cancel_build_task(id);
+            return;
+        }
         let mut task = task;
         match task.stage {
             Stage::Idle => {
-                if task.order_frame > 0 {
+                // isBuildMostImportant / isRepairMostImportant: only an idle AI.
+                let idle = self.objects[index]
+                    .as_ref()
+                    .unwrap()
+                    .ai
+                    .as_ref()
+                    .is_some_and(|ai| ai.is_idle());
+                if task.order_frame > 0 && idle {
                     task.stage = Stage::Pick;
                 }
             }
@@ -1191,20 +1244,36 @@ impl World {
         }
         best.map(|(other, _)| other)
     }
-    /// `aiRepair` -> `DozerAIUpdate::privateRepair` -> `newTask(DOZER_TASK_REPAIR)`.
+    /// `aiRepair` -> `DozerAIUpdate::aiDoCommand(AICMD_REPAIR)`: without a current task
+    /// the dozer idles, then `privateRepair` -> `newTask(DOZER_TASK_REPAIR)`. A build
+    /// task being worked on waits until the repair is done.
     pub(super) fn repair_object(&mut self, id: u32, target: u32, source: CommandSource) {
-        let Some(me) = self.object(id) else { return };
-        if me.dozer_idle_since.is_none() || !self.dozer_command_allowed(id, source) {
+        let Some(index) = self.index(id) else { return };
+        if self.objects[index]
+            .as_ref()
+            .unwrap()
+            .dozer_idle_since
+            .is_none()
+        {
             return;
         }
-        let Some(goal) = self.object(target) else {
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .conditions
+            .constructing = false;
+        if !self.dozer_command_allowed(id, source) || self.object(target).is_none() {
             return;
-        };
+        }
+        if !self.build_task_current(id) {
+            self.build_idle(id);
+        }
+        let (me, goal) = (self.object(id).unwrap(), self.object(target).unwrap());
         // canAcceptNewRepair: already repairing this target.
         let tasks = &self.construction.as_ref().unwrap().report.tasks;
         if tasks
             .get(&id)
-            .is_some_and(|t| t.repair && t.target == target)
+            .is_some_and(|t| t.repair && t.stage != Stage::Idle && t.target == target)
         {
             return;
         }
@@ -1214,16 +1283,7 @@ impl World {
         if self.sole_benefactor(target).is_some_and(|h| h != id) {
             return;
         }
-        if tasks.get(&id).is_some_and(|t| !t.repair && t.target != 0) {
-            self.boundary(
-                id,
-                "repair: ordered while building (task priority not ported)",
-            );
-            return;
-        }
-        if tasks.get(&id).is_some_and(|t| t.target != 0) {
-            self.cancel_build_task(id);
-        }
+        self.cancel_task_kind(id, true);
         let dock = self.find_build_dock(id, target);
         let position = self.object(target).unwrap().position;
         let (dx, dy) = (dock[0] - position[0], dock[1] - position[1]);
@@ -1234,7 +1294,7 @@ impl World {
             end[1] += dy / length * 50.0;
         }
         self.exit_supply_truck_state(id);
-        self.construction.as_mut().unwrap().report.tasks.insert(
+        self.insert_task(
             id,
             build::Task {
                 target,

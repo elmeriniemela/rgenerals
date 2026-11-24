@@ -2029,6 +2029,7 @@ impl Store {
         spec.panic = self.move_spec_for(name, "SET_PANIC")?.map(Box::new);
         spec.supersonic = self.move_spec_for(name, "SET_SUPERSONIC")?.map(Box::new);
         spec.sluggish = self.move_spec_for(name, "SET_SLUGGISH")?.map(Box::new);
+        spec.freefall = self.move_spec_for(name, "SET_FREEFALL")?.map(Box::new);
         spec.upgraded = self
             .move_spec_for(name, "SET_NORMAL_UPGRADED")
             .ok()
@@ -2038,14 +2039,6 @@ impl Store {
     }
     fn move_spec_for(&self, name: &str, set: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
         let thing = self.thing(name)?;
-        // ParachuteContain positions itself; it has no ground mover.
-        if thing
-            .behaviors
-            .iter()
-            .any(|m| m.module.name == "ParachuteContain")
-        {
-            return Ok(None);
-        }
         let Some(loco) = thing
             .locomotors
             .iter()
@@ -2133,7 +2126,22 @@ impl Store {
             panic: None,
             supersonic: None,
             sluggish: None,
+            freefall: None,
         }))
+    }
+    /// One pristine bone position of the default model (`getPristineBonePositions`).
+    pub fn pristine_bone(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        bone: &str,
+    ) -> Result<Option<[f32; 3]>> {
+        let Some(model) = self.default_model(name)? else {
+            return Ok(None);
+        };
+        let path = format!("art/w3d/{}.w3d", model.to_ascii_lowercase());
+        let bones = rsage_assets::w3d::pristine_bones(vfs, &path).unwrap_or_default();
+        Ok(bones.into_iter().find(|(b, _)| b == bone).map(|(_, p)| p))
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition
     /// (template default: sphere, radius/height 1).

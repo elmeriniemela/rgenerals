@@ -18,8 +18,6 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
-| Payload flight is kinematic (no physics, banking or dives); parachutes do not sway | `DeliverPayloadAIUpdate`, `ParachuteContain` | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
-| Dozer repair ordered while a build task is pending (noted), repair conditions | `DozerAIUpdate` | [CONSTRUCTION](CONSTRUCTION.md#dozer-repair) |
 | Victory: NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Bridge destruction and repair on maps with bridges | `BridgeBehavior` | [TERRAIN](TERRAIN.md#bridges) |
 | Saving, loading and replays | `GameState`, `Recorder` | [PLAN](PLAN.md#milestones) |
@@ -29,7 +27,7 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | Camera tracking key (Shift+Ctrl+Alt+T) | `CommandMap.ini`, `LookAtXlat` | [VIEWER](VIEWER.md#playing) |
-| Over-unit icons: the timed and remote charge icons and countdown, script emoticons and captions | `Drawable::drawBombed`, `drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
+| Over-unit icons: script emoticons and captions | `Drawable::drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
 | The double-click guard hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |

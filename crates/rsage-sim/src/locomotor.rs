@@ -286,12 +286,13 @@ impl Definition {
                 self.acceleration,
                 self.damaged_acceleration,
                 self.wander_width,
+                // FreeFallLocomotor brakes at 0 (it never moves).
+                self.braking,
             ]
             .iter()
             .all(|v| v.is_finite() && (0.0..=99_999.0).contains(v))
-            && [self.braking, self.wander_length]
-                .iter()
-                .all(|v| v.is_finite() && (0.000001..=99_999.0).contains(v))
+            && self.wander_length.is_finite()
+            && (0.000001..=99_999.0).contains(&self.wander_length)
     }
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -478,6 +479,17 @@ impl Locomotor {
             self.definition.speed
         };
         Self::capped(speed, self.max_speed_cap)
+    }
+    /// `getPreferredHeight`.
+    pub fn preferred_height(&self) -> f32 {
+        self.definition
+            .air
+            .as_ref()
+            .map_or(0.0, |a| a.preferred_height)
+    }
+    /// `getMaxTurnRate`.
+    pub fn max_turn_rate(&self, damaged: bool) -> f32 {
+        self.turn_rate(damaged)
     }
     /// `setPreferredHeight`.
     pub fn set_preferred_height(&mut self, height: f32) {
