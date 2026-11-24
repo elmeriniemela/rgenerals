@@ -693,9 +693,9 @@ impl World {
         let other_moving = other_ai.is_moving();
         let other_waiting = other_ai.motion().is_some_and(Motion::waiting_for_path);
         let other_moving_away = other_ai.is_moving_away_from(id);
-        let other_idle = other_ai.is_idle();
+        let (other_idle, other_busy) = (other_ai.is_idle(), other_ai.is_busy());
         let ai = self.object(id).unwrap().ai.as_ref().unwrap();
-        let (moving, dead, idle) = (ai.is_moving(), ai.is_dead(), ai.is_idle());
+        let (moving, dead, idle, busy) = (ai.is_moving(), ai.is_dead(), ai.is_idle(), ai.is_busy());
         if !self.ground_movement(id) || !self.ground_movement(other) {
             return false;
         }
@@ -705,7 +705,7 @@ impl World {
                 .is_some_and(|o| o.ability.is_some_and(|a| a.using))
         };
         if moving {
-            // AI_PANIC is not ported: no infantry bounces off others.
+            // AI_PANIC (bouncing infantry) is only entered by the unported TEAM_PANIC.
             if !self.blocked_by(id, other) {
                 return false;
             }
@@ -716,8 +716,8 @@ impl World {
             }
             self.motion_of_mut(id).unwrap().set_blocked(speed);
             if !other_moving_away && self.kind(other, "INFANTRY") && !self.kind(id, "INFANTRY") {
-                // AI_BUSY is not ported.
-                if !using_ability(self, other) {
+                // Patch 1.01: busy units are not told to move out of the way.
+                if !using_ability(self, other) && !other_busy {
                     self.move_away_from_unit(other, id, 0);
                 }
                 return false;
@@ -753,7 +753,7 @@ impl World {
             return false;
         }
         // Two idle units on top of each other: each steps to a free spot nearby.
-        if using_ability(self, id) {
+        if busy || using_ability(self, id) {
             return false;
         }
         if idle {

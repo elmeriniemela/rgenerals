@@ -118,7 +118,7 @@ impl Pathfinder {
                 || [px, py] == start_ndx; // always move at least one cell
             if !overlap && self.check_destination(&ctx, [px, py], LAYER_GROUND, radius, center) {
                 self.tunneling = false;
-                let path = self.build_actual_path(&ctx, position, parent, center);
+                let path = self.build_actual_path(&ctx, position, parent, center, false);
                 self.release_info(parent);
                 self.clean_open_and_closed_lists();
                 return Some(path);

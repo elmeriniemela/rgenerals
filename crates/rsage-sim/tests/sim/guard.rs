@@ -15,6 +15,8 @@ struct View {
     now: u32,
     changed: u32,
     ai: bool,
+    /// getLargestWeaponRange while contained.
+    contained: Option<f32>,
     scans: RefCell<Vec<Scan>>,
 }
 impl World for View {
@@ -44,6 +46,9 @@ impl World for View {
     }
     fn ai_controlled(&self, _: u32) -> bool {
         self.ai
+    }
+    fn contained_weapon_range(&self, _: u32) -> Option<f32> {
+        self.contained
     }
     fn trigger_area(&self, area: usize) -> Option<([f32; 3], f32)> {
         (area == 4).then_some(([500.0, 600.0, 7.0], 1000.0))
@@ -110,6 +115,7 @@ fn area_guard_scans_the_polygon_only_after_area_changes_and_a_later_guard_replac
         now: 1,
         changed: 0,
         ai: true,
+        contained: None,
         scans: RefCell::new(vec![]),
     };
     let mut rng = Random::new(3);
@@ -171,20 +177,20 @@ fn area_guard_scans_the_polygon_only_after_area_changes_and_a_later_guard_replac
 }
 
 #[test]
-fn position_guard_ranges_follow_owner_type_and_attitude() {
+fn position_guard_ranges_follow_owner_type_attitude_and_container() {
     let point = [10.0, 20.0, 0.0];
-    let range = |ai_owned: bool, attitude: i8| {
+    let range = |ai_owned: bool, attitude: i8, contained: Option<f32>| {
         let mut view = View {
             now: 1,
             changed: 0,
             ai: ai_owned,
+            contained,
             scans: RefCell::new(vec![]),
         };
         let mut rng = Random::new(5);
         let mut ai = guard_ai(&view, &mut rng);
-        ai.set_attitude(attitude);
         let mut effects = ai::Effects::default();
-        ai.guard_position(
+        assert!(ai.guard_position(
             &view,
             1,
             &mut rng,
@@ -195,15 +201,97 @@ fn position_guard_ranges_follow_owner_type_and_attitude() {
             true,
             false,
             CommandSource::Player,
-        );
+        ));
+        // A sleeping AI unit would refuse the command, so the mood changes after it.
+        ai.set_attitude(attitude);
         let scans = scan(&mut ai, &mut view, &mut rng, 40);
         assert_eq!((scans[0].0, scans[0].2), (point, None));
         scans[0].1
     };
     // GuardInnerModifierHuman ignores mood; AI units scale by attitude.
-    assert_eq!(range(false, ai::AI_AGGRESSIVE), 180.0);
-    assert_eq!(range(true, ai::AI_NORMAL), 110.0);
-    assert_eq!(range(true, ai::AI_ALERT), 110.0 * 1.1);
-    assert_eq!(range(true, ai::AI_AGGRESSIVE), 110.0 * 1.5);
-    assert_eq!(range(true, ai::AI_SLEEP), 0.0);
+    assert_eq!(range(false, ai::AI_AGGRESSIVE, None), 180.0);
+    assert_eq!(range(true, ai::AI_NORMAL, None), 110.0);
+    assert_eq!(range(true, ai::AI_ALERT, None), 110.0 * 1.1);
+    assert_eq!(range(true, ai::AI_AGGRESSIVE, None), 110.0 * 1.5);
+    assert_eq!(range(true, ai::AI_SLEEP, None), 0.0);
+    // A contained unit guards within its largest weapon range, whatever its owner
+    // and mood.
+    assert_eq!(range(false, ai::AI_NORMAL, Some(147.5)), 147.5);
+    assert_eq!(range(true, ai::AI_SLEEP, Some(147.5)), 147.5);
+}
+
+#[test]
+fn sleeping_ai_units_ignore_commands_except_moving_off_a_build_site() {
+    let view = |ai_owned| View {
+        now: 1,
+        changed: 0,
+        ai: ai_owned,
+        contained: None,
+        scans: RefCell::new(vec![]),
+    };
+    let mut rng = Random::new(9);
+    let mut effects = ai::Effects::default();
+    let point = [10.0, 20.0, 0.0];
+    let computer = view(true);
+    let mut ai = guard_ai(&computer, &mut rng);
+    ai.set_attitude(ai::AI_SLEEP);
+    for source in [
+        CommandSource::Player,
+        CommandSource::Ai,
+        CommandSource::Script,
+    ] {
+        let guard = ai.guard_position(
+            &computer,
+            1,
+            &mut rng,
+            &mut effects,
+            None,
+            point,
+            0,
+            true,
+            false,
+            source,
+        );
+        let mv = ai.move_to_position(
+            &computer,
+            1,
+            &mut rng,
+            &mut effects,
+            None,
+            point,
+            true,
+            false,
+            source,
+        );
+        assert!(!guard && !mv);
+        assert_eq!(ai.state(), Some(ai::AI_IDLE));
+    }
+    // BuildAssistant's aiMoveToPositionEvenIfSleeping still moves it.
+    assert!(ai.move_to_position_even_if_sleeping(
+        &computer,
+        1,
+        &mut rng,
+        &mut effects,
+        None,
+        point,
+        true
+    ));
+    assert_eq!(ai.state(), Some(ai::AI_MOVE_TO));
+    // A human player's units have no mood and always listen.
+    let human = view(false);
+    let mut ai = guard_ai(&human, &mut rng);
+    ai.set_attitude(ai::AI_SLEEP);
+    assert!(ai.guard_position(
+        &human,
+        1,
+        &mut rng,
+        &mut effects,
+        None,
+        point,
+        0,
+        true,
+        false,
+        CommandSource::Player,
+    ));
+    assert_eq!(ai.state(), Some(ai::AI_GUARD));
 }

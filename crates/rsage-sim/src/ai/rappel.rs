@@ -29,7 +29,7 @@ impl Ai {
         position: [f32; 3],
         speed: f32,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+        if !self.allowed(world, id, false, CommandSource::Ai) {
             return false;
         }
         if let Some(m) = &mut self.motion {

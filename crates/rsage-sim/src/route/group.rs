@@ -316,13 +316,15 @@ impl Pathfinder {
 }
 
 impl Pathfinder {
-    /// findClosestPath for ground movers, blocked=false, moveAllies=false.
+    /// findClosestPath for ground movers (moveAllies=false); `blocked` (a stuck
+    /// mover) also treats moving units around the start and along the path as obstacles.
     pub fn find_closest_path(
         &mut self,
         mover: &Mover,
         units: &dyn Units,
         from: [f32; 3],
         raw_to: &mut [f32; 3],
+        blocked: bool,
         multiplier: f32,
     ) -> Option<Path> {
         if mover.surfaces == 0 {
@@ -348,7 +350,8 @@ impl Pathfinder {
         if !self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent)) {
             self.tunneling = true;
         }
-        let (ok, info) = self.check_for_movement(&ctx, start, radius, center, false, LAYER_GROUND);
+        let (ok, info) =
+            self.check_for_movement(&ctx, start, radius, center, blocked, LAYER_GROUND);
         if !ok || info.enemy_fixed {
             self.tunneling = true;
         }
@@ -396,7 +399,7 @@ impl Pathfinder {
                     continue;
                 }
                 self.tunneling = false;
-                let path = self.build_actual_path(&ctx, from, goal, center);
+                let path = self.build_actual_path(&ctx, from, goal, center, blocked);
                 self.release_info(parent);
                 self.release_info(goal);
                 self.clean_open_and_closed_lists();
@@ -443,7 +446,7 @@ impl Pathfinder {
         let path = closest.map(|c| {
             raw_to[0] = self.x_index(c) as f32 * CELL_SIZE + CELL_SIZE / 2.0;
             raw_to[1] = self.y_index(c) as f32 * CELL_SIZE + CELL_SIZE / 2.0;
-            self.build_actual_path(&ctx, from, c, center)
+            self.build_actual_path(&ctx, from, c, center, blocked)
         });
         self.release_info(goal);
         self.clean_open_and_closed_lists();

@@ -453,6 +453,7 @@ impl World {
                 a.conditions.unpacking = true;
                 self.ability_sound(id, &data.unpack_sound);
                 a.completion = Some((self.tick, a.anim_frames));
+                self.ability_busy(id);
             } else if a.packing == Packing::Unpacked {
                 self.start_preparation(index, &mut a, &data, kind);
                 if a.prep_frames == 0 {
@@ -533,6 +534,7 @@ impl World {
             a.conditions.packing = true;
             self.ability_sound(id, &data.pack_sound);
             a.completion = Some((self.tick, a.anim_frames));
+            self.ability_busy(id);
             if success {
                 let voice = match kind {
                     Kind::LotusCapture => SoundSource::PerUnit("VoiceCaptureBuildingComplete"),
@@ -547,6 +549,12 @@ impl World {
             self.finish_ability(index, a, data);
             false
         }
+    }
+    /// startPacking/startUnpacking's `aiBusy(CMD_FROM_AI)`.
+    fn ability_busy(&mut self, id: u32) {
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.busy(view, id, rng, effects, ctx)
+        });
     }
     /// A module sound played at the object (an unset one plays nothing).
     fn ability_sound(&mut self, id: u32, name: &str) {

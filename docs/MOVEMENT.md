@@ -66,9 +66,7 @@ Ranger 1 ends with 25 health.
 ## Boundaries
 
 Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
-aircraft paths, `patchPath`,
-`findClosestPath` and path recovery for a blocked-and-stuck unit,
-source undefined reads described below, damaged locomotor speeds and climbing
+aircraft paths, source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
 
 ## Moving allies out of the way
@@ -118,10 +116,17 @@ other's speed away from it; a vehicle asks blocking infantry to move away; other
 is blocked and stuck against a stationary blocker, and of two units blocking each other
 the one with lower path priority (infantry before vehicles, the one behind, then the
 higher ID) moves away. Two idle units within half a cell are each ordered to the
-closest free spot. A blocked-and-stuck unit's repath (`patchPath`, the blocked
-`findClosestPath` and keeping the old path) records a boundary note instead of
-recovering. AI_PANIC and AI_BUSY are not ported. `movement::stacked_units_spread_out`
-pins the idle case.
+closest free spot. A blocked-and-stuck unit's repath (`computePath`) first patches its
+old path: `Pathfinder::patchPath` searches up to 2000 cells around the unit for a cell
+of the old path, considering other units only within two cells, and splices the rest
+of the old path on. Failing that, it asks `findClosestPath` with blocked line tests, and
+when that fails it drops the path and retries in 30 frames. A plain move starts by
+clearing the stuck flag (`friend_startingMove`), so only attack approaches, tightening
+and queued paths patch. A unit in AI_BUSY (packing or unpacking a special ability) is
+not asked to move aside, does not spread out when idle, and counts as an object in the
+way of a construction site. AI_PANIC is entered only by the unported TEAM_PANIC script
+action. Evidence: `movement::stacked_units_spread_out` (idle case), the synthetic
+`stuck_mover_patches_around_a_parked_ally_onto_its_old_path`.
 
 ## Evidence
 

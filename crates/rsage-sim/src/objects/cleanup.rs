@@ -152,7 +152,7 @@ impl World {
             .unwrap()
             .ai
             .as_ref()
-            .is_some_and(|ai| ai.is_idle() || ai.state() == Some(ai::AI_BUSY))
+            .is_some_and(|ai| ai.is_idle() || ai.is_busy())
     }
 
     /// fireWhenReady deliberately does not gate aiAttackObject on m_inRange.

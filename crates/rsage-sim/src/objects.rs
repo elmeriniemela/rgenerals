@@ -2228,10 +2228,9 @@ impl Units for UnitsView<'_> {
             .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
     }
     fn can_move_aside(&self, id: u32) -> bool {
-        // AI_BUSY is not ported, so no AI is busy.
         self.0.object(id).is_some_and(|o| {
             o.ai.as_ref()
-                .is_some_and(|a| !a.is_moving() && !a.in_attack_state())
+                .is_some_and(|a| !a.is_moving() && !a.in_attack_state() && !a.is_busy())
                 && o.ability.is_none()
         })
     }
@@ -2584,6 +2583,29 @@ impl ai::World for View<'_> {
         self.0
             .object(id)
             .is_some_and(|o| o.ability.is_some_and(|a| a.using))
+    }
+    fn clip_goal(&self, id: u32, position: [f32; 3]) -> [f32; 3] {
+        self.0.clip_goal_position(id, position)
+    }
+    fn guard_point_on_map(&self, position: [f32; 3]) -> [f32; 3] {
+        self.0.guard_point_on_map(position)
+    }
+    fn current_slot(&self, id: u32) -> usize {
+        self.0.object(id).map_or(0, |o| o.current_slot.get())
+    }
+    fn contained_weapon_range(&self, id: u32) -> Option<f32> {
+        let o = self.0.object(id)?;
+        o.contained_by?;
+        let Some(weapons) = o.weapons(&self.0.templates) else {
+            return Some(-1.0);
+        };
+        let bonus = self.0.range_bonus(id);
+        Some(
+            (0..3)
+                .filter_map(|slot| weapons.slot_range(slot))
+                .map(|r| geometry::effective_range(r.attack_range * bonus))
+                .fold(-1.0, f32::max),
+        )
     }
     fn container_radius(&self, id: u32) -> f32 {
         self.0
@@ -3877,8 +3899,7 @@ impl World {
         let Some(ai) = o.ai.as_ref() else {
             return false;
         };
-        let dead = Self::effectively_dead(o);
-        if !ai.allowed(dead, false, source) {
+        if !ai.allowed(&View(self), o.actor.id, false, source) {
             return true;
         }
         let set_pending = |w: &mut Self| {

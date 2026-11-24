@@ -586,14 +586,10 @@ impl World {
             o.special_powers[slot].available_on = frame;
         }
     }
-    /// `TerrainLogic::findClosestEdgePoint` over the map extent.
+    /// `TerrainLogic::findClosestEdgePoint` over the map extent (getExtent: the
+    /// active boundary). Only the nearest edge's axis moves.
     pub(super) fn closest_edge_point(&self, p: [f32; 3]) -> [f32; 3] {
-        let e = self
-            .terrain
-            .as_ref()
-            .unwrap()
-            .info()
-            .maximum_pathfind_extent;
+        let e = self.terrain.as_ref().unwrap().info().extent;
         let distances = [
             (p[1] - e.lo[1]).abs(),
             (p[0] - e.hi[0]).abs(),

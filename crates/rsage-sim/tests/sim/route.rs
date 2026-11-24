@@ -159,3 +159,66 @@ fn bridge_layer_carries_a_path_over_a_trench() {
     );
     assert_eq!(path.last().layer, LAYER_GROUND);
 }
+
+/// Source-derived Pathfinder::patchPath: a vehicle stuck behind an ally that parked on
+/// its route searches back to the first free node past the ally and keeps the rest of
+/// its old path; with the old goal itself occupied there is nothing to patch to.
+#[test]
+fn stuck_mover_patches_around_a_parked_ally_onto_its_old_path() {
+    let terrain =
+        Arc::new(Terrain::new(32, 32, 0, vec![0; 1024], vec![0; 128], vec![[31, 31]], 0).unwrap());
+    let grid = GroundGrid::new(terrain, Water::new(vec![]).unwrap()).unwrap();
+    let mut finder = Pathfinder::new(&grid).unwrap();
+    let mover = Mover {
+        id: 1,
+        bounding_radius: 7.0,
+        crusher: false,
+        human: true,
+        infantry: false,
+        vehicle: true,
+        dozer: false,
+        harvester: false,
+        no_collide: false,
+        surfaces: LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_RUBBLE,
+        downhill_only: false,
+        ignored_obstacle: 0,
+        can_path_through_units: false,
+        airborne: false,
+        aircraft: false,
+        adjusts_aircraft_destination: false,
+        layer: LAYER_GROUND,
+        minor_radius: 7.0,
+    };
+    let ally = Mover { id: 2, ..mover };
+    let units = Registry(vec![(1, 1, 0), (2, 1, 0)]);
+    let path = finder
+        .find_path(&mover, &units, [50.0, 150.0, 0.0], [260.0, 150.0, 0.0])
+        .unwrap();
+    let park = |finder: &mut Pathfinder, at: [f32; 3]| {
+        finder.update_goal(&ally, at, LAYER_GROUND);
+        finder.update_pos(&ally, at);
+    };
+    park(&mut finder, [150.0, 150.0, 0.0]);
+    let at = [125.0, 150.0, 0.0];
+    let patched = finder
+        .patch_path(&mover, &units, at, &path, true)
+        .expect("a detour back onto the old path");
+    assert_eq!(patched.nodes[0].pos, at);
+    assert_eq!(patched.last().pos, path.last().pos);
+    let clear = |p: [f32; 3]| (p[0] - 150.0).abs() > 10.0 || (p[1] - 150.0).abs() > 10.0;
+    assert!(patched.nodes.iter().all(|n| clear(n.pos)), "{patched:?}");
+    // Past the ally, the detour rejoins the old nodes and keeps them to the goal.
+    let tail: Vec<_> = path.nodes.iter().filter(|n| n.pos[0] > 200.0).collect();
+    assert!(!tail.is_empty());
+    assert!(
+        tail.iter()
+            .all(|t| patched.nodes.iter().any(|n| n.pos == t.pos))
+    );
+    // The search leaves no pathfinder state behind.
+    let free = finder.free_cell_infos();
+    let again = finder.patch_path(&mover, &units, at, &path, true);
+    assert_eq!(again.map(|p| p.nodes), Some(patched.nodes));
+    assert_eq!(finder.free_cell_infos(), free);
+    park(&mut finder, path.last().pos);
+    assert!(finder.patch_path(&mover, &units, at, &path, true).is_none());
+}

@@ -3486,7 +3486,7 @@ impl Pathfinder {
             self.open = self.remove_from_open_list(parent, self.open);
             if parent == goal {
                 self.tunneling = false;
-                let path = self.build_actual_path(ctx, from, goal, center);
+                let path = self.build_actual_path(ctx, from, goal, center, false);
                 self.release_info(parent);
                 self.clean_open_and_closed_lists();
                 return Some(path);
@@ -3497,6 +3497,113 @@ impl Pathfinder {
         }
         self.tunneling = false;
         self.release_info(goal);
+        self.clean_open_and_closed_lists();
+        None
+    }
+
+    /// `Pathfinder::patchPath` for a blocked-and-stuck mover: searches (at most 2000
+    /// cells) from its position back to the nearest node of the unoccupied tail of
+    /// `original`, then keeps the rest of that path. Nodes within two cells also
+    /// treat moving units as obstacles.
+    pub fn patch_path(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        position: [f32; 3],
+        original: &Path,
+        blocked: bool,
+    ) -> Option<Path> {
+        const CELL_LIMIT: i32 = 2000;
+        let (radius, center) = Self::radius_and_center(mover);
+        self.zones.set_all_passable(true);
+        let mut start_pos = position;
+        if !center {
+            // As written, both half-cell shifts go to x.
+            start_pos[0] += CELL_SIZE * 0.5;
+            start_pos[0] += CELL_SIZE * 0.5;
+        }
+        let (start_ndx, _) = self.world_to_cell(start_pos);
+        let parent = self.get_clipped_cell_on(mover.layer, position);
+        self.tunneling = false;
+        if !self.allocate_info(parent, start_ndx) {
+            return None;
+        }
+        self.start_pathfind_to(parent, None);
+        self.open = parent as u32;
+        self.closed = NONE;
+        let ctx = Ctx {
+            mover,
+            units,
+            position,
+        };
+        let nodes = &original.nodes;
+        let last = nodes.len() - 1;
+        let delta = |p: [f32; 3]| {
+            let (dx, dy) = (p[0] - position[0], p[1] - position[1]);
+            dx * dx + dy * dy
+        };
+        let mut goal_pos = nodes[last].pos;
+        let mut goal_delta = delta(goal_pos);
+        // Walk back from the goal until a node is occupied (the first node is never
+        // tested).
+        let mut start = last;
+        while start != 0 {
+            let node = &nodes[start];
+            let (cell, _) = self.world_to_cell(node.pos);
+            let (dx, dy) = (cell[0] - start_ndx[0], cell[1] - start_ndx[1]);
+            let transient = blocked && (-2..=2).contains(&dx) && (-2..=2).contains(&dy);
+            let (ok, info) =
+                self.check_for_movement(&ctx, cell, radius, center, transient, node.layer);
+            if !ok || info.ally_fixed_count != 0 || info.enemy_fixed {
+                break; // Don't patch through cells that are occupied.
+            }
+            if delta(node.pos) < goal_delta {
+                goal_pos = node.pos;
+                goal_delta = delta(node.pos);
+            }
+            start -= 1;
+        }
+        // The candidate goal cell only serves cost estimates.
+        let candidate = self.get_cell_on_at(LAYER_GROUND, goal_pos);
+        let (goal_ndx, _) = self.world_to_cell(goal_pos);
+        if start == last || !candidate.is_some_and(|c| self.allocate_info(c, goal_ndx)) {
+            self.clean_open_and_closed_lists();
+            return None;
+        }
+        let candidate = candidate.unwrap();
+        let mut cell_count = 0;
+        while self.open != NONE {
+            let parent = self.open as usize;
+            self.open = self.remove_from_open_list(parent, self.open);
+            let (x, y) = (self.x_index(parent), self.y_index(parent));
+            let at = self.adjust_coord_to_cell(x, y, center, self.cells[parent].layer);
+            let matched = (start + 1..=last)
+                .rev()
+                .find(|&i| nodes[i].pos[0] == at[0] && nodes[i].pos[1] == at[1]);
+            if let Some(m) = matched {
+                self.tunneling = false;
+                let mut path = Path::default();
+                for node in nodes[m + 1..].iter().rev() {
+                    path.prepend(node.pos, node.layer);
+                }
+                self.prepend_cells(&mut path, position, parent, center);
+                self.optimize(&mut path, &ctx, blocked);
+                self.release_info(parent);
+                self.clean_open_and_closed_lists();
+                self.release_info(candidate);
+                return Some(path);
+            }
+            self.closed = self.put_on_closed_list(parent, self.closed);
+            if cell_count < CELL_LIMIT {
+                self.check_change_layers(parent);
+                cell_count += self
+                    .examine_neighboring_cells(&ctx, parent, None, center, radius, start_ndx, 0);
+            }
+        }
+        self.tunneling = false;
+        if !self.open(candidate) && !self.closed(candidate) {
+            self.release_info(candidate);
+        }
         self.clean_open_and_closed_lists();
         None
     }
@@ -3904,7 +4011,7 @@ impl Pathfinder {
                     if mover.vehicle {
                         parent = self.vehicle_attack_backoff(&ctx, parent, radius, center);
                     }
-                    let path = self.build_actual_path(&ctx, position, parent, center);
+                    let path = self.build_actual_path(&ctx, position, parent, center, false);
                     if self.has_info(goal) && !self.closed(goal) && !self.open(goal) {
                         self.release_info(goal);
                     }
@@ -4035,7 +4142,14 @@ impl Pathfinder {
         }
     }
 
-    fn build_actual_path(&mut self, ctx: &Ctx, from: [f32; 3], goal: usize, center: bool) -> Path {
+    fn build_actual_path(
+        &mut self,
+        ctx: &Ctx,
+        from: [f32; 3],
+        goal: usize,
+        center: bool,
+        blocked: bool,
+    ) -> Path {
         let mut path = Path::default();
         let mut goal = goal;
         if self.cells[goal].pinched
@@ -4045,12 +4159,13 @@ impl Pathfinder {
             goal = p;
         }
         self.prepend_cells(&mut path, from, goal, center);
-        self.optimize(&mut path, ctx);
+        self.optimize(&mut path, ctx, blocked);
         path
     }
 
-    /// `Path::optimize`: segments may reach three steps onto or off a bridge layer.
-    fn optimize(&mut self, path: &mut Path, ctx: &Ctx) {
+    /// `Path::optimize`: segments may reach three steps onto or off a bridge layer;
+    /// `blocked` also treats moving units as obstacles.
+    fn optimize(&mut self, path: &mut Path, ctx: &Ctx, blocked: bool) {
         const ALLOWED_STEPS: i32 = 3;
         let last = path.nodes.len() - 1;
         let mut anchor = 0;
@@ -4086,7 +4201,7 @@ impl Pathfinder {
             }
             while node != anchor {
                 let (a, n) = (path.nodes[anchor].pos, path.nodes[node].pos);
-                let mut passable = self.line_passable(ctx, layer, a, n, false, false);
+                let mut passable = self.line_passable(ctx, layer, a, n, blocked, false);
                 if let Some(c) = self.get_cell_on_at(layer, n)
                     && self.cells[c].kind == CELL_CLIFF
                     && !self.cells[c].pinched

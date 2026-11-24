@@ -285,6 +285,22 @@ pub trait World {
     fn container_radius(&self, _id: u32) -> f32 {
         0.0
     }
+    /// setGoalPositionClipped's map-edge clip of a player's goal.
+    fn clip_goal(&self, _id: u32, position: [f32; 3]) -> [f32; 3] {
+        position
+    }
+    /// privateGuardPosition's clip of a player's guard point outside the map.
+    fn guard_point_on_map(&self, position: [f32; 3]) -> [f32; 3] {
+        position
+    }
+    /// The current weapon slot (getCurrentWeapon).
+    fn current_slot(&self, _id: u32) -> usize {
+        0
+    }
+    /// A contained object's getLargestWeaponRange (-1 unarmed); None when uncontained.
+    fn contained_weapon_range(&self, _id: u32) -> Option<f32> {
+        None
+    }
     fn effectively_dead(&self, id: u32) -> bool;
     fn exists(&self, id: u32) -> bool;
     /// Child attack-machine inputs for `id` attacking `victim`.
@@ -840,9 +856,13 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             == Some(AI_IDLE)
     }
     /// `AI::getAdjustedVisionRangeForObject` with OWNERTYPE | MOOD, plus GUARDINNER
-    /// when `inner` (an uncontained unit).
+    /// when `inner`.
     fn adjusted_vision_range(&self, inner: bool) -> f32 {
         let Some(m) = self.ai.mood else { return 0.0 };
+        // A contained unit uses its largest weapon range, without mood factors.
+        if let Some(range) = self.world.contained_weapon_range(self.id) {
+            return range;
+        }
         let sight = self.world.sight_scalar(self.id);
         if !self.world.ai_controlled(self.id) {
             return sight
@@ -1931,7 +1951,7 @@ impl Ai {
         producer: u32,
         _goal: [f32; 3],
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+        if !self.allowed(world, id, false, CommandSource::Ai) {
             return false;
         }
         self.command(
@@ -1984,6 +2004,10 @@ impl Ai {
     pub fn is_idle(&self) -> bool {
         self.state().is_none_or(|s| s == AI_IDLE)
             && self.s.chinook.as_ref().is_none_or(|c| c.pending.is_none())
+    }
+    /// AIUpdateInterface::isBusy: the current state (not a temporary one) is AI_BUSY.
+    pub fn is_busy(&self) -> bool {
+        self.state() == Some(AI_BUSY)
     }
     /// AIUpdateInterface::isMoving: not idle, with a locomotor goal or moving.
     pub fn is_moving(&self) -> bool {
@@ -2570,10 +2594,7 @@ impl Ai {
         unit: u32,
         allowed: bool,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai)
-            || self.dead
-            || !allowed
-        {
+        if !self.allowed(world, id, false, CommandSource::Ai) || self.dead || !allowed {
             return false;
         }
         if self.is_moving_away_from(unit) {
@@ -2626,9 +2647,30 @@ impl Ai {
         }
         true
     }
-    /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields).
-    pub(crate) fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {
-        !dead && !self.dead && !self.locked && !(forbid_player && source == CommandSource::Player)
+    /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields): the
+    /// dead and a computer player's sleeping units ignore every command.
+    pub(crate) fn allowed<W: World>(
+        &self,
+        world: &W,
+        id: u32,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        self.allowed_even_if_sleeping(world, id, forbid_player, source)
+            && !(self.s.attitude == AI_SLEEP && world.ai_controlled(id))
+    }
+    /// The gate of AICMD_MOVE_TO_POSITION_EVEN_IF_SLEEPING.
+    fn allowed_even_if_sleeping<W: World>(
+        &self,
+        world: &W,
+        id: u32,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        !world.effectively_dead(id)
+            && !self.dead
+            && !self.locked
+            && !(forbid_player && source == CommandSource::Player)
     }
     /// AIStateMachine::clear + setState. Returns whether the AI must wake.
     #[allow(clippy::too_many_arguments)]
@@ -2726,7 +2768,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+        if !self.allowed(world, id, forbid_player, source) {
             return false;
         }
         self.command(
@@ -2758,7 +2800,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+        if !self.allowed(world, id, forbid_player, source) {
             return false;
         }
         self.command(
@@ -2781,7 +2823,7 @@ impl Ai {
         self.temporary_state() == Some(AI_MOVE_OUT_OF_THE_WAY)
             && self.s.move_out_of_way.contains(&unit)
     }
-    /// privateMoveToPosition (player/script branch; clipping needs map extents).
+    /// aiMoveToPosition: the command gate, then privateMoveToPosition.
     #[allow(clippy::too_many_arguments)]
     pub fn move_to_position<W: World>(
         &mut self,
@@ -2795,11 +2837,49 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source)
-            || (!mobile && !self.defers_chinook_command())
-        {
+        if !self.allowed(world, id, forbid_player, source) {
             return false;
         }
+        self.private_move_to_position(world, id, rng, effects, ctx, position, mobile, source)
+    }
+    /// aiMoveToPositionEvenIfSleeping (BuildAssistant moving units off a site).
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_to_position_even_if_sleeping<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        mobile: bool,
+    ) -> bool {
+        if !self.allowed_even_if_sleeping(world, id, false, CommandSource::Ai) {
+            return false;
+        }
+        let source = CommandSource::Ai;
+        self.private_move_to_position(world, id, rng, effects, ctx, position, mobile, source)
+    }
+    /// privateMoveToPosition.
+    #[allow(clippy::too_many_arguments)]
+    fn private_move_to_position<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !mobile && !self.defers_chinook_command() {
+            return false;
+        }
+        let position = match source {
+            CommandSource::Player => world.clip_goal(id, position),
+            _ => position,
+        };
         if let Some(m) = self.motion.as_mut() {
             m.clear_blocked();
         }
@@ -2856,15 +2936,20 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+        if !self.allowed(world, id, forbid_player, source) || !mobile {
             return false;
         }
         let early = self.guard_target_before_clear(guard::TARGET_LOCATION);
+        // Clip to the playable area.
+        let location = match source {
+            CommandSource::Player => world.guard_point_on_map(position),
+            _ => position,
+        };
         self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
             if !early {
                 s.guard.set_target(guard::TARGET_LOCATION);
             }
-            s.guard.location = position;
+            s.guard.location = location;
             s.guard.mode = mode;
             s.goal_position = position;
         });
@@ -2893,7 +2978,7 @@ impl Ai {
         victim: u32,
         position: [f32; 3],
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+        if !self.allowed(world, id, false, CommandSource::Ai) {
             return false;
         }
         self.command(
@@ -2926,7 +3011,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+        if !self.allowed(world, id, forbid_player, source) || !mobile {
             return false;
         }
         let early = self.guard_target_before_clear(guard::TARGET_OBJECT);
@@ -2953,7 +3038,7 @@ impl Ai {
         mode: u8,
         mobile: bool,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Script) || !mobile {
+        if !self.allowed(world, id, false, CommandSource::Script) || !mobile {
             return false;
         }
         let early = self.guard_target_before_clear(guard::TARGET_AREA);
@@ -2990,9 +3075,13 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+        if !self.allowed(world, id, forbid_player, source) || !mobile {
             return false;
         }
+        let position = match source {
+            CommandSource::Player => world.clip_goal(id, position),
+            _ => position,
+        };
         self.command(
             world,
             id,
@@ -3003,6 +3092,9 @@ impl Ai {
             AI_ATTACK_MOVE_TO,
             |s| s.goal_position = position,
         );
+        // Weapon::setMaxShotCount(NO_MAX_SHOTS_LIMIT) after entering the state (every
+        // ported attack move has no shot limit).
+        effects.reset_max_shots.push(world.current_slot(id));
         true
     }
     /// privateFollowWaypointPathAsTeam, or privateAttackFollowWaypointPath as a team
@@ -3020,7 +3112,7 @@ impl Ai {
         mobile: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) || !mobile {
+        if !self.allowed(world, id, false, source) || !mobile {
             return false;
         }
         let state = if attack {
@@ -3046,7 +3138,7 @@ impl Ai {
         projectile: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) || !mobile || projectile {
+        if !self.allowed(world, id, false, source) || !mobile || projectile {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_HUNT, |_| {});
@@ -3066,10 +3158,7 @@ impl Ai {
         mobile: bool,
         projectile: bool,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Script)
-            || !mobile
-            || projectile
-        {
+        if !self.allowed(world, id, false, CommandSource::Script) || !mobile || projectile {
             return false;
         }
         self.command(
@@ -3097,12 +3186,7 @@ impl Ai {
         tighten: bool,
         forbid_player: bool,
     ) -> bool {
-        if !self.allowed(
-            world.effectively_dead(id),
-            forbid_player,
-            CommandSource::Player,
-        ) || path.is_empty()
-        {
+        if !self.allowed(world, id, forbid_player, CommandSource::Player) || path.is_empty() {
             return false;
         }
         let goal = *path.last().unwrap();
@@ -3144,7 +3228,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+        if !self.allowed(world, id, forbid_player, source) {
             return false;
         }
         let moving = self.effectively_moving();
@@ -3186,7 +3270,7 @@ impl Ai {
         mobile: bool,
         production: bool,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) || !mobile {
+        if !self.allowed(world, id, false, CommandSource::Ai) || !mobile {
             return false;
         }
         self.command(
@@ -3225,9 +3309,7 @@ impl Ai {
         mobile: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source)
-            || !mobile
-            || !world.can_enter(id, target, false)
+        if !self.allowed(world, id, false, source) || !mobile || !world.can_enter(id, target, false)
         {
             return false;
         }
@@ -3249,7 +3331,7 @@ impl Ai {
         container: u32,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) {
+        if !self.allowed(world, id, false, source) {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_EXIT, |s| {
@@ -3278,7 +3360,7 @@ impl Ai {
         effects: &mut Effects,
         ctx: Option<&mut motion::Ctx>,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+        if !self.allowed(world, id, false, CommandSource::Ai) {
             return false;
         }
         self.command(
@@ -3306,7 +3388,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) || projectile {
+        if !self.allowed(world, id, forbid_player, source) || projectile {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_IDLE, |_| {});

@@ -48,7 +48,8 @@ fn charges() {
     }));
 }
 
-/// A Hacker walks up to an enemy power plant, unpacks his laptop and keeps it disabled;
+/// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
+/// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15
 /// seconds.
 #[test]
@@ -72,6 +73,7 @@ fn china_hackers() {
             [76, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityBlackLotusDisableVehicleHack", "target": 6, "source": null}],
         ],
         "expect": [
+            {"tick": 300, "object": 1, "see": "Unpacking his laptop, the Hacker is busy and acquires nothing", "state": "AI_BUSY"},
             {"tick": 300, "object": 6, "see": "The Humvee is frozen by the Black Lotus's hack", "hacked": true},
             {"tick": 700, "object": 2, "see": "The Hacker keeps the power plant disabled; its owner has no power", "hacked": true, "power": 0},
             {"tick": 700, "object": 3, "see": "The Black Lotus stole $1000 and gained experience", "money": 1000, "experience": 20},

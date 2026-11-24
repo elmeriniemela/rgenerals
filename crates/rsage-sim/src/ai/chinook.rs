@@ -330,7 +330,7 @@ impl Ai {
         depot: u32,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) {
+        if !self.allowed(world, id, false, source) {
             return false;
         }
         self.command(
@@ -424,7 +424,7 @@ impl Ai {
         position: [f32; 3],
         source: CommandSource,
     ) -> bool {
-        if !self.is_chinook() || !self.allowed(world.effectively_dead(id), false, source) {
+        if !self.is_chinook() || !self.allowed(world, id, false, source) {
             return false;
         }
         self.command(
@@ -453,7 +453,7 @@ impl Ai {
         ctx: Option<&mut motion::Ctx>,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) {
+        if !self.allowed(world, id, false, source) {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, EVACUATE, |_| {});

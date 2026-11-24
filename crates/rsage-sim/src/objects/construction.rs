@@ -129,8 +129,8 @@ impl World {
         t.is_kind_of("CLEARED_BY_BUILD") || t.is_kind_of("SHRUBBERY") || Self::effectively_dead(o)
     }
     /// BuildAssistant::moveObjectsForConstruction: units with an AI that the player
-    /// does not see as enemies (its own, allied and neutral ones) move to a random
-    /// point around the footprint: the template's box, or a 10-high box of its major
+    /// does not see as enemies (its own, allied and neutral ones, even sleeping
+    /// ones) move to a random point around the footprint: the template's box, or a 10-high box of its major
     /// radius. The builder is idled by construct instead; enemies and units without
     /// an AI already made the location illegal for a human.
     fn move_objects_for_construction(
@@ -182,7 +182,19 @@ impl World {
                 p[1] + varied * rsage_compat::numeric::sin(direction),
                 p[2],
             ];
-            self.group_move_to_position(&[id], destination, CommandSource::Ai);
+            // Even a sleeping AI unit responds (aiMoveToPositionEvenIfSleeping).
+            let mobile = self.object(id).is_some_and(|o| self.is_mobile(o));
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.move_to_position_even_if_sleeping(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    destination,
+                    mobile,
+                )
+            });
         }
     }
     /// isLocationLegalToBuild's SHROUD_REVEALED test, used by the player's placement and
@@ -222,8 +234,11 @@ impl World {
                     Some(_) => self.player_relationship(player, other.actor.player),
                     None => Relationship::Neutral,
                 };
-                // Patch 1.01: a busy ally (using an ability) is not moved.
-                if rel == Relationship::Allies && other.ability.is_some_and(|a| a.using) {
+                // Patch 1.01: a busy ally (using an ability or AI_BUSY) is not moved.
+                if rel == Relationship::Allies
+                    && (other.ability.is_some_and(|a| a.using)
+                        || other.ai.as_ref().is_some_and(|ai| ai.is_busy()))
+                {
                     return Err("construction: objects in the way");
                 }
                 // Rubble, scrap, dead units, trees and props are removable for construction.
@@ -1259,7 +1274,7 @@ impl World {
             })
             .unwrap_or(false);
         o.ai.as_ref()
-            .is_some_and(|ai| ai.allowed(Self::effectively_dead(o), forbid, source))
+            .is_some_and(|ai| ai.allowed(&View(self), id, forbid, source))
     }
     pub(super) fn resume_construction(&mut self, id: u32, target: u32, source: CommandSource) {
         let Some(o) = self.object(id) else {

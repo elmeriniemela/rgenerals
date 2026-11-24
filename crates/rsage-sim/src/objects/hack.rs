@@ -58,7 +58,7 @@ impl World {
         if o.hacking.is_some()
             || o.ai
                 .as_ref()
-                .is_none_or(|ai| !ai.allowed(Self::effectively_dead(o), false, source))
+                .is_none_or(|ai| !ai.allowed(&View(self), o.actor.id, false, source))
         {
             return;
         }
@@ -87,7 +87,7 @@ impl World {
         };
         if o.ai
             .as_ref()
-            .is_none_or(|ai| !ai.allowed(Self::effectively_dead(o), false, source))
+            .is_none_or(|ai| !ai.allowed(&View(self), o.actor.id, false, source))
         {
             return true;
         }

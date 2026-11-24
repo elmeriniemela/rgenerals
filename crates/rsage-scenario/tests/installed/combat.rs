@@ -1223,3 +1223,30 @@ fn crusader_turret_fires_at_passing_enemies_on_its_approach() {
         ],
     }));
 }
+
+/// Player orders past the west map edge: setGoalPositionClipped keeps the attack-move
+/// goal on the map, and privateGuardPosition moves the guard point to the closest edge
+/// point, so the guarding Crusader kills the Humvee that would be far outside a guard
+/// circle around the off-map point.
+#[test]
+fn orders_past_the_map_edge_are_clipped() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [200.0, 700.0, 40.0]],
+            [2, 1, "AmericaTankCrusader", [200.0, 1100.0, 40.0]],
+            [3, 2, "AmericaVehicleHumvee", [150.0, 1300.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_move_to", "position": [-300.0, 700.0, 0.0]}],
+            [2, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "do_guard_position", "position": [-300.0, 1300.0, 0.0], "mode": 0}],
+        ],
+        "expect": [
+            {"tick": 90, "object": 1, "see": "The attack move ended at the map edge", "state": "AI_IDLE", "near": [66.0, 745.0], "within": 3},
+            {"tick": 240, "object": 3, "see": "The edge guard point put the shooting Humvee in range", "removed": true},
+            {"tick": 400, "object": 2, "see": "The Crusader guards the edge point (adjusted to a free cell)", "state": "AI_GUARD", "near": [85.0, 1235.0], "within": 3},
+        ],
+    }));
+}

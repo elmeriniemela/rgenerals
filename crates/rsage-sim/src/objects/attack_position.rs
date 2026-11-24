@@ -145,35 +145,59 @@ impl World {
         );
     }
 
+    /// `setGoalPositionClipped` for a CMD_FROM_PLAYER goal: half a partition cell
+    /// inside the map extent; an airborne aircraft stays its locomotor's preferred
+    /// height away from the edges.
+    pub(super) fn clip_goal_position(&self, id: u32, position: [f32; 3]) -> [f32; 3] {
+        let (Some(o), Some(t)) = (self.object(id), &self.terrain) else {
+            return position;
+        };
+        let e = t.info().extent;
+        let mut margin = self.partition_cell_size * 0.5;
+        if self.templates[o.template].is_kind_of("AIRCRAFT")
+            && o.airborne_target
+            && let Some(loco) = self.locomotors.get(&id)
+        {
+            margin = margin.max(
+                loco.definition()
+                    .air
+                    .as_ref()
+                    .map_or(0.0, |a| a.preferred_height),
+            );
+        }
+        let mut goal = position;
+        for (axis, coordinate) in goal[..2].iter_mut().enumerate() {
+            *coordinate = coordinate.clamp(e.lo[axis] + margin, e.hi[axis] - margin);
+        }
+        goal
+    }
+    /// privateGuardPosition's clip for a player's guard point: outside the map
+    /// extent, `findClosestEdgePoint`.
+    pub(super) fn guard_point_on_map(&self, position: [f32; 3]) -> [f32; 3] {
+        let Some(t) = &self.terrain else {
+            return position;
+        };
+        let e = t.info().extent;
+        let inside = (0..2).all(|i| e.lo[i] < position[i] && position[i] < e.hi[i]);
+        if inside {
+            position
+        } else {
+            self.closest_edge_point(position)
+        }
+    }
     pub(super) fn attack_position_order(
         &mut self,
         id: u32,
         position: [f32; 3],
         source: CommandSource,
     ) {
-        let Some(o) = self.object(id) else { return };
-        let (template, airborne) = (o.template, o.airborne_target);
-        let mut goal = position;
-        if source == CommandSource::Player
-            && let Some(t) = &self.terrain
-        {
-            let e = t.info().extent;
-            let mut margin = self.partition_cell_size * 0.5;
-            if self.templates[template].is_kind_of("AIRCRAFT")
-                && airborne
-                && let Some(loco) = self.locomotors.get(&id)
-            {
-                margin = margin.max(
-                    loco.definition()
-                        .air
-                        .as_ref()
-                        .map_or(0.0, |a| a.preferred_height),
-                );
-            }
-            for (axis, coordinate) in goal[..2].iter_mut().enumerate() {
-                *coordinate = coordinate.clamp(e.lo[axis] + margin, e.hi[axis] - margin);
-            }
+        if self.object(id).is_none() {
+            return;
         }
+        let goal = match source {
+            CommandSource::Player => self.clip_goal_position(id, position),
+            _ => position,
+        };
         self.command(id, source, |ai, view, rng, effects, data, ctx| {
             let ModuleData::AiUpdate {
                 forbid_player_commands,

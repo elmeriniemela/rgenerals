@@ -448,7 +448,7 @@ impl Ai {
         target: u32,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, source) || self.motion.is_none() {
+        if !self.allowed(world, id, false, source) || self.motion.is_none() {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_DOCK, |s| {

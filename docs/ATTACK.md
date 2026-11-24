@@ -396,9 +396,13 @@ nested idle (one more draw).
 `AIMoveToState::update` converts an alert or aggressive AI unit's plain move into this
 state (`MM_Action_Move`, `MAA_Action_To_AttackMove`; not for angry-mob infantry).
 
+A player's goal is clipped half a partition cell inside the map
+(`setGoalPositionClipped`), and the order clears the current weapon's shot limit
+(`combat::orders_past_the_map_edge_are_clipped`).
+
 Not ported: crate pick-up, jets, other mood-matrix action adjustments, team targets, passive
-mood, stealth, containers, waypoint attack-follow, shot limits, map-edge clipping of the
-goal.
+mood, stealth, containers, waypoint attack-follow, the shot limits of command-button
+attack-moves.
 
 ## Guard
 
@@ -445,10 +449,17 @@ moves more than two cells along an axis from the last seen position (zero in a n
 machine), and once it is gone the zero guard point stands in
 (`movement::ranger_guards_a_moving_humvee`). The stock Guard buttons only target positions.
 
+A player's guard point off the map moves to the closest map edge along one axis
+(`findClosestEdgePoint`, `combat::orders_past_the_map_edge_are_clipped`). A contained
+unit's guard and idle scan range is its largest weapon range, without mood factors
+(`getAdjustedVisionRangeForObject`). A computer player's sleeping unit ignores every
+command except being moved off a build site (`isAllowedToRespondToAiCommands`,
+`aiMoveToPositionEvenIfSleeping`). The machine lock of `AIGuardState::update` has no
+effect here: no guard state commands its own unit.
+
 Not ported: enter/hijack guards,
-crates (the crate state ends at once), the machine lock, map-edge clipping of the guard point, flying-only prefilters beyond the
-AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal and
-CMD_FROM_SCRIPT as its own source (scripts command as AI).
+crates (the crate state ends at once), flying-only prefilters beyond the
+AIRCRAFT kind and CMD_FROM_SCRIPT as its own source (scripts command as AI).
 
 ## Stealth
 

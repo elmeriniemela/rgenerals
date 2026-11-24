@@ -17,13 +17,9 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Attack-move and guard goals are not clipped to the map edge; attack-move shot limits | `AIAttackMoveToState`, `AIGuardMachine` | [ATTACK](ATTACK.md#attack-move) |
-| Guard machine lock, sleeping AI command refusal, contained units' guard vision | `AIGuardState::update`, `AIGuard.cpp` | [ATTACK](ATTACK.md#trigger-area-guards) |
 | Special abilities (Burton's charges): facing turn, approach LOS/contact tests, detonate without charges, pausing while disabled, a second ability beside the first | `SpecialAbilityUpdate` | [ATTACK](ATTACK.md#special-abilities) |
 | Deploying units (Sentry Drone): deploying from guard idle, position attacks, turret recentering before packing | `DeployStyleAIUpdate` | [ATTACK](ATTACK.md#deploying-units) |
 | Fire angle sweeps, an unturreted weapon's `PreAttackDelay`, scatter target patterns | `Weapon`, `TurretAI` | [ATTACK](ATTACK.md#weapon-coverage) |
-| Recovery of a blocked-and-stuck unit (`patchPath`, blocked `findClosestPath`), noted when reached | `AIUpdateInterface::computePath` | [MOVEMENT](MOVEMENT.md#collisions) |
-| AI_PANIC and AI_BUSY states | `AIStates.cpp` | [MOVEMENT](MOVEMENT.md#collisions) |
 | Better-parking reassignment, aircraft goal cells (flyers can share a spot), tree collisions for aircraft | `ParkingPlaceBehavior` | [AIRCRAFT](AIRCRAFT.md#not-ported) |
 | The minimum-range retreat of an air attack's approach | `Weapon::computeApproachTarget` | [AIRCRAFT](AIRCRAFT.md#air-attacks) |
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |

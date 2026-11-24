@@ -3,8 +3,7 @@
 //! path following, and move/follow-path/tighten states. Original source
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: aircraft paths,
-//! patchPath, blocked/collision handling, bridges,
+//! Explicit boundaries: aircraft paths, bridges,
 //! ultra-accurate locomotors and move sounds are recorded, never approximated.
 use crate::route::{AttackQuery, LAYER_GROUND, Mover, Path, Pathfinder, Units};
 use rsage_compat::checksum::Crc;
@@ -437,6 +436,7 @@ impl Motion {
                 ctx.units,
                 ctx.position,
                 &mut self.requested_destination,
+                self.blocked_and_stuck,
                 0.2,
             );
             if let Some(p) = &self.path {
@@ -545,27 +545,30 @@ impl Motion {
             .finder
             .valid_movement_position(mover.crusher, mover.surfaces, destination)
         {
-            if self.blocked_and_stuck {
-                ctx.boundaries.push("move: patchPath not ported");
+            new_path = if self.blocked_and_stuck {
+                // patchPath(getPath(), m_isBlockedAndStuck): rejoin the old path.
+                self.path.as_ref().and_then(|p| {
+                    ctx.finder
+                        .patch_path(&mover, ctx.units, ctx.position, p, true)
+                })
             } else {
-                new_path = ctx
-                    .finder
-                    .find_path(&mover, ctx.units, ctx.position, destination);
-            }
+                ctx.finder
+                    .find_path(&mover, ctx.units, ctx.position, destination)
+            };
         }
         if new_path.is_none() && self.path.is_none() {
-            if self.blocked_and_stuck {
-                ctx.boundaries
-                    .push("move: blocked findClosestPath not ported");
-            } else {
-                // findClosestPath(pathCostFactor 0) moves the requested destination
-                // (computePath's &m_requestedDestination) to the closest reachable cell.
-                let mut to = destination;
-                new_path =
-                    ctx.finder
-                        .find_closest_path(&mover, ctx.units, ctx.position, &mut to, 0.0);
-                self.requested_destination = to;
-            }
+            // findClosestPath(pathCostFactor 0) moves the requested destination
+            // (computePath's &m_requestedDestination) to the closest reachable cell.
+            let mut to = destination;
+            new_path = ctx.finder.find_closest_path(
+                &mover,
+                ctx.units,
+                ctx.position,
+                &mut to,
+                self.blocked_and_stuck,
+                0.0,
+            );
+            self.requested_destination = to;
             self.retry_path = true;
         }
         ctx.finder.set_ignore_obstacle(0);
@@ -575,8 +578,14 @@ impl Motion {
             self.goal_type = GoalType::OnPath;
             self.move_allies(ctx);
         } else if self.path.is_some() && self.blocked_and_stuck {
-            ctx.boundaries
-                .push("move: blocked-and-stuck recovery not ported");
+            // Keep using the old path: stop and wait one second. The snapped
+            // setFinalPosition also clears m_doFinalPosition, so it has no effect.
+            self.destroy_path();
+            self.set_queue_for_path_time(ctx, LOGICFRAMES_PER_SECOND);
+            self.goal_type = GoalType::None;
+            self.blocked_frames = 0;
+            self.blocked = false;
+            self.blocked_and_stuck = false;
         }
         self.path_timestamp = ctx.now;
         self.blocked_frames = 0;
@@ -1058,9 +1067,14 @@ impl Motion {
                     let mut to = ctx.position;
                     ctx.finder
                         .adjust_destination(&mover, ctx.units, ctx.position, &mut to, None);
-                    self.path =
-                        ctx.finder
-                            .find_closest_path(&mover, ctx.units, ctx.position, &mut to, 0.2);
+                    self.path = ctx.finder.find_closest_path(
+                        &mover,
+                        ctx.units,
+                        ctx.position,
+                        &mut to,
+                        false,
+                        0.2,
+                    );
                 }
                 if self.path.is_none() {
                     return false;
