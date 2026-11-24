@@ -2442,6 +2442,12 @@ impl<'a> Host<'a> {
         };
         app.save_session();
         if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
+            // The shell's window already holds the cursor (Start was clicked in it), so
+            // no CursorEntered arrives for the game's edge scrolling.
+            if let Some(shell) = &self.shell {
+                app.cursor_inside = true;
+                app.cursor = shell.cursor;
+            }
             app.attach(window, renderer);
         }
         self.app = Some(Box::new(app));

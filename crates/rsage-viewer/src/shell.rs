@@ -544,8 +544,17 @@ impl Shell {
             bar: &self.bar,
             art: Some(&self.art),
             cursor,
-            held: self.held,
+            held: self.held.filter(|&p| !self.over_list(p)),
         }
+    }
+    /// The open combo box list covers `at` (its modal list box takes the mouse).
+    fn over_list(&self, at: [f32; 2]) -> bool {
+        let Some(d) = &self.dropped else {
+            return false;
+        };
+        let short = d.window.rsplit(':').next().unwrap_or_default();
+        let entries = self.combo(short).map_or(0, |e| e.0.len());
+        bar_window(&self.bar, &d.window).is_some_and(|w| inside(at, combo_rect(w, entries).0))
     }
     fn sound(&mut self, name: &str) {
         self.requests.push(Request::Sound(name.to_owned()));
@@ -1556,7 +1565,11 @@ impl Shell {
     }
     pub fn draw(&self) -> Canvas {
         let mut c = Canvas::default();
-        let cursor = if self.modal() { [-1.0; 2] } else { self.cursor };
+        let cursor = if self.modal() || self.over_list(self.cursor) {
+            [-1.0; 2]
+        } else {
+            self.cursor
+        };
         let skin = self.skin(cursor);
         self.layout(&mut c, &skin, BLANK);
         match self.screen {
@@ -2023,6 +2036,11 @@ impl Shell {
         };
         let (list, rows) = combo_rect(w, entries.len());
         let data = w.draw_data("COMBOBOXLISTBOXENABLED");
+        // The list box's fill and border color under its image.
+        if let Some(d) = data.first() {
+            c.fill(list, rgba(d.color));
+            c.open_rect(list, rgba(d.border));
+        }
         if let Some(r) = data
             .first()
             .and_then(|d| d.image.as_deref())
@@ -2092,6 +2110,9 @@ impl Shell {
 
     /// The topmost enabled, shown window of the screen's layouts under the cursor.
     fn hit(&self) -> Option<(String, &'static str)> {
+        if self.over_list(self.cursor) {
+            return None;
+        }
         let prefixes: &[&'static str] = match self.screen {
             Screen::Main => &[MAIN],
             Screen::Lobby if self.select => &[SELECT, LOBBY],
@@ -2962,6 +2983,23 @@ mod tests {
         assert_eq!(shell.screen, Screen::Lobby);
         assert_eq!(shell.slots[0].state, SlotState::Player);
         assert_eq!(shell.slots[1].state, SlotState::EasyAi);
+        // An open list takes the click on its row, not the slot box under it.
+        click(&mut shell, &format!("{LOBBY}ComboBoxPlayer1"));
+        assert!(shell.dropped.is_some());
+        let w = bar_window(&shell.bar, &format!("{LOBBY}ComboBoxPlayer1")).unwrap();
+        let (list, _) = combo_rect(w, 5);
+        let line = (list[3] - 4.0) / 5.0;
+        shell.mouse_move([list[0] + 20.0, list[1] + 2.0 + 3.5 * line]);
+        shell.press(false);
+        shell.release();
+        assert_eq!(
+            (shell.dropped.clone(), shell.slots[1].state),
+            (None, SlotState::MediumAi)
+        );
+        assert_eq!(
+            shell.combo("ComboBoxStartingCash").map(|e| e.0.len()),
+            Some(4)
+        );
         shell.map = desert.into();
         // Random sides may draw the Stealth general, whose stash is unported.
         let usa = shell
@@ -3017,7 +3055,7 @@ mod tests {
         let s = &shell.stats;
         assert_eq!((s.wins, s.losses, s.streak, s.best_streak), (1, 0, 1, 1));
         assert_eq!(s.honors & (HONOR_BLITZ5 | HONOR_BLITZ10), HONOR_BLITZ10);
-        assert_eq!(s.endurance.get(desert), Some(&[1, 0, 0]));
+        assert_eq!(s.endurance.get(desert), Some(&[0, 1, 0]));
         // The tied second score sorts above the first (std::map with the adder).
         let text = |i: usize| shell.w.text[&format!("{SCORE}StaticTextPlayer{i}")].clone();
         assert_eq!([text(0), text(1), text(2)], ["Third", "AI", "Player"]);

@@ -133,6 +133,10 @@ impl Store {
                         value = match v {
                             rsage_assets::data::Value::UInt(n) => Some(*n),
                             rsage_assets::data::Value::Int(n) => u32::try_from(*n).ok(),
+                            // Money::parseMoneyAmount reads a token.
+                            rsage_assets::data::Value::Tokens(t) => {
+                                t.first().and_then(|s| s.parse().ok())
+                            }
                             other => other.str().and_then(|s| s.parse().ok()),
                         }
                     }
