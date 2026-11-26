@@ -29,6 +29,9 @@ pub struct Data {
     pub orbit_radius: f32,
     /// The source gates strafing progression on the particle template's existence.
     pub strafe_effect: bool,
+    /// `AttackAreaDecal` and `TargetingReticleDecal`.
+    #[serde(default)]
+    pub decals: [RadiusDecalTemplate; 2],
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, serde::Deserialize)]
@@ -430,6 +433,7 @@ impl World {
                             run.gunner_target[2],
                         ];
                         self.fire_spectre_howitzer(id, &d.howitzer, at);
+                        self.sound(id, SoundSource::PerUnit("HowitzerFire"), None, None);
                     }
                 }
                 if d.strafe_effect
@@ -573,6 +577,52 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         if !o.disabled(tick) {
             o.spectre.as_mut().unwrap().destination = at;
+            let (template, owner) = (o.template, o.actor.player);
+            self.notices.push(Notice::LocalSound {
+                object: id,
+                template,
+                source: SoundSource::Field("VoiceAttack"),
+                owner,
+            });
         }
+    }
+    /// `RadiusDecalTemplate::createRadiusDecal`'s live decals: SpectreGunshipUpdate's
+    /// AttackAreaDecal at the initial target and TargetingReticleDecal at the
+    /// constrained override destination, from initiation until cleanUp at departure,
+    /// and DeliverPayloadAIUpdate's DeliveryDecal at the target until HeadOffMapState.
+    /// An empty texture or a radius of zero makes none.
+    pub fn radius_decals(&self) -> Vec<RadiusDecal<'_>> {
+        let mut out = vec![];
+        for o in self.objects() {
+            let owner = o.actor.player;
+            if let Some(run) = o.spectre.as_ref().filter(|r| r.state != State::Departing)
+                && let Some(ModuleData::SpectreGunship { data: d, .. }) = o
+                    .modules
+                    .iter()
+                    .find(|m| matches!(m, ModuleData::SpectreGunship { .. }))
+            {
+                for (template, position, radius) in [
+                    (&d.decals[0], run.center, d.attack_radius),
+                    (&d.decals[1], run.destination, d.reticle_radius),
+                ] {
+                    out.push(RadiusDecal {
+                        template,
+                        owner,
+                        position,
+                        radius,
+                    });
+                }
+            }
+            if let Some((template, radius, position)) = self.delivery_decal(o.actor.id) {
+                out.push(RadiusDecal {
+                    template,
+                    owner,
+                    position,
+                    radius,
+                });
+            }
+        }
+        out.retain(|d| !d.template.texture.is_empty() && d.radius > 0.0);
+        out
     }
 }

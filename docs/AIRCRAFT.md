@@ -274,10 +274,13 @@ the transport is diving until DiveEndDistance (3D) with a precise Z position. Wh
 physics velocity climbs under 5 it temporarily locks StrafingWeaponSlot and fires it
 when ready, at a point sweeping from the target ahead by the dive ratio (the A-10's
 Vulcan). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
-DestroyAttachedParticlesAtHeight, StrafeWeaponFX, the delivery decal and
+DestroyAttachedParticlesAtHeight, StrafeWeaponFX and
 UseSpawnRallyPoint (only a non-USA reinforcement pad sets it). Temp weapons deal blast
 damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (see
-[SCRIPTS](SCRIPTS.md#faction-script-calls)).
+[SCRIPTS](SCRIPTS.md#faction-script-calls)). The nugget's DeliveryDecal of
+DeliveryDecalRadius shows at the target from `deliverToPosition` until
+HeadOffMapState (`killDeliveryDecal`), only to the owner when
+OnlyVisibleToOwningPlayer (the Daisy Cutter case of the Spectre test below).
 
 `ParachuteContain::update` holds while the canopy is aboard. It fudges a start height
 less than two ParachuteOpenDist above the ground. It opens once the canopy has moved
@@ -359,9 +362,21 @@ Evidence is source-derived behavior and local integration in installed `play` te
 rejection, constrained retargeting and cleanup), `spectre_gunship_shot_down_cleans_up_its_cannon`
 and `spectre_gunship_ai_acquires_across_the_attack_area`. The AI targeting check disables
 its base/unit construction through scripts to isolate the power.
-Not ported: targeting decals, banking/door animation, the attached gun's rendering,
-feedback particles and sounds. General Helix troop/payload behavior remains unported;
-only the portable-only configuration without PayloadTemplateName is enabled here.
+
+The owner sees the AttackAreaDecal around the initial target and the
+TargetingReticleDecal at the constrained destination (`createRadiusDecal` with
+OnlyVisibleToOwningPlayer) until departure. Each howitzer shot plays the HowitzerFire
+unit sound, and an accepted redirect plays the ship's VoiceAttack for its local
+owner (`setSpecialPowerOverridableDestination`). The ship banks with its WINGS
+locomotors' client physics. HelixContain never encloses its portable structure
+(`isEnclosingContainerFor`), so the cannon sees and is drawn outside the ship. Its
+W3DDependencyModelDraw names AttachToBoneInContainer CHASIS, which AVSGunship lacks,
+so it takes the ship's logic transform, draws only while the ship does and imitates
+its stealth look. Evidence: local integration
+`installed_team_preparation::stock_spectre_shows_decals_banks_and_carries_its_gun`.
+Not ported: a dying ship's decals keep throbbing (the original stops updating
+them). General Helix troop/payload behavior remains unported; only the
+portable-only configuration without PayloadTemplateName is enabled here.
 
 ## Leaflet Drop
 

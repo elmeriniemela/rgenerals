@@ -103,6 +103,9 @@ pub struct Delivery {
     /// `ExitPitchRate` (radians per frame).
     #[serde(default)]
     pub exit_pitch_rate: f32,
+    /// `DeliveryDecal` and `DeliveryDecalRadius` (client presentation only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decal: Option<(crate::objects::RadiusDecalTemplate, f32)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

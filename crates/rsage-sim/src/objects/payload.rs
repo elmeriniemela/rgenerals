@@ -1697,6 +1697,14 @@ impl World {
         }
         Step::Success
     }
+    /// DeliverPayloadAIUpdate's m_deliveryDecal: created at the target by
+    /// deliverToPosition, killed on entering HeadOffMapState.
+    pub(super) fn delivery_decal(&self, id: u32) -> Option<(&RadiusDecalTemplate, f32, [f32; 3])> {
+        let f = self.flights.get(&id)?;
+        let (template, radius) = f.data.decal.as_ref()?;
+        (!matches!(f.state, State::HeadOffMap | State::CleanUp | State::Done))
+            .then_some((template, *radius, f.target))
+    }
     fn head_off_map_update(&mut self, id: u32) -> Step {
         let Some(position) = self.object(id).map(|o| o.position) else {
             return Step::Continue;

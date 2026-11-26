@@ -30,7 +30,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Spectre targeting decals, banking and door animation, the gun's rendering | `SpectreGunshipUpdate` | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Particles: heat haze, volume depth layers, LOD skipping, BoneFX, script FX | `ParticleSystem`, `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
 | Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
 | Occluder stencil, alpha and additive decals | `W3DShadow`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |

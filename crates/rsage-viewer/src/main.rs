@@ -1592,8 +1592,15 @@ impl ApplicationHandler for App<'_> {
                         let at = input::ground(&self.terrain, &self.player, self.cursor)?;
                         Some((cursor, at, None))
                     });
-                    if let Some(((decal, radius, owner), at, fade)) = shown {
-                        let core = self.player.world.core();
+                    // The logic's decals (Spectre targeting, payload delivery), each
+                    // only for its owner when OnlyVisibleToOwningPlayer.
+                    let core = self.player.world.core();
+                    let logic = core
+                        .radius_decals()
+                        .into_iter()
+                        .filter(|d| !d.template.owner_only || self.player.local == Some(d.owner));
+                    let logic = logic.map(|d| ((d.template, d.radius, d.owner), d.position, None));
+                    for ((decal, radius, owner), at, fade) in logic.chain(shown) {
                         let [min, max] = decal.opacity;
                         let alpha = fade.unwrap_or_else(|| {
                             particles::throb(core.tick(), min, max, decal.throb)
@@ -3717,6 +3724,172 @@ mod installed_team_preparation {
             super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
         let pose = anim.turrets[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
+    }
+    /// Local integration: the stock Spectre power shows its owner the attack area and
+    /// targeting reticle decals until it departs, banks its drawn body while orbiting
+    /// (calcPhysicsXformHoverOrWings), draws its gattling cannon outside the ship at
+    /// the ship's logic transform (W3DDependencyModelDraw without a CHASIS bone),
+    /// plays HowitzerFire with each howitzer shot and the ship's VoiceAttack when the
+    /// owner redirects it. A Daisy Cutter shows its DeliveryDecal at the target until
+    /// the bomber heads off the map.
+    #[test]
+    fn stock_spectre_shows_decals_banks_and_carries_its_gun() {
+        use rsage_sim::objects::{Notice, SoundSource};
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let power = |tick: u32, kind: &str, at: [f32; 2]| {
+            let name = if tick == 12 {
+                "SuperweaponDaisyCutter"
+            } else {
+                "SuperweaponSpectreGunship"
+            };
+            let mut m = serde_json::json!({"type": kind, "power": name,
+                "position": [at[0], at[1], 40.0], "source": 900});
+            if kind == "do_special_power_at_location" {
+                m["angle"] = 0.0.into();
+            } else {
+                m["source"] = serde_json::Value::Null;
+            }
+            serde_json::json!({"tick": tick, "player": 1, "message": m})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 2400, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                object(900, 1, "AmericaCommandCenter", [1250.0, 700.0]),
+                object(902, 2, "AmericaPowerPlant", [1600.0, 1000.0]),
+                object(903, 2, "AmericaPowerPlant", [1740.0, 1000.0]),
+            ],
+            "messages": [
+                {"tick": 5, "player": 1, "message": {"type": "purchase_science", "science": "SCIENCE_SpectreGunshipSolo"}},
+                {"tick": 6, "player": 1, "message": {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}},
+                power(11, "do_special_power_at_location", [1600.0, 1000.0]),
+                power(12, "do_special_power_at_location", [1620.0, 1400.0]),
+                power(360, "do_special_power_override_destination", [2100.0, 1000.0]),
+            ],
+        });
+        let (mut player, view) = super::prepare_value(vfs, scenario, "spectre", false).unwrap();
+        let promote = serde_json::json!([{"player": 1, "difficulty": "normal", "groups": [],
+        "scripts": [{
+            "name": "Promote", "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[{"type": "true"}]],
+            "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+            "false_actions": [],
+        }]}]);
+        player
+            .world
+            .core_mut()
+            .enable_scripts(serde_json::from_value(promote).unwrap())
+            .unwrap();
+        player.local = Some(1);
+        for texture in [
+            "sccspectarg.tga",
+            "sccspecret.tga",
+            "sccfuelairbomb_usa.tga",
+        ] {
+            assert!(
+                player.control_bar.decal_textures.contains(texture),
+                "{texture}"
+            );
+        }
+        let (mut howitzer, mut voice, mut most, mut checked) = (0, 0, 0.0f32, false);
+        let mut delivery = 0;
+        while player.world.tick() < 2400 {
+            player.single_step();
+            let core = player.world.core();
+            if core.radius_decals().iter().any(|d| {
+                (
+                    d.template.texture.as_str(),
+                    d.radius,
+                    d.position[..2] == [1620.0, 1400.0],
+                ) == ("sccfuelairbomb_usa.tga", 170.0, true)
+            }) {
+                delivery += 1;
+            }
+            for n in core.notices() {
+                match n {
+                    Notice::Sound {
+                        source: SoundSource::PerUnit("HowitzerFire"),
+                        ..
+                    } => howitzer += 1,
+                    Notice::LocalSound {
+                        source: SoundSource::Field("VoiceAttack"),
+                        owner: 1,
+                        ..
+                    } => voice += 1,
+                    _ => {}
+                }
+            }
+            let Some(ship) = core
+                .objects()
+                .find(|o| player.templates[o.template].name == "AmericaJetSpectreGunship")
+            else {
+                continue;
+            };
+            let logic = core.object_transform(ship.actor.id).unwrap();
+            let drawn = player.sway.apply(ship.actor.id, logic);
+            let [a, b] = [logic, drawn].map(|m| m.rotate_vector([0.0, 0.0, 1.0]));
+            most = most.max(
+                (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+                    .clamp(-1.0, 1.0)
+                    .acos(),
+            );
+            if player.world.tick() == 300 {
+                checked = true;
+                let mut decals = core.radius_decals();
+                decals.retain(|d| d.template.texture.starts_with("sccspec"));
+                let shown: Vec<_> = decals
+                    .iter()
+                    .map(|d| {
+                        (
+                            d.template.texture.as_str(),
+                            d.radius,
+                            d.owner,
+                            d.template.owner_only,
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    shown,
+                    [
+                        ("sccspectarg.tga", 200.0, 1, true),
+                        ("sccspecret.tga", 25.0, 1, true)
+                    ]
+                );
+                assert_eq!(decals[0].position[..2], [1600.0, 1000.0]);
+                let gun = core
+                    .objects()
+                    .find(|o| player.templates[o.template].name == "SpectreGunshipGattlingCannon")
+                    .unwrap();
+                assert!(!core.enclosed(gun.actor.id));
+                let (carrier, at, m) = view.attached(&player, gun).unwrap();
+                assert_eq!((carrier, at), (ship.actor.id, ship.position));
+                assert_eq!(
+                    m.rotate_vector([1.0, 0.0, 0.0]),
+                    logic.rotate_vector([1.0, 0.0, 0.0])
+                );
+                assert!(drawn != logic, "the ship itself banks");
+            }
+        }
+        assert!(checked);
+        assert!(delivery > 30, "{delivery}");
+        assert!(most > 0.05, "{most}");
+        assert!(howitzer > 0);
+        assert_eq!(voice, 1);
+        assert!(player.world.core().radius_decals().is_empty());
     }
     /// Local integration: a stock Comanche lifting off and flying to the side tilts
     /// its drawn body (calcPhysicsXformHoverOrWings) while the authoritative

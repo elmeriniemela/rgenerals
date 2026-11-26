@@ -6,17 +6,32 @@ use rsage_sim::objects::{DrawData, ThingTemplate};
 use std::collections::BTreeMap;
 
 /// One InGameUI `RadiusDecalTemplate` (SHADOW_ALPHA_DECAL radius cursor).
-#[derive(Debug, Clone, Default)]
-pub struct RadiusCursor {
-    /// `Texture`, lower case with the `.tga` the decal texture loads.
-    pub texture: String,
-    /// `OpacityMin`, `OpacityMax` and `OpacityThrobTime` in frames.
-    pub opacity: [f32; 2],
-    pub throb: u32,
-    /// `Color` as R, G, B; `None` (0) takes the owner's player color.
-    pub color: Option<[u8; 3]>,
-    /// `OnlyVisibleToOwningPlayer`.
-    pub owner_only: bool,
+pub type RadiusCursor = rsage_sim::objects::RadiusDecalTemplate;
+/// `RadiusDecalTemplate::parseRadiusDecalTemplate`'s fields.
+pub fn radius_decal(fields: &[Entry]) -> RadiusCursor {
+    let mut decal = RadiusCursor::default();
+    for f in fields {
+        match (f.token.as_str(), &f.value) {
+            ("Texture", Value::Str(t)) => decal.texture = format!("{}.tga", t.to_ascii_lowercase()),
+            ("OpacityMin", Value::Real(v)) => decal.opacity[0] = *v,
+            ("OpacityMax", Value::Real(v)) => decal.opacity[1] = *v,
+            ("OpacityThrobTime", Value::UInt(v)) => decal.throb = *v,
+            ("Color", Value::Ints(c)) if c.len() >= 3 => {
+                decal.color = (c[..3] != [0, 0, 0] || c.get(3).is_some_and(|a| *a != 0))
+                    .then(|| [c[0] as u8, c[1] as u8, c[2] as u8])
+            }
+            ("OnlyVisibleToOwningPlayer", Value::Bool(v)) => decal.owner_only = *v,
+            _ => {}
+        }
+    }
+    decal
+}
+/// The last `token` block's RadiusDecalTemplate (the default when absent).
+pub fn radius_decal_field(fields: &[Entry], token: &str) -> RadiusCursor {
+    match fields.iter().rfind(|e| e.token == token).map(|e| &e.value) {
+        Some(Value::Block { fields, .. }) => radius_decal(fields),
+        _ => RadiusCursor::default(),
+    }
 }
 
 /// Stock definitions loaded once through the original INI tables, plus the
@@ -125,6 +140,9 @@ pub struct ControlBar {
     /// Template name -> its CrateCollide ExecuteAnimation, ExecuteAnimationTime
     /// (seconds) and ExecuteAnimationZRise (per second).
     pub crate_animations: BTreeMap<String, (String, f32, f32)>,
+    /// The textures of the logic's RadiusDecalTemplates: SpectreGunshipUpdate's
+    /// AttackAreaDecal and TargetingReticleDecal, and DeliverPayload's DeliveryDecal.
+    pub decal_textures: std::collections::BTreeSet<String>,
     /// GameData `AmmoPipWorldOffset` (X, Y, Z) and `AmmoPipScreenOffset` (X, Y).
     pub ammo_pip_offsets: ([f32; 3], [f32; 2]),
     /// GameData `ContainerPipWorldOffset` and `ContainerPipScreenOffset`.
@@ -1565,6 +1583,18 @@ impl Store {
             if let Some(image) = thing.field("SelectPortrait").and_then(text) {
                 bar.portraits.insert(t.name.clone(), image);
             }
+            for m in thing
+                .behaviors
+                .iter()
+                .filter(|m| m.module.name == "SpectreGunshipUpdate")
+            {
+                for token in ["AttackAreaDecal", "TargetingReticleDecal"] {
+                    let decal = radius_decal_field(&m.module.fields, token);
+                    if !decal.texture.is_empty() {
+                        bar.decal_textures.insert(decal.texture);
+                    }
+                }
+            }
             if let Some(collide) = thing
                 .behaviors
                 .iter()
@@ -1727,6 +1757,18 @@ impl Store {
                 bar.button_cursors.insert(block.name().to_owned(), cursors);
             }
         }
+        for e in self
+            .catalog
+            .of_kind("ObjectCreationList")
+            .flat_map(|b| b.fields.iter())
+        {
+            if let ("DeliverPayload", Value::Block { fields, .. }) = (e.token.as_str(), &e.value) {
+                let decal = radius_decal_field(fields, "DeliveryDecal");
+                if !decal.texture.is_empty() {
+                    bar.decal_textures.insert(decal.texture);
+                }
+            }
+        }
         // InGameUI's `<Name>RadiusCursor` fields name their RADIUSCURSOR_ type in
         // CamelCase; only Artillery differs from TheRadiusCursorNames.
         for e in self
@@ -1739,26 +1781,7 @@ impl Store {
             else {
                 continue;
             };
-            let mut cursor = RadiusCursor {
-                opacity: [1.0, 1.0],
-                ..Default::default()
-            };
-            for f in fields {
-                match (f.token.as_str(), &f.value) {
-                    ("Texture", Value::Str(t)) => {
-                        cursor.texture = format!("{}.tga", t.to_ascii_lowercase())
-                    }
-                    ("OpacityMin", Value::Real(v)) => cursor.opacity[0] = *v,
-                    ("OpacityMax", Value::Real(v)) => cursor.opacity[1] = *v,
-                    ("OpacityThrobTime", Value::UInt(v)) => cursor.throb = *v,
-                    ("Color", Value::Ints(c)) if c.len() >= 3 => {
-                        cursor.color = (c[..3] != [0, 0, 0] || c.get(3).is_some_and(|a| *a != 0))
-                            .then(|| [c[0] as u8, c[1] as u8, c[2] as u8])
-                    }
-                    ("OnlyVisibleToOwningPlayer", Value::Bool(v)) => cursor.owner_only = *v,
-                    _ => {}
-                }
-            }
+            let cursor = radius_decal(fields);
             let name = match kind {
                 "Artillery" => "ARTILLERYBARRAGE".to_owned(),
                 _ => rsage_assets::data::table::names("TheRadiusCursorNames")
@@ -3249,6 +3272,11 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
             .and_then(|f| f.value.str().or_else(|| token(&f.value)))
             .and_then(|p| p.split_whitespace().next())
             .map(str::to_owned),
+        attach_bone: fields
+            .iter()
+            .rfind(|f| f.token == "AttachToBoneInContainer")
+            .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+            .map(str::to_owned),
         model,
         condition_models,
         transitions,
@@ -3296,6 +3324,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         ignore_conditions,
         supply_bone_prefix,
         turret,
+        attach_bone,
         ..
     } = condition_draw(&module.module.fields)?;
     let vehicle = draw_vehicle(&module.module.name, &module.module.fields);
@@ -3437,6 +3466,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         attachments,
         supply_bone_prefix,
         vehicle,
+        attach_bone,
     }))
 }
 /// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.

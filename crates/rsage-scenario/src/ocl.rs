@@ -162,6 +162,12 @@ fn delivery(fields: &[Entry]) -> Delivery {
         start_at_preferred_height: boolean(fields, "StartAtPreferredHeight", true),
         start_at_max_speed: boolean(fields, "StartAtMaxSpeed", false),
         exit_pitch_rate: real(fields, "ExitPitchRate", 0.0),
+        decal: fields.iter().any(|e| e.token == "DeliveryDecal").then(|| {
+            (
+                crate::templates::radius_decal_field(fields, "DeliveryDecal"),
+                real(fields, "DeliveryDecalRadius", 0.0),
+            )
+        }),
         ..Default::default()
     }
 }

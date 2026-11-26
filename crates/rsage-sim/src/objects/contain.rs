@@ -1198,6 +1198,10 @@ impl World {
         let Some(c) = self.object(container) else {
             return true;
         };
+        // HelixContain::isEnclosingContainerFor: never its portable structure.
+        if c.portable_rider == Some(rider) {
+            return false;
+        }
         let data = Self::transport_data_of(c);
         if let Some(g) = data.as_ref().and_then(|d| d.garrison.as_ref()) {
             return g.enclosing;

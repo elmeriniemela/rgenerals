@@ -844,9 +844,46 @@ pub struct DrawData {
     /// W3DTruckDraw or W3DTankDraw module data (client presentation only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vehicle: Option<DrawVehicle>,
+    /// W3DDependencyModelDrawModuleData::m_attachToDrawableBoneInContainer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_bone: Option<String>,
 }
 fn draw_requires_power() -> bool {
     true
+}
+/// A `RadiusDecalTemplate` (SHADOW_ALPHA_DECAL), client presentation only: InGameUI's
+/// radius cursors and the decals SpectreGunshipUpdate and DeliverPayloadAIUpdate create.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RadiusDecalTemplate {
+    /// `Texture`, lower case with the `.tga` the decal texture loads (empty: none).
+    pub texture: String,
+    /// `OpacityMin`, `OpacityMax` and `OpacityThrobTime` in frames.
+    pub opacity: [f32; 2],
+    pub throb: u32,
+    /// `Color` as R, G, B; `None` (0) takes the owner's player color.
+    pub color: Option<[u8; 3]>,
+    /// `OnlyVisibleToOwningPlayer`.
+    pub owner_only: bool,
+}
+impl Default for RadiusDecalTemplate {
+    fn default() -> Self {
+        Self {
+            texture: String::new(),
+            opacity: [1.0, 1.0],
+            throb: 0,
+            color: None,
+            owner_only: false,
+        }
+    }
+}
+/// One live `RadiusDecal`: its template, owner, position and radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadiusDecal<'a> {
+    pub template: &'a RadiusDecalTemplate,
+    pub owner: u32,
+    pub position: [f32; 3],
+    pub radius: f32,
 }
 impl Default for DrawData {
     fn default() -> Self {
@@ -872,6 +909,7 @@ impl Default for DrawData {
             turret: None,
             supply_bone_prefix: None,
             vehicle: None,
+            attach_bone: None,
         }
     }
 }
@@ -1891,6 +1929,14 @@ pub enum Notice {
         source: SoundSource,
         at: Option<[f32; 3]>,
         player: Option<u32>,
+    },
+    /// An `addAudioEvent` call site that first checks the controlling player is the
+    /// local player (`isLocalPlayer`).
+    LocalSound {
+        object: u32,
+        template: usize,
+        source: SoundSource,
+        owner: u32,
     },
     /// A call site's looping sound started or stopped (its playing handle per object).
     Loop {

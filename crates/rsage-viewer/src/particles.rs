@@ -2745,8 +2745,8 @@ pub struct Image {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
-/// The stock textures of every drawn particle template, the waypoint line and the
-/// InGameUI radius cursors.
+/// The stock textures of every drawn particle template, the waypoint line, the
+/// InGameUI radius cursors and the logic's radius decals.
 pub fn load_textures(
     lib: &Library,
     vfs: &rsage_assets::vfs::VirtualFileSystem,
@@ -2755,6 +2755,7 @@ pub fn load_textures(
     let mut names = lib.textures();
     names.push(WAYPOINT_LINE_TEXTURE.into());
     names.extend(bar.radius_cursors.values().map(|c| c.texture.clone()));
+    names.extend(bar.decal_textures.iter().cloned());
     names.extend(lib.special.textures());
     let mut images: Vec<_> = names
         .into_iter()

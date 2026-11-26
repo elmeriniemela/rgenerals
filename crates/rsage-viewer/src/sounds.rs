@@ -815,6 +815,18 @@ impl Triggers {
                     audio.add(&mut e, world);
                 }
             }
+            Notice::LocalSound {
+                object,
+                template,
+                source,
+                owner,
+            } => {
+                if local == Some(owner)
+                    && let Some(name) = self.source(template, &source)
+                {
+                    audio.add(&mut Event::object(name, object), world);
+                }
+            }
             Notice::Loop {
                 object,
                 template,

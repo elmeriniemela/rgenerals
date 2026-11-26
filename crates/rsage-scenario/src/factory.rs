@@ -1233,6 +1233,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     orbit_radius: real(fields, "GunshipOrbitRadius", 250.0),
                     strafe_effect: field_text(fields, "GattlingStrafeFXParticleSystem")
                         .is_some_and(|s| !s.eq_ignore_ascii_case("None")),
+                    decals: ["AttackAreaDecal", "TargetingReticleDecal"]
+                        .map(|t| crate::templates::radius_decal_field(fields, t)),
                 },
             },
             "HelixContain"

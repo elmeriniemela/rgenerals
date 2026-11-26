@@ -1106,6 +1106,10 @@ pub struct View {
     terrain_revision: u32,
     /// Each object's last shadow volume and what it was extruded from.
     shadow_cache: std::cell::RefCell<std::collections::HashMap<u32, CachedVolume>>,
+    /// A model slot's base-pose bone transform by name (None when absent).
+    bones: std::cell::RefCell<
+        std::collections::HashMap<(usize, String), Option<rsage_assets::w3d::Matrix>>,
+    >,
     slot_names: std::cell::RefCell<Option<(usize, std::rc::Rc<SlotNames>)>>,
     pub plan: Plan,
     pub map: LoadedMap,
@@ -1166,6 +1170,7 @@ impl View {
             classified: None,
             terrain_revision: 0,
             shadow_cache: Default::default(),
+            bones: Default::default(),
             slot_names: Default::default(),
             plan,
             model_plan: model.as_ref().map(crate::model::prepare),
@@ -1289,6 +1294,71 @@ impl View {
         });
         self.ghosts = ghosts;
     }
+    /// W3DDependencyModelDraw: the container drawing a non-enclosed rider whose draw
+    /// module names AttachToBoneInContainer, and the rider's drawn transform there:
+    /// the container's drawn transform times its bone (the base pose's), or, when
+    /// `Get_Bone_Index` finds no such bone, the container's logic transform
+    /// (`getTransformMatrix`, without its physics xform). The stock Spectre's CHASIS
+    /// is not a bone of AVSGunship, so its cannon takes the ship's logic transform.
+    pub fn attached(
+        &self,
+        player: &crate::playback::Playback,
+        o: &rsage_sim::objects::Object,
+    ) -> Option<(u32, [f32; 3], rsage_sim::matrix::Matrix)> {
+        let core = player.world.core();
+        let bone = player.templates[o.template]
+            .draw
+            .as_ref()?
+            .attach_bone
+            .as_ref()?;
+        let carrier = core.contained_by(o.actor.id)?;
+        if core.enclosed(o.actor.id) {
+            return None;
+        }
+        let c = core.object(carrier)?;
+        let logic = core
+            .object_transform(carrier)
+            .unwrap_or(rsage_sim::matrix::IDENTITY);
+        let slot = self.slot_names().0.get(&model_key(player, c)).copied();
+        let pivot = slot.and_then(|slot| {
+            *self
+                .bones
+                .borrow_mut()
+                .entry((slot, bone.to_ascii_lowercase()))
+                .or_insert_with(|| {
+                    use rsage_assets::w3d::animation as anim;
+                    let model = &self.static_models[slot].model;
+                    let tree = anim::hierarchy(model).ok()?;
+                    let index = tree
+                        .pivots
+                        .iter()
+                        .position(|p| p.name.eq_ignore_ascii_case(bone))?;
+                    let clip = anim::bind_clip(model).ok()?;
+                    anim::transforms(&clip, tree, 0.0)
+                        .ok()?
+                        .1
+                        .get(index)
+                        .copied()
+                })
+        });
+        let m = match pivot {
+            Some(pivot) => {
+                // The render object's transform: the physics xform and instance Z.
+                let mut m = player.sway.apply(carrier, logic);
+                let lift = c.conditions.instance_z;
+                let p: [f32; 3] = std::array::from_fn(|i| c.position[i] + m.0[i][2] * lift);
+                crate::particles::set_translation(&mut m, p);
+                rsage_sim::matrix::Matrix(rsage_assets::w3d::multiply(m.0, pivot))
+            }
+            None => {
+                let mut m = logic;
+                crate::particles::set_translation(&mut m, c.position);
+                m
+            }
+        };
+        let at = [m.0[0][3], m.0[1][3], m.0[2][3]];
+        Some((carrier, at, m))
+    }
     /// An actor's presentation inputs, which a ghost freezes.
     fn inputs(
         &self,
@@ -1312,11 +1382,15 @@ impl View {
         } else {
             crate::presentation::tint(player, actor)
         };
+        let (p, transform) = match self.attached(player, o) {
+            Some((_, at, m)) => (at, m),
+            None => (p, player.sway.apply(actor.id, transform)),
+        };
         Some(crate::ghost::Snapshot {
             draws: vec![],
             key: model_key(player, o),
             position: p,
-            transform: player.sway.apply(actor.id, transform),
+            transform,
             health: actor.health,
             max_health: player.world.max_health(actor.id),
             sink,
@@ -2606,11 +2680,14 @@ impl View {
             };
             // MissileAIUpdate::detonate hides the drawable until kill-self, and
             // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
+            // A dependency draw draws only after its container drew this frame, and
+            // imitates the container's stealth look.
+            let carrier = self.attached(player, o).and_then(|(c, ..)| core.object(c));
             let hidden = ghost.is_some()
                 || (core.missile(actor.id).is_some_and(|m| m.hidden)
                     || (core.enclosed(actor.id) && !core.parachuting(actor.id))
                     || core.parachute_closed(actor.id)
-                    || !crate::presentation::visible(player, self, o));
+                    || !crate::presentation::visible(player, self, carrier.unwrap_or(o)));
             let (p, sink) = (s.position, s.sink);
             let mut color = s.color;
             if let Some(local) = player.local.filter(|_| !self.reveal)
@@ -2622,7 +2699,9 @@ impl View {
             }
             // The stealth look's opacity and heat vision pass (none for a ghost).
             let look = if ghost.is_none() {
-                player.stealth.look(actor.id)
+                player
+                    .stealth
+                    .look(carrier.map_or(actor.id, |c| c.actor.id))
             } else {
                 [0.0; 4]
             };
