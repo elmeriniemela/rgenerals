@@ -12,6 +12,9 @@ pub(super) struct Victory {
     /// `m_singleAllianceRemaining` and `m_endFrame`.
     single_alliance: bool,
     end_frame: u32,
+    /// `m_localPlayerDefeated` (also set for an observer), first decided on the
+    /// first update, once the player registry is known (`cachePlayerPtrs`).
+    local_defeated: Option<bool>,
 }
 
 #[cfg(test)]
@@ -95,6 +98,8 @@ mod tests {
             let mut w = world(mutual);
             w.step(|_| {});
             assert_eq!(w.victory_report().unwrap().end_frame, None);
+            // cachePlayerPtrs: no human player is an observer, whose radar is forced on.
+            assert!(w.radar_forced());
             w.kill_object(3);
             w.step(|_| {});
             let report = w.victory_report().unwrap();
@@ -134,6 +139,7 @@ impl World {
             defeated: BTreeMap::new(),
             single_alliance: false,
             end_frame: 0,
+            local_defeated: None,
         });
     }
     pub fn victory_report(&self) -> Option<VictoryReport> {
@@ -203,6 +209,12 @@ impl World {
             .filter(|&p| !self.single_player_defeated(p))
             .collect();
         let tick = self.tick;
+        let local = self.local_player().filter(|p| players.contains(p));
+        if victory.local_defeated.is_none() {
+            // cachePlayerPtrs: without a local player the radar is forced on.
+            self.victory.as_mut().unwrap().local_defeated = Some(local.is_none());
+            self.radar_forced |= local.is_none();
+        }
         // VictoryConditions::areAllies requires both directions. As in the source,
         // compare every survivor to the first one rather than assuming transitivity.
         let single_alliance = alive.first().is_none_or(|&first| {
@@ -222,12 +234,61 @@ impl World {
                 continue;
             }
             self.victory.as_mut().unwrap().defeated.insert(player, tick);
+            // revealMapForPlayerPermanently, not for a player out on the first frames.
+            if tick > 1
+                && let Some(shroud) = self.shroud.as_mut()
+            {
+                shroud.reveal_map_permanently(player);
+            }
             self.kill_player(player);
         }
+        // The local player's elimination forces the radar on once.
+        if let Some(local) = local
+            && self.victory.as_ref().unwrap().local_defeated == Some(false)
+            && self.single_player_defeated(local)
+        {
+            self.victory.as_mut().unwrap().local_defeated = Some(true);
+            self.radar_forced = true;
+        }
     }
-    /// `Player::killPlayer`: no more useful OCL spawns, every remaining object dies
-    /// (tech buildings turn neutral), and the money is withdrawn.
+    /// `Radar::isRadarForced`: the local defeat, an observer or RADAR_FORCE_ENABLE.
+    pub fn radar_forced(&self) -> bool {
+        self.radar_forced
+    }
+    /// The local player's radar shows (`isRadarForced() || hasRadar()`; the radar is
+    /// never hidden here).
+    pub fn radar_on(&self, local: Option<u32>) -> bool {
+        self.radar_forced || local.is_some_and(|p| self.has_radar(p))
+    }
+    /// `Player::killPlayer`: containers dump their riders (`Team::evacuateTeam`), no
+    /// more useful OCL spawns, every remaining object dies (tech buildings turn
+    /// neutral), and the money is withdrawn. A garrisoned civilian building returns to
+    /// its owner as it empties, so it leaves the team and survives; its occupants die
+    /// outside. Within the frame objects die in ID order, not the team member lists'.
     fn kill_player(&mut self, player: u32) {
+        // OpenContain::removeAllContained: no scatter while the container lives
+        // (TunnelContain's shared list is not ported here).
+        let full: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                o.actor.player == player
+                    && !Self::effectively_dead(o)
+                    && o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for container in full {
+            let index = self.index(container).unwrap();
+            if self
+                .transport_data(index)
+                .is_some_and(|d| d.tunnel.is_some())
+            {
+                continue;
+            }
+            for rider in self.riders(container) {
+                self.remove_from_contain(container, rider, false);
+            }
+        }
         self.dead_players.insert(player);
         let doomed: Vec<u32> = self
             .objects()

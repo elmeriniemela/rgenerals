@@ -478,6 +478,11 @@ pub enum Action {
     DrawSkyBox {
         draw: bool,
     },
+    /// RADAR_FORCE_ENABLE / RADAR_REVERT_TO_NORMAL: doRadarForceEnable,
+    /// doRadarRevertNormal (`Radar::forceOn`).
+    RadarForce {
+        on: bool,
+    },
     /// SPEECH_PLAY (doPlayDialog): a dialog event the client plays.
     SpeechPlay {
         dialog: String,

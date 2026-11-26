@@ -455,6 +455,9 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "DRAW_SKYBOX_BEGIN" | "DRAW_SKYBOX_END" => Action::DrawSkyBox {
             draw: ACTIONS[a.kind].value.ends_with("BEGIN"),
         },
+        "RADAR_FORCE_ENABLE" | "RADAR_REVERT_TO_NORMAL" => Action::RadarForce {
+            on: ACTIONS[a.kind].value == "RADAR_FORCE_ENABLE",
+        },
         "SPEECH_PLAY" => Action::SpeechPlay {
             dialog: s(0),
             overlap: int(1) != 0,
@@ -577,9 +580,10 @@ mod tests {
             coord: None,
         }
     }
-    /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0).
+    /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
+    /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).
     #[test]
-    fn sky_box_actions_set_the_draw_flag() {
+    fn sky_box_and_radar_actions_set_their_flags() {
         let call = |name: &str| Call {
             kind: index(ACTIONS, name),
             parameters: vec![],
@@ -592,6 +596,14 @@ mod tests {
         assert_eq!(
             action(&call("DRAW_SKYBOX_END"), None),
             Action::DrawSkyBox { draw: false }
+        );
+        assert_eq!(
+            action(&call("RADAR_FORCE_ENABLE"), None),
+            Action::RadarForce { on: true }
+        );
+        assert_eq!(
+            action(&call("RADAR_REVERT_TO_NORMAL"), None),
+            Action::RadarForce { on: false }
         );
     }
     #[test]

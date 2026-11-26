@@ -437,12 +437,19 @@ synthetic test covers the pause arithmetic.
 In a multiplayer (skirmish) game, `GameLogic::update` ends each frame with
 `VictoryConditions::update`. With the rule `VICTORY_NOBUILDINGS` (set at game start) a
 player is defeated once it has no live structure that counts for victory
-(`STRUCTURE` + `MP_COUNT_FOR_VICTORY`, not effectively dead, not pending destruction);
-the frame it happens `Player::killPlayer` kills every remaining object, empties the
-player's money, returns its tech buildings to the neutral player, and stops its
-object-creation lists from spawning useful objects (`RequiresLivePlayer`).
+(`STRUCTURE` + `MP_COUNT_FOR_VICTORY`, not effectively dead, not pending destruction).
+The frame it happens `Player::killPlayer` empties the player's containers
+(`Team::evacuateTeam`, removeAllContained without scattering), kills every remaining
+object, empties the player's money, returns its tech buildings to the neutral player,
+and stops its object-creation lists from spawning useful objects (`RequiresLivePlayer`).
+A garrisoned civilian building returns to its owner as it empties, so it survives
+while its occupants die outside. After the first frames the defeated player sees the
+whole map for good (`revealMapForPlayerPermanently`), and the local player's defeat
+forces the radar on (`Radar::forceOn`, also for an observer).
 `combat::defeated_player_returns_tech_buildings_to_neutral` checks the intact
-derrick's ownership after defeat. When all surviving players are mutually allied
+derrick's ownership after defeat and
+`combat::defeat_empties_containers_and_reveals_the_map` the bunker, the riders and the
+reveal. When all surviving players are mutually allied
 with the first survivor, the game is effectively over. `areAllies` requires ALLIES
 in both directions; every surviving player wins. Losing one's own last building
 still defeats a player whose ally has buildings.
@@ -476,9 +483,11 @@ timer. Both run `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE` (120) frames in
 sends MSG_CLEAR_GAME_DATA (`Ending::game_over`). SPEECH_PLAY queues its dialog event
 for the client. `skirmish::player_defeats_the_usa_ai` checks the game ends.
 
-Not ported: the local-player defeat radar, `hasAnyUnits`/`NOUNITS` rules, and object
-kill order within a defeated team (object ID order is used; the original walks the
-team member list).
+Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame` replaces
+the default rules with VICTORY_NOBUILDINGS) and observer players (the skirmish lobby
+offers none). Not ported: the kill order within a defeated team (object ID order is
+used; the original walks the team member lists), which no player sees since all of
+them die in the same frame, and a defeated GLA player's tunnel network evacuation.
 
 ## Faction script calls
 

@@ -400,13 +400,17 @@ Centers and the uplink (StructureArmorTough) take 25%, so one complete strike le
 `aircraft::particle_cannon_burns_down_an_enemy_uplink_over_time`. A
 player-fired beam (not COMMAND_FIRED_BY_SCRIPT) starts on its target and is driven: while the
 cannon is FIRING or POSTFIRE, MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION (right click with the
-uplink selected) moves it toward the new point at ManualDrivingSpeed, or ManualFastDrivingSpeed
-when the last two clicks came within DoubleClickToFastDriveDelay, never overshooting; a disabled
-cannon ignores the click (`aircraft::particle_cannon_beam_is_driven_onto_a_factory`). Firing it
+uplink selected, the `ParticleUplinkCannon` cursor) moves it toward the new point at
+ManualDrivingSpeed, or ManualFastDrivingSpeed when the last two clicks came within
+DoubleClickToFastDriveDelay, never overshooting; a disabled cannon ignores the click
+(`aircraft::particle_cannon_beam_is_driven_onto_a_factory`). A point in the owner's black
+shroud is no destination (`ActionManager::canOverrideSpecialPowerDestination`); the click
+falls through to the other commands. Firing it
 from the shortcut bar selects the uplink, as for the Spectre. Script- and AI-fired beams walk the
 SwathOfDeath across the target. Subset: the charge-up states are presentation only and skipped
-(the power's own recharge gates it), the right click ignores shroud, and scripted waypoint paths are
-not ported.
+(the power's own recharge gates it). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
+from the `*_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` actions, which no skirmish script uses;
+they are not ported (milestone 8).
 
 ## Aircraft draw conditions
 

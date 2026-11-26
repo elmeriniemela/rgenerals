@@ -541,7 +541,7 @@ impl Triggers {
         // Radar::update, then W3DRadar::drawEvents' "RadarEvent" the first time a
         // (non-beacon) event draws on the local player's radar.
         self.radar.update(now);
-        if local.is_some_and(|p| world.has_radar(p)) {
+        if local.is_some() && world.radar_on(local) {
             let mut new = 0;
             for e in &mut self.radar.events {
                 if e.drawn() && !e.sound_played {

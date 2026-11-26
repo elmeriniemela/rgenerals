@@ -2093,6 +2093,8 @@ pub struct World {
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
+    /// `Radar::m_radarForceOn`.
+    radar_forced: bool,
     stub_updates: u64,
     /// Damage events raised inside death callbacks (which have no event sink),
     /// emitted at the end of the frame in order.
@@ -2934,6 +2936,7 @@ impl World {
             quiet_loads: false,
             victory: None,
             dead_players: Default::default(),
+            radar_forced: false,
             stub_updates: 0,
             deferred_events: vec![],
             boundaries: vec![],

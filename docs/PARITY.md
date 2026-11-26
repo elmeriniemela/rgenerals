@@ -17,8 +17,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
-| Victory: NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Bridge destruction and repair on maps with bridges | `BridgeBehavior` | [TERRAIN](TERRAIN.md#bridges) |
 
 ## Player interface

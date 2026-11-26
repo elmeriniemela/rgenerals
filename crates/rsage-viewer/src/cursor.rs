@@ -202,7 +202,10 @@ pub fn name<'a>(
             Some(Message::GetHealed { .. }) => return "GetHealed",
             Some(Message::Enter { .. }) => return "EnterFriendly",
             Some(Message::Dock { .. }) => return "Dock",
-            Some(Message::DoSpecialPowerOverrideDestination { .. }) => return "Target",
+            // DO_SPECIAL_POWER_OVERRIDE_DESTINATION_HINT.
+            Some(Message::DoSpecialPowerOverrideDestination { .. }) => {
+                return "ParticleUplinkCannon";
+            }
             _ => {}
         }
     }

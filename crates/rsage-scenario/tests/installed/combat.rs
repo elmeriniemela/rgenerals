@@ -290,6 +290,47 @@ fn defeated_player_returns_tech_buildings_to_neutral() {
     }));
 }
 
+/// Player::killPlayer empties the defeated player's containers first
+/// (Team::evacuateTeam): the Humvee's rider and the bunker's occupant die outside, and
+/// the emptied civilian bunker returns to neutral and survives. The defeated player
+/// then sees the whole map (revealMapForPlayerPermanently).
+#[test]
+fn defeat_empties_containers_and_reveals_the_map() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "victory": true,
+        "objects": [
+            [1, 1, "AmericaPowerPlant", [400, 400, 40]],
+            [2, 2, "AmericaPowerPlant", [1400, 1400, 40]],
+            [3, 1000, "CivilianBunker01", [1600, 1400, 40]],
+            [4, 2, "AmericaInfantryRanger", [1500, 1450, 40]],
+            [5, 2, "AmericaVehicleHumvee", [1400, 1600, 40]],
+            [6, 2, "AmericaInfantryRanger", [1450, 1550, 40]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [2, 2, {"type": "enter", "target": 3}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [4, 2, {"type": "enter", "target": 5}],
+            [400, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [401, 2, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 399, "object": 4, "see": "The Ranger garrisons the bunker", "inside": 3},
+            {"tick": 399, "object": 3, "see": "The garrisoned bunker is player 2's", "player": 2},
+            {"tick": 399, "object": 6, "see": "The other Ranger rides the Humvee", "inside": 5},
+            {"tick": 399, "object": 1, "see": "The far enemy plant is unseen", "unseen_by": 2},
+            {"tick": 600, "object": 2, "see": "The last structure was sold", "removed": true},
+            {"tick": 600, "object": 3, "see": "The emptied bunker survives as neutral", "player": 1000, "dead": false},
+            {"tick": 600, "object": 4, "see": "Its occupant left and died", "inside": 0, "dead": true},
+            {"tick": 600, "object": 6, "see": "The Humvee's rider left and died", "inside": 0, "dead": true},
+            {"tick": 600, "object": 5, "see": "The Humvee died", "removed": true},
+            {"tick": 600, "object": 1, "see": "The defeated player sees the whole map", "clear_to": 2},
+            {"tick": 600, "object": 1, "see": "Player 1 wins", "winner": 1},
+        ],
+    }));
+}
+
 /// A produced Humvee kills an enemy Ranger and then a power plant with its turret gun,
 /// holding and recentering the turret when stopped.
 #[test]

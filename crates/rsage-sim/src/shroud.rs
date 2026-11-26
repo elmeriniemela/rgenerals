@@ -171,6 +171,13 @@ impl Shroud {
             self.remove_looker(player, i);
         }
     }
+    /// `revealMapForPlayerPermanently`: a looker on every cell that is never removed.
+    pub fn reveal_map_permanently(&mut self, player: u32) {
+        let n = self.cells(player).len();
+        for i in 0..n {
+            self.add_looker(player, i);
+        }
+    }
     pub fn hash_state(&self, words: &mut Vec<u32>) {
         for (&player, cells) in &self.levels {
             words.push(player);

@@ -512,7 +512,7 @@ hold `DRAW_SKYBOX_BEGIN` (GlobalData `m_drawSkyBox`, cleared each game);
 Synthetic `water::tests::rivers_pair_banks_from_the_river_start` checks bank
 pairing, quad order and V scaling. Local integration
 `water::tests::sky_box_takes_map_ini_textures` checks the retail skybox and a
-campaign map's `map.ini` textures; `scripts::tests::sky_box_actions_set_the_draw_flag`
+campaign map's `map.ini` textures; `scripts::tests::sky_box_and_radar_actions_set_their_flags`
 checks the script actions. GPU output has not been compared with the retail game.
 
 ## Bridges

@@ -230,10 +230,13 @@ fn queue_window(index: usize) -> String {
 }
 
 /// `LeftHUDInput`: a click on the radar image looks at `Radar::localPixelToRadar`'s
-/// world point (the radar does not need to be on, only present).
+/// world point. Without a radar (and not forced on) the window eats the click.
 fn radar_look(player: &Playback, radar: Option<&Radar>, cursor: [f32; 2]) -> Option<[f32; 2]> {
     let w = window(player, &format!("{BAR}LeftHUD"))?;
     if !inside(cursor, rect(w)) {
+        return None;
+    }
+    if player.local.is_some() && !player.world.core().radar_on(player.local) {
         return None;
     }
     let [x0, y0, x1, y1] = w.rect;
@@ -2841,7 +2844,7 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
         return;
     };
     let core = player.world.core();
-    if player.local.is_some_and(|p| !core.has_radar(p)) {
+    if player.local.is_some() && !core.radar_on(player.local) {
         return;
     }
     let f = |v: i32| v as f32;

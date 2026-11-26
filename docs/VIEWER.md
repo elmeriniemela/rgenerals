@@ -436,7 +436,7 @@ height does not change with the stage.
 
 | Window | Shows | Source |
 |---|---|---|
-| LeftHUD | Radar (below), only with a radar; a click on the image looks there | `W3DLeftHUDDraw`, `LeftHUDInput` |
+| LeftHUD | Radar (below), only with a radar or while forced on; a click on the image looks there, and without the radar the window eats it | `W3DLeftHUDDraw`, `LeftHUDInput` |
 | CommandWindow | Command buttons: ButtonImage; restricted grayscale, done/in production 0x90 dimmed, recharging in color; type border color; `Cameo_hilited` on hover | `W3DGadgetPushButtonImageDrawOne`, `setCommandBarBorder` |
 | UnderConstructionWindow | Cancel button and `CONTROLBAR:UnderConstructionDesc` | `populateUnderConstruction` |
 | RightHUD | Scheme logo without a portrait; one object's `SelectPortrait`, veterancy chevron and `UpgradeCameo` icons (gray until owned) | `setPortraitByObject` |
@@ -506,7 +506,9 @@ inside LeftHUD's one-pixel frame, with black bars and gray separators
 Clicks follow `localPixelToRadar`. Radar boundaries:
 
 - Blips take the owner's house color; map players stay gray.
-- Bridges, beacon pulses, radar hiding/forcing scripts and the disguise color are not
+- `Radar::forceOn` shows the radar without a radar building after the local player's
+  defeat, for an observer, and after RADAR_FORCE_ENABLE until RADAR_REVERT_TO_NORMAL.
+  Bridges, beacon pulses, radar hiding scripts and the disguise color are not
   ported. Radar events come from the sound triggers' call sites ([Audio](#audio)), so
   information, stealth and script events are absent.
 - Contained objects never show.

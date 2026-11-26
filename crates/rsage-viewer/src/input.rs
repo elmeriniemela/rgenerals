@@ -542,11 +542,17 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
             Pick::Ground(p) => p,
             Pick::Actor(id) => core.object(id)?.position,
         };
-        return Some(Message::DoSpecialPowerOverrideDestination {
-            power,
-            position,
-            source: Some(first.actor.id),
-        });
+        // ActionManager::canOverrideSpecialPowerDestination: not into the black
+        // shroud of the controlling player; the click falls through instead.
+        let shrouded = core.shroud_status(first.actor.player, [position[0], position[1]])
+            == Some(rsage_sim::shroud::Status::Shrouded);
+        if !shrouded {
+            return Some(Message::DoSpecialPowerOverrideDestination {
+                power,
+                position,
+                source: Some(first.actor.id),
+            });
+        }
     }
     let any = |test: &dyn Fn(&Object) -> bool| members.iter().any(|o| test(o));
     let structures = members.iter().all(|o| kind(player, o, "STRUCTURE"));

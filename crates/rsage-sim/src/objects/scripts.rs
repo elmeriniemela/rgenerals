@@ -969,6 +969,7 @@ impl World {
                     }
                 }
                 Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,
+                Action::RadarForce { on } => self.radar_forced = *on,
                 Action::SpeechPlay { dialog, .. } => {
                     engine.speech.push((self.tick, dialog.clone()));
                 }
