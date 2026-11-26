@@ -31,7 +31,6 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | Spectre targeting decals, banking and door animation, the gun's rendering | `SpectreGunshipUpdate` | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
-| Stealth opacity transitions and detection FX | `StealthUpdate` | [ATTACK](ATTACK.md#stealth) |
 | Particles: heat haze, volume depth layers, LOD skipping, BoneFX, script FX | `ParticleSystem`, `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
 | Audio: lock-on and cheer sounds, map ambient sounds | `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
 | Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |

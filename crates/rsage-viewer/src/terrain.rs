@@ -263,6 +263,10 @@ pub struct Instance {
     pub params: [f32; 4],
     /// LightEnvironmentClass: ambient, four diffuse colors and four light vectors.
     pub environment: [[f32; 4]; 13],
+    /// The stealth look: 1 - effective opacity, the heat vision pass opacity, whether
+    /// only that pass draws, and which copy this is (0 the object, 1 skipped, 2 the
+    /// translucent copy, 3 the heat vision copy; set by `Gpu::update_instances`).
+    pub look: [f32; 4],
 }
 /// The drawable's tint (`getSelectionColor`) waits in the alpha of the first three
 /// diffuse colors, which the shader never reads, so relighting keeps it.
@@ -1419,6 +1423,7 @@ impl View {
                     hidden: 0,
                     params: [1.0, 0.0, 0.0, -1.0],
                     environment: [[0.0; 4]; 13],
+                    look: [0.0; 4],
                 },
                 vertices,
             });
@@ -1464,6 +1469,7 @@ impl View {
                             hidden: 0,
                             params: [1.0, 0.0, 0.0, -1.0],
                             environment: [[0.0; 4]; 13],
+                            look: [0.0; 4],
                         },
                         vertices: model.plan.vertices.clone(),
                     });
@@ -2088,6 +2094,7 @@ impl View {
                 false,
                 [0.0; 3],
             ),
+            look: [0.0; 4],
         }]
     }
     /// drawProps: global object lights only; shrouded props are culled at their
@@ -2125,6 +2132,7 @@ impl View {
                 hidden: 0,
                 params: [p.scale, 0.0, 0.0, player.world.tick() as f32 * 0.033],
                 environment,
+                look: [0.0; 4],
             });
         }
         out
@@ -2148,6 +2156,7 @@ impl View {
             };
             if !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
+                || player.stealth.shadowless(o.actor.id)
             {
                 continue;
             }
@@ -2253,6 +2262,7 @@ impl View {
             if o.position == [0.0; 3]
                 || !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
+                || player.stealth.shadowless(o.actor.id)
             {
                 continue;
             }
@@ -2610,10 +2620,12 @@ impl View {
             {
                 color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
             }
-            // A stealthed unit its owner still sees reads as a darker pulse-free shade.
-            if ghost.is_none() && core.stealthed(actor.id) {
-                color = color.map(|c| c * 0.55);
-            }
+            // The stealth look's opacity and heat vision pass (none for a ghost).
+            let look = if ghost.is_none() {
+                player.stealth.look(actor.id)
+            } else {
+                [0.0; 4]
+            };
             // The scaffold's own state machine selects geometry/poses independently
             // of the body's height offset; retain actor slots for inactive variants.
             for (module_key, binding) in player.variants(&s.key) {
@@ -2647,6 +2659,7 @@ impl View {
                             hidden: 0,
                             params,
                             environment: [[0.0; 4]; 13],
+                            look,
                         });
                     }
                 }
@@ -2660,6 +2673,7 @@ impl View {
                 hidden: hide_mask,
                 params,
                 environment: [[0.0; 4]; 13],
+                look,
             };
             // W3DScene: the tint and selection colors add to every light.
             let flash = crate::presentation::selection_tint(player, actor.id);
@@ -2759,6 +2773,7 @@ impl View {
                         hidden: 0,
                         params: [1.0, 1.0, 0.0, 0.0],
                         environment: [[0.0; 4]; 13],
+                        look: [0.0; 4],
                     });
                 }
             }
@@ -2783,6 +2798,7 @@ impl View {
                 hidden: 0,
                 params: [1.0, 1.0, 0.0, 0.0],
                 environment: [[0.0; 4]; 13],
+                look: [0.0; 4],
             });
         }
         // InGameUI move hints: GlobalData MoveHintName played once at the destination
@@ -2798,6 +2814,7 @@ impl View {
                     hidden: 0,
                     params: [1.0, 1.0, 0.0, 0.0],
                     environment: [[0.0; 4]; 13],
+                    look: [0.0; 4],
                 });
             }
         }
@@ -2834,6 +2851,7 @@ impl View {
                 hidden: 0,
                 params: [1.0, 1.0, 0.0, 0.0],
                 environment: [[0.0; 4]; 13],
+                look: [0.0; 4],
             });
         }
     }
@@ -4452,6 +4470,24 @@ impl Gpu {
         }
         if let Some(m) = &self.model {
             m.draw(
+                &mut pass,
+                instances,
+                animation_vertices
+                    .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
+                camera,
+            );
+        }
+        // flushTranslucentObjects: stealth's translucent and heat vision copies.
+        for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
+        {
+            let count = match vertices {
+                Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
+                None => instances.len(),
+            };
+            m.draw_copies(&mut pass, &instances[..count], vertices.is_some(), camera);
+        }
+        if let Some(m) = &self.model {
+            m.draw_copies(
                 &mut pass,
                 instances,
                 animation_vertices

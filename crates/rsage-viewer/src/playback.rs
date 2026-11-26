@@ -33,6 +33,8 @@ pub struct Playback {
     pub shortcut_slide: crate::scene::Slide,
     /// Drawable color tints (the disabled dark gray; presentation only).
     pub tints: crate::presentation::Tints,
+    /// Stealth looks, pulses and heat vision (presentation only).
+    pub stealth: crate::presentation::Stealth,
     /// The sound sources of the ticks since the host last took them (presentation
     /// only).
     pub sounds: crate::sounds::Pending,
@@ -87,6 +89,7 @@ impl Playback {
             bar_hidden: false,
             shortcut_slide: Default::default(),
             tints: Default::default(),
+            stealth: Default::default(),
             world: prepared.initial.clone(),
             initial: prepared.initial,
             tick_limit: prepared.tick_limit,
@@ -194,6 +197,7 @@ impl Playback {
         self.tracks.reset();
         self.sway.reset();
         self.tints.reset();
+        self.stealth.reset();
         self.flashes.clear();
         self.in_game.reset();
         if let Some(particles) = &mut self.particles {
@@ -292,6 +296,7 @@ impl Playback {
         self.laps.lap("tracks");
         self.sway.step(self.world.core());
         self.tints.step(self.world.core());
+        self.stealth.step(self.world.core(), self.local);
         let inputs = crate::draw_state::Inputs::new(&self.world, self.local, &self.sway);
         for (_, binding) in &mut self.model_states {
             binding.step(&self.world, &inputs);

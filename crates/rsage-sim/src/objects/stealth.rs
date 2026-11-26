@@ -16,6 +16,9 @@ pub struct DetectorData {
     pub rate: u32,
     /// DetectionRange; zero uses the vision range.
     pub range: f32,
+    /// The template's VisionRange (`Object::getVisionRange` before sight scalars).
+    #[serde(default)]
+    pub vision: f32,
     pub while_garrisoned: bool,
     pub while_contained: bool,
     pub initially_disabled: bool,
@@ -102,6 +105,7 @@ impl World {
             forbidden,
             innate,
             reveal_distance,
+            hint_firing,
             ..
         } = o.modules[slot]
         else {
@@ -131,6 +135,14 @@ impl World {
         } else {
             o.stealth_allowed = now + delay;
             o.stealthed = false;
+            // hintDetectableWhileUnstealthed.
+            if hint_firing && o.ai.as_ref().is_some_and(Ai::firing) {
+                let object = o.actor.id;
+                self.notices.push(Notice::HeatVision {
+                    object,
+                    owner_only: true,
+                });
+            }
         }
         SLEEP_NONE
     }
@@ -176,15 +188,11 @@ impl World {
                 return data.rate.max(1);
             }
         }
-        let (position, template) = (o.position, o.template);
+        let position = o.position;
         let range = if data.range > 0.0 {
             data.range
         } else {
-            self.retained
-                .shroud_ranges
-                .get(template)
-                .map_or(0.0, |r| r.0)
-                * o.sight_scalar
+            data.vision * o.sight_scalar
         };
         let squared = range * range;
         let found: Vec<usize> = self
@@ -220,6 +228,16 @@ impl World {
             // markAsDetected(updateRate + 1); a disguise falls.
             let other = self.objects[i].as_mut().unwrap();
             other.detected_until = other.detected_until.max(now + data.rate + 1);
+            let (object, mine) = (
+                other.actor.id,
+                self.templates[other.template].is_kind_of("MINE"),
+            );
+            if !mine {
+                self.notices.push(Notice::HeatVision {
+                    object,
+                    owner_only: false,
+                });
+            }
             self.reveal_disguise(i);
         }
         data.rate.max(1)

@@ -296,8 +296,42 @@ pub fn pose_draws(
         vec![(0, 0..instances.len() as u32)]
     }
 }
+/// The uploaded instances: each object as given (skipped while a translucent or
+/// heat-only copy stands in), then its translucent copy (W3DScene's
+/// ERF_IS_TRANSLUCENT for an effective opacity below 1) and its heat vision copy
+/// (a nonzero second material pass opacity).
+pub fn stealth_copies(
+    instances: &[crate::terrain::Instance],
+) -> (Vec<crate::terrain::Instance>, Vec<(usize, u32, u32)>) {
+    let mut all = instances.to_vec();
+    let mut copies = vec![];
+    for (i, instance) in instances.iter().enumerate() {
+        let [clear, heat, only, _] = instance.look;
+        if clear <= 0.0 && heat <= 0.0 {
+            continue;
+        }
+        if clear > 0.0 || only > 0.5 {
+            all[i].look[3] = 1.0;
+        }
+        if clear > 0.0 && clear < 1.0 && only < 0.5 {
+            copies.push((0, i as u32, all.len() as u32));
+            let mut copy = *instance;
+            copy.look = [clear, 0.0, 0.0, 2.0];
+            all.push(copy);
+        }
+        if heat > 0.0 {
+            copies.push((1, i as u32, all.len() as u32));
+            let mut copy = *instance;
+            copy.look = [0.0, heat, 0.0, 3.0];
+            all.push(copy);
+        }
+    }
+    (all, copies)
+}
 struct Draw {
     pipeline: usize,
+    /// The translucent and heat vision copies' pipelines.
+    copies: [usize; 2],
     bind: wgpu::BindGroup,
     indices: std::ops::Range<u32>,
 }
@@ -312,6 +346,8 @@ pub struct Gpu {
     bounds: ([f32; 3], f32),
     vertex_capacity: usize,
     uploads: Uploads,
+    /// Each translucent (0) and heat vision (1) copy: its object's instance, the copy's.
+    copies: Vec<(usize, u32, u32)>,
 }
 /// What one model's vertex and instance buffers hold: decides the writes a frame
 /// needs without a GPU (the renderer and headless frame budgets share it).
@@ -414,7 +450,7 @@ impl Gpu {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(304),
+                        min_binding_size: wgpu::BufferSize::new(320),
                     },
                     count: None,
                 },
@@ -618,7 +654,7 @@ impl Gpu {
                     [
                         if batch.vertex_colors { 1.0 } else { 0.0 },
                         if batch.specular_enabled { 1.0 } else { 0.0 },
-                        0.0,
+                        if batch.additive { 1.0 } else { 0.0 },
                         0.0,
                     ],
                     [0.0; 4],
@@ -680,14 +716,27 @@ impl Gpu {
                         },
                     ],
                 });
+                let sided = usize::from(batch.two_sided) * 6;
+                let pipeline = (if batch.alpha_blended {
+                    2
+                } else {
+                    usize::from(batch.additive)
+                }) * 2
+                    + usize::from(batch.depth_write)
+                    + sided;
                 Draw {
-                    pipeline: (if batch.alpha_blended {
-                        2
-                    } else {
-                        usize::from(batch.additive)
-                    }) * 2
-                        + usize::from(batch.depth_write)
-                        + usize::from(batch.two_sided) * 6,
+                    pipeline,
+                    // theAlphaShader: SRC_ALPHA/ONE_MINUS_SRC_ALPHA with the mesh's depth
+                    // mask, additive meshes keep theirs; the heat pass is additive
+                    // without depth writes (its PASS_EQUAL matches LEQUAL over itself).
+                    copies: [
+                        if batch.additive {
+                            pipeline
+                        } else {
+                            4 + usize::from(batch.depth_write) + sided
+                        },
+                        2 + sided,
+                    ],
                     bind,
                     indices: batch.indices.clone(),
                 }
@@ -711,6 +760,7 @@ impl Gpu {
                 usage: wgpu::BufferUsages::INDEX,
             }),
             instances,
+            copies: vec![],
         }
     }
     pub fn vertex_count(&self) -> usize {
@@ -722,9 +772,11 @@ impl Gpu {
         queue: &wgpu::Queue,
         instances: &[crate::terrain::Instance],
     ) {
-        assert!(instances.len() <= 4096, "scenario instance limit");
-        if self.uploads.instances(instances) {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
+        let (all, copies) = stealth_copies(instances);
+        self.copies = copies;
+        assert!(all.len() <= 4096, "scenario instance limit");
+        if self.uploads.instances(&all) {
+            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
     }
     /// Writes the pose regions (one model's vertices each) that differ from the last
@@ -753,6 +805,58 @@ impl Gpu {
             queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(new));
         }
     }
+    /// Animation can reach past the bind pose's sphere; cull with twice its radius.
+    fn sees(&self, i: &crate::terrain::Instance, camera: &crate::terrain::Camera) -> bool {
+        let (center, radius) = self.bounds;
+        let at = std::array::from_fn(|k| {
+            i.position[k] + (0..3).map(|j| i.rotation[j][k] * center[j]).sum::<f32>()
+        });
+        let scale = (i.rotation.iter())
+            .map(|c| (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt())
+            .fold(0.0, f32::max);
+        camera.sees(at, 2.0 * radius * scale)
+    }
+    /// `flushTranslucentObjects` after the opaque scene: the translucent copies with
+    /// their alpha override, then the heat vision passes.
+    pub fn draw_copies(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        instances: &[crate::terrain::Instance],
+        independent: bool,
+        camera: &crate::terrain::Camera,
+    ) {
+        let copies: Vec<_> = self
+            .copies
+            .iter()
+            .filter(|(_, source, _)| {
+                instances.get(*source as usize).is_some_and(|i| {
+                    i.position[1] != crate::terrain::PARKED && self.sees(i, camera)
+                })
+            })
+            .collect();
+        if copies.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for kind in 0..2 {
+            for draw in &self.draws {
+                pass.set_pipeline(&self.pipelines[draw.copies[kind]]);
+                pass.set_bind_group(1, &draw.bind, &[]);
+                for &&(k, source, copy) in &copies {
+                    if k == kind {
+                        let base = if independent {
+                            (source * self.vertex_count) as i32
+                        } else {
+                            0
+                        };
+                        pass.draw_indexed(draw.indices.clone(), base, copy..copy + 1);
+                    }
+                }
+            }
+        }
+    }
     /// Draws `instances` (a prefix of the uploaded ones); records nothing without any.
     pub fn draw(
         &self,
@@ -761,16 +865,8 @@ impl Gpu {
         independent: bool,
         camera: &crate::terrain::Camera,
     ) {
-        // Animation can reach past the bind pose's sphere; cull with twice its radius.
-        let (center, radius) = self.bounds;
         let draws = pose_draws(self.vertex_count, instances, independent, |i| {
-            let at = std::array::from_fn(|k| {
-                i.position[k] + (0..3).map(|j| i.rotation[j][k] * center[j]).sum::<f32>()
-            });
-            let scale = (i.rotation.iter())
-                .map(|c| (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt())
-                .fold(0.0, f32::max);
-            camera.sees(at, 2.0 * radius * scale)
+            self.sees(i, camera)
         });
         if draws.is_empty() {
             return;
@@ -1073,7 +1169,7 @@ mod tests {
         assert_eq!(span, size_of::<crate::terrain::Instance>() as u32);
         assert_eq!(
             members.iter().map(|m| m.offset).collect::<Vec<_>>(),
-            [0, 80, 96, 112, 176, 240]
+            [0, 80, 96, 112, 176, 240, 304]
         );
         let vertex = module
             .entry_points
@@ -1135,7 +1231,7 @@ mod tests {
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
         assert_eq!(size_of::<Vertex>(), 56);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 304);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 320);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [

@@ -27,6 +27,8 @@ struct Out {
     @location(8) fog_uv: vec2<f32>,
     @location(9) house: vec3<f32>,
     @location(10) macro_uv: vec2<f32>,
+    /// 1 - the translucent copy's alpha override (0 draws as authored).
+    @location(11) @interpolate(flat) clear: f32,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -180,6 +182,7 @@ struct Material {
 struct ModelInstance {
     header: array<vec4<f32>, 5>, params: vec4<f32>, ambient: vec4<f32>,
     diffuse: array<vec4<f32>, 4>, ray: array<vec4<f32>, 4>, point: array<vec4<f32>, 4>,
+    look: vec4<f32>,
 };
 @group(1) @binding(0) var diffuse_texture: texture_2d_array<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
@@ -198,6 +201,9 @@ struct ModelInstance {
     var out = project(world, normal);
     if mesh < 32u && ((hidden >> mesh) & 1u) == 1u { out.position = vec4<f32>(0.0); }
     let instance = model_instances[instance_index];
+    // The object's own draw is skipped while a translucent or heat-only copy stands in.
+    let copy = instance.look.w;
+    if copy > 0.5 && copy < 1.5 { out.position = vec4<f32>(0.0); }
     var diffuse = material.diffuse;
     var ambient = material.ambient.rgb;
     if material.effect.z > 0.5 && house.x >= 0.0 { diffuse = vec4<f32>(house, diffuse.a); ambient = house; }
@@ -232,6 +238,20 @@ struct ModelInstance {
         vec3<f32>(0.0), vec3<f32>(1.0)) * color;
     out.house = clamp(specular, vec3<f32>(0.0), vec3<f32>(1.0)) * color;
     out.blend_alpha = diffuse.a;
+    if copy > 2.5 {
+        // W3DScene's heat vision MaterialPassClass: lit with no ambient, diffuse
+        // (0.02, 0.01, 0) and emissive (0.5, 0.2, 0) times the pass opacity, untextured
+        // and additive.
+        out.color = vec3<f32>(0.0);
+        out.house = clamp(vec3<f32>(0.5, 0.2, 0.0)*instance.look.y + vec3<f32>(0.02, 0.01, 0.0)*illumination,
+            vec3<f32>(0.0), vec3<f32>(1.0));
+        out.blend_alpha = 1.0e6;
+    } else if copy > 1.5 {
+        // DX8 alpha override: an additive mesh scales its color instead of blending.
+        let opacity = 1.0 - instance.look.x;
+        if material.flags.z > 0.5 { out.color *= opacity; out.house *= opacity; }
+        else { out.clear = instance.look.x; }
+    }
     out.classification = instance.params.z * material.effect.w;
     out.uv = uv;
     let mapper = u32(material.motion.z);
@@ -258,7 +278,8 @@ struct ModelInstance {
     if texel.a*in.blend_alpha < material.effect.y { discard; }
     let fog=textureSample(fog_texture,fog_sampler,in.fog_uv).r;
     let shroud=select(1.0, fog, in.effect_visible > 1.5);
-    return vec4<f32>((texel.rgb*in.color+in.house)*shroud, texel.a*in.blend_alpha);
+    // Set_Opacity(alphaOverride) with ALPHAREF scaled alike.
+    return vec4<f32>((texel.rgb*in.color+in.house)*shroud, texel.a*in.blend_alpha*(1.0-in.clear));
 }
 
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;

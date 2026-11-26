@@ -683,7 +683,8 @@ impl Triggers {
             | Notice::CaptureFlash { .. }
             | Notice::Cash { .. }
             | Notice::RepairComplete { .. }
-            | Notice::AssistLaser { .. } => {}
+            | Notice::AssistLaser { .. }
+            | Notice::HeatVision { .. } => {}
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);

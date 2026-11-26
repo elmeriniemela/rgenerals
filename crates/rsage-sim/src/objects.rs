@@ -386,6 +386,12 @@ pub enum ModuleData {
         disguises: bool,
         #[serde(default)]
         reveal_distance: f32,
+        /// FriendlyOpacityMin (`getFriendlyOpacity`; presentation).
+        #[serde(default = "half")]
+        friendly_opacity: f32,
+        /// HintDetectableConditions holds IS_FIRING_WEAPON (the only stock status).
+        #[serde(default)]
+        hint_firing: bool,
     },
     /// StealthDetectorUpdate.
     StealthDetector {
@@ -1907,6 +1913,9 @@ pub enum Notice {
     /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
     /// event in its player's color (`createPlayerEvent`).
     BattlePlan { object: u32 },
+    /// `setSecondMaterialPassOpacity(1)`: StealthDetectorUpdate's scan of a detected
+    /// non-mine, or `hintDetectableWhileUnstealthed` (seen only by the owner).
+    HeatVision { object: u32, owner_only: bool },
     /// `AssistedTargetingUpdate::assistAttack`'s feedback lasers: `helper` assists
     /// `requester` against a victim then at `target`.
     AssistLaser {
@@ -9384,4 +9393,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         return Err(format!("invalid module {}", m.data.tag()));
     }
     Ok(())
+}
+
+fn half() -> f32 {
+    0.5
 }

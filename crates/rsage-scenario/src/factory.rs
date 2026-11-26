@@ -1584,6 +1584,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         && !boolean(fields, "DisguisesAsTeam", false),
                     disguises: boolean(fields, "DisguisesAsTeam", false),
                     reveal_distance: real(fields, "RevealDistanceFromTarget", 0.0),
+                    friendly_opacity: real(fields, "FriendlyOpacityMin", 0.5),
+                    hint_firing: flags(
+                        fields,
+                        "HintDetectableConditions",
+                        table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]),
+                        &[],
+                    )
+                    .iter()
+                    .any(|n| n == "IS_FIRING_WEAPON"),
                 }
             }
             "StealthDetectorUpdate" => ModuleData::StealthDetector {
@@ -1603,6 +1612,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     ),
                     rate: uint(fields, "DetectionRate", 1),
                     range: real(fields, "DetectionRange", 0.0),
+                    vision: thing
+                        .field("VisionRange")
+                        .and_then(Value::real)
+                        .unwrap_or(0.0),
                     while_garrisoned: boolean(fields, "CanDetectWhileGarrisoned", false),
                     while_contained: boolean(fields, "CanDetectWhileContained", false),
                     initially_disabled: boolean(fields, "InitiallyDisabled", false),

@@ -470,11 +470,22 @@ AIRCRAFT kind and CMD_FROM_SCRIPT as its own source (scripts command as AI).
 
 `StealthUpdate` sets STEALTHED for innate stealth units once allowed for StealthDelay
 (StealthForbiddenConditions: attacking, moving, firing, taking damage).
-`StealthDetectorUpdate` scans DetectionRange (else the vision range) every DetectionRate and
+`StealthDetectorUpdate` scans DetectionRange (else the template's VisionRange times the sight
+scalar; `combat::spy_drone_reveals_burton_to_a_crusader`) every DetectionRate and
 keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf
 and no ExtraForbiddenKindOf (a Dozer detects only mines). A stealthed undetected victim is not a valid
-target, ends an attack on it, and is hidden from other players in the viewer; its owner sees a
-darker unit. A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
+target, ends an attack on it, and is hidden from other players in the viewer. The viewer draws
+`calcStealthedStatusForPlayer`'s look for the local player (an observer or a defeated player
+is everyone's ally). Allies see the unit translucent: `setEffectiveOpacity(0.5 + sin(phase) *
+0.5)` pulses each logic frame between FriendlyOpacityMin and full, its phase stepping by 0.2.
+Translucent objects draw after the opaque scene with their alpha override
+(`flushTranslucentObjects`). A detected unit gets the additive heat vision pass, emissive
+(0.5, 0.2, 0). Every detector scan of a non-mine and every frame a HintDetectableConditions
+unit (IS_FIRING_WEAPON) is kept unstealthed, the owner's view only, set it to 1. A look
+change sets it to 1 for the detected looks and 0 otherwise, and it fades ×0.8 a frame
+until it drops to 0 at 0.001. An enemy sees a detected unit only as that pass, without
+its shadow, until the pass fades out (local integration
+`stock_detected_pathfinder_pulses_for_its_owner_and_glows_for_the_enemy`). A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
 takes the vehicle's template (or its disguise) and stealths; other players see that model instead
 of nothing. Coming within RevealDistanceFromTarget of its victim, or any detection or
 markAsDetected, drops the disguise and its stealth. A STEALTHED unit (detected or not)
@@ -482,7 +493,7 @@ without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unles
 container whose passengers may fire (`getNextMoodTarget`;
 `combat::stealthed_burton_holds_idle_fire_and_stops`). Not ported: granted and rider stealth, the
 upgrades that add it, the disguise's opacity transitions and FX, ordering idle enemies to attack on reveal, garrisoned stealth units,
-and the Avenger/IR effects.
+the detector's IR beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
 
 ## Special abilities
 

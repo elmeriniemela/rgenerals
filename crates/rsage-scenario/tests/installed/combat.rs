@@ -1300,6 +1300,28 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
     }));
 }
 
+/// StealthDetectorUpdate without a DetectionRange scans the detector's VisionRange: an
+/// enemy Spy Drone (ShroudClearingRange 0, VisionRange 250) keeps a stealthed Colonel
+/// Burton detected, so the Crusader beside it acquires and shells him, while a Crusader
+/// without a detector leaves a second Burton alone.
+#[test]
+fn spy_drone_reveals_burton_to_a_crusader() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [640.0, 500.0, 40.0]],
+            [3, 2, "AmericaVehicleSpyDrone", [560.0, 520.0, 40.0]],
+            [4, 1, "AmericaInfantryColonelBurton", [500.0, 1500.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [640.0, 1500.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 300, "object": 2, "see": "The Crusader shells the detected Burton", "state": "AI_ATTACK_OBJECT", "shots": 3},
+            {"tick": 300, "object": 5, "see": "The undetected one is never fired at", "shots": 0, "state": "AI_IDLE"},
+        ],
+    }));
+}
+
 /// Retaliation mode: an enemy Crusader shells one of the human player's idle Crusaders
 /// from beyond its neighbour's reach. The human's client turns its logical retaliation
 /// mode on at the first second (Player::update's MSG_ENABLE_RETALIATION_MODE). The

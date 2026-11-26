@@ -37,8 +37,8 @@ pub fn visible(
     if view.reveal || o.actor.player == local {
         return true;
     }
-    // A disguised stealther shows as its disguise.
-    if core.stealthed_undetected(o.actor.id) && core.disguised_as(o.actor.id).is_none() {
+    // STEALTHLOOK_INVISIBLE hides it; a disguised stealther shows as its disguise.
+    if stealth_look(core, Some(local), o) == StealthLook::Invisible {
         return false;
     }
     if core.shroud().is_none() {
@@ -263,6 +263,166 @@ impl Tints {
         self.0.clear();
     }
 }
+/// `StealthLookType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StealthLook {
+    None,
+    VisibleFriendly,
+    DisguisedEnemy,
+    VisibleDetected,
+    VisibleFriendlyDetected,
+    Invisible,
+}
+/// `StealthUpdate::calcStealthedStatusForPlayer` for the local player (an observer or
+/// a defeated player is everyone's ally).
+pub fn stealth_look(
+    core: &rsage_sim::objects::World,
+    local: Option<u32>,
+    o: &rsage_sim::objects::Object,
+) -> StealthLook {
+    let id = o.actor.id;
+    if o.actor.health <= 0.0 || !core.stealthed(id) {
+        return StealthLook::None;
+    }
+    let allied = local.is_none_or(|l| {
+        core.player_defeated(l)
+            || core.player_relationship(o.actor.player, l)
+                == rsage_sim::players::Relationship::Allies
+    });
+    let disguises = o.modules.iter().any(|m| {
+        matches!(
+            m,
+            ModuleData::Stealth {
+                disguises: true,
+                ..
+            }
+        )
+    });
+    if disguises {
+        return if !allied && core.disguised_as(id).is_some() {
+            StealthLook::DisguisedEnemy
+        } else {
+            StealthLook::None
+        };
+    }
+    match (core.stealthed_undetected(id), allied) {
+        (false, true) => StealthLook::VisibleFriendlyDetected,
+        (false, false) => StealthLook::VisibleDetected,
+        (true, true) => StealthLook::VisibleFriendly,
+        (true, false) => StealthLook::Invisible,
+    }
+}
+use rsage_sim::objects::ModuleData;
+#[derive(Debug, Clone, Copy)]
+struct Look {
+    look: StealthLook,
+    /// `m_stealthOpacity`, `m_effectiveStealthOpacity` and the pulse phase.
+    stealth_opacity: f32,
+    opacity: f32,
+    phase: f32,
+    /// `m_secondMaterialPassOpacity`.
+    heat: f32,
+}
+/// `VERY_TRANSPARENT_MATERIAL_PASS_OPACITY` and `MATERIAL_PASS_OPACITY_FADE_SCALAR`.
+const VERY_TRANSPARENT: f32 = 0.001;
+const HEAT_FADE: f32 = 0.8;
+/// Each stealthy drawable's look, effective opacity and heat vision pass, stepped
+/// once a logic frame (presentation only).
+#[derive(Debug, Default)]
+pub struct Stealth(std::collections::HashMap<u32, Look>);
+impl Stealth {
+    /// The detector's and the hint's `setSecondMaterialPassOpacity(1)`, then
+    /// StealthUpdate::update's pulse (`setEffectiveOpacity(0.5 + sin(phase) * 0.5)`,
+    /// phase += 0.2) and `setStealthLook`, then `Drawable::draw`'s fade.
+    pub fn step(&mut self, core: &rsage_sim::objects::World, local: Option<u32>) {
+        self.0.retain(|id, _| core.object(*id).is_some());
+        for o in core.objects() {
+            let Some(friendly) = o.modules.iter().find_map(|m| match m {
+                ModuleData::Stealth {
+                    friendly_opacity, ..
+                } => Some(*friendly_opacity),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let id = o.actor.id;
+            // GameClientRandomValueReal(0, PI) stands in as a hash of the id.
+            let phase = (id.wrapping_mul(2_654_435_761) >> 8) as f32 / (1 << 24) as f32
+                * std::f32::consts::PI;
+            let e = self.0.entry(id).or_insert(Look {
+                look: StealthLook::None,
+                stealth_opacity: 1.0,
+                opacity: 1.0,
+                phase,
+                heat: 0.0,
+            });
+            let mine = core.templates()[o.template].is_kind_of("MINE");
+            for n in core.notices() {
+                if let rsage_sim::objects::Notice::HeatVision { object, owner_only } = n
+                    && *object == id
+                    && (!owner_only || Some(o.actor.player) == local)
+                {
+                    e.heat = 1.0;
+                }
+            }
+            if !mine {
+                e.opacity =
+                    e.stealth_opacity + (0.5 + e.phase.sin() * 0.5) * (1.0 - e.stealth_opacity);
+                e.phase += 0.2;
+            } else {
+                e.opacity = 0.0;
+            }
+            let look = stealth_look(core, local, o);
+            if look != e.look {
+                e.stealth_opacity = 1.0;
+                e.heat = 0.0;
+                match look {
+                    StealthLook::VisibleFriendly | StealthLook::VisibleFriendlyDetected => {
+                        e.stealth_opacity = friendly;
+                        if look == StealthLook::VisibleFriendlyDetected && !mine {
+                            e.heat = 1.0;
+                        }
+                    }
+                    StealthLook::VisibleDetected if !mine => e.heat = 1.0,
+                    _ => {}
+                }
+                e.look = look;
+            }
+        }
+        for (id, e) in &mut self.0 {
+            let dead = core.object(*id).is_some_and(|o| o.actor.health <= 0.0);
+            e.heat = if dead || e.heat <= VERY_TRANSPARENT {
+                0.0
+            } else {
+                e.heat * HEAT_FADE
+            };
+        }
+    }
+    /// The instance look: `[1 - getEffectiveOpacity, heat pass opacity, heat only, 0]`.
+    /// VISIBLE_DETECTED with a heat pass draws only that pass
+    /// (RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY).
+    pub fn look(&self, id: u32) -> [f32; 4] {
+        let Some(e) = self.0.get(&id) else {
+            return [0.0; 4];
+        };
+        let opacity = if e.look == StealthLook::None {
+            1.0
+        } else {
+            e.opacity
+        };
+        let only = e.look == StealthLook::VisibleDetected && e.heat != 0.0;
+        [1.0 - opacity, e.heat, f32::from(u8::from(only)), 0.0]
+    }
+    /// `Drawable::draw`'s `setShadowsEnabled(look != STEALTHLOOK_VISIBLE_DETECTED)`.
+    pub fn shadowless(&self, id: u32) -> bool {
+        self.0
+            .get(&id)
+            .is_some_and(|e| e.look == StealthLook::VisibleDetected)
+    }
+    pub fn reset(&mut self) {
+        self.0.clear();
+    }
+}
 /// `Drawable::getSelectionColor` of a capture flash: TintEnvelope::play(color, 0, 4)
 /// reaches the saturated house color on its first update, holds one more while
 /// switching to decay, then loses a quarter per frame.
@@ -410,6 +570,86 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
 #[cfg(test)]
 mod tint_tests {
     use super::*;
+    /// Local integration: a Spy Drone keeps an enemy Pathfinder detected. Its owner sees
+    /// it pulse between FriendlyOpacityMin (30%) and full with the heat vision pass
+    /// renewed by each scan (VISIBLE_FRIENDLY_DETECTED); the drone's player sees only
+    /// the heat vision pass (VISIBLE_DETECTED).
+    #[test]
+    fn stock_detected_pathfinder_pulses_for_its_owner_and_glows_for_the_enemy() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaInfantryPathfinder", 600.0),
+                object(2, 2, "AmericaVehicleSpyDrone", 660.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": false}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.local = Some(1);
+        let mut enemy = Stealth::default();
+        let (mut owner_looks, mut enemy_looks) = (vec![], vec![]);
+        for _ in 0..120 {
+            player.single_step();
+            enemy.step(player.world.core(), Some(2));
+            owner_looks.push(player.stealth.look(1));
+            enemy_looks.push(enemy.look(1));
+        }
+        let late = &owner_looks[60..];
+        let clear: Vec<f32> = late.iter().map(|l| l[0]).collect();
+        assert!(
+            clear.iter().all(|c| (0.0..=0.7 + 1e-4).contains(c)),
+            "{clear:?}"
+        );
+        assert!(
+            clear.iter().any(|c| *c > 0.5) && clear.iter().any(|c| *c < 0.2),
+            "{clear:?}"
+        );
+        assert!(late.iter().all(|l| l[2] == 0.0));
+        // A scan every DetectionRate (15 frames) renews the pass, fading by 0.8 a frame.
+        let heat: Vec<f32> = late.iter().map(|l| l[1]).collect();
+        assert!(heat.iter().any(|h| (h - 0.8).abs() < 1e-4), "{heat:?}");
+        assert!(heat.iter().all(|h| *h > 0.03), "{heat:?}");
+        let late = &enemy_looks[60..];
+        assert!(
+            late.iter()
+                .all(|l| l[0] == 0.0 && l[1] > 0.03 && l[2] == 1.0),
+            "{late:?}"
+        );
+    }
+    /// Synthetic: a translucent object and a heat-only one gain copies and skip their
+    /// own draw; an opaque one with a heat pass keeps it.
+    #[test]
+    fn stealth_looks_expand_into_copies() {
+        let mut instances = vec![bytemuck::Zeroable::zeroed(); 3];
+        let looks: [[f32; 4]; 3] = [
+            [0.4, 0.0, 0.0, 0.0],
+            [0.0, 0.5, 1.0, 0.0],
+            [0.0, 0.5, 0.0, 0.0],
+        ];
+        for (i, look) in instances.iter_mut().zip(looks) {
+            let i: &mut crate::terrain::Instance = i;
+            i.look = look;
+        }
+        let (all, copies) = crate::model::stealth_copies(&instances);
+        assert_eq!(copies, [(0, 0, 3), (1, 1, 4), (1, 2, 5)]);
+        let codes: Vec<f32> = all.iter().map(|i| i.look[3]).collect();
+        assert_eq!(codes, [1.0, 1.0, 0.0, 2.0, 3.0, 3.0]);
+        assert_eq!(all[3].look[0], 0.4);
+        assert_eq!(all[4].look[1], 0.5);
+    }
     /// Synthetic: TintEnvelope attacks over 30 frames, sustains, then decays back.
     #[test]
     fn tint_envelope_attacks_sustains_and_decays() {

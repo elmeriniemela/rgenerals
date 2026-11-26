@@ -158,8 +158,10 @@ mips for TGA and recolored textures. Sampling uses linear magnification,
 minification and mip interpolation, with texture-info ClampU/ClampV, NOLOD and
 maximum-mip flags. The immutable draw plan is prepared on both headless and
 graphical paths; opaque batches precede blended batches and preserve original face
-order within each run. Presentation health/stealth tints remain viewer behavior
-([VIEWER](VIEWER.md#stock-interface)).
+order within each run. Presentation health tints remain viewer behavior
+([VIEWER](VIEWER.md#stock-interface)). A stealthed object's translucent and heat vision
+copies follow every model's opaque draws, in the batch's alpha-blend (additive kept)
+and additive no-depth-write pipelines ([ATTACK](ATTACK.md#stealth)).
 
 Remaining boundaries are prelit meshes, alternate shared color arrays,
 multitexture stages, bump mapping, other mapper classes, per-face UV remapping,
