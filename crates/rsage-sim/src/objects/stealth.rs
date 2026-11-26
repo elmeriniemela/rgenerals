@@ -208,6 +208,15 @@ impl World {
             })
             .collect();
         for i in found {
+            let other = self.objects[i].as_ref().unwrap();
+            if other.detected_until <= now {
+                // Not detected before: the UI feedback for both players.
+                let target = other.actor.id;
+                self.notices.push(Notice::StealthDetected {
+                    detector: id,
+                    target,
+                });
+            }
             // markAsDetected(updateRate + 1); a disguise falls.
             let other = self.objects[i].as_mut().unwrap();
             other.detected_until = other.detected_until.max(now + data.rate + 1);

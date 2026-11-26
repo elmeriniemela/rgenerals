@@ -170,7 +170,7 @@ impl Default for InGameUi {
     }
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 55] = [
+const INTERFACE_TEXT: [&str; 57] = [
     "GUI:QuitPopupTitle",
     "GUI:QuitPopupMessage",
     "GUI:RestartConfirmationTitle",
@@ -204,6 +204,8 @@ const INTERFACE_TEXT: [&str; 55] = [
     "RADAR:StructureUnderAttack",
     "RADAR:UnderAttack",
     "RADAR:Infiltration",
+    "MESSAGE:StealthDiscovered",
+    "MESSAGE:StealthNeutralized",
     "UPGRADE:UpgradeComplete",
     "DOZER:ConstructionComplete",
     "DOZER:RepairComplete",

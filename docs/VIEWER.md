@@ -512,9 +512,14 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
 - `Radar::forceOn` shows the radar without a radar building after the local player's
   defeat, for an observer, and after RADAR_FORCE_ENABLE until RADAR_REVERT_TO_NORMAL.
   Bridges, beacon pulses, radar hiding scripts and the disguise color are not
-  ported. Radar events come from the sound triggers' call sites ([Audio](#audio)), so
-  information, stealth and script events are absent.
-- Contained objects never show.
+  ported. Radar events come from the sound triggers' call sites ([Audio](#audio)),
+  including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
+  BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color
+  less three quarters (`createPlayerEvent`). Not reached in a USA skirmish: beacon
+  pulses and information events (network-game beacons, China's Overcharge) and the
+  script radar actions (no skirmish script uses them).
+- Contained objects never show; every USA container encloses its riders, whose hidden
+  drawables also keep them off the original's radar (`isTemporarilyHidden`).
 - The terrain image is built once, so later terrain changes do not reach it.
 
 MappedImage names follow `ImageCollection`'s case-insensitive lookup, including the
@@ -630,7 +635,12 @@ does. Enter answers VoiceEnter without the heal-pad, garrison and hostile varian
 attack voices ignore VoiceAttackAir and the damage-type voices. Money, rank, veterancy,
 disabled state and superweapon timers are read once per rendered frame, so a deposit and
 a withdrawal in the same frame sound as their net change; promotions ignore stealth;
-radar events of other kinds (information, beacons) are not in the ring. Move, turret,
+a stealthed enemy's first detection gives the detecting local player
+`Radar::tryEvent(STEALTH_DISCOVERED)`, then StealthDiscoveredSound,
+`MESSAGE:StealthDiscovered` and the unit's EnemyDetectionEvaEvent; the revealed local
+player gets a STEALTH_NEUTRALIZED event (tryEvent for mines and traps only),
+StealthNeutralizedSound, `MESSAGE:StealthNeutralized` and the OwnDetectionEvaEvent
+(`sounds::tests::stealth_detection_and_battle_plans_reach_the_radar`). Move, turret,
 ambient and jet engine state is likewise read once per rendered frame (a move that
 starts and ends between two frames plays its start but no loop), and a copied event
 picks its sound afresh rather than continuing the template's rotation.
@@ -639,7 +649,8 @@ The local player's radar edges (`Player::addRadar`, `removeRadar`, `disableRadar
 `enableRadar`) play RadarNotifyOnlineSound or RadarNotifyOfflineSound after frame 0
 until defeat, read once per rendered frame.
 
-Not ported: EVA's stealth-detection, beacon, theft and sabotage messages; crate, defector, lock-on and cheer sounds;
+Not ported: EVA's beacon, theft and sabotage messages (network beacons and other
+factions' units); crate, defector, lock-on and cheer sounds;
 map-customized and script-toggled ambient sounds; train and
 bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 

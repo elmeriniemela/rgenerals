@@ -88,6 +88,8 @@ pub struct Triggers {
     fire: Vec<Vec<[Fire; 3]>>,
     /// Per template index: whether its RadarPriority puts it on the radar (radar data).
     on_radar: Vec<bool>,
+    /// Each template's StealthUpdate EVA events: (enemy detection, own detection).
+    stealth_eva: Vec<(Option<String>, Option<String>)>,
     events: HashMap<(usize, Voice), Event>,
     /// FiringTracker: per object, the looping fire sound's handle and stop frame.
     looping: HashMap<u32, (u32, u32)>,
@@ -165,13 +167,17 @@ impl Power {
     }
 }
 
-/// `RadarEventType` values the sounds compare.
+/// `RadarEventType`.
 const RADAR_CONSTRUCTION: u8 = 1;
-const RADAR_UNDER_ATTACK: u8 = 2;
-const RADAR_UPGRADE: u8 = 5;
+const RADAR_UPGRADE: u8 = 2;
+const RADAR_UNDER_ATTACK: u8 = 3;
+const RADAR_INFORMATION: u8 = 4;
+const RADAR_BEACON_PULSE: u8 = 5;
 const RADAR_INFILTRATION: u8 = 6;
-const RADAR_FAKE: u8 = 9;
-const RADAR_BEACON_PULSE: u8 = 4;
+const RADAR_BATTLE_PLAN: u8 = 7;
+const RADAR_STEALTH_DISCOVERED: u8 = 8;
+const RADAR_STEALTH_NEUTRALIZED: u8 = 9;
+const RADAR_FAKE: u8 = 10;
 /// One `RadarEvent`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadarEvent {
@@ -184,18 +190,28 @@ pub struct RadarEvent {
     /// `active`: cleared by Radar::update after the die frame.
     pub active: bool,
     sound_played: bool,
+    /// `createPlayerEvent`: the player whose color it takes.
+    pub owner: Option<u32>,
 }
 impl RadarEvent {
-    /// `radarColorLookupTable`'s two colors.
-    pub fn colors(&self) -> [[u8; 4]; 2] {
+    /// `radarColorLookupTable`'s two colors, or `createPlayerEvent`'s: the player's
+    /// color and the same less three quarters of each channel.
+    pub fn colors(&self, house: impl Fn(u32) -> [u8; 3]) -> [[u8; 4]; 2] {
+        if let Some(owner) = self.owner {
+            let [r, g, b] = house(owner);
+            let dark = |v: u8| v - (f32::from(v) * 0.75) as u8;
+            return [[r, g, b, 255], [dark(r), dark(g), dark(b), 255]];
+        }
         match self.kind {
             RADAR_CONSTRUCTION => [[128, 128, 255, 255], [128, 255, 255, 255]],
             RADAR_UPGRADE => [[128, 0, 64, 255], [255, 185, 220, 255]],
             RADAR_UNDER_ATTACK => [[255, 0, 0, 255], [255, 128, 128, 255]],
-            3 | RADAR_BEACON_PULSE => [[255, 255, 0, 255], [255, 255, 128, 255]],
+            RADAR_INFORMATION | RADAR_BEACON_PULSE => [[255, 255, 0, 255], [255, 255, 128, 255]],
             RADAR_INFILTRATION => [[0, 255, 255, 255], [128, 255, 255, 255]],
-            7 => [[255; 4], [255; 4]],
-            8 | 9 => [[0, 255, 0, 255], [0, 128, 0, 255]],
+            RADAR_BATTLE_PLAN => [[255; 4], [255; 4]],
+            RADAR_STEALTH_DISCOVERED | RADAR_STEALTH_NEUTRALIZED => {
+                [[0, 255, 0, 255], [0, 128, 0, 255]]
+            }
             _ => [[0; 4]; 2],
         }
     }
@@ -223,6 +239,7 @@ impl Radar {
             at,
             active: true,
             sound_played: false,
+            owner: None,
         };
         if self.events.len() < 64 {
             self.events.push(event);
@@ -297,6 +314,7 @@ impl Triggers {
         let mut per_unit = vec![];
         let mut fire = vec![];
         let mut on_radar = vec![];
+        let mut stealth_eva = vec![];
         for t in templates {
             let thing = things.as_ref().and_then(|th| th.get(&t.name));
             // isPriorityVisible: STRUCTURE, UNIT and LOCAL_UNIT_ONLY.
@@ -347,6 +365,16 @@ impl Triggers {
                     })
                     .unwrap_or_default(),
             );
+            // StealthUpdate's EnemyDetectionEvaEvent and OwnDetectionEvaEvent.
+            let stealth = thing.and_then(|th| {
+                th.behaviors
+                    .iter()
+                    .find(|m| m.module.name == "StealthUpdate")
+            });
+            let stealth = stealth.map(|m| m.module.fields.as_slice()).unwrap_or(&[]);
+            let eva =
+                |field| last(stealth, field).and_then(|v| crate::audio::tokens(v).first().cloned());
+            stealth_eva.push((eva("EnemyDetectionEvaEvent"), eva("OwnDetectionEvaEvent")));
             let module = thing.and_then(|th| {
                 th.behaviors
                     .iter()
@@ -438,6 +466,7 @@ impl Triggers {
             module_loops: HashMap::new(),
             fire,
             on_radar,
+            stealth_eva,
             events: HashMap::new(),
             looping: HashMap::new(),
             misc,
@@ -657,6 +686,68 @@ impl Triggers {
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);
+                }
+            }
+            Notice::BattlePlan { object } => {
+                if let Some(o) = world.object(object) {
+                    self.radar.create(RADAR_BATTLE_PLAN, frame, o.position);
+                    let last = self.radar.last.unwrap();
+                    self.radar.events[last].owner = Some(o.actor.player);
+                }
+            }
+            Notice::StealthDetected { detector, target } => {
+                let (Some(d), Some(t), Some(local)) =
+                    (world.object(detector), world.object(target), local)
+                else {
+                    return;
+                };
+                let (eva_enemy, eva_own) = self
+                    .stealth_eva
+                    .get(t.template)
+                    .cloned()
+                    .unwrap_or_default();
+                // The detecting player: tryEvent for every discovery (patched for
+                // many stealth units), then the sound, message and EVA.
+                if d.actor.player == local
+                    && self
+                        .radar
+                        .try_event(RADAR_STEALTH_DISCOVERED, frame, t.position)
+                {
+                    if let Some(name) = self.misc.get("StealthDiscoveredSound").cloned() {
+                        self.statically(audio, world, "discoveredSound", &name, |e| {
+                            e.player = Some(local);
+                        });
+                    }
+                    self.messages.push("MESSAGE:StealthDiscovered");
+                    if let Some(m) = eva_enemy {
+                        self.eva.set(&m);
+                    }
+                }
+                // The revealed player: mines and traps only with tryEvent.
+                if t.actor.player == local {
+                    let t_kind = &world.templates()[t.template];
+                    let trap = ["MINE", "BOOBY_TRAP", "DEMOTRAP"]
+                        .iter()
+                        .any(|k| t_kind.is_kind_of(k));
+                    let feedback = if trap {
+                        self.radar
+                            .try_event(RADAR_STEALTH_NEUTRALIZED, frame, t.position)
+                    } else {
+                        self.radar
+                            .create(RADAR_STEALTH_NEUTRALIZED, frame, t.position);
+                        true
+                    };
+                    if feedback {
+                        if let Some(name) = self.misc.get("StealthNeutralizedSound").cloned() {
+                            self.statically(audio, world, "neutralizedSound", &name, |e| {
+                                e.player = Some(local);
+                            });
+                        }
+                        self.messages.push("MESSAGE:StealthNeutralized");
+                        if let Some(m) = eva_own {
+                            self.eva.set(&m);
+                        }
+                    }
                 }
             }
             Notice::Infiltration { target } => {
@@ -1402,6 +1493,89 @@ End
             triggers
                 .radar
                 .try_event(RADAR_UNDER_ATTACK, frame + 300, far)
+        );
+    }
+
+    /// Synthetic, source-derived: StealthDetectorUpdate's first detection gives the
+    /// detecting player a STEALTH_DISCOVERED event (tryEvent, so a second one soon
+    /// after is quiet) with its sound and message, and the revealed player a
+    /// STEALTH_NEUTRALIZED one; a battle plan's event takes its player's colors.
+    #[test]
+    fn stealth_detection_and_battle_plans_reach_the_radar() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioEvent Found
+  Sounds = tone
+  Type = ui player
+End
+AudioEvent Lost
+  Sounds = tone
+  Type = ui player
+End
+MiscAudio
+  StealthDiscoveredSound = Found
+  StealthNeutralizedSound = Lost
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic3.ini")
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let world = player.world.core();
+        let detected = Notice::StealthDetected {
+            detector: 91,
+            target: 7,
+        };
+        let pending = |notices: Vec<Notice>| Pending {
+            notices,
+            ..Default::default()
+        };
+        let kinds = |t: &Triggers| t.radar.events.iter().map(|e| e.kind).collect::<Vec<_>>();
+        for local in [1, 2] {
+            let mut triggers = Triggers::load(&catalog, &player.templates);
+            let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+            audio.set_local(Some(local));
+            let listener = crate::audio::Listener {
+                ground: [0.0; 3],
+                camera: [0.0, 0.0, 300.0],
+                local: Some(local),
+                view: None,
+            };
+            triggers.frame(
+                &mut audio,
+                world,
+                pending(vec![detected.clone(), detected.clone()]),
+                Some(local),
+            );
+            audio.update(world, &listener);
+            if local == 1 {
+                assert_eq!(kinds(&triggers), [RADAR_STEALTH_DISCOVERED]);
+                assert_eq!(triggers.messages, ["MESSAGE:StealthDiscovered"]);
+                assert_eq!(audio.playing_2d(), ["Found"]);
+            } else {
+                // Not a mine: createEvent each time, and the feedback each time.
+                assert_eq!(
+                    kinds(&triggers),
+                    [RADAR_STEALTH_NEUTRALIZED, RADAR_STEALTH_NEUTRALIZED]
+                );
+                assert_eq!(triggers.messages[0], "MESSAGE:StealthNeutralized");
+                assert!(audio.playing_2d().contains(&"Lost"));
+            }
+        }
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        triggers.frame(
+            &mut audio,
+            world,
+            pending(vec![Notice::BattlePlan { object: 7 }]),
+            Some(1),
+        );
+        let event = triggers.radar.events[0];
+        assert_eq!((event.kind, event.owner), (RADAR_BATTLE_PLAN, Some(2)));
+        assert_eq!(
+            event.colors(|_| [200, 100, 4]),
+            [[200, 100, 4, 255], [50, 25, 1, 255]]
         );
     }
 

@@ -24,7 +24,6 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
-| Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
 | The game shell: the shell map, War School advice, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
 
 ## Presentation
@@ -37,7 +36,7 @@ player's commands or are presentation.
 | Patriot assistance lasers | `PatriotBinaryDataStream` | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Stealth opacity transitions and detection FX | `StealthUpdate` | [ATTACK](ATTACK.md#stealth) |
 | Particles: heat haze, volume depth layers, LOD skipping, BoneFX, script FX | `ParticleSystem`, `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
-| Audio: EVA detection, beacon and sabotage lines, lock-on and cheer sounds, map ambient sounds | `Eva`, `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
+| Audio: lock-on and cheer sounds, map ambient sounds | `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
 | Scorches left by the Particle Cannon beam | `ParticleUplinkCannonUpdate` | [TERRAIN](TERRAIN.md#scorch-marks) |
 | Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
 | Occluder stencil, alpha and additive decals | `W3DShadow`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |

@@ -3144,7 +3144,8 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
         } else {
             1.0
         };
-        let [a, b] = e.colors().map(|[r, g, b, a]| {
+        let house = |owner| crate::presentation::house(player, owner).map(|v| (v * 255.0) as u8);
+        let [a, b] = e.colors(house).map(|[r, g, b, a]| {
             let alpha = (f32::from(a) * fade).clamp(0.0, 255.0) as u8;
             [r, g, b, alpha].map(|v| f32::from(v) / 255.0)
         });

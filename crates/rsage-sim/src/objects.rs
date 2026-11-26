@@ -1901,6 +1901,12 @@ pub enum Notice {
     },
     /// `Radar::tryInfiltrationEvent` for the target.
     Infiltration { target: u32 },
+    /// StealthDetectorUpdate found a stealthed enemy that was not detected yet: the
+    /// detector's player discovers it and the target's player sees it neutralized.
+    StealthDetected { detector: u32, target: u32 },
+    /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
+    /// event in its player's color (`createPlayerEvent`).
+    BattlePlan { object: u32 },
     /// `TheEva->setShouldPlay(message)` when `player` is the local player.
     Eva { player: u32, message: &'static str },
     /// `continuePreparation`'s DoCaptureFX: the target's `flashAsSelected` in the
