@@ -658,14 +658,20 @@ The local player's radar edges (`Player::addRadar`, `removeRadar`, `disableRadar
 until defeat, read once per rendered frame.
 
 Crate pickups play their collide module's MiscAudio event on the picker (CrateMoney,
-CrateHeal; [AIRCRAFT](AIRCRAFT.md#supply-drop-zone-and-crates)).
+CrateHeal; [AIRCRAFT](AIRCRAFT.md#supply-drop-zone-and-crates)). A map object's
+`objectSoundAmbient*` properties (`updateObjValuesFromMapProperties`) replace its ambient
+sound in every state but RUBBLE. An empty name silences it. A named or customized sound
+becomes the drawable's own DynamicAudioEventInfo with its loop, loop count, volume,
+ranges and priority, under a per-drawable name. Without objectSoundAmbientEnabled,
+only a sound that loops forever starts (`sounds::tests::map_objects_customize_their_ambient_sounds`,
+local integration `sounds::tests::stock_map_ambient_customization_is_prepared`; client
+props such as Manic Aggression's gates are not objects and keep none).
 
 Not ported: EVA's beacon, theft and sabotage messages (network beacons and other
 factions' units); defector sounds (script defection); JetAIUpdate's LockonTickSound
-(no USA jet sets Lockon fields) and cheers (network games only); map-customized
-(`objectSoundAmbient*`) and script-toggled ambient sounds, which Tournament Desert's
-objects and the stock skirmish scripts do not use; train and bridge sounds; tunnel and
-cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
+(no USA jet sets Lockon fields) and cheers (network games only); script-toggled ambient
+sounds (ENABLE/DISABLE_OBJECT_SOUND), which the stock skirmish scripts do not use; the
+MinVolume override; train and bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 
 Evidence is source-derived at the call sites above, with synthetic `audio::tests`
 (limits, priorities, rolloff, loops, volume gains and off-screen filter admission),

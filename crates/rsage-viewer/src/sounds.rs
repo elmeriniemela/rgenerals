@@ -114,13 +114,30 @@ pub struct Triggers {
     loads: HashMap<u32, (Option<u32>, Option<u32>)>,
     /// Per truck: its TruckPowerslideSound's playing handle.
     slides: HashMap<u32, u32>,
+    /// Map objects' `objectSoundAmbient*` customization by object id.
+    pub map_ambient: std::collections::BTreeMap<u32, rsage_scenario::map_objects::MapAmbient>,
 }
 
+/// `AudioEventInfo::isPermanentSound`: looping forever.
+fn permanent(info: &crate::audio::Info) -> bool {
+    info.control & crate::audio::AC_LOOP != 0 && info.loop_count == 0
+}
+/// `m_customSoundAmbientInfo`: none, the no-sound marker, or a customized info.
+#[derive(Debug, Clone, Default)]
+enum Custom {
+    #[default]
+    None,
+    Off,
+    Info(std::sync::Arc<crate::audio::Info>),
+}
 /// An object's ongoing sounds.
 #[derive(Default)]
 struct Unit {
     /// Drawable::m_ambientSound (its event name) and its playing handle.
     ambient: Option<String>,
+    custom: Custom,
+    /// `m_ambientSoundEnabledFromScript`.
+    script_enabled: bool,
     handle: Option<u32>,
     /// The body damage state the client last saw.
     state: Option<BodyDamage>,
@@ -481,6 +498,7 @@ impl Triggers {
             units: HashMap::new(),
             loads: HashMap::new(),
             slides: HashMap::new(),
+            map_ambient: Default::default(),
         }
     }
     /// A template field's event: `None` when empty, `Some(None)` for NoSound.
@@ -1091,6 +1109,20 @@ impl Triggers {
         if let Some(h) = u.handle.take() {
             audio.remove(h);
         }
+        // A customized sound replaces every state's but RUBBLE's.
+        if state != BodyDamage::Rubble {
+            match &u.custom {
+                Custom::Off => return,
+                Custom::Info(info) => {
+                    let info = info.clone();
+                    u.ambient = Some(info.name.clone());
+                    let event = Event::object(&info.name, id).with_info(info.clone());
+                    self.play_ambient(audio, world, u, id, &info, event, only_permanent);
+                    return;
+                }
+                Custom::None => {}
+            }
+        }
         let field = match state {
             BodyDamage::Pristine => "SoundAmbient",
             BodyDamage::Damaged => "SoundAmbientDamaged",
@@ -1116,8 +1148,30 @@ impl Triggers {
             return;
         };
         u.ambient = Some(name.clone());
-        let permanent = info.control & crate::audio::AC_LOOP != 0 && info.loop_count == 0;
-        if only_permanent && !permanent {
+        self.play_ambient(
+            audio,
+            world,
+            u,
+            id,
+            &info,
+            Event::object(&name, id),
+            only_permanent,
+        );
+    }
+    /// startAmbientSound's play: permanent sounds only when asked, GLOBAL or CRITICAL
+    /// always, others within MaxRange of the microphone.
+    #[allow(clippy::too_many_arguments)]
+    fn play_ambient(
+        &self,
+        audio: &mut Audio,
+        world: &World,
+        u: &mut Unit,
+        id: u32,
+        info: &crate::audio::Info,
+        mut event: Event,
+        only_permanent: bool,
+    ) {
+        if only_permanent && !permanent(info) {
             return;
         }
         let near = world.object(id).is_some_and(|o| {
@@ -1129,8 +1183,93 @@ impl Triggers {
             || info.priority == crate::audio::AP_CRITICAL
             || near
         {
-            u.handle = Some(audio.add(&mut Event::object(&name, id), world));
+            u.handle = Some(audio.add(&mut event, world));
         }
+    }
+    /// `updateObjValuesFromMapProperties`' sound half for a map object: its custom
+    /// ambient info (`setCustomSoundAmbientOff` or a DynamicAudioEventInfo renamed per
+    /// drawable, as `mangleCustomAudioName` does) and `m_ambientSoundEnabledFromScript`.
+    /// MinVolume is not modelled by the mixer.
+    fn map_custom(&self, audio: &Audio, id: u32, template: usize) -> (Custom, bool) {
+        let Some(m) = self.map_ambient.get(&id) else {
+            return (Custom::None, true);
+        };
+        let base = || {
+            self.named(template, "SoundAmbient")
+                .flatten()
+                .and_then(|n| audio.bank.info(&n).cloned())
+        };
+        let (mut exists, mut enabled) = (m.enabled.is_some(), m.enabled.unwrap_or(false));
+        let (mut info, mut modified, mut off) = (None, false, false);
+        match m.sound.as_deref() {
+            Some("") => {
+                off = true;
+                exists = true;
+                enabled = false;
+            }
+            Some(name) => {
+                if let Some(i) = audio.bank.info(name) {
+                    info = Some((**i).clone());
+                    modified = true;
+                }
+            }
+            None => {}
+        }
+        if !off && m.customized {
+            if info.is_none() {
+                info = base().map(|i| (*i).clone());
+            }
+            if let Some(i) = &mut info {
+                if let Some(looping) = m.looping {
+                    if looping {
+                        i.control |= crate::audio::AC_LOOP;
+                    } else {
+                        i.control &= !crate::audio::AC_LOOP;
+                    }
+                    modified = true;
+                }
+                if let Some(count) = m.loop_count
+                    && i.control & crate::audio::AC_LOOP != 0
+                {
+                    i.loop_count = count;
+                    modified = true;
+                }
+                modified |= m.min_volume.is_some();
+                if let Some(v) = m.volume {
+                    i.volume = v;
+                    modified = true;
+                }
+                if let Some(v) = m.min_range {
+                    i.min_range = v;
+                    modified = true;
+                }
+                if let Some(v) = m.max_range {
+                    i.max_range = v;
+                    modified = true;
+                }
+                if let Some(p) = m.priority {
+                    i.priority = p as u8;
+                    modified = true;
+                }
+            }
+        }
+        if !exists {
+            // Permanently looping sounds start enabled, one-shot sounds disabled.
+            if let Some(i) = &info {
+                (exists, enabled) = (true, permanent(i));
+            } else if let Some(i) = base() {
+                (exists, enabled) = (true, permanent(&i));
+            }
+        }
+        let custom = match info {
+            _ if off => Custom::Off,
+            Some(mut i) if modified => {
+                i.name = format!(" CUSTOM {id} {}", i.name);
+                Custom::Info(std::sync::Arc::new(i))
+            }
+            _ => Custom::None,
+        };
+        (custom, !exists || enabled)
     }
     /// Each object's ongoing sounds: the drawable's ambient sound (created, damage
     /// state changes, JetAIUpdate's engines and Drawable::update's restart of a
@@ -1149,12 +1288,15 @@ impl Triggers {
             let state = world.body_damage(id).unwrap_or(BodyDamage::Pristine);
             let enabled = s.engines.unwrap_or(true);
             if u.state.is_none() {
-                // Drawable's constructor or onLevelStart.
-                self.start_ambient(audio, world, &mut u, id, template, state, false);
+                // Drawable's constructor or onLevelStart, after the map's customization.
+                (u.custom, u.script_enabled) = self.map_custom(audio, id, template);
+                if u.script_enabled {
+                    self.start_ambient(audio, world, &mut u, id, template, state, false);
+                }
             } else if u.state != Some(state) {
-                // reactToBodyDamageStateChange ignores the enabled flag.
+                // reactToBodyDamageStateChange ignores the enabled flags.
                 self.start_ambient(audio, world, &mut u, id, template, state, false);
-            } else if enabled && u.enabled {
+            } else if enabled && u.enabled && u.script_enabled {
                 let playing = u.handle.is_some_and(|h| audio.is_playing(h));
                 if u.ambient.is_some() && !playing {
                     self.start_ambient(audio, world, &mut u, id, template, state, true);
@@ -1163,7 +1305,7 @@ impl Triggers {
             u.state = Some(state);
             if enabled != u.enabled {
                 u.enabled = enabled;
-                if enabled {
+                if enabled && u.script_enabled {
                     self.start_ambient(audio, world, &mut u, id, template, state, false);
                 } else if let Some(h) = u.handle.take() {
                     audio.remove(h);
@@ -1686,6 +1828,120 @@ End
     /// OpenContain plays the container's SoundEnter per rider but its module
     /// EnterSound once a frame, and neither while load sounds are disabled (a created
     /// payload); ActiveBody's new DAMAGED state plays SoundOnDamaged.
+    /// Local integration: Manic Aggression's map objects carry their ambient sound
+    /// customization into the prepared game (Tournament Desert's carry none).
+    #[test]
+    fn stock_map_ambient_customization_is_prepared() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepare = |map: &str| {
+            rsage_scenario::load_value(
+                vfs,
+                serde_json::json!({
+                    "schema_version": 2, "rules": rsage_sim::RULES,
+                    "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+                    "terrain": {"map": format!("maps/{map}/{map}.map"), "active_boundary": 0},
+                    "map_objects": true,
+                    "skirmish": {"money": 10000, "players": [
+                        {"player": 1, "template": "FactionAmerica", "start": 1},
+                        {"player": 2, "template": "FactionAmerica", "start": 2}]},
+                    "objects": [], "messages": []
+                }),
+            )
+            .unwrap()
+            .map_ambient
+        };
+        assert!(prepare("tournament desert").is_empty());
+        let manic = prepare("manic aggression");
+        assert!(
+            manic
+                .values()
+                .any(|a| a.sound.as_deref() == Some("Amb_UrbanChinaCourtyardWallaLoop"))
+        );
+        assert!(
+            manic
+                .values()
+                .any(|a| a.customized && a.min_range == Some(230.0))
+        );
+    }
+
+    /// Source-derived (`updateObjValuesFromMapProperties`): one map object switches to a
+    /// one-shot sound, which then starts disabled; one customizes its Hum's volume,
+    /// playing under its drawable's own name; one turns its ambient sound off.
+    #[test]
+    fn map_objects_customize_their_ambient_sounds() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioSettings
+  SampleCount2D = 16
+End
+AudioEvent Hum
+  Sounds = tone
+  Control = loop
+  Type = ui global everyone
+End
+AudioEvent Chime
+  Sounds = tone
+  Type = ui global everyone
+End
+Object AmericaInfantryRanger
+  SoundAmbient = Hum
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic3.ini")
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let ids: Vec<u32> = player.world.core().objects().map(|o| o.actor.id).collect();
+        assert_eq!(ids.len(), 3);
+        use rsage_scenario::map_objects::MapAmbient;
+        triggers.map_ambient = [
+            (
+                ids[0],
+                MapAmbient {
+                    sound: Some("Chime".into()),
+                    ..Default::default()
+                },
+            ),
+            (
+                ids[1],
+                MapAmbient {
+                    customized: true,
+                    volume: Some(0.3),
+                    ..Default::default()
+                },
+            ),
+            (
+                ids[2],
+                MapAmbient {
+                    sound: Some(String::new()),
+                    ..Default::default()
+                },
+            ),
+        ]
+        .into();
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(1),
+            view: None,
+        };
+        audio.set_local(Some(1));
+        let world = player.world.core();
+        for _ in 0..2 {
+            triggers.frame(&mut audio, world, Pending::default(), Some(1));
+            audio.update(world, &listener);
+        }
+        let names: Vec<&str> = audio.playing_2d();
+        assert_eq!(names, [format!(" CUSTOM {} Hum", ids[1])]);
+    }
+
     #[test]
     fn ambient_contain_and_damage_sounds() {
         let mut catalog = crate::eva::tests::catalog();

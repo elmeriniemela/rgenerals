@@ -25,6 +25,8 @@ pub struct Playback {
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
     pub control_bar: rsage_scenario::templates::ControlBar,
+    /// Map objects' ambient sound customization (presentation only).
+    pub map_ambient: std::collections::BTreeMap<u32, rsage_scenario::map_objects::MapAmbient>,
     /// ControlBar CONTROL_BAR_STAGE_LOW (ButtonLarge toggles it; presentation only).
     pub bar_low: bool,
     /// ToggleControlBar (F9) hid ControlBarParent and the special power shortcuts.
@@ -85,6 +87,7 @@ impl Playback {
                 .find(|(p, _)| Some(*p) == local)
                 .map(|(_, t)| t.clone()),
             control_bar: prepared.control_bar,
+            map_ambient: prepared.map_ambient,
             bar_low: false,
             bar_hidden: false,
             shortcut_slide: Default::default(),
@@ -484,6 +487,7 @@ pub(crate) mod tests {
                 player_templates: vec![],
                 seats: vec![],
                 colors: vec![],
+                map_ambient: Default::default(),
             },
             true,
         )

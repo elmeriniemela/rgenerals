@@ -44,6 +44,8 @@ pub struct Spawn {
     pub veterancy: Vec<Option<i32>>,
     /// Per setup: its objectSelectable (Object::setSelectable).
     pub selectable: Vec<Option<bool>>,
+    /// Per setup: its ambient sound customization (presentation only).
+    pub ambient: Vec<Option<MapAmbient>>,
     pub report: Report,
 }
 
@@ -132,6 +134,38 @@ impl Teams {
     }
 }
 
+/// `updateObjValuesFromMapProperties`' ambient sound keys, presentation only:
+/// objectSoundAmbient (an empty name turns the ambient off), objectSoundAmbientEnabled
+/// and, with objectSoundAmbientCustomized, the DynamicAudioEventInfo overrides.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MapAmbient {
+    pub sound: Option<String>,
+    pub enabled: Option<bool>,
+    pub customized: bool,
+    pub looping: Option<bool>,
+    pub loop_count: Option<i32>,
+    pub min_volume: Option<f32>,
+    pub volume: Option<f32>,
+    pub min_range: Option<f32>,
+    pub max_range: Option<f32>,
+    pub priority: Option<i32>,
+}
+fn ambient(d: &Dict) -> Option<MapAmbient> {
+    let a = MapAmbient {
+        sound: d.ascii("objectSoundAmbient").map(str::to_owned),
+        enabled: d.boolean("objectSoundAmbientEnabled"),
+        customized: d.boolean("objectSoundAmbientCustomized") == Some(true),
+        looping: d.boolean("objectSoundAmbientLooping"),
+        loop_count: d.int("objectSoundAmbientLoopCount"),
+        min_volume: d.real("objectSoundAmbientMinVolume"),
+        volume: d.real("objectSoundAmbientVolume"),
+        min_range: d.real("objectSoundAmbientMinRange"),
+        max_range: d.real("objectSoundAmbientMaxRange"),
+        priority: d.int("objectSoundAmbientPriority"),
+    };
+    (a != MapAmbient::default()).then_some(a)
+}
+
 /// Ported Object::updateObjValuesFromMapProperties subset; other effects are notes.
 fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     if let Some(v) = d.int("objectMaxHPs")
@@ -203,6 +237,7 @@ pub fn spawn(
     let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
     let (mut attitudes, mut initial_health, mut veterancy) = (vec![], vec![], vec![]);
     let mut selectable = vec![];
+    let mut ambients = vec![];
     let order = bridges
         .iter()
         .copied()
@@ -287,6 +322,7 @@ pub fn spawn(
         initial_health.push(o.properties.int("objectInitialHealth"));
         veterancy.push(o.properties.int("objectVeterancy"));
         selectable.push(o.properties.boolean("objectSelectable"));
+        ambients.push(ambient(&o.properties));
     }
     report.spawned = setups.len();
     Ok(Spawn {
@@ -297,6 +333,7 @@ pub fn spawn(
         initial_health,
         veterancy,
         selectable,
+        ambient: ambients,
         report,
     })
 }

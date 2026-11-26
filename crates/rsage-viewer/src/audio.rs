@@ -419,6 +419,11 @@ impl Event {
             ..Event::new(name)
         }
     }
+    /// `setAudioEventInfo`: the event plays this (customized) info.
+    pub fn with_info(mut self, info: Arc<Info>) -> Event {
+        self.info = Some(info);
+        self
+    }
     pub fn object(name: &str, id: u32) -> Event {
         Event {
             owner: Owner::Object(id),

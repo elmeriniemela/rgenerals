@@ -58,6 +58,8 @@ pub struct Prepared {
     pub seats: Vec<Seat>,
     /// Each skirmish player's house color (`MultiplayerColor` RGBColor).
     pub colors: Vec<(u32, [i32; 3])>,
+    /// Map objects' ambient sound customization by object id (presentation only).
+    pub map_ambient: std::collections::BTreeMap<u32, map_objects::MapAmbient>,
 }
 
 /// A skirmish lobby (GameInfo): the starting cash and each slot's player, PlayerTemplate
@@ -258,6 +260,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         }
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
         let (mut map_health, mut map_veterancy, mut map_selectable) = (vec![], vec![], vec![]);
+        let mut map_ambients = vec![];
         // The skirmish AI players' build lists and every list's scripts.
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
@@ -301,6 +304,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_health = spawn.initial_health;
             map_veterancy = spawn.veterancy;
             map_selectable = spawn.selectable;
+            map_ambients = spawn.ambient;
             map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
@@ -646,6 +650,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 initial.set_initial_health(*id, *percent).map_err(Error)?;
             }
         }
+        let map_ambient = ids
+            .iter()
+            .zip(map_ambients)
+            .filter_map(|(id, a)| Some((*id, a?)))
+            .collect();
         for (id, selectable) in ids.iter().zip(&map_selectable) {
             if let Some(selectable) = selectable {
                 initial.set_selectable(*id, *selectable);
@@ -877,6 +886,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             player_templates,
             seats,
             colors,
+            map_ambient,
         })
     }
 }

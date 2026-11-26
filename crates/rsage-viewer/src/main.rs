@@ -2658,7 +2658,8 @@ impl<'a> Host<'a> {
             Some(audio) => audio,
             None => self.new_audio(&catalog),
         };
-        let triggers = sounds::Triggers::load(&catalog, &player.templates);
+        let mut triggers = sounds::Triggers::load(&catalog, &player.templates);
+        triggers.map_ambient = player.map_ambient.clone();
         let cursors = match self.cursors.take() {
             Some(cursors) => cursors,
             None => cursor::Bank::load(&player.control_bar, vfs)?,
