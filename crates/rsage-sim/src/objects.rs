@@ -1907,6 +1907,13 @@ pub enum Notice {
     /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
     /// event in its player's color (`createPlayerEvent`).
     BattlePlan { object: u32 },
+    /// `AssistedTargetingUpdate::assistAttack`'s feedback lasers: `helper` assists
+    /// `requester` against a victim then at `target`.
+    AssistLaser {
+        helper: u32,
+        requester: u32,
+        target: [f32; 3],
+    },
     /// `TheEva->setShouldPlay(message)` when `player` is the local player.
     Eva { player: u32, message: &'static str },
     /// `continuePreparation`'s DoCaptureFX: the target's `flashAsSelected` in the
@@ -8230,6 +8237,13 @@ impl World {
             );
             let o = self.objects[index].as_mut().unwrap();
             o.max_shots[o.current_slot.get()] = (clip != ai::NO_MAX_SHOTS_LIMIT).then_some(clip);
+            if let Some(target) = self.object(victim).map(|o| o.position) {
+                self.notices.push(Notice::AssistLaser {
+                    helper,
+                    requester: id,
+                    target,
+                });
+            }
         }
     }
     /// `Weapon::preFireWeapon` and the FIRE state's pre-attack reset.

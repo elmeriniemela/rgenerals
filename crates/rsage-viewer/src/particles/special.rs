@@ -1,6 +1,6 @@
 //! ParticleUplinkCannonUpdate client effects and W3DLaserDraw beams.
 use super::*;
-use rsage_sim::objects::payload::CannonStatus;
+use rsage_sim::objects::{Notice, payload::CannonStatus};
 fn number(f: &[Entry], n: &str, d: f32) -> f32 {
     last(f, n)
         .and_then(|v| reals(v).first().copied())
@@ -43,11 +43,18 @@ struct Laser {
     tile: bool,
     scroll: f32,
     tiling: f32,
+    segments: u32,
+    arc: f32,
+    overlap: f32,
+    /// DeletionUpdate MinLifetime and MaxLifetime in frames.
+    lifetime: [u32; 2],
 }
 #[derive(Default, Debug)]
 pub struct Library {
     cannons: Vec<Option<Cannon>>,
     lasers: HashMap<String, Laser>,
+    /// AssistedTargetingUpdate LaserToTarget per template.
+    assist: Vec<String>,
 }
 impl Library {
     pub fn load(
@@ -101,8 +108,25 @@ impl Library {
                 })
             })
             .collect();
+        // LaserFromAssisted is not kept: initLaser's parent (the helper) moves its start
+        // onto its end, so the original draws it with no length.
+        let assist = templates
+            .iter()
+            .map(|t| {
+                things
+                    .get(&t.name)
+                    .and_then(|t| {
+                        t.behaviors
+                            .iter()
+                            .find(|m| m.module.name == "AssistedTargetingUpdate")
+                    })
+                    .map(|m| name(&m.module.fields, "LaserToTarget"))
+                    .unwrap_or_default()
+            })
+            .collect();
         let mut out = Self {
             cannons,
+            assist,
             ..Default::default()
         };
         let names: std::collections::HashSet<_> = out
@@ -110,6 +134,7 @@ impl Library {
             .iter()
             .flatten()
             .flat_map(|c| c.connectors.iter().chain(std::iter::once(&c.beam)))
+            .chain(out.assist.iter().filter(|n| !n.is_empty()))
             .collect();
         for n in names {
             let Some(t) = things.get(n) else {
@@ -123,6 +148,14 @@ impl Library {
                 let v = last(f, n).map(reals).unwrap_or_default();
                 std::array::from_fn(|i| v.get(i).copied().unwrap_or(255.0) / 255.0)
             };
+            let deletion = t
+                .behaviors
+                .iter()
+                .find(|m| m.module.name == "DeletionUpdate")
+                .map(|m| m.module.fields.as_slice())
+                .unwrap_or_default();
+            // The parse table already converts the durations to frames.
+            let frames = |n| number(deletion, n, 0.0) as u32;
             let texture = name(f, "Texture").to_ascii_lowercase();
             let aspect = rsage_assets::texture::load(vfs, &texture)
                 .map_or(1.0, |t| t.image.width as f32 / t.image.height as f32);
@@ -140,6 +173,10 @@ impl Library {
                     tile: matches!(last(f, "Tile"), Some(Value::Bool(true))),
                     scroll: number(f, "ScrollRate", 0.0),
                     tiling: number(f, "TilingScalar", 1.0),
+                    segments: number(f, "Segments", 1.0) as u32,
+                    arc: number(f, "ArcHeight", 0.0),
+                    overlap: number(f, "SegmentOverlapRatio", 0.0),
+                    lifetime: [frames("MinLifetime"), frames("MaxLifetime")],
                 },
             );
         }
@@ -166,10 +203,19 @@ struct Line {
     points: [[f32; 3]; 2],
     fraction: f32,
 }
+/// A feedback laser drawable: its LaserUpdate parent, fixed end and deletion frame.
+struct Assist {
+    name: String,
+    parent: u32,
+    start: [f32; 3],
+    end: [f32; 3],
+    death: u32,
+}
 #[derive(Default)]
 pub struct State {
     cannons: HashMap<u32, CannonState>,
     lines: Vec<Line>,
+    assists: Vec<Assist>,
 }
 impl Particles {
     pub(super) fn special_frame(&mut self, scene: &Scene) {
@@ -330,6 +376,7 @@ impl Particles {
             }
             self.special.cannons.insert(id, state);
         }
+        self.assist_lasers(scene, &lib);
         let gone: Vec<_> = self
             .special
             .cannons
@@ -345,6 +392,94 @@ impl Particles {
             }
         }
     }
+}
+impl Particles {
+    /// `makeFeedbackLaser` and LaserUpdate::clientUpdate: the stream starts at its
+    /// parent (the helper) while it lives, ends where the victim was, and is deleted
+    /// by its DeletionUpdate.
+    fn assist_lasers(&mut self, scene: &Scene, lib: &super::Library) {
+        let now = scene.core.tick();
+        for notice in scene.core.notices() {
+            let Notice::AssistLaser { helper, target, .. } = notice else {
+                continue;
+            };
+            let Some(o) = scene.core.object(*helper) else {
+                continue;
+            };
+            let name = &lib.special.assist[o.template];
+            let Some(l) = lib.special.lasers.get(name) else {
+                continue;
+            };
+            let life = self.rng.int(
+                l.lifetime[0] as i32,
+                l.lifetime[1].max(l.lifetime[0]) as i32,
+            );
+            self.special.assists.push(Assist {
+                name: name.clone(),
+                parent: *helper,
+                start: o.position,
+                end: *target,
+                death: now + life as u32,
+            });
+        }
+        self.special.assists.retain(|a| now < a.death);
+        for a in &mut self.special.assists {
+            if let Some((_, at)) = scene.object(a.parent) {
+                a.start = at;
+            }
+            if scene.object_fogged(a.start) {
+                continue;
+            }
+            let l = &lib.special.lasers[&a.name];
+            for points in arc(l, a.start, a.end, |x, y| scene.ground(x, y)) {
+                self.special.lines.push(Line {
+                    name: a.name.clone(),
+                    points,
+                    fraction: 1.0,
+                });
+            }
+        }
+    }
+}
+/// W3DLaserDraw::doDrawModule's segments: a cosine arc ArcHeight above the line that
+/// skims 2 above the ground.
+fn arc(
+    l: &Laser,
+    start: [f32; 3],
+    end: [f32; 3],
+    ground: impl Fn(f32, f32) -> f32,
+) -> Vec<[[f32; 3]; 2]> {
+    if !(l.arc > 0.0 && l.segments > 1) {
+        return vec![[start, end]; l.segments.max(1) as usize];
+    }
+    let line = add(end, scale(start, -1.0));
+    let length = line.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let middle = scale(add(start, end), 0.5);
+    let half = length * 0.5;
+    let n = l.segments;
+    let point = |ratio: f32| {
+        let mut p = add(start, scale(line, ratio));
+        let d = add(middle, scale(p, -1.0));
+        let dist = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+        p[2] += (dist / half * std::f32::consts::PI * 0.5).cos() * l.arc;
+        // MAX: a NaN height (no length) loses to the ground.
+        let floor = 2.0 + ground(p[0], p[1]);
+        p[2] = if p[2] > floor { p[2] } else { floor };
+        p
+    };
+    (0..n)
+        .map(|segment| {
+            let mut a = segment as f32 / n as f32;
+            let mut b = (segment as f32 + 1.0) / n as f32;
+            if segment > 0 {
+                a -= l.overlap;
+            }
+            if segment < n - 1 {
+                b += l.overlap;
+            }
+            [point(a), point(b)]
+        })
+        .collect()
 }
 fn envelope(now: u32, birth: u32, decay: u32, grow: u32) -> f32 {
     if grow == 0 {
@@ -415,6 +550,83 @@ pub(super) fn geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Local integration: a rear Patriot assisting its neighbor draws the
+    /// PatriotBinaryDataStream arc from itself to the Crusader for its 18-frame
+    /// DeletionUpdate lifetime, 20 segments peaking ArcHeight above the line.
+    #[test]
+    fn stock_patriot_assistance_draws_the_data_stream() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaPowerPlant", 450.0, 750.0),
+                object(2, 1, "AmericaPowerPlant", 650.0, 750.0),
+                object(3, 1, "AmericaPatriotBattery", 650.0, 450.0),
+                object(4, 1, "AmericaPatriotBattery", 470.0, 450.0),
+                object(5, 2, "AmericaTankCrusader", 800.0, 450.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(super::super::Library::load(
+            &catalog,
+            &prepared.templates,
+            vfs,
+        ));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut birth = None;
+        for _ in 0..400 {
+            player.single_step();
+            let core = player.world.core();
+            let assisted = core.notices().iter().any(|n| {
+                matches!(
+                    n,
+                    Notice::AssistLaser {
+                        helper: 4,
+                        requester: 3,
+                        ..
+                    }
+                )
+            });
+            let p = player.particles.as_ref().unwrap();
+            if birth.is_none() && assisted {
+                birth = Some(core.tick());
+                assert_eq!(p.special.assists.len(), 1);
+                assert_eq!(p.special.lines.len(), 20);
+                let first = p.special.lines[0].points[0];
+                let last = p.special.lines[19].points[1];
+                assert!((first[0] - 470.0).abs() < 1.0 && (last[0] - 800.0).abs() < 30.0);
+                let mid = p.special.lines[9].points[1];
+                // Both ends sit at the placed height 40, below the ground, so they skim
+                // 2 above it while the middle peaks ArcHeight above the line.
+                assert!((mid[2] - 70.0).abs() < 0.5, "{first:?} {mid:?} {last:?}");
+            }
+            if let Some(b) = birth {
+                let tick = core.tick();
+                if tick == b + 17 {
+                    assert!(!p.special.assists.is_empty());
+                }
+                if tick == b + 18 {
+                    assert!(p.special.assists.iter().all(|a| a.death > b + 18));
+                    return;
+                }
+            }
+        }
+        panic!("no assistance");
+    }
 
     /// Local integration of ParticleUplinkCannonUpdate's full stock cycle,
     /// including animated attachment bones and W3DLaserDraw geometry.

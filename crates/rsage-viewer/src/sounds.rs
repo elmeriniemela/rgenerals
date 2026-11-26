@@ -682,7 +682,8 @@ impl Triggers {
             | Notice::ClearScenery { .. }
             | Notice::CaptureFlash { .. }
             | Notice::Cash { .. }
-            | Notice::RepairComplete { .. } => {}
+            | Notice::RepairComplete { .. }
+            | Notice::AssistLaser { .. } => {}
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);

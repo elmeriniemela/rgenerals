@@ -146,7 +146,10 @@ Evidence is source-derived plus `combat::patriot_base_defense`; no stock executa
 been used as an oracle. In it a powered Patriot destroys an attack-moving Crusader with clips of four missiles; once
 its power plant is sold it goes dark and a second Crusader destroys it.
 In `combat::patriot_assists_a_neighbor` a rear Patriot outside its own range fires
-three assisting four-missile clips at a Crusader its neighbor engages.
+three assisting four-missile clips at a Crusader its neighbor engages. Each assist
+draws its LaserToTarget stream ([VIEWER](VIEWER.md#particles)); LaserFromAssisted
+draws nothing, as in the original, whose `initLaser` parent (the helper) moves its
+start onto its end.
 `combat::patriot_waits_for_construction` checks an unfinished and interrupted Patriot
 through explicit attack orders, then resumes construction and checks firing after
 completion. `Object::isAbleToAttack` tests UNDER_CONSTRUCTION from the structure's
@@ -169,7 +172,6 @@ also rejects unfinished construction before weapon selection.
 
 ### Not ported
 
-The assistance feedback lasers (PatriotBinaryDataStream),
-firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary),
+Firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary),
 power sabotage, other disabled types,
 `StealthDetectorUpdate`, `BaseRegenerateUpdate`, flame and damage effects.
