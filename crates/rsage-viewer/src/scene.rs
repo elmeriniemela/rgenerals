@@ -54,6 +54,8 @@ pub enum Action {
     Quit,
     /// QuitMenu ButtonExit.
     Exit,
+    /// QuitMenu ButtonSaveLoad: PopupSaveLoad.wnd.
+    SaveLoad,
     /// ToggleDiplomacy (Tab, PopupCommunicator, Diplomacy ButtonHide).
     Diplomacy,
     Volume(usize, f32),
@@ -353,6 +355,10 @@ pub struct Hud<'a> {
     pub radar_events: &'a [crate::sounds::RadarEvent],
     /// QuitMenu.wnd is up (ToggleQuitMenu).
     pub quit: bool,
+    /// The quit menu's layout: QuitMenu.wnd, or a replay's QuitNoSave.wnd.
+    pub quit_prefix: &'static str,
+    /// ButtonSaveLoad and ButtonOptions are enabled (the game's input is).
+    pub save_enabled: bool,
     /// Diplomacy.wnd is up (ToggleDiplomacy).
     pub diplomacy: bool,
     /// The quit menu's transitions (QuitFull, QuitFullBack) and their window changes.
@@ -375,6 +381,8 @@ impl<'a> Hud<'a> {
             groups: &NO_GROUPS,
             radar_events: &[],
             quit: false,
+            quit_prefix: QUIT,
+            save_enabled: true,
             diplomacy: false,
             transitions: None,
         }
@@ -494,7 +502,8 @@ pub fn draw(hud: &Hud) -> Canvas {
     c
 }
 
-const QUIT: &str = "QuitMenu.wnd:";
+pub const QUIT: &str = "QuitMenu.wnd:";
+pub const QUIT_NO_SAVE: &str = "QuitNoSave.wnd:";
 const DIPLOMACY: &str = "Diplomacy.wnd:";
 /// A layout's translated label.
 fn label<'a>(player: &'a Playback, label: &'a str) -> &'a str {
@@ -631,6 +640,8 @@ pub struct MessageBox {
     pub title: String,
     pub message: String,
     pub yes_no: bool,
+    /// MessageBoxOkCancel: Ok and Cancel (answering No).
+    pub cancel: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Answer {
@@ -655,7 +666,13 @@ impl MessageBox {
             title: bar_label(bar, title).to_owned(),
             message: bar_label(bar, message).to_owned(),
             yes_no,
+            cancel: false,
         }
+    }
+    /// MessageBoxOkCancel.
+    pub fn ok_cancel(mut self) -> Self {
+        self.cancel = true;
+        self
     }
     /// The shown buttons: name, rectangle and answer.
     fn buttons(
@@ -669,6 +686,9 @@ impl MessageBox {
             buttons.extend(at("ButtonCancel").map(|r| ("ButtonNo", r, Answer::No)));
         } else {
             buttons.extend(at("ButtonOk").map(|r| ("ButtonOk", r, Answer::Ok)));
+            if self.cancel {
+                buttons.extend(at("ButtonCancel").map(|r| ("ButtonCancel", r, Answer::No)));
+            }
         }
         buttons
     }
@@ -975,16 +995,16 @@ fn slider(c: &mut Canvas, hud: &Skin, w: &Window, at: [f32; 4], state: State, va
         c.image(rect, square.uv, [1.0; 3]);
     }
 }
-/// QuitMenu.wnd (the skirmish `fullQuitMenuLayout`): Options, Restart, Exit and Return
-/// to Game. Save and load is not ported, so its button stays disabled; Exit and
-/// Restart skip their confirmation boxes.
+/// QuitMenu.wnd (the skirmish `fullQuitMenuLayout`): Save/Load, Options, Restart,
+/// Exit and Return to Game; a replay's QuitNoSave.wnd has no Save/Load. With the
+/// game's input disabled Save/Load and Options are disabled.
 fn quit_menu(c: &mut Canvas, hud: &Hud) {
     let skin = hud.skin();
     let windows = hud.transitions.map(|(_, w)| w);
     draw_layout_with(
         c,
         skin.bar,
-        QUIT,
+        hud.quit_prefix,
         |w| {
             windows
                 .and_then(|o| o.hidden.get(&w.name).copied())
@@ -992,7 +1012,7 @@ fn quit_menu(c: &mut Canvas, hud: &Hud) {
         },
         |c, name, w| {
             let look = Look {
-                disabled: name == "ButtonSaveLoad",
+                disabled: matches!(name, "ButtonSaveLoad" | "ButtonOptions") && !hud.save_enabled,
                 ..Look::default()
             };
             if !w.has("SEE_THRU") {
@@ -1005,14 +1025,23 @@ fn quit_menu(c: &mut Canvas, hud: &Hud) {
         handler.draw(c, &skin);
     }
 }
-pub fn quit_hit_test(player: &Playback, cursor: [f32; 2]) -> Action {
+pub fn quit_hit_test(
+    player: &Playback,
+    cursor: [f32; 2],
+    prefix: &str,
+    save_enabled: bool,
+) -> Action {
     for (name, action) in [
+        ("ButtonSaveLoad", Action::SaveLoad),
         ("ButtonOptions", Action::Options),
         ("ButtonRestart", Action::Restart),
         ("ButtonExit", Action::Exit),
         ("ButtonReturn", Action::Quit),
     ] {
-        if window(player, &format!("{QUIT}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+        if !save_enabled && matches!(action, Action::SaveLoad | Action::Options) {
+            continue;
+        }
+        if window(player, &format!("{prefix}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
             return action;
         }
     }

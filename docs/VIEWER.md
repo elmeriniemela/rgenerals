@@ -116,11 +116,13 @@ button in both schemes (GUICommandTranslator), and the windows eat the right but
 for the radar.
 
 The quit menu is QuitMenu.wnd, the skirmish `fullQuitMenuLayout`, opening and closing
-with its `QuitFull`/`QuitFullBack` transitions (refused while the end-game timer runs).
-Options opens the options menu and Return to Game closes the menu. Exit and Restart ask
+with its `QuitFull`/`QuitFullBack` transitions (refused while the end-game timer runs);
+a replay's is QuitNoSave.wnd (`QuitNoSave`/`QuitNoSaveBack`). Options opens the options
+menu, Save/Load the [save menu](#saves) and Return to Game closes the menu; with the
+game's input disabled both are disabled. Exit and Restart ask
 first in QuitMessageBox.wnd (`GUI:QuitPopupMessage`, `GUI:RestartConfirmation`); Exit
-ends the game to the score screen and Restart restarts the match. Save and load stays
-disabled because saving is not ported. The diplomacy window is Diplomacy.wnd's
+ends the game to the score screen and Restart restarts the match (a replay from its
+start). The diplomacy window is Diplomacy.wnd's
 in-game page (`PopulateInGameDiplomacyPopup`). It has a row per occupied slot, drawn in
 the player's color: the name, the side's DisplayName, the team and the status, green
 alive or red defeated. An AI slot is named by its difficulty and has team `Team:AI`.
@@ -291,8 +293,21 @@ backdrop. Its options, career statistics and last lobby scenario live in `artifa
 - **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits
   for a key or a mouse move before fading in; Single Player, Multiplayer and Load/Replay
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
-  opens the options menu and Exit asks with QuitMessageBox.wnd. Campaign USA/GLA/China,
-  Challenge, Online, Network, Load, Replay and Credits draw and slide but are disabled.
+  opens the options menu and Exit asks with QuitMessageBox.wnd. Load and Replay push
+  their menus once the drop-down has gone (`MainMenuLoadReplayMenuBackTransition`).
+  Campaign USA/GLA/China, Challenge, Online, Network and Credits draw and slide but
+  are disabled.
+- **Load** (SaveLoad.wnd, `SaveLoadMenuFullScreenInit`, SLLT_LOAD_ONLY) and **Replay**
+  (ReplayMenu.wnd, `ReplayMenuInit`) fade in two frames after entering
+  (`SaveLoadMenuFade`, `ReplayMenuFade`) and fade out on Back or Escape. Load loads
+  the selected save at once (double click too); [Saves](#saves) has the list. The
+  replay list (`PopulateReplayFileListbox`) shows each readable replay's name
+  (`GUI:LastReplay` for `00000000`), start time, version and MapCache map name, grey
+  when another rsage version or content recorded it. Load asks first for such a
+  replay (`GUI:OlderReplayVersion`, Ok/Cancel); a double click plays any replay at
+  once, as the original's does. Delete and Copy ask (`GUI:AreYouSureDelete`,
+  `GUI:AreYouSureCopy`); Copy copies the file to `~/Desktop`. Without a selection they
+  answer `GUI:PleaseSelectAFile`.
 - **Skirmish lobby** (SkirmishGameOptionsMenu.wnd, `SkirmishGameOptionsMenuInit`):
   the player name, eight slots (Open, Closed, Easy/Medium/Hard AI; `GameSlot::setState`
   resets a slot's choices unless an AI only changes difficulty), each slot's color,
@@ -311,16 +326,25 @@ backdrop. Its options, career statistics and last lobby scenario live in `artifa
   score order (`std::map` order, with its tie `adder`) with units, buildings and money
   counts, the side's score music, and the career `updateSkirmishBattleHonors`: wins,
   losses and streaks, the apocalypse, battle tank, air wing, blitz and endurance honors,
-  shown in the lobby's honor list (`populateSkirmishBattleHonors`).
+  shown in the lobby's honor list (`populateSkirmishBattleHonors`). Save Replay is
+  enabled after a recorded game, disabled after a loaded save and hidden after a
+  replay. It opens PopupReplay.wnd over the disabled score screen: the replay list,
+  whose click copies a row's name into the name entry (64 characters, focused, Save
+  disabled while empty), Save or Enter copies Last Replay under that name, asking
+  `GUI:OverwriteReplay` (Ok/Cancel) over an existing file. Saving Last Replay onto
+  itself does nothing. "Replay Saved" then shows for a second and closes the popup. A
+  replay or loaded save does not update the honors.
 
 Evidence: local integration `shell::tests::installed_shell_reaches_a_skirmish_and_scores_it`
 drives the stock shell from the first key to a prepared lobby scenario and a scored
-victory; source-derived `shell::tests` and `transition::tests` cover the map cache,
-letterboxing, slot states and transitions.
+victory; `shell::tests::installed_load_replay_and_save_menus` drives Load, Replay,
+Save Replay and the in-game save menu over written files; source-derived
+`shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
+and transitions.
 
 Not ported: the ShellMapMD shell map behind the menus, campaigns, the Generals
-Challenge, online and network play, loading saves, replays, credits, the War School
-advice, tooltips, chat, user maps and dragging a list's scroll thumb.
+Challenge, online and network play, credits, the War School advice, tooltips, chat,
+user maps and dragging a list's scroll thumb.
 
 ## Host/core boundary
 
@@ -339,13 +363,40 @@ misplaced actor.
 of the original `GameState` snapshot, not its format, D32); the setup catalogs
 (templates, retained specs, waypoints and trigger areas, veterancy and AI rules) are
 left out, and `World::restore` takes them from a world freshly built from the same
-setup, refusing a save from another configuration. This frame's client outputs
-(effects, shots, notices) and recorded boundary notes are not saved.
-`skirmish::skirmish_is_deterministic_across_runs_and_saves` loads a mid-match save
-into a fresh world and continues to the same checksums and the same final save. No
-viewer or menu path saves or loads yet (`SaveLoad.wnd`, the replay menu and
-`Recorder` playback are unported); replays are exported sessions run by
-`rsage sim run`.
+setup, refusing a save from another configuration. A frame's client outputs (effects,
+shots, notices) were consumed before the save; the reached boundary notes are
+diagnostics and start empty. `skirmish::skirmish_is_deterministic_across_runs_and_saves`
+loads a mid-match save into a fresh world and continues to the same checksums and the
+same final save.
+
+The viewer keeps saves in `artifacts/Save/` as `findNextSaveFilename` names them (the
+lowest free `NNNNNNNN.sav`): three JSON lines, the SaveGameInfo (description, local
+date, the map's leaf name; the world dict's `mapName` is not read), the setup scenario
+and the world. The quit menu's Save/Load opens PopupSaveLoad.wnd
+(`SaveLoadMenuInit`, SLLT_SAVE_AND_LOAD) over the paused game: the list
+(`populateSaveGameListbox`) starts with `GUI:NewSaveGame` and holds the saves newest
+first, alternately tinted, with their time and date. Load and Delete need a saved game
+selected. Save of the new row asks for a description, defaulting to the map's file name
+(`setEditDescription`); of a saved row it asks to overwrite it, keeping its description.
+Load asks before loading and Delete before deleting; Back or Escape closes the menu. A
+save shows `GUI:GameSaveComplete`. A load (`doLoadGame`) replaces the game with a
+fresh one of the save's setup that restores the world; presentation (particles,
+tracks, sway, sounds) starts over from the loaded state, and Restart goes back to the
+setup's start. A save that fails to load leaves the main menu with
+`GUI:ErrorLoadingGame`.
+
+Every game started from a scenario records Last Replay, `artifacts/Replays/00000000.rep`
+(RecorderClass's `startRecording` on MSG_NEW_GAME; a restart records anew and a loaded
+save records nothing). It holds two JSON lines: the header (start and last write
+times, frames, local start time, rsage version, content fingerprint and map) and the
+session scenario with the recorded messages and the last frame as its tick limit. It
+is rewritten with the session (below). A replay plays that scenario (`playbackFile`):
+the viewer's own commands are dropped (`cullBadCommands`), the local player and
+camera stay the recorded player's, and the recorded last frame ends the game to the
+score screen (`stopPlayback`). The original flushes every command frame; this file is
+at most ten seconds of game time behind until the game ends. Synthetic evidence:
+`playback::tests::saves_and_replays_continue_the_same_game`,
+`persist::tests::saves_take_the_lowest_free_number_and_list_newest_first`.
 
 ## Input path
 

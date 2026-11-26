@@ -12,6 +12,7 @@ mod mixer;
 mod model;
 mod particles;
 mod perf;
+mod persist;
 mod playback;
 mod presentation;
 mod prop;
@@ -19,6 +20,7 @@ mod radar;
 mod render;
 mod rifle;
 mod road;
+mod saveload;
 mod scene;
 mod scorch;
 mod shadow;
@@ -128,7 +130,16 @@ struct App<'a> {
     shift: bool,
     ctrl: bool,
     alt: bool,
-    scenario: PathBuf,
+    /// The game's setup scenario (a file's, a save's or a replay's).
+    source: serde_json::Value,
+    /// TheRecorder's mode for this game.
+    recorder: Recorder,
+    /// PopupSaveLoad.wnd over the quit menu.
+    save_load: Option<saveload::Menu>,
+    /// The interface's 30 Hz frames (the save description's caret).
+    ui_frame: u32,
+    /// A save or replay to play instead of this game (`doLoadGame`).
+    next: Option<Start>,
     export: PathBuf,
     /// The tick the session scenario was last written at.
     saved: u32,
@@ -148,13 +159,63 @@ impl App<'_> {
         }
     }
     /// Rewrites the session scenario with this play-test's messages up to the tick
-    /// reached, so it always replays the latest play-test.
+    /// reached, so it always replays the latest play-test, and a recorded game's Last
+    /// Replay with them (RecorderClass flushes each frame's commands; this file is
+    /// rewritten on the session's schedule and at the game's end).
     fn save_session(&mut self) {
         self.saved = self.player.world.tick();
-        if let Err(error) = input::export(&self.scenario, &self.player, &self.export) {
+        let session = input::session(&self.source, &self.player);
+        let mut result = input::write_session(&session, &self.export);
+        if let Recorder::Record(header) = &mut self.recorder {
+            header.frames = self.player.world.tick();
+            header.end_time = persist::unix_now();
+            let path = persist::replay_path(
+                std::path::Path::new(persist::REPLAY_DIR),
+                persist::LAST_REPLAY,
+            );
+            result = result.and(persist::write_replay(&path, header, &session));
+        }
+        if let Err(error) = result {
             let line = format!("Session save failed: {error}");
             eprintln!("{line}");
             self.log.line(&self.player, &line);
+        }
+    }
+    /// `GameState::saveGame` of the running world, then "Game save complete" (or the
+    /// error box).
+    fn save_game(&mut self, file: Option<String>, description: String) {
+        let info = persist::SaveInfo {
+            description,
+            date: persist::SaveDate::now(),
+            map_label: persist::map_leaf(&persist::scenario_map(&self.source)).to_owned(),
+        };
+        let dir = std::path::Path::new(persist::SAVE_DIR);
+        let world = self.player.world.core().save();
+        match persist::write_save(dir, file.as_deref(), &info, &self.source, &world) {
+            Ok(_) => self.message("GUI:GameSaveComplete"),
+            Err(error) => {
+                eprintln!("Saving the game: {error}");
+                let bar = &self.player.control_bar;
+                let mut message =
+                    scene::MessageBox::new(bar, false, "GUI:Error", "GUI:ErrorSavingGame", false);
+                message.message = message.message.replace("%s", &error);
+                self.confirm = Some((message, Action::Panel));
+            }
+        }
+    }
+    /// The save/load menu's answer.
+    fn save_load_outcome(&mut self, outcome: saveload::Outcome) {
+        match outcome {
+            saveload::Outcome::Close => self.save_load = None,
+            saveload::Outcome::Save { file, description } => {
+                self.save_load = None;
+                self.save_game(file, description);
+            }
+            saveload::Outcome::Load(path) => {
+                // doLoadGame destroys the quit menu; the host replaces the game.
+                self.save_load = None;
+                self.next = Some(Start::Save(path));
+            }
         }
     }
     fn window_focus(&mut self, focused: bool) {
@@ -192,6 +253,17 @@ impl App<'_> {
         self.last = Instant::now();
     }
     /// doDisableInput: the end-of-game window took the local player's input.
+    /// A replay's quit menu is QuitNoSave.wnd (ToggleQuitMenu).
+    fn no_save(&self) -> bool {
+        matches!(self.recorder, Recorder::Playback(_))
+    }
+    fn quit_prefix(&self) -> &'static str {
+        if self.no_save() {
+            scene::QUIT_NO_SAVE
+        } else {
+            scene::QUIT
+        }
+    }
     fn input_disabled(&self) -> bool {
         (self.player.world.core().script_engine()).is_some_and(|e| e.ending.input_disabled)
     }
@@ -212,7 +284,12 @@ impl App<'_> {
                 self.log.line(player, "Stepped one tick");
             }
             Action::Restart => {
-                // QuitMenu's Restart leaves the menu and its pause behind.
+                // QuitMenu's Restart leaves the menu and its pause behind. A replay
+                // plays its file again (playbackFile); any other game is a new game,
+                // which records a new Last Replay.
+                if !matches!(self.recorder, Recorder::Playback(_)) {
+                    self.recorder = Recorder::Record(replay_header(&self.source));
+                }
                 self.quit = false;
                 self.quit_closing = false;
                 self.speech = 0;
@@ -309,11 +386,19 @@ impl App<'_> {
                 if self.options.is_some() {
                     self.options = None;
                     self.volume_drag = None;
+                } else if self.save_load.is_some() {
+                    // The save/load window goes back first.
+                    self.save_load = None;
                 } else if self.quit {
                     self.quit = false;
                     self.player.paused = false;
+                    let back = if self.no_save() {
+                        "QuitNoSaveBack"
+                    } else {
+                        "QuitFullBack"
+                    };
                     let (bar, w) = (&self.player.control_bar, &mut self.windows);
-                    self.transitions.reverse("QuitFullBack", bar, w);
+                    self.transitions.reverse(back, bar, w);
                     self.quit_closing = true;
                 } else if !ending {
                     // The script engine's game ending refuses the menu.
@@ -323,13 +408,31 @@ impl App<'_> {
                     self.generals = false;
                     self.terrain.camera.clear_keys();
                     self.dragging = [false; 3];
+                    let group = if self.no_save() {
+                        "QuitNoSave"
+                    } else {
+                        "QuitFull"
+                    };
                     let (bar, w) = (&self.player.control_bar, &mut self.windows);
-                    self.transitions.remove("QuitFull", false, w);
-                    self.transitions.set_group("QuitFull", false, bar, w);
+                    self.transitions.remove(group, false, w);
+                    self.transitions.set_group(group, false, bar, w);
                 }
             }
             Action::Exit => {
                 self.exit = true;
+            }
+            Action::SaveLoad => {
+                // QuitMenu's ButtonSaveLoad: SaveLoadMenuInit with SLLT_SAVE_AND_LOAD.
+                self.ui("GUIClick");
+                let map = persist::scenario_map(&self.source);
+                let leaf = persist::map_leaf(&map);
+                let name = leaf.strip_suffix(".map").unwrap_or(leaf).to_owned();
+                self.save_load = Some(saveload::Menu::new(
+                    "PopupSaveLoad.wnd:",
+                    saveload::Layout::SaveAndLoad,
+                    std::path::Path::new(persist::SAVE_DIR),
+                    name,
+                ));
             }
             Action::Diplomacy => {
                 // ToggleDiplomacy hides the quit menu first.
@@ -395,6 +498,10 @@ impl App<'_> {
     }
     /// Queue a GameMessage on the shared world's current frame.
     fn send(&mut self, message: rsage_sim::objects::Message) {
+        // RecorderClass::cullBadCommands: a replay drops the viewer's own commands.
+        if matches!(self.recorder, Recorder::Playback(_)) {
+            return;
+        }
         let line = match input::send(&mut self.player, message) {
             Ok(record) => {
                 self.voice(&record.message);
@@ -917,6 +1024,10 @@ impl ApplicationHandler for App<'_> {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
                 };
+                if let Some(menu) = &mut self.save_load {
+                    menu.wheel(&self.player.control_bar, amount > 0.0);
+                    return;
+                }
                 self.terrain.camera.zoom(amount);
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -952,11 +1063,32 @@ impl ApplicationHandler for App<'_> {
                     }
                     return;
                 }
+                if let Some(menu) = &mut self.save_load {
+                    // The popup is modal over the quit menu.
+                    if button == MouseButton::Left && down {
+                        let skin = scene::Skin {
+                            bar: &self.player.control_bar,
+                            art: Some(&self.terrain.art),
+                            cursor: self.cursor,
+                            held: None,
+                        };
+                        let (clicked, outcome) = menu.press(&skin, self.ui_frame);
+                        if clicked {
+                            self.ui("GUIClick");
+                        }
+                        if let Some(outcome) = outcome {
+                            self.save_load_outcome(outcome);
+                        }
+                    }
+                    return;
+                }
                 if self.quit {
                     if button == MouseButton::Left && down {
                         // QuitMenu's Exit and Restart ask first (QuitMessageBoxYesNo,
                         // MessageBoxYesNo); a skirmish is not a multiplayer game.
-                        let action = scene::quit_hit_test(&self.player, self.cursor);
+                        let (prefix, enabled) = (self.quit_prefix(), !self.input_disabled());
+                        let action =
+                            scene::quit_hit_test(&self.player, self.cursor, prefix, enabled);
                         let bar = &self.player.control_bar;
                         let ask = match action {
                             Action::Exit => Some(scene::MessageBox::new(
@@ -1055,6 +1187,17 @@ impl ApplicationHandler for App<'_> {
                 if self.confirm.is_some() {
                     if down && event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                         self.confirm = None;
+                    }
+                    return;
+                }
+                if let Some(menu) = &mut self.save_load {
+                    if down {
+                        let code = event.physical_key;
+                        let escape = code == PhysicalKey::Code(KeyCode::Escape);
+                        let backspace = code == PhysicalKey::Code(KeyCode::Backspace);
+                        if let Some(outcome) = menu.key(escape, backspace, event.text.as_deref()) {
+                            self.save_load_outcome(outcome);
+                        }
                     }
                     return;
                 }
@@ -1233,6 +1376,7 @@ impl ApplicationHandler for App<'_> {
                 while self.transition_credit >= 1.0 / 30.0 {
                     self.transition_credit -= 1.0 / 30.0;
                     self.transitions.update(&mut self.windows);
+                    self.ui_frame += 1;
                 }
                 if self.quit_closing && self.transitions.finished() {
                     self.quit_closing = false;
@@ -1334,10 +1478,21 @@ impl ApplicationHandler for App<'_> {
                     groups: &self.groups,
                     radar_events: &self.triggers.radar.events,
                     quit: self.quit || self.quit_closing,
+                    quit_prefix: self.quit_prefix(),
+                    save_enabled: !self.input_disabled(),
                     diplomacy: self.diplomacy,
                     transitions: Some((&self.transitions, &self.windows)),
                 });
                 let mut canvas = canvas;
+                if let Some(menu) = &self.save_load {
+                    let skin = scene::Skin {
+                        bar: &self.player.control_bar,
+                        art: Some(&self.terrain.art),
+                        cursor: self.cursor,
+                        held: self.dragging[0].then_some(self.pressed[0]),
+                    };
+                    menu.draw(&mut canvas, &skin, self.ui_frame, &|_| None);
+                }
                 if let Some((message, _)) = &self.confirm {
                     // gogoMessageBox's modal dimming under the box.
                     let screen = [0.0, 0.0, render::WIDTH, render::HEIGHT];
@@ -1468,8 +1623,11 @@ impl ApplicationHandler for App<'_> {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.event_time();
-        // MSG_CLEAR_GAME_DATA: the end-of-game window's timer ran out.
-        if (self.player.world.core().script_engine()).is_some_and(|e| e.ending.game_over()) {
+        // MSG_CLEAR_GAME_DATA: the end-of-game window's timer ran out, or a replay
+        // reached its recorded last frame (stopPlayback).
+        if (self.player.world.core().script_engine()).is_some_and(|e| e.ending.game_over())
+            || (self.no_save() && self.player.finished())
+        {
             self.exit = true;
         }
         // Every 10 s of game time the session is rewritten.
@@ -1525,17 +1683,24 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// The scenario's map, its units' shared model and their condition-driven clips.
 /// `inspect` also hashes every sampled pose for headless tests.
+#[cfg(test)]
 fn prepare(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     path: &std::path::Path,
     inspect: bool,
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
-    let prepared = rsage_scenario::load_with_vfs(vfs, path)?;
+    let scenario = serde_json::from_slice(&std::fs::read(path)?)?;
+    prepare_value(vfs, scenario, &path.display().to_string(), inspect)
+}
+fn prepare_value(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    scenario: serde_json::Value,
+    name: &str,
+    inspect: bool,
+) -> Result<(Playback, terrain::View), Box<dyn Error>> {
+    let prepared = rsage_scenario::load_value(vfs, scenario)?;
     let map = prepared.map.clone().ok_or_else(|| {
-        format!(
-            "{} has no map and is headless-only; run it with `rsage sim run`",
-            path.display()
-        )
+        format!("{name} has no map and is headless-only; run it with `rsage sim run`")
     })?;
     // The shared model is the Ranger skin when any loaded template animates with it
     // (also one created only during play), else the first presented template whose W3D
@@ -2105,11 +2270,20 @@ fn bridge_meshes(
 }
 /// The scenario prepared with everything the live viewer presents (particles, roads,
 /// trees, decals, shadows, tracks); shared by the viewer and headless frame budgets.
+#[cfg(test)]
 fn present(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     path: &std::path::Path,
 ) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
-    let (mut player, mut terrain) = prepare(vfs, path, false)?;
+    let scenario = serde_json::from_slice(&std::fs::read(path)?)?;
+    present_value(vfs, scenario, &path.display().to_string())
+}
+fn present_value(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    scenario: serde_json::Value,
+    name: &str,
+) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
+    let (mut player, mut terrain) = prepare_value(vfs, scenario, name, false)?;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
     let library = particles::Library::load(&catalog, &player.templates, vfs);
     terrain.particle_images = particles::load_textures(&library, vfs, &player.control_bar);
@@ -2290,7 +2464,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     };
     // The original's `-file` starts straight in the game; otherwise the shell.
     match args.scenario {
-        Some(path) => host.start_game(path, 30)?,
+        Some(path) => host.start_game(Start::Scenario(path), 30)?,
         None => host.open_shell()?,
     }
     EventLoop::new()?.run_app(&mut host)?;
@@ -2304,6 +2478,41 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         return Err(error.into());
     }
     Ok(())
+}
+
+/// What a game starts from: a scenario (the original's `-file`, or the lobby's), a
+/// save (`doLoadGame`) or a replay (`RecorderClass::playbackFile`).
+#[derive(Debug, Clone, PartialEq)]
+enum Start {
+    Scenario(PathBuf),
+    Save(PathBuf),
+    Replay(PathBuf),
+}
+/// TheRecorder's mode during a game.
+#[derive(Debug, Clone, PartialEq)]
+enum Recorder {
+    /// RECORDERMODETYPE_NONE: a loaded save starts no recording (no MSG_NEW_GAME).
+    None,
+    /// RECORDERMODETYPE_RECORD: the game writes Last Replay.
+    Record(persist::ReplayHeader),
+    /// RECORDERMODETYPE_PLAYBACK of the replay file (GAME_REPLAY).
+    Playback(PathBuf),
+}
+/// `startRecording`'s header for a new game of `source`.
+fn replay_header(source: &serde_json::Value) -> persist::ReplayHeader {
+    persist::ReplayHeader {
+        start_time: persist::unix_now(),
+        end_time: persist::unix_now(),
+        frames: 0,
+        time: persist::SaveDate::now(),
+        version: persist::version(),
+        content: source["content_fingerprint"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        map: persist::scenario_map(source),
+        local: 0,
+    }
 }
 
 /// The viewer's window, renderer, audio and cursors, which pass between the shell
@@ -2358,13 +2567,36 @@ impl<'a> Host<'a> {
         }
         Ok(())
     }
-    /// GameLogic::startNewGame of a scenario at the lobby's FPS limit.
-    fn start_game(&mut self, path: PathBuf, fps: u32) -> Result<(), Box<dyn Error>> {
+    /// GameLogic::startNewGame of a scenario at the lobby's FPS limit, a loaded save
+    /// or a replay's playback.
+    fn start_game(&mut self, start: Start, fps: u32) -> Result<(), Box<dyn Error>> {
         let vfs = self.vfs;
-        let (mut player, terrain, catalog) = present(vfs, &path)?;
+        let (source, path, saved, recorder) = match start {
+            Start::Scenario(path) => {
+                let source: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+                let header = replay_header(&source);
+                (source, path, None, Recorder::Record(header))
+            }
+            Start::Save(path) => {
+                let (source, world) = persist::read_save(&path)?;
+                (source, path, Some(world), Recorder::None)
+            }
+            Start::Replay(path) => {
+                let (_, source) = persist::read_replay(&path)?;
+                (source, path.clone(), None, Recorder::Playback(path))
+            }
+        };
+        let name = path.display().to_string();
+        let (mut player, terrain, catalog) = present_value(vfs, source.clone(), &name)?;
+        if let Some(world) = saved {
+            player.load(&world)?;
+        }
         player.paused = self.paused;
         player.fps = fps;
-        player.retaliation = Some(self.controls.retaliation);
+        // A replay sends nothing of its own.
+        if !matches!(recorder, Recorder::Playback(_)) {
+            player.retaliation = Some(self.controls.retaliation);
+        }
         let audio = match self.audio.take() {
             Some(audio) => audio,
             None => self.new_audio(&catalog),
@@ -2374,7 +2606,6 @@ impl<'a> Host<'a> {
             Some(cursors) => cursors,
             None => cursor::Bank::load(&player.control_bar, vfs)?,
         };
-        let name = path.display().to_string();
         let mut app = App {
             player,
             audio,
@@ -2416,7 +2647,11 @@ impl<'a> Host<'a> {
             shift: false,
             ctrl: false,
             alt: false,
-            scenario: path,
+            source,
+            recorder,
+            save_load: None,
+            ui_frame: 0,
+            next: None,
             log: log::Log::create(&self.export.with_file_name("viewer.log")),
             perf: perf::Perf::create(&self.export.with_file_name("perf.log")),
             laps: Default::default(),
@@ -2442,13 +2677,49 @@ impl<'a> Host<'a> {
     /// The game is over: its devices go back to the host, and the score screen
     /// (ScoreScreen.wnd) shows its results before the main menu.
     fn end_game(&mut self) -> Result<(), Box<dyn Error>> {
-        let Some(mut app) = self.app.take() else {
+        let Some(app) = self.app.take() else {
             return Ok(());
         };
-        app.save_session();
         self.open_shell()?;
         let shell = self.shell.as_mut().unwrap();
-        let result = shell::game_result(&app.player, &shell.factions);
+        let mut result = shell::game_result(&app.player, &shell.factions);
+        // ScoreScreenInit's canSaveReplay and isInReplayGame.
+        result.recorded = matches!(app.recorder, Recorder::Record(_));
+        result.replay = matches!(app.recorder, Recorder::Playback(_));
+        self.take_devices(app);
+        self.open_shell()?;
+        if let Some(shell) = &mut self.shell {
+            shell.show_score(result);
+        }
+        self.last = Instant::now();
+        Ok(())
+    }
+    /// A save or replay replaces the game (doLoadGame, playbackFile); one that fails
+    /// to load leaves the shell's main menu with the error.
+    fn switch_game(&mut self, start: Start) -> Result<(), Box<dyn Error>> {
+        if let Some(app) = self.app.take() {
+            self.take_devices(app);
+        }
+        self.open_shell()?;
+        if let Some(shell) = &mut self.shell {
+            shell.forget_launch();
+        }
+        let path = match &start {
+            Start::Scenario(p) | Start::Save(p) | Start::Replay(p) => p.clone(),
+        };
+        if let Err(error) = self.start_game(start, 30) {
+            eprintln!("Loading {}: {error}", path.display());
+            if let Some(shell) = &mut self.shell {
+                shell.load_failed(&path.display().to_string());
+            }
+        }
+        self.last = Instant::now();
+        Ok(())
+    }
+    /// The game's last session write, then its window, renderer, audio and cursors go
+    /// back to the host.
+    fn take_devices(&mut self, mut app: Box<App<'a>>) {
+        app.save_session();
         let App {
             mut audio,
             cursors,
@@ -2466,12 +2737,6 @@ impl<'a> Host<'a> {
         if let Some(window) = &self.window {
             window.set_title("rsage");
         }
-        self.open_shell()?;
-        if let Some(shell) = &mut self.shell {
-            shell.show_score(result);
-        }
-        self.last = Instant::now();
-        Ok(())
     }
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
         self.error = Some(error.to_string());
@@ -2484,8 +2749,20 @@ impl<'a> Host<'a> {
         };
         for request in std::mem::take(&mut shell.requests) {
             match request {
+                shell::Request::Load(path) => {
+                    if let Err(error) = self.switch_game(Start::Save(path)) {
+                        self.fail(event_loop, error);
+                    }
+                    return;
+                }
+                shell::Request::Replay(path) => {
+                    if let Err(error) = self.switch_game(Start::Replay(path)) {
+                        self.fail(event_loop, error);
+                    }
+                    return;
+                }
                 shell::Request::Start { scenario, fps } => {
-                    if let Err(error) = self.start_game(scenario, fps) {
+                    if let Err(error) = self.start_game(Start::Scenario(scenario), fps) {
                         eprintln!("Starting the skirmish: {error}");
                         if let Some(shell) = &mut self.shell {
                             shell.requests.clear();
@@ -2632,7 +2909,11 @@ impl ApplicationHandler for Host<'_> {
                 self.error = Some(error);
                 return;
             }
-            if app.exit
+            if let Some(start) = app.next.take() {
+                if let Err(error) = self.switch_game(start) {
+                    self.fail(event_loop, error);
+                }
+            } else if app.exit
                 && let Err(error) = self.end_game()
             {
                 self.fail(event_loop, error);
@@ -2698,7 +2979,11 @@ impl ApplicationHandler for Host<'_> {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(app) = &mut self.app {
             app.about_to_wait(event_loop);
-            if app.exit
+            if let Some(start) = app.next.take() {
+                if let Err(error) = self.switch_game(start) {
+                    self.fail(event_loop, error);
+                }
+            } else if app.exit
                 && let Err(error) = self.end_game()
             {
                 self.fail(event_loop, error);
@@ -2969,9 +3254,16 @@ mod installed_team_preparation {
             ("QuitMenu.wnd:ButtonExit", Action::Exit),
             ("QuitMenu.wnd:ButtonRestart", Action::Restart),
             ("QuitMenu.wnd:ButtonOptions", Action::Options),
+            ("QuitMenu.wnd:ButtonSaveLoad", Action::SaveLoad),
         ] {
-            assert_eq!(crate::scene::quit_hit_test(&player, center(name)), action);
+            let hit = crate::scene::quit_hit_test(&player, center(name), crate::scene::QUIT, true);
+            assert_eq!(hit, action);
         }
+        // With the game's input disabled Save/Load and Options take no click.
+        let hit =
+            |name| crate::scene::quit_hit_test(&player, center(name), crate::scene::QUIT, false);
+        assert_eq!(hit("QuitMenu.wnd:ButtonSaveLoad"), Action::Panel);
+        assert_eq!(hit("QuitMenu.wnd:ButtonOptions"), Action::Panel);
         assert_eq!(
             crate::scene::diplomacy_hit_test(&player, center("Diplomacy.wnd:ButtonHide")),
             Some(Action::Diplomacy)

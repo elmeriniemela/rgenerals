@@ -20,7 +20,6 @@ player's commands or are presentation.
 | Particle Cannon: driving into the shroud, scripted waypoint paths | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Victory: NOUNITS rules, observers, kill order inside a defeated team | `VictoryConditions` | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Bridge destruction and repair on maps with bridges | `BridgeBehavior` | [TERRAIN](TERRAIN.md#bridges) |
-| Save/Load and replay menus (saves and session replays exist headlessly) | `SaveLoad.wnd`, `Recorder` | [VIEWER](VIEWER.md#saves) |
 
 ## Player interface
 

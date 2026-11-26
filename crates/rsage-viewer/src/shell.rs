@@ -1,9 +1,12 @@
 //! The game shell without its shell map (`Shell::showShellMap(FALSE)`): the BlankWindow
 //! backdrop, MainMenu.wnd and its drop-down menus, the skirmish lobby
 //! (SkirmishGameOptionsMenu with SkirmishMapSelectMenu over it), the skirmish score
-//! screen, the options menu and the message boxes, driven by the window transitions
-//! at the shell's 30 frames a second. See docs/VIEWER.md#game-shell.
+//! screen with its replay save popup, the load and replay menus, the options menu
+//! and the message boxes, driven by the window transitions at the shell's 30 frames
+//! a second. See docs/VIEWER.md#game-shell.
+use crate::persist;
 use crate::render::Canvas;
+use crate::saveload;
 use crate::scene::{
     self, Answer, Look, MessageBox, Skin, bar_font, bar_label, bar_window, inside, rect, rgba,
     three_piece,
@@ -25,6 +28,9 @@ const MAIN: &str = "MainMenu.wnd:";
 const LOBBY: &str = "SkirmishGameOptionsMenu.wnd:";
 const SELECT: &str = "SkirmishMapSelectMenu.wnd:";
 const SCORE: &str = "ScoreScreen.wnd:";
+const SAVE_LOAD: &str = "SaveLoad.wnd:";
+const REPLAYS: &str = "ReplayMenu.wnd:";
+const POPUP_REPLAY: &str = "PopupReplay.wnd:";
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
 /// viewer's other local preferences.
 const PREFS: &str = "skirmish-options.json";
@@ -42,15 +48,13 @@ const HONOR: [f32; 2] = [40.0, 41.0];
 /// The combo box drop button's width (`GadgetComboBox` creation).
 const DROP: f32 = 21.0;
 /// The main menu buttons rsage does not port: they draw disabled.
-const UNPORTED: [&str; 9] = [
+const UNPORTED: [&str; 7] = [
     "ButtonUSA",
     "ButtonGLA",
     "ButtonChina",
     "ButtonChallenge",
     "ButtonOnline",
     "ButtonNetwork",
-    "ButtonLoadGame",
-    "ButtonReplay",
     "ButtonCredits",
 ];
 
@@ -63,6 +67,10 @@ pub enum Request {
         fps: u32,
     },
     Quit,
+    /// SaveLoad.wnd's Load: `doLoadGame` of the save.
+    Load(PathBuf),
+    /// ReplayMenu.wnd's Load: `playbackFile` of the replay.
+    Replay(PathBuf),
     Sound(String),
     /// The score screen's ScoreScreenMusic.
     Music(String),
@@ -329,6 +337,9 @@ pub struct GameResult {
     /// The local PlayerTemplate's side and ScoreScreenMusic.
     pub side: String,
     pub music: String,
+    /// The game recorded Last Replay (`canSaveReplay`), or was a replay.
+    pub recorded: bool,
+    pub replay: bool,
 }
 /// One `populatePlayerInfo` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -358,18 +369,46 @@ enum Screen {
     Main,
     Lobby,
     Score,
+    /// SaveLoad.wnd (SLLT_LOAD_ONLY).
+    SaveLoad,
+    /// ReplayMenu.wnd.
+    Replays,
 }
 /// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Next {
     Lobby,
     Main,
+    SaveLoad,
+    Replays,
 }
 /// What a message box's Yes or Ok does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Then {
     Quit,
     Close,
+    /// ReplayMenu's deleteReplay, copyReplay and reallyLoadReplay.
+    DeleteReplay,
+    CopyReplay,
+    LoadReplay,
+    /// PopupReplay's reallySaveReplay over the pending file.
+    OverwriteReplay,
+}
+/// PopulateReplayFileListbox's list: the readable replays, the selection and the
+/// first shown row.
+#[derive(Debug, Clone, Default)]
+struct ReplayList {
+    entries: Vec<persist::ReplayEntry>,
+    selected: Option<usize>,
+    top: usize,
+}
+/// PopupReplay.wnd over the score screen: the list, TextEntryReplayName and the
+/// frame the "Replay Saved" popup came up.
+#[derive(Debug, Clone, Default)]
+struct ReplayPopup {
+    list: ReplayList,
+    name: String,
+    saved_at: Option<u32>,
 }
 /// MainMenu.cpp's statics.
 #[derive(Debug, Clone, Default)]
@@ -426,6 +465,14 @@ pub struct Shell {
     pub option_defaults: [f32; 3],
     volume_drag: Option<usize>,
     message: Option<(MessageBox, Then)>,
+    /// The main menu's SaveLoad.wnd, the replay list and the score screen's popup.
+    save_load: Option<saveload::Menu>,
+    replays: ReplayList,
+    replay_popup: Option<ReplayPopup>,
+    /// The file a message box's answer acts on.
+    pending: Option<PathBuf>,
+    /// The two frames before a load or replay menu fades in (`initialGadgetDelay`).
+    menu_entered: Option<i32>,
     /// The map whose preview the art holds, and whether it has one.
     preview: Option<String>,
     preview_found: bool,
@@ -522,6 +569,11 @@ impl Shell {
             option_defaults: [1.0; 3],
             volume_drag: None,
             message: None,
+            save_load: None,
+            replays: ReplayList::default(),
+            replay_popup: None,
+            pending: None,
+            menu_entered: None,
             preview: None,
             preview_found: false,
             fingerprint: vfs.fingerprint.clone(),
@@ -666,9 +718,14 @@ impl Shell {
             self.set_group(group, false);
             self.main.show_logo = None;
         }
-        if self.leaving == Some(Next::Lobby) && self.handler.finished() {
+        if self.handler.finished() {
+            match self.leaving {
+                Some(Next::Lobby) => self.enter_lobby(),
+                Some(Next::SaveLoad) => self.enter_save_load(),
+                Some(Next::Replays) => self.enter_replays(),
+                _ => return,
+            }
             self.leaving = None;
-            self.enter_lobby();
         }
     }
     /// GBM_MOUSE_ENTERING/LEAVING of Skirmish, the only enabled faction button.
@@ -761,6 +818,22 @@ impl Shell {
                 self.remove("MainMenuLoadReplayMenu");
                 self.reverse("MainMenuLoadReplayMenuBack");
                 self.set_group("MainMenuDefaultMenu", false);
+            }
+            "ButtonLoadGame" | "ButtonReplay" => {
+                // TheShell->push of SaveLoad.wnd or ReplayMenu.wnd once the load/replay
+                // drop-down has gone.
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.main.button_pushed = true;
+                self.hide(&border("3"), false);
+                self.reverse("MainMenuLoadReplayMenuBackTransition");
+                self.leaving = Some(if name == "ButtonLoadGame" {
+                    Next::SaveLoad
+                } else {
+                    Next::Replays
+                });
             }
             "ButtonSkirmish" => {
                 self.main.button_pushed = true;
@@ -1360,6 +1433,392 @@ impl Shell {
         self.preview = Some(map);
     }
 
+    // ----- Load and replay menus (PopupSaveLoad.cpp, ReplayMenu.cpp) -----
+
+    /// SaveLoadMenuFullScreenInit: SLLT_LOAD_ONLY with the menu hidden until its
+    /// fade two frames later.
+    fn enter_save_load(&mut self) {
+        self.screen = Screen::SaveLoad;
+        self.w = Windows::default();
+        let dir = self.dir.join("Save");
+        self.save_load = Some(saveload::Menu::new(
+            SAVE_LOAD,
+            saveload::Layout::LoadOnly,
+            &dir,
+            String::new(),
+        ));
+        self.hide(&format!("{SAVE_LOAD}SaveLoadMenu"), true);
+        self.menu_entered = Some(2);
+    }
+    /// ReplayMenuInit: the list populated, GadgetParent hidden until its fade.
+    fn enter_replays(&mut self) {
+        self.screen = Screen::Replays;
+        self.w = Windows::default();
+        self.replays = self.replay_list();
+        self.hide(&format!("{REPLAYS}GadgetParent"), true);
+        self.menu_entered = Some(2);
+    }
+    /// SaveLoadMenuUpdate and ReplayMenuUpdate: the fade after two frames, and the
+    /// pop back to the main menu once the shutdown's fade is done.
+    fn menu_update(&mut self) {
+        if let Some(delay) = &mut self.menu_entered {
+            if *delay <= 1 {
+                self.menu_entered = None;
+                self.remove("MainMenuDefaultMenuLogoFade");
+                let fade = if self.screen == Screen::SaveLoad {
+                    "SaveLoadMenuFade"
+                } else {
+                    "ReplayMenuFade"
+                };
+                self.set_group(fade, false);
+            } else {
+                *delay -= 1;
+            }
+        }
+        if self.leaving == Some(Next::Main) && self.handler.finished() {
+            self.leaving = None;
+            self.save_load = None;
+            self.enter_main(false);
+        }
+    }
+    /// TheShell->pop: the menu's shutdown reverses its fade.
+    fn leave_menu(&mut self) {
+        if self.leaving.is_some() {
+            return;
+        }
+        let fade = if self.screen == Screen::SaveLoad {
+            "SaveLoadMenuFade"
+        } else {
+            "ReplayMenuFade"
+        };
+        self.reverse(fade);
+        self.leaving = Some(Next::Main);
+    }
+    fn save_load_outcome(&mut self, outcome: saveload::Outcome) {
+        match outcome {
+            saveload::Outcome::Close => self.leave_menu(),
+            saveload::Outcome::Load(path) => {
+                // processLoadButtonPress in the shell: closeSaveMenu, doLoadGame.
+                self.launched = None;
+                self.save_load = None;
+                self.requests.push(Request::Load(path));
+            }
+            saveload::Outcome::Save { .. } => {}
+        }
+    }
+    /// GameState::loadGame's failure: the main menu with GUI:ErrorLoadingGame.
+    pub fn load_failed(&mut self, path: &str) {
+        self.save_load = None;
+        self.replay_popup = None;
+        self.leaving = None;
+        self.enter_main(false);
+        let mut message =
+            MessageBox::new(&self.bar, false, "GUI:Error", "GUI:ErrorLoadingGame", false);
+        message.message = message.message.replace("%s", path);
+        self.message = Some((message, Then::Close));
+    }
+    /// A loaded save or a replay is not the lobby's game: no battle honors.
+    pub fn forget_launch(&mut self) {
+        self.launched = None;
+    }
+    fn replay_dir(&self) -> PathBuf {
+        self.dir.join("Replays")
+    }
+    /// PopulateReplayFileListbox, selecting the first row.
+    fn replay_list(&self) -> ReplayList {
+        let entries = persist::replays(&self.replay_dir());
+        ReplayList {
+            selected: (!entries.is_empty()).then_some(0),
+            entries,
+            top: 0,
+        }
+    }
+    /// The rows: the name ("Last Replay" for `00000000`), time, version and the map's
+    /// MapCache name, grey when another version or content recorded it.
+    fn replay_rows(&self, list: &ReplayList) -> Vec<saveload::Row> {
+        list.entries
+            .iter()
+            .map(|e| {
+                let name = if e.name.eq_ignore_ascii_case(persist::LAST_REPLAY) {
+                    bar_label(&self.bar, "GUI:LastReplay").to_owned()
+                } else {
+                    e.name.clone()
+                };
+                let key = e.header.map.replace('/', "\\").to_ascii_lowercase();
+                let map = self
+                    .maps
+                    .iter()
+                    .find(|m| m.key == key)
+                    .map_or_else(|| e.header.map.clone(), |m| m.display.clone());
+                let color = if persist::replay_differs(&e.header, &self.fingerprint) {
+                    [128, 128, 128, 255]
+                } else {
+                    [255, 255, 255, 255]
+                };
+                let columns = vec![
+                    name,
+                    e.header.time.time_text(),
+                    e.header.version.clone(),
+                    map,
+                ];
+                (columns, color)
+            })
+            .collect()
+    }
+    fn selected_replay(&self) -> Option<&persist::ReplayEntry> {
+        self.replays.entries.get(self.replays.selected?)
+    }
+    /// `MessageBoxOk(GUI:NoFileSelected, GUI:PleaseSelectAFile)`.
+    fn no_file_selected(&mut self) {
+        let message = MessageBox::new(
+            &self.bar,
+            false,
+            "GUI:NoFileSelected",
+            "GUI:PleaseSelectAFile",
+            false,
+        );
+        self.message = Some((message, Then::Close));
+    }
+    fn error_box(&mut self, error: &str) {
+        let mut message = MessageBox::new(&self.bar, false, "GUI:Error", "", false);
+        message.message = error.to_owned();
+        self.message = Some((message, Then::Close));
+    }
+    /// ReplayMenuSystem's GBM_SELECTED and the list's clicks.
+    fn replays_click(&mut self, short: &str) {
+        if self.leaving.is_some() {
+            return;
+        }
+        let ask = |s: &mut Self, title: &str, text: &str, then: Then| {
+            let path = s
+                .selected_replay()
+                .map(|e| persist::replay_path(&s.replay_dir(), &e.name));
+            let Some(path) = path else {
+                s.no_file_selected();
+                return;
+            };
+            s.pending = Some(path);
+            let message = MessageBox::new(&s.bar, false, title, text, true);
+            s.message = Some((message, then));
+        };
+        match short {
+            "ButtonLoadReplay" => {
+                self.sound("GUIClick");
+                let Some(entry) = self.selected_replay() else {
+                    self.no_file_selected();
+                    return;
+                };
+                let path = persist::replay_path(&self.replay_dir(), &entry.name);
+                if persist::replay_differs(&entry.header, &self.fingerprint) {
+                    // testVersionPlayback: another version recorded it.
+                    self.pending = Some(path);
+                    let message = MessageBox::new(
+                        &self.bar,
+                        false,
+                        "GUI:OlderReplayVersionTitle",
+                        "GUI:OlderReplayVersion",
+                        false,
+                    )
+                    .ok_cancel();
+                    self.message = Some((message, Then::LoadReplay));
+                } else {
+                    self.requests.push(Request::Replay(path));
+                }
+            }
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.leave_menu();
+            }
+            "ButtonDeleteReplay" => {
+                self.sound("GUIClick");
+                ask(
+                    self,
+                    "GUI:DeleteFile",
+                    "GUI:AreYouSureDelete",
+                    Then::DeleteReplay,
+                );
+            }
+            "ButtonCopyReplay" => {
+                self.sound("GUIClick");
+                ask(
+                    self,
+                    "GUI:CopyReplay",
+                    "GUI:AreYouSureCopy",
+                    Then::CopyReplay,
+                );
+            }
+            "ListboxReplayFiles" => {
+                let skin = self.skin(self.cursor);
+                let Some(w) = bar_window(&self.bar, &format!("{REPLAYS}ListboxReplayFiles")) else {
+                    return;
+                };
+                let rows = self.replays.entries.len();
+                match saveload::list_click(&skin, w, rows, self.replays.top) {
+                    Some(saveload::ListClick::Row(row)) => {
+                        // GLM_DOUBLE_CLICKED plays the replay without the version test.
+                        let again = self.replays.selected == Some(row) && self.double_click();
+                        self.replays.selected = Some(row);
+                        if again && let Some(entry) = self.selected_replay() {
+                            let path = persist::replay_path(&self.replay_dir(), &entry.name);
+                            self.requests.push(Request::Replay(path));
+                        }
+                    }
+                    Some(click) => {
+                        let shown = saveload::visible(&self.bar, w);
+                        let up = click == saveload::ListClick::Up;
+                        saveload::scroll(&mut self.replays.top, up, rows, shown);
+                    }
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    /// A message box's Yes or Ok.
+    fn answer(&mut self, then: Then) {
+        let pending = self.pending.take();
+        match then {
+            Then::Quit => self.requests.push(Request::Quit),
+            Then::Close => {}
+            Then::LoadReplay => {
+                if let Some(path) = pending {
+                    self.requests.push(Request::Replay(path));
+                }
+            }
+            Then::DeleteReplay => {
+                if let Some(path) = pending
+                    && let Err(error) = std::fs::remove_file(&path)
+                {
+                    self.error_box(&error.to_string());
+                }
+                self.replays = self.replay_list();
+            }
+            Then::CopyReplay => {
+                // copyReplay: to the desktop folder.
+                if let Some(path) = pending {
+                    let home = std::env::var_os("HOME").map(PathBuf::from);
+                    let result = match (home, path.file_name()) {
+                        (Some(home), Some(file)) => {
+                            std::fs::copy(&path, home.join("Desktop").join(file)).map(|_| ())
+                        }
+                        _ => Err(std::io::Error::other("no desktop folder")),
+                    };
+                    if let Err(error) = result {
+                        self.error_box(&error.to_string());
+                    }
+                }
+            }
+            Then::OverwriteReplay => {
+                if let Some(path) = pending {
+                    self.really_save_replay(&path);
+                }
+            }
+        }
+    }
+
+    // ----- Replay save popup (PopupReplay.cpp) -----
+
+    /// The score screen's ButtonSaveReplay: ScoreScreenEnableControls(FALSE) and
+    /// PopupReplayInit with an empty name that has the focus.
+    fn open_replay_popup(&mut self) {
+        self.replay_popup = Some(ReplayPopup {
+            list: self.replay_list(),
+            ..ReplayPopup::default()
+        });
+        self.typing = true;
+    }
+    /// saveReplay: "Last Replay" names its own file; an existing file asks first.
+    fn save_replay(&mut self) {
+        let Some(popup) = &self.replay_popup else {
+            return;
+        };
+        if popup.name.is_empty() {
+            return;
+        }
+        let file = if popup.name == bar_label(&self.bar, "GUI:LastReplay") {
+            persist::LAST_REPLAY.to_owned()
+        } else {
+            popup.name.clone()
+        };
+        let path = persist::replay_path(&self.replay_dir(), &file);
+        if path.exists() {
+            self.pending = Some(path);
+            let message = MessageBox::new(
+                &self.bar,
+                false,
+                "GUI:OverwriteReplayTitle",
+                "GUI:OverwriteReplay",
+                false,
+            )
+            .ok_cancel();
+            self.message = Some((message, Then::OverwriteReplay));
+        } else {
+            self.really_save_replay(&path);
+        }
+    }
+    /// reallySaveReplay: Last Replay copied over the name, the list refreshed and
+    /// the "Replay Saved" popup up for a second.
+    fn really_save_replay(&mut self, path: &std::path::Path) {
+        let last = persist::replay_path(&self.replay_dir(), persist::LAST_REPLAY);
+        if last == path {
+            return;
+        }
+        let result = std::fs::copy(&last, path);
+        let list = self.replay_list();
+        let frame = self.frame;
+        if let Err(error) = result {
+            self.error_box(&error.to_string());
+            return;
+        }
+        if let Some(popup) = &mut self.replay_popup {
+            popup.list = list;
+            popup.saved_at = Some(frame);
+        }
+    }
+    fn close_replay_popup(&mut self) {
+        self.replay_popup = None;
+        self.typing = false;
+    }
+    fn replay_popup_click(&mut self, short: &str) {
+        match short {
+            "ButtonSave" => {
+                self.sound("GUIClick");
+                self.save_replay();
+            }
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.close_replay_popup();
+            }
+            "TextEntryReplayName" => self.typing = true,
+            "ListboxGames" => {
+                let skin = self.skin(self.cursor);
+                let Some(w) = bar_window(&self.bar, &format!("{POPUP_REPLAY}ListboxGames")) else {
+                    return;
+                };
+                let Some(popup) = &self.replay_popup else {
+                    return;
+                };
+                let rows = self.replay_rows(&popup.list);
+                let click = saveload::list_click(&skin, w, rows.len(), popup.list.top);
+                let shown = saveload::visible(&self.bar, w);
+                let popup = self.replay_popup.as_mut().unwrap();
+                match click {
+                    // GLM_SELECTED: the row's name into the text entry.
+                    Some(saveload::ListClick::Row(row)) => {
+                        popup.list.selected = Some(row);
+                        popup.name = rows[row].0[0].clone();
+                    }
+                    Some(click) => {
+                        let up = click == saveload::ListClick::Up;
+                        saveload::scroll(&mut popup.list.top, up, rows.len(), shown);
+                    }
+                    None => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
     // ----- Score screen (ScoreScreen.cpp) -----
 
     /// ScoreScreenInit's skirmish screen with the game's results; a lobby game first
@@ -1385,6 +1844,9 @@ impl Shell {
         ] {
             self.hide(&format!("{SCORE}{name}"), true);
         }
+        // A replay's score screen has no Save Replay.
+        self.replay_popup = None;
+        self.hide(&format!("{SCORE}ButtonSaveReplay"), result.replay);
         // hideWindows, then populatePlayerInfo for each row in score order.
         for i in 0..MAX_SLOTS {
             for prefix in ["StaticTextPlayer", "StaticTextObserver", "GameWindowWinner"]
@@ -1555,7 +2017,15 @@ impl Shell {
         match self.screen {
             Screen::Main => self.main_update(),
             Screen::Lobby => self.lobby_update(),
-            Screen::Score => {}
+            Screen::SaveLoad | Screen::Replays => self.menu_update(),
+            Screen::Score => {
+                // PopupReplayUpdate: "Replay Saved" closes the popup after a second.
+                if let Some(at) = self.replay_popup.as_ref().and_then(|p| p.saved_at)
+                    && self.frame.saturating_sub(at) >= 30
+                {
+                    self.close_replay_popup();
+                }
+            }
         }
         for sound in std::mem::take(&mut self.w.sounds) {
             self.sound(&sound);
@@ -1584,7 +2054,19 @@ impl Shell {
                     self.combo_list(&mut c, &skin, d);
                 }
             }
-            Screen::Score => self.layout(&mut c, &skin, SCORE),
+            Screen::Score => {
+                self.layout(&mut c, &skin, SCORE);
+                if self.replay_popup.is_some() {
+                    self.layout(&mut c, &skin, POPUP_REPLAY);
+                }
+            }
+            Screen::SaveLoad => {
+                if let Some(menu) = &self.save_load {
+                    let hidden = |w: &Window| self.w.hidden.get(&w.name).copied();
+                    menu.draw(&mut c, &skin, self.frame, &hidden);
+                }
+            }
+            Screen::Replays => self.layout(&mut c, &skin, REPLAYS),
         }
         self.handler.draw(&mut c, &skin);
         let skin = self.skin(self.cursor);
@@ -1681,8 +2163,13 @@ impl Shell {
                 look.checked = short == "RadioButtonSystemMaps";
             }
             SCORE => {
-                if short == "ButtonSaveReplay" {
-                    look.disabled = true;
+                // canSaveReplay, and ScoreScreenEnableControls(FALSE) under the popup.
+                let popup = self.replay_popup.is_some();
+                let recorded = self.score.as_ref().is_some_and(|r| r.recorded);
+                match short {
+                    "ButtonSaveReplay" => look.disabled = popup || !recorded,
+                    "ButtonOk" => look.disabled = popup,
+                    _ => {}
                 }
                 if let Some(i) = short
                     .strip_prefix("StaticTextPlayer")
@@ -1697,6 +2184,14 @@ impl Shell {
                     // winSetEnabledTextColors: the player's color over the window's border.
                     look.colors = Some([row.color, w.text_colors[1]]);
                 }
+            }
+            POPUP_REPLAY => {
+                let popup = self.replay_popup.as_ref()?;
+                if short == "PopupReplaySaved" {
+                    return popup.saved_at.is_some().then(Look::default);
+                }
+                // GEM_UPDATE_TEXT: Save needs a name.
+                look.disabled = short == "ButtonSave" && popup.name.is_empty();
             }
             _ => {}
         }
@@ -1770,6 +2265,30 @@ impl Shell {
             }
             (SELECT, "ListboxMap") => {
                 self.map_list(c, skin, w, at, state);
+                true
+            }
+            (REPLAYS, "ListboxReplayFiles") => {
+                let rows = self.replay_rows(&self.replays);
+                let list = &self.replays;
+                saveload::draw_list(c, skin, w, &rows, list.selected, list.top, false);
+                true
+            }
+            (POPUP_REPLAY, "ListboxGames") => {
+                if let Some(popup) = &self.replay_popup {
+                    let rows = self.replay_rows(&popup.list);
+                    let list = &popup.list;
+                    saveload::draw_list(c, skin, w, &rows, list.selected, list.top, false);
+                }
+                true
+            }
+            (POPUP_REPLAY, "TextEntryReplayName") => {
+                let name = self.replay_popup.as_ref().map_or("", |p| p.name.as_str());
+                let text = if self.typing && (self.frame / 15).is_multiple_of(2) {
+                    format!("{name}_")
+                } else {
+                    name.to_owned()
+                };
+                text_entry(c, skin, w, at, state, &text, None);
                 true
             }
             (LOBBY, "TextEntryPlayerName") => {
@@ -2118,7 +2637,10 @@ impl Shell {
             Screen::Main => &[MAIN],
             Screen::Lobby if self.select => &[SELECT, LOBBY],
             Screen::Lobby => &[LOBBY],
+            Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
+            Screen::Replays => &[REPLAYS],
+            Screen::SaveLoad => &[],
         };
         for &prefix in prefixes {
             for (i, w) in self.bar.windows.iter().enumerate().rev() {
@@ -2219,6 +2741,10 @@ impl Shell {
             }
             return;
         }
+        if let Some(menu) = &mut self.save_load {
+            menu.wheel(&self.bar, step < 0);
+            return;
+        }
         if self.select {
             let most = self
                 .map_rows()
@@ -2240,14 +2766,13 @@ impl Shell {
                 Some(Answer::Yes | Answer::Ok) => {
                     self.sound("GUIClick");
                     self.message = None;
-                    if then == Then::Quit {
-                        self.requests.push(Request::Quit);
-                    }
+                    self.answer(then);
                     self.main.dont_allow = false;
                 }
                 Some(Answer::No) => {
                     self.sound("GUIClick");
                     self.message = None;
+                    self.pending = None;
                 }
                 None => {}
             }
@@ -2261,6 +2786,29 @@ impl Shell {
             return;
         }
         if self.screen == Screen::Main && self.main.not_shown {
+            return;
+        }
+        if self.screen == Screen::SaveLoad {
+            if right || self.leaving.is_some() {
+                return;
+            }
+            let skin = Skin {
+                bar: &self.bar,
+                art: Some(&self.art),
+                cursor: self.cursor,
+                held: None,
+            };
+            let frame = self.frame;
+            let Some(menu) = &mut self.save_load else {
+                return;
+            };
+            let (clicked, outcome) = menu.press(&skin, frame);
+            if clicked {
+                self.sound("GUIClick");
+            }
+            if let Some(outcome) = outcome {
+                self.save_load_outcome(outcome);
+            }
             return;
         }
         // A dropped list takes the next click: a row selects, anything else closes it.
@@ -2305,7 +2853,7 @@ impl Shell {
             }
             return;
         }
-        self.typing = short == "TextEntryPlayerName";
+        self.typing = short == "TextEntryPlayerName" || prefix == POPUP_REPLAY;
         match prefix {
             MAIN => {
                 self.sound("GUIClick");
@@ -2317,6 +2865,12 @@ impl Shell {
                 self.sound("GUIClick");
                 self.leave_score();
             }
+            SCORE if short == "ButtonSaveReplay" => {
+                self.sound("GUIClick");
+                self.open_replay_popup();
+            }
+            REPLAYS => self.replays_click(&short),
+            POPUP_REPLAY => self.replay_popup_click(&short),
             _ => {}
         }
     }
@@ -2482,8 +3036,9 @@ impl Shell {
         if self.message.is_some() {
             if escape || enter {
                 let then = self.message.take().map(|(_, t)| t);
-                if enter && then == Some(Then::Quit) {
-                    self.requests.push(Request::Quit);
+                match then {
+                    Some(then) if enter => self.answer(then),
+                    _ => self.pending = None,
                 }
             }
             return;
@@ -2498,6 +3053,38 @@ impl Shell {
         }
         if self.screen == Screen::Main && self.main.not_shown {
             self.reveal_main();
+            return;
+        }
+        if self.screen == Screen::SaveLoad {
+            if let Some(outcome) = self
+                .save_load
+                .as_mut()
+                .and_then(|m| m.key(escape, backspace, text))
+            {
+                self.save_load_outcome(outcome);
+            }
+            return;
+        }
+        if self.replay_popup.is_some() {
+            // PopupReplayInput's Escape is Back; Enter is GEM_EDIT_DONE.
+            if escape {
+                self.close_replay_popup();
+            } else if enter {
+                self.save_replay();
+            } else if let Some(popup) = &mut self.replay_popup {
+                if backspace {
+                    popup.name.pop();
+                } else if let Some(text) = text {
+                    for ch in text
+                        .chars()
+                        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\'))
+                    {
+                        if popup.name.chars().count() < 64 {
+                            popup.name.push(ch);
+                        }
+                    }
+                }
+            }
             return;
         }
         if self.typing && self.screen == Screen::Lobby {
@@ -2524,7 +3111,8 @@ impl Shell {
             Screen::Lobby if self.select => self.close_select(false),
             Screen::Lobby => self.leave_lobby(),
             Screen::Score => self.leave_score(),
-            Screen::Main => {}
+            Screen::Replays => self.leave_menu(),
+            Screen::Main | Screen::SaveLoad => {}
         }
     }
 }
@@ -2601,7 +3189,7 @@ fn image_at<'a>(skin: &Skin<'a>, data: &[rsage_assets::wnd::DrawData], i: usize)
 }
 /// W3DGadgetTextEntryImageDraw: the left and right ends with the center repeated,
 /// then the text from the left.
-fn text_entry(
+pub(crate) fn text_entry(
     c: &mut Canvas,
     skin: &Skin,
     w: &Window,
@@ -2683,7 +3271,7 @@ fn combo_rect(bar: &ControlBar, w: &Window, entries: usize) -> ([f32; 4], usize)
     let height = (font_height + 2.0) * rows as f32 + 4.0;
     ([at[0], at[1] + at[3], at[2], height], rows)
 }
-fn scroll_width(skin: &Skin, w: &Window) -> f32 {
+pub(crate) fn scroll_width(skin: &Skin, w: &Window) -> f32 {
     image_at(skin, w.draw_data("LISTBOXENABLEDUPBUTTON"), 0).map_or(DROP, |r| r.size[0].min(DROP))
 }
 fn scroll_width_bar(bar: &ControlBar, art: &Art, w: &Window) -> f32 {
@@ -2696,7 +3284,7 @@ fn scroll_width_bar(bar: &ControlBar, art: &Art, w: &Window) -> f32 {
     scroll_width(&skin, w)
 }
 /// A list box's slider: the up and down buttons and the thumb over the shown rows.
-fn scroll_bar(
+pub(crate) fn scroll_bar(
     c: &mut Canvas,
     skin: &Skin,
     w: &Window,
@@ -3066,5 +3654,140 @@ mod tests {
         shell.draw();
         let saved: Stats = read_json(&dir.join(STATS));
         assert_eq!(saved.wins, 1);
+    }
+
+    /// Local integration: the stock main menu's Load and Replay open SaveLoad.wnd and
+    /// ReplayMenu.wnd over the shell's files and ask the host to play them; the score
+    /// screen's PopupReplay.wnd saves Last Replay under a typed name; the quit menu's
+    /// PopupSaveLoad.wnd saves, loads and deletes through its confirmations.
+    #[test]
+    fn installed_load_replay_and_save_menus() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-saveload-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let map = "maps/tournament desert/tournament desert.map";
+        let scenario = serde_json::json!({"terrain": {"map": map}});
+        let info = persist::SaveInfo {
+            description: "Desert".into(),
+            ..Default::default()
+        };
+        let saves = dir.join("Save");
+        let save = persist::write_save(&saves, None, &info, &scenario, "{}").unwrap();
+        let header = persist::ReplayHeader {
+            version: persist::version(),
+            content: vfs.fingerprint.clone(),
+            map: map.into(),
+            ..Default::default()
+        };
+        let last = persist::replay_path(&dir.join("Replays"), persist::LAST_REPLAY);
+        persist::write_replay(&last, &header, &scenario).unwrap();
+
+        let mut shell = Shell::load(vfs, dir.clone()).unwrap();
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        let open = |shell: &mut Shell, button: &str| {
+            click(shell, &format!("{MAIN}ButtonLoadReplay"));
+            run(shell, 3);
+            click(shell, &format!("{MAIN}{button}"));
+            run(shell, 3);
+        };
+        open(&mut shell, "ButtonLoadGame");
+        assert_eq!(shell.screen, Screen::SaveLoad);
+        shell.draw();
+        click(&mut shell, &format!("{SAVE_LOAD}ButtonLoad"));
+        assert_eq!(shell.requests.last(), Some(&Request::Load(save.clone())));
+        // A save that fails to load leaves the main menu with the error box.
+        shell.load_failed("x.sav");
+        assert_eq!(shell.screen, Screen::Main);
+        assert!(shell.message.is_some());
+        shell.key(false, true, false, None);
+        run(&mut shell, 3);
+
+        open(&mut shell, "ButtonReplay");
+        assert_eq!(shell.screen, Screen::Replays);
+        let rows = shell.replay_rows(&shell.replays);
+        assert_eq!(rows[0].0[0], bar_label(&shell.bar, "GUI:LastReplay"));
+        assert_ne!(rows[0].0[3], map, "the MapCache display name");
+        assert_eq!(rows[0].1, [255; 4]);
+        shell.draw();
+        click(&mut shell, &format!("{REPLAYS}ButtonLoadReplay"));
+        assert_eq!(shell.requests.last(), Some(&Request::Replay(last.clone())));
+
+        // The score screen saves Last Replay as "mine"; a replay's has no button.
+        shell.show_score(GameResult {
+            recorded: true,
+            ..GameResult::default()
+        });
+        click(&mut shell, &format!("{SCORE}ButtonSaveReplay"));
+        assert!(shell.replay_popup.is_some());
+        shell.draw();
+        shell.key(false, false, false, Some("mine"));
+        shell.key(false, true, false, None);
+        assert!(dir.join("Replays/mine.rep").exists());
+        run(&mut shell, 2);
+        assert!(shell.replay_popup.is_none());
+        shell.show_score(GameResult {
+            replay: true,
+            ..GameResult::default()
+        });
+        assert_eq!(
+            shell.w.hidden.get(&format!("{SCORE}ButtonSaveReplay")),
+            Some(&true)
+        );
+
+        // In game: New Save Game asks for the description (the map name), an
+        // existing save asks before loading, and Delete before deleting.
+        let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+        let bar = store.control_bar(vfs, &[]);
+        let prefix = "PopupSaveLoad.wnd:";
+        let at = |name: &str| {
+            let [x, y, w, h] = rect(bar_window(&bar, &format!("{prefix}{name}")).unwrap());
+            [x + w / 2.0, y + h / 2.0]
+        };
+        let skin = |cursor| Skin {
+            bar: &bar,
+            art: None,
+            cursor,
+            held: None,
+        };
+        let mut menu = saveload::Menu::new(
+            prefix,
+            saveload::Layout::SaveAndLoad,
+            &saves,
+            "tournament desert".into(),
+        );
+        // Load and Delete need a saved game, not the New Save Game row.
+        assert_eq!(menu.press(&skin(at("ButtonLoad")), 0), (false, None));
+        assert_eq!(menu.press(&skin(at("ButtonSave")), 0), (true, None));
+        assert_eq!(menu.confirm, Some(saveload::Confirm::SaveDesc));
+        menu.key(false, false, Some(" 2"));
+        let saved = menu.press(&skin(at("ButtonSaveDescConfirm")), 0).1;
+        assert_eq!(
+            saved,
+            Some(saveload::Outcome::Save {
+                file: None,
+                description: "tournament desert 2".into()
+            })
+        );
+        let list = bar_window(&bar, &format!("{prefix}ListboxGames")).unwrap();
+        let line = crate::text::height(&bar_font(&bar, list)).max(11.0) + 1.0;
+        let [x, y, _, _] = rect(list);
+        menu.press(&skin([x + 20.0, y + 4.0 + 1.5 * line]), 0);
+        assert_eq!(menu.press(&skin(at("ButtonLoad")), 0), (true, None));
+        assert_eq!(menu.confirm, Some(saveload::Confirm::Load));
+        let loaded = menu.press(&skin(at("ButtonLoadConfirm")), 0).1;
+        assert_eq!(loaded, Some(saveload::Outcome::Load(save.clone())));
+        menu.press(&skin(at("ButtonDelete")), 0);
+        menu.press(&skin(at("ButtonDeleteConfirm")), 0);
+        assert!(!save.exists());
+        assert_eq!(menu.key(true, false, None), Some(saveload::Outcome::Close));
     }
 }

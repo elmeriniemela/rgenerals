@@ -170,7 +170,7 @@ impl Default for InGameUi {
     }
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 51] = [
+const INTERFACE_TEXT: [&str; 55] = [
     "GUI:QuitPopupTitle",
     "GUI:QuitPopupMessage",
     "GUI:RestartConfirmationTitle",
@@ -224,14 +224,21 @@ const INTERFACE_TEXT: [&str; 51] = [
     "CONTROLBAR:OrRequirement",
     "CONTROLBAR:GeneralsPromotion",
     "INI:MissingDisplayName",
+    "GUI:NewSaveGame",
+    "GUI:GameSaveComplete",
+    "GUI:Error",
+    "GUI:ErrorSavingGame",
 ];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
 /// `ControlBarPopupDescription`), the options and quit menus and the diplomacy window.
 /// In game the quit menu's confirmation boxes (`QuitMessageBoxYesNo`,
 /// `MessageBoxYesNo`) and the end-of-game windows (`doVictory`, `doDefeat`,
-/// `doLocalDefeat`) load too.
-const LAYOUTS: [&str; 12] = [
+/// `doLocalDefeat`) load too, as do the quit menu's save/load popup and a replay's
+/// QuitNoSave.wnd.
+const LAYOUTS: [&str; 14] = [
     "window/menus/quitmenu.wnd",
+    "window/menus/quitnosave.wnd",
+    "window/menus/popupsaveload.wnd",
     "window/diplomacy.wnd",
     "window/controlbar.wnd",
     "window/generalsexppoints.wnd",
@@ -245,14 +252,17 @@ const LAYOUTS: [&str; 12] = [
     "window/menus/observerquit.wnd",
 ];
 /// The shell's layouts: Shell::showShellMap(FALSE)'s BlankWindow backdrop, the main
-/// menu, the skirmish lobby and map list, the score screen, the options menu and
-/// both message boxes.
-pub const SHELL_LAYOUTS: [&str; 8] = [
+/// menu, the skirmish lobby and map list, the score screen with its replay save
+/// popup, the load and replay menus, the options menu and both message boxes.
+pub const SHELL_LAYOUTS: [&str; 11] = [
     "window/menus/blankwindow.wnd",
     "window/menus/mainmenu.wnd",
     "window/menus/skirmishgameoptionsmenu.wnd",
     "window/menus/skirmishmapselectmenu.wnd",
     "window/menus/scorescreen.wnd",
+    "window/menus/popupreplay.wnd",
+    "window/menus/saveload.wnd",
+    "window/menus/replaymenu.wnd",
     "window/menus/optionsmenu.wnd",
     "window/menus/messagebox.wnd",
     "window/menus/quitmessagebox.wnd",

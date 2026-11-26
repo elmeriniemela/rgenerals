@@ -168,7 +168,17 @@ impl Playback {
         self.credit = 0;
     }
     pub fn restart(&mut self) {
-        self.world = self.initial.clone();
+        self.reset(self.initial.clone());
+    }
+    /// A save of this setup replaces the world (`GameState::loadGame`); presentation
+    /// starts over from the loaded state.
+    pub fn load(&mut self, saved: &str) -> Result<(), String> {
+        let world = self.initial.restore(saved)?;
+        self.reset(world);
+        Ok(())
+    }
+    fn reset(&mut self, world: World) {
+        self.world = world;
         self.credit = 0;
         self.recent.clear();
         self.sounds = Default::default();
@@ -482,9 +492,11 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut source: serde_json::Value = serde_json::from_str(OBJECT_WORLD).unwrap();
         source["expect"] = serde_json::json!({"ticks": 1});
-        let (from, to) = (dir.join("source.json"), dir.join("sessions/session.json"));
-        std::fs::write(&from, source.to_string()).unwrap();
-        crate::input::export(&from, &player, &to).unwrap();
+        let to = dir.join("sessions/session.json");
+        let export = |player: &Playback| {
+            crate::input::write_session(&crate::input::session(&source, player), &to).unwrap();
+        };
+        export(&player);
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&to).unwrap()).unwrap();
         assert_eq!(saved["tick_limit"], 10);
@@ -498,12 +510,60 @@ pub(crate) mod tests {
             message: rsage_sim::objects::Message::DoStop,
         };
         player.world.core_mut().queue_message(stop).unwrap();
-        crate::input::export(&from, &player, &to).unwrap();
+        export(&player);
         let saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&to).unwrap()).unwrap();
         assert_eq!(saved["tick_limit"], 11);
         let replay: rsage_sim::objects::Scenario = serde_json::from_value(saved).unwrap();
         assert_eq!(replay.messages.last().unwrap().tick, 10);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// Synthetic: a save file of the running world loads into a fresh playback of the
+    /// same setup at the saved tick and plays on to the same checksums; a replay file
+    /// of the session plays to the same final checksum from the start.
+    #[test]
+    fn saves_and_replays_continue_the_same_game() {
+        let mut player = playback();
+        for _ in 0..30 {
+            player.single_step();
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!("saves-{}", std::process::id()));
+        let source: serde_json::Value = serde_json::from_str(OBJECT_WORLD).unwrap();
+        let info = crate::persist::SaveInfo::default();
+        let world = player.world.core().save();
+        let path = crate::persist::write_save(&dir, None, &info, &source, &world).unwrap();
+        let replay = crate::persist::replay_path(&dir, crate::persist::LAST_REPLAY);
+        let header = crate::persist::ReplayHeader::default();
+        let session = crate::input::session(&source, &player);
+        crate::persist::write_replay(&replay, &header, &session).unwrap();
+        for _ in 0..30 {
+            player.single_step();
+        }
+        let mut loaded = playback();
+        let (_, saved) = crate::persist::read_save(&path).unwrap();
+        loaded.load(&saved).unwrap();
+        assert_eq!(loaded.world.tick(), 30);
+        for _ in 0..30 {
+            loaded.single_step();
+        }
+        assert_eq!(loaded.world.checksum(), player.world.checksum());
+        // Restart goes back to the setup, not to the loaded state.
+        loaded.restart();
+        assert_eq!(loaded.world.tick(), 0);
+        let (_, recorded) = crate::persist::read_replay(&replay).unwrap();
+        let scenario: rsage_sim::objects::Scenario = serde_json::from_value(recorded).unwrap();
+        assert_eq!(scenario.tick_limit, 30);
+        let mut again = playback();
+        while again.world.tick() < scenario.tick_limit {
+            again.single_step();
+        }
+        let mut first = playback();
+        for _ in 0..30 {
+            first.single_step();
+        }
+        assert_eq!(again.world.checksum(), first.world.checksum());
         std::fs::remove_dir_all(&dir).unwrap();
     }
     /// Synthetic: the attacking Ranger's shots wait for the sound host, and restart
