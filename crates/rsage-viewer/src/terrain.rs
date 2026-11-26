@@ -837,15 +837,26 @@ fn effect_visibility(
     track: &crate::draw_state::Track,
 ) -> Vec<bool> {
     let mut mask = hidden_meshes(model, track.visibility());
+    headlights(model, &mut mask, binding.night);
     if let Some(barrels) = binding.barrels(track, model) {
         track.muzzle_visibility(model, &barrels, &mut mask);
     }
     mask
 }
+/// `W3DModelDraw::hideAllHeadlights`, after every state's show/hide operations:
+/// sub-objects named with HEADLIGHT show only at night.
+pub fn headlights(model: &LoadedModel, mask: &mut [bool], night: bool) {
+    for (mesh, hidden) in model.meshes.iter().zip(mask) {
+        if mesh.name.contains("HEADLIGHT") {
+            *hidden = !night;
+        }
+    }
+}
 /// Compact fallback for static instances. Sampled draw tracks use all meshes.
-pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
-    hidden_meshes(model, hide_show)
-        .into_iter()
+pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)], night: bool) -> u32 {
+    let mut mask = hidden_meshes(model, hide_show);
+    headlights(model, &mut mask, night);
+    mask.into_iter()
         .take(32)
         .enumerate()
         .fold(0, |mask, (i, hide)| mask | (u32::from(hide) << i))
@@ -885,8 +896,9 @@ pub struct StaticModel {
 pub struct ModelAnim {
     pub clips: std::collections::BTreeMap<String, rsage_assets::w3d::animation::LoadedClip>,
     pub bind: rsage_assets::w3d::animation::Clip,
-    /// handleClientTurretPositioning's angle and pitch pivots and art angles.
-    pub turret: Option<TurretPose>,
+    /// handleClientTurretPositioning's angle and pitch pivots and art angles of
+    /// each condition state (in `Binding::states` order).
+    pub turrets: Vec<Option<TurretPose>>,
     pub vertices: Vec<crate::model::Vertex>,
     samples: Vec<(
         rsage_assets::w3d::animation::Workspace,
@@ -942,6 +954,23 @@ pub struct TurretPose {
     pub art_pitch: f32,
 }
 impl TurretPose {
+    /// A state's turret bones on `model`; None without either bone.
+    pub fn new(
+        turret: &rsage_sim::objects::DrawTurret,
+        model: &rsage_assets::w3d::LoadedModel,
+    ) -> Option<Self> {
+        let pivot = |b: &Option<String>| {
+            b.as_deref()
+                .map_or(0, |b| rsage_assets::w3d::animation::bone_index(model, b))
+        };
+        let pose = Self {
+            angle_pivot: pivot(&turret.angle_bone),
+            pitch_pivot: pivot(&turret.pitch_bone),
+            art_angle: turret.art_angle,
+            art_pitch: turret.art_pitch,
+        };
+        (pose.angle_pivot != 0 || pose.pitch_pivot != 0).then_some(pose)
+    }
     /// `Control_Bone` transforms: Rotate_Z(angle + art) on the turret and
     /// Rotate_Y(-(pitch + art)) on its pitch bone.
     pub fn controls(&self, angle: f32, pitch: f32) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
@@ -967,12 +996,12 @@ impl ModelAnim {
     pub fn new(
         clips: std::collections::BTreeMap<String, rsage_assets::w3d::animation::LoadedClip>,
         bind: rsage_assets::w3d::animation::Clip,
-        turret: Option<TurretPose>,
+        turrets: Vec<Option<TurretPose>>,
     ) -> Self {
         Self {
             clips,
             bind,
-            turret,
+            turrets,
             vertices: vec![],
             samples: vec![],
             keys: vec![],
@@ -1368,6 +1397,7 @@ impl View {
                 continue;
             };
             let mut hidden = hidden_meshes(model, track.visibility());
+            headlights(model, &mut hidden, self.night());
             // W3DGhostObject::disableUVAnimations suppresses muzzle flashes in clones.
             for (mesh, hidden) in model.meshes.iter().zip(&mut hidden) {
                 *hidden |= mesh.name.contains("MUZZLEFX");
@@ -1563,15 +1593,11 @@ impl View {
             BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
             BodyDamage::Rubble => flags.push("RUBBLE"),
         }
-        if self
-            .map
-            .terrain
-            .world
-            .lighting
-            .as_ref()
-            .is_some_and(|l| l.time_of_day == 4)
-        {
+        if self.night() {
             flags.push("NIGHT");
+        }
+        if self.snow() {
+            flags.push("SNOW");
         }
         if upgraded {
             flags.push("POWER_PLANT_UPGRADED");
@@ -1579,6 +1605,20 @@ impl View {
         // Object::setWeaponSetFlag mirrors each flag into the drawable.
         flags.extend(rsage_sim::weapon_set::model_conditions(weapon_set_flags));
         flags
+    }
+    /// GlobalData m_timeOfDay is NIGHT (the map's lighting).
+    pub fn night(&self) -> bool {
+        self.map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .is_some_and(|l| l.time_of_day == 4)
+    }
+    /// GlobalData m_weather is SNOWY: WorldHeightMap reads the map's `weather`.
+    pub fn snow(&self) -> bool {
+        let info = self.map.terrain.world.info.as_ref();
+        info.and_then(|i| i.int("weather")) == Some(1)
     }
     /// The next tick refreshes the fog even if the world is paused (F key, restart).
     pub fn invalidate_fog(&mut self) {
@@ -1774,8 +1814,9 @@ impl View {
                     .clip(track)
                     .and_then(|name| anim.clips.get(name))
                     .map_or(&anim.bind, |c| &c.clip);
-                let mut controls = anim
-                    .turret
+                let mut controls = track
+                    .current
+                    .and_then(|i| anim.turrets.get(i).copied().flatten())
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
                 if let Some(barrels) = binding.barrels(track, &m.model) {
@@ -1860,8 +1901,9 @@ impl View {
                 }
                 let loaded = binding.clip(track).and_then(|name| anim.clips.get(name));
                 let clip = loaded.map_or(&anim.bind, |c| &c.clip);
-                let mut controls = anim
-                    .turret
+                let mut controls = track
+                    .current
+                    .and_then(|i| anim.turrets.get(i).copied().flatten())
                     .map(|t| t.controls(angle, pitch))
                     .unwrap_or_default();
                 if let Some(barrels) = binding.barrels(track, model) {
@@ -2329,6 +2371,7 @@ impl View {
         let (_, pose) = anim.samples.get(index)?;
         let positions = pose.meshes.iter().map(|m| m.positions.as_slice()).collect();
         let mut hidden = hidden_meshes(model, track.visibility());
+        headlights(model, &mut hidden, self.night());
         for (h, m) in hidden.iter_mut().zip(&pose.meshes) {
             *h |= !m.visible;
         }
@@ -2547,7 +2590,7 @@ impl View {
                     } else {
                         &state.hide_show
                     };
-                    hidden_mask(&self.static_models[slot].model, visibility)
+                    hidden_mask(&self.static_models[slot].model, visibility, self.night())
                 }
                 _ => 0,
             };
@@ -5097,16 +5140,23 @@ mod tests {
             mesh.name = name.into();
             mesh.bone = bone;
         }
-        assert_eq!(hidden_mask(&model, &[("PARENT".into(), true)]), 0b00111);
+        assert_eq!(
+            hidden_mask(&model, &[("PARENT".into(), true)], false),
+            0b00111
+        );
         assert_eq!(
             hidden_mask(
                 &model,
-                &[("test.parent".into(), true), ("child".into(), false),]
+                &[("test.parent".into(), true), ("child".into(), false),],
+                false
             ),
             0b00001
         );
-        assert_eq!(hidden_mask(&model, &[("missing".into(), true)]), 0);
-        assert_eq!(hidden_mask(&model, &[("root".into(), true)]), 0b11111);
+        assert_eq!(hidden_mask(&model, &[("missing".into(), true)], false), 0);
+        assert_eq!(
+            hidden_mask(&model, &[("root".into(), true)], false),
+            0b11111
+        );
     }
     #[test]
     fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {

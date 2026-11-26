@@ -1954,14 +1954,8 @@ fn attach_model_states(
             }
         }
     }
-    let night = view
-        .map
-        .terrain
-        .world
-        .lighting
-        .as_ref()
-        .is_some_and(|l| l.time_of_day == 4);
-    let inputs = draw_state::Inputs::new(&player.world, player.local);
+    let night = view.night();
+    let inputs = draw_state::Inputs::new(&player.world, player.local, &player.sway);
     for (unit, metrics) in metrics {
         let parent = unit.split(':').next().unwrap_or(&unit);
         let indices: Vec<_> = (0..templates.len())
@@ -1977,6 +1971,7 @@ fn attach_model_states(
                 .map_or(0, |m| draw_state::count_bones(&m.model, prefix))
         });
         let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
+        binding.snow = view.snow();
         binding.supply_bones = supply_bones;
         binding.treads = treads.remove(&unit).unwrap_or_default();
         binding.step(&player.world, &inputs);
@@ -2017,29 +2012,20 @@ fn prepare_model_anim(
             }
         }
     }
-    let turret = draw
-        .turret
-        .as_ref()
-        .map(|t| {
-            let pivot = |b: &Option<String>| {
-                b.as_deref()
-                    .map_or(0, |b| rsage_assets::w3d::animation::bone_index(model, b))
-            };
-            terrain::TurretPose {
-                angle_pivot: pivot(&t.angle_bone),
-                pitch_pivot: pivot(&t.pitch_bone),
-                art_angle: t.art_angle,
-                art_pitch: t.art_pitch,
-            }
-        })
-        .filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
+    // Each state's own turret bones (handleClientTurretPositioning reads m_curState).
+    let turrets: Vec<_> = draw
+        .condition_models
+        .iter()
+        .chain(&draw.transitions)
+        .map(|s| terrain::TurretPose::new(&s.turret, model))
+        .collect();
     // A bind-pose model with visibility also needs one vertex region per actor.
     // W3DSupplyDraw's crate piles have more meshes than an instance hide mask.
     let needs_pose = draw.projectile_feedback.iter().any(|enabled| *enabled)
         || upgrade_visibility
         || draw.supply_bone_prefix.is_some()
         || draw.vehicle.is_some()
-        || turret.is_some()
+        || turrets.iter().any(Option::is_some)
         || draw
             .condition_models
             .iter()
@@ -2053,7 +2039,7 @@ fn prepare_model_anim(
         return None;
     }
     let bind = rsage_assets::w3d::animation::bind_clip(model).ok()?;
-    Some(terrain::ModelAnim::new(clips, bind, turret))
+    Some(terrain::ModelAnim::new(clips, bind, turrets))
 }
 
 /// A template's W3D model; a failure names the template and model.
@@ -3377,7 +3363,7 @@ mod installed_team_preparation {
         let model = rsage_assets::w3d::load(vfs, "art/w3d/abstrategy_a8.w3d").unwrap();
         let anim =
             super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
-        let pose = anim.turret.unwrap();
+        let pose = anim.turrets[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
     }
     /// Local integration: a stock Comanche lifting off and flying to the side tilts
@@ -3642,7 +3628,7 @@ mod installed_team_preparation {
                     player: &crate::playback::Playback| {
             binding.step(
                 &player.world,
-                &crate::draw_state::Inputs::new(&player.world, player.local),
+                &crate::draw_state::Inputs::new(&player.world, player.local, &player.sway),
             );
             binding.tracks.iter().find(|t| t.id == 4).unwrap().frame
         };
@@ -5229,6 +5215,96 @@ mod installed_team_preparation {
         assert!(left != 0.0 && right != 0.0, "{left} {right}");
     }
 
+    /// Local integration: a stock Humvee and Crusader driving on Tournament Desert
+    /// sway their drawn chassis (calcPhysicsXformWheels/Treads through
+    /// applyPhysicsXform) while the logic transform stays level, the Humvee's
+    /// suspension gives its tires height offsets, its daytime HEADLIGHT01 stays hidden
+    /// (hideAllHeadlights) and its TOW state turns TurretUp01 (the state's own
+    /// Turret bone).
+    #[test]
+    fn humvee_suspension_crusader_chassis_and_state_turret() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let path = root.join(format!(
+            "target/viewer-suspension-{}.json",
+            std::process::id()
+        ));
+        let object = |id, unit, x| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit, "position": [x, 500.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let fixture = serde_json::json!({
+            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
+            "seed":1,"tick_limit":200,
+            "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
+            // The Crusader takes the shared primary model; the Humvee draws static.
+            "objects":[object(1, "AmericaTankCrusader", 450.0), object(2, "AmericaVehicleHumvee", 350.0)],
+            "messages":[
+                {"tick":0,"player":1,"message":{"type":"create_selected_group","new_group":true,"objects":[1, 2]}},
+                {"tick":5,"player":1,"message":{"type":"do_move_to","position":[600.0, 900.0, 0.0]}}],
+            "construction":{"players":[{"player":1,"money":0}],"shroud_disabled":true},
+            "expect":[]
+        });
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let tilted = |player: &crate::playback::Playback, id| {
+            let core = player.world.core();
+            let o = core.object(id).unwrap();
+            let logic =
+                rsage_sim::matrix::Matrix::from_yaw(o.position, core.orientation(id).unwrap());
+            let drawn = player.sway.apply(id, logic);
+            (0..3).any(|r| (0..4).any(|c| (drawn.0[r][c] - logic.0[r][c]).abs() > 1e-4))
+        };
+        let (mut humvee, mut crusader, mut tires) = (false, false, false);
+        for _ in 0..150 {
+            player.single_step();
+            humvee |= tilted(&player, 2);
+            crusader |= tilted(&player, 1);
+            tires |= player.sway.wheels(2).is_some_and(|w| {
+                [w.front_left, w.front_right, w.rear_left, w.rear_right]
+                    .iter()
+                    .any(|h| *h != 0.0)
+            });
+        }
+        assert!(humvee && crusader && tires, "{humvee} {crusader} {tires}");
+        assert!(
+            player.sway.wheels(1).is_some(),
+            "treads allocate loco info too"
+        );
+        view.update_actor_poses(&player).unwrap();
+        let m = view
+            .static_models
+            .iter()
+            .find(|m| m.unit == "AmericaVehicleHumvee")
+            .unwrap();
+        let headlight = m
+            .model
+            .meshes
+            .iter()
+            .position(|x| x.name.ends_with(".HEADLIGHT01"))
+            .unwrap();
+        let count = m.plan.vertices.len();
+        let region = &m.anim.as_ref().unwrap().vertices[..count];
+        assert!(crate::model::mesh_positions(region, headlight).all(|p| p == [0.0; 3]));
+        let binding = player.binding("AmericaVehicleHumvee").unwrap();
+        let (i, tow) = binding
+            .states
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.flags == [vec!["WEAPONSET_PLAYER_UPGRADE".to_owned()]])
+            .unwrap();
+        assert_eq!(tow.turret.angle_bone.as_deref(), Some("TurretUp01"));
+        let turrets = &m.anim.as_ref().unwrap().turrets;
+        let up = rsage_assets::w3d::animation::bone_index(&m.model, "TurretUp01");
+        assert_eq!(turrets[i].unwrap().angle_pivot, up);
+        assert_ne!(turrets[0].unwrap().angle_pivot, up);
+    }
+
     /// Stock data: Advanced Control Rods extend the plant's ABPWRPLANT_A1 rods along
     /// their clip for RodsExtendTime (PowerPlantUpdate's POWER_PLANT_UPGRADING), then
     /// hold the clip's last frame (POWER_PLANT_UPGRADED).
@@ -5757,7 +5833,7 @@ mod installed_team_preparation {
         );
         let step = |player: &mut crate::playback::Playback| {
             player.world.step(|_| {});
-            let inputs = crate::draw_state::Inputs::new(&player.world, player.local);
+            let inputs = crate::draw_state::Inputs::new(&player.world, player.local, &player.sway);
             for (_, binding) in &mut player.model_states {
                 binding.step(&player.world, &inputs);
             }

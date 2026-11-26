@@ -225,5 +225,5 @@ DozerAIUpdate calls base AI first and remains scheduled every frame. Its idle ti
 resets on commands/nonidle base states; bored repair/mine searches after BoredTime
 are explicit boundaries. Construction, economy, repair and mine tasks remain open.
 
-The static stock model needs no idle/movement clip; suspension and track
-animation remain unported ([MODELS](MODELS.md#static-dozer)).
+The static stock model needs no idle/movement clip; its tires, suspension and chassis
+motion are client presentation ([MODELS](MODELS.md#static-dozer)).

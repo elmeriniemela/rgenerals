@@ -34,6 +34,15 @@ pub struct Pending {
     pub shots: Vec<Shot>,
     pub notices: Vec<Notice>,
     pub fx: Vec<FxSound>,
+    /// W3DTruckDraw's sounds, by object.
+    pub trucks: Vec<(u32, TruckSound)>,
+}
+/// `W3DTruckDraw::doDrawModule`'s landing sound and its powerslide sound starting
+/// (true) or stopping (false).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TruckSound {
+    Landing,
+    Powerslide(bool),
 }
 impl Pending {
     /// Record one finished logic frame.
@@ -101,6 +110,8 @@ pub struct Triggers {
     units: HashMap<u32, Unit>,
     /// Per container: OpenContain's m_lastLoadSoundFrame and m_lastUnloadSoundFrame.
     loads: HashMap<u32, (Option<u32>, Option<u32>)>,
+    /// Per truck: its TruckPowerslideSound's playing handle.
+    slides: HashMap<u32, u32>,
 }
 
 /// An object's ongoing sounds.
@@ -440,6 +451,7 @@ impl Triggers {
             seen: Seen::default(),
             units: HashMap::new(),
             loads: HashMap::new(),
+            slides: HashMap::new(),
         }
     }
     /// A template field's event: `None` when empty, `Some(None)` for NoSound.
@@ -521,6 +533,11 @@ impl Triggers {
         for notice in p.notices {
             self.notice(audio, world, notice, local);
         }
+        for (id, sound) in p.trucks {
+            self.truck(audio, world, id, sound);
+        }
+        // The draw module's destructor leaves a powerslide sound playing.
+        self.slides.retain(|id, _| world.object(*id).is_some());
         // Radar::update, then W3DRadar::drawEvents' "RadarEvent" the first time a
         // (non-beacon) event draws on the local player's radar.
         self.radar.update(now);
@@ -597,6 +614,33 @@ impl Triggers {
                         .get(&(module.to_string(), field.to_string()))
                         .map(String::as_str)
                 })
+            }
+        }
+    }
+    /// W3DTruckDraw's own copies of the TruckLandingSound and TruckPowerslideSound
+    /// UnitSpecificSounds, attached to the truck.
+    fn truck(&mut self, audio: &mut Audio, world: &World, id: u32, sound: TruckSound) {
+        let Some(o) = world.object(id) else {
+            return;
+        };
+        let field = match sound {
+            TruckSound::Landing => "TruckLandingSound",
+            TruckSound::Powerslide(_) => "TruckPowerslideSound",
+        };
+        match sound {
+            TruckSound::Powerslide(false) => {
+                if let Some(h) = self.slides.remove(&id) {
+                    audio.remove(h);
+                }
+            }
+            _ => {
+                let Some(name) = self.per_unit.get(o.template).and_then(|u| u.get(field)) else {
+                    return;
+                };
+                let handle = audio.add(&mut Event::object(name, id), world);
+                if sound == TruckSound::Powerslide(true) {
+                    self.slides.insert(id, handle);
+                }
             }
         }
     }
@@ -1281,6 +1325,7 @@ impl Triggers {
         self.seen = Seen::default();
         self.units.clear();
         self.loads.clear();
+        self.slides.clear();
     }
 }
 
@@ -1378,6 +1423,75 @@ End
         radar.update(131);
         assert!(!radar.events[0].active);
         assert_eq!(radar.last_event(), Some([1.0, 2.0, 0.0]));
+    }
+
+    /// Synthetic, source-derived W3DTruckDraw: a landing plays the truck's own copy of
+    /// its TruckLandingSound; a powerslide starts TruckPowerslideSound and ending it
+    /// removes that sound.
+    #[test]
+    fn truck_landing_and_powerslide_sounds() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioSettings
+  SampleCount2D = 16
+End
+AudioEvent Land
+  Sounds = tone
+  Type = ui everyone
+End
+AudioEvent Slide
+  Sounds = tone
+  Control = loop
+  Type = ui everyone
+End
+Object AmericaInfantryRanger
+  UnitSpecificSounds
+    TruckLandingSound = Land
+    TruckPowerslideSound = Slide
+  End
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic3.ini")
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(1),
+            view: None,
+        };
+        audio.set_local(Some(1));
+        let world = player.world.core();
+        let id = world.objects().next().unwrap().actor.id;
+        let mut frame = |audio: &mut Audio, trucks: Vec<TruckSound>| {
+            let pending = Pending {
+                trucks: trucks.into_iter().map(|t| (id, t)).collect(),
+                ..Pending::default()
+            };
+            triggers.frame(audio, world, pending, Some(1));
+            audio.update(world, &listener);
+            let mut names: Vec<String> =
+                audio.playing_2d().into_iter().map(str::to_owned).collect();
+            names.sort();
+            (names, triggers.slides.get(&id).copied())
+        };
+        assert_eq!(
+            frame(&mut audio, vec![TruckSound::Landing]),
+            (vec!["Land".into()], None)
+        );
+        let (names, slide) = frame(&mut audio, vec![TruckSound::Powerslide(true)]);
+        assert!(names.contains(&"Slide".to_owned()), "{names:?}");
+        let slide = slide.unwrap();
+        assert!(audio.is_playing(slide));
+        // removeAudioEvent: the looping clip stops at the end of its current pass.
+        assert_eq!(
+            frame(&mut audio, vec![TruckSound::Powerslide(false)]).1,
+            None
+        );
     }
 
     /// Synthetic, source-derived: Drawable's ambient sound starts with each object;

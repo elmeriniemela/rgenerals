@@ -93,8 +93,8 @@ slowdown, the 90-frame donut timer and the braking-factor overwrite to 1.0.
 Pivot turning preserves the planar matrix column across updates, including original
 Matrix3D multiplication order and cached atan2 yaw refresh after physics translation.
 No additional RNG draws occur. Stock dozer integration covers routing, stop and resume.
-Construction, repair/mine tasks, suspension, crushing collisions and vehicle groups
-remain outside this slice.
+Construction, repair/mine tasks, crushing collisions and vehicle groups remain outside
+this slice; suspension is client presentation ([MODELS](MODELS.md#static-dozer)).
 
 ## Airborne HOVER (Chinook)
 
@@ -113,8 +113,8 @@ overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
 `AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
-pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's airfield healing
-remain unported; its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
+tall-building path jogs and ChinookAIUpdate's airfield healing remain unported (body
+pitch and roll are client presentation, [VIEWER](VIEWER.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
 `locoUpdate_moveTowardsPosition` clears braking for WINGS before publishing the

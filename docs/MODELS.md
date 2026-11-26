@@ -241,13 +241,16 @@ not original malformed-file recovery parity. Ranger idle visibility is implicitl
 true because that clip has no visibility channels.
 
 The MotionChannel loader/vector/quaternion readers, raw HTree update and the selected
-LOOP branch are ported from the source. The main turret's default-state `Turret` and
-`TurretPitch` bones, in the body draw module or any further W3DModelDraw (the Strategy
-Center's ABStrategy_A8 gun, `strategy_center_gun_turret_poses`), use `handleClientTurretPositioning`'s `Control_Bone` rotations:
-Z by the AI angle plus `TurretArtAngle`, Y by `-(pitch + TurretArtPitch)`.
-Controls postmultiply each pivot and carry its children, including
-on models without clips via a bind pose. Alternate turrets, condition-specific
-turret bones and scale changes remain unported.
+LOOP branch are ported from the source. The current condition state's main-turret
+`Turret` and `TurretPitch` bones (inherited from the default state, so the TOW
+Humvee's WEAPONSET_PLAYER_UPGRADE state turns TurretUp01), in the body draw module or
+any further W3DModelDraw (the Strategy Center's ABStrategy_A8 gun,
+`strategy_center_gun_turret_poses`), use `handleClientTurretPositioning`'s
+`Control_Bone` rotations: Z by the AI angle plus `TurretArtAngle`, Y by
+`-(pitch + TurretArtPitch)`. Controls postmultiply each pivot and carry its children,
+including on models without clips via a bind pose. Weapon FX bone positions still
+read the default state's turret. AltTurret (only the scripted USA battleships) and
+scale changes remain unported.
 Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
@@ -331,8 +334,9 @@ are retained by actor ID through deletion and production. Decoded clips, texture
 indices and materials are shared, while each actor has its own pose vertex region
 and matching instance index. Inactive model variants retain off-screen placeholders
 so switching a damaged model cannot shift another actor's vertex region.
-`actor_poses` describes sampled primary-model poses. Animation visibility channels
-and death-animation callbacks remain open.
+`actor_poses` describes sampled primary-model poses. Clip visibility channels follow
+the [shared sampler](#compressed-animation-and-visibility). No logic waits on a death
+clip: the slow deaths keep their own timers ([OBJECTS](OBJECTS.md#infantry-death-lifecycle)).
 
 ## Run animation
 
@@ -349,9 +353,12 @@ kept when the unit stops there (`AIInternalMoveToState::update`, source-derived,
 no gameplay test). ATTACKING follows the attack state, and a flung corpse is
 EXPLODED_FLAILING until it lands, then EXPLODED_BOUNCING (evidence
 `combat::rocket_killed_ranger_is_flung`). `World::model_flags` lists these with the
-docking conditions. Still open: SPECIAL_CHEERING (only a debug key sets it),
-PREORDER (no player has the preorder bonus), JAMMED (missile jamming is not
-ported), SNOW (map weather is not read) and DISGUISED.
+docking conditions. A map whose WorldInfo `weather` is SNOWY sets SNOW on every
+drawable (`Object::friend_bindToDrawable` with ForceModelsToFollowWeather), as the
+map's night lighting sets NIGHT. A USA skirmish never reaches the other conditions:
+SPECIAL_CHEERING needs a LAN or online game (`MSG_META_ALL_CHEER`), PREORDER the
+original's Preorder registry key (`SkirmishGameOptionsMenu`), JAMMED China's ECM
+(`MissileAIUpdate`) and DISGUISED GLA's disguise (`StealthUpdate`).
 
 ## Static dozer
 
@@ -359,12 +366,19 @@ The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default mod
 AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
 static geometry with authoritative per-instance positions and yaw; construction
 clips use the shared condition inputs. W3DTruckDraw spins the TIRE bones by
-TireRotationMultiplier × speed and steers the front pair toward FrontWheelTurnAngle
-(calcPhysicsXformWheels' smoothed wheel angle), with Dust/DirtSpray/PowerslideSpray
-attached systems. W3DTankDraw scrolls TREADSL/TREADSR UVs per actor (their own mapper
-scrolling stopped) and runs TreadDebrisLeft/Right while moving. Suspension heights
-and chassis pitch/roll remain open. Source-derived and stock-data headless evidence
-only (`dozer_tires_spin_and_crusader_treads_scroll_while_driving`).
+TireRotationMultiplier × speed, steers the front pairs by calcPhysicsXformWheels'
+smoothed wheel angle and raises each tire by its suspension height offset (front
+offsets for the mid front pair, rear ones for the mid rear and mid mid pairs), with
+Dust/DirtSpray/PowerslideSpray attached systems. A landing after more than three
+airborne frames plays the truck's own copy of its TruckLandingSound; a powerslide
+starts TruckPowerslideSound and ending it removes the sound. W3DTankDraw scrolls
+TREADSL/TREADSR UVs per actor (their own mapper scrolling stopped) and runs
+TreadDebrisLeft/Right while moving. The chassis pitch, roll and height are the
+[client physics xform](VIEWER.md#playing). CabBone and TrailerBone (no USA truck has
+them) are not ported. Source-derived synthetic `draw_state::vehicle::tests` and
+`sounds::tests::truck_landing_and_powerslide_sounds`, and stock-data headless
+evidence (`dozer_tires_spin_and_crusader_treads_scroll_while_driving`,
+`humvee_suspension_crusader_chassis_and_state_turret`).
 The required alpha material uses original SRC_ALPHA/ONE_MINUS_SRC_ALPHA factors
 for both color and alpha, with its depth-write mask. Stored specular colors are
 inactive because the accepted shader disables the secondary gradient (the original
@@ -441,6 +455,11 @@ supplies UNPACKING, DEPLOYED and PACKING for the dish. `GarrisonContain` supplie
 GARRISONED for occupied buildings, hiding fully stealthed garrisons from enemies.
 `stock_strategy_center_plans_animate_auxiliary_draws` is local integration evidence
 for the three plans' unpack, active and pack geometry and seven-second animations.
+
+After each state's operations, `hideAllHeadlights` shows sub-objects whose name
+contains HEADLIGHT (the Humvee's and Dozer's HEADLIGHT01) only at night, without
+hierarchy propagation (stock integration
+`humvee_suspension_crusader_chassis_and_state_turret`).
 
 `parseShowHideSubObject` uses case-insensitive names, replaces repeated names in
 place, and clears inherited operations for None. `doHideShowSubObjs` propagates a

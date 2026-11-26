@@ -182,7 +182,7 @@ impl Playback {
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
-        let inputs = crate::draw_state::Inputs::new(&self.world, self.local);
+        let inputs = crate::draw_state::Inputs::new(&self.world, self.local, &self.sway);
         for (_, binding) in &mut self.model_states {
             binding.reset();
             binding.step(&self.world, &inputs);
@@ -274,9 +274,19 @@ impl Playback {
         self.tracks.step(self.world.core(), self.local);
         self.laps.lap("tracks");
         self.sway.step(self.world.core());
-        let inputs = crate::draw_state::Inputs::new(&self.world, self.local);
+        let inputs = crate::draw_state::Inputs::new(&self.world, self.local, &self.sway);
         for (_, binding) in &mut self.model_states {
             binding.step(&self.world, &inputs);
+            for t in &binding.tracks {
+                use crate::sounds::TruckSound;
+                let v = &t.vehicle;
+                if v.landing {
+                    self.sounds.trucks.push((t.id, TruckSound::Landing));
+                }
+                if let Some(on) = v.powerslide_sound {
+                    self.sounds.trucks.push((t.id, TruckSound::Powerslide(on)));
+                }
+            }
         }
         self.laps.lap("states");
         if let Some(particles) = &mut self.particles {
@@ -310,6 +320,9 @@ impl Playback {
         }
         if s.fx.len() > 256 {
             s.fx.drain(..s.fx.len() - 256);
+        }
+        if s.trucks.len() > 256 {
+            s.trucks.drain(..s.trucks.len() - 256);
         }
         if s.notices.len() > 1024 {
             s.notices.drain(..s.notices.len() - 1024);

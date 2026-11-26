@@ -158,24 +158,12 @@ impl Particles {
                     continue;
                 };
                 let mut controls = vec![];
-                if let Some(t) = &binding.draw.turret {
-                    let pivot = |b: &Option<String>| {
-                        b.as_deref()
-                            .map_or(0, |n| animation::bone_index(&asset.model, n))
-                    };
+                if let Some(t) = crate::terrain::TurretPose::new(&state.turret, &asset.model) {
                     let ai = o.ai();
-                    controls.extend(
-                        crate::terrain::TurretPose {
-                            angle_pivot: pivot(&t.angle_bone),
-                            pitch_pivot: pivot(&t.pitch_bone),
-                            art_angle: t.art_angle,
-                            art_pitch: t.art_pitch,
-                        }
-                        .controls(
-                            ai.and_then(|a| a.turret_angle()).unwrap_or(0.0),
-                            ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0),
-                        ),
-                    );
+                    controls.extend(t.controls(
+                        ai.and_then(|a| a.turret_angle()).unwrap_or(0.0),
+                        ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0),
+                    ));
                 }
                 let barrels = binding.barrels(track, &asset.model);
                 if let Some(barrels) = &barrels {

@@ -966,6 +966,10 @@ pub struct ConditionModel {
     pub transition_key: Option<String>,
     pub finish_key: Option<String>,
     pub transition: Option<(String, String)>,
+    /// The state's own Turret and TurretPitch bones and art angles
+    /// (`ModelConditionInfo::m_turrets[0]`), inherited from the default state.
+    #[serde(default, skip_serializing_if = "DrawTurret::is_none")]
+    pub turret: DrawTurret,
 }
 impl Default for ConditionModel {
     fn default() -> Self {
@@ -986,6 +990,7 @@ impl Default for ConditionModel {
             transition_key: None,
             finish_key: None,
             transition: None,
+            turret: DrawTurret::default(),
         }
     }
 }
@@ -998,13 +1003,18 @@ pub struct DrawAnimation {
     pub distance: f32,
 }
 /// `ModelConditionInfo::TurretInfo` of the main turret.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawTurret {
     pub angle_bone: Option<String>,
     pub pitch_bone: Option<String>,
     pub art_angle: f32,
     pub art_pitch: f32,
+}
+impl DrawTurret {
+    pub fn is_none(&self) -> bool {
+        self.angle_bone.is_none() && self.pitch_bone.is_none()
+    }
 }
 /// A further W3DModelDraw module's default model, and the POWER_PLANT_UPGRADED clip
 /// with the upgrade that sets that condition (PowerPlantUpgrade's TriggeredBy).
@@ -3584,18 +3594,55 @@ impl World {
         self.physics = modules;
         Ok(())
     }
-    /// `Drawable::calcPhysicsXform` inputs for a HOVER or WINGS current locomotor;
-    /// None for other appearances and while DISABLED_HELD (`applyPhysicsXform`).
+    /// `Drawable::calcPhysicsXform` inputs for a FOUR_WHEELS, TREADS, HOVER or WINGS
+    /// current locomotor; None for other appearances and while DISABLED_HELD
+    /// (`applyPhysicsXform`).
     pub fn client_physics(&self, id: u32) -> Option<crate::locomotor::ClientPhysics<'_>> {
-        let air = self.locomotors.get(&id)?.definition().air.as_ref()?;
+        use crate::locomotor::{Appearance, Overlap};
+        let locomotor = self.locomotors.get(&id)?;
+        let d = locomotor.definition();
+        let appearance = if d.air.is_some() {
+            Appearance::HoverOrWings
+        } else if d.treads {
+            Appearance::Treads
+        } else {
+            Appearance::Wheels(d.wheels.as_ref()?)
+        };
         let (_, physics) = self.physics.get(&id)?;
-        if self.object(id)?.held {
+        let o = self.object(id)?;
+        if o.held {
             return None;
         }
         let angle = self.orientation(id)?;
         let state = physics.snapshot();
+        let normal = self
+            .terrain
+            .as_ref()
+            .and_then(|t| t.sample(o.position[0], o.position[1]).ok())
+            .map_or([0.0, 0.0, 1.0], |s| s.normal);
+        let geometry = self.retained.geometries[o.template];
+        let damaged = self
+            .body_damage(id)
+            .is_some_and(|b| b >= body::BodyDamage::ReallyDamaged);
+        // calcPhysicsXformTreads smashes through shrubbery.
+        let overlap = state
+            .current_overlap
+            .and_then(|other| self.object(other))
+            .filter(|t| !self.templates[t.template].is_kind_of("SHRUBBERY"))
+            .map(|t| {
+                let kind = &self.templates[t.template];
+                Overlap {
+                    offset: [t.position[0] - o.position[0], t.position[1] - o.position[1]],
+                    radius: ability::bounding_circle(self.retained.geometries[t.template]),
+                    height: self.attack_geometry.get(t.template).map_or(0.0, |g| g.0),
+                    flat: kind.is_kind_of("LOW_OVERLAPPABLE")
+                        || kind.is_kind_of("INFANTRY")
+                        || (t.conditions.front_crushed && t.conditions.back_crushed),
+                }
+            });
         Some(crate::locomotor::ClientPhysics {
-            sway: &air.sway,
+            sway: &d.sway,
+            appearance,
             direction: [
                 rsage_compat::numeric::cos(angle),
                 rsage_compat::numeric::sin(angle),
@@ -3603,6 +3650,16 @@ impl World {
             velocity: state.velocity,
             acceleration: state.previous_acceleration,
             motive: physics.motive(self.tick),
+            normal,
+            height: self.height_above_terrain(o),
+            airborne: self.significantly_above_terrain(o),
+            major: geometry.major,
+            minor: geometry.minor,
+            bounding_radius: ability::bounding_circle(geometry),
+            max_speed: if damaged { d.damaged_speed } else { d.speed },
+            turning: locomotor.snapshot().turning,
+            overlap,
+            previous_overlap: state.previous_overlap.is_some(),
         })
     }
     pub fn physics_report(&self) -> Option<crate::physics::Report> {

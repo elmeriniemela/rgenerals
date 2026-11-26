@@ -948,6 +948,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             airborne_targeting_height: rsage_sim::locomotor::never_airborne(),
             air: None,
             thrust: None,
+            sway: Default::default(),
         },
         crusher: false,
         crusher_level: 0,

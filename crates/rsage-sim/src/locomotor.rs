@@ -96,6 +96,9 @@ pub struct Definition {
     /// THRUST appearance (missiles): `moveTowardsPositionThrust`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thrust: Option<Thrust>,
+    /// The client-only chassis and body motion of `Drawable::calcPhysicsXform`.
+    #[serde(default)]
+    pub sway: Sway,
     /// `LocomotorWorksWhenDead`: a dead AI keeps driving it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub works_when_dead: bool,
@@ -138,9 +141,6 @@ pub struct Air {
     /// ported yet; only the taxiing set moves a jet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wings: Option<Wings>,
-    /// The client-only body sway of `Drawable::calcPhysicsXformHoverOrWings`.
-    #[serde(default)]
-    pub sway: Sway,
 }
 /// LocomotorTemplate's pitch/roll presentation fields (angles in radians). Only the
 /// client reads them; the simulation never does.
@@ -187,16 +187,53 @@ impl Default for Sway {
         }
     }
 }
-/// One frame's `calcPhysicsXformHoverOrWings` inputs (`World::client_physics`).
+/// The current locomotor's `getAppearance` among those with a client xform.
+#[derive(Debug, Clone, Copy)]
+pub enum Appearance<'a> {
+    HoverOrWings,
+    Wheels(&'a Wheels),
+    Treads,
+}
+/// The object a crusher currently overlaps (`PhysicsBehavior::getCurrentOverlap`),
+/// as `calcPhysicsXformTreads` reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Overlap {
+    /// From the crusher's position to the overlapped object's (x, y).
+    pub offset: [f32; 2],
+    /// The overlapped object's bounding circle radius.
+    pub radius: f32,
+    /// `getMaxHeightAbovePosition`.
+    pub height: f32,
+    /// LOW_OVERLAPPABLE, INFANTRY or both ends crushed: driven over flat.
+    pub flat: bool,
+}
+/// One frame's `Drawable::calcPhysicsXform` inputs (`World::client_physics`).
 #[derive(Debug, Clone, Copy)]
 pub struct ClientPhysics<'a> {
     pub sway: &'a Sway,
+    pub appearance: Appearance<'a>,
     /// `getUnitDirectionVector2D`.
     pub direction: [f32; 2],
     pub velocity: [f32; 3],
     /// `getAcceleration`: last frame's acceleration.
     pub acceleration: [f32; 3],
     pub motive: bool,
+    /// `getLayerHeight`'s normal under the object and the object's height above it.
+    pub normal: [f32; 3],
+    pub height: f32,
+    /// `isSignificantlyAboveTerrain`.
+    pub airborne: bool,
+    /// The geometry's major and minor radius and the bounding circle radius.
+    pub major: f32,
+    pub minor: f32,
+    pub bounding_radius: f32,
+    /// `getCurLocomotorSpeed`.
+    pub max_speed: f32,
+    /// `getTurning`: -1 negative, 0 none, +1 positive.
+    pub turning: i32,
+    /// The current overlap (not SHRUBBERY) and whether there was a previous one.
+    pub overlap: Option<Overlap>,
+    pub previous_overlap: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -212,12 +249,17 @@ pub struct Wheels {
     pub can_reverse: bool,
     pub bounding_radius: f32,
     pub major_radius: f32,
-    /// `FrontWheelTurnAngle` (radians) and `HasSuspension`: only the client reads
-    /// them (`Drawable::calcPhysicsXformWheels`).
+    /// `FrontWheelTurnAngle` (radians), `HasSuspension`, `BounceAmount` (radians per
+    /// frame) and `MaximumWheelExtension`: only the client reads them
+    /// (`Drawable::calcPhysicsXformWheels`).
     #[serde(default)]
     pub turn_angle: f32,
     #[serde(default)]
     pub suspension: bool,
+    #[serde(default)]
+    pub bounce: f32,
+    #[serde(default)]
+    pub max_extension: f32,
 }
 impl Definition {
     pub fn validate(&self) -> bool {

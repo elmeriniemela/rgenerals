@@ -160,6 +160,7 @@ fn world() -> World {
             extra_2d_friction: 0.0,
             air: None,
             thrust: None,
+            sway: Default::default(),
             works_when_dead: false,
             slide_into_place: 0.0,
             airborne_targeting_height: crate::locomotor::never_airborne(),

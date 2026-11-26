@@ -1,8 +1,8 @@
-//! Client-only W3DTruckDraw and W3DTankDraw (presentation only): tire spin and the
-//! front tires' steering (`Drawable::calcPhysicsXformWheels`' wheel angle), tread
-//! texture scrolling and the dust, dirt, powerslide and tread debris systems.
-//! Suspension heights, chassis pitch/roll, cab/trailer bones and the landing and
-//! powerslide sounds are not ported.
+//! Client-only W3DTruckDraw and W3DTankDraw (presentation only): tire spin, the
+//! front tires' steering and every tire's suspension height
+//! (`Drawable::calcPhysicsXformWheels`' wheel info, `crate::sway`), tread texture
+//! scrolling, the dust, dirt, powerslide and tread debris systems and the landing and
+//! powerslide sounds. Cab and trailer bones (no USA truck has them) are not ported.
 use super::Track;
 use rsage_assets::w3d::{LoadedModel, animation};
 use rsage_sim::objects::{DrawTank, DrawTruck, DrawVehicle};
@@ -11,8 +11,6 @@ use std::collections::BTreeMap;
 /// W3DTruckDraw's ACCEL_THRESHOLD and SIZE_CAP.
 const ACCEL_THRESHOLD: f32 = 0.01;
 const SIZE_CAP: f32 = 2.0;
-/// calcPhysicsXformWheels' WHEEL_SMOOTHNESS.
-const WHEEL_SMOOTHNESS: f32 = 10.0;
 /// W3DTankDraw's DEBRIS_THRESHOLD and MAX_TREADS_PER_TANK.
 const DEBRIS_THRESHOLD: f32 = 0.00001;
 const MAX_TREADS: usize = 4;
@@ -34,15 +32,13 @@ pub struct Motion {
     pub max_speed: f32,
     /// `isSignificantlyAboveTerrain`.
     pub airborne: bool,
-    /// A FOUR_WHEELS locomotor: whether it has suspension and its FrontWheelTurnAngle.
-    pub wheels: Option<(bool, f32)>,
-    /// `getWheelInfo` is not null: calcPhysicsXform allocated the loco info.
-    pub loco_info: bool,
+    /// `getWheelInfo`: None until calcPhysicsXform allocated the loco info.
+    pub wheel: Option<crate::sway::WheelInfo>,
     /// `isDrawableEffectivelyHidden` (enclosed in a container).
     pub hidden: bool,
 }
 /// Each locomotor-driven object's motion this logic frame.
-pub fn motions(world: &rsage_scenario::World) -> BTreeMap<u32, Motion> {
+pub fn motions(world: &rsage_scenario::World, sway: &crate::sway::Sway) -> BTreeMap<u32, Motion> {
     use rsage_sim::objects::body::BodyDamage;
     let core = world.core();
     let Some(report) = core.physics_report() else {
@@ -75,8 +71,7 @@ pub fn motions(world: &rsage_scenario::World) -> BTreeMap<u32, Motion> {
                     backwards: l.state.wheels.as_ref().is_some_and(|w| w.moving_backwards),
                     max_speed: if damaged { d.damaged_speed } else { d.speed },
                     airborne: o.position[2] - ground > 9.0,
-                    wheels: d.wheels.as_ref().map(|w| (w.suspension, w.turn_angle)),
-                    loco_info: d.wheels.is_some() || d.treads || d.air.is_some(),
+                    wheel: sway.wheels(l.id),
                     hidden: core.enclosed(l.id),
                 },
             ))
@@ -146,11 +141,8 @@ pub fn treads(model: &LoadedModel) -> Vec<Tread> {
 /// Per-actor truck and tank draw state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
-    /// `DrawableLocoInfo::m_wheelInfo`: wheel angle and airborne frames.
-    wheel_angle: f32,
-    frames_airborne: i32,
-    frames_airborne_counter: i32,
-    loco_info: bool,
+    /// The drawable's wheel info as this frame's calcPhysicsXform left it.
+    wheel: Option<crate::sway::WheelInfo>,
     front: f32,
     rear: f32,
     powersliding: bool,
@@ -160,14 +152,15 @@ pub struct State {
     last_direction: [f32; 2],
     /// Dust, dirt and powerslide (truck) or left and right debris (tank).
     pub emitters: [Option<Emitter>; 3],
+    /// This frame's TruckLandingSound, and TruckPowerslideSound starting (true) or
+    /// stopping (false).
+    pub landing: bool,
+    pub powerslide_sound: Option<bool>,
 }
 impl Default for State {
     fn default() -> Self {
         Self {
-            wheel_angle: 0.0,
-            frames_airborne: 0,
-            frames_airborne_counter: 0,
-            loco_info: false,
+            wheel: None,
             front: 0.0,
             rear: 0.0,
             powersliding: false,
@@ -175,6 +168,8 @@ impl Default for State {
             tread_model: String::new(),
             last_direction: [1.0, 0.0],
             emitters: [None; 3],
+            landing: false,
+            powerslide_sound: None,
         }
     }
 }
@@ -187,17 +182,19 @@ impl State {
         model: &str,
         treads: &[Tread],
     ) -> bool {
-        let before = (self.wheel_angle, self.front, self.rear, self.treads.clone());
+        let before = (self.wheel, self.front, self.rear, self.treads.clone());
         for e in self.emitters.iter_mut().flatten() {
             e.trigger = false;
         }
+        self.landing = false;
+        self.powerslide_sound = None;
         match data {
             DrawVehicle::Truck(truck) => self.truck(truck, motion),
             DrawVehicle::Tank(tank) => self.tank(tank, motion, model, treads),
         }
-        before != (self.wheel_angle, self.front, self.rear, self.treads.clone())
+        before != (self.wheel, self.front, self.rear, self.treads.clone())
     }
-    /// `calcPhysicsXformWheels`' wheel info, then `W3DTruckDraw::doDrawModule`.
+    /// `W3DTruckDraw::doDrawModule`, after calcPhysicsXformWheels.
     fn truck(&mut self, data: &DrawTruck, motion: Option<&Motion>) {
         let Some(m) = motion else { return };
         if m.hidden {
@@ -205,25 +202,8 @@ impl State {
             self.stop_all();
             return;
         }
-        self.loco_info |= m.loco_info;
-        if let Some((true, turn_angle)) = m.wheels {
-            if m.airborne {
-                self.frames_airborne = 0;
-                self.frames_airborne_counter += 1;
-            } else {
-                self.frames_airborne = self.frames_airborne_counter;
-                self.frames_airborne_counter = 0;
-                let mut angle = match m.turning {
-                    -1 => -turn_angle,
-                    1 => turn_angle,
-                    _ => 0.0,
-                };
-                if forward_speed_2d(m.velocity, m.direction) < 0.0 {
-                    angle = -angle;
-                }
-                self.wheel_angle += (angle - self.wheel_angle) / WHEEL_SMOOTHNESS;
-            }
-        }
+        self.wheel = m.wheel;
+        let frames_airborne = m.wheel.map_or(0, |w| w.frames_airborne);
         let v = m.velocity;
         let mut speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if !data.tires[0][0].is_empty() || !data.tires[1][0].is_empty() {
@@ -236,6 +216,7 @@ impl State {
             let slide = if self.powersliding { addition } else { 0.0 };
             self.rear = wrap(self.rear + data.rotation * (speed + slide));
         }
+        let was_powersliding = self.powersliding;
         self.powersliding = false;
         let [dust, dirt, powerslide] =
             [&data.dust, &data.dirt, &data.powerslide].map(|n| !n.is_empty());
@@ -249,12 +230,13 @@ impl State {
                 self.set(0, |e| e.size = speed);
             }
             if dirt {
-                if self.frames_airborne > 3 {
-                    let factor = (1 + self.frames_airborne / 16) as f32;
+                if frames_airborne > 3 {
+                    let factor = (1 + frames_airborne / 16) as f32;
                     self.set(0, |e| {
                         e.size = factor.min(2.0) * SIZE_CAP;
                         e.trigger = true;
                     });
+                    self.landing = true;
                 } else if !accelerating || speed > 2.0 {
                     self.set(1, |e| e.stopped = true);
                 }
@@ -272,6 +254,9 @@ impl State {
             }
         } else {
             self.enable(false);
+        }
+        if was_powersliding != self.powersliding {
+            self.powerslide_sound = Some(self.powersliding);
         }
     }
     /// `enableEmitters`: createEmitters (a new system runs), then dust and dirt
@@ -354,9 +339,10 @@ impl Track {
             self.revision = self.revision.wrapping_add(1);
         }
     }
-    /// W3DTruckDraw's tire `Control_Bone` transforms: front tires Rotate_Z(wheel
-    /// angle) then Rotate_Y(rotation), rear tires Rotate_Y(rotation). Suspension
-    /// height offsets stay zero.
+    /// W3DTruckDraw's tire `Control_Bone` transforms: front tires raised by their
+    /// height offset, Rotate_Z(wheel angle) then Rotate_Y(rotation); rear tires
+    /// Rotate_Y(rotation) and their height offset. Mid front tires reuse the front
+    /// offsets, mid rear and mid mid ones the rear offsets.
     pub fn vehicle_controls(
         &self,
         data: &Option<DrawVehicle>,
@@ -366,9 +352,9 @@ impl Track {
             return vec![];
         };
         let s = &self.vehicle;
-        if !s.loco_info {
+        let Some(wheel) = s.wheel else {
             return vec![];
-        }
+        };
         let bone = |name: &String| {
             if name.is_empty() {
                 0
@@ -383,14 +369,26 @@ impl Track {
             if l == 0 || (pair >= 2 && r == 0) {
                 continue;
             }
-            let mut m = rsage_sim::matrix::IDENTITY;
-            if pair == 0 || pair == 2 {
-                m.rotate_z(s.wheel_angle);
-                m.rotate_y(s.front);
+            let front = pair == 0 || pair == 2;
+            let heights = if front {
+                [wheel.front_left, wheel.front_right]
             } else {
-                m.rotate_y(s.rear);
+                [wheel.rear_left, wheel.rear_right]
+            };
+            for (bone, height) in [l, r].into_iter().zip(heights) {
+                if bone == 0 {
+                    continue;
+                }
+                let mut m = rsage_sim::matrix::IDENTITY;
+                m.0[2][3] = height;
+                if front {
+                    m.rotate_z(wheel.angle);
+                    m.rotate_y(s.front);
+                } else {
+                    m.rotate_y(s.rear);
+                }
+                controls.push((bone, m.0));
             }
-            controls.extend([l, r].into_iter().filter(|&b| b != 0).map(|b| (b, m.0)));
         }
         controls
     }
@@ -409,12 +407,6 @@ impl Track {
             crate::model::offset_uvs(vertices, base, tread.mesh, delta);
         }
     }
-}
-/// `PhysicsBehavior::getForwardSpeed2D`'s signed component-wise magnitude.
-fn forward_speed_2d(v: [f32; 3], dir: [f32; 2]) -> f32 {
-    let (x, y) = (v[0] * dir[0], v[1] * dir[1]);
-    let speed = (x * x + y * y).sqrt();
-    if x + y >= 0.0 { speed } else { -speed }
 }
 /// The tire angle within a turn; the original accumulates without bound.
 fn wrap(angle: f32) -> f32 {
@@ -450,28 +442,38 @@ mod tests {
             motive: true,
             turning,
             max_speed: 3.0,
-            wheels: Some((true, 0.5)),
-            loco_info: true,
+            wheel: Some(Default::default()),
             ..Default::default()
         }
     }
-    /// Source-derived W3DTruckDraw/calcPhysicsXformWheels: tires turn by
-    /// TireRotationMultiplier * speed (backwards when reversing), the front wheel
-    /// angle eases a tenth of the way toward FrontWheelTurnAngle, a powerslide adds
-    /// PowerslideRotationAddition to the rear tires from the next frame, and a still
-    /// truck keeps its pose.
+    /// Source-derived W3DTruckDraw: tires turn by TireRotationMultiplier * speed
+    /// (backwards when reversing), a powerslide adds PowerslideRotationAddition to the
+    /// rear tires from the next frame and starts TruckPowerslideSound, the tire bones
+    /// take the wheel info's heights and angle, and a still truck keeps its pose.
     #[test]
     fn truck_tires_spin_with_speed_and_steer_into_turns() {
         let data = truck();
         let mut s = State::default();
         assert!(s.step(&data, Some(&moving(3.0, 1)), "", &[]));
         assert!((s.front - 0.6).abs() < 1e-6 && (s.rear - 0.6).abs() < 1e-6);
-        assert!((s.wheel_angle - 0.05).abs() < 1e-6, "{}", s.wheel_angle);
         assert!(s.powersliding);
-        s.step(&data, Some(&moving(3.0, 1)), "", &[]);
+        assert_eq!(s.powerslide_sound, Some(true));
+        let mut m = moving(3.0, 1);
+        m.wheel = Some(crate::sway::WheelInfo {
+            front_left: -0.5,
+            rear_right: 0.25,
+            angle: 0.1,
+            ..Default::default()
+        });
+        s.step(&data, Some(&m), "", &[]);
         assert!((s.front - 1.2).abs() < 1e-5);
         assert!((s.rear - (0.6 + 0.2 * 3.5)).abs() < 1e-5, "{}", s.rear);
-        assert!((s.wheel_angle - (0.05 + 0.045)).abs() < 1e-6);
+        assert_eq!(s.powerslide_sound, None, "still sliding");
+        assert_eq!(s.wheel.unwrap().angle, 0.1);
+        let mut m = moving(3.0, 0);
+        m.wheel = s.wheel;
+        s.step(&data, Some(&m), "", &[]);
+        assert_eq!(s.powerslide_sound, Some(false));
         let mut reverse = moving(3.0, 1);
         reverse.velocity = [-3.0, 0.0, 0.0];
         reverse.backwards = true;
@@ -482,13 +484,11 @@ mod tests {
             "{}",
             s.front
         );
-        assert!(
-            (s.wheel_angle + 0.05).abs() < 1e-6,
-            "reversing steers the other way"
-        );
         let mut still = moving(0.0, 0);
         still.motive = false;
         let mut s = State::default();
+        // The first frame takes the wheel info; then nothing changes.
+        s.step(&data, Some(&still), "", &[]);
         assert!(!s.step(&data, Some(&still), "", &[]));
     }
     /// Source-derived W3DTruckDraw emitters: moving on the ground runs dust (sized
@@ -519,11 +519,17 @@ mod tests {
         }
         assert!(s.emitters.iter().flatten().all(|e| e.stopped), "airborne");
         m.airborne = false;
+        m.wheel = Some(crate::sway::WheelInfo {
+            frames_airborne: 20,
+            ..Default::default()
+        });
         s.step(&data, Some(&m), "", &[]);
         let dust = s.emitters[0].unwrap();
         assert!(dust.trigger && dust.size == 2.0 * SIZE_CAP, "{dust:?}");
+        assert!(s.landing, "TruckLandingSound");
+        m.wheel = Some(Default::default());
         s.step(&data, Some(&m), "", &[]);
-        assert!(!s.emitters[0].unwrap().trigger);
+        assert!(!s.emitters[0].unwrap().trigger && !s.landing);
         m.motive = false;
         s.step(&data, Some(&m), "", &[]);
         assert!(s.emitters.iter().flatten().all(|e| e.stopped));

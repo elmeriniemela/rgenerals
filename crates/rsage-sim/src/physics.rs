@@ -98,6 +98,12 @@ pub struct Snapshot {
     /// IS_IN_FREEFALL: disable the rider and animate freefall until ground contact.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub in_freefall: bool,
+    /// `m_currentOverlap` and `m_previousOverlap`: the object being crushed, set by
+    /// `addOverlap` during collisions and shifted each update.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_overlap: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_overlap: Option<u32>,
 }
 fn is_still(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
@@ -346,6 +352,8 @@ impl Physics {
             && !self.has_rates()
             && !self.motive(now)
             && position[2] - ground <= 0.0
+            && self.state.current_overlap.is_none()
+            && self.state.previous_overlap.is_none()
             && self.state.ever_run
         {
             SLEEP_FOREVER
@@ -528,6 +536,8 @@ impl Physics {
             position = mtx.translation();
         }
         self.state.acceleration = [0.0; 3];
+        // The collisions later this frame set the overlap again.
+        self.state.previous_overlap = self.state.current_overlap.take();
         if let (Some(force), true) = (bounce_force, self.state.bounce) {
             self.apply_force([0.0, 0.0, force], direction, now)
                 .expect("bounded bounce force");
@@ -589,5 +599,11 @@ impl Physics {
         word(self.state.was_airborne as u32);
         word(u32::from(self.state.allow_to_fall));
         word(u32::from(self.state.in_freefall));
+        word(self.state.current_overlap.unwrap_or(0));
+        word(self.state.previous_overlap.unwrap_or(0));
+    }
+    /// `addOverlap`: remember the object being crushed this frame.
+    pub fn add_overlap(&mut self, other: u32) {
+        self.state.current_overlap = Some(other);
     }
 }

@@ -82,3 +82,38 @@ fn fall_flags_override_ground_sticking_and_clear_on_landing() {
         assert!(!falling.snapshot().in_freefall);
     }
 }
+
+/// Source-derived PhysicsBehavior overlap bookkeeping: a collision's addOverlap sets
+/// the current overlap, each update shifts it to the previous one (for the client's
+/// tread xform), and an object only sleeps once neither is set.
+#[test]
+fn overlaps_shift_each_update_and_keep_the_object_awake() {
+    let d = Definition {
+        mass: 5.0,
+        gravity: -1.0,
+        forward_friction: 0.15,
+        lateral_friction: 0.15,
+        aerodynamic_friction: 0.0,
+        min_fall_speed: 2.0,
+        fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
+        no_collide_force: false,
+    };
+    let mut p = Physics::new(d).unwrap();
+    let still = |p: &mut Physics, now| {
+        p.step(now, [0.0; 3], [1.0, 0.0], Inputs::default(), |_, _| 0.0)
+            .sleep
+    };
+    assert_eq!(still(&mut p, 1), rsage_sim::scheduler::SLEEP_FOREVER);
+    p.add_overlap(7);
+    assert_eq!(p.snapshot().current_overlap, Some(7));
+    assert_ne!(still(&mut p, 2), rsage_sim::scheduler::SLEEP_FOREVER);
+    assert_eq!(p.snapshot().current_overlap, None);
+    assert_eq!(p.snapshot().previous_overlap, Some(7));
+    assert_eq!(still(&mut p, 3), rsage_sim::scheduler::SLEEP_FOREVER);
+    assert_eq!(p.snapshot().previous_overlap, None);
+}

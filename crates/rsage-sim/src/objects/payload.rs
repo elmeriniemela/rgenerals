@@ -2139,7 +2139,11 @@ impl World {
             self.choose_set(index, set)
                 .expect("validated parachute locomotor set");
             if let Some(l) = self.locomotors.get(&id) {
-                let d = l.definition().air.as_ref().map(|a| a.sway.clone());
+                let d = l
+                    .definition()
+                    .air
+                    .as_ref()
+                    .map(|_| l.definition().sway.clone());
                 // Damp the swaying near the ground, so that things land vertically.
                 let damping = rider
                     .and_then(|r| self.object(r))

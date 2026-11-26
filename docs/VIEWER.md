@@ -234,23 +234,43 @@ everything; the segment line's subdivision noise and intersection merging are no
 ported.
 
 Units use the scenario templates' W3D models at authoritative positions and full
-body orientation, including missile pitch. A HOVER or WINGS current locomotor (jets,
-helicopters) also sways the drawn body once per logic frame:
-`Drawable::calcPhysicsXformHoverOrWings` springs and damps pitch and roll from the
-forward and lateral velocity and acceleration and the climb angle with the locomotor's
-stiffness, damping, factor and pitch-limit fields, adds the rudder/elevator correction
-wobble, and `applyPhysicsXform` turns the model by it, never while DISABLED_HELD (local
-integration `comanche_body_sways_while_flying`). The sway moves the model only; bone
-effects keep the logic transform. The treads, wheels, motorcycle and thrust
-client xforms are not ported. Every further plain W3DModelDraw module
+body orientation, including missile pitch. The current locomotor's appearance also
+moves the drawn body once per logic frame (`Drawable::calcPhysicsXform`, `sway`), and
+`applyPhysicsXform` raises it by the Z offset and turns it by pitch, roll and yaw,
+never while DISABLED_HELD. The locomotor's stiffness, damping, factor and pitch-limit
+fields drive a spring/damper in each case:
+
+- HOVER and WINGS (`calcPhysicsXformHoverOrWings`, jets and helicopters): pitch and
+  roll from the forward and lateral velocity and acceleration and the climb angle,
+  plus the rudder/elevator correction wobble (local integration
+  `comanche_body_sways_while_flying`).
+- TREADS (`calcPhysicsXformTreads`): the chassis settles to the ground's pitch and roll
+  under it and recoils from forward and lateral acceleration within the pitch limits.
+  While crushing something (PhysicsBehavior's current overlap, not shrubbery) it
+  rises onto it with speed-scaled client-random vibration, infantry and wrecks crushed
+  at both ends counting as 0.5 high, then falls back with fake gravity, kicking the pitch
+  as it leaves.
+- FOUR_WHEELS (`calcPhysicsXformWheels`): the same chassis spring plus a random
+  BounceAmount kick above a tenth of top speed; the chassis rises by its tilt against
+  the ground, and HasSuspension trucks keep each tire's height offset (clamped at
+  MaximumWheelExtension, extended in the air), the smoothed wheel angle and their
+  airborne frames for [W3DTruckDraw](MODELS.md#static-dozer).
+
+Source-derived synthetic `sway::tests` cover the springs, crush ride-up and drop,
+suspension, steering, airborne extension and bounce; local integration
+`humvee_suspension_crusader_chassis_and_state_turret` drives a stock Humvee and
+Crusader across Tournament Desert. The xform moves the model only; bone effects keep
+the logic transform. The MOTORCYCLE and THRUST xforms (GLA bikes and the SCUD Storm
+wobble; no USA locomotor sets ThrustRoll or wobble) are not ported.
+
+Every further plain W3DModelDraw module
 with a default model draws with its object (building lights, dishes, the power plant's
 control rods), bind-posed. Once PowerPlantUpgrade's TriggeredBy upgrade is complete,
 `PowerPlantUpdate::extendRods` plays the POWER_PLANT_UPGRADING clip from its first
 frame for RodsExtendTime (18 frames), then POWER_PLANT_UPGRADED holds its last frame
 (local integration `control_rods_extend_after_the_upgrade`). Their condition models,
 damage states, idle clips and ghosts are not ported. Per-object firing, movement and death
-clips follow the supported plain conditions described in [MODELS](MODELS.md#run-animation);
-full animation-state selection remains unported; weapon particles are under
+clips follow the [condition state machine](MODELS.md#condition-models); weapon particles are under
 [Particles](#particles). The muzzle
 mesh appears on shots and health zero tints gray. Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
@@ -514,7 +534,7 @@ sites.
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 | Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, ActiveBody's damage-state change and fear roll, finished research, `onStructureConstructionComplete` with its dozer, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT, OpenContain's add and remove); the client decides from its local player | `World::notices`, `Triggers::notice` |
-| Unit sounds | ActiveBody SoundOnDamaged/SoundOnReallyDamaged and the 25% VoiceFear roll (from the logic random stream); DozerAIUpdate's VoiceTaskComplete and construction radar event for the local dozer; OpenContain SoundEnter/SoundExit/SoundFalling and the contain module's EnterSound/ExitSound once a frame, silent while a transport creates its payload; AIInternalMoveToState SoundMoveStart, else SoundMoveLoop until onExit (the Damaged variants when worse than DAMAGED; a NoSound start plays no loop); TurretAI's TurretMoveLoop while a turn or pitch step falls short of its goal (FiresWhileTurning keeps it for three frames after a shot); JetTakeoffOrLandingState's AircraftWheelScreech once a landing reaches the ground | `Triggers::notice`, `Triggers::units`, `World::sounding` |
+| Unit sounds | ActiveBody SoundOnDamaged/SoundOnReallyDamaged and the 25% VoiceFear roll (from the logic random stream); DozerAIUpdate's VoiceTaskComplete and construction radar event for the local dozer; OpenContain SoundEnter/SoundExit/SoundFalling and the contain module's EnterSound/ExitSound once a frame, silent while a transport creates its payload; AIInternalMoveToState SoundMoveStart, else SoundMoveLoop until onExit (the Damaged variants when worse than DAMAGED; a NoSound start plays no loop); TurretAI's TurretMoveLoop while a turn or pitch step falls short of its goal (FiresWhileTurning keeps it for three frames after a shot); JetTakeoffOrLandingState's AircraftWheelScreech once a landing reaches the ground; W3DTruckDraw's TruckLandingSound and TruckPowerslideSound ([MODELS](MODELS.md#static-dozer)) | `Triggers::notice`, `Triggers::units`, `Triggers::truck`, `World::sounding` |
 | Module sounds | `BattlePlanUpdate::setStatus` stops the old plan loop and starts pack/unpack, announces on unpack and idles under Search and Destroy (pack is gated by the unpack field, as in the original); `ParticleUplinkCannonUpdate::setLogicalStatus` power-up/unpack/fire loops and the orbital laser's GroundAnnihilationSoundLoop at the moving beam, stopped on decay/death; `HelicopterSlowDeathBehavior` SoundDeathLoop and `JetSlowDeathBehavior` DeathLoopSound from falling to ground impact; `ParachuteContain` ParachuteOpenSound on the rider when the chute opens | `Notice::Sound`, `Notice::Loop`, `Triggers::notice`, `Owner::Beam` |
 | Other logic sounds | SupplyTruck/Chinook/WorkerAIUpdate SuppliesDepletedVoice on the last box unless another warehouse is nearby; JetAIUpdate VoiceLowFuel while circling a dead airfield and Afterburner; EjectPilotDie VoiceEject/SoundEject; DeployStyleAIUpdate Deploy/Undeploy; CrushDie's alarm with its sound percent; FlammableUpdate's BurningSoundName loop | `World::sound`, `World::sound_loop`, `ai::Effects` |
 | Ambient | Drawable `startAmbientSound` at creation and on each damage-state change (that ignores the enabled flag, as the original does): the state's SoundAmbient field, else the pristine one for DAMAGED/REALLY_DAMAGED; GLOBAL or CRITICAL sounds always start, others within MaxRange of the microphone. `Drawable::update` restarts a stopped looping-forever sound; JetAIUpdate's engines (`enableAmbientSound`) follow takeoff, landing, height, movement and path waits for jets not produced at a helipad, starting on | `Triggers::start_ambient`, `Triggers::units` |

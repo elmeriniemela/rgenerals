@@ -262,6 +262,37 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
     );
 }
 
+/// Source-derived (LocomotorTemplate fields): the Humvee's FOUR_WHEELS locomotor
+/// keeps its suspension, wheel turn and extension and chassis springs; the
+/// Crusader's TREADS locomotor its acceleration pitch.
+#[test]
+fn stock_vehicle_locomotors_carry_their_suspension() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let humvee = store.ground_locomotor("AmericaVehicleHumvee").unwrap();
+    let wheels = humvee.wheels.as_ref().unwrap();
+    assert!(wheels.suspension);
+    assert_eq!([wheels.max_extension, wheels.bounce], [-1.0, 0.0]);
+    assert!((wheels.turn_angle - 22f32.to_radians()).abs() < 1e-6);
+    let s = &humvee.sway;
+    assert_eq!(
+        [
+            s.pitch_stiffness,
+            s.roll_stiffness,
+            s.pitch_damping,
+            s.lateral_accel
+        ],
+        [0.35, 0.05, 0.96, 0.1]
+    );
+    let crusader = store.ground_locomotor("AmericaTankCrusader").unwrap();
+    assert!(crusader.treads);
+    let s = &crusader.sway;
+    assert_eq!([s.forward_accel, s.pitch_damping], [0.3, 0.8]);
+    assert!((s.accel_pitch_limit - 5f32.to_radians()).abs() < 1e-6);
+}
+
 /// Source-derived (LocomotorTemplate fields): the Raptor's WINGS and the Comanche's
 /// HOVER locomotors carry their client body sway; unset fields keep the defaults.
 #[test]
@@ -271,12 +302,9 @@ fn stock_aircraft_locomotors_carry_their_body_sway() {
     };
     let store = rsage_scenario::templates::Store::new(vfs).unwrap();
     let sway = |unit| {
-        store
-            .ground_locomotor(unit)
-            .unwrap()
-            .air
-            .map(|a| a.sway)
-            .unwrap()
+        let l = store.ground_locomotor(unit).unwrap();
+        assert!(l.air.is_some());
+        l.sway
     };
     let raptor = sway("AmericaJetRaptor");
     assert_eq!(

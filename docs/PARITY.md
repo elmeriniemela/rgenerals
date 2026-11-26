@@ -38,10 +38,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Suspension client transforms: wheel heights, chassis pitch/roll and bounce, tread overlap bumps; truck cab/trailer bones and landing/powerslide sounds | `Drawable::calcPhysicsXformWheels`/`Treads`, `W3DTruckDraw` | [MODELS](MODELS.md#static-dozer) |
-| Full animation-state selection | `W3DModelDraw::setModelState` | [VIEWER](VIEWER.md#playing) |
-| SPECIAL_CHEERING, PREORDER, JAMMED, SNOW and DISGUISED model conditions | `AIGroup::groupCheer`, `PreorderCreate`, `MissileAIUpdate`, weather | [MODELS](MODELS.md#run-animation) |
-| Animation visibility channels and death-animation callbacks | `W3DModelDraw` | [MODELS](MODELS.md#per-actor-combat-animation) |
 | Particle Cannon charge-up states | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Spectre targeting decals, banking and door animation, the gun's rendering | `SpectreGunshipUpdate` | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Leaflet particles and the disabled (EMP) look | `LeafletDropBehavior` | [AIRCRAFT](AIRCRAFT.md#leaflet-drop) |

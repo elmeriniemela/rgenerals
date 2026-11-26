@@ -415,6 +415,9 @@ impl World {
         if !crushing {
             return false;
         }
+        if let Some((_, physics)) = self.physics.get_mut(&id) {
+            physics.add_overlap(other);
+        }
         // The first overlap's zero-amount DAMAGE_CRUSH only triggers DamageFX. The
         // crushee's front/back crushed flags come from CrushDie, which kills it first.
         let (o, t) = (self.object(id).unwrap(), self.object(other).unwrap());

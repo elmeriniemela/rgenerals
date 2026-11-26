@@ -124,7 +124,11 @@ pub struct Inputs {
     order: std::collections::HashMap<u32, usize>,
 }
 impl Inputs {
-    pub fn new(world: &rsage_scenario::World, local: Option<u32>) -> Self {
+    pub fn new(
+        world: &rsage_scenario::World,
+        local: Option<u32>,
+        sway: &crate::sway::Sway,
+    ) -> Self {
         let core = world.core();
         let mut by_template = std::collections::HashMap::<usize, Vec<usize>>::new();
         let mut order = std::collections::HashMap::new();
@@ -141,7 +145,7 @@ impl Inputs {
             conditions: world.conditions().unwrap_or_default(),
             motion: crate::rifle::motion_inputs(world),
             selling: world.core().selling().into_iter().collect(),
-            vehicles: vehicle::motions(world),
+            vehicles: vehicle::motions(world, sway),
         }
     }
 }
@@ -154,6 +158,8 @@ pub struct Binding {
     pub tracks: Vec<Track>,
     pub templates: Vec<usize>,
     pub night: bool,
+    /// The map's weather is SNOWY (`Object::friend_bindToDrawable` sets SNOW).
+    pub snow: bool,
     /// W3DSupplyDraw::m_totalBones: the model's contiguous `<prefix>01..` bones.
     pub supply_bones: u32,
     /// W3DTankDraw's scrolling treads of each model (lowercase name).
@@ -197,6 +203,7 @@ impl Binding {
             tracks: vec![],
             templates,
             night,
+            snow: false,
             supply_bones: 0,
             treads: BTreeMap::new(),
         }
@@ -608,6 +615,9 @@ impl Binding {
             }
             if self.night {
                 flags.push("NIGHT");
+            }
+            if self.snow {
+                flags.push("SNOW");
             }
             if self.draw.attachments.iter().any(|a| {
                 a.upgraded.as_ref().is_some_and(|(_, u)| {
