@@ -560,7 +560,10 @@ Floating text (`addFloatingText`) rises from Supply Center drop-offs
 (`SupplyCenterDockUpdate`), oil derrick deposits and capture bonuses (`AutoDepositUpdate`)
 as `GUI:AddCash` in the player color. It shows only on clear cells and not for an
 undetected stealthed enemy center, rising and vanishing at the InGameUI FloatingText
-rates. Synthetic evidence: `ingame::tests`.
+rates. World animations (`addWorldAnimation`, a crate's ExecuteAnimation) draw their
+Anim2D frame centered on a point rising ZRise a second, scaled by the zoom, only on
+clear cells, and fade over the last second before they expire. Synthetic evidence:
+`ingame::tests`.
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no tooltip delay,
 tooltip highlight sweep or window animation; the beacon button only draws;
@@ -654,10 +657,15 @@ The local player's radar edges (`Player::addRadar`, `removeRadar`, `disableRadar
 `enableRadar`) play RadarNotifyOnlineSound or RadarNotifyOfflineSound after frame 0
 until defeat, read once per rendered frame.
 
+Crate pickups play their collide module's MiscAudio event on the picker (CrateMoney,
+CrateHeal; [AIRCRAFT](AIRCRAFT.md#supply-drop-zone-and-crates)).
+
 Not ported: EVA's beacon, theft and sabotage messages (network beacons and other
-factions' units); crate, defector, lock-on and cheer sounds;
-map-customized and script-toggled ambient sounds; train and
-bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
+factions' units); defector sounds (script defection); JetAIUpdate's LockonTickSound
+(no USA jet sets Lockon fields) and cheers (network games only); map-customized
+(`objectSoundAmbient*`) and script-toggled ambient sounds, which Tournament Desert's
+objects and the stock skirmish scripts do not use; train and bridge sounds; tunnel and
+cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
 
 Evidence is source-derived at the call sites above, with synthetic `audio::tests`
 (limits, priorities, rolloff, loops, volume gains and off-screen filter admission),

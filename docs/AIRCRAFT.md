@@ -385,7 +385,11 @@ move at once and drifts on the plane's speed, so in `aircraft::supply_drop_zone`
 last of six crates lands beyond the pad. `CrateCollide`: a crate on the ground (or touching a
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
 `HealCrateCollide` or `VeterancyCrateCollide`, then goes. Crates from `CreateCrateDie` use the
-same modules. `DeletionUpdate` destroys its object at the random wake. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.
+same modules. A money crate plays MiscAudio CrateMoney on its picker and a heal crate
+CrateHeal, and each crate's ExecuteAnimation plays as an InGameUI world animation
+(`ingame::tests::stock_money_crate_pickup_plays_its_world_animation`; no stock crate
+sets ExecuteFX). `DeletionUpdate` destroys its object at the random wake. Not ported:
+the other crate kinds and faction-triggered OCLUpdate.
 
 ## Particle Cannon
 

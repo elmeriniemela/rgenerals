@@ -449,6 +449,7 @@ pub fn draw(hud: &Hud) -> Canvas {
     if let Some(view) = hud.view {
         world_markers(&mut c, hud, view);
         floating_text(&mut c, player, view);
+        world_animations(&mut c, hud, view);
     }
     in_game_text(&mut c, player);
     // The control bar's windows draw at its stage's offset.
@@ -2309,6 +2310,52 @@ fn floating_text(c: &mut Canvas, player: &Playback, view: &View) {
             &font,
             &f.text,
             colors,
+        );
+    }
+}
+/// `updateAndDrawWorldAnimations`' draw: each animation's current frame centered on its
+/// point at its image size scaled by the zoom, skipped where the local player's cell is
+/// not clear, fading over its last second.
+fn world_animations(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let state = &player.in_game;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    let scale = [
+        WIDTH / view.camera.screen[0],
+        HEIGHT / view.camera.screen[1],
+    ];
+    for w in &state.world_animations {
+        let clear = view.reveal
+            || player.local.is_none_or(|local| {
+                core.shroud_status(local, [w.position[0], w.position[1]])
+                    .is_none_or(|s| s == rsage_sim::shroud::Status::Clear)
+            });
+        let Some(anim) = crate::ui_art::Anim::of(&player.control_bar, &w.animation) else {
+            continue;
+        };
+        let at = [w.position[0], w.position[2], w.position[1]];
+        let Some(p) = view.camera.project(at).filter(|_| clear) else {
+            continue;
+        };
+        let frame = anim.frame(0, tick.saturating_sub(w.start) / anim.delay.max(1));
+        let Some(region) = hud.art(anim.images[frame]) else {
+            continue;
+        };
+        let left = w.expire.saturating_sub(tick);
+        let alpha = if left < crate::ingame::FRAMES_BEFORE_EXPIRE_TO_FADE {
+            left as f32 / crate::ingame::FRAMES_BEFORE_EXPIRE_TO_FADE as f32
+        } else {
+            1.0
+        };
+        let zoom = 1.0 / view.camera.zoom_ratio();
+        let [w, h] = region.size.map(|s| (s * zoom).trunc());
+        let x = (p[0] / scale[0] - w / 2.0).trunc();
+        let y = (p[1] / scale[1] - h / 2.0).trunc();
+        c.image_rgba(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0, 1.0, 1.0, alpha],
         );
     }
 }

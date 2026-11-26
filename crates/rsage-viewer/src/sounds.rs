@@ -685,6 +685,18 @@ impl Triggers {
             | Notice::RepairComplete { .. }
             | Notice::AssistLaser { .. }
             | Notice::HeatVision { .. } => {}
+            // MoneyCrateCollide and HealCrateCollide: a copy of the MiscAudio event on
+            // the picker.
+            Notice::CrateCollected {
+                picker,
+                sound: Some(field),
+                ..
+            } => {
+                if let Some(name) = self.misc.get(field) {
+                    audio.add(&mut Event::object(name, picker), world);
+                }
+            }
+            Notice::CrateCollected { sound: None, .. } => {}
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);
@@ -2013,6 +2025,10 @@ End
         assert_eq!(
             attack.map(String::as_str),
             Some("RadarNotifyStructureUnderAttack")
+        );
+        assert_eq!(
+            triggers.misc.get("CrateMoney").map(String::as_str),
+            Some("CrateMoney")
         );
         // The unit sounds: move start, turret loop, ambient, task complete, enter and
         // fear; the Raptor's rubble ambient is NoSound.

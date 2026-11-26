@@ -122,6 +122,9 @@ pub struct ControlBar {
     /// Stock `Animation` (Anim2DTemplate) definitions, retained as presentation-only
     /// fields: the drawable icons' frames.
     pub anims: BTreeMap<String, Vec<Entry>>,
+    /// Template name -> its CrateCollide ExecuteAnimation, ExecuteAnimationTime
+    /// (seconds) and ExecuteAnimationZRise (per second).
+    pub crate_animations: BTreeMap<String, (String, f32, f32)>,
     /// GameData `AmmoPipWorldOffset` (X, Y, Z) and `AmmoPipScreenOffset` (X, Y).
     pub ammo_pip_offsets: ([f32; 3], [f32; 2]),
     /// GameData `ContainerPipWorldOffset` and `ContainerPipScreenOffset`.
@@ -1561,6 +1564,35 @@ impl Store {
             }
             if let Some(image) = thing.field("SelectPortrait").and_then(text) {
                 bar.portraits.insert(t.name.clone(), image);
+            }
+            if let Some(collide) = thing
+                .behaviors
+                .iter()
+                .find(|m| m.module.name.ends_with("CrateCollide"))
+            {
+                let f = &collide.module.fields;
+                let real = |key: &str| {
+                    f.iter()
+                        .rev()
+                        .find(|e| e.token == key)
+                        .and_then(|e| e.value.real())
+                        .unwrap_or(0.0)
+                };
+                if let Some(anim) = f
+                    .iter()
+                    .rev()
+                    .find(|e| e.token == "ExecuteAnimation")
+                    .and_then(|e| text(&e.value))
+                {
+                    bar.crate_animations.insert(
+                        t.name.clone(),
+                        (
+                            anim,
+                            real("ExecuteAnimationTime"),
+                            real("ExecuteAnimationZRise"),
+                        ),
+                    );
+                }
             }
             if let Some(image) = thing.field("ButtonImage").and_then(text) {
                 bar.template_images.insert(t.name.clone(), image);

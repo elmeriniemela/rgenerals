@@ -1913,6 +1913,14 @@ pub enum Notice {
     /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
     /// event in its player's color (`createPlayerEvent`).
     BattlePlan { object: u32 },
+    /// `CrateCollide::onCollide`: `picker` picked up the crate (its template and
+    /// position given) and its collide module's MiscAudio pickup sound, if any.
+    CrateCollected {
+        picker: u32,
+        template: usize,
+        position: [f32; 3],
+        sound: Option<&'static str>,
+    },
     /// `setSecondMaterialPassOpacity(1)`: StealthDetectorUpdate's scan of a detected
     /// non-mine, or `hintDetectableWhileUnstealthed` (seen only by the owner).
     HeatVision { object: u32, owner_only: bool },

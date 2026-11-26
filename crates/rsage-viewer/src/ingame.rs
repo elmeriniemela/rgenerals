@@ -49,6 +49,18 @@ pub struct Timer {
     pub color: [u8; 4],
 }
 
+/// One `WorldAnimationData` (always WORLD_ANIM_FADE_ON_EXPIRE in the stock callers).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorldAnimation {
+    pub animation: String,
+    /// The frame it was added (its Anim2D's first frame) and `m_expireFrame`.
+    pub start: u32,
+    pub expire: u32,
+    pub position: [f32; 3],
+    pub rise: f32,
+}
+/// `FRAMES_BEFORE_EXPIRE_TO_FADE`.
+pub const FRAMES_BEFORE_EXPIRE_TO_FADE: u32 = 30;
 /// InGameUI's client-side text state.
 #[derive(Debug, Clone, Default)]
 pub struct InGameUi {
@@ -57,6 +69,8 @@ pub struct InGameUi {
     pub lines: [Option<Line>; MAX_UI_MESSAGES],
     /// `m_floatingTextList`, newest first.
     pub floating: Vec<Floating>,
+    /// `m_worldAnimationList`, newest first.
+    pub world_animations: Vec<WorldAnimation>,
     /// `m_superweapons` in registration order.
     pub timers: Vec<Timer>,
     /// The timers the last `superweapons` pass draws, in drawing order.
@@ -185,6 +199,17 @@ impl InGameUi {
     /// `MessageDelayMS / 30 / 1000` (integer division, so 75000 ms waits two frames);
     /// floating text rises a frame and fades by `FloatingTextVanishRate` times the
     /// frames past its timeout.
+    /// `updateAndDrawWorldAnimations`' update, once a logic frame after the frame's
+    /// additions: expired animations go, the rest rise.
+    fn update_world_animations(&mut self, frame: u32) {
+        self.world_animations.retain_mut(|w| {
+            if frame >= w.expire {
+                return false;
+            }
+            w.position[2] += w.rise / 30.0;
+            true
+        });
+    }
     pub fn update(&mut self, bar: &ControlBar, frame: u32) {
         let timeout = bar.in_game_ui.message_delay_ms / 30 / 1000;
         for slot in self.lines.iter_mut().rev() {
@@ -293,9 +318,30 @@ impl InGameUi {
                     let color = house(house_color(*player), 230);
                     self.add_floating_text(bar, line, at, color, frame);
                 }
+                // CrateCollide::onCollide's ExecuteAnimation (getDrawIconUI is on).
+                Notice::CrateCollected {
+                    template, position, ..
+                } => {
+                    let name = &core.templates()[*template].name;
+                    if let Some((animation, seconds, rise)) = bar.crate_animations.get(name)
+                        && *seconds > 0.0
+                    {
+                        self.world_animations.insert(
+                            0,
+                            WorldAnimation {
+                                animation: animation.clone(),
+                                start: frame,
+                                expire: frame + (seconds * 30.0) as u32,
+                                position: *position,
+                                rise: *rise,
+                            },
+                        );
+                    }
+                }
                 _ => {}
             }
         }
+        self.update_world_animations(frame);
         // VictoryConditions::update: each newly defeated player, after frame 1.
         if let Some(registry) = core.players() {
             for p in &registry.players {
@@ -449,6 +495,72 @@ pub fn drop(color: [u8; 4]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Local integration: a Ranger picks up a Supply Drop Zone crate. CrateCollide
+    /// reports its picker and CrateMoney, and InGameUI adds the MoneyPickUp world
+    /// animation for ExecuteAnimationTime (4 s), rising ExecuteAnimationZRise (15) a
+    /// second.
+    #[test]
+    fn stock_money_crate_pickup_plays_its_world_animation() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaInfantryRanger", 600.0),
+                object(2, 1000, "SupplyDropZoneCrate", 605.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        assert_eq!(
+            prepared
+                .control_bar
+                .crate_animations
+                .get("SupplyDropZoneCrate"),
+            Some(&("MoneyPickUp".to_owned(), 4.0, 15.0))
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut picked = None;
+        for _ in 0..10 {
+            player.single_step();
+            let core = player.world.core();
+            for n in core.notices() {
+                if let Notice::CrateCollected { picker, sound, .. } = n {
+                    picked = Some((*picker, *sound, core.tick()));
+                }
+            }
+            if picked.is_some() {
+                break;
+            }
+        }
+        let (picker, sound, at) = picked.expect("the Ranger picks up the crate");
+        assert_eq!((picker, sound), (1, Some("CrateMoney")));
+        let w = &player.in_game.world_animations;
+        assert_eq!(w.len(), 1);
+        assert_eq!(
+            (w[0].animation.as_str(), w[0].start, w[0].expire),
+            ("MoneyPickUp", at, at + 120)
+        );
+        let z = w[0].position[2];
+        for _ in 0..119 {
+            player.single_step();
+        }
+        let w = &player.in_game.world_animations;
+        assert_eq!(w.len(), 1);
+        assert!((w[0].position[2] - z - 119.0 * 0.5).abs() < 1e-3);
+        player.single_step();
+        assert!(player.in_game.world_animations.is_empty());
+    }
 
     fn bar() -> ControlBar {
         let mut bar = ControlBar::default();

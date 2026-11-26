@@ -149,6 +149,9 @@ impl Art {
         for icon in ICON_ANIMS {
             names.extend(Anim::of(bar, icon).map_or(vec![], |a| a.images));
         }
+        for (anim, ..) in bar.crate_animations.values() {
+            names.extend(Anim::of(bar, anim).map_or(vec![], |a| a.images));
+        }
         for map in [&bar.portraits, &bar.template_images, &bar.upgrade_images] {
             names.extend(map.values().map(String::as_str));
         }

@@ -926,6 +926,7 @@ impl World {
             })
             .collect();
         for (id, position, radius, data) in crates {
+            let template = self.object(id).map_or(0, |o| o.template);
             let picker = self.objects().find(|other| {
                 let (dx, dy) = (
                     other.position[0] - position[0],
@@ -943,6 +944,18 @@ impl World {
                 continue;
             };
             self.execute_crate(&data.kind, id, picker.0, picker.1);
+            // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
+            let sound = match data.kind {
+                CrateKind::Money { .. } => Some("CrateMoney"),
+                CrateKind::Heal => Some("CrateHeal"),
+                CrateKind::Veterancy { .. } => None,
+            };
+            self.notices.push(Notice::CrateCollected {
+                picker: picker.0,
+                template,
+                position,
+                sound,
+            });
             self.queue_destroy(id);
         }
     }
