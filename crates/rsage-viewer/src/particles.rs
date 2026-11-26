@@ -2683,32 +2683,52 @@ pub fn geometry(
                 vertices.extend([a0, a1, b1, a0, b1, b0]);
             }
         } else {
-            for p in &s.particles {
-                let c = view(p.pos);
-                // The uint8 angle of the point group's orientation table.
-                let q = ((p.angle * 255.0 / TAU) as i32 as u8) as f32 * TAU / 256.0;
-                let (sin, cos) = q.sin_cos();
-                let (x_axis, y_axis) = if t.ground_aligned {
-                    ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
-                } else {
-                    (right, up)
-                };
-                let corner = |x: f32, y: f32, uv: [f32; 2]| {
-                    let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
-                    Vertex {
-                        position: add(
+            // PointGroupClass::RenderVolumeParticle: a VOLUME_PARTICLE system draws
+            // OPTIMUM_VOLUME_PARTICLE_DEPTH (6) unattenuated copies, the t-th moved
+            // toward the camera by t * size * 0.1 / depth, where size is the first
+            // particle's (`*current_size`) for every particle.
+            let depth = if t.kind == Kind::VolumeParticle { 6 } else { 1 };
+            let first = s.particles.first().map_or(0.0, |p| p.size);
+            for layer in 0..depth {
+                let shift = layer as f32 * first * (0.1 / depth as f32);
+                for p in &s.particles {
+                    let c = view(p.pos);
+                    let c = if shift != 0.0 {
+                        add(
                             c,
-                            add(scale(x_axis, rx * p.size), scale(y_axis, ry * p.size)),
-                        ),
-                        uv,
-                        color: rgba(p),
-                    }
-                };
-                let q0 = corner(-0.5, 0.5, [0.0, 0.0]);
-                let q1 = corner(-0.5, -0.5, [0.0, 1.0]);
-                let q2 = corner(0.5, -0.5, [1.0, 1.0]);
-                let q3 = corner(0.5, 0.5, [1.0, 0.0]);
-                vertices.extend([q0, q1, q2, q0, q2, q3]);
+                            scale(
+                                normalize([eye[0] - c[0], eye[1] - c[1], eye[2] - c[2]]),
+                                shift,
+                            ),
+                        )
+                    } else {
+                        c
+                    };
+                    // The uint8 angle of the point group's orientation table.
+                    let q = ((p.angle * 255.0 / TAU) as i32 as u8) as f32 * TAU / 256.0;
+                    let (sin, cos) = q.sin_cos();
+                    let (x_axis, y_axis) = if t.ground_aligned {
+                        ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+                    } else {
+                        (right, up)
+                    };
+                    let corner = |x: f32, y: f32, uv: [f32; 2]| {
+                        let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
+                        Vertex {
+                            position: add(
+                                c,
+                                add(scale(x_axis, rx * p.size), scale(y_axis, ry * p.size)),
+                            ),
+                            uv,
+                            color: rgba(p),
+                        }
+                    };
+                    let q0 = corner(-0.5, 0.5, [0.0, 0.0]);
+                    let q1 = corner(-0.5, -0.5, [0.0, 1.0]);
+                    let q2 = corner(0.5, -0.5, [1.0, 1.0]);
+                    let q3 = corner(0.5, 0.5, [1.0, 0.0]);
+                    vertices.extend([q0, q1, q2, q0, q2, q3]);
+                }
             }
         }
         let end = vertices.len() as u32;
@@ -3828,6 +3848,49 @@ mod tests {
             assert!(frames < 50);
         }
         assert_eq!(frames, 10, "black at the second key, then gone");
+    }
+
+    /// Synthetic: RenderVolumeParticle draws a VOLUME_PARTICLE six times, each copy a
+    /// further size * 0.1 / 6 toward the camera.
+    #[test]
+    fn volume_particles_draw_six_layers_toward_the_camera() {
+        let t = Arc::new(template(&[
+            ("Shader", Value::Index(1)),
+            ("Type", Value::Index(4)),
+            ("Lifetime", toks("100 100")),
+            ("Size", toks("30 30")),
+            ("SizeRateDamping", toks("1 1")),
+            ("VelocityDamping", toks("1 1")),
+            ("AngularDamping", toks("1 1")),
+            ("BurstCount", toks("1 1")),
+            ("BurstDelay", toks("100 100")),
+            ("Color1", toks("R:255 G:255 B:255 0")),
+        ]));
+        let mut lib = Library::default();
+        lib.templates.insert("Test".into(), t);
+        lib.max_particles = 10;
+        let mut ps = Particles::new(Arc::new(lib));
+        ps.create("Test", true).unwrap();
+        let player = crate::playback::tests::playback();
+        let scene = Scene {
+            core: player.world.core(),
+            local: None,
+            reveal: true,
+        };
+        ps.update(&scene);
+        let size = ps.systems[0].particles[0].size;
+        let eye = [0.0, 0.0, 300.0];
+        let (vertices, _) = geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0);
+        assert_eq!(vertices.len(), 36);
+        let center = |k: usize| {
+            let (a, b) = (vertices[k * 6].position, vertices[k * 6 + 2].position);
+            [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0)
+        };
+        let moved = center(5)[2] - center(0)[2];
+        assert!(
+            (moved - 5.0 * size * 0.1 / 6.0).abs() < 1e-4,
+            "{moved} {size}"
+        );
     }
 
     /// Synthetic: a TILED segmented line tiles v once per point, spans u across its

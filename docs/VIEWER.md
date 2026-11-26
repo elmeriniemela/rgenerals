@@ -733,9 +733,17 @@ Approximations: presentation advances at logic-frame boundaries; random choices 
 a viewer-local generator. Tracers and lasers are camera-facing ribbons; streaks
 lack the StreakRenderer's intersection merging. Beam heights use the source's
 500-unit vertical segments. Missing model bones fall back to the object's origin.
+A VOLUME_PARTICLE system (the Microwave Tank's MicrowaveLenzflare) draws
+PointGroupClass::RenderVolumeParticle's six unattenuated copies, each a further
+first-particle size × 0.1 / 6 toward the camera
+(`particles::tests::volume_particles_draw_six_layers_toward_the_camera`).
 
-Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,
-particle priorities' LOD skipping, BoneFX modules, arbitrary script/map FX, crate FX,
+Not reached: DRAWABLE and SMUDGE (heat haze) particles (no stock system has either
+Type), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
+whose MinParticlePriority WEAPON_EXPLOSION skips nothing), script FX (no stock
+skirmish script creates any) and crate FX (Crate.ini comments out every ExecuteFX).
+BoneFX modules are not ported: only hazard cleanup streams, which a USA game never
+fires, and Mogadishu towers, absent from Tournament Desert, use them. Not ported:
 other factions' specialized draw modules, SuspendFXDelay (the stock toxin weapon),
 and textures missing from the install. Visual equivalence still requires user
 play-testing; headless tests do not assess the rendered appearance.
