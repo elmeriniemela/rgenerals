@@ -135,6 +135,134 @@ pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
         .is_some_and(|p| core.selection(p).contains(&actor.id));
     [if selected { 1.35 } else { 1.0 }; 3]
 }
+/// `TintEnvelope`: a color added to every light, attacking toward a peak, sustaining
+/// and decaying back to rest.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TintEnvelope {
+    current: [f32; 3],
+    peak: [f32; 3],
+    attack: [f32; 3],
+    decay: [f32; 3],
+    state: Envelope,
+    sustain: u32,
+    affect: bool,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Envelope {
+    #[default]
+    Rest,
+    Attack,
+    Sustain,
+    Decay,
+}
+/// `SUSTAIN_INDEFINITELY`.
+const SUSTAIN_INDEFINITELY: u32 = 0xffff_fffe;
+const FADE_RATE_EPSILON: f32 = 0.001;
+fn length(v: [f32; 3]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+impl TintEnvelope {
+    /// `play`: rates from the current color, then attack (or sustain when there).
+    pub fn play(&mut self, peak: [f32; 3], attack: u32, decay: u32, sustain: u32) {
+        self.peak = peak;
+        let a = 1.0 / attack.max(1) as f32;
+        self.attack = std::array::from_fn(|i| (peak[i] - self.current[i]) * a);
+        let d = -1.0 / decay.max(1) as f32;
+        self.decay = peak.map(|c| c * d);
+        self.state = Envelope::Attack;
+        self.sustain = sustain;
+        self.affect = true;
+        let delta: [f32; 3] = std::array::from_fn(|i| self.current[i] - peak[i]);
+        if length(delta) <= FADE_RATE_EPSILON {
+            self.state = Envelope::Sustain;
+        }
+    }
+    /// `release`: head back to normal.
+    pub fn release(&mut self) {
+        self.state = Envelope::Decay;
+    }
+    pub fn update(&mut self) {
+        match self.state {
+            Envelope::Rest => {
+                self.current = [0.0; 3];
+                self.affect = false;
+            }
+            Envelope::Decay => {
+                if length(self.decay) > length(self.current)
+                    || length(self.current) <= FADE_RATE_EPSILON
+                {
+                    self.state = Envelope::Rest;
+                    self.affect = false;
+                } else {
+                    self.current = std::array::from_fn(|i| self.current[i] + self.decay[i]);
+                    self.affect = true;
+                }
+            }
+            Envelope::Attack => {
+                let delta: [f32; 3] = std::array::from_fn(|i| self.current[i] - self.peak[i]);
+                if length(self.attack) > length(delta) || length(delta) <= FADE_RATE_EPSILON {
+                    self.state = if self.sustain > 0 {
+                        Envelope::Sustain
+                    } else {
+                        Envelope::Decay
+                    };
+                } else {
+                    self.current = std::array::from_fn(|i| self.current[i] + self.attack[i]);
+                    self.affect = true;
+                }
+            }
+            Envelope::Sustain => {
+                if self.sustain > 0 {
+                    self.sustain -= 1;
+                } else {
+                    self.release();
+                }
+            }
+        }
+    }
+    /// `getTintColor`: the color while effective.
+    pub fn color(&self) -> Option<[f32; 3]> {
+        self.affect.then_some(self.current)
+    }
+}
+/// `DARK_GRAY_DISABLED_COLOR`.
+const DISABLED_COLOR: [f32; 3] = [-0.5; 3];
+/// Each drawable's `m_colorTintEnvelope` with its TINT_STATUS_DISABLED edge, stepped
+/// once a logic frame (`Drawable::updateDrawable`; presentation only).
+#[derive(Debug, Default)]
+pub struct Tints(std::collections::HashMap<u32, (bool, TintEnvelope)>);
+impl Tints {
+    /// `Object::setDisabledUntil` sets TINT_STATUS_DISABLED for every disabled type but
+    /// HELD, SCRIPT_DISABLED and UNMANNED, and `clearDisabled` clears it once none is
+    /// left; the edge plays DARK_GRAY_DISABLED_COLOR over 30 frames or releases it.
+    pub fn step(&mut self, core: &rsage_sim::objects::World) {
+        let now = core.tick();
+        self.0.retain(|id, _| core.object(*id).is_some());
+        for o in core.objects() {
+            let d = o.disabled_types(now);
+            let disabled = d.underpowered || d.hacked || d.paralyzed || d.emp || d.subdued;
+            let entry = self.0.entry(o.actor.id).or_default();
+            if entry.0 != disabled {
+                if disabled {
+                    entry.1.play(DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+                } else {
+                    entry.1.release();
+                }
+                entry.0 = disabled;
+            }
+            entry.1.update();
+        }
+    }
+    pub fn color(&self, id: u32) -> [f32; 3] {
+        self.0
+            .get(&id)
+            .and_then(|(_, e)| e.color())
+            .unwrap_or([0.0; 3])
+    }
+    pub fn reset(&mut self) {
+        self.0.clear();
+    }
+}
 /// `Drawable::getSelectionColor` of a capture flash: TintEnvelope::play(color, 0, 4)
 /// reaches the saturated house color on its first update, holds one more while
 /// switching to decay, then loses a quarter per frame.
@@ -277,4 +405,33 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::CancelUnitCreate { production_id } => format!("CANCEL QUEUED #{production_id}"),
     };
     format!("T{} P{} {}", r.tick, r.player, body)
+}
+
+#[cfg(test)]
+mod tint_tests {
+    use super::*;
+    /// Synthetic: TintEnvelope attacks over 30 frames, sustains, then decays back.
+    #[test]
+    fn tint_envelope_attacks_sustains_and_decays() {
+        let mut e = TintEnvelope::default();
+        e.play(DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+        // The attack ends once the rest is shorter than a step (float sums may stop
+        // one step short), then sustains.
+        for _ in 0..31 {
+            e.update();
+        }
+        let peak = e.color().unwrap()[0];
+        assert!((peak + 0.5).abs() <= 1.0 / 60.0 + 1e-4, "{peak}");
+        for _ in 0..100 {
+            e.update();
+        }
+        assert_eq!(e.color().unwrap()[0], peak);
+        e.release();
+        e.update();
+        assert!((e.color().unwrap()[0] - peak - 1.0 / 60.0).abs() < 1e-4);
+        for _ in 0..40 {
+            e.update();
+        }
+        assert_eq!(e.color(), None);
+    }
 }

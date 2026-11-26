@@ -30,14 +30,11 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Particle Cannon charge-up states | `ParticleUplinkCannonUpdate` | [AIRCRAFT](AIRCRAFT.md#particle-cannon) |
 | Spectre targeting decals, banking and door animation, the gun's rendering | `SpectreGunshipUpdate` | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
-| Leaflet particles and the disabled (EMP) look | `LeafletDropBehavior` | [AIRCRAFT](AIRCRAFT.md#leaflet-drop) |
 | Patriot assistance lasers | `PatriotBinaryDataStream` | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Stealth opacity transitions and detection FX | `StealthUpdate` | [ATTACK](ATTACK.md#stealth) |
 | Particles: heat haze, volume depth layers, LOD skipping, BoneFX, script FX | `ParticleSystem`, `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
 | Audio: lock-on and cheer sounds, map ambient sounds | `AudioEventRTS` | [VIEWER](VIEWER.md#audio) |
-| Scorches left by the Particle Cannon beam | `ParticleUplinkCannonUpdate` | [TERRAIN](TERRAIN.md#scorch-marks) |
 | Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
 | Occluder stencil, alpha and additive decals | `W3DShadow`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |
 | Other maps' rendering | `W3DTerrainVisual` | [TERRAIN](TERRAIN.md#remaining-scope) |

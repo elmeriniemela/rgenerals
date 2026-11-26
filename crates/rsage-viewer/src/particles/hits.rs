@@ -13,6 +13,8 @@ pub struct Library {
     damage: HashMap<String, Vec<[Hit; 4]>>,
     armor: Vec<Vec<String>>,
     aircraft: Vec<(String, String, [f32; 3], String)>,
+    /// LeafletDropBehavior `LeafletFXParticleSystem` per template.
+    leaflets: Vec<String>,
 }
 impl Library {
     pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
@@ -91,6 +93,12 @@ impl Library {
                     .map(|m| m.module.fields.as_slice())
                     .unwrap_or_default()
             };
+            out.leaflets.push(
+                last(fields("LeafletDropBehavior"), "LeafletFXParticleSystem")
+                    .and_then(text)
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
             let heli = fields("HelicopterSlowDeathBehavior");
             let coord = last(heli, "AttachParticleLoc")
                 .map(reals)
@@ -223,5 +231,15 @@ impl Particles {
         }
         self.hit_times
             .retain(|id, _| scene.core.object(*id).is_some());
+        // LeafletDropBehavior::update: the first update attaches the leaflets once.
+        self.leaflets.retain(|id| scene.core.object(*id).is_some());
+        for o in scene.core.objects() {
+            let Some(name) = lib.hits.leaflets.get(o.template).filter(|n| !n.is_empty()) else {
+                continue;
+            };
+            if self.leaflets.insert(o.actor.id) {
+                self.attach(name, o.actor.id);
+            }
+        }
     }
 }

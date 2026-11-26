@@ -372,8 +372,9 @@ when `HeightDieUpdate` kills it 5 above the ground: `doDisableAttack` gives ever
 within AffectRadius (bounding sphere, from the canister's position) DISABLED_EMP for
 DisabledDuration. A disabled unit keeps its existing orders but does not run them;
 `Object::isMobile` rejects new move orders until recovery. Evidence:
-`aircraft::leaflet_drop_disables_enemies`. Not ported: the leaflet particle system and
-the visual EMP state.
+`aircraft::leaflet_drop_disables_enemies`. In the viewer the canister's first update
+attaches its LeafletFXParticleSystem, and disabled units darken as
+[VIEWER](VIEWER.md#playing) describes.
 
 ## Supply Drop Zone and crates
 
@@ -407,8 +408,11 @@ DoubleClickToFastDriveDelay, never overshooting; a disabled cannon ignores the c
 shroud is no destination (`ActionManager::canOverrideSpecialPowerDestination`); the click
 falls through to the other commands. Firing it
 from the shortcut bar selects the uplink, as for the Spectre. Script- and AI-fired beams walk the
-SwathOfDeath across the target. Subset: the charge-up states are presentation only and skipped
-(the power's own recharge gates it). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
+SwathOfDeath across the target. The charge-up statuses (CHARGING, PREPARING, ALMOST_READY, READY_TO_FIRE, then FIRING,
+POSTFIRE and PACKING) follow the power's ready frame less ReadyDelayTime, RaiseAntennaTime
+and BeginChargeTime; the logic publishes them with their sound loops, and the viewer draws
+their UNPACKING, DEPLOYED and PACKING antenna conditions and client effects
+([VIEWER](VIEWER.md#particles)). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
 from the `*_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` actions, which no skirmish script uses;
 they are not ported (milestone 8).
 

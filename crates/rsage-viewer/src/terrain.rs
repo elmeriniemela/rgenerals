@@ -2661,9 +2661,12 @@ impl View {
                 params,
                 environment: [[0.0; 4]; 13],
             };
+            // W3DScene: the tint and selection colors add to every light.
+            let flash = crate::presentation::selection_tint(player, actor.id);
+            let disabled = player.tints.color(actor.id);
             set_tint(
                 &mut instance,
-                crate::presentation::selection_tint(player, actor.id),
+                std::array::from_fn(|i| flash[i] + disabled[i]),
             );
             // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
             // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.

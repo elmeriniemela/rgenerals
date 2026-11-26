@@ -218,8 +218,11 @@ triangulation, flipped cells, border clipping and buffer limits. Local-integrati
 `stock_scorch_follows_a_cliff_cell_diagonal` checks a scorch over a stock cliff cell.
 The local-integration
 `stock_patriot_and_crusader_fire_explode_damage_and_kill` finds the Crusader's death
-scorch and the stock texture. Scorches from logic modules (`ParticleUplinkCannonUpdate`,
-`FirestormDynamicGeometryInfoUpdate`, `NeutronMissileSlowDeathUpdate`) are not ported.
+scorch and the stock texture. The Particle Cannon's beam adds TotalScorchMarks marks over its life, each of
+the beam's current radius times ScorchMarkScalar and a random SCORCH_1..4
+(`ParticleUplinkCannonUpdate::update`, drawn by `particles::special`). Scorches from other
+factions' logic modules (`FirestormDynamicGeometryInfoUpdate`,
+`NeutronMissileSlowDeathUpdate`) are not ported.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
 flip bit and custom edges; Tournament Desert has 4,105 flipped cells (including

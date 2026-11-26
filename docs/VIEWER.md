@@ -277,7 +277,12 @@ frame for RodsExtendTime (18 frames), then POWER_PLANT_UPGRADED holds its last f
 damage states, idle clips and ghosts are not ported. Per-object firing, movement and death
 clips follow the [condition state machine](MODELS.md#condition-models); weapon particles are under
 [Particles](#particles). The muzzle
-mesh appears on shots and health zero tints gray. Presented templates without a supported
+mesh appears on shots and health zero tints gray. A drawable disabled by anything but
+HELD, SCRIPT_DISABLED or UNMANNED (TINT_STATUS_DISABLED) plays its TintEnvelope to
+DARK_GRAY_DISABLED_COLOR over 30 frames and back over 30 once enabled, added to every
+light with the selection flash (local integration
+`stock_leaflets_attach_and_unpowered_patriot_darkens`; the other tint statuses belong to
+other factions). Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
 an error naming the template (and model for load failures). Supply docks and
 warehouses draw their W3DSupplyDraw crate pile beside the building, showing

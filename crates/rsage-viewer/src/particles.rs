@@ -1624,6 +1624,8 @@ pub struct Particles {
     traces: Vec<traces::Tracer>,
     pub shakes: Vec<([f32; 3], usize)>,
     hit_times: HashMap<u32, (rsage_sim::damage_types::DamageType, u32)>,
+    /// Leaflet Drop canisters whose `m_fxFired` is set.
+    leaflets: std::collections::HashSet<u32>,
     /// Per object and slot: the truck and tank draws' attached systems.
     vehicles: HashMap<(u32, usize), u32>,
 }
@@ -1647,6 +1649,7 @@ impl Particles {
             traces: vec![],
             shakes: vec![],
             hit_times: HashMap::new(),
+            leaflets: Default::default(),
             vehicles: HashMap::new(),
         }
     }
@@ -1667,6 +1670,7 @@ impl Particles {
         self.traces.clear();
         self.shakes.clear();
         self.hit_times.clear();
+        self.leaflets.clear();
     }
     /// `systems` stays in id order: `create` appends fresh ids and removal keeps order.
     fn index(&self, id: u32) -> Option<usize> {
@@ -3408,6 +3412,51 @@ mod tests {
             "{:?}",
             net(&player)
         );
+    }
+
+    /// Local integration: a Leaflet Drop canister attaches its LeafletFXParticleSystem
+    /// on its first frame, and an unpowered Patriot fades to DARK_GRAY_DISABLED_COLOR
+    /// over 30 frames (TINT_STATUS_DISABLED).
+    #[test]
+    fn stock_leaflets_attach_and_unpowered_patriot_darkens() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, z| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [600.0, 500.0, z],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaPatriotBattery", 0.0), object(2, "LeafletContainer", 300.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        player.single_step();
+        let ps = player.particles.as_ref().unwrap();
+        assert!(ps.systems.iter().any(|s| s.attached == Some(2)));
+        let mut tints = vec![];
+        for _ in 0..40 {
+            player.single_step();
+            tints.push(player.tints.color(1)[0]);
+        }
+        // The attack stops once the rest is shorter than one step (as the original's
+        // float sum may stop one step short), then sustains.
+        assert!(tints[0] < 0.0 && tints[0] > -0.1, "{tints:?}");
+        assert!(tints.windows(2).all(|w| w[1] <= w[0]), "{tints:?}");
+        assert!((tints[39] + 0.5).abs() <= 1.0 / 60.0 + 1e-4, "{tints:?}");
+        assert_eq!(tints[35], tints[39]);
     }
 
     /// Local integration: a flashbang clears the bunker, then the projectile's
