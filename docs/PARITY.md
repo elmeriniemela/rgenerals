@@ -23,12 +23,8 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| Camera tracking key (Shift+Ctrl+Alt+T) | `CommandMap.ini`, `LookAtXlat` | [VIEWER](VIEWER.md#playing) |
-| Over-unit icons: script emoticons and captions | `Drawable::drawEmoticon`, `drawCaption` | [VIEWER](VIEWER.md#stock-interface) |
-| The double-click guard hint | `InGameUI::setRadiusCursor` | [VIEWER](VIEWER.md#playing) |
 | W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | Radar: beacon pulses, contained objects, information, stealth and script radar events | `Radar`, `W3DRadar` | [VIEWER](VIEWER.md#stock-interface) |
-| Special power shortcut slide-in and select-all-of-type | `ControlBar` | [VIEWER](VIEWER.md#stock-interface) |
 | The game shell: the shell map, War School advice, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
 
 ## Presentation

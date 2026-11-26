@@ -29,6 +29,8 @@ pub struct Playback {
     pub bar_low: bool,
     /// ToggleControlBar (F9) hid ControlBarParent and the special power shortcuts.
     pub bar_hidden: bool,
+    /// The special power shortcut bar's slide-in (presentation only).
+    pub shortcut_slide: crate::scene::Slide,
     /// The sound sources of the ticks since the host last took them (presentation
     /// only).
     pub sounds: crate::sounds::Pending,
@@ -81,6 +83,7 @@ impl Playback {
             control_bar: prepared.control_bar,
             bar_low: false,
             bar_hidden: false,
+            shortcut_slide: Default::default(),
             world: prepared.initial.clone(),
             initial: prepared.initial,
             tick_limit: prepared.tick_limit,

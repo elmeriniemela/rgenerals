@@ -79,6 +79,10 @@ pub fn bar_offset(player: &Playback) -> f32 {
     }
 }
 
+/// The shortcut bar's slide offset to the right of its rest position.
+fn shortcut_offset(player: &Playback) -> f32 {
+    player.shortcut_slide.offset as f32
+}
 pub fn rect(w: &Window) -> [f32; 4] {
     let [x0, y0, x1, y1] = w.rect.map(|v| v as f32);
     [x0, y0, x1 - x0, y1 - y0]
@@ -271,7 +275,14 @@ pub fn hit_test(
     if player.bar_hidden {
         return None;
     }
-    for (index, shortcut) in crate::input::shortcut_slots(player).iter().enumerate() {
+    let slid = [cursor[0] - shortcut_offset(player), cursor[1]];
+    let shortcuts = if player.shortcut_slide.shown {
+        crate::input::shortcut_slots(player)
+    } else {
+        vec![]
+    };
+    for (index, shortcut) in shortcuts.iter().enumerate() {
+        let cursor = slid;
         if window(player, &shortcut.window).is_some_and(|w| inside(cursor, rect(w))) {
             return Some(Action::Shortcut(index));
         }
@@ -479,11 +490,16 @@ pub fn draw(hud: &Hud) -> Canvas {
         money(&mut c, hud, scheme.as_ref());
         power(&mut c, hud, scheme.as_ref());
     }
-    c.offset = [0.0; 2];
     let hud = original;
-    if !player.bar_hidden {
-        shortcuts(&mut c, hud, scheme.as_ref(), &mut tooltip);
+    if !player.bar_hidden && player.shortcut_slide.shown {
+        let slid = Hud {
+            cursor: [hud.cursor[0] - shortcut_offset(player), hud.cursor[1]],
+            ..*hud
+        };
+        c.offset = [shortcut_offset(player), 0.0];
+        shortcuts(&mut c, &slid, scheme.as_ref(), &mut tooltip);
     }
+    c.offset = [0.0; 2];
     if hud.generals {
         promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
     }
@@ -1632,6 +1648,89 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
         }
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, false));
+        }
+    }
+}
+
+/// The special power shortcut bar's AnimateWindowManager with one
+/// WIN_ANIMATION_SLIDE_RIGHT window (`ProcessAnimateWindowSlideFromRight`): it enters
+/// from a screen width to the right at 40 pixels a client frame, slowing by 0.67 a
+/// frame within 80 pixels of rest (never below 1), and leaves the same way reversed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    /// The bar's window is shown (`m_specialPowerShortcutParent` not hidden).
+    pub shown: bool,
+    /// The current x offset from the rest position, in layout pixels.
+    pub offset: i32,
+    velocity: f32,
+    reverse: bool,
+    finished: bool,
+}
+impl Default for Slide {
+    fn default() -> Self {
+        Self {
+            shown: false,
+            offset: 0,
+            velocity: 0.0,
+            reverse: false,
+            finished: true,
+        }
+    }
+}
+const SLIDE_SPEED: f32 = 40.0;
+const SLIDE_SLOW_DOWN: i32 = 80;
+const SLIDE_SLOW_RATIO: f32 = 0.67;
+impl Slide {
+    /// One client frame of `updateSpecialPowerShortcut` and the manager's update:
+    /// a valid bar under a shown control bar slides in when hidden; an invalid one
+    /// slides out once the last animation finished. Hiding the control bar hides it.
+    pub fn update(&mut self, valid: bool, bar_shown: bool) {
+        let width = WIDTH as i32;
+        if valid && !self.shown && bar_shown {
+            *self = Self {
+                shown: true,
+                offset: width,
+                velocity: -SLIDE_SPEED,
+                reverse: false,
+                finished: false,
+            };
+        } else if !valid && self.shown && self.finished {
+            self.velocity = -self.velocity;
+            self.reverse = true;
+            self.finished = false;
+        }
+        if !bar_shown {
+            self.shown = false;
+        }
+        if self.finished {
+            return;
+        }
+        self.offset += self.velocity as i32;
+        if !self.reverse {
+            if self.offset < 0 {
+                self.offset = 0;
+                self.finished = true;
+                return;
+            }
+            if self.offset <= SLIDE_SLOW_DOWN {
+                self.velocity *= SLIDE_SLOW_RATIO;
+            }
+            if self.velocity >= -1.0 {
+                self.velocity = -1.0;
+            }
+        } else {
+            if self.offset > width {
+                self.offset = width;
+                self.finished = true;
+                self.shown = false;
+                return;
+            }
+            if self.offset <= SLIDE_SLOW_DOWN {
+                self.velocity *= 2.0 - SLIDE_SLOW_RATIO;
+            } else {
+                self.velocity = SLIDE_SPEED;
+            }
+            self.velocity = self.velocity.min(SLIDE_SPEED);
         }
     }
 }
@@ -3107,6 +3206,36 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived: ProcessAnimateWindowSlideFromRight's entry from a screen width
+    /// away (40 a frame, slowing near rest) and its reversed exit, which hides the bar.
+    #[test]
+    fn shortcut_bar_slides_in_and_out() {
+        let mut slide = super::Slide::default();
+        slide.update(false, true);
+        assert!(!slide.shown);
+        slide.update(true, true);
+        assert_eq!((slide.shown, slide.offset), (true, 760));
+        let mut offsets = vec![];
+        for _ in 0..60 {
+            slide.update(true, true);
+            offsets.push(slide.offset);
+        }
+        assert_eq!((offsets[16], offsets[17]), (80, 54));
+        assert!(offsets.windows(2).all(|w| w[1] <= w[0]));
+        assert_eq!(*offsets.last().unwrap(), 0);
+        let mut frames = 0;
+        while slide.shown {
+            slide.update(false, true);
+            frames += 1;
+        }
+        assert_eq!(slide.offset, 800);
+        assert!(frames > 20 && frames < 40, "{frames}");
+        // Hiding the control bar hides the shortcuts; showing it slides them in again.
+        slide.update(true, false);
+        assert!(!slide.shown);
+        slide.update(true, true);
+        assert_eq!(slide.offset, 760);
+    }
     /// Synthetic rectangles: slider dragging clamps at both ends and the modal
     /// consumes clicks outside its controls.
     #[test]

@@ -130,6 +130,12 @@ struct App<'a> {
     shift: bool,
     ctrl: bool,
     alt: bool,
+    /// `InGameUI::m_cameraTrackingDrawable`: the camera follows the first selected
+    /// object until nothing is selected.
+    tracking: bool,
+    /// `m_duringDoubleClickAttackMoveGuardHintTimer` (UI frames) and its stashed
+    /// ground point: the double-click guard's fading GUARD_AREA decal.
+    guard_hint: Option<(u32, [f32; 3])>,
     /// The game's setup scenario (a file's, a save's or a replay's).
     source: serde_json::Value,
     /// TheRecorder's mode for this game.
@@ -752,6 +758,7 @@ impl App<'_> {
         {
             // CommandXlat MSG_MOUSE_LEFT_DOUBLE_CLICK: guard the spot (GUARDMODE_NORMAL).
             self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            self.guard_hint = Some((GUARD_HINT_FRAMES, position));
             self.last_click = None;
             return;
         }
@@ -838,6 +845,7 @@ impl App<'_> {
         {
             // CommandXlat MSG_MOUSE_RIGHT_DOUBLE_CLICK in the alternate scheme.
             self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            self.guard_hint = Some((GUARD_HINT_FRAMES, position));
             return;
         }
         if self.ctrl {
@@ -1331,6 +1339,12 @@ impl ApplicationHandler for App<'_> {
                         None
                     }
                     KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
+                    // TOGGLE_CAMERA_TRACKING_DRAWABLE sets tracking on; it never
+                    // toggles it off.
+                    KeyCode::KeyT if ctrl && shift && self.alt => {
+                        self.tracking = true;
+                        None
+                    }
                     KeyCode::KeyF if ctrl => {
                         if !input::selection(&self.player).is_empty() {
                             self.send(Message::CreateFormation);
@@ -1377,6 +1391,18 @@ impl ApplicationHandler for App<'_> {
                     self.transition_credit -= 1.0 / 30.0;
                     self.transitions.update(&mut self.windows);
                     self.ui_frame += 1;
+                    // ControlBar::update: the shortcut bar slides while any shortcut
+                    // power is owned (hasAnyShortcutSpecialPower).
+                    let valid = !input::shortcut_slots(&self.player).is_empty();
+                    let shown = !self.player.bar_hidden;
+                    self.player.shortcut_slide.update(valid, shown);
+                    // createCommandHint counts the guard hint down each client frame.
+                    if let Some((frames, _)) = &mut self.guard_hint {
+                        *frames -= 1;
+                        if *frames == 0 {
+                            self.guard_hint = None;
+                        }
+                    }
                 }
                 if self.quit_closing && self.transitions.finished() {
                     self.quit_closing = false;
@@ -1411,6 +1437,15 @@ impl ApplicationHandler for App<'_> {
                         edge(y < 6.0, y > render::HEIGHT - 6.0),
                     );
                 }
+                // GameClient::update: a tracking camera looks at the first selected
+                // object, and stops once the selection is empty.
+                if self.tracking {
+                    let first = input::selection(&self.player).first().copied();
+                    match first.and_then(|id| self.player.world.core().object(id)) {
+                        Some(o) => t.camera.set_look_at([o.position[0], o.position[1]]),
+                        None => self.tracking = false,
+                    }
+                }
                 if let Err(error) = t.update_actor_poses(&self.player) {
                     self.fail(event_loop, error);
                     return;
@@ -1442,6 +1477,8 @@ impl ApplicationHandler for App<'_> {
                     .is_some()
                 {
                     "Arrow"
+                } else if self.guard_hint.is_some() {
+                    "ForceAttackGround"
                 } else {
                     cursor::name(
                         &self.player,
@@ -1536,13 +1573,31 @@ impl ApplicationHandler for App<'_> {
                     self.laps.lap("geometry");
                     // The armed command's radius cursor follows the mouse
                     // (InGameUI::setRadiusCursor / handleRadiusCursor, RadiusDecal::update).
-                    if let Some((decal, radius, owner)) =
-                        input::radius_cursor(&self.player, &self.mode)
-                        && let Some(at) = input::ground(&self.terrain, &self.player, self.cursor)
-                    {
+                    // The guard hint's GUARD_AREA stays at its point, fading by a tenth
+                    // of its timer instead of throbbing.
+                    let hint = self.guard_hint.and_then(|(frames, at)| {
+                        let first = *input::selection(&self.player).first()?;
+                        let core = self.player.world.core();
+                        let decal = self.player.control_bar.radius_cursors.get("GUARD_AREA")?;
+                        let owner = core.object(first)?.actor.player;
+                        let radius = core.std_guard_range(first)?;
+                        Some((
+                            (decal, radius, owner),
+                            at,
+                            Some((frames as f32 * 0.1).min(1.0)),
+                        ))
+                    });
+                    let shown = hint.or_else(|| {
+                        let cursor = input::radius_cursor(&self.player, &self.mode)?;
+                        let at = input::ground(&self.terrain, &self.player, self.cursor)?;
+                        Some((cursor, at, None))
+                    });
+                    if let Some(((decal, radius, owner), at, fade)) = shown {
                         let core = self.player.world.core();
                         let [min, max] = decal.opacity;
-                        let alpha = particles::throb(core.tick(), min, max, decal.throb);
+                        let alpha = fade.unwrap_or_else(|| {
+                            particles::throb(core.tick(), min, max, decal.throb)
+                        });
                         let height = |x: f32, y: f32| {
                             core.terrain()
                                 .and_then(|t| t.sample(x, y).ok())
@@ -1653,6 +1708,8 @@ impl ApplicationHandler for App<'_> {
         }
     }
 }
+/// `triggerDoubleClickAttackMoveGuardHint`'s timer.
+const GUARD_HINT_FRAMES: u32 = 11;
 /// The key's lowercase letter.
 fn letter(code: KeyCode) -> Option<char> {
     use KeyCode::*;
@@ -2647,6 +2704,8 @@ impl<'a> Host<'a> {
             shift: false,
             ctrl: false,
             alt: false,
+            tracking: false,
+            guard_hint: None,
             source,
             recorder,
             save_load: None,

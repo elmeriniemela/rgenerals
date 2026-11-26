@@ -102,8 +102,9 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 A letter matching a visible command button is that button's hotkey first. Escape no
 longer cancels an armed command (a right click does, as in the original). Ctrl+B and
 Delete (beacons), Ctrl+C (cheer) and Backspace/Enter (chat) do nothing, as in the
-original outside network games (`isInMultiplayerGame`). Not ported: Shift+Ctrl+Alt+T
-(camera tracking).
+original outside network games (`isInMultiplayerGame`). Shift+Ctrl+Alt+T
+(TOGGLE_CAMERA_TRACKING_DRAWABLE) makes the camera look at the first selected object
+every frame (`GameClient::update`) until nothing is selected; the key only turns it on.
 
 The options menu's Alternate Mouse Setup checkbox (`m_useAlternateMouse`, off by default)
 picks the mouse scheme. The default scheme's left click on an object follows
@@ -204,7 +205,9 @@ An armed FIRE_WEAPON button with a weapon-radius type uses the first selected un
 weapon in its slot: PrimaryDamageRadius (ATTACK_DAMAGE_AREA), ScatterRadius plus
 ScatterTargetScalar (ATTACK_SCATTER_AREA, the Comanche's rocket pods) or
 ContinueAttackRange (ATTACK_CONTINUE_AREA, CLEARMINES), without weapon bonuses.
-Radar-window positions and the double-click guard hint are not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
+A double-click guard (`triggerDoubleClickAttackMoveGuardHint`) shows the ForceAttackGround
+cursor and the GUARD_AREA decal at the clicked point for ten client frames, its opacity a
+tenth of the remaining timer. Radar-window positions are not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: unported commands
 stay gray, a rising model stands in
@@ -445,7 +448,7 @@ height does not change with the stage.
 | ButtonIdleWorker | Enabled when a living local dozer is in AI_IDLE without a construction task; selects the next idle worker and centers the camera, cycling from the sole selected worker | `InGameUI` idle worker selection |
 | GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window | `W3DCommandBarGenExpDraw` |
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions; a hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
-| GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The slide-in animation and SELECT_ALL_UNITS_OF_TYPE shortcuts are not ported | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
+| GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The bar slides in from a screen width to the right (`animateSpecialPowerShortcut`, ProcessAnimateWindowSlideFromRight: 40 pixels a client frame, slowing by 0.67 within 80 of rest) when it becomes valid or the control bar is shown again, and slides out once no shortcut power is left; `scene::tests::shortcut_bar_slides_in_and_out` checks the steps. The USA set has no SELECT_ALL_UNITS_OF_TYPE button | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
 | ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
 | Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse` | `InGameUI` mouse-over, `Mouse::drawTooltip` |
 
@@ -567,7 +570,9 @@ over it, starting at the whole seconds left (at most its last frame) and steppin
 second. Both are 65% of the box wide, sized from the clock's frame, 5 pixels below the
 box's middle. Evidence: the `charge` expectation of
 `abilities::burton_timed_charge_counts_down_over_its_target` and `ui_art::tests`.
-Emoticons and captions are not drawn. A container's EXIT_CONTAINER buttons and
+Emoticons and captions are not drawn: in a skirmish only script actions that neither
+SkirmishScripts.scb nor MultiplayerScripts.scb uses set emoticons, and captions belong to
+network-game beacons. A container's EXIT_CONTAINER buttons and
 the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject`).
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
