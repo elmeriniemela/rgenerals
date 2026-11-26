@@ -48,7 +48,7 @@ pub struct Waypoint {
 }
 
 /// One TriggerInfo: the area index, isInside, entered and exited.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Info {
     area: usize,
     inside: bool,
@@ -57,7 +57,7 @@ struct Info {
 }
 
 /// Object's m_iPos, m_enteredOrExitedFrame and m_triggerInfo.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Flags {
     position: [i32; 2],
     entered_or_exited_frame: u32,

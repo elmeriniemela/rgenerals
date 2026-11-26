@@ -8,12 +8,12 @@ use rsage_compat::numeric::atan2;
 use std::f32::consts::PI;
 
 /// Host-prepared per-template inputs.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct ProjectileSpec {
     /// Pristine launch data of the template's first PRIMARY barrel.
     pub launch: Option<LaunchSpec>,
     /// The same for SECONDARY and TERTIARY projectile weapons.
-    #[serde(skip_serializing_if = "no_extra_launch")]
+    #[serde(default, skip_serializing_if = "no_extra_launch")]
     pub extra_launch: [Option<LaunchSpec>; 2],
     /// GeometryHeight (bounding sphere and center for radius damage).
     pub height: f32,
@@ -22,7 +22,7 @@ pub struct ProjectileSpec {
     #[serde(default)]
     pub barrels: [Barrels; 3],
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
 }
 
@@ -31,7 +31,7 @@ fn no_extra_launch(v: &[Option<LaunchSpec>; 2]) -> bool {
 }
 
 /// Projectile weapons enabled on a world: specs and the shells in flight.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub(super) specs: Vec<ProjectileSpec>,
     pub(super) bounds: Vec<proj::Bounds>,

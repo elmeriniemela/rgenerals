@@ -306,13 +306,14 @@ fn usa_tech_tree_unported_modules() {
     );
 }
 
-/// Determinism: two USA AIs on Tournament Desert reach the same checksum every 500
-/// frames whether the match runs fresh, again, or continues from a mid-match clone.
-/// Simulation trig is portable (`rsage_compat::numeric`), so the same holds on every
-/// host; the checksum values themselves are not pinned, since gameplay changes move
-/// them.
+/// Determinism and saves: two USA AIs on Tournament Desert reach the same checksum
+/// every 500 frames whether the match runs fresh, again, or continues from a mid-match
+/// save loaded into a freshly built world, and the continued match ends in the same
+/// saved state. Simulation trig is portable (`rsage_compat::numeric`), so the same
+/// holds on every host; the checksum values themselves are not pinned, since gameplay
+/// changes move them.
 #[test]
-fn skirmish_is_deterministic_across_runs_and_clones() {
+fn skirmish_is_deterministic_across_runs_and_saves() {
     let Some(vfs) = vfs() else { return };
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
@@ -332,21 +333,28 @@ fn skirmish_is_deterministic_across_runs_and_clones() {
         }
         sums
     };
-    let fresh = || {
+    let fresh = |scenario: &serde_json::Value| {
         rsage_scenario::load_value(vfs, scenario.clone())
             .unwrap()
             .initial
     };
-    let mut first = fresh();
+    let mut first = fresh(&scenario);
     let mut early = run(&mut first, 3000);
-    let mut clone = first.clone();
+    let saved = first.core().save();
     early.extend(run(&mut first, 6000));
-    let mut again = fresh();
+    let mut again = fresh(&scenario);
     assert_eq!(run(&mut again, 6000), early);
-    assert_eq!(run(&mut clone, 6000), early[6..]);
+    let mut loaded = fresh(&scenario).restore(&saved).unwrap();
+    assert_eq!(loaded.tick(), 3000);
+    assert_eq!(run(&mut loaded, 6000), early[6..]);
+    assert!(loaded.core().save() == first.core().save());
     assert_eq!(early.len(), 12);
     // The match moves: no two samples agree.
     assert!(early.windows(2).all(|w| w[0] != w[1]));
+    // A save only loads into the setup it was made with.
+    let mut other = scenario.clone();
+    other["skirmish"]["money"] = 5000.into();
+    assert!(fresh(&other).restore(&saved).is_err());
 }
 
 /// Source-derived: the human takes PlyrCivilian's music scripts. Ten seconds in, the

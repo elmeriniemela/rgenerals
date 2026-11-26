@@ -101,7 +101,7 @@ pub struct Fire {
     pub cancel_pre_attack: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Turret {
     data: Data,
     machine: Machine,

@@ -337,7 +337,7 @@ impl Definition {
             && (0.000001..=99_999.0).contains(&self.wander_length)
     }
 }
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct Snapshot {
     pub wheels: Option<WheelState>,
     pub angle_offset: f32,
@@ -349,7 +349,7 @@ pub struct Snapshot {
     /// -1 negative, 0 none (including final partial turn), +1 positive.
     pub turning: i32,
 }
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct WheelState {
     pub braking_factor: f32,
     pub moving_backwards: bool,
@@ -359,7 +359,7 @@ pub struct WheelState {
     pub rotation: Option<[f32; 2]>,
     pub angle_bits: u32,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Locomotor {
     definition: Definition,
     state: Snapshot,
@@ -383,7 +383,7 @@ pub struct Locomotor {
 }
 /// `Locomotor::m_maxSpeed`/`m_maxAccel`/`m_maxTurnRate` (BIGNUM when unset), the
 /// PRECISE_Z_POS flag and the transform's X column (the heading).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ThrustState {
     pub heading: [f32; 3],
     pub max_speed: f32,

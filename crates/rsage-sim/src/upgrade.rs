@@ -100,7 +100,7 @@ pub enum Effect {
 }
 
 /// `Player::m_upgradesCompleted` and `m_upgradesInProgress`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PlayerState {
     pub completed: BTreeSet<String>,
     pub in_production: BTreeSet<String>,

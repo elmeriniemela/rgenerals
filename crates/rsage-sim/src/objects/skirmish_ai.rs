@@ -56,7 +56,7 @@ pub struct Setup {
     pub base_defense: Option<String>,
 }
 /// BuildListInfo.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Entry {
     pub template: String,
     pub location: [f32; 3],
@@ -78,7 +78,7 @@ impl Entry {
     }
 }
 /// AISkirmishPlayer (with the Player flags it reads).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Player {
     pub player: u32,
     pub build_list: Vec<Entry>,
@@ -102,12 +102,11 @@ pub struct Player {
     base_defense: Option<String>,
     pub defenses: defense::Defenses,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct System {
     pub rules: Rules,
     pub players: Vec<Player>,
     /// Per template: PlacementViewAngle.
-    #[serde(skip)]
     angles: Arc<[f32]>,
 }
 

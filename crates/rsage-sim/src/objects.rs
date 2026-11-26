@@ -1295,7 +1295,7 @@ pub struct Scenario {
     pub players: Option<crate::players::Registry>,
 }
 /// Object::adjustModelConditionForWeaponStatus / WeaponSetConditionType.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum WeaponCondition {
     #[default]
     None,
@@ -1307,7 +1307,7 @@ pub enum WeaponCondition {
 fn no_lift(z: &f32) -> bool {
     *z == 0.0
 }
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Conditions {
     pub attacking: bool,
     pub aiming: bool,
@@ -1331,7 +1331,7 @@ pub struct Conditions {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jet_exhaust: bool,
     /// JetAIUpdate's drawable instance matrix: a local Z lift up to MinHeight.
-    #[serde(skip_serializing_if = "no_lift")]
+    #[serde(default, skip_serializing_if = "no_lift")]
     pub instance_z: f32,
     /// JetAIUpdate/SpectreGunshipUpdate friend_enableAfterburners events.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1373,7 +1373,7 @@ pub struct Boundary {
     pub object: u32,
     pub note: Cow<'static, str>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Object {
     pub actor: Actor,
     /// Index into the player registry's teams (None without host players).
@@ -1416,6 +1416,7 @@ pub struct Object {
     /// last `attemptHealing` that added health, which the healing icon reads.
     last_healing_frame: u32,
     /// SpecialPowerCompletionDie::setCreator: set once (None: not yet set).
+    #[serde(with = "crate::nested_option")]
     power_creator: Option<Option<u32>>,
     /// OBJECT_STATUS_SOLD.
     sold: bool,
@@ -1642,7 +1643,7 @@ pub const LOCOMOTORSET_SUPERSONIC: u8 = 6;
 pub const LOCOMOTORSET_SLUGGISH: u8 = 7;
 /// JetAIUpdate's ALLOW_AIR_LOCO, HAS_PRODUCER_LOCATION and HAS_PENDING_COMMAND
 /// (m_mostRecentCommand) flags.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 struct JetFlags {
     allow_air_loco: bool,
     has_producer_location: bool,
@@ -1661,7 +1662,7 @@ struct JetFlags {
     resume: Option<(JetCommand, CommandSource)>,
 }
 /// The ported commands a jet can hold as pending.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum JetCommand {
     MoveTo([f32; 3]),
     /// AICMD_FOLLOW_PATH_APPEND (MSG_ADD_WAYPOINT).
@@ -1684,7 +1685,7 @@ pub(super) enum JetCommand {
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 struct SlotState {
     ammo: u32,
     ready_at: u32,
@@ -1709,7 +1710,7 @@ impl SlotState {
         })
     }
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct ModuleRef {
     pub object: u32,
     pub slot: usize,
@@ -1981,14 +1982,16 @@ pub struct Shot {
     pub barrel: u32,
     pub target: [f32; 3],
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct World {
     /// Host-derived players and teams (skirmish worlds).
+    #[serde(skip)]
     players: Option<Arc<crate::players::Registry>>,
     objects: Vec<Option<Object>>,
     /// GameLogic::m_objVector: object ID -> index into `objects`.
     lookup: Vec<Option<u32>>,
     next_object_id: u32,
+    #[serde(skip)]
     templates: Arc<[ThingTemplate]>,
     scheduler: scheduler::Scheduler,
     module_refs: Vec<ModuleRef>,
@@ -2015,16 +2018,23 @@ pub struct World {
     partition_cell_size: f32,
     /// Per template: max height above position, center offset and attack
     /// line-of-sight requirement (movement).
+    #[serde(skip)]
     attack_geometry: Arc<[(f32, f32, bool)]>,
     /// Per template: has a movement spec (AI objects of it are ground movers).
+    #[serde(skip)]
     movers: Arc<[bool]>,
+    #[serde(skip)]
     move_priorities: Arc<[i32]>,
+    #[serde(skip)]
     group_config: GroupConfig,
     /// `AI::m_nextFormationID`.
     next_formation_id: u32,
+    #[serde(skip)]
     collide_config: CollideConfig,
+    #[serde(skip)]
     ai_config: AiConfig,
     construction: Option<crate::construction::System>,
+    #[serde(skip)]
     retained: RetainedSpecs,
     production: Option<crate::production::System>,
     /// Supply docks and manager lists; interior mutability lets AI callbacks that
@@ -2033,13 +2043,18 @@ pub struct World {
     supply_enabled: bool,
     projectiles: Option<projectile::System>,
     /// This frame's `FXList::doFXObj`/`doFXPos` calls from death modules.
+    #[serde(skip)]
     effects: Vec<Effect>,
     /// This frame's weapon shots, for the client's FireFX.
+    #[serde(skip)]
     shots: Vec<Shot>,
     /// This frame's client feedback started by logic code (sounds, EVA).
+    #[serde(skip)]
     notices: Vec<Notice>,
     /// This frame's body damage state changes.
+    #[serde(skip)]
     transitions: Vec<Transition>,
+    #[serde(skip)]
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
     /// `DeliverPayloadAIUpdate`s and `ParachuteContain`s in flight.
@@ -2082,8 +2097,10 @@ pub struct World {
     /// Damage events raised inside death callbacks (which have no event sink),
     /// emitted at the end of the frame in order.
     deferred_events: Vec<Event>,
+    #[serde(skip)]
     boundaries: Vec<Boundary>,
     /// Stub module names already recorded as a boundary (once per name).
+    #[serde(skip)]
     stubs_reached: BTreeSet<String>,
     /// TheScriptEngine's lists, counters and flags once enabled.
     scripts: Option<Box<crate::scripts::Engine>>,
@@ -2094,11 +2111,14 @@ pub struct World {
     teams: Option<Box<crate::teams::System>>,
     /// ThePolygonTriggerListPtr once enabled, and
     /// GameLogic::m_frameObjectsChangedTriggerAreas.
+    #[serde(skip)]
     trigger_areas: Option<Arc<[crate::triggers::TriggerArea]>>,
     triggers_changed: u32,
     /// ScriptEngine `m_frameObjectCountChanged` (notifyOfObjectCreationOrDestruction).
     object_count_changed: u32,
+    #[serde(skip)]
     body_rules: body::BodyRules,
+    #[serde(skip)]
     waypoints: Arc<[crate::triggers::Waypoint]>,
 }
 
@@ -5085,6 +5105,35 @@ impl World {
     }
     pub fn tick(&self) -> u32 {
         self.tick
+    }
+    /// A saved game (GameState's snapshot, in rsage's own format): the world's live
+    /// state between frames. The setup catalogs are not saved; `restore` takes them
+    /// from a world freshly built from the same setup.
+    pub fn save(&self) -> String {
+        serde_json::to_string(self).expect("world state serializes")
+    }
+    /// Loads a `save` of a world built from the same setup as this fresh one.
+    pub fn restore(&self, saved: &str) -> Result<Self, String> {
+        let mut w: Self = serde_json::from_str(saved).map_err(|e| e.to_string())?;
+        if w.config_crc != self.config_crc {
+            return Err("the save was made with another setup".into());
+        }
+        w.players = self.players.clone();
+        w.templates = self.templates.clone();
+        w.attack_geometry = self.attack_geometry.clone();
+        w.movers = self.movers.clone();
+        w.move_priorities = self.move_priorities.clone();
+        w.group_config = self.group_config;
+        w.collide_config = self.collide_config;
+        w.ai_config = self.ai_config;
+        w.retained = self.retained.clone();
+        w.veterancy = self.veterancy.clone();
+        w.body_rules = self.body_rules;
+        w.waypoints = self.waypoints.clone();
+        w.trigger_areas = self.trigger_areas.clone();
+        w.boundaries = self.boundaries.clone();
+        w.stubs_reached = self.stubs_reached.clone();
+        Ok(w)
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
     /// for armed templates (every set shares the geometry), else from the partition.

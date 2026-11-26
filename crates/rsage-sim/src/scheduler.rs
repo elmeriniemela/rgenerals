@@ -18,7 +18,7 @@ pub enum Phase {
 /// Stable slot identity; unlike a heap index it survives rebalancing/removal.
 pub type Handle = usize;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Module {
     priority: u32,
     phase: Phase,
@@ -42,7 +42,7 @@ impl Module {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Scheduler {
     modules: Vec<Module>,
     heap: Vec<Handle>,

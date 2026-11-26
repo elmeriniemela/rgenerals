@@ -22,7 +22,7 @@ const ENEMY_SCAN_RATE: u32 = 30;
 const LOOK_AHEAD: usize = 5;
 
 /// One AIFollowWaypointPathState instance (moveAsGroup).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Follow {
     st: MoveState,
     current: Option<usize>,
@@ -46,7 +46,7 @@ impl Follow {
     }
 }
 /// AIHuntState: the AIAttackThenIdleStateMachine and its scan time.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Hunt {
     pub machine: Option<Machine>,
     /// The nested machine's goal object.

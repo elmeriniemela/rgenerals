@@ -57,4 +57,4 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
-| rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
+| rsage saves/replays, LAN/direct IP | Partial: headless saves and session replays | S, L | [VIEWER](VIEWER.md#saves) |

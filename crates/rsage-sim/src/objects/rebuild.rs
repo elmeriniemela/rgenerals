@@ -3,7 +3,7 @@
 use super::*;
 
 /// `RebuildHoleBehavior`'s runtime fields.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Hole {
     /// The structure's template and `m_spawnerObjectID`.
     pub rebuild: Option<String>,

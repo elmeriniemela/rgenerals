@@ -45,7 +45,7 @@ pub struct Spec {
     #[serde(default)]
     pub attack_common_target: bool,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Rules {
     pub seconds: f32,
     pub poor_rate: f32,
@@ -56,7 +56,7 @@ pub struct Rules {
     pub attack_priority_distance: f32,
 }
 /// AttackPriorityInfo: a script-named set of per-template attack priorities.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct AttackPriority {
     pub name: String,
     pub default: i32,
@@ -72,7 +72,7 @@ impl AttackPriority {
             .unwrap_or(self.default)
     }
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Instance {
     pub prototype: usize,
     pub active: bool,
@@ -93,7 +93,7 @@ pub struct Instance {
     pub recruitable: Option<bool>,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Hooks {
     /// m_curUnits.
     pub units: i32,
@@ -102,12 +102,12 @@ pub struct Hooks {
     /// m_wasIdle.
     pub was_idle: bool,
 }
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct ConditionCopy {
     pub checked: bool,
     pub script: Option<Script>,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct System {
     pub specs: Vec<Spec>,
     pub rules: Rules,

@@ -11,7 +11,7 @@ pub struct Data {
     pub scan_range: f32,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     target: Option<u32>,
     next_scan: u32,

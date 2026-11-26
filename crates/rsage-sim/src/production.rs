@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The ported ExitInterface implementations.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub enum Exit {
     /// SupplyCenterProductionExitUpdate.
     SupplyCenter,
@@ -20,7 +20,7 @@ pub enum Exit {
 }
 
 /// QueueProductionExitUpdateModuleData beyond the create and natural rally points.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 pub struct QueueExit {
     /// ExitDelay in frames.
     pub delay: u32,
@@ -38,7 +38,7 @@ pub const DOOR_COUNT: usize = 4;
 
 /// ParkingPlaceBehaviorModuleData plus the airfield model's pristine bones (model
 /// space; angles are Z rotations).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct ParkingSpec {
     /// HeliPark01, where PRODUCED_AT_HELIPAD aircraft appear.
     pub heli_park: Option<([f32; 3], f32)>,
@@ -51,7 +51,7 @@ pub struct ParkingSpec {
     pub heal_amount: f32,
 }
 /// One parking space's bones: RunwayNParkMHan, RunwayNParkingM, RunwayNPrepM.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Space {
     pub hangar: [f32; 3],
     pub hangar_angle: f32,
@@ -61,7 +61,7 @@ pub struct Space {
     pub runway: usize,
 }
 /// ParkingPlaceBehavior's runtime spaces and runways.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Parking {
     /// (m_objectInSpace (0 = none), m_reservedForExit) per space.
     pub spaces: Vec<(u32, bool)>,
@@ -88,7 +88,7 @@ pub struct PpInfo {
 }
 
 /// ProductionUpdateModuleData door timing, in frames.
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, serde::Deserialize)]
 pub struct Doors {
     /// NumDoorAnimations.
     pub count: u32,
@@ -98,7 +98,7 @@ pub struct Doors {
 }
 /// ProductionUpdate's DoorInfo: frames the door opened, started waiting open, started
 /// closing, and m_holdOpen.
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Serialize, serde::Deserialize)]
 pub struct Door {
     pub opened: u32,
     pub wait_open: u32,
@@ -108,7 +108,7 @@ pub struct Door {
 
 /// Host-extracted module data of one producer template. Producers with several door
 /// animations or any other exit module are not representable.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Spec {
     pub exit: Exit,
     pub doors: Option<Doors>,
@@ -126,7 +126,7 @@ pub struct Spec {
 }
 
 /// ProductionEntry for a unit.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Entry {
     pub id: u32,
     pub template: usize,
@@ -147,14 +147,14 @@ impl Entry {
 
 /// Read-only phase at ProductionUpdate's publication point, before queue progress.
 /// This observation does not drive production and is excluded from its checksum.
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Serialize, serde::Deserialize)]
 pub struct Phase {
     pub active: bool,
     pub complete: bool,
     pub doors: [Door; DOOR_COUNT],
 }
 /// One ProductionUpdate's queue.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Queue {
     pub phase: Phase,
     pub entries: Vec<Entry>,
@@ -169,7 +169,7 @@ pub struct Queue {
     /// InitialBurst exits already used (m_currentBurstCount counts down from it).
     pub bursts_used: u32,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub specs: Arc<[Option<Spec>]>,
     /// Producer object -> its queue.

@@ -26,7 +26,7 @@ pub const CIRCLING_DEAD_AIRFIELD: u32 = 1013;
 const HOW_OFTEN_TO_CHECK: i32 = 30;
 
 /// JetAIUpdate's per-object state used by the ported jet states.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Jet {
     pub needs_runway: bool,
     pub helipad: bool,
@@ -58,7 +58,7 @@ pub struct Jet {
     pub heli_path: [[f32; 3]; 2],
     pub heli_index: usize,
 }
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct Pause {
     pub when: u32,
     pub when_transfer: u32,

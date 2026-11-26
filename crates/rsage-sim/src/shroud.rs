@@ -13,7 +13,7 @@ pub enum Status {
 }
 
 /// One `SightingInfo`: a reveal to undo (`m_data` is the frame it expires).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sighting {
     pub center: [f32; 2],
     pub radius: f32,
@@ -21,7 +21,7 @@ pub struct Sighting {
     pub expires: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Shroud {
     counts: [i32; 2],
     /// The partition's 1 / cell size and low corner (`worldToCell`, `worldToCellDist`).

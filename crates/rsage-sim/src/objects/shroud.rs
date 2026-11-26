@@ -5,7 +5,7 @@ use super::*;
 use crate::shroud::Status;
 
 /// One `m_partitionLastLook` / `m_partitionRevealAllLastLook`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Look {
     center: [f32; 2],
     radius: f32,

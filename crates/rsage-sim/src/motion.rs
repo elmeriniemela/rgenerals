@@ -37,7 +37,7 @@ pub struct Ctx<'a> {
     pub allies_depth: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalType {
     None,
@@ -85,7 +85,7 @@ pub struct Snapshot {
     pub path_timestamp: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Motion {
     pub mover: Mover,
     /// m_locomotorGoalData.x for an ANGLE goal.
@@ -1145,7 +1145,7 @@ pub struct AttackTarget {
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct MoveState {
     pub goal: [f32; 3],
     path_goal: [f32; 3],
@@ -1328,12 +1328,12 @@ impl Repath for OutOfTheWayRepath {
 }
 
 /// AIAttackApproachTargetState (attacking an object, non-turret, non-contact weapon) with its own AIInternalMoveToState instance.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Approach {
     st: MoveState,
     fields: ApproachFields,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct ApproachFields {
     prev_victim: [f32; 3],
     approach_timestamp: u32,
@@ -1478,7 +1478,7 @@ impl Approach {
 }
 
 // AIFollowPathState: its internal move state and retry counter persist between commands.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Follow {
     st: MoveState,
     index: usize,
@@ -1631,7 +1631,7 @@ impl Follow {
         m.mover.can_path_through_units = false;
     }
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tighten {
     st: MoveState,
     repaths: i32,

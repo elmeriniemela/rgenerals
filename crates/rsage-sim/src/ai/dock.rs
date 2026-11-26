@@ -27,7 +27,7 @@ const LOGICFRAMES_PER_SECOND: u32 = 30;
 const CELL: f32 = 10.0;
 
 /// The per-state fields of one AIDockMachine.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Data {
     approach_position: i32,
     approach: MoveState,
@@ -39,7 +39,7 @@ pub(super) struct Data {
     enter_frame: u32,
     next_action_frame: u32,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Run {
     machine: Machine,
     data: Data,

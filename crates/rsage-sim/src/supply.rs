@@ -99,7 +99,7 @@ pub fn to_world(p: [f32; 3], angle: f32, v: [f32; 3]) -> [f32; 3] {
 }
 
 /// SupplyTruckAIUpdate's carried state.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Truck {
     pub spec: TruckSpec,
     pub boxes: i32,
@@ -149,7 +149,7 @@ impl Truck {
 }
 
 /// One dock module with its owning object's fixed transform.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Dock {
     pub spec: Arc<DockSpec>,
     pub position: [f32; 3],
@@ -392,7 +392,7 @@ impl Dock {
 /// Every player's ResourceGatheringManager receives the same registrations
 /// (`SupplyCenterCreate`/`SupplyWarehouseCreate` add to each player), so one pair
 /// of lists serves all.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Hub {
     /// GlobalData ValuePerSupplyBox.
     pub box_value: u32,
@@ -404,7 +404,7 @@ pub struct Hub {
     pub stages: BTreeMap<u32, DockStage>,
 }
 /// The DOCKING_* model conditions DockUpdate sets on both the dock and the docker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DockStage {
     /// onEnterReached: DOCKING_BEGINNING and DOCKING.
     Beginning,

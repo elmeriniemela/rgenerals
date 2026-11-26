@@ -3,7 +3,7 @@
 use super::*;
 
 /// The `VictoryConditions` singleton's state once enabled.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Victory {
     /// `m_players`: the cached participants, in player index order.
     players: Vec<u32>,

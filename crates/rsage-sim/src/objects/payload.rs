@@ -10,7 +10,7 @@ use crate::projectile as proj;
 use std::f32::consts::PI;
 
 /// `DeliverPayloadStateMachine`'s states.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 enum State {
     Approach,
     Delivering,
@@ -32,7 +32,7 @@ enum Step {
 }
 
 /// One transport's `DeliverPayloadAIUpdate`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Flight {
     data: Arc<Delivery>,
     move_to: [f32; 3],
@@ -50,7 +50,7 @@ pub(super) struct Flight {
     facing: [f32; 3],
 }
 /// DeliverPayloadAIUpdate's m_diveState.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Dive {
     Pre,
     Diving,
@@ -68,7 +68,7 @@ pub struct ParachuteData {
     pub attach: [f32; 3],
 }
 /// One `ParachuteContain`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Parachute {
     pub(super) rider: u32,
     start_z: Option<f32>,
@@ -118,7 +118,7 @@ pub struct TempWeapon {
     pub anti: u32,
 }
 /// A temp weapon to fire at the end of the frame's updates.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct PendingBlast {
     weapon: String,
     source: u32,
@@ -172,7 +172,7 @@ impl CannonData {
     }
 }
 /// ParticleUplinkCannonUpdate's logical status for client effects and sound.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum CannonStatus {
     #[default]
     Idle,
@@ -185,7 +185,7 @@ pub enum CannonStatus {
     Packing,
 }
 /// One firing: frames of the beam's life, its aim and current ground point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Beam {
     pub target: [f32; 3],
     pub birth: u32,
@@ -198,7 +198,7 @@ pub struct Beam {
 }
 /// A player-driven beam's `m_overrideTargetDestination` and its last two
 /// driving-click frames.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Driving {
     pub destination: [f32; 3],
     pub last_click: u32,
@@ -225,7 +225,7 @@ pub struct FireSpreadData {
     pub range: f32,
 }
 /// `FlammableStatusType` and the frames around it; `burned` is OBJECT_STATUS_BURNED.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FlameState {
     pub aflame: bool,
     pub burned: bool,

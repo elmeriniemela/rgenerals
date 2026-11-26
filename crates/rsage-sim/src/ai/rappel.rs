@@ -2,7 +2,7 @@
 //! see docs/LICENSE.md and docs/NOTICE.md.
 use super::*;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Rappel {
     building: bool,
     dest_z: f32,

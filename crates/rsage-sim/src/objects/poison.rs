@@ -5,7 +5,7 @@ use super::*;
 
 /// `m_poisonDamageFrame`, `m_poisonOverallStopFrame`, `m_poisonDamageAmount` and
 /// `m_deathType` (zero frames: not poisoned).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Poison {
     damage_frame: u32,
     stop_frame: u32,

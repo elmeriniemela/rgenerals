@@ -17,7 +17,7 @@ pub struct Setup {
     pub players: Vec<PlayerSetup>,
     pub shroud_disabled: bool,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Spec {
     pub geometry: Geometry,
     pub height: f32,
@@ -41,7 +41,7 @@ pub struct Spec {
     pub exit_width: f32,
     pub bib_width: f32,
 }
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, serde::Deserialize)]
 pub struct Rules {
     pub height_variation: f32,
     pub edge_distance: f32,
@@ -54,7 +54,7 @@ pub struct Rules {
     #[serde(default)]
     pub sell_percentage: f32,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Player {
     pub money: u32,
     pub production: i32,
@@ -66,7 +66,7 @@ pub struct Player {
     /// `Player::m_radarDisabled`: set by a power brown-out.
     pub radar_disabled: bool,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Site {
     pub producer: u32,
     pub builder: u32,
@@ -77,14 +77,14 @@ pub struct Site {
     pub partial: bool,
     pub complete_frame: Option<u32>,
 }
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, serde::Deserialize)]
 pub enum Stage {
     Idle,
     Pick,
     Move,
     Action,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Task {
     pub target: u32,
     pub order_frame: u32,
@@ -97,7 +97,7 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repair: bool,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Report {
     pub players: BTreeMap<u32, Player>,
     pub sites: BTreeMap<u32, Site>,
@@ -105,10 +105,10 @@ pub struct Report {
     /// primary machine works on.
     pub tasks: BTreeMap<u32, Task>,
     /// The dozer's other pending task (`m_task`), taken up when the first is done.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending: BTreeMap<u32, Task>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub specs: std::sync::Arc<[Spec]>,
     pub rules: Rules,

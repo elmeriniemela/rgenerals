@@ -31,14 +31,14 @@ pub struct Data {
     pub strafe_effect: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, serde::Deserialize)]
 enum State {
     Inserting,
     Orbiting,
     Departing,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub(super) struct Run {
     state: State,
     center: [f32; 3],

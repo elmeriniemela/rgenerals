@@ -16,7 +16,7 @@ pub struct PointDefenseData {
     pub scan_range: f32,
 }
 /// The tracked target and the scan and shot countdowns.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct PointDefense {
     target: Option<u32>,
     next_scan: u32,

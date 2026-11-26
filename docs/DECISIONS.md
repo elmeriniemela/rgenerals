@@ -122,6 +122,6 @@
   viewer, so every host computes the same state. `rsage-compat`'s pinned values (RNG
   streams, CRC and XferCRC, x87 conversions, INI scanning, trig bits) fix the
   primitives replays depend on, and
-  `skirmish::skirmish_is_deterministic_across_runs_and_clones` checks that a stock AI
-  match repeats and resumes from a clone; whole-world checksum values stay unpinned
+  `skirmish::skirmish_is_deterministic_across_runs_and_saves` checks that a stock AI
+  match repeats and resumes from a save; whole-world checksum values stay unpinned
   (D28).

@@ -34,7 +34,7 @@ impl Rules {
     }
 }
 /// `Player::m_rankLevel` and the fields around it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct PlayerRank {
     pub level: i32,
     pub skill_points: i32,

@@ -11,12 +11,12 @@ pub const INVALID: u32 = 999999;
 pub const EXIT_SUCCESS: u32 = 9998;
 pub const EXIT_FAILURE: u32 = 9999;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Transition {
     pub condition: u32,
     pub destination: u32,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Definition {
     pub id: u32,
     pub success: u32,
@@ -31,13 +31,13 @@ pub trait Bindings {
     fn exit(&mut self, state: u32);
     fn condition(&mut self, state: u32, condition: u32) -> bool;
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub current: Option<u32>,
     pub sleep_till: u32,
     pub initialized: bool,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Machine {
     definitions: Arc<[Definition]>,
     state: Snapshot,

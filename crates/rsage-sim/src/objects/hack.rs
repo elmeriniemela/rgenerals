@@ -17,14 +17,14 @@ pub struct HackData {
     pub xp: i32,
 }
 /// `HackInternetStateMachine`'s states.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     Unpacking,
     Hacking,
     Packing,
 }
 /// The running hack state and `m_pendingCommand`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hacking {
     pub stage: Stage,
     pub frames: u32,

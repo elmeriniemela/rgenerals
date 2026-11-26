@@ -28,14 +28,14 @@ impl Geometry {
             .all(|v| v.is_finite() && (0.0..=10_000.0).contains(v))
     }
 }
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct Config {
     pub lo: [f32; 2],
     pub hi: [f32; 2],
     pub cell_size: f32,
     pub counts: [i32; 2],
 }
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct Entry {
     pub id: u32,
     pub position: [f32; 3],
@@ -48,13 +48,13 @@ pub struct Entry {
     /// Original DirtyStatus: 0 clean, 1 collision only, 2 cells and collision.
     pub dirty: u8,
 }
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct CellChange {
     pub id: u32,
     pub from: Option<[i32; 2]>,
     pub to: Option<[i32; 2]>,
 }
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, serde::Deserialize)]
 pub struct Update {
     pub processed: Vec<u32>,
     pub cell_changes: Vec<CellChange>,
@@ -77,7 +77,7 @@ pub struct Report {
     pub last_update: Update,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Partition {
     config: Config,
     inv: f32,
@@ -85,6 +85,7 @@ pub struct Partition {
     master: Vec<u32>,
     dirty: Vec<u32>,
     // Sparse storage preserves row-major cell identity and per-cell list order.
+    #[serde(with = "crate::pairs")]
     cells: BTreeMap<[i32; 2], Vec<u32>>,
     last_update: Update,
     /// FASTER_GCO m_radiusVec: cell offsets by minimum possible distance in cells.

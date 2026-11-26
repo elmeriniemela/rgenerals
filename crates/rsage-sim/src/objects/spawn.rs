@@ -2,7 +2,7 @@
 //! 15 frames, including while constructing, sold or dormant. No respawning/slaves.
 use super::*;
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub(super) struct State {
     next_check: u32,
     spawned: Option<u32>,

@@ -216,7 +216,7 @@ impl Definitions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Actor {
     pub id: u32,
     pub player: u32,
@@ -227,7 +227,7 @@ pub struct Actor {
     pub shots: u32,
     pub death_tick: Option<u32>,
 }
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Event {
     pub tick: u32,
     pub source: u32,

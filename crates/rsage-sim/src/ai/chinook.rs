@@ -32,7 +32,7 @@ pub struct DropRider {
     pub target: Option<u32>,
     pub position: [f32; 3],
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Rope {
     start: crate::matrix::Matrix,
     speed: f32,
@@ -44,7 +44,7 @@ struct Rope {
 /// Command only; privateEvacuate leaves the running state intact.
 pub(super) const EVACUATE: u32 = u32::MAX;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Flight {
     #[default]
     Flying,
@@ -53,7 +53,7 @@ pub(super) enum Flight {
     Landed,
     Dropping,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Chinook {
     pub flight: Flight,
     pub data: Data,
@@ -65,14 +65,14 @@ pub(super) struct Chinook {
     /// `m_airfieldForHealing`.
     pub airfield: Option<u32>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Order {
     pub state: u32,
     pub source: CommandSource,
     pub goals: Goals,
 }
 /// The command parameters, held without changing the executing state's goals.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Goals {
     object: Option<u32>,
     position: [f32; 3],

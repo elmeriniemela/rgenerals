@@ -3,7 +3,7 @@
 //! and `spent`. See docs/OBJECTS.md#score.
 use super::*;
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct ScoreKeeper {
     pub units_built: i32,
     pub units_lost: i32,

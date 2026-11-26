@@ -35,7 +35,7 @@ fn floor_int(x: f32) -> i32 {
     rsage_compat::numeric::real_to_int_floor(x)
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Info {
     next_open: u32,
     prev_open: u32,
@@ -71,7 +71,7 @@ const EMPTY_INFO: Info = Info {
     closed: false,
 };
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Cell {
     info: u32,
     zone: u16, // 14-bit field
@@ -89,7 +89,7 @@ impl Cell {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct ZoneBlock {
     first_zone: u16,
     num_zones: u16,
@@ -104,7 +104,7 @@ struct ZoneBlock {
 
 /// PathfindLayer for one bridge: its cells sit in `Pathfinder::cells` from `base`,
 /// x-major over `size`, with the whole layer in one zone.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Layer {
     layer: u8,
     origin: [i32; 2],
@@ -316,7 +316,7 @@ impl ZoneBlock {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct ZoneManager {
     blocks: Vec<ZoneBlock>, // x-major, as m_zoneBlocks[x][y]
     extent: [i32; 2],
@@ -685,7 +685,7 @@ impl ZoneManager {
 }
 
 /// The moving object's pathfinding inputs.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mover {
     pub id: u32,
     pub bounding_radius: f32,
@@ -916,7 +916,7 @@ struct MovementInfo {
 }
 
 /// The per-unit cells AIUpdateInterface and Object keep for the pathfinder.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UnitCells {
     pub goal: [i32; 2],
     pub current: [i32; 2],
@@ -938,7 +938,7 @@ impl Default for UnitCells {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PathNode {
     pub pos: [f32; 3],
     pub layer: u8,
@@ -948,13 +948,13 @@ pub struct PathNode {
     pub next_optimized_dir: [f32; 2],
 }
 /// ClosestPointOnPathInfo.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PointOnPath {
     pub dist_along_path: f32,
     pub pos_on_path: [f32; 3],
     pub layer: u8,
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Path {
     pub nodes: Vec<PathNode>,
     pub optimized: bool,
@@ -1140,7 +1140,7 @@ pub struct Footprint {
     pub transparent: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Pathfinder {
     terrain: Arc<Terrain>,
     /// The ground map (x-major, `ground` cells), then each bridge layer's cells.

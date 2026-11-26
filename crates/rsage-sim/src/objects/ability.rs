@@ -76,7 +76,7 @@ const BOOBY_TRAP_SCAN_RANGE: f32 = 25.0;
 /// SPECIAL_ABILITY_HUGE_DISTANCE.
 const HUGE_DISTANCE: f32 = 10_000_000.0;
 /// `SpecialAbilityUpdate::PackingState`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Packing {
     None,
     Packed,
@@ -86,7 +86,7 @@ pub enum Packing {
 }
 /// An active SpecialAbilityUpdate (`m_active`) and its module slot; each module runs
 /// on its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ability {
     pub slot: usize,
     pub target: Option<u32>,
@@ -109,7 +109,7 @@ pub struct Ability {
     pub flash_phase: f32,
 }
 /// UNPACKING, PACKING, FIRING_A and RAISING_FLAG as SpecialAbilityUpdate sets them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AbilityConditions {
     pub unpacking: bool,
     pub packing: bool,

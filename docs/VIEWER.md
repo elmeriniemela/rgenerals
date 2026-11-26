@@ -333,6 +333,20 @@ Map scenarios specify absolute world Z for initial actors. Authors can obtain it
 with `rsage assets terrain --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
+### Saves
+
+`World::save` writes the live world between frames as rsage's own JSON (the role
+of the original `GameState` snapshot, not its format, D32); the setup catalogs
+(templates, retained specs, waypoints and trigger areas, veterancy and AI rules) are
+left out, and `World::restore` takes them from a world freshly built from the same
+setup, refusing a save from another configuration. This frame's client outputs
+(effects, shots, notices) and recorded boundary notes are not saved.
+`skirmish::skirmish_is_deterministic_across_runs_and_saves` loads a mid-match save
+into a fresh world and continues to the same checksums and the same final save. No
+viewer or menu path saves or loads yet (`SaveLoad.wnd`, the replay menu and
+`Recorder` playback are unported); replays are exported sessions run by
+`rsage sim run`.
+
 ## Input path
 
 Each input becomes an original GameMessage queued with `World::queue_message` on the

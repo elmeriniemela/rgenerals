@@ -23,7 +23,7 @@ pub struct Data {
     pub min_weld: u32,
     pub max_weld: u32,
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Repair {
     #[default]
     None,
@@ -33,7 +33,7 @@ enum Repair {
     Welding,
     Retracting,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     offset: [f32; 3],
     wait: u32,

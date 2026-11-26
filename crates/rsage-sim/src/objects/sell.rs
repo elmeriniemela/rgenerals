@@ -7,7 +7,7 @@ const FRAMES_TO_ALLOW_SCAFFOLD: u32 = 45;
 const TOTAL_FRAMES_TO_SELL_OBJECT: f32 = 90.0;
 
 /// One `ObjectSellInfo`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct SellInfo {
     id: u32,
     frame: u32,

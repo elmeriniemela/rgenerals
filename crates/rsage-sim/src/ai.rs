@@ -122,7 +122,7 @@ pub struct Qualifiers {
     pub ignore_insignificant: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandSource {
     Player,
@@ -570,13 +570,13 @@ pub struct Snapshot {
     pub attacking: bool,
     pub last_source: Option<CommandSource>,
     pub attack: attack::Snapshot,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<motion::Snapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret: Option<turret::Snapshot>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Ai {
     machine: Machine,
     s: AiState,
@@ -696,7 +696,7 @@ enum Nest {
     Hunt,
 }
 /// The AI fields other than the machines (split from them for borrowing).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct AiState {
     // AIStateMachine goals
     goal_object: Option<u32>,
@@ -767,7 +767,7 @@ struct AiState {
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct AttackMove {
     machine: Option<Machine>,
     /// The nested machine's goal object.

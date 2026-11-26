@@ -76,7 +76,7 @@ impl Definition {
             && self.center_of_mass_offset.is_finite()
     }
 }
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, serde::Deserialize)]
 pub struct Snapshot {
     pub velocity: [f32; 3],
     pub acceleration: [f32; 3],
@@ -85,33 +85,29 @@ pub struct Snapshot {
     pub ever_run: bool,
     pub was_airborne: bool,
     /// Yaw, pitch and roll rates (radians per frame), before `PitchRollYawFactor`.
-    #[serde(skip_serializing_if = "is_still")]
+    #[serde(default, skip_serializing_if = "is_still")]
     pub rates: [f32; 3],
     /// Current `m_mass` (`setMass`) and `m_extraFriction` (`setExtraFriction`).
-    #[serde(skip_serializing_if = "is_default_extras")]
     pub extras: (f32, f32),
     /// `ALLOW_BOUNCE` as last set.
     pub bounce: bool,
     /// `ALLOW_TO_FALL`: a ground-stuck object falls until it lands once.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_to_fall: bool,
     /// IS_IN_FREEFALL: disable the rider and animate freefall until ground contact.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_freefall: bool,
     /// `m_currentOverlap` and `m_previousOverlap`: the object being crushed, set by
     /// `addOverlap` during collisions and shifted each update.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_overlap: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_overlap: Option<u32>,
 }
 fn is_still(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
 }
-fn is_default_extras(v: &(f32, f32)) -> bool {
-    v.1 == 0.0
-}
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Physics {
     definition: Definition,
     state: Snapshot,
@@ -148,7 +144,7 @@ pub struct ObjectReport {
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub objects: Vec<ObjectReport>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locomotors: Option<crate::locomotor::Report>,
 }
 impl Physics {

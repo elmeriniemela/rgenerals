@@ -22,7 +22,7 @@ pub struct Data {
     pub center_detects: bool,
 }
 /// `TransitionStatus`.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Status {
     #[default]
     Idle,
@@ -32,7 +32,7 @@ pub enum Status {
 }
 /// One Strategy Center's state; plans are 1 bombardment, 2 hold the line, 3 search and
 /// destroy, 0 none.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub current: u8,
     pub desired: u8,
@@ -43,7 +43,7 @@ pub struct State {
     pub centering: bool,
 }
 /// `Player::m_battlePlanBonuses` as `changeBattlePlan` keeps them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PlayerPlans {
     pub counts: [i32; 3],
     pub armor: f32,

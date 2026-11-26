@@ -2,7 +2,7 @@
 //! selection are separate; these required single-unit orders never recruit slaves.
 use super::*;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Order {
     pub template: usize,
     pub factory: Option<u32>,

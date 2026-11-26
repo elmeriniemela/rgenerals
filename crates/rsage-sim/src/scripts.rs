@@ -537,7 +537,7 @@ pub struct List {
 }
 
 /// TCounter: a counter or (with `timer`) a countdown timer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Counter {
     pub name: String,
     pub value: i32,
@@ -545,7 +545,7 @@ pub struct Counter {
 }
 /// One SequentialScript on a team. Frame waits belong to wait actions no stock
 /// skirmish script uses, so a step waits for an idle team or a command-button wait.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Sequential {
     pub team: u32,
     pub script: (usize, Option<usize>, usize),
@@ -557,7 +557,7 @@ pub struct Sequential {
 }
 /// A condition by its script, OR term and position in the term.
 pub type ConditionKey = (String, usize, usize);
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Engine {
     pub lists: Vec<List>,
     pub calling_team: Option<u32>,
@@ -603,7 +603,7 @@ pub enum Outcome {
 }
 /// The end-of-game windows and timers (`ScriptActions::m_messageWindow`,
 /// `ScriptEngine::m_endGameTimer`, `m_closeWindowTimer`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct Ending {
     /// The open message window and the frame it opened.
     pub window: Option<(Outcome, u32)>,
@@ -626,7 +626,7 @@ impl Ending {
 }
 /// A MUSIC_SET_TRACK request: the client stops the music (fading it out when
 /// `fade_out`) and plays `track`, looping it, from frame `start`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Music {
     pub track: String,
     pub start: u32,

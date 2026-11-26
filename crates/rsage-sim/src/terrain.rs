@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub const XY_SCALE: f32 = 10.0;
 pub const HEIGHT_SCALE: f32 = XY_SCALE / 16.0;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Terrain {
     width: i32,
     height: i32,

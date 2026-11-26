@@ -4,7 +4,7 @@
 use super::*;
 
 /// One member: (id, healing, new). New members ride along until the next order.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub members: Vec<(u32, bool, bool)>,
     pub designated: Option<u32>,

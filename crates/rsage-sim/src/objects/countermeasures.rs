@@ -23,7 +23,7 @@ pub struct CountermeasuresData {
 }
 
 /// The behavior's counters.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Countermeasures {
     /// `m_counterMeasures`: the launched flares, oldest first.
     pub flares: Vec<u32>,

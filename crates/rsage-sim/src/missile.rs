@@ -40,7 +40,7 @@ pub struct Data {
 }
 
 /// `MissileStateType`, in the original order (`m_state >= IGNITION` compares it).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     Prelaunch,
@@ -54,7 +54,7 @@ pub enum State {
 }
 
 /// The projectile's AIStateMachine states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiState {
     Idle,
@@ -63,7 +63,7 @@ pub enum AiState {
 }
 
 /// One flying missile.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Missile {
     pub data: Data,
     pub state: State,
@@ -98,7 +98,7 @@ pub struct Missile {
 }
 
 /// The `AIUpdateInterface` fields a missile uses.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Ai {
     pub state: AiState,
     /// The state machine's goal object and goal position.

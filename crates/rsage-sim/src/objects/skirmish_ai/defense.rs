@@ -5,7 +5,7 @@ use super::*;
 use std::f32::consts::PI;
 
 /// The base defense placement counters and angles (m_curFrontBaseDefense ...).
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Defenses {
     pub front: i32,
     pub flank: i32,

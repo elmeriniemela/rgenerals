@@ -38,6 +38,10 @@ impl World {
     pub fn core(&self) -> &objects::World {
         &self.core
     }
+    /// Loads a `core().save()` into a world freshly built from the same setup.
+    pub fn restore(&self, saved: &str) -> Result<Self, String> {
+        Ok(self.core.restore(saved)?.into())
+    }
     pub fn physics_report(&self) -> Option<rsage_sim::physics::Report> {
         self.core().physics_report()
     }

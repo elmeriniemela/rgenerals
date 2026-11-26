@@ -130,7 +130,7 @@ fn enclosing_default() -> bool {
 const MAX_GARRISON_POINTS: usize = 40;
 
 /// `OpenContain`/`TransportContain` runtime state.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ContainState {
     pub riders: Vec<u32>,
     pub extra_slots: i32,

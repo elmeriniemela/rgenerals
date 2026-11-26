@@ -62,7 +62,7 @@ pub struct Snapshot {
     pub aiming: bool,
     pub firing: bool,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Attack {
     machine: Machine,
     aiming: bool,

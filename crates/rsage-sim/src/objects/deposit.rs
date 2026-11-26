@@ -4,7 +4,7 @@ use super::*;
 
 /// AutoDepositUpdate's `m_depositOnFrame`, `m_awardInitialCaptureBonus` and
 /// `m_initialized`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Deposit {
     pub on_frame: u32,
     pub award: bool,

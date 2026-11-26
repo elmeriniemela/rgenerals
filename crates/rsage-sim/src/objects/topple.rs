@@ -26,7 +26,7 @@ pub struct ToppleData {
     pub bounce_velocity: f32,
 }
 /// A falling or fallen object (`TOPPLE_FALLING` / `TOPPLE_DOWN`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Topple {
     direction: [f32; 2],
     velocity: f32,

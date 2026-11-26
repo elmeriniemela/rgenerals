@@ -228,7 +228,7 @@ pub fn within_target_pitch(
 }
 
 /// One in-flight `DumbProjectileBehavior`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flight {
     pub launcher: u32,
     /// The launcher's controlling player (the shell's team).

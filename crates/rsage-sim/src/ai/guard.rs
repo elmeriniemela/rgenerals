@@ -44,7 +44,7 @@ const EXPIRED_DURATION: u8 = 2;
 const NO_UNIT_FOUND: u8 = 4;
 
 /// AIGuard.h `ExitConditions`: when the attack state should call itself done.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Exit {
     conditions: u8,
     center: [f32; 3],
@@ -80,7 +80,7 @@ impl Exit {
 }
 
 /// The AI_GUARD state's carried data and its AIGuardMachine.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Guard {
     /// AIUpdateInterface m_guardTargetType: the first guard command fills slot 1,
     /// later ones only slot 0, and the guard state reads slot 1.

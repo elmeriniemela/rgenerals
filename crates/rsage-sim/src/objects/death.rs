@@ -83,7 +83,7 @@ pub struct JetDeath {
     pub fall_how_fast: f32,
 }
 /// JetSlowDeathBehavior's runtime fields (frames 0 = not yet / done).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct JetState {
     pub death_frame: u32,
     pub on_ground_frame: u32,
@@ -112,7 +112,7 @@ pub struct HeliDeath {
     pub final_rubble: Option<String>,
 }
 /// HelicopterSlowDeathBehavior's runtime fields.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct HeliState {
     /// `m_orbitDirection` (always ORBIT_DIRECTION_LEFT).
     pub orbit: i32,
@@ -159,7 +159,7 @@ impl SlowDeath {
         }
     }
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct State {
     pub sink: u32,
     pub midpoint: u32,
