@@ -970,6 +970,14 @@ impl World {
                 }
                 Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,
                 Action::RadarForce { on } => self.radar_forced = *on,
+                Action::ObjectSound { unit, enable } => {
+                    if let Some(object) = self.unit_named(unit).map(|o| o.actor.id) {
+                        self.notices.push(Notice::ObjectSound {
+                            object,
+                            enable: *enable,
+                        });
+                    }
+                }
                 Action::SpeechPlay { dialog, .. } => {
                     engine.speech.push((self.tick, dialog.clone()));
                 }

@@ -481,7 +481,8 @@ and start the end-game timer; LOCALDEFEAT opens LocalDefeat.wnd and the close-wi
 timer. Both run `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE` (120) frames in
 `ScriptEngine::update`, which runs no script while the game ends; the end timer then
 sends MSG_CLEAR_GAME_DATA (`Ending::game_over`). SPEECH_PLAY queues its dialog event
-for the client. `skirmish::player_defeats_the_usa_ai` checks the game ends.
+for the client, and ENABLE_OBJECT_SOUND/DISABLE_OBJECT_SOUND toggle the named object's
+ambient sound ([VIEWER](VIEWER.md#audio)). `skirmish::player_defeats_the_usa_ai` checks the game ends.
 
 Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame` replaces
 the default rules with VICTORY_NOBUILDINGS) and observer players (the skirmish lobby

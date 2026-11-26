@@ -715,6 +715,9 @@ impl Triggers {
                 }
             }
             Notice::CrateCollected { sound: None, .. } => {}
+            Notice::ObjectSound { object, enable } => {
+                self.enable_from_script(audio, world, object, enable);
+            }
             Notice::Eva { player, message } => {
                 if Some(player) == local {
                     self.eva.set(message);
@@ -1157,6 +1160,40 @@ impl Triggers {
             Event::object(&name, id),
             only_permanent,
         );
+    }
+    /// `Drawable::enableAmbientSoundFromScript`: no check against the current flag, so
+    /// enabling replays a one-shot sound. Enabling starts the sound if the logic allows
+    /// it; disabling stops it. A named sound that is not playing then restarts when it
+    /// loops forever (or has no info).
+    fn enable_from_script(&mut self, audio: &mut Audio, world: &World, id: u32, enable: bool) {
+        let (Some(o), Some(mut u)) = (world.object(id), self.units.remove(&id)) else {
+            return;
+        };
+        let template = o.template;
+        let state = world.body_damage(id).unwrap_or(BodyDamage::Pristine);
+        u.script_enabled = enable;
+        if enable {
+            if u.enabled {
+                self.start_ambient(audio, world, &mut u, id, template, state, false);
+            }
+        } else if let Some(h) = u.handle.take() {
+            audio.remove(h);
+        }
+        let playing = u.handle.is_some_and(|h| audio.is_playing(h));
+        if u.enabled
+            && u.script_enabled
+            && let Some(name) = u.ambient.clone()
+            && !playing
+        {
+            let info = match &u.custom {
+                Custom::Info(i) => Some(i.clone()),
+                _ => audio.bank.info(&name).cloned(),
+            };
+            if info.is_none_or(|i| permanent(&i)) {
+                self.start_ambient(audio, world, &mut u, id, template, state, false);
+            }
+        }
+        self.units.insert(id, u);
     }
     /// startAmbientSound's play: permanent sounds only when asked, GLOBAL or CRITICAL
     /// always, others within MaxRange of the microphone.
@@ -1940,6 +1977,64 @@ End
         }
         let names: Vec<&str> = audio.playing_2d();
         assert_eq!(names, [format!(" CUSTOM {} Hum", ids[1])]);
+    }
+
+    /// Synthetic: doEnableObjectSound stops a looping ambient sound and starts it
+    /// again.
+    #[test]
+    fn scripts_toggle_object_ambient_sounds() {
+        let mut catalog = crate::eva::tests::catalog();
+        let ini = "
+AudioSettings
+  SampleCount2D = 16
+End
+AudioEvent Hum
+  Sounds = tone
+  Control = loop
+  Type = ui global everyone
+End
+Object AmericaInfantryRanger
+  SoundAmbient = Hum
+End
+";
+        catalog
+            .load_file(ini.as_bytes(), "Data/INI/Synthetic4.ini")
+            .unwrap();
+        let player = crate::playback::tests::playback();
+        let mut triggers = Triggers::load(&catalog, &player.templates);
+        let ids: Vec<u32> = player.world.core().objects().map(|o| o.actor.id).collect();
+        let vfs = rsage_assets::vfs::VirtualFileSystem::empty();
+        let mut audio = crate::audio::tests::toned(&vfs, crate::audio::Bank::load(&catalog));
+        let listener = crate::audio::Listener {
+            ground: [0.0; 3],
+            camera: [0.0, 0.0, 300.0],
+            local: Some(1),
+            view: None,
+        };
+        audio.set_local(Some(1));
+        let world = player.world.core();
+        let mut frame = |audio: &mut Audio, notices: Vec<Notice>| {
+            let pending = Pending {
+                notices,
+                ..Pending::default()
+            };
+            triggers.frame(audio, world, pending, Some(1));
+            audio.update(world, &listener);
+            audio.playing_2d().len()
+        };
+        assert_eq!(frame(&mut audio, vec![]), 3);
+        let toggle = |enable| Notice::ObjectSound {
+            object: ids[0],
+            enable,
+        };
+        // A stopped loop finishes its playing clip.
+        frame(&mut audio, vec![toggle(false)]);
+        // Every clip ends; Drawable::update restarts the others' loops but not the
+        // disabled one.
+        crate::audio::tests::render(&audio, 200);
+        let left: Vec<usize> = (0..4).map(|_| frame(&mut audio, vec![])).collect();
+        assert_eq!(left, [0, 2, 2, 2]);
+        assert_eq!(frame(&mut audio, vec![toggle(true)]), 3);
     }
 
     #[test]

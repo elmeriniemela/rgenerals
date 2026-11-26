@@ -483,6 +483,12 @@ pub enum Action {
     RadarForce {
         on: bool,
     },
+    /// ENABLE_OBJECT_SOUND / DISABLE_OBJECT_SOUND (doEnableObjectSound): the named
+    /// object's drawable `enableAmbientSoundFromScript`.
+    ObjectSound {
+        unit: String,
+        enable: bool,
+    },
     /// SPEECH_PLAY (doPlayDialog): a dialog event the client plays.
     SpeechPlay {
         dialog: String,

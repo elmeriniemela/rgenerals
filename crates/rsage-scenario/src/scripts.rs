@@ -458,6 +458,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "RADAR_FORCE_ENABLE" | "RADAR_REVERT_TO_NORMAL" => Action::RadarForce {
             on: ACTIONS[a.kind].value == "RADAR_FORCE_ENABLE",
         },
+        "ENABLE_OBJECT_SOUND" | "DISABLE_OBJECT_SOUND" => Action::ObjectSound {
+            unit: s(0),
+            enable: ACTIONS[a.kind].value == "ENABLE_OBJECT_SOUND",
+        },
         "SPEECH_PLAY" => Action::SpeechPlay {
             dialog: s(0),
             overlap: int(1) != 0,
@@ -605,6 +609,28 @@ mod tests {
             action(&call("RADAR_REVERT_TO_NORMAL"), None),
             Action::RadarForce { on: false }
         );
+    }
+    /// Source-derived: ENABLE_OBJECT_SOUND/DISABLE_OBJECT_SOUND call
+    /// doEnableObjectSound(name, true/false).
+    #[test]
+    fn object_sound_actions_name_their_unit() {
+        let call = |name: &str| Call {
+            kind: index(ACTIONS, name),
+            parameters: vec![parameter("UNIT", "Fountain")],
+            invalid: false,
+        };
+        for (name, enable) in [
+            ("ENABLE_OBJECT_SOUND", true),
+            ("DISABLE_OBJECT_SOUND", false),
+        ] {
+            assert_eq!(
+                action(&call(name), None),
+                Action::ObjectSound {
+                    unit: "Fountain".into(),
+                    enable
+                }
+            );
+        }
     }
     #[test]
     fn qualify_appends_the_start_to_names_and_renames_the_template_side() {

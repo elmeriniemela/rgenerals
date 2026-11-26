@@ -1913,6 +1913,8 @@ pub enum Notice {
     /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
     /// event in its player's color (`createPlayerEvent`).
     BattlePlan { object: u32 },
+    /// `doEnableObjectSound`: the object's drawable `enableAmbientSoundFromScript`.
+    ObjectSound { object: u32, enable: bool },
     /// `CrateCollide::onCollide`: `picker` picked up the crate (its template and
     /// position given) and its collide module's MiscAudio pickup sound, if any.
     CrateCollected {
