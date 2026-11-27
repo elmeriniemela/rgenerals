@@ -287,14 +287,10 @@ FactionChina
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
-      1 ModelConditionUpgrade
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
-      1 OverchargeBehavior
-      1 SpyVisionUpdate
 FactionGLA
       6 MobMemberSlavedUpdate
-      6 ModelConditionUpgrade
       2 AnimationSteeringUpdate
       2 ProjectileStreamUpdate
       1 BattleBusSlowDeathBehavior
@@ -322,19 +318,15 @@ FactionAmericaAirForceGeneral
       1 ProjectileStreamUpdate
 FactionChinaTankGeneral
       2 FirestormDynamicGeometryInfoUpdate
-      2 OverchargeBehavior
       2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
-      1 ModelConditionUpgrade
       1 NeutronBlastBehavior
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
-      1 SpyVisionUpdate
 FactionChinaInfantryGeneral
-      3 OverchargeBehavior
       2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
       2 MissileLauncherBuildingUpdate
@@ -342,25 +334,19 @@ FactionChinaInfantryGeneral
       2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
-      1 ModelConditionUpgrade
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
-      1 SpyVisionUpdate
 FactionChinaNukeGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
-      2 OverchargeBehavior
       2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
-      1 ModelConditionUpgrade
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
-      1 SpyVisionUpdate
 FactionGLAToxinGeneral
-     10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
       2 ProjectileStreamUpdate
       1 AnimationSteeringUpdate
@@ -381,7 +367,6 @@ FactionGLAToxinGeneral
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
-     10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
       2 ConvertToCarBombCrateCollide
@@ -402,7 +387,6 @@ FactionGLADemolitionGeneral
       1 SabotageInternetCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLAStealthGeneral
-     10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
       2 ConvertToCarBombCrateCollide

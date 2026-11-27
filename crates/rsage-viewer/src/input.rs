@@ -1206,6 +1206,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         ),
         "EXIT_CONTAINER" => (slot.rider.map(|object| Message::Exit { object }), None),
         "SELL" => (Some(Message::Sell), None),
+        "TOGGLE_OVERCHARGE" => (Some(Message::ToggleOvercharge), None),
         "STOP" => (Some(Message::DoStop), None),
         "COMBATDROP" => (None, Some(Mode::CombatDrop)),
         "EVACUATE" => (Some(Message::Evacuate), None),

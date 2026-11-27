@@ -43,6 +43,7 @@ mod leaflet;
 pub mod minefield;
 mod missile;
 mod ocl;
+pub mod overcharge;
 pub mod payload;
 mod pilot;
 pub mod point_defense;
@@ -596,6 +597,11 @@ pub enum ModuleData {
         tag: String,
         data: minefield::GeneratorData,
     },
+    /// OverchargeBehavior.
+    Overcharge {
+        tag: String,
+        data: overcharge::OverchargeData,
+    },
     /// InstantDeathBehavior: its FX lists, OCLs and the choice count of its weapons.
     InstantDeath {
         tag: String,
@@ -653,11 +659,16 @@ pub enum ModuleData {
         actual_money: bool,
         boost: Vec<(String, i32)>,
     },
-    /// SpyVisionUpdate driven by its SpyVisionSpecialPower: `SpyOnKindof` (None is
-    /// every kind).
+    /// SpyVisionUpdate: `SpyOnKindof` (None is every kind), driven by its
+    /// SpyVisionSpecialPower, or with NeedsUpgrade by its upgrade and SelfPowered by
+    /// its own SelfPoweredDuration and SelfPoweredInterval timers (frames).
     SpyVision {
         tag: String,
         kinds: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        needs_upgrade: Option<crate::upgrade::Trigger>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        self_powered: Option<[u32; 2]>,
     },
     /// AutoFindHealingUpdate: a computer player's hurt idle unit seeks a heal pad.
     AutoFindHealing {
@@ -774,6 +785,7 @@ impl ModuleData {
             | Self::TempWeaponBonus { tag }
             | Self::WeaponBonus { tag, .. }
             | Self::Horde { tag, .. }
+            | Self::Overcharge { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1300,6 +1312,8 @@ pub enum Message {
     DoGuardObject { target: u32, mode: u8 },
     /// MSG_SELL: the selected structures.
     Sell,
+    /// MSG_TOGGLE_OVERCHARGE: the selected group's reactors.
+    ToggleOvercharge,
     /// MSG_DO_REPAIR: the selected group repairs a structure (one dozer does it).
     DoRepair { target: u32 },
     /// MSG_DO_STOP.
@@ -1533,6 +1547,8 @@ pub struct Object {
     experience_scalar: f32,
     /// Ordered `Drawable::showSubObject` requests from fired upgrade modules.
     subobject_visibility: Vec<(String, bool)>,
+    /// Model condition flags ModelConditionUpgrades set (never cleared).
+    upgrade_conditions: Vec<String>,
     /// `m_objectUpgradesCompleted`: OBJECT upgrades this object researched.
     object_upgrades: std::collections::BTreeSet<String>,
     /// One ready-frame state per special power module.
@@ -1585,9 +1601,8 @@ pub struct Object {
     /// Object::m_visionSpiedBy: players looking through this object's eyes (signed
     /// reference counts, as in the original).
     vision_spied: BTreeMap<u32, i32>,
-    /// SpyVisionUpdate's m_currentlyActive and m_deactivateFrame.
-    spy_active: bool,
-    spy_deactivate: u32,
+    /// Each SpyVisionUpdate's state, by module slot.
+    spy: BTreeMap<usize, spy_vision::Spy>,
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
     /// AutoDepositUpdate's state.
@@ -1623,6 +1638,8 @@ pub struct Object {
     minefield: minefield::Generator,
     /// AutoHealBehavior `m_stopped`.
     heal_stopped: bool,
+    /// OverchargeBehavior `m_overchargeActive`.
+    overcharge: bool,
     locomotor_upgrade: bool,
     passengers_fire_upgrade: bool,
     /// ParticleUplinkCannonUpdate's beam in progress.
@@ -3369,8 +3386,7 @@ impl World {
                 _ => None,
             }),
             vision_spied: BTreeMap::new(),
-            spy_active: false,
-            spy_deactivate: 0,
+            spy: BTreeMap::new(),
             hacked: false,
             hacked_until: 0,
             hacking: None,
@@ -3420,6 +3436,7 @@ impl World {
             mine: None,
             minefield: Default::default(),
             heal_stopped: false,
+            overcharge: false,
             locomotor_upgrade: false,
             passengers_fire_upgrade: false,
             beam: None,
@@ -3468,6 +3485,7 @@ impl World {
             upgraded: vec![],
             experience_scalar: 1.0,
             subobject_visibility: vec![],
+            upgrade_conditions: vec![],
             object_upgrades: Default::default(),
             special_powers: vec![],
             last_look: None,
@@ -5711,6 +5729,7 @@ impl World {
         }
         self.remove_construction_power(index);
         self.remove_power_bonus(index);
+        self.overcharge_deleted(index);
         self.spy_vision_deleted(index);
         self.abilities_destroyed(index);
         // PropagandaTowerBehavior::onDelete.
@@ -6427,6 +6446,12 @@ impl World {
                     self.sell_object(id);
                 }
             }
+            Message::ToggleOvercharge => {
+                // groupToggleOvercharge
+                for id in group.unwrap_or_default() {
+                    self.toggle_overcharge(id);
+                }
+            }
             Message::DoScatter => {
                 let Some(members) = group else { return };
                 self.group_scatter(&members, CommandSource::Player);
@@ -6673,6 +6698,7 @@ impl World {
                     let data = data.clone();
                     self.update_horde(index, &data)
                 }
+                ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
                 ModuleData::PropagandaTower { ref data, .. } => {
                     let data = data.clone();
                     self.update_propaganda(index, &data)
@@ -6731,7 +6757,7 @@ impl World {
                     self.update_parking(reference.object);
                     SLEEP_NONE
                 }
-                ModuleData::SpyVision { .. } => self.update_spy_vision(index),
+                ModuleData::SpyVision { .. } => self.update_spy_vision(index, slot),
                 ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
                 ModuleData::AutoFindHealing { ref data, .. } => {
                     let data = data.clone();
@@ -9235,8 +9261,8 @@ impl World {
                 u32::from(o.freefall_disabled),
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
-                u32::from(o.spy_active),
-                o.spy_deactivate,
+                u32::from(o.spy.values().any(|s| s.active)),
+                o.spy.values().map(|s| s.deactivate).max().unwrap_or(0),
                 o.deposit.on_frame,
                 u32::from(o.deposit.award) | u32::from(o.deposit.initialized) << 1,
                 o.vision_spied.values().filter(|&&n| n > 0).count() as u32,
@@ -9619,6 +9645,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             update && data.grow_rate.is_finite() && data.final_radius.is_finite()
         }
         ModuleData::Minefield { data, .. } => update && data.virtual_mines > 0,
+        ModuleData::Overcharge { data, .. } => {
+            update && data.drain.is_finite() && data.floor.is_finite()
+        }
         ModuleData::Physics { .. }
         | ModuleData::Production { .. }
         | ModuleData::Dock { .. }

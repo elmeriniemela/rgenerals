@@ -266,6 +266,10 @@ impl World {
             ModuleData::AutoHeal { data, .. } => data.trigger.would_upgrade(&keys, known),
             ModuleData::Countermeasures { data, .. } => data.trigger.would_upgrade(&keys, known),
             ModuleData::GenerateMinefield { data, .. } => data.trigger.would_upgrade(&keys, known),
+            ModuleData::SpyVision {
+                needs_upgrade: Some(trigger),
+                ..
+            } => trigger.would_upgrade(&keys, known),
             _ => false,
         })
     }
@@ -298,6 +302,7 @@ impl World {
                         ModuleData::AutoHeal { data, .. } => !data.starts_active,
                         ModuleData::Countermeasures { .. }
                         | ModuleData::GenerateMinefield { .. } => true,
+                        ModuleData::SpyVision { needs_upgrade, .. } => needs_upgrade.is_some(),
                         _ => false,
                     };
                     (upgrade && !o.upgraded.contains(&slot)).then_some(slot)
@@ -351,6 +356,18 @@ impl World {
                 if data.trigger.would_upgrade(&keys, known) {
                     self.objects[index].as_mut().unwrap().upgraded.push(slot);
                     self.activate_countermeasures(index, slot);
+                }
+                continue;
+            }
+            if let ModuleData::SpyVision {
+                needs_upgrade: Some(trigger),
+                ..
+            } = &self.objects[index].as_ref().unwrap().modules[slot]
+            {
+                let known = |n: &str| self.retained.upgrades.contains_key(n);
+                if trigger.would_upgrade(&keys, known) {
+                    self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                    self.spy_vision_upgraded(index, slot);
                 }
                 continue;
             }
@@ -448,6 +465,12 @@ impl World {
                                 visibility.push((name.to_ascii_lowercase(), hidden));
                             }
                         }
+                    }
+                }
+                Effect::ModelCondition { flag } => {
+                    let flags = &mut self.objects[index].as_mut().unwrap().upgrade_conditions;
+                    if !flag.is_empty() && !flags.contains(&flag) {
+                        flags.push(flag);
                     }
                 }
                 // Read from the living objects (`has_radar`, `build_cost`).

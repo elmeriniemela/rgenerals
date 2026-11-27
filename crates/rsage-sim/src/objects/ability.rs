@@ -1444,6 +1444,21 @@ impl World {
             move_power(old, -1);
             move_power(player, 1);
         }
+        // OverchargeBehavior::onCapture: an enabled overcharge's bonus changes owner.
+        if old != player
+            && complete
+            && let Some(o) = self.objects[index].as_ref()
+            && o.overcharge
+            && !o.disabled(self.tick)
+            && let Some(c) = self.construction.as_mut()
+        {
+            let bonus = c.specs[template].energy_bonus;
+            for (who, sign) in [(old, -1), (player, 1)] {
+                if let Some(p) = c.report.players.get_mut(&who) {
+                    p.production += sign * bonus;
+                }
+            }
+        }
         self.award_capture_bonus(index, player);
         self.handle_shroud(target);
         // OverlordContain::onCapture: the carried portable structure changes sides too.
@@ -1467,6 +1482,7 @@ impl World {
         o.hacked = frame > now;
         if edge && o.hacked {
             self.disabled_power_edge(index, true);
+            self.spy_vision_disabled_edge(index, true);
         }
     }
     /// `Object::checkDisabledStatus` for DISABLED_HACKED, at the end of the frame.
@@ -1480,12 +1496,13 @@ impl World {
                 o.hacked = false;
                 if !o.disabled(now) {
                     self.disabled_power_edge(index, false);
+                    self.spy_vision_disabled_edge(index, false);
                 }
             }
         }
     }
     /// `onDisabledEdge`'s power adjustment: a producer's EnergyProduction (and an
-    /// upgraded plant's bonus) leaves while it is disabled.
+    /// upgraded or overcharged plant's bonus) leaves while it is disabled.
     fn disabled_power_edge(&mut self, index: usize, disabling: bool) {
         let o = self.objects[index].as_ref().unwrap();
         let (player, template) = (o.actor.player, o.template);
@@ -1498,6 +1515,8 @@ impl World {
                 }
             )
         });
+        // Object::onDisabledEdge also takes an active overcharge's bonus.
+        let bonuses = i32::from(upgraded) + i32::from(o.overcharge);
         let Some(c) = &mut self.construction else {
             return;
         };
@@ -1505,7 +1524,7 @@ impl World {
         if spec.energy <= 0 {
             return;
         }
-        let amount = spec.energy + if upgraded { spec.energy_bonus } else { 0 };
+        let amount = spec.energy + bonuses * spec.energy_bonus;
         let Some(p) = c.report.players.get_mut(&player) else {
             return;
         };

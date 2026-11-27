@@ -1265,11 +1265,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::HelixPortable { tag }
             }
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
-            // Self-powered and upgrade-driven spy vision (China) keep their stub.
-            "SpyVisionUpdate"
-                if !boolean(fields, "NeedsUpgrade", false)
-                    && !boolean(fields, "SelfPowered", false) =>
-            {
+            "SpyVisionUpdate" => {
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 ModuleData::SpyVision {
                     tag,
@@ -1277,6 +1273,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         .iter()
                         .any(|e| e.token == "SpyOnKindof")
                         .then(|| flags(fields, "SpyOnKindof", kinds, &[])),
+                    needs_upgrade: boolean(fields, "NeedsUpgrade", false)
+                        .then(|| upgrade_trigger(fields)),
+                    self_powered: boolean(fields, "SelfPowered", false).then(|| {
+                        [
+                            uint(fields, "SelfPoweredDuration", 0),
+                            uint(fields, "SelfPoweredInterval", 0),
+                        ]
+                    }),
                 }
             }
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing {
@@ -2044,6 +2048,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "OverchargeBehavior" => ModuleData::Overcharge {
+                tag,
+                data: rsage_sim::objects::overcharge::OverchargeData {
+                    drain: real(fields, "HealthPercentToDrainPerSecond", 0.0),
+                    floor: real(fields, "NotAllowedWhenHealthBelowPercent", 0.0),
+                },
+            },
             "PropagandaTowerBehavior" => ModuleData::PropagandaTower {
                 tag,
                 data: rsage_sim::objects::bonus::PropagandaData {
@@ -2199,6 +2210,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         }
                     }
                     "PassengersFireUpgrade" => rsage_sim::upgrade::Effect::PassengersFire,
+                    "ModelConditionUpgrade" => rsage_sim::upgrade::Effect::ModelCondition {
+                        flag: field_text(fields, "ConditionFlag").unwrap_or_default(),
+                    },
                     "ReplaceObjectUpgrade" => rsage_sim::upgrade::Effect::ReplaceObject {
                         object: field_text(fields, "ReplaceObject").unwrap_or_default(),
                     },

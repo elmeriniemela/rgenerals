@@ -768,3 +768,56 @@ fn chinook_shows_its_cargo_net() {
         ],
     }));
 }
+
+/// OverchargeBehavior: the Nuclear Reactor's toggle adds its EnergyBonus (5) and
+/// drains 3% of its maximum health a second as PENALTY damage until toggled off.
+#[test]
+fn china_reactor_overcharge_adds_power_and_drains_health() {
+    play(json!({
+        "objects": [[1, 1, "ChinaPowerPlant", [1000.0, 1000.0, 40.0]]],
+        "messages": [
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [11, 1, {"type": "toggle_overcharge"}],
+            [111, 1, {"type": "toggle_overcharge"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 10, "object": 1, "see": "Off: EnergyProduction only", "power": 10, "button": ["Command_Overcharge", "Ready"], "health": 1500.0},
+            {"tick": 12, "object": 1, "see": "On: +EnergyBonus, checked; the drain starts next frame", "power": 15, "button": ["Command_Overcharge", "Done"], "health": 1500.0},
+            {"tick": 41, "object": 1, "see": "1.5 health (3% of 1500 / 30) each frame", "health": 1456.5},
+            {"tick": 112, "object": 1, "see": "Off again: the bonus and the drain stop", "power": 10, "health": 1351.5},
+            {"tick": 200, "object": 1, "see": "No more drain", "button": ["Command_Overcharge", "Ready"], "health": 1351.5},
+        ],
+    }));
+}
+
+/// SpyVisionUpdate with NeedsUpgrade and SelfPowered: Satellite Hack One shows the
+/// Internet Center's owner every enemy command center for good; Satellite Hack Two
+/// shows every enemy object for SelfPoweredDuration (20 s) each SelfPoweredInterval.
+#[test]
+fn china_satellite_hacks_spy_on_enemies() {
+    play(json!({
+        "money": [[1, 10000], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaInternetCenter", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaCommandCenter", [1800.0, 2000.0, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [1000.0, 2200.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaSatelliteHackOne"}],
+            [700, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaSatelliteHackTwo"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 600, "object": 2, "see": "Before Hack One finishes the command center is hidden", "unseen_by": 1},
+            {"tick": 602, "object": 2, "see": "Hack One: through the command center's eyes for good", "clear_to": 1},
+            {"tick": 602, "object": 3, "see": "Not the Ranger: SpyOnKindof COMMANDCENTER", "unseen_by": 1},
+            {"tick": 1298, "object": 3, "see": "Hack Two is still researching", "unseen_by": 1},
+            {"tick": 1300, "object": 3, "see": "Hack Two spies on every enemy object", "clear_to": 1},
+            {"tick": 1898, "object": 3, "see": "for SelfPoweredDuration", "clear_to": 1},
+            {"tick": 2100, "object": 3, "see": "then waits SelfPoweredInterval", "unseen_by": 1},
+            {"tick": 2100, "object": 2, "see": "Hack One stays on", "clear_to": 1},
+        ],
+    }));
+}

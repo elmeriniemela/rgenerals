@@ -630,9 +630,9 @@ impl Binding {
                 flags.push("POWER_PLANT_UPGRADED");
             }
 
-            flags.extend(rsage_sim::weapon_set::model_conditions(
-                object.weapon_set_flags,
-            ));
+            for flag in rsage_sim::weapon_set::model_conditions(object.weapon_set_flags) {
+                flags.push(flag);
+            }
             if let Some(phase) = core
                 .production_report()
                 .and_then(|r| r.queues.get(&actor.id))
@@ -837,7 +837,7 @@ fn should_animate(
 fn construction_flags(
     site: Option<&rsage_sim::construction::Site>,
     sale: Option<f32>,
-    flags: &mut Vec<&'static str>,
+    flags: &mut Vec<&str>,
 ) {
     if site.is_some_and(|s| s.awaiting) {
         flags.push("AWAITING_CONSTRUCTION");

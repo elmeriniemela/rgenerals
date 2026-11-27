@@ -108,6 +108,19 @@ local `combat::speaker_tower_inspires_and_heals_nearby_allies` and
 does not scan, as in the original. Not ported: the frenzy tint, the horde decal and the
 tower's pulse FX.
 
+## Overcharge
+
+`objects/overcharge.rs` ports `OverchargeBehavior`. The TOGGLE_OVERCHARGE button sends
+MSG_TOGGLE_OVERCHARGE, and `groupToggleOvercharge` toggles each selected reactor; the
+CHECK_LIKE button shows checked while it is on. Script command buttons skip it, as in
+the original. While on, the owner gets the template's EnergyBonus (`addPowerBonus`),
+and every frame the reactor takes HealthPercentToDrainPerSecond of its maximum health
+as PENALTY damage. Below NotAllowedWhenHealthBelowPercent it switches itself off.
+Stock data gives 0%, so a reactor left on burns down. Disabling the reactor takes the
+bonus away with its production (`onDisabledEdge`), and capture moves it to the new
+owner. Evidence `base::china_reactor_overcharge_adds_power_and_drains_health`. Not
+ported: the extended rods (PowerPlantUpdate), the exhausted message and its radar event.
+
 ## Generals' promotions
 
 `science.rs` ports `RankInfoStore`, `ScienceStore` and the Player's rank state. A kill gives
@@ -185,8 +198,10 @@ forgets the upgrade and resets the modules it activated. `RadarUpgrade` and
 so deletion and capture need no bookkeeping. As `Object::onDisabledEdge` counts it, a
 disabled object's radar does not count, and a brown-out disables every radar that is not
 disable-proof (`Player::hasRadar`). Without radar the minimap is dark, and the local
-player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes. Not ported:
-`ModelConditionUpgrade`, RadarUpdate's extension animation and slaves'
+player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes.
+`ModelConditionUpgrade` sets its ConditionFlag on the object for good
+(`setModelConditionState`), and the viewer picks condition states with it. Not ported:
+RadarUpdate's extension animation and slaves'
 `giveSlavesStealthUpgrade`.
 
 `SubObjectsUpgrade` appends all `ShowSubObjects` and `HideSubObjects` fields and,

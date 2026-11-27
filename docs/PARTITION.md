@@ -74,7 +74,14 @@ object's look (`setUnitsVisionSpied`, `m_visionSpiedMask`) for BaseDuration (plu
 BonusDurationPerCaptured per rider of a container, up to MaxDuration), then removes it;
 only objects existing at activation are spied, and per-player counts are signed, so
 objects made during the vision drop below zero when it ends (original behavior).
-Evidence `base::cia_intelligence`.
+Evidence `base::cia_intelligence`. Each SpyVisionUpdate keeps its own state; the power
+drives the object's first one (`findUpdateModule`). NeedsUpgrade modules start on their
+upgrade for SelfPoweredDuration (zero: for good), and SelfPowered ones switch
+themselves back on every SelfPoweredInterval. China's Internet Center shows Satellite
+Hack One's owner every enemy command center for good, and Hack Two every enemy object
+for 20 seconds every 4 minutes (`base::china_satellite_hacks_spy_on_enemies`). A
+hacked building's vision ends; when the hack wears off, the timers restart, with no
+interval meaning on at once and for good. A power-driven vision does not come back.
 
 `DynamicShroudClearingRangeUpdate` changes sight every frame through its countdown
 phases: wait, grow toward the native range, sustain, shrink toward FinalVision and
@@ -103,8 +110,7 @@ they leave, and a captured structure looking for its new owner while the former
 owner's sight fades.
 
 Not ported: shrouders (GPS scrambler,
-`doShroudCover`), the self-powered and upgrade-driven spy vision (China), disabled
-edges and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
+`doShroudCover`), disabled edges other than hacking and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
 objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 

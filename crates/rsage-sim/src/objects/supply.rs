@@ -157,7 +157,7 @@ impl World {
     /// The logic-set model conditions without a dedicated client input: DockUpdate's
     /// DOCKING_* stages, updateDrawableSupplyStatus's CARRYING, AIAttackState's
     /// ATTACKING, AIInternalMoveToState's CLIMBING and the flung corpse's EXPLODED_*.
-    pub fn model_flags(&self, id: u32) -> Vec<&'static str> {
+    pub fn model_flags(&self, id: u32) -> Vec<&str> {
         let mut flags = vec![];
         let hub = self.hub.borrow();
         if let Some(stage) = hub.stages.get(&id) {
@@ -189,6 +189,7 @@ impl World {
             Some(true) => flags.push("EXPLODED_BOUNCING"),
             None => {}
         }
+        flags.extend(o.upgrade_conditions.iter().map(String::as_str));
         flags
     }
     /// Boxes a supply truck carries.

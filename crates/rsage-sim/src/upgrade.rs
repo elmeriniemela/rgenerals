@@ -98,6 +98,8 @@ pub enum Effect {
         show: Vec<String>,
         hide: Vec<String>,
     },
+    /// `ModelConditionUpgrade`: `setModelConditionState(ConditionFlag)`.
+    ModelCondition { flag: String },
     /// A module type that is not ported.
     Unported { name: String },
 }

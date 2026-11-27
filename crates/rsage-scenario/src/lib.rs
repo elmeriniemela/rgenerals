@@ -1158,6 +1158,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::TempWeaponBonus { .. } => ("TempWeaponBonusHelper", true),
                 ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),
                 ModuleData::Horde { .. } => ("HordeUpdate", true),
+                ModuleData::Overcharge { .. } => ("OverchargeBehavior", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),
@@ -1217,6 +1218,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     }
                     rsage_sim::upgrade::Effect::PassengersFire => ("PassengersFireUpgrade", true),
                     rsage_sim::upgrade::Effect::SubObjects { .. } => ("SubObjectsUpgrade", true),
+                    rsage_sim::upgrade::Effect::ModelCondition { .. } => {
+                        ("ModelConditionUpgrade", true)
+                    }
                     rsage_sim::upgrade::Effect::ReplaceObject { .. } => {
                         ("ReplaceObjectUpgrade", true)
                     }

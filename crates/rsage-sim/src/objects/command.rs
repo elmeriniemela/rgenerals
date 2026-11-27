@@ -210,6 +210,14 @@ impl World {
                     Availability::Ready
                 }
             }
+            // CHECK_LIKE: checked while overcharging.
+            "TOGGLE_OVERCHARGE" => {
+                if o.overcharge {
+                    Availability::Done
+                } else {
+                    Availability::Ready
+                }
+            }
             // The rider portraits need riders (and the MSG_EXIT path, not ported).
             "EXIT_CONTAINER" => Availability::Hidden,
             _ => Availability::Restricted,
