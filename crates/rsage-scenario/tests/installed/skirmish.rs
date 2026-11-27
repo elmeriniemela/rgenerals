@@ -278,11 +278,9 @@ fn faction_tech_tree_backlogs() {
 
 const BACKLOGS: &str = r"
 FactionAmerica
-      1 ProjectileStreamUpdate
 FactionChina
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
-      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
@@ -292,7 +290,6 @@ FactionChina
 FactionGLA
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
-      2 ProjectileStreamUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 ConvertToCarBombCrateCollide
@@ -311,14 +308,10 @@ FactionGLA
       1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
       1 EMPUpdate
-      1 ProjectileStreamUpdate
 FactionAmericaLaserGeneral
-      1 ProjectileStreamUpdate
 FactionAmericaAirForceGeneral
-      1 ProjectileStreamUpdate
 FactionChinaTankGeneral
       2 FirestormDynamicGeometryInfoUpdate
-      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
@@ -331,7 +324,6 @@ FactionChinaInfantryGeneral
       2 HelixContain
       2 MissileLauncherBuildingUpdate
       2 NeutronBlastBehavior
-      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 NeutronMissileSlowDeathBehavior
@@ -339,7 +331,6 @@ FactionChinaInfantryGeneral
 FactionChinaNukeGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
-      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
@@ -348,7 +339,6 @@ FactionChinaNukeGeneral
       1 NeutronMissileUpdate
 FactionGLAToxinGeneral
       6 MobMemberSlavedUpdate
-      2 ProjectileStreamUpdate
       1 AnimationSteeringUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
@@ -372,7 +362,6 @@ FactionGLADemolitionGeneral
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
       2 HijackerUpdate
-      2 ProjectileStreamUpdate
       2 SabotageCommandCenterCrateCollide
       2 SabotageMilitaryFactoryCrateCollide
       2 SabotagePowerPlantCrateCollide
@@ -392,7 +381,6 @@ FactionGLAStealthGeneral
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
       2 HijackerUpdate
-      2 ProjectileStreamUpdate
       2 SabotageCommandCenterCrateCollide
       2 SabotageMilitaryFactoryCrateCollide
       2 SabotagePowerPlantCrateCollide

@@ -10,9 +10,9 @@ list. Rewrite this file when the following task changes.
 - `skirmish::faction_tech_tree_backlogs` lists nothing for the four China factions.
   The modules to port are `HelixContain`, `EMPUpdate`, `CashHackSpecialPower`,
   `MissileLauncherBuildingUpdate`, `NeutronMissileUpdate`,
-  `NeutronMissileSlowDeathBehavior`, `NeutronBlastBehavior`,
-  `FirestormDynamicGeometryInfoUpdate` and `ProjectileStreamUpdate` (also USA's last
-  row).
+  `NeutronMissileSlowDeathBehavior`, `NeutronBlastBehavior` and
+  `FirestormDynamicGeometryInfoUpdate`. `EMPUpdate` is also the USA Superweapon
+  general's last row.
 - The China AI's script deltas run. A China AI-against-AI game, like
   `usa_ai_fights_the_usa_ai`, reaches no unlisted boundary.
 - Fix new USA play-test reports first. Trace the original call sites before changing

@@ -298,6 +298,13 @@ impl World {
         let pid = self.new_object(&setup).expect("validated projectile");
         self.register_spawned(pid)
             .expect("validated projectile registration");
+        if let Some(stream) = &weapon.stream {
+            let victim = aim
+                .is_none()
+                .then_some(target)
+                .filter(|&t| self.object(t).is_some());
+            self.new_projectile_fired(index, slot, stream, pid, victim, aim.unwrap_or(destination));
+        }
         // Weapon::positionProjectileForLaunch.
         // A firing transport passenger is out of the partition: its stored yaw.
         let yaw = self

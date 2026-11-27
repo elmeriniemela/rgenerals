@@ -467,8 +467,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     lists.insert(name.clone(), list);
                 }
             }
-            // A projectile weapon's shell is created when it fires.
-            wanted.extend(projectiles.into_iter().map(|p| p.template));
+            // A projectile weapon's shell (and its stream helper) is created when it
+            // fires.
+            for p in projectiles {
+                wanted.extend(p.stream.filter(|s| store.contains(s)));
+                wanted.push(p.template);
+            }
             // A special power's trigger creates the SpecialPowerViewObject.
             if !store.special_power_spec(&name)?.modules.is_empty()
                 && let Some(view) = store.special_power_view_object()
@@ -1159,6 +1163,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),
                 ModuleData::Horde { .. } => ("HordeUpdate", true),
                 ModuleData::Overcharge { .. } => ("OverchargeBehavior", true),
+                ModuleData::ProjectileStream { .. } => ("ProjectileStreamUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),

@@ -367,6 +367,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     let (mut scatter, mut scatter_infantry, mut speed) = (0.0, 0.0, None);
     let (mut min_pitch, mut max_pitch) = (-std::f32::consts::PI, std::f32::consts::PI);
     let mut detonation_ocl = None;
+    let mut stream = None;
     let mut scatter_target_scalar = 0.0;
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
@@ -525,6 +526,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             }
             "DamageDealtAtSelfPosition" => d.blast_at_self = matches!(v, Value::Bool(true)),
             "ProjectileDetonationOCL" => detonation_ocl = v.str().map(str::to_owned),
+            "ProjectileStreamName" => stream = v.str().map(str::to_owned),
             "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
             "ShowsAmmoPips" => d.shows_ammo_pips = matches!(v, Value::Bool(true)),
             "AutoReloadWhenIdle" => match v {
@@ -590,7 +592,6 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             | "FireSoundLoopTime"
             | "LaserName"
             | "LaserBoneName"
-            | "ProjectileStreamName"
             | "ContinueAttackRange"
             | "MinWeaponSpeed"
             | "ScaleWeaponSpeed"
@@ -648,6 +649,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 pitch: (min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI)
                     .then_some([min_pitch, max_pitch]),
                 detonation_ocl,
+                stream,
             });
         }
         None => {
@@ -669,6 +671,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     affects,
                     pitch: None,
                     detonation_ocl: None,
+                    stream: None,
                 });
             }
         }

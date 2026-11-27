@@ -1545,3 +1545,30 @@ fn china_bunker_mines_go_off_under_an_enemy_ranger() {
         ],
     }));
 }
+
+/// Weapon::newProjectileFired: a Dragon Tank's first flame creates its
+/// FlamethrowerProjectileStream, which tracks the flames in the air
+/// (ProjectileStreamUpdate) and deletes itself once they and the tank are gone.
+#[test]
+fn dragon_tank_flames_feed_its_projectile_stream() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaTankDragon", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1080.0, 1000.0, 40.0]],
+            [10, 2, "AmericaTankCrusader", [1000.0, 1200.0, 40.0]],
+        ],
+        "initial_health": [[1, 1]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 10, "object": 11, "see": "The first flame", "unit": "DragonTankFlameProjectile"},
+            {"tick": 10, "object": 12, "see": "then its stream, at the tank", "unit": "FlamethrowerProjectileStream", "near": [1005.0, 1005.0], "within": 1.0},
+            {"tick": 10, "object": 13, "see": "The next flame joins the same stream", "unit": "DragonTankFlameProjectile"},
+            {"tick": 40, "object": 1, "see": "The Crusader kills the tank", "dead": true},
+            {"tick": 200, "object": 12, "see": "With the tank and its flames gone the stream deletes itself", "removed": true},
+        ],
+    }));
+}

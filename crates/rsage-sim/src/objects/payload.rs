@@ -1178,6 +1178,7 @@ impl World {
             player: blast.player,
             weapon: proj::Weapon {
                 template: String::new(),
+                stream: None,
                 speed: 0.0,
                 scatter: 0.0,
                 scatter_infantry: 0.0,

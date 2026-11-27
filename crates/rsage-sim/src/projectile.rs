@@ -68,6 +68,9 @@ pub struct Weapon {
     pub detonation_ocl: Option<String>,
     /// ProjectileObject.
     pub template: String,
+    /// ProjectileStreamName: the drawing helper object tracking its shots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// WeaponSpeed per logic frame.
     pub speed: f32,
     /// ScatterRadius.

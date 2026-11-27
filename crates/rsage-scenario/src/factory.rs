@@ -2048,6 +2048,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "ProjectileStreamUpdate" => ModuleData::ProjectileStream { tag },
             "OverchargeBehavior" => ModuleData::Overcharge {
                 tag,
                 data: rsage_sim::objects::overcharge::OverchargeData {

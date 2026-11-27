@@ -72,11 +72,21 @@ launcher and is destroyed without detonating; with no rider killed it explodes a
 The Ranger flash-bang (10 kills) clears a building in one hit:
 `combat::flash_bang_clears_a_garrison`.
 
+## Projectile streams
+
+`objects/stream.rs` ports `Weapon::newProjectileFired` and `ProjectileStreamUpdate`. A
+weapon with ProjectileStreamName creates the stream object after its first projectile,
+or again once the old one is gone, one per weapon slot. Each shot moves the stream to
+the shooter and adds the projectile to a 20-entry ring, leaving a gap when the target
+changes. Every frame the stream drops dead projectiles from the front. With none left
+and its owner gone, it deletes itself. Evidence
+`combat::dragon_tank_flames_feed_its_projectile_stream`. Not ported: the stream's
+drawing (W3DProjectileStreamDraw, 7c); `stream_projectiles` gives the viewer its points.
+
 ## Not ported
 
 Veterancy, weapon bonuses, `Locomotor` pitch/roll,
-tumbling shells, the garrison hit FX, countermeasures, projectile
-streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
+tumbling shells, the garrison hit FX, countermeasures, stream drawing, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
 weapon sets and their upgrade switches, draw-side recoil, airfield parking
 reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell
 animation and shell pitch are not presented. Main turret drawing is described in

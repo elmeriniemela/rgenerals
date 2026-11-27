@@ -66,6 +66,7 @@ pub mod spectre;
 mod spy_vision;
 mod start;
 pub mod stealth;
+pub mod stream;
 mod supply;
 mod targeting;
 mod team_scripts;
@@ -597,6 +598,10 @@ pub enum ModuleData {
         tag: String,
         data: minefield::GeneratorData,
     },
+    /// ProjectileStreamUpdate.
+    ProjectileStream {
+        tag: String,
+    },
     /// OverchargeBehavior.
     Overcharge {
         tag: String,
@@ -786,6 +791,7 @@ impl ModuleData {
             | Self::WeaponBonus { tag, .. }
             | Self::Horde { tag, .. }
             | Self::Overcharge { tag, .. }
+            | Self::ProjectileStream { tag }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1640,6 +1646,9 @@ pub struct Object {
     heal_stopped: bool,
     /// OverchargeBehavior `m_overchargeActive`.
     overcharge: bool,
+    /// Each weapon slot's `m_projectileStreamID`, and a stream object's own state.
+    streams: [Option<u32>; 3],
+    stream: Option<stream::Stream>,
     locomotor_upgrade: bool,
     passengers_fire_upgrade: bool,
     /// ParticleUplinkCannonUpdate's beam in progress.
@@ -3437,6 +3446,8 @@ impl World {
             minefield: Default::default(),
             heal_stopped: false,
             overcharge: false,
+            streams: [None; 3],
+            stream: None,
             locomotor_upgrade: false,
             passengers_fire_upgrade: false,
             beam: None,
@@ -6699,6 +6710,7 @@ impl World {
                     self.update_horde(index, &data)
                 }
                 ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
+                ModuleData::ProjectileStream { .. } => self.update_projectile_stream(index),
                 ModuleData::PropagandaTower { ref data, .. } => {
                     let data = data.clone();
                     self.update_propaganda(index, &data)
@@ -9645,6 +9657,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             update && data.grow_rate.is_finite() && data.final_radius.is_finite()
         }
         ModuleData::Minefield { data, .. } => update && data.virtual_mines > 0,
+        ModuleData::ProjectileStream { .. } => update,
         ModuleData::Overcharge { data, .. } => {
             update && data.drain.is_finite() && data.floor.is_finite()
         }
