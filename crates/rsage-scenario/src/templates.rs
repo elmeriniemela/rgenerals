@@ -414,12 +414,6 @@ impl Store {
             Some(Value::Bool(v)) => *v,
             _ => default,
         };
-        if matches!(last("GrantTemporaryStealth"), Some(Value::UInt(v)) if *v > 0) {
-            return Err(Error(format!(
-                "{}: temporary stealth grants are unported",
-                template.name
-            )));
-        }
         let approach_positions = int("NumberApproachPositions", 0);
         let ignore_docking_bones = thing.is_kind_of("IGNORE_DOCKING_BONES");
         // Pile models (W3DSupplyDraw: ZBSmalPile, ...) carry no dock bones, which
@@ -464,6 +458,10 @@ impl Store {
             },
             // parseDurationReal; the default heals in one frame.
             full_heal_frames: crate::factory::real(fields, "TimeForFullHeal", 1.0),
+            grant_stealth: match last("GrantTemporaryStealth") {
+                Some(Value::UInt(v)) => *v,
+                _ => 0,
+            },
         })))
     }
     /// SupplyTruckAIUpdateModuleData of a SupplyTruckAIUpdate or ChinookAIUpdate.
@@ -562,6 +560,7 @@ impl Store {
             (None, None, None) => (Exit::None, update),
             _ => return Ok(None),
         };
+        let supply_center = exit_kind == Exit::SupplyCenter;
         let point = |token| match last(exit, token) {
             Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],
             _ => [0.0; 3],
@@ -608,6 +607,10 @@ impl Store {
             create_point: point("UnitCreatePoint"),
             natural_rally: point("NaturalRallyPoint"),
             upgrades: self.offered_upgrades(thing),
+            grant_stealth: match last(exit, "GrantTemporaryStealth") {
+                Some(Value::UInt(n)) if supply_center => n,
+                _ => 0,
+            },
         }))
     }
     /// Upgrades the template's command set can research (`Object::canProduceUpgrade`).

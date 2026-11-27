@@ -123,6 +123,9 @@ pub struct Spec {
     pub natural_rally: [f32; 3],
     /// Upgrades the producer's command set offers (`PLAYER_UPGRADE`/`OBJECT_UPGRADE`).
     pub upgrades: Vec<String>,
+    /// SupplyCenterProductionExitUpdate GrantTemporaryStealth, in frames.
+    #[serde(default)]
+    pub grant_stealth: u32,
 }
 
 /// ProductionEntry for a unit.

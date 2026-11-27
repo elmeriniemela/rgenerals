@@ -121,7 +121,8 @@ impl World {
         };
         let o = self.objects[index].as_ref().unwrap();
         let (id, position) = (o.actor.id, o.position);
-        if !self.auto_heal_active(index, slot, &data) || Self::effectively_dead(o) {
+        if !self.auto_heal_active(index, slot, &data) || Self::effectively_dead(o) || o.heal_stopped
+        {
             return SLEEP_FOREVER;
         }
         let amount = data.healing_amount as f32;
@@ -203,6 +204,9 @@ impl World {
                 _ => None,
             })
             .collect();
+        if self.objects[index].as_ref().unwrap().heal_stopped {
+            return;
+        }
         for (slot, data) in slots {
             if !self.auto_heal_active(index, slot, &data) {
                 continue;
@@ -245,6 +249,8 @@ impl World {
             let maximum = o.max_health;
             if o.actor.health > before {
                 self.poison_on_healing(index);
+                // MinefieldBehavior::onHealing.
+                self.mine_on_damage(index, crate::damage_types::DamageType::Healing, source);
             }
             self.body_state_changed(index, before, maximum);
         }

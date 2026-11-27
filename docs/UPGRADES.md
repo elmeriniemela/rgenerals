@@ -69,7 +69,8 @@ its shells hit for 66 and it fires every 50 frames instead of 60.
 | Applied bonuses | `getPrimaryDamage/Radius`, `getDelayBetweenShots`, `getClipReloadTime` (floor of the quotient), `onWeaponBonusChange` restarting a running delay | `World::fire`, `radius_damage`, the level change |
 | Shells | `m_extraBonusFlags` = launcher's flags at launch, bonus at detonation | `Flight::bonus_flags` |
 
-Bonus flags come from the level only (VETERAN/ELITE/HERO); `RANGE` is computed but the
+Bonus flags are the level's (VETERAN/ELITE/HERO) ORed with the object's
+`m_weaponBonusCondition` ([weapon bonuses](#weapon-bonuses)); `RANGE` is computed but the
 stock level bonuses leave it at 100%.
 
 A level change runs the upgrade modules and gives the object the new level's
@@ -85,7 +86,27 @@ seconds after their last damage (`combat::elite_units_repair_themselves`).
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
 point parts of `scoreTheKill`, sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
-Other bonus conditions (horde, garrisoned, solo-AI) have no provider yet.
+Garrisoned and solo-AI bonus conditions have no provider yet.
+
+## Weapon bonuses
+
+`objects/bonus.rs` ports the modules that set `m_weaponBonusCondition` bits; each change
+restarts running shot delays (`onWeaponBonusChange`).
+
+| Module | Original behavior | Rust |
+|---|---|---|
+| `WeaponBonusUpgrade` | PLAYER_UPGRADE on the upgraded object | `Effect::WeaponBonus` |
+| `TempWeaponBonusHelper` | `doTempWeaponBonus`: the bonus lasts its frames; a different bonus replaces it, the same one restarts the timer | `do_temp_weapon_bonus` |
+| `WeaponBonusUpdate` | every BonusDelay, allies alive within BonusRange (2D) and their passengers with all RequiredAffectKindOf and no ForbiddenAffectKindOf get the temporary bonus | `update_weapon_bonus` |
+| `HordeUpdate` | infantry recount every UpdateRate, others once UpdateRate has passed; Count−1 allied matching members within Radius (bounding spheres) make a true member, and RubOffRadius of a true member an honorary one | `update_horde` |
+| `evaluateMoraleBonus` | after each recount: HORDE, plus NATIONALISM and FANATICISM from the player's Upgrade_Nationalism/Upgrade_Fanaticism; `AllowedNationalism = No` removes both; a lost horde clears NATIONALISM but keeps FANATICISM (the original's quirk) | `evaluate_morale_bonus` |
+| `PropagandaTowerBehavior` | first scan after one ScanDelay; every frame, armed SCORE objects in range get ENTHUSIASTIC (and SUBLIMINAL with UpgradeRequired) and HealPercentEachSecond (UpgradedHealPercentEachSecond); leaving the scan, selling, disabling, death or deletion removes the influence | `update_propaganda` |
+
+Evidence: synthetic `objects::bonus::tests::temporary_bonus_expires_and_a_different_one_replaces_it`,
+local `combat::speaker_tower_inspires_and_heals_nearby_allies` and
+`combat::red_guards_horde_together`. A tower riding a vehicle that is itself contained
+does not scan, as in the original. Not ported: the frenzy tint, the horde decal and the
+tower's pulse FX.
 
 ## Generals' promotions
 

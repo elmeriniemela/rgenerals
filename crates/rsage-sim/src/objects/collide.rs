@@ -153,6 +153,7 @@ impl World {
                 ModuleData::Topple { .. } => Some(2),
                 ModuleData::Transport { .. } => Some(3),
                 ModuleData::FireWeaponCollide { .. } => Some(4),
+                ModuleData::Minefield { .. } => Some(5),
                 _ => None,
             })
             .collect();
@@ -174,7 +175,8 @@ impl World {
                 1 => self.squish_collide(id, other, emit),
                 2 => self.topple_collide(id, other),
                 3 => self.contain_on_collide(id, other),
-                _ => self.fire_weapon_collide(id, other),
+                4 => self.fire_weapon_collide(id, other),
+                _ => self.mine_collide(id, other),
             }
         }
     }

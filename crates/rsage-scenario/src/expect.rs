@@ -151,6 +151,13 @@ pub struct Expectation {
     /// Whether the turret's TurretMoveLoop plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret_sound: Option<bool>,
+    /// Exactly these weapon bonus conditions (`TheWeaponBonusNames`), for example
+    /// `HORDE` or `ENTHUSIASTIC`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonuses: Option<Vec<String>>,
+    /// OBJECT_STATUS_STEALTHED, detected or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stealthed: Option<bool>,
     /// [CommandButton name, `ControlBar::getCommandAvailability` for the object]:
     /// `Hidden`, `Restricted`, `Done`, `NotReady` or `Ready`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -330,6 +337,11 @@ impl Checker {
                         .as_ref()
                         .is_none_or(|m| music(world).is_some_and(|t| t == m))
                     && e.ending.as_ref().is_none_or(|m| ending(world) == m)
+                    && e.bonuses
+                        .as_ref()
+                        .is_none_or(|b| *b == bonuses(world, e.object))
+                    && e.stealthed
+                        .is_none_or(|s| world.core().stealthed(e.object) == s)
                     && {
                         let s = world.core().sounding(e.object).unwrap_or_default();
                         e.move_sounds.is_none_or(|m| s.move_sounds == m)
@@ -346,6 +358,18 @@ impl Checker {
             o.observed = describe(world, e.object);
         }
     }
+}
+
+/// The weapon bonus condition names an object holds, in `TheWeaponBonusNames` order.
+fn bonuses(world: &World, id: u32) -> Vec<String> {
+    let flags = world.core().weapon_bonus_conditions(id).unwrap_or(0);
+    rsage_assets::data::table::names("TheWeaponBonusNames")
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| flags & (1 << i) != 0)
+        .map(|(_, n)| (*n).to_owned())
+        .collect()
 }
 
 /// Reject expectations that can never be checked.
@@ -383,6 +407,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.progress.is_some()
                 || e.experience.is_some()
                 || e.level.is_some()
+                || e.bonuses.is_some()
+                || e.stealthed.is_some()
                 || e.defeated.is_some()
                 || e.music.is_some()
                 || e.ending.is_some()
@@ -493,6 +519,13 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if defeated {
         observed.push_str(" owner defeated");
+    }
+    let held = bonuses(world, id);
+    if !held.is_empty() {
+        observed.push_str(&format!(" bonuses {}", held.join(" ")));
+    }
+    if world.core().stealthed(id) {
+        observed.push_str(" stealthed");
     }
     if let Some(track) = music(world) {
         observed.push_str(&format!(" music {track}"));

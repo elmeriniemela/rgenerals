@@ -1,5 +1,6 @@
-//! `StealthUpdate` (innate stealth; disguises, grants and rider stealth are not ported)
-//! and `StealthDetectorUpdate`. See docs/ATTACK.md#stealth.
+//! `StealthUpdate` (innate, upgraded, disguise and granted stealth; rider stealth is
+//! not ported), `GrantStealthBehavior` and `StealthDetectorUpdate`. See
+//! docs/ATTACK.md#stealth.
 use super::*;
 
 /// `TheStealthLevelNames` the module tests.
@@ -30,7 +31,103 @@ pub struct DetectorData {
     pub forbidden: Vec<String>,
 }
 
+/// `GrantStealthBehaviorModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GrantData {
+    pub start_radius: f32,
+    pub final_radius: f32,
+    pub grow_rate: f32,
+    /// KindOf: any of these.
+    pub kind_of: Vec<String>,
+}
+
 impl World {
+    /// `StealthUpdate::receiveGrant`: on, stealth starts at once (and for `frames`
+    /// frames when nonzero); off, it ends. A disguiser refuses; a RiderChangeContain
+    /// passes the grant to its rider.
+    pub(super) fn receive_grant(&mut self, index: usize, active: bool, frames: u32) {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let Some((slot, disguises)) = o.modules.iter().enumerate().find_map(|(slot, m)| match m {
+            ModuleData::Stealth { disguises, .. } => Some((slot, *disguises)),
+            _ => None,
+        }) else {
+            return;
+        };
+        if disguises {
+            return;
+        }
+        let id = o.actor.id;
+        let rider_change = Self::transport_data_of(o).is_some_and(|d| !d.rider_change.is_empty());
+        let o = self.objects[index].as_mut().unwrap();
+        if active {
+            o.can_stealth = true;
+            o.stealthed = true;
+            o.stealth_allowed = now;
+            o.stealth_granted = frames;
+            if let Some(h) = self.module_handle(index, slot) {
+                self.scheduler.set_wake_delay(h, now, SLEEP_NONE);
+            }
+        } else {
+            o.can_stealth = false;
+            o.stealthed = false;
+            o.stealth_allowed = u32::MAX;
+            o.stealth_granted = 0;
+        }
+        if rider_change && let Some(rider) = self.riders(id).first().and_then(|&r| self.index(r)) {
+            self.receive_grant(rider, active, frames);
+        }
+    }
+    /// SupplyCenterDockUpdate::action and SupplyCenterProductionExitUpdate: a
+    /// STEALTHED center grants `frames` of stealth to its docker or new unit unless
+    /// the unit holds another, permanent stealth.
+    pub(super) fn grant_temporary_stealth(&mut self, center: u32, unit: u32, frames: u32) {
+        if frames == 0 || !self.object(center).is_some_and(|c| c.stealthed) {
+            return;
+        }
+        let Some(index) = self.index(unit) else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(innate) = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth { innate, .. } => Some(*innate),
+            _ => None,
+        }) else {
+            return;
+        };
+        if o.stealth_granted > 0 || !(innate || o.can_stealth) {
+            self.receive_grant(index, true, frames);
+        }
+    }
+    /// `GrantStealthBehavior::update`: the scan grows by RadiusGrowRate each frame and
+    /// grants permanent stealth to allied units of the KindOf; the final scan destroys
+    /// the grantor. The radius particle system and selection flash are presentation.
+    pub(super) fn update_grant_stealth(&mut self, index: usize, data: &GrantData) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        if Self::effectively_dead(o) {
+            return SLEEP_FOREVER;
+        }
+        let (id, position) = (o.actor.id, o.position);
+        let mut radius = o.grant_radius.unwrap_or(data.start_radius) + data.grow_rate;
+        let last = radius >= data.final_radius;
+        if last {
+            radius = data.final_radius;
+        }
+        self.objects[index].as_mut().unwrap().grant_radius = Some(radius);
+        for other in self.allies_in_range(id, position, radius) {
+            let Some(j) = self.index(other) else { continue };
+            let t = &self.templates[self.objects[j].as_ref().unwrap().template];
+            if other != id && data.kind_of.iter().any(|k| t.is_kind_of(k)) {
+                self.receive_grant(j, true, 0);
+            }
+        }
+        if last {
+            self.queue_destroy(id);
+            return SLEEP_FOREVER;
+        }
+        SLEEP_NONE
+    }
     /// Stealthed and not detected: what `isAbleToAttack` and enemy drawing test.
     pub fn stealthed_undetected(&self, id: u32) -> bool {
         self.object(id)
@@ -126,7 +223,22 @@ impl World {
             self.mark_detected(index);
             return SLEEP_NONE;
         }
-        let allowed = self.allowed_to_stealth(o, forbidden);
+        // Temporary stealth ends when it runs out or a player orders the unit.
+        if o.stealth_granted > 0 {
+            let player = o.ai.as_ref().and_then(Ai::last_source) == Some(CommandSource::Player);
+            let o = self.objects[index].as_mut().unwrap();
+            o.stealth_granted -= 1;
+            let expired = o.stealth_granted == 0;
+            if player {
+                self.receive_grant(index, false, 0);
+            }
+            if expired {
+                self.receive_grant(index, false, 0);
+            }
+        }
+        let o = self.objects[index].as_ref().unwrap();
+        // allowedToStealth also needs OBJECT_STATUS_CAN_STEALTH.
+        let allowed = (innate || o.can_stealth) && self.allowed_to_stealth(o, forbidden);
         let o = self.objects[index].as_mut().unwrap();
         if allowed {
             if o.stealth_allowed <= now {
@@ -248,5 +360,72 @@ impl World {
                 words.extend([o.actor.id, u32::from(o.stealthed), o.detected_until]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::objects::bonus::tests::{spec, world};
+
+    /// GrantTemporaryStealth: only a STEALTHED center grants; the grant stealths at
+    /// once, counts down in StealthUpdate::update and ends with receiveGrant(FALSE).
+    /// A unit that already holds permanent CAN_STEALTH keeps it untouched.
+    #[test]
+    fn temporary_stealth_grant_runs_out() {
+        let stealth = ModuleData::Stealth {
+            tag: "stealth".into(),
+            delay: 30,
+            forbidden: 0,
+            innate: false,
+            disguises: false,
+            reveal_distance: 0.0,
+            friendly_opacity: 0.5,
+            hint_firing: false,
+        };
+        let template = |name: &str| ThingTemplate {
+            name: name.into(),
+            modules: vec![spec(
+                stealth.clone(),
+                vec![ConstructStep::Wake {
+                    phase: Phase::Normal,
+                    delay: SLEEP_FOREVER,
+                }],
+            )],
+            ..Default::default()
+        };
+        let sphere = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        let mut w = world(
+            vec![template("center"), template("unit")],
+            &[sphere, sphere],
+            &[
+                ("center", [50.0, 50.0, 0.0]),
+                ("unit", [60.0, 50.0, 0.0]),
+                ("unit", [70.0, 50.0, 0.0]),
+            ],
+        );
+        w.grant_temporary_stealth(1, 2, 10);
+        assert!(!w.stealthed(2), "an unstealthed center grants nothing");
+        let center = w.index(1).unwrap();
+        w.objects[center].as_mut().unwrap().stealthed = true;
+        let permanent = w.index(3).unwrap();
+        w.objects[permanent].as_mut().unwrap().can_stealth = true;
+        w.grant_temporary_stealth(1, 2, 10);
+        w.grant_temporary_stealth(1, 3, 10);
+        assert!(w.stealthed(2), "the grant stealths at once");
+        assert!(!w.stealthed(3), "permanent stealth waits for its own delay");
+        // The module wakes the next frame and counts the grant down once per frame.
+        for _ in 0..10 {
+            w.step(|_| {});
+            assert!(w.stealthed(2), "tick {}", w.tick);
+        }
+        w.step(|_| {});
+        assert!(!w.stealthed(2), "the grant ran out at tick {}", w.tick);
+        assert!(!w.object(2).unwrap().can_stealth);
     }
 }

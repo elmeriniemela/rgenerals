@@ -262,6 +262,9 @@ impl World {
         for id in effects.destroy.drain(..) {
             self.queue_destroy(id);
         }
+        for (center, docker, frames) in effects.stealth_grants.drain(..) {
+            self.grant_temporary_stealth(center, docker, frames);
+        }
         for (id, amount, source) in effects.heals.drain(..) {
             if let Some(index) = self.index(id) {
                 self.heal(index, amount, source);

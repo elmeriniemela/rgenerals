@@ -35,10 +35,12 @@ pub mod academy;
 mod attack_position;
 pub mod battle_plan;
 pub mod body;
+pub mod bonus;
 pub mod cleanup;
 pub mod countermeasures;
 mod height_die;
 mod leaflet;
+pub mod minefield;
 mod missile;
 mod ocl;
 pub mod payload;
@@ -560,6 +562,40 @@ pub enum ModuleData {
         tag: String,
         data: heal::AutoHealData,
     },
+    /// TempWeaponBonusHelper: clears its temporary bonus when it wakes.
+    TempWeaponBonus {
+        tag: String,
+    },
+    /// WeaponBonusUpdate.
+    WeaponBonus {
+        tag: String,
+        data: bonus::WeaponBonusData,
+    },
+    /// HordeUpdate.
+    Horde {
+        tag: String,
+        data: bonus::HordeData,
+    },
+    /// PropagandaTowerBehavior.
+    PropagandaTower {
+        tag: String,
+        data: bonus::PropagandaData,
+    },
+    /// GrantStealthBehavior.
+    GrantStealth {
+        tag: String,
+        data: stealth::GrantData,
+    },
+    /// MinefieldBehavior: one mine.
+    Minefield {
+        tag: String,
+        data: minefield::MineData,
+    },
+    /// GenerateMinefieldBehavior (an update, die and upgrade module).
+    GenerateMinefield {
+        tag: String,
+        data: minefield::GeneratorData,
+    },
     /// InstantDeathBehavior: its FX lists, OCLs and the choice count of its weapons.
     InstantDeath {
         tag: String,
@@ -735,6 +771,13 @@ impl ModuleData {
             | Self::Lifetime { tag }
             | Self::FiringTracker { tag }
             | Self::StatusDamageHelper { tag }
+            | Self::TempWeaponBonus { tag }
+            | Self::WeaponBonus { tag, .. }
+            | Self::Horde { tag, .. }
+            | Self::PropagandaTower { tag, .. }
+            | Self::GrantStealth { tag, .. }
+            | Self::Minefield { tag, .. }
+            | Self::GenerateMinefield { tag, .. }
             | Self::ParkingPlace { tag }
             | Self::AutoFindHealing { tag, .. }
             | Self::SpyVision { tag, .. }
@@ -1565,8 +1608,21 @@ pub struct Object {
     /// `Object::setCommandSetStringOverride`, WEAPONBONUSCONDITION_PLAYER_UPGRADE,
     /// OBJECT_STATUS_CAN_STEALTH, `setLocomotorUpgrade`, `setPassengerAllowedToFire`.
     command_set_override: Option<String>,
-    weapon_bonus_upgrade: bool,
     can_stealth: bool,
+    /// `m_weaponBonusCondition` bits from PLAYER_UPGRADE and the bonus modules, and
+    /// TempWeaponBonusHelper's `m_currentBonus`.
+    bonus_condition: u32,
+    temp_bonus: Option<u32>,
+    horde: bonus::Horde,
+    propaganda: bonus::Propaganda,
+    /// StealthUpdate `m_framesGranted`; GrantStealthBehavior `m_currentScanRadius`.
+    stealth_granted: u32,
+    grant_radius: Option<f32>,
+    /// MinefieldBehavior and GenerateMinefieldBehavior state.
+    mine: Option<minefield::Mine>,
+    minefield: minefield::Generator,
+    /// AutoHealBehavior `m_stopped`.
+    heal_stopped: bool,
     locomotor_upgrade: bool,
     passengers_fire_upgrade: bool,
     /// ParticleUplinkCannonUpdate's beam in progress.
@@ -3354,8 +3410,16 @@ impl World {
                     || matches!(&m.data, ModuleData::AiUpdate { deploy: Some(d), .. } if d.turrets_only_when_deployed)
             }),
             command_set_override: None,
-            weapon_bonus_upgrade: false,
             can_stealth: false,
+            bonus_condition: 0,
+            temp_bonus: None,
+            horde: Default::default(),
+            propaganda: Default::default(),
+            stealth_granted: 0,
+            grant_radius: None,
+            mine: None,
+            minefield: Default::default(),
+            heal_stopped: false,
             locomotor_upgrade: false,
             passengers_fire_upgrade: false,
             beam: None,
@@ -5649,6 +5713,8 @@ impl World {
         self.remove_power_bonus(index);
         self.spy_vision_deleted(index);
         self.abilities_destroyed(index);
+        // PropagandaTowerBehavior::onDelete.
+        self.remove_all_influence(index);
         // Object::onDestroy: handlePartitionCellMaintenance unlooks a destroyed object.
         self.unlook(id);
         if let Some(p) = &mut self.production {
@@ -6594,6 +6660,35 @@ impl World {
                 ModuleData::OneShotSpawn { .. } => self.update_one_shot_spawn(index, slot),
                 ModuleData::Spawner { .. } => self.update_spawner(index, slot),
                 ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
+                // TempWeaponBonusHelper::update: sleep driven, so the timer is done.
+                ModuleData::TempWeaponBonus { .. } => {
+                    self.clear_temp_weapon_bonus(index);
+                    SLEEP_FOREVER
+                }
+                ModuleData::WeaponBonus { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_weapon_bonus(index, &data)
+                }
+                ModuleData::Horde { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_horde(index, &data)
+                }
+                ModuleData::PropagandaTower { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_propaganda(index, &data)
+                }
+                ModuleData::GrantStealth { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_grant_stealth(index, &data)
+                }
+                ModuleData::Minefield { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_mine(index, &data)
+                }
+                ModuleData::GenerateMinefield { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_minefield_generator(index, &data)
+                }
                 ModuleData::Transport { .. } => self.update_transport(index),
                 ModuleData::Physics { .. }
                     if self
@@ -7231,6 +7326,13 @@ impl World {
                     ..
                 } => self.bust_the_bunker(id, upgrade, shockwave, occupant_weapon),
                 ModuleData::TechBuilding { .. } => self.tech_building_died(index),
+                ModuleData::PropagandaTower { .. } => self.remove_all_influence(index),
+                ModuleData::GenerateMinefield { data, .. } => self.minefield_on_die(index, &data),
+                // MinefieldBehavior::onDie.
+                ModuleData::Minefield { .. } => {
+                    self.queue_destroy(id);
+                    handled = true;
+                }
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
@@ -8905,10 +9007,28 @@ impl World {
         &mut self,
         source: u32,
         j: usize,
-        hit: Hit,
+        mut hit: Hit,
         death: &str,
         emit: &mut impl FnMut(Event),
     ) {
+        // MinefieldBehavior::onDamage runs before the death check and may keep a
+        // regenerating mine alive.
+        if hit.health < hit.before
+            && self.objects[j]
+                .as_ref()
+                .unwrap()
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Minefield { .. }))
+        {
+            self.mine_on_damage(j, hit.damage_type, source);
+            let o = self.objects[j].as_mut().unwrap();
+            hit.health = o.actor.health;
+            if hit.died && hit.health > 0.0 {
+                hit.died = false;
+                o.actor.death_tick = None;
+            }
+        }
         let Hit {
             damage_type,
             damage,
@@ -9490,6 +9610,15 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 .all(|v| v.is_finite())
         }
         ModuleData::InactiveBody { .. } => !update,
+        ModuleData::TempWeaponBonus { .. }
+        | ModuleData::Horde { .. }
+        | ModuleData::GenerateMinefield { .. } => update,
+        ModuleData::WeaponBonus { data, .. } => update && data.range.is_finite(),
+        ModuleData::PropagandaTower { data, .. } => update && data.radius.is_finite(),
+        ModuleData::GrantStealth { data, .. } => {
+            update && data.grow_rate.is_finite() && data.final_radius.is_finite()
+        }
+        ModuleData::Minefield { data, .. } => update && data.virtual_mines > 0,
         ModuleData::Physics { .. }
         | ModuleData::Production { .. }
         | ModuleData::Dock { .. }

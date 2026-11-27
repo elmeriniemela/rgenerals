@@ -278,15 +278,8 @@ fn faction_tech_tree_backlogs() {
 
 const BACKLOGS: &str = r"
 FactionAmerica
-     30 TempWeaponBonusHelper
       1 ProjectileStreamUpdate
 FactionChina
-     22 TempWeaponBonusHelper
-     13 GenerateMinefieldBehavior
-      3 HordeUpdate
-      3 MinefieldBehavior
-      3 PropagandaTowerBehavior
-      3 WeaponBonusUpdate
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
       2 ProjectileStreamUpdate
@@ -300,7 +293,6 @@ FactionChina
       1 OverchargeBehavior
       1 SpyVisionUpdate
 FactionGLA
-     34 TempWeaponBonusHelper
       6 MobMemberSlavedUpdate
       6 ModelConditionUpgrade
       2 AnimationSteeringUpdate
@@ -311,7 +303,6 @@ FactionGLA
       1 ConvertToHijackedVehicleCrateCollide
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
-      1 GrantStealthBehavior
       1 HijackerUpdate
       1 RadiusDecalUpdate
       1 SabotageCommandCenterCrateCollide
@@ -323,22 +314,13 @@ FactionGLA
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
-     34 TempWeaponBonusHelper
       1 EMPUpdate
       1 ProjectileStreamUpdate
 FactionAmericaLaserGeneral
-     30 TempWeaponBonusHelper
       1 ProjectileStreamUpdate
 FactionAmericaAirForceGeneral
-     31 TempWeaponBonusHelper
       1 ProjectileStreamUpdate
 FactionChinaTankGeneral
-     20 TempWeaponBonusHelper
-     16 GenerateMinefieldBehavior
-      3 HordeUpdate
-      3 MinefieldBehavior
-      3 PropagandaTowerBehavior
-      3 WeaponBonusUpdate
       2 FirestormDynamicGeometryInfoUpdate
       2 OverchargeBehavior
       2 ProjectileStreamUpdate
@@ -352,15 +334,9 @@ FactionChinaTankGeneral
       1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionChinaInfantryGeneral
-     21 GenerateMinefieldBehavior
-     18 TempWeaponBonusHelper
-      3 MinefieldBehavior
       3 OverchargeBehavior
-      3 PropagandaTowerBehavior
-      3 WeaponBonusUpdate
       2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
-      2 HordeUpdate
       2 MissileLauncherBuildingUpdate
       2 NeutronBlastBehavior
       2 ProjectileStreamUpdate
@@ -371,12 +347,6 @@ FactionChinaInfantryGeneral
       1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionChinaNukeGeneral
-     22 TempWeaponBonusHelper
-     16 GenerateMinefieldBehavior
-      3 HordeUpdate
-      3 MinefieldBehavior
-      3 PropagandaTowerBehavior
-      3 WeaponBonusUpdate
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
       2 OverchargeBehavior
@@ -390,7 +360,6 @@ FactionChinaNukeGeneral
       1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionGLAToxinGeneral
-     35 TempWeaponBonusHelper
      10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
       2 ProjectileStreamUpdate
@@ -401,7 +370,6 @@ FactionGLAToxinGeneral
       1 ConvertToHijackedVehicleCrateCollide
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
-      1 GrantStealthBehavior
       1 HijackerUpdate
       1 RadiusDecalUpdate
       1 SabotageCommandCenterCrateCollide
@@ -413,7 +381,6 @@ FactionGLAToxinGeneral
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
-     43 TempWeaponBonusHelper
      10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
@@ -430,13 +397,31 @@ FactionGLADemolitionGeneral
       1 CashBountyPower
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
-      1 GrantStealthBehavior
       1 RadiusDecalUpdate
       1 SabotageFakeBuildingCrateCollide
       1 SabotageInternetCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLAStealthGeneral
-      1 start: Slth_GLASupplyStash: temporary stealth grants are unported
+     10 ModelConditionUpgrade
+      6 MobMemberSlavedUpdate
+      2 AnimationSteeringUpdate
+      2 ConvertToCarBombCrateCollide
+      2 ConvertToHijackedVehicleCrateCollide
+      2 HijackerUpdate
+      2 ProjectileStreamUpdate
+      2 SabotageCommandCenterCrateCollide
+      2 SabotageMilitaryFactoryCrateCollide
+      2 SabotagePowerPlantCrateCollide
+      2 SabotageSuperweaponCrateCollide
+      2 SabotageSupplyCenterCrateCollide
+      1 BattleBusSlowDeathBehavior
+      1 CashBountyPower
+      1 DemoTrapUpdate
+      1 FireOCLAfterWeaponCooldownUpdate
+      1 RadiusDecalUpdate
+      1 SabotageFakeBuildingCrateCollide
+      1 SabotageInternetCenterCrateCollide
+      1 SpawnPointProductionExitUpdate
 ";
 
 /// Determinism and saves: two USA AIs on Tournament Desert reach the same checksum
@@ -510,5 +495,28 @@ fn skirmish_music_scripts_follow_the_usa_playlist() {
             {"tick": 6260, "object": 900, "see": "The finished track gives way to silence", "music": "Game_Silent"},
             {"tick": 6650, "object": 900, "see": "The 210 s timer starts the second track", "music": "Game_USA_02"}
         ]
+    }));
+}
+
+/// The GLA Stealth general's skirmish starts (its supply stash's GrantTemporaryStealth
+/// loads). Camo Netting (5 s) on the Command Center's StealthUpgrade stealths it the
+/// next frame: nothing it did reset StealthDelay.
+#[test]
+fn gla_stealth_general_starts_and_camo_nets_its_command_center() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": ["module: CashBountyPower is not ported"],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLAStealthGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "messages": [
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [143]}],
+            [11, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLACamoNetting"}],
+        ],
+        "expect": [
+            {"tick": 5, "object": 143, "see": "the Stealth Command Center stands", "unit": "Slth_GLACommandCenter", "stealthed": false},
+            {"tick": 161, "object": 143, "see": "netting finished", "queued": 0, "stealthed": false},
+            {"tick": 162, "object": 143, "see": "StealthUpgrade gives CAN_STEALTH; nothing delays it", "stealthed": true},
+        ],
     }));
 }

@@ -4,7 +4,7 @@
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries: drawable supply status and DOCKING model conditions,
-//! GrantTemporaryStealth, upgraded supply boost (no upgrades are ported), sabotage,
+//! sabotage,
 //! warehouse crippling, captured or destroyed centers, drone helpers and audio.
 use rsage_compat::checksum::Crc;
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,9 @@ pub struct DockSpec {
     /// RepairDockUpdate TimeForFullHeal, in frames.
     #[serde(default)]
     pub full_heal_frames: f32,
+    /// SupplyCenterDockUpdate GrantTemporaryStealth, in frames.
+    #[serde(default)]
+    pub grant_stealth: u32,
 }
 
 /// SupplyTruckAIUpdateModuleData, in frames.
@@ -482,6 +485,7 @@ mod tests {
             waiting: (0..waiting).map(|i| [10.0 + i as f32, 0.0, 0.0]).collect(),
             major_radius: 20.0,
             bounding_radius: 30.0,
+            grant_stealth: 0,
             full_heal_frames: 0.0,
         })
     }

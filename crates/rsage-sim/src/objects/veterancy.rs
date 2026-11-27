@@ -43,7 +43,7 @@ impl World {
         self.object(id).map(|o| o.max_health)
     }
     /// `Object::getWeaponBonusCondition` as the veterancy level, a garrison, upgrades,
-    /// battle plans and a faerie-fired target set it (WEAPONBONUSCONDITION_GARRISONED
+    /// the bonus modules, battle plans and a faerie-fired target set it (WEAPONBONUSCONDITION_GARRISONED
     /// is bit 0).
     pub(super) fn weapon_bonus_flags(&self, index: usize) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
@@ -51,13 +51,16 @@ impl World {
             .veterancy
             .as_ref()
             .map_or(0, |rules| rules.flags(o.level));
-        // WEAPONBONUSCONDITION_PLAYER_UPGRADE is bit 5 of `TheWeaponBonusNames`.
         level
             | u32::from(o.garrisoned)
-            | (u32::from(o.weapon_bonus_upgrade) << 5)
+            | o.bonus_condition
             | (u32::from(o.drone_spotting) << 6)
             | (u32::from(o.target_faerie_fire) << TARGET_FAERIE_FIRE)
             | self.battle_plan_flags(o)
+    }
+    /// `Object::getWeaponBonusCondition`.
+    pub fn weapon_bonus_conditions(&self, id: u32) -> Option<u32> {
+        self.index(id).map(|index| self.weapon_bonus_flags(index))
     }
     /// `Weapon::computeBonus` for the weapon `o` holds.
     pub(super) fn weapon_bonus(&self, o: &Object, flags: u32) -> Bonus {

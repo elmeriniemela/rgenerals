@@ -195,6 +195,7 @@ fn world() -> World {
                 create_point: [0.0; 3],
                 natural_rally: [0.0; 3],
                 upgrades: vec![],
+                grant_stealth: 0,
             }),
             None,
         ]

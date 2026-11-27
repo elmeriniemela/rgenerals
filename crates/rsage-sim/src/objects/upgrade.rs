@@ -265,6 +265,7 @@ impl World {
             ModuleData::Upgrade { trigger, .. } => trigger.would_upgrade(&keys, known),
             ModuleData::AutoHeal { data, .. } => data.trigger.would_upgrade(&keys, known),
             ModuleData::Countermeasures { data, .. } => data.trigger.would_upgrade(&keys, known),
+            ModuleData::GenerateMinefield { data, .. } => data.trigger.would_upgrade(&keys, known),
             _ => false,
         })
     }
@@ -286,21 +287,22 @@ impl World {
         if let Some(state) = self.player_upgrades.get(&o.actor.player) {
             keys.extend(state.completed.iter().cloned());
         }
-        let slots: Vec<usize> = o
-            .modules
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, m)| {
-                let upgrade = match m {
-                    ModuleData::Upgrade { .. } | ModuleData::GrantUpgrade { .. } => true,
-                    // StartsActive modules gave themselves their upgrade at creation.
-                    ModuleData::AutoHeal { data, .. } => !data.starts_active,
-                    ModuleData::Countermeasures { .. } => true,
-                    _ => false,
-                };
-                (upgrade && !o.upgraded.contains(&slot)).then_some(slot)
-            })
-            .collect();
+        let slots: Vec<usize> =
+            o.modules
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, m)| {
+                    let upgrade = match m {
+                        ModuleData::Upgrade { .. } | ModuleData::GrantUpgrade { .. } => true,
+                        // StartsActive modules gave themselves their upgrade at creation.
+                        ModuleData::AutoHeal { data, .. } => !data.starts_active,
+                        ModuleData::Countermeasures { .. }
+                        | ModuleData::GenerateMinefield { .. } => true,
+                        _ => false,
+                    };
+                    (upgrade && !o.upgraded.contains(&slot)).then_some(slot)
+                })
+                .collect();
         for slot in slots {
             // A granted upgrade reran this object's modules.
             if self.objects[index]
@@ -352,6 +354,16 @@ impl World {
                 }
                 continue;
             }
+            if let ModuleData::GenerateMinefield { data, .. } =
+                &self.objects[index].as_ref().unwrap().modules[slot]
+            {
+                let known = |n: &str| self.retained.upgrades.contains_key(n);
+                if data.trigger.would_upgrade(&keys, known) {
+                    self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                    self.minefield_upgraded(index);
+                }
+                continue;
+            }
             let ModuleData::Upgrade {
                 trigger, effect, ..
             } = self.objects[index].as_ref().unwrap().modules[slot].clone()
@@ -398,7 +410,7 @@ impl World {
                     });
                 }
                 Effect::WeaponBonus => {
-                    self.objects[index].as_mut().unwrap().weapon_bonus_upgrade = true;
+                    self.set_bonus_condition(index, super::bonus::PLAYER_UPGRADE, true);
                 }
                 Effect::Stealth => self.enable_stealth(index),
                 Effect::LocomotorSet => self.upgrade_locomotor(index),

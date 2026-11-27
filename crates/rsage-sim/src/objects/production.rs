@@ -622,6 +622,8 @@ impl World {
         {
             truck.force_wanting = true;
         }
+        // SupplyCenterProductionExitUpdate's GrantTemporaryStealth.
+        self.grant_temporary_stealth(producer, id, spec.grant_stealth);
         if !before_exit {
             self.ai_unit_produced(producer, id);
         }

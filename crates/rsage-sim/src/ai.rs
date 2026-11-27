@@ -624,6 +624,8 @@ pub struct Effects {
     pub destroy: Vec<u32>,
     /// RepairDockUpdate::action's attemptHealing: (object, amount, source).
     pub heals: Vec<(u32, f32, u32)>,
+    /// SupplyCenterDockUpdate::action's GrantTemporaryStealth: (center, docker, frames).
+    pub stealth_grants: Vec<(u32, u32, u32)>,
     /// AIEnterState: force this rider into the container (`addToContain`).
     pub force_contain: Option<u32>,
     /// AIExitState: `exitObjectViaDoor` from this container.

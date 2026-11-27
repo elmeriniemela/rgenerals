@@ -566,6 +566,9 @@ pub struct Globals {
     pub damage_thresholds: [f32; 2],
     /// GameData MovementPenaltyDamageState (GlobalData default REALLYDAMAGED).
     pub movement_penalty: rsage_sim::objects::body::BodyDamage,
+    /// GameData StandardMinefieldDistance / StandardMinefieldDensity.
+    minefield_distance: f32,
+    minefield_density: f32,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -612,6 +615,8 @@ impl Globals {
                 }
             },
             ground_stiffness: real(&game, "GroundStiffness", 0.5),
+            minefield_distance: real(&game, "StandardMinefieldDistance", 40.0),
+            minefield_density: real(&game, "StandardMinefieldDensity", 0.01),
             supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
             group: rsage_sim::objects::GroupConfig {
@@ -799,6 +804,7 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
             data: match name {
                 "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
                 "StatusDamageHelper" => ModuleData::StatusDamageHelper { tag: tag.into() },
+                "TempWeaponBonusHelper" => ModuleData::TempWeaponBonus { tag: tag.into() },
                 // Drawable model conditions only: adjustModelConditionForWeaponStatus
                 // and clearSpecialModelConditionStates (SPECIAL_CHEERING).
                 "ObjectWeaponStatusHelper" | "ObjectSMCHelper" => ModuleData::ClientOnly {
@@ -2005,6 +2011,124 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "WeaponBonusUpdate" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::WeaponBonus {
+                    tag,
+                    data: rsage_sim::objects::bonus::WeaponBonusData {
+                        required: flags(fields, "RequiredAffectKindOf", kinds, &[]),
+                        forbidden: flags(fields, "ForbiddenAffectKindOf", kinds, &[]),
+                        duration: uint(fields, "BonusDuration", 0),
+                        delay: uint(fields, "BonusDelay", 0),
+                        range: real(fields, "BonusRange", 0.0),
+                        condition: match last(fields, "BonusConditionType") {
+                            Some(Value::Index(i)) => Some(*i as u32),
+                            _ => None,
+                        },
+                    },
+                }
+            }
+            "HordeUpdate" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::Horde {
+                    tag,
+                    data: rsage_sim::objects::bonus::HordeData {
+                        rate: uint(fields, "UpdateRate", LOGICFRAMES_PER_SECOND),
+                        kind_of: flags(fields, "KindOf", kinds, &[]),
+                        count: int(fields, "Count", 0),
+                        radius: real(fields, "Radius", 0.0),
+                        rub_off: real(fields, "RubOffRadius", 20.0),
+                        allies_only: boolean(fields, "AlliesOnly", true),
+                        exact_match: boolean(fields, "ExactMatch", false),
+                        allowed_nationalism: boolean(fields, "AllowedNationalism", true),
+                    },
+                }
+            }
+            "PropagandaTowerBehavior" => ModuleData::PropagandaTower {
+                tag,
+                data: rsage_sim::objects::bonus::PropagandaData {
+                    radius: real(fields, "Radius", 1.0),
+                    delay: uint(fields, "DelayBetweenUpdates", 100),
+                    heal: real(fields, "HealPercentEachSecond", 0.01),
+                    upgraded_heal: real(fields, "UpgradedHealPercentEachSecond", 0.02),
+                    upgrade: field_text(fields, "UpgradeRequired"),
+                    affects_self: boolean(fields, "AffectsSelf", false),
+                },
+            },
+            "GrantStealthBehavior" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::GrantStealth {
+                    tag,
+                    data: rsage_sim::objects::stealth::GrantData {
+                        start_radius: real(fields, "StartRadius", 0.0),
+                        final_radius: real(fields, "FinalRadius", 200.0),
+                        grow_rate: real(fields, "RadiusGrowRate", 10.0),
+                        // m_kindOf starts with every bit set.
+                        kind_of: flags(fields, "KindOf", kinds, kinds),
+                    },
+                }
+            }
+            "MinefieldBehavior" => {
+                use rsage_sim::objects::minefield as m;
+                let names = table::names("TheRelationshipNames").unwrap_or(&[]);
+                let detonated_by = flags(fields, "DetonatedBy", names, &["ENEMIES", "NEUTRAL"]);
+                let bit = |name: &str, bit: u32| {
+                    if detonated_by.iter().any(|d| d == name) {
+                        bit
+                    } else {
+                        0
+                    }
+                };
+                ModuleData::Minefield {
+                    tag,
+                    data: m::MineData {
+                        weapon: field_text(fields, "DetonationWeapon"),
+                        detonated_by: bit("ENEMIES", m::DETONATED_BY_ENEMIES)
+                            | bit("NEUTRAL", m::DETONATED_BY_NEUTRAL)
+                            | bit("ALLIES", m::DETONATED_BY_ALLIES),
+                        stops_regen_after_creator_dies: boolean(
+                            fields,
+                            "StopsRegenAfterCreatorDies",
+                            true,
+                        ),
+                        regenerates: boolean(fields, "Regenerates", false),
+                        workers_detonate: boolean(fields, "WorkersDetonate", false),
+                        creator_death_check_rate: uint(
+                            fields,
+                            "CreatorDeathCheckRate",
+                            LOGICFRAMES_PER_SECOND,
+                        ),
+                        scoot_time: uint(fields, "ScootFromStartingPointTime", 0),
+                        virtual_mines: uint(fields, "NumVirtualMines", 1),
+                        repeat_detonate_move_thresh: real(fields, "RepeatDetonateMoveThresh", 1.0),
+                        drain_per_second: real(
+                            fields,
+                            "DegenPercentPerSecondAfterCreatorDies",
+                            0.0,
+                        ),
+                        ocl: field_text(fields, "CreationList"),
+                        gravity: globals.gravity,
+                    },
+                }
+            }
+            "GenerateMinefieldBehavior" => ModuleData::GenerateMinefield {
+                tag,
+                data: rsage_sim::objects::minefield::GeneratorData {
+                    mine: field_text(fields, "MineName").unwrap_or_default(),
+                    upgraded_mine: field_text(fields, "UpgradedMineName").unwrap_or_default(),
+                    distance: real(fields, "DistanceAroundObject", globals.minefield_distance),
+                    density: real(fields, "MinesPerSquareFoot", globals.minefield_density),
+                    on_death: boolean(fields, "GenerateOnlyOnDeath", false),
+                    border_only: boolean(fields, "BorderOnly", true),
+                    always_circular: boolean(fields, "AlwaysCircular", false),
+                    upgradable: boolean(fields, "Upgradable", false),
+                    smart_border: boolean(fields, "SmartBorder", false),
+                    smart_border_skip_interior: boolean(fields, "SmartBorderSkipInterior", true),
+                    jitter: real(fields, "RandomJitter", 0.0),
+                    skip_under_structure: real(fields, "SkipIfThisMuchUnderStructure", 0.33),
+                    trigger: upgrade_trigger(fields),
+                },
+            },
             // Pure upgrade modules (MODULEINTERFACE_UPGRADE only).
             name if entry.interfaces == 0x80 => ModuleData::Upgrade {
                 tag,
@@ -2374,6 +2498,8 @@ mod tests {
             ai_config: Default::default(),
             damage_thresholds: [0.7, 0.35],
             movement_penalty: rsage_sim::objects::body::BodyDamage::ReallyDamaged,
+            minefield_distance: 40.0,
+            minefield_density: 0.01,
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

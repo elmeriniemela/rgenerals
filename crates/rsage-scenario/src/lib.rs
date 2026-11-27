@@ -395,6 +395,16 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 if let rsage_sim::objects::ModuleData::Spawner { data, .. } = &module.data {
                     wanted.extend(data.templates.iter().filter(|t| store.contains(t)).cloned());
                 }
+                // A GenerateMinefieldBehavior lays its mines.
+                if let rsage_sim::objects::ModuleData::GenerateMinefield { data, .. } = &module.data
+                {
+                    wanted.extend(
+                        [&data.mine, &data.upgraded_mine]
+                            .into_iter()
+                            .filter(|t| store.contains(t))
+                            .cloned(),
+                    );
+                }
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
@@ -528,6 +538,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         air.iter().chain(ground).collect()
                     }
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::Minefield { data, .. } => {
+                        data.ocl.iter().collect()
+                    }
                     rsage_sim::objects::ModuleData::FireSpread { data, .. } => {
                         data.embers.iter().collect()
                     }
@@ -1142,6 +1155,13 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::AutoDeposit { .. } => ("AutoDepositUpdate", true),
                 ModuleData::Topple { .. } => ("ToppleUpdate", true),
                 ModuleData::Countermeasures { .. } => ("CountermeasuresBehavior", true),
+                ModuleData::TempWeaponBonus { .. } => ("TempWeaponBonusHelper", true),
+                ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),
+                ModuleData::Horde { .. } => ("HordeUpdate", true),
+                ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
+                ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
+                ModuleData::Minefield { .. } => ("MinefieldBehavior", true),
+                ModuleData::GenerateMinefield { .. } => ("GenerateMinefieldBehavior", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),

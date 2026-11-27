@@ -217,6 +217,11 @@ impl<W: World> DockBound<'_, '_, W> {
                     self.effects
                         .cash
                         .push((self.goal, self.ctx.position, owner, value));
+                    if let Some(frames) = self.with_dock(|d| d.spec.grant_stealth) {
+                        self.effects
+                            .stealth_grants
+                            .push((self.goal, self.id, frames));
+                    }
                 }
                 false
             }

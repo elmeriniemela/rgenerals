@@ -1464,3 +1464,84 @@ fn stinger_site_passes_rifle_fire_to_its_soldiers() {
         ],
     }));
 }
+
+/// A powered Speaker Tower (PropagandaTowerBehavior) scans every two seconds: armed
+/// allies within 150 feet become ENTHUSIASTIC and heal 2% of their health each
+/// second; one walking out loses the bonus at the next scan.
+#[test]
+fn speaker_tower_inspires_and_heals_nearby_allies() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaSpeakerTower", [1000.0, 1000.0, 40.0]],
+            [2, 1, "ChinaPowerPlant", [1000.0, 700.0, 40.0]],
+            [3, 1, "ChinaInfantryRedguard", [1080.0, 1000.0, 40.0]],
+            [4, 1, "ChinaInfantryRedguard", [1400.0, 1000.0, 40.0]],
+        ],
+        "initial_health": [[3, 50]],
+        "messages": [
+            [200, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [201, 1, {"type": "do_move_to", "position": [1600.0, 1000.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 60, "object": 3, "see": "The tower's first scan waits DelayBetweenUpdates", "bonuses": [], "health": 60.0},
+            {"tick": 61, "object": 3, "see": "Inside its reach the Red Guard is enthusiastic", "bonuses": ["ENTHUSIASTIC"], "health": 60.08},
+            {"tick": 61, "object": 4, "see": "Out of reach, no bonus", "bonuses": []},
+            {"tick": 199, "object": 3, "see": "Healed 2% of 120 a second meanwhile", "health": 71.120255},
+            {"tick": 400, "object": 3, "see": "Walked out: the next scan takes the bonus away", "bonuses": []},
+        ],
+    }));
+}
+
+/// HordeUpdate: five Red Guards within 30 feet of each other form a horde; a sixth
+/// within the 60-foot RubOffRadius of a true member is an honorary one; a lone Red
+/// Guard is not.
+#[test]
+fn red_guards_horde_together() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaInfantryRedguard", [1000.0, 1000.0, 40.0]],
+            [2, 1, "ChinaInfantryRedguard", [1012.0, 1000.0, 40.0]],
+            [3, 1, "ChinaInfantryRedguard", [1000.0, 1012.0, 40.0]],
+            [4, 1, "ChinaInfantryRedguard", [1012.0, 1012.0, 40.0]],
+            [5, 1, "ChinaInfantryRedguard", [1006.0, 1006.0, 40.0]],
+            [6, 1, "ChinaInfantryRedguard", [1060.0, 1006.0, 40.0]],
+            [7, 1, "ChinaInfantryRedguard", [1400.0, 1000.0, 40.0]],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 60, "object": 1, "see": "A true horde member", "bonuses": ["HORDE"]},
+            {"tick": 60, "object": 5, "see": "The middle one too", "bonuses": ["HORDE"]},
+            {"tick": 60, "object": 6, "see": "Close enough to rub off", "bonuses": ["HORDE"]},
+            {"tick": 60, "object": 7, "see": "Alone, no horde", "bonuses": []},
+        ],
+    }));
+}
+
+/// Upgrade_ChinaMines on a Bunker (GenerateMinefieldBehavior, SmartBorder, circular)
+/// lays a ring of six stealthed ChinaStandardMines; an enemy Ranger walking across
+/// sets one off (MinefieldBehavior, StructureMineWeapon), and again once he has moved
+/// RepeatDetonateMoveThresh.
+#[test]
+fn china_bunker_mines_go_off_under_an_enemy_ranger() {
+    play(json!({
+        "money": [[1, 1000], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaBunker", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1000.0, 1300.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaMines"}],
+            [700, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [701, 2, {"type": "do_move_to", "position": [1000.0, 700.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 650, "object": 1, "see": "The mines are bought", "money": 400, "queued": 0},
+            {"tick": 1033, "object": 2, "see": "Walking up to the ring of six mines", "health": 180.0},
+            {"tick": 1040, "object": 2, "see": "One mine went off: 100 of his 180", "health": 80.0, "dead": false},
+            {"tick": 1060, "object": 2, "see": "Five feet on it goes off again and kills him", "dead": true, "flags": ["EXPLODED_FLAILING"]},
+        ],
+    }));
+}

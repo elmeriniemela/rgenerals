@@ -493,9 +493,56 @@ of nothing. Coming within RevealDistanceFromTarget of its victim, or any detecti
 markAsDetected, drops the disguise and its stealth. A STEALTHED unit (detected or not)
 without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
 container whose passengers may fire (`getNextMoodTarget`;
-`combat::stealthed_burton_holds_idle_fire_and_stops`). Not ported: granted and rider stealth, the
-upgrades that add it, the disguise's opacity transitions and FX, ordering idle enemies to attack on reveal, garrisoned stealth units,
-the detector's IR beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
+`combat::stealthed_burton_holds_idle_fire_and_stops`).
+
+`StealthUpgrade` gives CAN_STEALTH, and stealth follows once StealthDelay has passed
+without a forbidden condition: Camo Netting stealths the GLA Stealth general's Command
+Center the frame after it finishes
+(`skirmish::gla_stealth_general_starts_and_camo_nets_its_command_center`). A grant
+(`StealthUpdate::receiveGrant`) stealths at once. A RiderChangeContain passes it to its
+rider, and a disguiser refuses it. A temporary grant counts down each frame and ends
+when it runs out or the unit takes a player order
+(`objects::stealth::tests::temporary_stealth_grant_runs_out`). A STEALTHED supply center
+with GrantTemporaryStealth grants it to a unit with a StealthUpdate that docks there or
+leaves its SupplyCenterProductionExitUpdate. A unit that has permanent stealth is skipped,
+unless it is already on a temporary grant. No stock gatherer of the Stealth general has a
+StealthUpdate, so stock data grants nothing; the original would dereference a missing
+module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRate each
+frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
+destroys itself. Not ported: rider stealth (the rider's own StealthUpdate), the grant's
+radius particles and selection flash, the disguise's opacity transitions and FX,
+ordering idle enemies to attack on reveal, garrisoned stealth units, the detector's IR
+beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
+
+## Minefields
+
+`objects/minefield.rs` ports `GenerateMinefieldBehavior` and `MinefieldBehavior`. The
+generator lays its mines once, when its upgrade triggers (the Bunker's Upgrade_ChinaMines)
+or at death with GenerateOnlyOnDeath. An Upgradable field that has been laid replaces its
+mines with UpgradedMineName once the object has Upgrade_ChinaEMPMines; the original
+hard-codes that name. BorderOnly lays one border at DistanceAroundObject (GameData
+`StandardMinefieldDistance`). SmartBorder lays rings that start at the object's bounding
+radius plus the mine's radius and step one mine diameter while the ring is below
+DistanceAroundObject. Box borders follow the object's own rotated rectangle, and other
+borders (or every border with AlwaysCircular) are circles. Neighbouring mines are one
+diameter apart. Jitter takes two random draws per mine and one more for its orientation.
+No mine goes in water (the pathfind cell's WATER kind stands in for `isUnderwater`), on a
+cliff or mostly under a structure.
+
+A mine holds NumVirtualMines charges. Contact by a relationship in DetonatedBy (ENEMIES
+NEUTRAL by default) fires DetonationWeapon. The checks run in this order: the
+three-slot immunity list, workers (unless WorkersDetonate), scooting, a unit clearing
+mines with an ANTI_MINE weapon, and RepeatDetonateMoveThresh. Each blast costs health
+down to the next charge, but never below 0.1. Damage and healing set the charge count
+from health (healing rounds down, damage rounds up and detonates the difference). A mine
+with no charges is masked, and one that cannot regenerate dies. After its creator dies,
+a mine drains (StopsRegenAfterCreatorDies) and its AutoHeal stops. ScootFromStartingPointTime
+moves a new mine out from its creator's centre with gravity. Evidence: synthetic
+`objects::minefield::tests::smart_circular_border_lays_rings_of_touching_mines`, local
+`combat::china_bunker_mines_go_off_under_an_enemy_ranger`. Not ported: footprint-filling
+minefields (reported as a boundary), DISARM damage
+(`LandMineInterface::disarm`), the GenerationFX, mines on bridge layers and the
+original's own water test.
 
 ## Special abilities
 
