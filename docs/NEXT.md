@@ -1,34 +1,34 @@
-# Next: milestone 7a, the full skirmish roster's gameplay
+# Next: weapon sets and turrets from the original modules
 
-Milestone 6 is closed; start milestone 7a ([PLAN](PLAN.md#milestones)). Rewrite this
-file when the following task changes.
+Milestone 7a ([PLAN](PLAN.md#milestones)) starts with its entry criterion: combat
+definitions come from the original modules, with no template-name special cases, and
+load failures are reported as boundaries. Rewrite this file when the following task
+changes.
 
 ## Outcome
 
-Meet 7a's entry criterion first: combat definitions (weapon sets, turrets, bodies)
-come from the original modules, with no template-name special cases, and load
-failures are reported as boundaries. Then port China and GLA, and their generals,
-with complete tech trees, upgrades, powers and stock AI on Tournament Desert, one
-faction at a time. Fix new USA play-test reports first. Trace the original call sites
-before changing behavior (D32 in [DECISIONS](DECISIONS.md)).
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
-```
-
-Agents keep verification headless; only the user opens the viewer.
+Every stock weapon set, armor set and turret that the original `WeaponSet`,
+`WeaponTemplate` and `TurretAIData` accept loads, so `sim factory` reports no
+`weapon set:` failure outside cinematic and campaign-only templates. A set holds
+three optional slot weapons, so sets without a PRIMARY (the Battle Bus, the
+Demolition general's suicide-only units) work. Zero-damage weapons (Scud Storm,
+suicide) and range-less ones (`DummyWeapon`) take the original defaults, as do
+turrets without `TurretTurnRate`. `AltTurret` gives a second turret for its slots.
+Fix new USA play-test reports first. Trace the original call sites before changing
+behavior (D32 in [DECISIONS](DECISIONS.md)).
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
   [WORKFLOW](WORKFLOW.md#verification).
-- The owning feature doc of each subsystem; classes via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [ATTACK](ATTACK.md#weapons-armor-and-damage), `rsage-scenario` `definitions.rs`,
+  `rsage-sim` `shared.rs`, `weapon_set.rs` and `turret.rs`; `Weapon.cpp`,
+  `WeaponSet.cpp` and `TurretAI.cpp` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Port source-derived behavior into the live skirmish path with focused synthetic
-  tests and individual stock-data gameplay tests for each faction's tech tree.
-- Verify headlessly with exact tests, formatting and Clippy. Use the documented
-  windowless frame-cost benchmarks for changed GPU paths.
-- Record each faction's limits in its owning feature docs; leave the 7b and 7c gaps
-  named in [PLAN](PLAN.md#milestones) until those milestones.
+- Source-derived synthetic tests for slot-only sets, zero-damage and default-range
+  weapons and two turrets; stock-data gameplay tests for a reached template such as
+  the Battle Bus or the Scud Storm.
+- `skirmish::faction_tech_tree_backlogs` loses the `weapon set:` rows.
+- Verify headlessly with exact tests, formatting and Clippy.

@@ -907,6 +907,91 @@ pub struct FactoryReport {
     pub stub_updates: u64,
     pub checksum: u32,
 }
+/// Each weapon or armor set outside the ported subset, once per reason.
+fn unported_sets(t: &rsage_sim::objects::ThingTemplate) -> std::collections::BTreeSet<String> {
+    t.weapon_sets
+        .iter()
+        .filter_map(|s| s.unported.as_ref())
+        .map(|why| format!("weapon set: {why}"))
+        .chain(
+            t.armor_sets
+                .iter()
+                .filter_map(|s| s.unported.as_ref())
+                .map(|why| format!("armor set: {why}")),
+        )
+        .collect()
+}
+
+/// A faction's skirmish backlog: what a one-player skirmish of `faction` (a stock AI on
+/// Tournament Desert, so its build list and scripts load too) reaches that is not
+/// ported, each gap with the templates that reach it. Gaps are stub and unported die
+/// modules, unported upgrade effects and special power kinds, weapon/armor sets
+/// outside the ported subset, tech-tree templates without supported movement, and a
+/// start the loader refuses. ObjectDefectionHelper, on every object, is left out.
+pub fn tech_tree_gaps(
+    vfs: &VirtualFileSystem,
+    faction: &str,
+) -> Result<BTreeMap<String, Vec<String>>> {
+    use rsage_sim::objects::ModuleData;
+    let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let store = templates::Store::new(vfs)?;
+    let (building, units, _) = store.player_template(faction)?;
+    let roots: Vec<String> = std::iter::once(building).chain(units).collect();
+    for name in store.tech_tree(&roots) {
+        if let Err(e) = store.move_spec(&name) {
+            gaps.entry(format!("move spec: {}", e.0))
+                .or_default()
+                .push(name);
+        }
+    }
+    let scenario = serde_json::json!({
+        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+        "seed": 1, "tick_limit": 1,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": faction, "start": 1, "ai": true}]},
+        "objects": [], "messages": [],
+    });
+    let world = match load_value(vfs, scenario) {
+        Ok(prepared) => prepared.initial,
+        Err(e) => {
+            gaps.entry(format!("start: {}", e.0))
+                .or_default()
+                .push(faction.into());
+            return Ok(gaps);
+        }
+    };
+    for t in world.core().templates() {
+        let mut why: std::collections::BTreeSet<String> = unported_sets(t);
+        for m in &t.modules {
+            match &m.data {
+                // Every object's defection helper acts only on script defection
+                // (campaign, milestone 8).
+                ModuleData::Stub { name, .. } if name == "ObjectDefectionHelper" => {}
+                ModuleData::Stub { name, .. } | ModuleData::UnportedDie { name, .. } => {
+                    why.insert(name.clone());
+                }
+                ModuleData::Upgrade {
+                    effect: rsage_sim::upgrade::Effect::Unported { name },
+                    ..
+                } => {
+                    why.insert(name.clone());
+                }
+                _ => {}
+            }
+        }
+        for kind in store.special_power_spec(&t.name)?.kinds {
+            if let rsage_sim::special_power::Kind::Unported { name } = kind {
+                why.insert(name);
+            }
+        }
+        for why in why {
+            gaps.entry(why).or_default().push(t.name.clone());
+        }
+    }
+    Ok(gaps)
+}
+
 pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryReport> {
     use rsage_sim::objects::{AimInputs, ModuleData, Scenario as Objects, Setup, World as Core};
     let mut store = templates::Store::new(vfs)?;
@@ -928,20 +1013,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         }
         match store.load_unit(name) {
             Ok(t) => {
-                // Each set outside the ported subset, once per template and reason.
-                let why: std::collections::BTreeSet<String> = t
-                    .weapon_sets
-                    .iter()
-                    .filter_map(|s| s.unported.as_ref())
-                    .map(|why| format!("weapon set: {why}"))
-                    .chain(
-                        t.armor_sets
-                            .iter()
-                            .filter_map(|s| s.unported.as_ref())
-                            .map(|why| format!("armor set: {why}")),
-                    )
-                    .collect();
-                for why in why {
+                for why in unported_sets(t) {
                     definition_failures
                         .entry(why)
                         .or_default()

@@ -59,9 +59,8 @@ installed tests reach no unlisted boundary.
    with fog of war, victory conditions, its complete stock tech tree and the essential
    command bar. The tech tree requires every FactionAmerica command-set button
    (build, train, upgrade, science, power) to work without a stub-backed or boundary
-   path. `skirmish::usa_tech_tree_unported_modules` checks the reachable module
-   inventory; gameplay tests must also cover behavior and lifecycle limits recorded
-   in the owning feature docs.
+   path; gameplay tests must also cover behavior and lifecycle limits recorded in the
+   owning feature docs.
    Closed by the user's sign-off. Gaps left for other maps and the shell move on:
    bridge destruction and repair ([TERRAIN](TERRAIN.md#bridges)), other maps'
    BoneFX ([VIEWER](VIEWER.md#particles)) and rendering
@@ -69,7 +68,10 @@ installed tests reach no unlisted boundary.
    user maps ([VIEWER](VIEWER.md#game-shell)) to 7c.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
-     powers and their stock AI on Tournament Desert. Entry criterion: combat
+     powers and their stock AI on Tournament Desert. `skirmish::faction_tech_tree_backlogs`
+     lists each faction's reachable unported modules and definitions, most-reached
+     first; a faction is done when its list is empty and the user signs off after
+     play-testing. Entry criterion: combat
      definitions (weapon sets, turrets, bodies) come from the original modules, with
      no template-name special cases and load failures reported as boundaries.
      From 7a on, world state serializes and a recorded command stream replays to the

@@ -253,58 +253,171 @@ fn usa_ai_builds_under_a_parked_spy_drone() {
     }));
 }
 
-/// Milestone 6's tech-tree exit: every template a USA skirmish loads (FactionAmerica's
-/// buildings and units, and the objects their upgrades, powers, weapons and deaths
-/// create) and the unported stub modules they carry: none is left. `ELSEWHERE` stubs
-/// act only when an object outside the USA tree triggers them.
+/// Each playable faction's skirmish backlog (`rsage_scenario::tech_tree_gaps`): the
+/// unported modules, upgrade effects, powers, weapon/armor sets and movement its
+/// buildings, units, AI build list and scripts reach on Tournament Desert, most-reached
+/// gap first, with the number of templates reaching it. A faction's gameplay is
+/// complete when its list is empty and the user signs off after play-testing. Porting a
+/// gap shrinks the lists, and this table is updated with them.
 #[test]
-fn usa_tech_tree_unported_modules() {
-    const ELSEWHERE: &[&str] = &[
-        "ObjectDefectionHelper", // script defection (campaign)
-        "TempWeaponBonusHelper", // other factions' WeaponBonusUpdate
-    ];
+fn faction_tech_tree_backlogs() {
     let Some(vfs) = vfs() else { return };
-    let scenario = json!({
-        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
-        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}]},
-        "objects": [{"player": 1, "unit": "AmericaVehicleDozer", "position": [600.0, 500.0, 0.0], "module_tags": null,
-            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
-        "messages": [],
-    });
-    let world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
-    // Stub modules, unported upgrade effects and die modules, and unported special
-    // power kinds.
     let store = rsage_scenario::templates::Store::new(vfs).unwrap();
-    let mut stubs: std::collections::BTreeMap<String, Vec<&str>> = Default::default();
-    for t in world.core().templates() {
-        use rsage_sim::objects::ModuleData;
-        for m in &t.modules {
-            let name = match &m.data {
-                ModuleData::Stub { name, .. } | ModuleData::UnportedDie { name, .. } => name,
-                ModuleData::Upgrade {
-                    effect: rsage_sim::upgrade::Effect::Unported { name },
-                    ..
-                } => name,
-                _ => continue,
-            };
-            stubs.entry(name.clone()).or_default().push(&t.name);
-        }
-        for kind in store.special_power_spec(&t.name).unwrap().kinds {
-            if let rsage_sim::special_power::Kind::Unported { name } = kind {
-                stubs.entry(name).or_default().push(&t.name);
-            }
+    let mut actual = String::new();
+    for faction in store.factions().iter().filter(|f| f.playable()) {
+        let gaps = rsage_scenario::tech_tree_gaps(vfs, &faction.name).unwrap();
+        let mut ranked: Vec<(&String, usize)> = gaps.iter().map(|(g, t)| (g, t.len())).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        actual += &format!("{}\n", faction.name);
+        for (gap, count) in ranked {
+            actual += &format!("    {count:>3} {gap}\n");
         }
     }
-    let mut known: Vec<&str> = ELSEWHERE.to_vec();
-    known.sort();
-    assert_eq!(
-        stubs.keys().map(String::as_str).collect::<Vec<_>>(),
-        known,
-        "{stubs:?}"
-    );
+    assert_eq!(actual, &BACKLOGS[1..], "\n{actual}");
 }
+
+const BACKLOGS: &str = r"
+FactionAmerica
+     30 TempWeaponBonusHelper
+FactionChina
+     22 TempWeaponBonusHelper
+     13 GenerateMinefieldBehavior
+      3 HordeUpdate
+      3 PropagandaTowerBehavior
+      3 WeaponBonusUpdate
+      1 CashHackSpecialPower
+      1 EMPUpdate
+      1 HelixContain
+      1 MissileLauncherBuildingUpdate
+      1 ModelConditionUpgrade
+      1 NeutronBlastBehavior
+      1 OverchargeBehavior
+      1 SpyVisionUpdate
+FactionGLA
+     34 TempWeaponBonusHelper
+      6 MobMemberSlavedUpdate
+      6 ModelConditionUpgrade
+      2 AnimationSteeringUpdate
+      1 BattleBusSlowDeathBehavior
+      1 CashBountyPower
+      1 ConvertToCarBombCrateCollide
+      1 ConvertToHijackedVehicleCrateCollide
+      1 DemoTrapUpdate
+      1 FireOCLAfterWeaponCooldownUpdate
+      1 GrantStealthBehavior
+      1 HijackerUpdate
+      1 RadiusDecalUpdate
+      1 SabotageCommandCenterCrateCollide
+      1 SabotageFakeBuildingCrateCollide
+      1 SabotageInternetCenterCrateCollide
+      1 SabotageMilitaryFactoryCrateCollide
+      1 SabotagePowerPlantCrateCollide
+      1 SabotageSuperweaponCrateCollide
+      1 SabotageSupplyCenterCrateCollide
+      1 SpawnPointProductionExitUpdate
+      1 weapon set: missing AttackRange
+      1 weapon set: unsupported weapon numeric domain
+      1 weapon set: unsupported: no primary weapon
+FactionAmericaSuperWeaponGeneral
+     33 TempWeaponBonusHelper
+FactionAmericaLaserGeneral
+     30 TempWeaponBonusHelper
+FactionAmericaAirForceGeneral
+     31 TempWeaponBonusHelper
+FactionChinaTankGeneral
+     20 TempWeaponBonusHelper
+     13 GenerateMinefieldBehavior
+      3 HordeUpdate
+      3 PropagandaTowerBehavior
+      3 WeaponBonusUpdate
+      1 CashHackSpecialPower
+      1 EMPUpdate
+      1 HelixContain
+      1 MissileLauncherBuildingUpdate
+      1 ModelConditionUpgrade
+      1 OverchargeBehavior
+      1 SpyVisionUpdate
+FactionChinaInfantryGeneral
+     18 TempWeaponBonusHelper
+     14 GenerateMinefieldBehavior
+      3 PropagandaTowerBehavior
+      3 WeaponBonusUpdate
+      2 HelixContain
+      2 HordeUpdate
+      2 MissileLauncherBuildingUpdate
+      1 CashHackSpecialPower
+      1 EMPUpdate
+      1 ModelConditionUpgrade
+      1 NeutronBlastBehavior
+      1 OverchargeBehavior
+      1 SpyVisionUpdate
+FactionChinaNukeGeneral
+     22 TempWeaponBonusHelper
+     13 GenerateMinefieldBehavior
+      3 HordeUpdate
+      3 PropagandaTowerBehavior
+      3 WeaponBonusUpdate
+      1 CashHackSpecialPower
+      1 EMPUpdate
+      1 HelixContain
+      1 MissileLauncherBuildingUpdate
+      1 ModelConditionUpgrade
+      1 NeutronBlastBehavior
+      1 OverchargeBehavior
+      1 SpyVisionUpdate
+FactionGLAToxinGeneral
+     34 TempWeaponBonusHelper
+      6 MobMemberSlavedUpdate
+      6 ModelConditionUpgrade
+      1 AnimationSteeringUpdate
+      1 BattleBusSlowDeathBehavior
+      1 CashBountyPower
+      1 ConvertToCarBombCrateCollide
+      1 ConvertToHijackedVehicleCrateCollide
+      1 DemoTrapUpdate
+      1 FireOCLAfterWeaponCooldownUpdate
+      1 GrantStealthBehavior
+      1 HijackerUpdate
+      1 RadiusDecalUpdate
+      1 SabotageCommandCenterCrateCollide
+      1 SabotageFakeBuildingCrateCollide
+      1 SabotageInternetCenterCrateCollide
+      1 SabotageMilitaryFactoryCrateCollide
+      1 SabotagePowerPlantCrateCollide
+      1 SabotageSuperweaponCrateCollide
+      1 SabotageSupplyCenterCrateCollide
+      1 SpawnPointProductionExitUpdate
+      1 weapon set: missing AttackRange
+      1 weapon set: unsupported weapon numeric domain
+      1 weapon set: unsupported: no primary weapon
+FactionGLADemolitionGeneral
+     43 TempWeaponBonusHelper
+      6 MobMemberSlavedUpdate
+      6 ModelConditionUpgrade
+      5 weapon set: unsupported: no primary weapon
+      2 AnimationSteeringUpdate
+      2 ConvertToCarBombCrateCollide
+      2 ConvertToHijackedVehicleCrateCollide
+      2 HijackerUpdate
+      2 SabotageCommandCenterCrateCollide
+      2 SabotageMilitaryFactoryCrateCollide
+      2 SabotagePowerPlantCrateCollide
+      2 SabotageSuperweaponCrateCollide
+      2 SabotageSupplyCenterCrateCollide
+      1 BattleBusSlowDeathBehavior
+      1 CashBountyPower
+      1 DemoTrapUpdate
+      1 FireOCLAfterWeaponCooldownUpdate
+      1 GrantStealthBehavior
+      1 RadiusDecalUpdate
+      1 SabotageFakeBuildingCrateCollide
+      1 SabotageInternetCenterCrateCollide
+      1 SpawnPointProductionExitUpdate
+      1 weapon set: missing AttackRange
+      1 weapon set: unsupported weapon numeric domain
+FactionGLAStealthGeneral
+      1 start: Slth_GLASupplyStash: temporary stealth grants are unported
+";
 
 /// Determinism and saves: two USA AIs on Tournament Desert reach the same checksum
 /// every 500 frames whether the match runs fresh, again, or continues from a mid-match
