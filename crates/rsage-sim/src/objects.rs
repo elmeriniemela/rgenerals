@@ -1417,9 +1417,16 @@ pub struct Boundary {
     pub object: u32,
     pub note: Cow<'static, str>,
 }
+/// GlobalData's DefaultOcclusionDelay (GameData.ini 3000 ms; no stock template sets
+/// its own OcclusionDelay).
+pub const OCCLUSION_DELAY: u32 = 90;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Object {
     pub actor: Actor,
+    /// `m_safeOcclusionFrame`: the frame from which the client may draw the object's
+    /// behind-building marker (creation or leaving a garrison plus OcclusionDelay).
+    #[serde(default)]
+    pub occlusion_safe: u32,
     /// Index into the player registry's teams (None without host players).
     pub team: Option<usize>,
     pub team_instance: Option<u32>,
@@ -3214,6 +3221,7 @@ impl World {
         };
         let index = self.objects.len() as u32;
         self.objects.push(Some(Object {
+            occlusion_safe: self.tick + OCCLUSION_DELAY,
             team,
             team_instance: team.filter(|_| self.teams.is_some()).map(|t| t as u32),
             attack_info: None,

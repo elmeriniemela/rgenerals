@@ -337,6 +337,8 @@ struct Draw {
 }
 pub struct Gpu {
     pipelines: Vec<wgpu::RenderPipeline>,
+    /// The behind-building role its pipelines write to the stencil.
+    pub occlusion: u32,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     pub instances: wgpu::Buffer,
@@ -412,9 +414,31 @@ impl Gpu {
         layouts: (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
         shader: &wgpu::ShaderModule,
         model_plan: (&LoadedModel, &Plan),
-        house_colors: &[[f32; 3]],
+        // The player colors and the template's behind-building role.
+        house_occlusion: (&[[f32; 3]], u32),
     ) -> Self {
         let (model, plan) = model_plan;
+        let (house_colors, occlusion) = house_occlusion;
+        // flushOccludedObjectsIntoStencil: occludees replace the stencil with their
+        // player color index where they pass the depth test, then potential occluders
+        // set the MSB where they do.
+        let write = match occlusion {
+            crate::terrain::OCCLUDER => 0x80,
+            crate::terrain::OCCLUDEE => 0xff,
+            _ => 0,
+        };
+        let replace = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Always,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Replace,
+        };
+        let stencil = wgpu::StencilState {
+            front: replace,
+            back: replace,
+            read_mask: 0xff,
+            write_mask: write,
+        };
         let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("stock model material layout"),
             entries: &[
@@ -450,7 +474,7 @@ impl Gpu {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(320),
+                        min_binding_size: wgpu::BufferSize::new(336),
                     },
                     count: None,
                 },
@@ -496,7 +520,7 @@ impl Gpu {
                                 format: crate::terrain::DEPTH_FORMAT,
                                 depth_write_enabled: Some(depth_write),
                                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                                stencil: Default::default(),
+                                stencil: stencil.clone(),
                                 bias: Default::default(),
                             }),
                             multisample: Default::default(),
@@ -744,6 +768,7 @@ impl Gpu {
             .collect();
         Self {
             pipelines,
+            occlusion,
             draws,
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock posed vertices with original UV"),
@@ -865,9 +890,36 @@ impl Gpu {
         independent: bool,
         camera: &crate::terrain::Camera,
     ) {
-        let draws = pose_draws(self.vertex_count, instances, independent, |i| {
+        self.draw_where(pass, instances, independent, camera, |_| true);
+    }
+    /// `draw` of only the instances `keep` accepts (W3DScene's occlusion lists).
+    pub fn draw_where(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        instances: &[crate::terrain::Instance],
+        independent: bool,
+        camera: &crate::terrain::Camera,
+        keep: impl Fn(&crate::terrain::Instance) -> bool,
+    ) {
+        let mut draws = vec![];
+        for (base, range) in pose_draws(self.vertex_count, instances, independent, |i| {
             self.sees(i, camera)
-        });
+        }) {
+            let mut start = None;
+            for i in range.clone() {
+                match (keep(&instances[i as usize]), start) {
+                    (true, None) => start = Some(i),
+                    (false, Some(s)) => {
+                        draws.push((base, s..i));
+                        start = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(s) = start {
+                draws.push((base, s..range.end));
+            }
+        }
         if draws.is_empty() {
             return;
         }
@@ -1169,7 +1221,7 @@ mod tests {
         assert_eq!(span, size_of::<crate::terrain::Instance>() as u32);
         assert_eq!(
             members.iter().map(|m| m.offset).collect::<Vec<_>>(),
-            [0, 80, 96, 112, 176, 240, 304]
+            [0, 80, 96, 112, 176, 240, 304, 320]
         );
         let vertex = module
             .entry_points
@@ -1231,7 +1283,7 @@ mod tests {
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
         assert_eq!(size_of::<Vertex>(), 56);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 320);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 336);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [

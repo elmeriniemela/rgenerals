@@ -600,6 +600,20 @@ object drawn by a primary or static sampled model casts from its pose, as
 condition model's meshes follow its clip and turret, and hidden sub-objects and
 meshes cast nothing. `stock_comanche_rotor_shadow_turns_with_the_animation` and
 `comanche_shadow_follows_its_rotor_animation` check the turning rotor and the
-hidden rocket pods. GPU output is unverified headlessly. Not ported: the view-frustum update
-culling, the player-color occluder stencil bits, alpha and additive decals, and
-bridge layers.
+hidden rocket pods. GPU output is unverified headlessly.
+
+Behind-building markers follow `W3DScene::flushOccludedObjectsIntoStencil` with
+GameData UseBehindBuildingMarker: SCORE, SCORE_CREATE, SCORE_DESTROY and
+MP_COUNT_FOR_VICTORY objects are potential occludees once their safe occlusion
+frame has come (creation, and each exit from a garrison, plus DefaultOcclusionDelay
+3000 ms; a dead garrison rider waits 1000 s; at the start of the game the delay
+counts as past), and STRUCTURE objects are potential occluders. Opaque occludees
+draw first and write their player color index into stencil bits 4–6, the other
+objects follow, occluders set bit 0x80 where they pass the depth test, and a
+full-screen quad per marked player blends its player color at
+OccludedColorLuminanceScale 0.5 value and half alpha where the stencil holds both;
+shadow volumes count in bits 0–3 only outside occludees.
+`stock_behind_building_markers_classify_occluders_and_occludees` checks the roles,
+the colors and a trained Ranger's delay. Not ported: the view-frustum update
+culling, translucent occludees' stencil-only pass, more than 7 marked players,
+stealth detectors' additive grid decals (GridDecalTemplate), and bridge layers.

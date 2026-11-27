@@ -904,6 +904,10 @@ impl World {
                 let dead = self.object(rider).is_some_and(Self::effectively_dead);
                 if dead {
                     self.remove_from_contain(id, rider, false);
+                    // HUGE_FRAME_IN_FUTURE: never marked during its death.
+                    if let Some(ri) = self.index(rider) {
+                        self.objects[ri].as_mut().unwrap().occlusion_safe = self.tick + 30 * 1000;
+                    }
                 }
             }
             self.match_garrison_points(index);
@@ -1533,6 +1537,8 @@ impl World {
         }
         let o = self.objects[ri].as_mut().unwrap();
         o.garrisoned = false;
+        // No marker while the unit walks out of the building.
+        o.occlusion_safe = self.tick + OCCLUSION_DELAY;
         let c = self.objects[ci].as_mut().unwrap();
         let state = c.contain.as_mut().unwrap();
         if state.riders.is_empty()

@@ -267,6 +267,83 @@ pub struct Instance {
     /// only that pass draws, and which copy this is (0 the object, 1 skipped, 2 the
     /// translucent copy, 3 the heat vision copy; set by `Gpu::update_instances`).
     pub look: [f32; 4],
+    /// W3DScene's behind-building role ([`OCCLUDER`], [`OCCLUDEE`] or 0) and an
+    /// occludee's player color index (1..=7); read only by the draw order.
+    pub occlusion: [u32; 4],
+}
+/// [`Instance::occlusion`]'s potential occluder (a STRUCTURE) and occludee roles.
+pub const OCCLUDER: u32 = 1;
+pub const OCCLUDEE: u32 = 2;
+/// The stencil's shadow volume count bits and occluded player color bits (the
+/// occluder bit is 0x80).
+const SHADOW_BITS: u32 = 0x0f;
+const OCCLUDED_BITS: u32 = 0x70;
+/// Player colors the three stencil bits hold.
+pub const MAX_OCCLUDED_COLORS: usize = 7;
+/// GameData's OccludedColorLuminanceScale.
+const OCCLUDED_LUMINANCE_SCALE: f32 = 0.5;
+/// flushOccludedObjectsIntoStencil's colors: each player with a potential occludee,
+/// in player order (the first seven), and its marker color, the player color with
+/// its HSV value scaled by OccludedColorLuminanceScale at alpha 0.5.
+pub fn occluded_colors<'a>(
+    instances: impl IntoIterator<Item = &'a Instance>,
+) -> Vec<(u32, [f32; 4])> {
+    let mut players: std::collections::BTreeMap<u32, [f32; 3]> = Default::default();
+    for i in instances {
+        if i.occlusion[0] == OCCLUDEE && i.position[1] != PARKED {
+            players.entry(i.occlusion[1]).or_insert(i.house);
+        }
+    }
+    players
+        .into_iter()
+        .take(MAX_OCCLUDED_COLORS)
+        .map(|(p, [r, g, b])| {
+            // HSV_To_RGB(RGB_To_HSV(c) with V scaled) scales every channel by it.
+            let s = OCCLUDED_LUMINANCE_SCALE;
+            (p, [r * s, g * s, b * s, 0.5])
+        })
+        .collect()
+}
+/// `RTS3DScene::Visibility_Check` with UseBehindBuildingMarker: a visible opaque
+/// STRUCTURE is a potential occluder; any other object of a SCORE, SCORE_CREATE,
+/// SCORE_DESTROY or MP_COUNT_FOR_VICTORY kind is a potential occludee once its
+/// safe occlusion frame has come (the frame counts as past the default delay at the
+/// start). The occludee keeps its player in the second word.
+fn occlusion_role(
+    player: &crate::playback::Playback,
+    o: &rsage_sim::objects::Object,
+    look: [f32; 4],
+) -> [u32; 4] {
+    let core = player.world.core();
+    // A translucent object only enters the stencil (not ported) or is no occluder.
+    if look[0] > 0.0 || look[2] > 0.5 {
+        return [0; 4];
+    }
+    let frame = core.tick().max(rsage_sim::objects::OCCLUSION_DELAY + 1);
+    match template_occlusion(&core.templates()[o.template]) {
+        OCCLUDER => [OCCLUDER, 0, 0, 0],
+        OCCLUDEE if o.occlusion_safe <= frame => [OCCLUDEE, o.actor.player, 0, 0],
+        _ => [0; 4],
+    }
+}
+/// A template's potential behind-building role: STRUCTURE occludes; SCORE,
+/// SCORE_CREATE, SCORE_DESTROY or MP_COUNT_FOR_VICTORY objects are occluded.
+pub fn template_occlusion(t: &rsage_sim::objects::ThingTemplate) -> u32 {
+    if t.is_kind_of("STRUCTURE") {
+        OCCLUDER
+    } else if [
+        "SCORE",
+        "SCORE_CREATE",
+        "SCORE_DESTROY",
+        "MP_COUNT_FOR_VICTORY",
+    ]
+    .iter()
+    .any(|k| t.is_kind_of(k))
+    {
+        OCCLUDEE
+    } else {
+        0
+    }
 }
 /// The drawable's tint (`getSelectionColor`) waits in the alpha of the first three
 /// diffuse colors, which the shader never reads, so relighting keeps it.
@@ -1092,6 +1169,8 @@ pub struct View {
     /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
     pub stock_camera: Option<[f32; 3]>,
     pub house_colors: Vec<[f32; 3]>,
+    /// Each model's behind-building role by unit key (its template's kinds).
+    pub occlusion: std::collections::HashMap<String, u32>,
     /// The radar's terrain image and map extent (None until the scenario prepares it).
     pub radar: Option<crate::radar::Radar>,
     /// Templates drawn with the shared (animated) model; None draws every actor.
@@ -1163,6 +1242,7 @@ impl View {
             radar: None,
             stock_camera: None,
             house_colors: vec![],
+            occlusion: Default::default(),
             primary_units: None,
             terrain_identity: None,
             heights: vec![],
@@ -1498,6 +1578,7 @@ impl View {
                     params: [1.0, 0.0, 0.0, -1.0],
                     environment: [[0.0; 4]; 13],
                     look: [0.0; 4],
+                    occlusion: [0; 4],
                 },
                 vertices,
             });
@@ -1544,6 +1625,7 @@ impl View {
                             params: [1.0, 0.0, 0.0, -1.0],
                             environment: [[0.0; 4]; 13],
                             look: [0.0; 4],
+                            occlusion: [0; 4],
                         },
                         vertices: model.plan.vertices.clone(),
                     });
@@ -2169,6 +2251,7 @@ impl View {
                 [0.0; 3],
             ),
             look: [0.0; 4],
+            occlusion: [0; 4],
         }]
     }
     /// drawProps: global object lights only; shrouded props are culled at their
@@ -2207,6 +2290,7 @@ impl View {
                 params: [p.scale, 0.0, 0.0, player.world.tick() as f32 * 0.033],
                 environment,
                 look: [0.0; 4],
+                occlusion: [0; 4],
             });
         }
         out
@@ -2705,6 +2789,11 @@ impl View {
             } else {
                 [0.0; 4]
             };
+            let occlusion = if hidden || ghost.is_some() {
+                [0; 4]
+            } else {
+                occlusion_role(player, o, look)
+            };
             // The scaffold's own state machine selects geometry/poses independently
             // of the body's height offset; retain actor slots for inactive variants.
             for (module_key, binding) in player.variants(&s.key) {
@@ -2739,6 +2828,7 @@ impl View {
                             params,
                             environment: [[0.0; 4]; 13],
                             look,
+                            occlusion,
                         });
                     }
                 }
@@ -2753,6 +2843,7 @@ impl View {
                 params,
                 environment: [[0.0; 4]; 13],
                 look,
+                occlusion,
             };
             // W3DScene: the tint and selection colors add to every light.
             let flash = crate::presentation::selection_tint(player, actor.id);
@@ -2853,6 +2944,7 @@ impl View {
                         params: [1.0, 1.0, 0.0, 0.0],
                         environment: [[0.0; 4]; 13],
                         look: [0.0; 4],
+                        occlusion: [0; 4],
                     });
                 }
             }
@@ -2878,6 +2970,7 @@ impl View {
                 params: [1.0, 1.0, 0.0, 0.0],
                 environment: [[0.0; 4]; 13],
                 look: [0.0; 4],
+                occlusion: [0; 4],
             });
         }
         // InGameUI move hints: GlobalData MoveHintName played once at the destination
@@ -2894,6 +2987,7 @@ impl View {
                     params: [1.0, 1.0, 0.0, 0.0],
                     environment: [[0.0; 4]; 13],
                     look: [0.0; 4],
+                    occlusion: [0; 4],
                 });
             }
         }
@@ -2931,6 +3025,7 @@ impl View {
                 params: [1.0, 1.0, 0.0, 0.0],
                 environment: [[0.0; 4]; 13],
                 look: [0.0; 4],
+                occlusion: [0; 4],
             });
         }
     }
@@ -3188,6 +3283,8 @@ pub struct Gpu {
     /// renderShadows' increment and decrement passes.
     volume_pipelines: [wgpu::RenderPipeline; 2],
     shadow_pipeline: wgpu::RenderPipeline,
+    occluded_pipeline: wgpu::RenderPipeline,
+    occluded_colors: wgpu::Buffer,
     volume_vertices: wgpu::Buffer,
     /// The decal and shadow volume geometry last written, so unchanged frames skip
     /// the transfer.
@@ -3954,8 +4051,11 @@ impl Gpu {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3],
         };
+        // Bits 4-6 hold an occluded player color, bit 7 a potential occluder: the
+        // volumes count in bits 0-3 only where no player color is stored (the
+        // original's GREATEREQUAL against the potential occluder bit).
         let face = |pass_op| wgpu::StencilFaceState {
-            compare: wgpu::CompareFunction::Always,
+            compare: wgpu::CompareFunction::Equal,
             fail_op: wgpu::StencilOperation::Keep,
             depth_fail_op: wgpu::StencilOperation::Keep,
             pass_op,
@@ -3982,8 +4082,8 @@ impl Gpu {
                     stencil: wgpu::StencilState {
                         front: face(op),
                         back: face(op),
-                        read_mask: 0xff,
-                        write_mask: 0xff,
+                        read_mask: OCCLUDED_BITS,
+                        write_mask: SHADOW_BITS,
                     },
                     bias: Default::default(),
                 }),
@@ -4029,7 +4129,7 @@ impl Gpu {
                 stencil: wgpu::StencilState {
                     front: shaded,
                     back: shaded,
-                    read_mask: 0xff,
+                    read_mask: SHADOW_BITS,
                     write_mask: 0,
                 },
                 bias: Default::default(),
@@ -4054,6 +4154,60 @@ impl Gpu {
             }),
             multiview_mask: None,
             cache: None,
+        });
+        // renderStenciledPlayerColor: a screen quad of each occluded player's color
+        // (alpha 0.5, blended) where the stencil holds that color and the occluder bit.
+        let equal = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Equal,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let occluded_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("behind building markers"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_occluded"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 16,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                }],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState {
+                    front: equal,
+                    back: equal,
+                    read_mask: 0xff,
+                    write_mask: 0,
+                },
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_occluded"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let occluded_colors = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("behind building marker colors"),
+            size: (MAX_OCCLUDED_COLORS * 16) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let volume_vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shadow volume vertices"),
@@ -4146,7 +4300,15 @@ impl Gpu {
                 (&layout, &texture_layout),
                 &shader,
                 (m, plan),
-                &view.house_colors,
+                (
+                    &view.house_colors,
+                    view.primary_units
+                        .as_ref()
+                        .and_then(|u| u.first())
+                        .and_then(|u| view.occlusion.get(u))
+                        .copied()
+                        .unwrap_or(0),
+                ),
             )
         });
         Self {
@@ -4171,7 +4333,10 @@ impl Gpu {
                         (&layout, &texture_layout),
                         &shader,
                         (&m.model, &m.plan),
-                        &view.house_colors,
+                        (
+                            &view.house_colors,
+                            view.occlusion.get(&m.unit).copied().unwrap_or(0),
+                        ),
                     )
                 })
                 .collect(),
@@ -4187,7 +4352,7 @@ impl Gpu {
                         (&layout, &texture_layout),
                         &shader,
                         (&m.model, &m.plan),
-                        &[],
+                        (&[], 0),
                     )
                 })
                 .collect(),
@@ -4199,7 +4364,7 @@ impl Gpu {
                     (&layout, &texture_layout),
                     &shader,
                     (&s.kind.model, &s.kind.plan),
-                    &[],
+                    (&[], 0),
                 )
             }),
             water: crate::water::Gpu::new(
@@ -4249,6 +4414,8 @@ impl Gpu {
             decal_draws: vec![],
             volume_pipelines,
             shadow_pipeline,
+            occluded_pipeline,
+            occluded_colors,
             volume_vertices,
             written: Default::default(),
             volume_count: 0,
@@ -4429,6 +4596,9 @@ impl Gpu {
             }
         }
         self.particles.upload(device, queue, particle_vertices);
+        let occluded = occluded_colors(instances.iter().chain(extra.iter().flatten()));
+        let colors: Vec<[f32; 4]> = occluded.iter().map(|(_, c)| *c).collect();
+        queue.write_buffer(&self.occluded_colors, 0, bytemuck::cast_slice(&colors));
         laps.lap("upload");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),
@@ -4538,24 +4708,63 @@ impl Gpu {
         for (m, instances) in self.props.iter().zip(&props) {
             m.draw(&mut pass, instances, false, camera);
         }
-        for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
-        {
-            // Never index past the pose regions uploaded this frame.
-            let count = match vertices {
-                Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
-                None => instances.len(),
-            };
-            m.draw(&mut pass, &instances[..count], vertices.is_some(), camera);
-        }
+        // flushOccludedObjectsIntoStencil (UseBehindBuildingMarker): the potential
+        // occludees by player, writing its color index, then the other objects, then
+        // the potential occluders setting the occluder bit, then each player's marker.
+        let primary_posed = animation_vertices
+            .is_some_and(|v| v.len() > self.model.as_ref().map_or(0, |m| m.vertex_count()));
+        let mut models: Vec<(&crate::model::Gpu, &[Instance], bool)> = self
+            .static_models
+            .iter()
+            .zip(extra)
+            .zip(&extra_vertices)
+            .map(|((m, instances), vertices)| {
+                // Never index past the pose regions uploaded this frame.
+                let count = match vertices {
+                    Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
+                    None => instances.len(),
+                };
+                (m, &instances[..count], vertices.is_some())
+            })
+            .collect();
         if let Some(m) = &self.model {
-            m.draw(
-                &mut pass,
-                instances,
-                animation_vertices
-                    .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
-                camera,
-            );
+            models.push((m, instances, primary_posed));
         }
+        for &(m, instances, posed) in models.iter().filter(|(m, ..)| m.occlusion == OCCLUDEE) {
+            for (k, (p, _)) in occluded.iter().enumerate() {
+                pass.set_stencil_reference((k as u32 + 1) << 4);
+                m.draw_where(&mut pass, instances, posed, camera, |i| {
+                    i.occlusion == [OCCLUDEE, *p, 0, 0]
+                });
+            }
+            pass.set_stencil_reference(0);
+            m.draw_where(&mut pass, instances, posed, camera, |i| {
+                i.occlusion[0] != OCCLUDEE || !occluded.iter().any(|(p, _)| *p == i.occlusion[1])
+            });
+        }
+        for &(m, instances, posed) in models.iter().filter(|(m, ..)| m.occlusion == 0) {
+            m.draw(&mut pass, instances, posed, camera);
+        }
+        // A ghost or translucent structure is no occluder: it clears the bit instead.
+        for &(m, instances, posed) in models.iter().filter(|(m, ..)| m.occlusion == OCCLUDER) {
+            pass.set_stencil_reference(0xff);
+            m.draw_where(&mut pass, instances, posed, camera, |i| {
+                i.occlusion[0] == OCCLUDER
+            });
+            pass.set_stencil_reference(0);
+            m.draw_where(&mut pass, instances, posed, camera, |i| {
+                i.occlusion[0] != OCCLUDER
+            });
+        }
+        if !occluded.is_empty() {
+            pass.set_pipeline(&self.occluded_pipeline);
+            pass.set_vertex_buffer(0, self.occluded_colors.slice(..));
+            for k in 0..occluded.len() as u32 {
+                pass.set_stencil_reference(((k + 1) << 4) | 0x80);
+                pass.draw(0..3, k..k + 1);
+            }
+        }
+        pass.set_stencil_reference(0);
         // flushTranslucentObjects: stealth's translucent and heat vision copies.
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
         {

@@ -1756,6 +1756,27 @@ fn prepare(
     let scenario = serde_json::from_slice(&std::fs::read(path)?)?;
     prepare_value(vfs, scenario, &path.display().to_string(), inspect)
 }
+/// Each loaded model's behind-building role: the template its unit key names
+/// (before any `:` variant suffix), and the shared primary model's first unit.
+fn occlusion_roles(
+    player: &Playback,
+    view: &terrain::View,
+) -> std::collections::HashMap<String, u32> {
+    let role = |unit: &str| {
+        let name = unit.split(':').next().unwrap_or(unit);
+        player
+            .templates
+            .iter()
+            .find(|t| t.name == name)
+            .map_or(0, terrain::template_occlusion)
+    };
+    let units = view.static_models.iter().map(|m| m.unit.as_str());
+    let primary = view.primary_units.iter().flatten().map(String::as_str);
+    units
+        .chain(primary)
+        .map(|u| (u.to_owned(), role(u)))
+        .collect()
+}
 fn prepare_value(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     scenario: serde_json::Value,
@@ -2024,6 +2045,7 @@ fn prepare_value(
     }
     view.update_actor_poses(&player)?;
     view.focus_positions(&focus);
+    view.occlusion = occlusion_roles(&player, &view);
     Ok((player, view))
 }
 
@@ -3724,6 +3746,105 @@ mod installed_team_preparation {
             super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
         let pose = anim.turrets[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
+    }
+    /// Local integration: with UseBehindBuildingMarker, stock structures are potential
+    /// occluders and SCORE units potential occludees once their safe occlusion frame
+    /// (creation plus the 3 s DefaultOcclusionDelay) has come; each player with one
+    /// gets a marker color, its player color at half value and half alpha.
+    #[test]
+    fn stock_behind_building_markers_classify_occluders_and_occludees() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                object(900, 1, "AmericaBarracks", [1250.0, 700.0]),
+                object(901, 1, "AmericaInfantryRanger", [1300.0, 760.0]),
+                object(902, 2, "AmericaInfantryRanger", [1340.0, 760.0]),
+            ],
+            "messages": [
+                {"tick": 99, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [900]}},
+                {"tick": 100, "player": 1, "message": {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}},
+            ],
+        });
+        let (mut player, view) = super::prepare_value(vfs, scenario, "markers", false).unwrap();
+        assert_eq!(view.occlusion["AmericaBarracks"], crate::terrain::OCCLUDER);
+        assert_eq!(
+            view.occlusion["AmericaInfantryRanger"],
+            crate::terrain::OCCLUDEE
+        );
+        let roles = |player: &crate::playback::Playback| {
+            let (primary, extra) = view.instances(player, None);
+            let all: Vec<crate::terrain::Instance> = primary
+                .into_iter()
+                .chain(extra.into_iter().flatten())
+                .collect();
+            let count = |role: [u32; 4]| {
+                all.iter()
+                    .filter(|i| i.occlusion == role && i.position[1] != crate::terrain::PARKED)
+                    .count()
+            };
+            let colors = crate::terrain::occluded_colors(&all);
+            (
+                count([crate::terrain::OCCLUDEE, 1, 0, 0]),
+                count([crate::terrain::OCCLUDEE, 2, 0, 0]),
+                count([crate::terrain::OCCLUDER, 0, 0, 0]) > 0,
+                colors,
+            )
+        };
+        // At the start the default delay counts as past.
+        let (mine, theirs, occluders, colors) = roles(&player);
+        assert!(mine > 0 && theirs > 0 && occluders);
+        assert_eq!(colors.iter().map(|c| c.0).collect::<Vec<_>>(), [1, 2]);
+        let house = crate::presentation::house(&player, 1);
+        assert_eq!(
+            colors[0].1,
+            [house[0] * 0.5, house[1] * 0.5, house[2] * 0.5, 0.5]
+        );
+        // A Ranger trained from the barracks waits OcclusionDelay before its marker.
+        let (mut born, mut before, mut checked) = (None, None, false);
+        while player.world.tick() < 600 {
+            player.single_step();
+            let core = player.world.core();
+            if born.is_none()
+                && let Some(o) = core.objects().find(|o| {
+                    o.actor.id > 902 && player.templates[o.template].name == "AmericaInfantryRanger"
+                })
+            {
+                born = Some((core.tick(), o.occlusion_safe));
+                assert_eq!(
+                    o.occlusion_safe,
+                    core.tick() - 1 + rsage_sim::objects::OCCLUSION_DELAY,
+                    "created last tick"
+                );
+            }
+            // The new Ranger's marker starts with its safe occlusion frame.
+            if let Some((_, safe)) = born
+                && core.tick() + 1 == safe
+            {
+                before = Some(roles(&player).0);
+            }
+            if let (Some((_, safe)), Some(before)) = (born, before)
+                && core.tick() == safe
+            {
+                assert!(roles(&player).0 > before);
+                checked = true;
+            }
+        }
+        assert!(checked);
     }
     /// Local integration: the stock Spectre power shows its owner the attack area and
     /// targeting reticle decals until it departs, banks its drawn body while orbiting

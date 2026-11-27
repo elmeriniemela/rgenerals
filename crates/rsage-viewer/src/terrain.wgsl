@@ -182,7 +182,7 @@ struct Material {
 struct ModelInstance {
     header: array<vec4<f32>, 5>, params: vec4<f32>, ambient: vec4<f32>,
     diffuse: array<vec4<f32>, 4>, ray: array<vec4<f32>, 4>, point: array<vec4<f32>, 4>,
-    look: vec4<f32>,
+    look: vec4<f32>, occlusion: vec4<u32>,
 };
 @group(1) @binding(0) var diffuse_texture: texture_2d_array<f32>;
 @group(1) @binding(1) var diffuse_sampler: sampler;
@@ -329,4 +329,16 @@ struct ModelInstance {
     let noise = textureSample(macro_texture, macro_sampler, in.macro_uv).rgb;
     let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
     return vec4<f32>(texel.rgb * in.color * cloud * noise * fog, texel.a * in.blend_alpha);
+}
+// renderStenciledPlayerColor: a screen triangle in the occluded player's color.
+struct OccludedOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4<f32> };
+@vertex fn vs_occluded(@builtin(vertex_index) i: u32, @location(0) color: vec4<f32>) -> OccludedOut {
+    var out: OccludedOut;
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    out.position = vec4<f32>(p, 0.0, 1.0);
+    out.color = color;
+    return out;
+}
+@fragment fn fs_occluded(in: OccludedOut) -> @location(0) vec4<f32> {
+    return in.color;
 }

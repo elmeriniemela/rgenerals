@@ -373,8 +373,8 @@ ground placement. `stock_crusader_topples_a_tournament_desert_dogwood` drives a
 Crusader through a dogwood until it topples, sinks and goes.
 `W3DTreeBuffer::removeTreesForConstruction` deletes every tree whose 7-radius cylinder
 collides with a new building's footprint (BuildAssistant's client notice), as
-`tournament_desert_props_load_and_construction_clears_scenery` checks. Not ported:
-decal shadows (DoShadow), the breeze script action,
+`tournament_desert_props_load_and_construction_clears_scenery` checks. DoShadow
+trees cast decal shadows ([MODELS](MODELS.md#shadows)). Not ported: the breeze script action,
 camera-distance sort order, logic-side topple forces (`W3D_TOPPLE_OPTIONS`) and the
 Z offset of an HLOD's bone under a non-unit Scale.
 

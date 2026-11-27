@@ -31,6 +31,5 @@ player's commands or are presentation.
 | Gap | Original | Owner |
 |---|---|---|
 | BoneFX of other maps' buildings (Mogadishu towers) | `BoneFXUpdate` | [VIEWER](VIEWER.md#particles) |
-| Tree decal shadows | `W3DTreeBuffer` | [TERRAIN](TERRAIN.md#trees-and-bushes) |
-| Occluder stencil, alpha and additive decals | `W3DShadow`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |
+| Stealth detectors' additive grid decals | `StealthDetectorUpdate`, `W3DProjectedShadow` | [MODELS](MODELS.md#shadows) |
 | Other maps' rendering | `W3DTerrainVisual` | [TERRAIN](TERRAIN.md#remaining-scope) |
