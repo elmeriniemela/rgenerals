@@ -35,6 +35,9 @@ pub struct Player {
     pub faction: String,
     /// PlayerTemplate Side.
     pub side: String,
+    /// PlayerTemplate BaseSide (USA, China, GLA).
+    #[serde(default)]
+    pub base_side: String,
     pub kind: Kind,
     /// A skirmish AI (setPlayerType(PLAYER_COMPUTER, true)).
     #[serde(default)]
@@ -122,6 +125,7 @@ mod tests {
             display_name: None,
             faction: String::new(),
             side: String::new(),
+            base_side: String::new(),
             kind: Kind::Computer,
             skirmish: false,
             difficulty: Default::default(),

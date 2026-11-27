@@ -27,6 +27,9 @@ pub struct Template {
     /// `ShortcutPower`: the side-bar shortcut may fire it.
     #[serde(default)]
     pub shortcut: bool,
+    /// `AcademyClassify` ACT_SUPERPOWER.
+    #[serde(default)]
+    pub academy_superpower: bool,
 }
 
 /// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).

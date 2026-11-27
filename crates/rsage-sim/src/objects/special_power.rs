@@ -413,6 +413,8 @@ impl World {
         if under_power || self.under_construction_site(id) || !usable {
             return;
         }
+        // initiateIntentToDoSpecialPower: recordSpecialPowerUsed.
+        self.academy_special_power(player, power);
         // The Strategy Center's BattlePlanUpdate took the plan before this call.
         if self
             .object(id)

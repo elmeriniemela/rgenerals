@@ -375,6 +375,10 @@ impl World {
                 self.score_the_kill(damager, index);
             }
             self.kill_object(rider);
+            // recordClearedGarrisonedBuilding, for the rider's own player.
+            if let Some(owner) = self.object(rider).map(|o| o.actor.player) {
+                self.academy_cleared_garrison(owner);
+            }
         }
     }
     /// `projectileHandleCollision`'s garrison hit kill: up to `count` living riders of
@@ -414,6 +418,11 @@ impl World {
             && let Some(fx) = &spec.fx
         {
             self.death_fx(other, fx, true);
+        }
+        if killed > 0
+            && let Some(owner) = self.object(launcher).map(|o| o.actor.player)
+        {
+            self.academy_cleared_garrison(owner);
         }
         killed > 0
     }
@@ -786,6 +795,8 @@ impl World {
                 o.position = position;
                 self.trigger_moved(ri);
             }
+            let owner = self.objects[ri].as_ref().unwrap().actor.player;
+            self.academy_garrisoned(owner);
             self.recalc_garrison_owner(ci);
         }
         self.overlord_on_containing(ci, ri);

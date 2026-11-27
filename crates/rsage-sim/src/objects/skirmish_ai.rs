@@ -453,6 +453,7 @@ impl World {
                 self.ai_do_upgrades_and_skills(player);
             }
             self.update_generic_team_scripts(player);
+            self.update_academy(player);
         }
     }
     /// AISkirmishPlayer::doBaseBuilding.

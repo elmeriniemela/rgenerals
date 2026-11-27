@@ -84,8 +84,11 @@ impl World {
     /// MSG_PURCHASE_SCIENCE.
     pub(super) fn purchase_science(&mut self, player: u32, science: &str) {
         let rules = self.retained.science.clone();
-        if let Some(rank) = self.ranks.get_mut(&player) {
-            rank.purchase(&rules, science);
+        if let Some(rank) = self.ranks.get_mut(&player)
+            && rank.purchase(&rules, science)
+        {
+            let cost = rules.sciences[science].cost;
+            self.academy_generals_points(player, cost);
         }
     }
     /// `addSkillPointsForKill` of `Object::scoreTheKill`, at the victim's level.

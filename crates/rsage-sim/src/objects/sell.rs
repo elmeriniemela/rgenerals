@@ -123,6 +123,9 @@ impl World {
                     if let Some(p) = c.report.players.get_mut(&player) {
                         p.money = p.money.wrapping_add(value);
                     }
+                    if value > 0 {
+                        self.academy_income(player);
+                    }
                 }
                 self.cancel_all_production(entry.id);
                 self.queue_destroy(entry.id);

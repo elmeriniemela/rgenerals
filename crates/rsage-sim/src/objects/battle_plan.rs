@@ -166,6 +166,8 @@ impl World {
             .any(|m| matches!(m, ModuleData::BattlePlan { data, .. } if data.power == power));
         if matches && (1..=3).contains(&option) {
             o.battle_plan.desired = option;
+            let player = o.actor.player;
+            self.academy_battle_plan(player);
         }
     }
     /// `BattlePlanUpdate::update`: idle, unpack, active, pack.

@@ -66,6 +66,8 @@ pub struct Playback {
     initial: World,
     credit: u128,
     speed: usize,
+    /// The local player's client-side AcademyStats counts (presentation only).
+    pub academy: crate::shell::ClientAcademy,
     /// The lobby's FPS limit (reallyDoStart's MSG_NEW_GAME argument; 30 by default):
     /// one logic frame a rendered frame, at most this many a second, here at most the
     /// 60 Hz redraw.
@@ -80,6 +82,7 @@ impl Playback {
             .map(|a| a.player)
             .find(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE);
         Self {
+            academy: Default::default(),
             local,
             local_template: prepared
                 .player_templates
@@ -203,6 +206,7 @@ impl Playback {
         self.stealth.reset();
         self.flashes.clear();
         self.in_game.reset();
+        self.academy = Default::default();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }

@@ -23,7 +23,7 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| The game shell: the shell map, War School advice, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
+| The game shell: the shell map, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
 
 ## Presentation
 

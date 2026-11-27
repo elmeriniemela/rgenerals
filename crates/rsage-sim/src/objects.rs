@@ -31,6 +31,7 @@ pub mod hack;
 mod heal;
 pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
+pub mod academy;
 mod attack_position;
 pub mod battle_plan;
 pub mod body;
@@ -2168,6 +2169,9 @@ pub struct World {
     retaliation: BTreeSet<u32>,
     /// Each player's `ScoreKeeper`.
     scores: BTreeMap<u32, score::ScoreKeeper>,
+    /// Each player's `AcademyStats`.
+    #[serde(default)]
+    academy: BTreeMap<u32, academy::AcademyStats>,
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
     /// insertion order per player.
     shared_power_timers: Vec<(u32, String, u32)>,
@@ -3020,6 +3024,7 @@ impl World {
             deposit_upgrade: None,
             retaliation: BTreeSet::new(),
             scores: BTreeMap::new(),
+            academy: BTreeMap::new(),
             shared_power_timers: vec![],
             battle_plans: BTreeMap::new(),
             ai_skills: BTreeMap::new(),

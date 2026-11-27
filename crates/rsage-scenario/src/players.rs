@@ -306,6 +306,7 @@ pub fn skirmish(
         display_name: None,
         faction: String::new(),
         side: String::new(),
+        base_side: String::new(),
         kind: Kind::Computer,
         skirmish: false,
         difficulty: Default::default(),
@@ -338,6 +339,7 @@ pub fn skirmish(
                 .and_then(|slot| slot.name.clone()),
             faction: s.faction.clone(),
             side: side.clone(),
+            base_side: store.player_base_side(&s.faction),
             kind: Kind::Computer,
             skirmish: false,
             difficulty: slots

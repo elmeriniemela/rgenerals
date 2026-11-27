@@ -216,6 +216,9 @@ impl World {
         let c = self.construction.as_mut().unwrap();
         let p = c.report.players.get_mut(&player).unwrap();
         p.money = p.money.wrapping_add(cost);
+        if cost > 0 {
+            self.academy_income(player);
+        }
     }
     /// ProductionUpdate::onDie: cancelAndRefundAllProduction.
     pub(super) fn cancel_all_production(&mut self, producer: u32) {
@@ -623,6 +626,7 @@ impl World {
             self.ai_unit_produced(producer, id);
         }
         self.score_built(id, true);
+        self.academy_unit_produced(producer, id);
         Some(id)
     }
     /// The parking spec of an airfield producer.
@@ -1043,6 +1047,7 @@ impl World {
         });
         self.ai_unit_produced(producer, id);
         self.score_built(id, true);
+        self.academy_unit_produced(producer, id);
     }
     /// `ParkingPlaceBehavior::exitObjectViaDoor` for a PRODUCED_AT_HELIPAD unit
     /// (DOOR_NONE_NEEDED): created at the HeliPark01 bone, then told to move to the
@@ -1097,6 +1102,7 @@ impl World {
         });
         self.ai_unit_produced(producer, id);
         self.score_built(id, true);
+        self.academy_unit_produced(producer, id);
     }
     /// ThingFactory/GameLogic registration of an object created during play, in the
     /// order the setup path registers each subsystem.

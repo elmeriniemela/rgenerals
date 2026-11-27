@@ -1105,6 +1105,10 @@ impl World {
                                 .is_some_and(|h| h.reconstructing == task.target)
                         });
                         self.score_structure_complete(task.target, rebuild);
+                        // DozerAIUpdate: recordProduction for the structure's player.
+                        if let Some(owner) = self.object(task.target).map(|o| o.actor.player) {
+                            self.academy_production(owner, task.target);
+                        }
                         self.notices.push(Notice::StructureComplete {
                             object: task.target,
                             builder: id,
@@ -1414,6 +1418,9 @@ impl World {
             return;
         };
         p.money = p.money.wrapping_add(amount);
+        if amount > 0 {
+            self.academy_income(player);
+        }
         self.kill_for_construction_cancel(target);
     }
     fn kill_for_construction_cancel(&mut self, id: u32) {

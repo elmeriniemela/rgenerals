@@ -165,6 +165,9 @@ impl World {
                 {
                     p.money = p.money.wrapping_add(amount);
                 }
+                if amount > 0 {
+                    self.academy_income(player);
+                }
                 self.add_experience_points(index, data.xp, true);
                 h.frames = if contained {
                     data.delay_fast

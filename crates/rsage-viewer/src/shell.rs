@@ -340,6 +340,123 @@ pub struct GameResult {
     /// The game recorded Last Replay (`canSaveReplay`), or was a replay.
     pub recorded: bool,
     pub replay: bool,
+    /// `calculateAcademyAdvice`'s tip label for ListboxWarschoolAdvice.
+    pub advice: Option<String>,
+}
+/// The client-side AcademyStats counts of the local player: SelectionXlat's drag
+/// selections, `processSelectTeamGameMessage`'s control groups and CommandXlat's
+/// double click guard orders.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClientAcademy {
+    pub drag_selections: u32,
+    pub control_groups_used: u32,
+    pub double_click_orders: u32,
+}
+/// `AcademyStats::calculateAcademyAdvice` (MAX_ADVICE_TIPS 1) for the local player:
+/// the first tier with an applicable tip gives one. Each tier counts its tips, then
+/// walks them again drawing `GameClientRandomValue(0, remaining - 1)` and takes the
+/// first draw of 0, so every applicable tip is equally likely. Quirks kept: the
+/// guard tip always applies (its record follows a `return`), the mine tip never
+/// does (it reads the local player's count, which only the neutral player keeps),
+/// and the income gap runs backwards, so any income after the first wraps it high.
+pub fn war_school_advice(
+    player: &crate::playback::Playback,
+    alternate_mouse: bool,
+    random: &mut dyn FnMut(i32, i32) -> i32,
+) -> Option<String> {
+    let core = player.world.core();
+    let local = player.local?;
+    let a = core.academy(local)?;
+    if a.unknown_side {
+        return None;
+    }
+    let side = core
+        .players()
+        .and_then(|r| r.player(local))
+        .map_or(String::new(), |p| p.base_side.clone());
+    let client = player.academy;
+    let now = core.tick();
+    const SECOND: u32 = 30;
+    let idle = a
+        .idle_building_units_max_frames
+        .max(now.wrapping_sub(a.last_unit_built_frame));
+    let power_out = if a.had_power_last_check {
+        a.power_out_max_frames
+    } else {
+        a.power_out_max_frames
+            .max(now.wrapping_sub(a.oldest_power_out_frame))
+    };
+    let income_gap = a
+        .max_frames_between_income
+        .max(a.last_income_frame.wrapping_sub(now));
+    let tiers: [Vec<(bool, &str)>; 3] = [
+        vec![
+            (
+                a.spent_cash_before_supply_center,
+                "BuildSupplyCenterEarlier",
+            ),
+            (!a.researched_radar, "TryBuildingRadar"),
+            (a.peons_built < 2, "BuildMorePeons"),
+            (a.structures_captured == 0, "TryCapturingStructures"),
+            (a.generals_points_spent == 0, "SpendGeneralsPoints"),
+            (a.special_powers_used == 0, "TryUsingSuperweapons"),
+            (a.structures_garrisoned == 0, "TryGarrisoningAStructure"),
+            (
+                idle > 300 * SECOND || a.last_unit_built_frame == 0,
+                "IdleBuildingUnits",
+            ),
+            (client.drag_selections == 0, "TryDragSelectingUnits"),
+            (a.upgrades_purchased == 0, "ResearchUpgrades"),
+            (power_out > 600 * SECOND, "RanOutOfPower"),
+            (a.gatherers_built == 0, "BuildMoreGatherers"),
+            (a.heroes_built == 0, "BuildAHero"),
+        ],
+        vec![
+            (
+                a.had_strategy_center && !a.chose_strategy,
+                "PickStrategyCenterPlan",
+            ),
+            (client.control_groups_used == 0, "UseControlGroups"),
+            (a.secondary_income_built == 0, "UseSecondaryIncomeMethods"),
+            (a.cleared_garrisoned_buildings == 0, "ClearBuildings"),
+            (side.eq_ignore_ascii_case("GLA"), "PickUpSalvage"),
+            (true, "UseGuardAbility"),
+            (a.supply_centers_built < 2, "MultipleSupplyCenters"),
+        ],
+        vec![
+            (!alternate_mouse, "AlternateMouseInterface"),
+            (
+                client.double_click_orders == 0,
+                "DoubleClickAttackMoveGuard",
+            ),
+            (!a.built_barracks_within_five_minutes, "BuildBarracksSooner"),
+            (
+                !a.built_war_factory_within_ten_minutes,
+                "BuildWarFactorySooner",
+            ),
+            (
+                !a.built_tech_structure_within_fifteen_minutes,
+                "BuildTechStructureSooner",
+            ),
+            (
+                income_gap > 120 * SECOND || a.last_income_frame == 0,
+                "NoIncome",
+            ),
+            (a.disguisable_vehicles_built > 0, "DisguisedUnits"),
+            (side.eq_ignore_ascii_case("China"), "Firestorm"),
+        ],
+    ];
+    for tier in tiers {
+        let applicable: Vec<&str> = tier.iter().filter(|t| t.0).map(|t| t.1).collect();
+        let mut remaining = applicable.len() as i32;
+        for tip in applicable {
+            if random(0, remaining - 1) < 1 {
+                return Some(format!("ACADEMY:{tip}"));
+            }
+            remaining -= 1;
+        }
+    }
+    None
 }
 /// One `populatePlayerInfo` row.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -2261,6 +2378,29 @@ impl Shell {
             }
             (LOBBY, "ListboxInfo") => {
                 self.honors(c, skin, w, at);
+                true
+            }
+            (SCORE, "ListboxWarschoolAdvice") => {
+                // GadgetListBoxAddEntryText of "\n\n" and the tip, word wrapped, in
+                // GSCOLOR_DEFAULT white.
+                scene::draw_window(c, skin, w, look);
+                if let Some(label) = self.score.as_ref().and_then(|r| r.advice.as_deref()) {
+                    let font = scene::bar_font(skin.bar, w);
+                    let line = saveload::line(skin.bar, w);
+                    let text = format!("\n\n{}", scene::bar_label(skin.bar, label));
+                    let lines = crate::text::wrap(&font, &text, at[2] - 4.0);
+                    let shown = saveload::visible(skin.bar, w);
+                    for (n, row) in lines.iter().enumerate().take(shown) {
+                        let y = at[1] + 4.0 + n as f32 * line;
+                        c.text_dropped(
+                            at[0] + 2.0,
+                            y,
+                            &font,
+                            row,
+                            [[1.0; 4], [0.0, 0.0, 0.0, 1.0]],
+                        );
+                    }
+                }
                 true
             }
             (SELECT, "ListboxMap") => {

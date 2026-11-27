@@ -716,6 +716,10 @@ impl App<'_> {
         if moved >= 4.0 {
             let start = self.pressed[0];
             let group = input::box_select(&self.terrain, &self.player, start, self.cursor);
+            // SelectionXlat: a drag that selects more than one records a drag selection.
+            if group.len() > 1 {
+                self.player.academy.drag_selections += 1;
+            }
             if !group.is_empty() {
                 self.select(group);
             }
@@ -758,6 +762,7 @@ impl App<'_> {
         {
             // CommandXlat MSG_MOUSE_LEFT_DOUBLE_CLICK: guard the spot (GUARDMODE_NORMAL).
             self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            self.player.academy.double_click_orders += 1;
             self.guard_hint = Some((GUARD_HINT_FRAMES, position));
             self.last_click = None;
             return;
@@ -845,6 +850,7 @@ impl App<'_> {
         {
             // CommandXlat MSG_MOUSE_RIGHT_DOUBLE_CLICK in the alternate scheme.
             self.send(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 });
+            self.player.academy.double_click_orders += 1;
             self.guard_hint = Some((GUARD_HINT_FRAMES, position));
             return;
         }
@@ -949,6 +955,8 @@ impl App<'_> {
                 });
             }
         } else if !alive.is_empty() {
+            // Player::processSelectTeamGameMessage: recordControlGroupsUsed.
+            self.player.academy.control_groups_used += 1;
             self.select(alive);
         } else {
             self.send(rsage_sim::objects::Message::DestroySelectedGroup);
@@ -2778,6 +2786,19 @@ impl<'a> Host<'a> {
         // ScoreScreenInit's canSaveReplay and isInReplayGame.
         result.recorded = matches!(app.recorder, Recorder::Record(_));
         result.replay = matches!(app.recorder, Recorder::Playback(_));
+        // populatePlayerInfo: the local row's War School advice in a skirmish, not a
+        // replay.
+        if !result.replay {
+            let mut seed = app.player.world.tick();
+            result.advice = shell::war_school_advice(
+                &app.player,
+                app.controls.alternate_mouse,
+                &mut |lo, hi| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    lo + ((seed >> 8) as i64 % i64::from((hi - lo + 1).max(1))) as i32
+                },
+            );
+        }
         self.take_devices(app);
         self.open_shell()?;
         if let Some(shell) = &mut self.shell {
@@ -3848,6 +3869,65 @@ mod installed_team_preparation {
             }
         }
         assert!(checked);
+    }
+    /// Local integration: AcademyStats follows a USA skirmish. The first update records
+    /// what the player owns (the start Dozer, the Barracks within five minutes), the
+    /// start Command Center's GrantUpgradeCreate grants the radar, a trained Ranger
+    /// ends the idle count, and the score screen's War School advice takes one tip of
+    /// the first tier that has any: the first or the last applicable one as the client
+    /// draws allow.
+    #[test]
+    fn stock_academy_stats_choose_war_school_advice() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [{"id": 900, "player": 1, "unit": "AmericaBarracks",
+                "position": [1250.0, 700.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 9, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [900]}},
+                {"tick": 10, "player": 1, "message": {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}},
+            ],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "academy", false).unwrap();
+        player.single_step();
+        let local = player.local.unwrap();
+        {
+            let a = player.world.core().academy(local).unwrap();
+            assert!(a.started && !a.unknown_side);
+            assert_eq!(a.peons_built, 1, "the start Dozer");
+            assert!(a.researched_radar, "the start Command Center's radar");
+            assert!(a.built_barracks_within_five_minutes);
+            assert_eq!((a.supply_centers_built, a.last_unit_built_frame), (0, 0));
+        }
+        while player.world.tick() < 600 {
+            player.single_step();
+        }
+        let a = player.world.core().academy(local).unwrap().clone();
+        assert!(a.last_unit_built_frame > 0, "the trained Ranger");
+        assert!(!a.spent_cash_before_supply_center && a.upgrades_purchased == 0);
+        let advice = |pick: &mut dyn FnMut(i32, i32) -> i32| {
+            crate::shell::war_school_advice(&player, false, pick)
+        };
+        assert_eq!(
+            advice(&mut |lo, _| lo).as_deref(),
+            Some("ACADEMY:BuildMorePeons")
+        );
+        assert_eq!(
+            advice(&mut |_, hi| hi).as_deref(),
+            Some("ACADEMY:BuildAHero")
+        );
+        let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
+        assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
     /// Local integration: W3DView::pickDrawable tests the drawn geometry. A Ranger is
     /// picked through its PICKBOX (an oriented box sub-object), narrower than the

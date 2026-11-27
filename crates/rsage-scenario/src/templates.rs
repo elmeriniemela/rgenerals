@@ -689,6 +689,12 @@ impl Store {
                     },
                     // UpgradeTypeNames: PLAYER (the default), OBJECT.
                     player: !matches!(find("Type").map(|e| &e.value), Some(Value::Index(1))),
+                    // TheAcademyClassificationTypeNames: ACT_NONE, ACT_UPGRADE_RADAR,
+                    // ACT_SUPERPOWER.
+                    academy_radar: matches!(
+                        find("AcademyClassify").map(|e| &e.value),
+                        Some(Value::Index(1))
+                    ),
                 }
             })
             // UpgradeCenter::init: friend_makeVeterancyUpgrade's free object upgrades.
@@ -698,6 +704,7 @@ impl Store {
                     seconds: 0.0,
                     cost: 0,
                     player: false,
+                    academy_radar: false,
                 }),
             )
             .collect()
@@ -796,6 +803,10 @@ impl Store {
                     shortcut: matches!(
                         find("ShortcutPower").map(|e| &e.value),
                         Some(Value::Bool(true))
+                    ),
+                    academy_superpower: matches!(
+                        find("AcademyClassify").map(|e| &e.value),
+                        Some(Value::Index(2))
                     ),
                     science: find("RequiredScience").and_then(|e| match &e.value {
                         Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),
@@ -1239,6 +1250,10 @@ impl Store {
             if let Some(value) = translate(label) {
                 bar.text.insert(label.to_ascii_lowercase(), value);
             }
+        }
+        // AcademyStats::calculateAcademyAdvice's War School tips.
+        for (label, value) in strings.iter().filter(|(l, _)| l.starts_with("academy:")) {
+            bar.text.insert(label.clone(), value.clone());
         }
         for b in self.catalog.of_kind("MultiplayerColor") {
             let rgb = b.fields.iter().rev().find_map(|e| match &e.value {
@@ -2221,6 +2236,15 @@ impl Store {
             .and_then(Value::str)
             .unwrap_or_default()
             .to_string())
+    }
+    /// PlayerTemplate BaseSide, empty for none.
+    pub fn player_base_side(&self, name: &str) -> String {
+        self.player_field(name, "BaseSide")
+            .ok()
+            .flatten()
+            .and_then(Value::str)
+            .unwrap_or_default()
+            .to_string()
     }
     /// PlayerTemplate StartingBuilding, the set StartingUnit0..9 and StartMoney.
     pub fn player_template(&self, name: &str) -> Result<(String, Vec<String>, u32)> {

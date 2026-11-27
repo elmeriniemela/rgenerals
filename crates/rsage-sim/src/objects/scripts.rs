@@ -956,6 +956,9 @@ impl World {
                         && let Some(m) = c.report.players.get_mut(&p)
                     {
                         m.money = m.money.saturating_add_signed(*amount);
+                        if *amount > 0 {
+                            self.academy_income(p);
+                        }
                     }
                 }
                 Action::BaseConstruction { player, enabled } => {

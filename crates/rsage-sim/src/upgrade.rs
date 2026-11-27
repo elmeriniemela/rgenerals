@@ -14,6 +14,9 @@ pub struct Template {
     pub cost: i32,
     /// `Type = PLAYER` (the default); `OBJECT` upgrades belong to one object.
     pub player: bool,
+    /// `AcademyClassify` ACT_UPGRADE_RADAR.
+    #[serde(default)]
+    pub academy_radar: bool,
 }
 
 /// `UpgradeMuxData`: which upgrades trigger a module and which forbid it.

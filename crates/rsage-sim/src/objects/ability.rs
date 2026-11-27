@@ -1067,6 +1067,7 @@ impl World {
                     message: "BuildingStolen",
                 });
                 self.capture_object(target, player);
+                self.academy_capture(player);
                 if kind == Kind::LotusCapture {
                     self.recharge_ability(id, &data.power);
                 }
@@ -1084,6 +1085,7 @@ impl World {
                     c.report.players.get_mut(&owner).unwrap().money -= cash;
                     let p = c.report.players.get_mut(&player).unwrap();
                     p.money = p.money.wrapping_add(cash);
+                    self.academy_income(player);
                 }
             }
         }

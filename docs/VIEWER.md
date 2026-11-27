@@ -351,7 +351,7 @@ Save Replay and the in-game save menu over written files; source-derived
 and transitions.
 
 Not ported: the ShellMapMD shell map behind the menus, campaigns, the Generals
-Challenge, online and network play, credits, the War School advice, tooltips, chat,
+Challenge, online and network play, credits, tooltips, chat,
 user maps and dragging a list's scroll thumb.
 
 ## Host/core boundary

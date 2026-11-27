@@ -407,8 +407,38 @@ SCORE_DESTROY, never under construction). A captured structure counts for its ne
 `calculateScore` is 100 for each unit and building built or destroyed (of other players)
 plus the money earned. Evidence: the `score` checks of
 `skirmish::usa_ai_destroys_an_idle_player` and `combat::elite_units_repair_themselves`.
-Not ported: the score screen, `ReplaceObjectUpgrade`'s structure completion, and the
-academy statistics (client-side advice that changes no game rule).
+Not ported: `ReplaceObjectUpgrade`'s structure completion.
+
+## War School advice
+
+Each player has `AcademyStats` (`objects/academy.rs`). They are created on first use,
+and a PlayerTemplate `BaseSide` other than USA, China or GLA disables them.
+`Player::update` runs `update` every frame, because the original's next-update test is
+reversed. Its first call records production for everything the player owns. Each call
+then notes money below 1000 before any supply center is built and the longest power
+outage. The 1000 is the fallback cost: `findDozerCommandSet` never returns the set it
+finds. These hooks record events:
+- `recordProduction`: units trained and structures completed.
+- `recordUpgrade`: researched upgrades, plus the radar from upgrades with
+  AcademyClassify ACT_UPGRADE_RADAR, including GrantUpgradeCreate on a start structure
+  but not on a built one.
+- `recordSpecialPowerUsed`: ACT_SUPERPOWER powers.
+- `recordIncome`: every deposit above zero. Its frame gap is subtracted backwards, so
+  any later income wraps it high.
+- Captures, generals points spent, garrisons entered, garrisons cleared and battle plans
+  chosen.
+
+Garrisons cleared by a kill inside count for the occupant's player, and those cleared by
+a projectile count for the launcher's player.
+
+On the score screen, the viewer's `calculateAcademyAdvice` adds the client counts (drag
+selections, control groups, double click guard orders and the alternate mouse
+setting). It picks one tip, uniformly by client random, from the first of three tiers
+that has an applicable one, and shows it in ListboxWarschoolAdvice. The guard tip always
+applies (its stat call follows a `return`), and the mine tip never does. The other
+factions' counters (tunnels, salvage, disguises, firestorms) and the vehicle recovery
+counter are not kept and read as zero. Evidence: local integration
+`installed_team_preparation::stock_academy_stats_choose_war_school_advice`.
 
 ## Toppling
 

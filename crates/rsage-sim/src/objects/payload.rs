@@ -978,6 +978,9 @@ impl World {
                     p.money = p.money.wrapping_add(amount);
                     p.earned = p.earned.wrapping_add(amount);
                 }
+                if amount > 0 {
+                    self.academy_income(player);
+                }
             }
             CrateKind::Heal => {
                 for slot in self.objects.iter_mut().flatten() {

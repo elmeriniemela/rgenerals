@@ -39,6 +39,9 @@ impl World {
             p.money = p.money.wrapping_add(amount as u32);
             p.earned = p.earned.wrapping_add(earned as u32);
         }
+        if amount > 0 {
+            self.academy_income(player);
+        }
     }
     /// `Player::becomingTeamMember(obj, true)` for a non-neutral player:
     /// `AutoDepositUpdate::awardInitialCaptureBonus` restarts the deposit period and pays

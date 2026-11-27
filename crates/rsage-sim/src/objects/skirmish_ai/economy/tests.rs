@@ -39,6 +39,7 @@ fn world() -> World {
             display_name: None,
             faction: String::new(),
             side: String::new(),
+            base_side: String::new(),
             kind: crate::players::Kind::Computer,
             skirmish: true,
             difficulty: Default::default(),

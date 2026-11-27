@@ -265,6 +265,7 @@ mod tests {
             display_name: None,
             faction: String::new(),
             side: String::new(),
+            base_side: String::new(),
             kind: Kind::Computer,
             skirmish: true,
             difficulty: Default::default(),

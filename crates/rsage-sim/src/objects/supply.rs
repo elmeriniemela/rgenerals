@@ -243,6 +243,9 @@ impl World {
                 p.money = p.money.wrapping_add(amount);
                 p.earned = p.earned.wrapping_add(amount);
             }
+            if amount > 0 {
+                self.academy_income(player);
+            }
         }
         // The floating text stands on the ground under the docker.
         for (dock, at, player, amount) in effects.cash.drain(..) {

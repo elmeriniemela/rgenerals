@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 pub type Row = (Vec<String>, [u8; 4]);
 
 /// A list box's row height (its font, at least 11 pixels, and the row gap).
-fn line(bar: &ControlBar, w: &Window) -> f32 {
+pub fn line(bar: &ControlBar, w: &Window) -> f32 {
     crate::text::height(&bar_font(bar, w)).max(11.0) + 1.0
 }
 /// The rows a list box shows at once.

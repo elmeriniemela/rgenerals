@@ -178,6 +178,9 @@ impl World {
         {
             p.money = p.money.wrapping_add(template.cost as u32);
         }
+        if template.cost > 0 {
+            self.academy_income(player);
+        }
         if let Some(state) = self.player_upgrades.get_mut(&player) {
             state.in_production.remove(name);
         }
@@ -193,6 +196,9 @@ impl World {
             .and_then(|c| c.report.players.get_mut(&player))
         {
             p.money = p.money.wrapping_add(template.cost as u32);
+        }
+        if template.cost > 0 {
+            self.academy_income(player);
         }
         if let Some(state) = self.player_upgrades.get_mut(&player) {
             state.in_production.remove(name);
@@ -213,6 +219,7 @@ impl World {
             p.spent += template.cost as u32;
         }
         self.grant_upgrade(player, producer, name);
+        self.academy_upgrade(player, name, false);
     }
     /// `Player::addUpgrade(COMPLETE)` or `Object::giveUpgrade`.
     pub(super) fn grant_upgrade(&mut self, player: u32, producer: u32, name: &str) {
@@ -314,6 +321,15 @@ impl World {
                 self.objects[index].as_mut().unwrap().upgraded.push(slot);
                 let player = self.objects[index].as_ref().unwrap().actor.player;
                 self.grant_upgrade(player, id, &upgrade);
+                // GrantUpgradeCreate::onCreate records an object created built;
+                // onBuildComplete (a constructed one) does not.
+                let constructed = self
+                    .construction
+                    .as_ref()
+                    .is_some_and(|c| c.report.sites.contains_key(&id));
+                if !constructed {
+                    self.academy_upgrade(player, &upgrade, true);
+                }
                 continue;
             }
             if let ModuleData::AutoHeal { data, .. } =
@@ -706,6 +722,7 @@ mod tests {
                         seconds: 0.0,
                         cost: 0,
                         player: false,
+                        academy_radar: false,
                     })
                     .collect(),
             )
