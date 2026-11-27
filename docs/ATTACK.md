@@ -42,8 +42,10 @@ reorders CANNOT_ATTACK, which the port passes for any living target, so friends 
 neutrals are attacked like enemies. `combat::crusader_force_attacks_its_own_power_plant` covers it.
 A jet's queued force attack resumes as a plain attack (JetCommand::Attack).
 
-Not ported: finite shot limits, contact/mine-clearing position attacks and
-SpawnBehavior's slave forwarding.
+Not ported: finite shot limits, contact/mine-clearing position attacks,
+SpawnBehavior's slave forwarding and `canAnyForceAttack`'s client-side
+ATTACK_NEW_TARGET_FORCED test (every Ctrl+click pick other than the lone selected unit
+is sent, even when no selected unit could attack it).
 Ground-position DEPLOY weapons report an explicit unsupported boundary.
 
 ## Original path and implemented boundary

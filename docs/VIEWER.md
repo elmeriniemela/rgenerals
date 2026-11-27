@@ -157,7 +157,7 @@ by whole pixels without kerning. "Generals" is Arial squeezed to an average widt
 40% of its height. Glyphs rasterize at the window's pixel size into rows below the HUD
 images. The faces load read-only from the system font folders: Arial and Times New
 Roman, else Liberation Sans and Serif, else DejaVu. Text does not draw without any of
-them.
+them. Glyphs are not GDI-hinted, as the original's are.
 
 While Alt is held (waypoint mode), `W3DWaypointBuffer::drawWaypoints` draws each selected
 object's goal path still ahead while it follows a path (`friend_getCurrentGoalPathIndex`).

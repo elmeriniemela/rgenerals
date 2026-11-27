@@ -62,10 +62,11 @@ installed tests reach no unlisted boundary.
    path. `skirmish::usa_tech_tree_unported_modules` checks the reachable module
    inventory; gameplay tests must also cover behavior and lifecycle limits recorded
    in the owning feature docs.
-   **Active priority:** stay with USA versus the stock USA AI on Tournament Desert
-   and fix the differences the user reports from play-testing (D32). The milestone
-   closes when the user signs off after play-testing; milestone 7a starts then.
-   The known gaps are mapped in [PARITY](PARITY.md).
+   Closed by the user's sign-off. Gaps left for other maps and the shell move on:
+   bridge destruction and repair ([TERRAIN](TERRAIN.md#bridges)), other maps'
+   BoneFX ([VIEWER](VIEWER.md#particles)) and rendering
+   ([TERRAIN](TERRAIN.md#remaining-scope)) to 7b; the shell map, tooltips, chat and
+   user maps ([VIEWER](VIEWER.md#game-shell)) to 7c.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. Entry criterion: combat

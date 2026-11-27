@@ -1,15 +1,16 @@
-# Next: close the USA skirmish parity gaps
+# Next: milestone 7a, the full skirmish roster's gameplay
 
-Stay on USA versus the stock USA AI on Tournament Desert in milestone 6
-([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Rewrite this file when
-the following task changes.
+Milestone 6 is closed; start milestone 7a ([PLAN](PLAN.md#milestones)). Rewrite this
+file when the following task changes.
 
 ## Outcome
 
-The user's play-test found the skirmish close to the original. Port every remaining
-row of [PARITY](PARITY.md), biggest player-noticeable gap first; fix new play-test
-reports before the table. Trace the original call sites before changing behavior (D32
-in [DECISIONS](DECISIONS.md)).
+Meet 7a's entry criterion first: combat definitions (weapon sets, turrets, bodies)
+come from the original modules, with no template-name special cases, and load
+failures are reported as boundaries. Then port China and GLA, and their generals,
+with complete tech trees, upgrades, powers and stock AI on Tournament Desert, one
+faction at a time. Fix new USA play-test reports first. Trace the original call sites
+before changing behavior (D32 in [DECISIONS](DECISIONS.md)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
@@ -19,14 +20,15 @@ Agents keep verification headless; only the user opens the viewer.
 
 ## First reads
 
-- [STATUS](STATUS.md), [PARITY](PARITY.md) and [WORKFLOW](WORKFLOW.md#verification).
-- The owning feature doc of each gap; classes via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
+  [WORKFLOW](WORKFLOW.md#verification).
+- The owning feature doc of each subsystem; classes via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Port source-derived fixes into the live skirmish path with focused synthetic
-  tests and individual stock-data integration checks for the changed behavior.
+- Port source-derived behavior into the live skirmish path with focused synthetic
+  tests and individual stock-data gameplay tests for each faction's tech tree.
 - Verify headlessly with exact tests, formatting and Clippy. Use the documented
   windowless frame-cost benchmarks for changed GPU paths.
-- Remove each closed PARITY row and update its owning feature doc. Defer other
-  factions and milestone 7 until the user redirects the work.
+- Record each faction's limits in its owning feature docs; leave the 7b and 7c gaps
+  named in [PLAN](PLAN.md#milestones) until those milestones.
