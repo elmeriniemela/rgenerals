@@ -589,7 +589,8 @@ impl World {
     /// `RadiusDecalTemplate::createRadiusDecal`'s live decals: SpectreGunshipUpdate's
     /// AttackAreaDecal at the initial target and TargetingReticleDecal at the
     /// constrained override destination, from initiation until cleanUp at departure,
-    /// and DeliverPayloadAIUpdate's DeliveryDecal at the target until HeadOffMapState.
+    /// DeliverPayloadAIUpdate's DeliveryDecal at the target until HeadOffMapState,
+    /// and DynamicShroudClearingRangeUpdate's grid decals while the range grows.
     /// An empty texture or a radius of zero makes none.
     pub fn radius_decals(&self) -> Vec<RadiusDecal<'_>> {
         let mut out = vec![];
@@ -610,6 +611,7 @@ impl World {
                         owner,
                         position,
                         radius,
+                        opacity: None,
                     });
                 }
             }
@@ -619,8 +621,10 @@ impl World {
                     owner,
                     position,
                     radius,
+                    opacity: None,
                 });
             }
+            self.grid_decals(o, &mut out);
         }
         out.retain(|d| !d.template.texture.is_empty() && d.radius > 0.0);
         out

@@ -430,6 +430,9 @@ pub enum ModuleData {
     DynamicShroud {
         tag: String,
         data: shroud::DynamicShroudData,
+        /// GridDecalTemplate.
+        #[serde(default)]
+        grid: RadiusDecalTemplate,
     },
     /// CleanupHazardUpdate: acquire hazards and attack through the unit's weapon.
     CleanupHazard {
@@ -851,8 +854,9 @@ pub struct DrawData {
 fn draw_requires_power() -> bool {
     true
 }
-/// A `RadiusDecalTemplate` (SHADOW_ALPHA_DECAL), client presentation only: InGameUI's
-/// radius cursors and the decals SpectreGunshipUpdate and DeliverPayloadAIUpdate create.
+/// A `RadiusDecalTemplate`, client presentation only: InGameUI's radius cursors and
+/// the decals SpectreGunshipUpdate, DeliverPayloadAIUpdate and
+/// DynamicShroudClearingRangeUpdate create.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RadiusDecalTemplate {
@@ -865,6 +869,8 @@ pub struct RadiusDecalTemplate {
     pub color: Option<[u8; 3]>,
     /// `OnlyVisibleToOwningPlayer`.
     pub owner_only: bool,
+    /// `Style` SHADOW_ADDITIVE_DECAL (else SHADOW_ALPHA_DECAL).
+    pub additive: bool,
 }
 impl Default for RadiusDecalTemplate {
     fn default() -> Self {
@@ -874,16 +880,19 @@ impl Default for RadiusDecalTemplate {
             throb: 0,
             color: None,
             owner_only: false,
+            additive: false,
         }
     }
 }
-/// One live `RadiusDecal`: its template, owner, position and radius.
+/// One live `RadiusDecal`: its template, owner, position and radius, and the opacity
+/// its creator set (`None`: `RadiusDecal::update` throbs it).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadiusDecal<'a> {
     pub template: &'a RadiusDecalTemplate,
     pub owner: u32,
     pub position: [f32; 3],
     pub radius: f32,
+    pub opacity: Option<f32>,
 }
 impl Default for DrawData {
     fn default() -> Self {

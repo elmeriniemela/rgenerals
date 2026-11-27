@@ -83,7 +83,17 @@ range through `setShroudClearingRange`, including delayed unlook. The Spy Satell
 ping grows from zero to its native sight; the Spy Drone waits before widening to
 FinalVision. Both powers run through the Command
 Center's command buttons in `aircraft::command_center_support_powers` (source-derived
-and local integration evidence). Grid decals and their animation are not ported.
+and local integration evidence).
+
+Its GridDecalTemplate shows every player 30 additive decals of radius 100, created at
+the object on the first update. While waiting or growing, `animateGridDecals` spreads
+them on a ring of the current range plus two units per frame passed, snaps each to
+23-unit cells and sets opacity 1 - range / native range. Sustaining or the end kills
+them; shrinking leaves them as they were. `Shadow::setOpacity` ORs an additive
+decal's scaled channels into the low byte. The Spy Drone's ShroudClearingRange 0
+makes the opacity 0/0, so its ring stays a constant (112, 112, 224), while the Spy
+Satellite ping (native 300) fades. `stock_spy_drone_grid_decals_widen_and_end`
+(local integration) checks the ring.
 
 The ShroudRevealToAllRange look is skipped while the object is stealthed and
 undetected; the relook that `Object::setStatus` runs on stealth status edges is not

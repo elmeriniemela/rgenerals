@@ -1592,14 +1592,16 @@ impl ApplicationHandler for App<'_> {
                         let at = input::ground(&self.terrain, &self.player, self.cursor)?;
                         Some((cursor, at, None))
                     });
-                    // The logic's decals (Spectre targeting, payload delivery), each
-                    // only for its owner when OnlyVisibleToOwningPlayer.
+                    // The logic's decals (Spectre targeting, payload delivery, stealth
+                    // detector grids), each only for its owner when
+                    // OnlyVisibleToOwningPlayer.
                     let core = self.player.world.core();
                     let logic = core
                         .radius_decals()
                         .into_iter()
                         .filter(|d| !d.template.owner_only || self.player.local == Some(d.owner));
-                    let logic = logic.map(|d| ((d.template, d.radius, d.owner), d.position, None));
+                    let logic =
+                        logic.map(|d| ((d.template, d.radius, d.owner), d.position, d.opacity));
                     for ((decal, radius, owner), at, fade) in logic.chain(shown) {
                         let [min, max] = decal.opacity;
                         let alpha = fade.unwrap_or_else(|| {
@@ -1610,15 +1612,16 @@ impl ApplicationHandler for App<'_> {
                                 .and_then(|t| t.sample(x, y).ok())
                                 .map_or(at[2], |s| s.height)
                         };
-                        let [r, g, b] = decal.color.map_or_else(
+                        let rgb = decal.color.map_or_else(
                             || presentation::house(&self.player, owner),
                             |c| c.map(|v| v as f32 / 255.0),
                         );
                         particles::radius_decal(
                             &decal.texture,
+                            decal.additive,
                             at,
                             radius,
-                            [r, g, b, alpha],
+                            particles::decal_color(rgb, alpha, decal.additive),
                             height,
                             terrain::FOOT + 0.5,
                             &mut vertices,
@@ -3845,6 +3848,80 @@ mod installed_team_preparation {
             }
         }
         assert!(checked);
+    }
+    /// Local integration: a stock Spy Drone's DynamicShroudClearingRangeUpdate shows
+    /// every player its GridDecalTemplate as a ring of 30 additive decals while its
+    /// vision grows: snapped to 23-unit cells and widening, then gone once the range
+    /// is sustained. With ShroudClearingRange 0 its opacity is 0/0, which the additive
+    /// diffuse turns into a constant (112, 112, 224); a full one ORs into blue.
+    #[test]
+    fn stock_spy_drone_grid_decals_widen_and_end() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 120, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [{"id": 900, "player": 1, "unit": "AmericaVehicleSpyDrone",
+                "position": [1300.0, 760.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "grid", false).unwrap();
+        assert!(player.control_bar.decal_textures.contains("exgrid.tga"));
+        let mut rings = vec![];
+        while player.world.tick() < 120 {
+            player.single_step();
+            let core = player.world.core();
+            let decals = core.radius_decals();
+            let grid: Vec<_> = decals
+                .iter()
+                .filter(|d| d.template.texture == "exgrid.tga")
+                .collect();
+            if grid.is_empty() {
+                continue;
+            }
+            assert_eq!(grid.len(), 30);
+            assert!(
+                grid.iter()
+                    .all(|d| d.template.additive && !d.template.owner_only && d.radius == 100.0)
+            );
+            assert!(
+                grid.iter()
+                    .all(|d| d.position[0] as i32 % 23 == 0 && d.position[1] as i32 % 23 == 0)
+            );
+            let spread = grid
+                .iter()
+                .map(|d| (d.position[0] - 1300.0).hypot(d.position[1] - 760.0))
+                .fold(0.0f32, f32::max);
+            assert!(grid[0].opacity.unwrap().is_nan());
+            rings.push((core.tick(), spread));
+        }
+        assert!(rings.len() > 10, "{rings:?}");
+        assert!(
+            rings.windows(2).all(|w| w[1].1 + 1.0 >= w[0].1),
+            "{rings:?}"
+        );
+        assert!(rings.last().unwrap().1 > rings[0].1 + 50.0, "{rings:?}");
+        assert!(
+            rings.last().unwrap().0 < 100,
+            "the ring ends once the range is sustained"
+        );
+        let grid = [32.0, 64.0, 128.0].map(|c| c / 255.0);
+        assert_eq!(
+            crate::particles::decal_color(grid, f32::NAN, true),
+            [112.0, 112.0, 224.0, 255.0].map(|c| c / 255.0)
+        );
+        assert_eq!(
+            crate::particles::decal_color(grid, 1.0, true),
+            [0.0, 0.0, 224.0 / 255.0, 1.0]
+        );
     }
     /// Local integration: the stock Spectre power shows its owner the attack area and
     /// targeting reticle decals until it departs, banks its drawn body while orbiting

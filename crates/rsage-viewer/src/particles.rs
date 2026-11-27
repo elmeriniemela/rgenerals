@@ -2520,12 +2520,13 @@ pub struct Batch {
 }
 
 /// InGameUI GuardAreaRadiusCursor's Texture.
-/// A `RadiusDecal` (SHADOW_ALPHA_DECAL): the texture spans `radius * 2` around the
-/// center, wrapped over the terrain as a grid of cells, alpha blended in `color` with
-/// `RadiusDecal::update`'s opacity.
+/// A `RadiusDecal`: the texture spans `radius * 2` around the center, wrapped over
+/// the terrain as a grid of cells, alpha blended (SHADOW_ALPHA_DECAL) or added
+/// (SHADOW_ADDITIVE_DECAL) in `color`.
 #[allow(clippy::too_many_arguments)]
 pub fn radius_decal(
     texture: &str,
+    additive: bool,
     center: [f32; 3],
     radius: f32,
     color: [f32; 4],
@@ -2561,10 +2562,41 @@ pub fn radius_decal(
     }
     batches.push(Batch {
         texture: texture.to_ascii_lowercase(),
-        shader: Shader::Alpha,
+        shader: if additive {
+            Shader::Additive
+        } else {
+            Shader::Alpha
+        },
         always: false,
         range: start..vertices.len() as u32,
     });
+}
+/// `REAL_TO_INT` (`fast_float_trunc`, then `fistp`): a NaN or out-of-range value
+/// becomes the x86 integer indefinite.
+fn real_to_int(x: f32) -> i32 {
+    let x = x.trunc();
+    if x.is_finite() && (-2_147_483_648.0..2_147_483_648.0).contains(&x) {
+        x as i32
+    } else {
+        i32::MIN
+    }
+}
+/// `Shadow::setColor` and `setOpacity`'s decal diffuse. An alpha decal takes the
+/// opacity as alpha. An additive one scales the channels by it but ORs all three
+/// into the low byte: a stock grid decal's R:32 G:64 B:128 draws pure blue (224),
+/// and the Spy Drone's 0/0 opacity (ShroudClearingRange 0) becomes 0x80000000,
+/// whose overflowing products OR into (112, 112, 224).
+pub fn decal_color(rgb: [f32; 3], opacity: f32, additive: bool) -> [f32; 4] {
+    if !additive {
+        return [rgb[0], rgb[1], rgb[2], (opacity * 255.0).round() / 255.0];
+    }
+    let scale = real_to_int(255.0 * opacity) as u32 as f32 / 255.0;
+    let diffuse = rgb
+        .map(|c| real_to_int((c * 255.0).round() * scale) as u32)
+        .into_iter()
+        .fold(0, |a, c| a | c);
+    let byte = |shift: u32| ((diffuse >> shift) & 0xff) as f32 / 255.0;
+    [byte(16), byte(8), byte(0), 1.0]
 }
 /// `RadiusDecal::update`: the opacity throbs between OpacityMin and OpacityMax over
 /// OpacityThrobTime frames of the logic clock.
@@ -3932,6 +3964,7 @@ mod tests {
         let (mut vertices, mut batches) = (vec![], vec![]);
         radius_decal(
             "A.tga",
+            false,
             [100.0, 100.0, 0.0],
             50.0,
             [1.0; 4],

@@ -21,6 +21,11 @@ pub fn radius_decal(fields: &[Entry]) -> RadiusCursor {
                     .then(|| [c[0] as u8, c[1] as u8, c[2] as u8])
             }
             ("OnlyVisibleToOwningPlayer", Value::Bool(v)) => decal.owner_only = *v,
+            // Shadow::setOpacity and the decal shader test SHADOW_ALPHA_DECAL first.
+            ("Style", Value::Flags(f)) => {
+                decal.additive = f.iter().any(|s| s == "SHADOW_ADDITIVE_DECAL")
+                    && !f.iter().any(|s| s == "SHADOW_ALPHA_DECAL")
+            }
             _ => {}
         }
     }
@@ -1583,12 +1588,13 @@ impl Store {
             if let Some(image) = thing.field("SelectPortrait").and_then(text) {
                 bar.portraits.insert(t.name.clone(), image);
             }
-            for m in thing
-                .behaviors
-                .iter()
-                .filter(|m| m.module.name == "SpectreGunshipUpdate")
-            {
-                for token in ["AttackAreaDecal", "TargetingReticleDecal"] {
+            for m in thing.behaviors.iter() {
+                let tokens: &[&str] = match m.module.name.as_str() {
+                    "SpectreGunshipUpdate" => &["AttackAreaDecal", "TargetingReticleDecal"],
+                    "DynamicShroudClearingRangeUpdate" => &["GridDecalTemplate"],
+                    _ => &[],
+                };
+                for &token in tokens {
                     let decal = radius_decal_field(&m.module.fields, token);
                     if !decal.texture.is_empty() {
                         bar.decal_textures.insert(decal.texture);

@@ -1653,6 +1653,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     change_interval: uint(fields, "ChangeInterval", 0),
                     grow_interval: uint(fields, "GrowInterval", 0),
                 },
+                grid: crate::templates::radius_decal_field(fields, "GridDecalTemplate"),
             },
             "SmartBombTargetHomingUpdate" => ModuleData::SmartBombHoming {
                 tag,

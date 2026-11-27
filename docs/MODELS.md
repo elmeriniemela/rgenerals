@@ -616,4 +616,4 @@ shadow volumes count in bits 0–3 only outside occludees.
 `stock_behind_building_markers_classify_occluders_and_occludees` checks the roles,
 the colors and a trained Ranger's delay. Not ported: the view-frustum update
 culling, translucent occludees' stencil-only pass, more than 7 marked players,
-stealth detectors' additive grid decals (GridDecalTemplate), and bridge layers.
+and bridge layers.

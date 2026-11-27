@@ -279,7 +279,18 @@ pub(super) struct DynamicShroud {
     /// `m_nativeClearingRange`, captured before the first change.
     native: Option<f32>,
     current: f32,
+    /// `m_decalsCreated`.
+    #[serde(default)]
+    decals_created: bool,
+    /// The live `m_gridDecal` ring: each decal's position and the clearing range its
+    /// opacity was last set from (`None`: Shadow's initial full opacity).
+    #[serde(default)]
+    grid: Option<(Vec<[f32; 3]>, Option<f32>)>,
 }
+/// `GRID_FX_DECAL_COUNT`.
+const GRID_DECALS: usize = 30;
+/// `createGridDecals`' radius.
+const GRID_DECAL_RADIUS: f32 = 100.0;
 
 impl DynamicShroud {
     /// The constructor's deadlines, counted down from ShrinkDelay + ShrinkTime.
@@ -296,11 +307,38 @@ impl DynamicShroud {
             change_countdown: 0,
             native: None,
             current: 0.0,
+            decals_created: false,
+            grid: None,
         }
     }
 }
 
 impl World {
+    /// The object's live grid decals (GridDecalTemplate at 100 units each).
+    pub(super) fn grid_decals<'a>(&'a self, o: &'a Object, out: &mut Vec<RadiusDecal<'a>>) {
+        let Some(s) = &o.dynamic_shroud else {
+            return;
+        };
+        let Some((ring, range)) = &s.grid else {
+            return;
+        };
+        // animateGridDecals' opacity, 0/0 for a ShroudClearingRange of 0.
+        let opacity = range.map_or(1.0, |r| 1.0 - r / s.native.unwrap_or(200.0));
+        let Some(ModuleData::DynamicShroud { grid, .. }) = o
+            .modules
+            .iter()
+            .find(|m| matches!(m, ModuleData::DynamicShroud { .. }))
+        else {
+            return;
+        };
+        out.extend(ring.iter().map(|&position| RadiusDecal {
+            template: grid,
+            owner: o.actor.player,
+            position,
+            radius: GRID_DECAL_RADIUS,
+            opacity: Some(opacity),
+        }));
+    }
     /// `DynamicShroudClearingRangeUpdate::update`: every frame pick the phase from the
     /// countdown, step the range, and every ChangeInterval (GrowInterval while
     /// growing) set it as the object's shroud clearing range.
@@ -315,6 +353,7 @@ impl World {
         );
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
+        let position = o.position;
         let Some(s) = &mut o.dynamic_shroud else {
             return SLEEP_NONE;
         };
@@ -322,6 +361,11 @@ impl World {
             return SLEEP_NONE;
         }
         let native = *s.native.get_or_insert(native);
+        // createGridDecals at the object.
+        if !s.decals_created {
+            s.grid = Some((vec![position; GRID_DECALS], None));
+            s.decals_created = true;
+        }
         // Signed/unsigned comparisons as in the original (the countdown is never < 0).
         let count = s.count_down as u32;
         if s.count_down <= 0 || now > s.done_forever {
@@ -332,6 +376,31 @@ impl World {
             s.state = State::Sustaining;
         } else if count <= s.grow_start {
             s.state = State::Growing;
+        }
+        // animateGridDecals: a ring widening with the range and the frames passed,
+        // snapped to 23-unit cells and fading as the range nears the native one.
+        // Sustaining and the end kill the ring; shrinking leaves it as it was.
+        match s.state {
+            State::NotStartedYet | State::Growing => {
+                let total = d.shrink_delay.wrapping_add(d.shrink_time) as i32;
+                let radius = s.current + (total - s.count_down) as f32 * 2.0;
+                let step = std::f32::consts::TAU / GRID_DECALS as f32;
+                let mut angle = 0.0f32;
+                let mut ring = Vec::with_capacity(GRID_DECALS);
+                for _ in 0..GRID_DECALS {
+                    let x = position[0] + rsage_compat::numeric::sin(angle) * radius;
+                    let y = position[1] + rsage_compat::numeric::cos(angle) * radius;
+                    ring.push([
+                        x - ((x as i32) % 23) as f32,
+                        y - ((y as i32) % 23) as f32,
+                        0.0,
+                    ]);
+                    angle += step;
+                }
+                s.grid = Some((ring, Some(s.current)));
+            }
+            State::Sustaining | State::DoneForever => s.grid = None,
+            State::Shrinking | State::Sleeping => {}
         }
         match s.state {
             State::Growing => {
