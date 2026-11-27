@@ -596,7 +596,9 @@ impl World {
                 if !victim.has_body || Self::effectively_dead(victim) {
                     continue;
                 }
-                if let Some(hit) = self.hit(j, primary_damage, blast.damage_type) {
+                if let Some((j, hit)) =
+                    self.hit_from(blast.launcher, j, primary_damage, blast.damage_type)
+                {
                     self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
                 }
                 continue;
@@ -632,7 +634,7 @@ impl World {
             if !victim.has_body || Self::effectively_dead(victim) {
                 continue;
             }
-            if let Some(hit) = self.hit(j, amount, blast.damage_type) {
+            if let Some((j, hit)) = self.hit_from(blast.launcher, j, amount, blast.damage_type) {
                 self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
             }
         }
@@ -699,7 +701,10 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, own) = (o.actor.id, o.actor.player, o.position);
         let bonus_flags = self.weapon_bonus_flags(index);
-        let bonus_set = o.weapons(&self.templates).and_then(|d| d.bonus.clone());
+        let bonus_set = o
+            .weapons(&self.templates)
+            .and_then(|d| d.weapon(o.current_slot.get()))
+            .and_then(|w| w.bonus.clone());
         let Some(position) = (if at_self {
             Some(own)
         } else {

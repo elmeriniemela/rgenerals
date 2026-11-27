@@ -8,7 +8,10 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     let Some(vfs) = vfs() else { return };
     let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
     let ranger = store.load_unit("AmericaInfantryRanger").unwrap().clone();
-    assert_eq!(ranger.default_weapons().unwrap().damage_type, D::SmallArms);
+    assert_eq!(
+        ranger.default_weapons().unwrap().lead().damage_type,
+        D::SmallArms
+    );
     let ranger_armor = ranger.armor(ranger.armor_set(0)).unwrap();
     assert_eq!(ranger_armor.0.len(), D::ALL.len());
     assert_eq!(ranger_armor.0[D::SmallArms as usize], 1.0);
@@ -26,16 +29,17 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
         assert_eq!(a.0[kind as usize], coefficient, "{unit} {kind:?}");
     }
     let humvee = store.load_unit("AmericaVehicleHumvee").unwrap();
-    let gun = humvee
+    let set = humvee
         .default_weapons()
         .expect("stock Humvee default gun must project");
+    let gun = set.lead();
     assert_eq!(gun.weapon, "HumveeGun");
     assert_eq!(gun.damage_type, D::ComancheVulcan);
     assert_eq!(
         (gun.damage, gun.range.as_ref().unwrap().attack_range),
         (10.0, 150.0)
     );
-    let slots = gun.weapon_slots.as_ref().unwrap();
+    let slots = set.weapon_slots.as_ref().unwrap();
     assert_eq!(
         rsage_sim::weapon_set::choose(
             slots,
@@ -67,9 +71,9 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     assert!(humvee.modules.iter().any(|m| matches!(
         &m.data,
         rsage_sim::objects::ModuleData::AiUpdate {
-            turret: Some(_),
+            turrets,
             ..
-        }
+        } if turrets.len() == 1
     )));
     let mut catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
     // Synthetic actor wrapper around stock HumveeGun and DozerArmor exercises
@@ -77,7 +81,7 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
     let mut store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
     let t = store.load_unit("ArmorTest").unwrap();
-    let d = t.default_weapons().unwrap();
+    let d = t.default_weapons().unwrap().lead();
     assert_eq!(d.damage_type, D::ComancheVulcan);
     let armor = t.armor(t.armor_set(0)).unwrap();
     assert_eq!(armor.adjust_damage(d.damage_type, d.damage), 2.5);

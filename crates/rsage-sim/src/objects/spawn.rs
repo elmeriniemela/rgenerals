@@ -16,6 +16,13 @@ pub(super) struct State {
     one_shot_left: u32,
 }
 
+impl State {
+    /// `m_spawnIDs`, in spawn order.
+    pub(super) fn members(&self) -> &[u32] {
+        &self.members
+    }
+}
+
 /// `SpawnBehaviorModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]

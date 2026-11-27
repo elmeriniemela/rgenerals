@@ -29,7 +29,7 @@ layouts remain unported.
 | Object contact | `PartitionManager::update` → `processContactList`, `PartitionData::collidesWith` (z-test, `collideTest_*` pairs), `Object::onCollide`, `shouldProjectileCollideWith` | `Partition::update` contact list → `World::process_contacts`, `projectile::{collides,should_collide}` |
 | Damage | `WeaponStore::handleProjectileDetonation`, `dealDamageInternal` radius loop, `distCalcProc_BoundaryAndBoundary_3D`, `getClosestObjects` iterator order | `radius_damage`, `Partition::in_range` (last encountered first) |
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |
-| Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the turret AI of any template with one `Turret` block, no `AltTurret` and only ported TurretAIData fields (`single_gun_turret`), whatever its weapon sets; others record a `weapon set:` boundary; stock Overlord (`W3DOverlordTankDraw`) and Scorpion qualify. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
+| Turret/gun | `Turret` and `AltTurret` blocks, `AIUpdateInterface` turret loop | the turret AI of each block's TurretAIData (`factory::turrets`), whatever the weapon sets ([ATTACK](ATTACK.md#weapons-armor-and-damage)); stock Overlord (`W3DOverlordTankDraw`) and Scorpion use one. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
 
 An idle turret checks `getNextMoodTarget(true, true)` independently of the body's
 movement state (`TurretAI::friend_checkForIdleMoodTarget`). Its opportunity target
@@ -168,7 +168,7 @@ also rejects unfinished construction before weapon selection.
 | Assistance | `Weapon::processRequestAssistance` before each shot at an object; `AssistedTargetingUpdate::isFreeToAssist` and `assistAttack`: a free neighbor temporarily locks AssistingWeaponSlot and attacks with AssistingClipSize as its shot limit | `request_assistance` |
 | Shot limit | `privateAttackObject` sets `Weapon::m_maxShotCount` after AIAttackState::onEnter resets it; each shot decrements it and the attack fails at zero, or when the locked entry weapon stops being current | `max_shots`, `attack_enter`/`attack_update` |
 | Locks and reloads | `Object::fireCurrentWeapon` releases a temporary lock only on a clip reload (player commands release it as before); ShareWeaponReloadTime copies the fired slot's delay to every slot | `World::fire` |
-| Body | `StructureBody` and `HiveStructureBody` (Fire Base) as `ActiveBody`; a hive hit by a `PropagateDamageTypesToSlavesWhenExisting` type is a boundary note (no pass-through to slaves or riders) | definitions, `World::hit` |
+| Body | `StructureBody` and `HiveStructureBody` as `ActiveBody`; a hive passes its propagated damage types to the closest slave or rider ([ATTACK](ATTACK.md#weapons-armor-and-damage)) | definitions, `World::hive_redirect` |
 
 ### Not ported
 

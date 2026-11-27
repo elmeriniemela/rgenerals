@@ -32,7 +32,7 @@ fn ai() -> ModuleSpec {
             locomotor_sleep: SLEEP_FOREVER,
             force_idle_frames: 1,
             mood: None,
-            turret: None,
+            turrets: vec![],
             jet: None,
             chinook: None,
             hack: None,
@@ -70,6 +70,7 @@ fn body() -> ModuleSpec {
             max_health: 180.0,
             initial_health: 180.0,
             hive: vec![],
+            swallow: vec![],
             subdual: None,
             life: Default::default(),
         },
@@ -81,41 +82,46 @@ fn body() -> ModuleSpec {
 fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     let definitions = Definitions {
         unit: "unit".into(),
-        weapon: "gun".into(),
-        damage: 5.0,
-        damage_type: rsage_sim::damage_types::DamageType::SmallArms,
-        delay_frames: 3,
-        reload_frames: 21,
-        clip_size: 3,
-        pre_attack_delay: 0,
-        pre_attack_per_clip: false,
-        pre_attack_per_attack: false,
-        leech_range: false,
-        scatter_targets: vec![],
-        request_assist_range: 0.0,
-        death_type: "NORMAL".into(),
         weapon_slots: None,
-        projectile: None,
-        bonus: None,
-        anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
-        auto_reload_when_idle: 0,
-        aim_delta: 0.0,
-        return_to_base: false,
-        shows_ammo_pips: false,
-        damage_status: None,
-        extra_weapons: [None, None],
         weapon_lock_shared: false,
         reload_time_shared: false,
-        attack_garrisoned: false,
-        blast: None,
-        blast_at_self: false,
-        delay_max: 0,
-        range: Some(RangeDefinition {
-            attack_range: 100.0,
-            minimum_range: 0.0,
-            bounding_circle_radius: 7.0,
-        }),
+        slots: [
+            Some(rsage_sim::SlotWeapon {
+                weapon: "gun".into(),
+                damage: 5.0,
+                damage_type: rsage_sim::damage_types::DamageType::SmallArms,
+                delay_frames: 3,
+                reload_frames: 21,
+                clip_size: 3,
+                pre_attack_delay: 0,
+                pre_attack_per_clip: false,
+                pre_attack_per_attack: false,
+                leech_range: false,
+                scatter_targets: vec![],
+                request_assist_range: 0.0,
+                death_type: "NORMAL".into(),
+                projectile: None,
+                bonus: None,
+                anti: rsage_sim::weapon_set::ANTI_GROUND,
+                auto_reload_when_idle: 0,
+                aim_delta: 0.0,
+                return_to_base: false,
+                shows_ammo_pips: false,
+                damage_status: None,
+                attack_garrisoned: false,
+                blast: None,
+                blast_at_self: false,
+                delay_max: 0,
+                range: Some(RangeDefinition {
+                    attack_range: 100.0,
+                    minimum_range: 0.0,
+                    bounding_circle_radius: 7.0,
+                }),
+            }),
+            None,
+            None,
+        ],
     };
     let update = MODULEINTERFACE_UPDATE;
     let template = ThingTemplate {
@@ -291,7 +297,10 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
         "wake without update interface"
     );
     let mut bad = t.to_vec();
-    bad[0].weapon_sets[0].definitions.as_mut().unwrap().range = None;
+    bad[0].weapon_sets[0].definitions.as_mut().unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .range = None;
     // Without the ported weapon subset the attack is a recorded boundary -> idle.
     let mut w = World::new(&s, bad.into(), "synthetic").unwrap();
     w.step(|_| {});
@@ -1584,6 +1593,9 @@ fn typed_damage_uses_target_only_tables_and_preserves_death_cleanup_and_replay()
             .definitions
             .as_mut()
             .unwrap()
+            .slots[0]
+            .as_mut()
+            .unwrap()
             .damage_type = kind;
         let mut victim = templates[0].clone();
         victim.name = "victim".into();
@@ -1678,6 +1690,9 @@ fn target_only_armor_numeric_domain_is_validated_before_commands() {
     templates[1].armor_sets[0].armor = Some(armor);
     templates[0].weapon_sets[0]
         .definitions
+        .as_mut()
+        .unwrap()
+        .slots[0]
         .as_mut()
         .unwrap()
         .damage = f32::MAX;

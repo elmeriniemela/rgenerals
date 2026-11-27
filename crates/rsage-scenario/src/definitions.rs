@@ -3,7 +3,7 @@
 //! weapon subset and rejects anything the object world cannot represent.
 use rsage_assets::data::{Catalog, Entry, ThingTemplate, Value, table};
 use rsage_assets::{Error, Result};
-use rsage_sim::{Definitions, armor::ArmorTable, damage_types::DamageType};
+use rsage_sim::{Definitions, SlotWeapon, armor::ArmorTable, damage_types::DamageType};
 
 fn finite(token: &str, value: Option<f32>) -> Result<f32> {
     match value {
@@ -39,9 +39,7 @@ pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
     out
 }
 
-/// A turreted vehicle the ported turret AI can drive: one Turret block with only
-/// the supported fields and exactly one weapon set holding a lone PRIMARY gun.
-/// The ported TurretAIData fields: yaw, pitch and idle scans.
+/// The ported TurretAIData fields: yaw, pitch, sweeps and idle scans.
 pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
     fields.iter().all(|e| {
         matches!(
@@ -66,27 +64,6 @@ pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
                 | "MaxIdleScanAngle"
         )
     })
-}
-
-/// One `Turret` block (no `AltTurret`) with the ported TurretAIData fields.
-pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
-    let turrets: Vec<_> = template
-        .behaviors
-        .iter()
-        .flat_map(|m| &m.module.fields)
-        .filter(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
-        .collect();
-    let [turret] = turrets.as_slice() else {
-        return false;
-    };
-    let Value::Block { fields, .. } = &turret.value else {
-        return false;
-    };
-    turret.token == "Turret"
-        && ["TurretTurnRate", "ControlledWeaponSlots"]
-            .iter()
-            .all(|t| fields.iter().any(|e| e.token == *t))
-        && supported_turret_fields(fields)
 }
 
 /// Whether a WeaponSet names any weapon (`Weapon = <slot> None` names none).
@@ -132,15 +109,6 @@ pub fn load_weapon_set(
     if !names_weapon(weapon_set) {
         return Ok(None);
     }
-    if template.behaviors.iter().any(|m| {
-        m.module
-            .fields
-            .iter()
-            .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
-    }) && !single_gun_turret(template)
-    {
-        return Err(Error("turret aiming/weapon selection unsupported".into()));
-    }
     // ShareWeaponReloadTime only links slots that fire.
     if weapon_set.iter().any(|e| {
         !matches!(
@@ -155,65 +123,42 @@ pub fn load_weapon_set(
     }) {
         return Err(Error("unsupported WeaponSet field".into()));
     }
-    let weapons: Vec<_> = weapon_set
-        .iter()
-        .filter(|e| {
-            e.token == "Weapon"
-                && !matches!(&e.value, Value::Slot(_, n) if n.eq_ignore_ascii_case("None"))
-        })
-        .collect();
-    // The PRIMARY weapon is fired; other slots only take part in weapon choice.
-    let weapon = weapons
-        .iter()
-        .find_map(|e| match &e.value {
-            Value::Slot(0, name) => Some(name.clone()),
-            _ => None,
-        })
-        .ok_or_else(|| Error("unsupported: no primary weapon".into()))?;
-    let others: Vec<(usize, String)> = weapons
+    // WeaponTemplateSet::m_template: the named weapons by slot.
+    let mut named: Vec<(usize, String)> = weapon_set
         .iter()
         .filter_map(|e| match &e.value {
-            Value::Slot(slot, name) if (1..3).contains(slot) => {
+            Value::Slot(slot, name)
+                if e.token == "Weapon" && !name.eq_ignore_ascii_case("None") && *slot < 3 =>
+            {
                 Some((*slot as usize, name.clone()))
             }
             _ => None,
         })
         .collect();
+    named.sort_by_key(|(slot, _)| *slot);
+    named.dedup_by_key(|(slot, _)| *slot);
     let one = |kind: &str, name: &str| -> Result<Vec<Entry>> {
         match catalog.definitions(kind, name).as_slice() {
             [block] => Ok(block.fields.clone()),
             _ => Err(Error(format!("expected one {kind} {name}"))),
         }
     };
+    // The lead slot (PRIMARY, else the first named slot) always fires: a weapon
+    // outside the ported subset there leaves the whole set unported.
+    let (lead_slot, lead_name) = named[0].clone();
+    let mut lead = blank_weapon(&lead_name);
+    apply_weapon(&one("Weapon", &lead_name)?, &mut lead)?;
+    if !lead.damage_type.supported_health_damage() {
+        return Err(Error(format!(
+            "unsupported weapon damage type {:?}",
+            lead.damage_type
+        )));
+    }
+    let others: Vec<(usize, String)> = named[1..].to_vec();
     let mut d = Definitions {
         unit: unit.into(),
-        weapon: weapon.clone(),
-        damage: 0.0,
-        damage_type: DamageType::Explosion,
-        delay_frames: 0,
-        reload_frames: 0,
-        clip_size: 0,
-        pre_attack_delay: 0,
-        pre_attack_per_clip: false,
-        pre_attack_per_attack: false,
-        leech_range: false,
-        scatter_targets: vec![],
-        request_assist_range: 0.0,
-        death_type: "NORMAL".into(),
+        slots: [None, None, None],
         weapon_slots: None,
-        projectile: None,
-        blast: None,
-        blast_at_self: false,
-        delay_max: 0,
-        bonus: None,
-        anti: rsage_sim::weapon_set::ANTI_GROUND,
-        range: None,
-        auto_reload_when_idle: 0,
-        aim_delta: 0.0,
-        return_to_base: false,
-        shows_ammo_pips: false,
-        damage_status: None,
-        extra_weapons: [None, None],
         weapon_lock_shared: weapon_set
             .iter()
             .rev()
@@ -224,45 +169,17 @@ pub fn load_weapon_set(
             .rev()
             .find(|e| e.token == "ShareWeaponReloadTime")
             .is_some_and(|e| matches!(e.value, Value::Bool(true))),
-        attack_garrisoned: false,
         excluded_modules: declared_behaviors(catalog, unit),
     };
-    apply_weapon(&one("Weapon", &weapon)?, &mut d)?;
     // Other slots fire too when their whole weapon is in the ported subset; otherwise
     // they only take part in weapon choice.
     for (slot, name) in &others {
-        let mut w = d.clone();
-        w.damage = 0.0;
-        w.damage_type = DamageType::Explosion;
-        w.delay_frames = 0;
-        w.reload_frames = 0;
-        w.clip_size = 0;
-        w.pre_attack_delay = 0;
-        w.pre_attack_per_clip = false;
-        w.pre_attack_per_attack = false;
-        w.leech_range = false;
-        w.scatter_targets = vec![];
-        w.request_assist_range = 0.0;
-        w.death_type = "NORMAL".into();
-        w.projectile = None;
-        w.blast = None;
-        w.blast_at_self = false;
-        w.delay_max = 0;
-        w.bonus = None;
-        w.anti = rsage_sim::weapon_set::ANTI_GROUND;
-        w.range = None;
-        w.auto_reload_when_idle = 0;
-        w.aim_delta = 0.0;
-        w.return_to_base = false;
-        w.shows_ammo_pips = false;
-        w.damage_status = None;
-        w.attack_garrisoned = false;
-        w.weapon = name.clone();
+        let mut w = blank_weapon(name);
         if apply_weapon(&one("Weapon", name)?, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
             && w.damage > 0.0
         {
-            d.extra_weapons[*slot - 1] = Some(rsage_sim::SlotWeapon::of(&w));
+            d.slots[*slot] = Some(w);
         }
     }
     if !others.is_empty() {
@@ -336,25 +253,19 @@ pub fn load_weapon_set(
             })
         };
         let mut slots: [Option<Candidate>; 3] = Default::default();
-        slots[0] = Some(Candidate {
-            damage: d.damage,
-            damage_type: d.damage_type,
-            anti_ground: d.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
-            anti_air: d.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
-            auto_choose: auto_choose(0)?,
-            preferred: slot_tokens("PreferredAgainst", 0).unwrap_or_default(),
-            attack_garrisoned: d.attack_garrisoned,
+        slots[lead_slot] = Some(Candidate {
+            damage: lead.damage,
+            damage_type: lead.damage_type,
+            anti_ground: lead.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
+            anti_air: lead.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
+            auto_choose: auto_choose(lead_slot)?,
+            preferred: slot_tokens("PreferredAgainst", lead_slot).unwrap_or_default(),
+            attack_garrisoned: lead.attack_garrisoned,
         });
         for (slot, name) in &others {
             slots[*slot] = Some(candidate(name, *slot)?);
         }
         d.weapon_slots = Some(slots);
-    }
-    if !d.damage_type.supported_health_damage() {
-        return Err(Error(format!(
-            "unsupported weapon damage type {:?}",
-            d.damage_type
-        )));
     }
     let geometry = index_name(
         "GeometryNames",
@@ -379,15 +290,13 @@ pub fn load_weapon_set(
             ));
         }
     };
-    d.range
-        .as_mut()
-        .ok_or_else(|| Error("missing AttackRange".into()))?
-        .bounding_circle_radius = radius;
-    for w in d.extra_weapons.iter_mut().flatten() {
+    lead.range.as_mut().unwrap().bounding_circle_radius = radius;
+    for w in d.slots.iter_mut().flatten() {
         if let Some(r) = &mut w.range {
             r.bounding_circle_radius = radius;
         }
     }
+    d.slots[lead_slot] = Some(lead);
     // Original WeaponTemplate constructor default minimum range is zero.
     d.validate().map_err(Error)?;
     Ok(Some(d))
@@ -414,9 +323,44 @@ pub fn load_armor_set(catalog: &Catalog, set: &[Entry]) -> Result<Option<ArmorTa
         Some(_) => Err(Error("unsupported Armor value".into())),
     }
 }
-/// One weapon template's fields into the flattened weapon part of `d` (the primary
-/// weapon, or a scratch copy for another slot).
-fn apply_weapon(fields: &[Entry], d: &mut Definitions) -> Result<()> {
+/// A `WeaponTemplate` as its constructor leaves it: no damage, EXPLOSION, a zero
+/// AttackRange and ANTI_GROUND.
+fn blank_weapon(name: &str) -> SlotWeapon {
+    SlotWeapon {
+        weapon: name.into(),
+        damage: 0.0,
+        damage_type: DamageType::Explosion,
+        delay_frames: 0,
+        reload_frames: 0,
+        clip_size: 0,
+        pre_attack_delay: 0,
+        pre_attack_per_clip: false,
+        pre_attack_per_attack: false,
+        leech_range: false,
+        scatter_targets: vec![],
+        request_assist_range: 0.0,
+        death_type: "NORMAL".into(),
+        projectile: None,
+        blast: None,
+        blast_at_self: false,
+        delay_max: 0,
+        anti: rsage_sim::weapon_set::ANTI_GROUND,
+        bonus: None,
+        range: Some(rsage_sim::geometry::RangeDefinition {
+            attack_range: 0.0,
+            minimum_range: 0.0,
+            bounding_circle_radius: 0.0,
+        }),
+        auto_reload_when_idle: 0,
+        aim_delta: 0.0,
+        return_to_base: false,
+        shows_ammo_pips: false,
+        damage_status: None,
+        attack_garrisoned: false,
+    }
+}
+/// One weapon template's fields into `d`.
+fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     // Projectile weapons: the shell and its detonation parameters.
     let mut projectile_name = None;
     let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
@@ -547,7 +491,7 @@ fn apply_weapon(fields: &[Entry], d: &mut Definitions) -> Result<()> {
             "CapableOfFollowingWaypoints" => {}
             "AttackRange" => {
                 let value = finite(&e.token, v.real())?;
-                if value <= 0.0 {
+                if value < 0.0 {
                     return Err(Error("invalid attack range".into()));
                 }
                 d.range
@@ -863,16 +807,16 @@ mod tests {
             "",
         );
         let d = load_weapon_set(&c, &t, &t.weapon_sets[0]).unwrap().unwrap();
-        assert_eq!(d.damage_type, DamageType::Explosion);
+        assert_eq!(d.lead().damage_type, DamageType::Explosion);
         let armor = load_armor_set(&c, &t.armor_sets[0]).unwrap().unwrap();
         assert_eq!(armor.adjust_damage(DamageType::SmallArms, 8.0), 4.0);
         assert_eq!(armor.adjust_damage(DamageType::ComancheVulcan, 8.0), 16.0);
         let (c, t) = catalog(Some("COMANCHE_VULCAN"), "Armor = Default 25%", "");
         let d = load_weapon_set(&c, &t, &t.weapon_sets[0]).unwrap().unwrap();
-        assert_eq!(d.damage_type, DamageType::ComancheVulcan);
+        assert_eq!(d.lead().damage_type, DamageType::ComancheVulcan);
     }
     #[test]
-    fn special_damage_types_and_turrets_reject_instead_of_using_health_subtraction() {
+    fn special_damage_types_reject_instead_of_using_health_subtraction() {
         for d in DamageType::ALL
             .into_iter()
             .filter(|d| !d.supported_health_damage())
@@ -885,17 +829,71 @@ mod tests {
                     .contains("weapon damage type")
             );
         }
+        // TurretAIData's fields no longer gate the weapon set.
         let (c, t) = catalog(
             Some("COMANCHE_VULCAN"),
             "",
             "Turret\nTurretTurnRate = 180\nEnd",
         );
-        let set = &t.weapon_sets[0];
         assert!(
-            load_weapon_set(&c, &t, set)
-                .unwrap_err()
-                .0
-                .contains("turret")
+            load_weapon_set(&c, &t, &t.weapon_sets[0])
+                .unwrap()
+                .is_some()
         );
+    }
+    fn set(weapons: &str, defs: &str) -> Result<Option<Definitions>> {
+        let mut c = Catalog::empty();
+        let text = format!(
+            "Object Test\nBody = ActiveBody body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nWeaponSet\nConditions = None\n{weapons}End\nGeometry = CYLINDER\nGeometryMajorRadius = 2\nEnd\n{defs}"
+        );
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let things = Things::build(&c).unwrap();
+        let t = things.get("Test").unwrap().clone();
+        load_weapon_set(&c, &t, &t.weapon_sets[0])
+    }
+    /// Source-derived (WeaponSet, WeaponTemplate): a set without a PRIMARY (the Battle
+    /// Bus's SECONDARY, a Demolition unit's TERTIARY suicide) fires its first named
+    /// slot; zero damage and a zero AttackRange are valid, and an empty weapon block
+    /// (`DummyWeapon`) keeps the constructor's zero range.
+    #[test]
+    fn slot_only_sets_zero_damage_and_default_range_load() {
+        let d = set(
+            "Weapon = PRIMARY None\nWeapon = SECONDARY bus\n",
+            "Weapon bus\nPrimaryDamage = 0.0001\nAttackRange = 320\nEnd\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(d.lead_slot(), 1);
+        assert!(d.slot(0).is_none());
+        assert_eq!(d.lead().weapon, "bus");
+        assert_eq!(d.slot_range(1).unwrap().attack_range, 320.0);
+        assert_eq!(d.slot_range(1).unwrap().bounding_circle_radius, 2.0);
+        let d = set(
+            "Weapon = TERTIARY suicide\n",
+            "Weapon suicide\nPrimaryDamage = 0.0\nAttackRange = 0.0\nLeechRangeWeapon = Yes\nEnd\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(d.lead_slot(), 2);
+        assert_eq!(d.lead().damage, 0.0);
+        assert!(d.lead().leech_range);
+        let d = set(
+            "Weapon = PRIMARY dummy\nWeapon = SECONDARY dummy\n",
+            "Weapon dummy\nEnd\n",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(d.lead_slot(), 0);
+        assert_eq!(d.lead().range.as_ref().unwrap().attack_range, 0.0);
+        // A huge stock sentinel range (Scud Storm's 999999) is in the domain.
+        assert!(
+            set(
+                "Weapon = PRIMARY scud\n",
+                "Weapon scud\nPrimaryDamage = 0\nAttackRange = 999999\nEnd\n"
+            )
+            .unwrap()
+            .is_some()
+        );
+        assert!(set("Weapon = PRIMARY None\n", "").unwrap().is_none());
     }
 }

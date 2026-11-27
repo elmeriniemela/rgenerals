@@ -57,6 +57,7 @@ mod tests {
                     max_health: 100.0,
                     initial_health: 100.0,
                     hive: vec![],
+                    swallow: vec![],
                     subdual: None,
                     life: Default::default(),
                 },

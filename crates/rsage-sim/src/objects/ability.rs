@@ -1367,7 +1367,7 @@ impl World {
             return;
         }
         let mut events = vec![];
-        if let Some(hit) = self.hit(j, amount, damage_type) {
+        if let Some((j, hit)) = self.hit_from(source, j, amount, damage_type) {
             self.finish_hit(source, j, hit, death, &mut |e| events.push(e));
         }
         self.deferred_events.extend(events);

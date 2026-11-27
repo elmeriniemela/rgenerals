@@ -51,7 +51,7 @@ impl World {
             return 0;
         };
         match &d.weapon_slots {
-            None => d.anti,
+            None => d.lead().anti,
             Some(slots) => slots.iter().flatten().fold(0, |mask, c| {
                 mask | if c.anti_ground { w::ANTI_GROUND } else { 0 }
                     | if c.anti_air {
@@ -80,7 +80,7 @@ impl World {
                     && o.slaver
                         .and_then(|s| self.object(s))
                         .is_some_and(|s| s.subdued)));
-        o.weapons(&self.templates).is_some_and(|d| d.range.is_some())
+        o.weapons(&self.templates).is_some_and(|d| d.lead().range.is_some())
             // A rider fires only where isPassengerAllowedToFire.
             && self.passenger_may_fire(o.actor.id)
             && !self.under_construction_site(o.actor.id)
@@ -123,7 +123,7 @@ impl World {
         };
         let target_mask = self.victim_anti_mask(victim);
         let total = self.total_anti_mask(source);
-        let has_weapon = definition.range.is_some();
+        let has_weapon = definition.lead().range.is_some();
         // The range loop tests the current weapon for as long as the mask matches.
         let within_range = has_weapon
             && total & target_mask != 0
@@ -182,13 +182,15 @@ impl World {
         let Some(d) = source.weapons(&self.templates) else {
             return 0.0;
         };
-        let (damage, damage_type, garrisons) = match (slot, &d.weapon_slots) {
-            (0, _) => (d.damage, d.damage_type, d.attack_garrisoned),
-            (_, Some(slots)) => match &slots[slot] {
-                Some(c) => (c.damage, c.damage_type, c.attack_garrisoned),
+        let (damage, damage_type, garrisons) = match &d.weapon_slots {
+            Some(slots) => match slots.get(slot) {
+                Some(Some(c)) => (c.damage, c.damage_type, c.attack_garrisoned),
+                _ => return 0.0,
+            },
+            None => match d.weapon(slot) {
+                Some(w) => (w.damage, w.damage_type, w.attack_garrisoned),
                 None => return 0.0,
             },
-            (_, None) => return 0.0,
         };
         // WeaponTemplate::estimateWeaponTemplateDamage: shrubbery only burns.
         if self.templates[victim.template].is_kind_of("SHRUBBERY") {
@@ -322,7 +324,7 @@ impl World {
             return None;
         }
         let definition = me.weapons(&self.templates)?;
-        let range_definition = definition.range.as_ref()?;
+        let range_definition = definition.lead().range.as_ref()?;
         let my_radius = range_definition.bounding_circle_radius;
         let computer = self.ai_controlled(id);
         let distance = |other: u32| {

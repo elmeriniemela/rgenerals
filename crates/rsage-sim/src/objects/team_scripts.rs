@@ -1203,7 +1203,7 @@ mod tests {
                 locomotor_sleep: crate::scheduler::SLEEP_FOREVER,
                 force_idle_frames: 1,
                 mood: None,
-                turret: None,
+                turrets: vec![],
                 jet: None,
                 chinook: None,
                 hack: None,

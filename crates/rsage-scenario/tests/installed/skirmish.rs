@@ -315,9 +315,6 @@ FactionGLA
       1 SabotageSuperweaponCrateCollide
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
-      1 weapon set: missing AttackRange
-      1 weapon set: unsupported weapon numeric domain
-      1 weapon set: unsupported: no primary weapon
 FactionAmericaSuperWeaponGeneral
      33 TempWeaponBonusHelper
 FactionAmericaLaserGeneral
@@ -387,14 +384,10 @@ FactionGLAToxinGeneral
       1 SabotageSuperweaponCrateCollide
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
-      1 weapon set: missing AttackRange
-      1 weapon set: unsupported weapon numeric domain
-      1 weapon set: unsupported: no primary weapon
 FactionGLADemolitionGeneral
      43 TempWeaponBonusHelper
       6 MobMemberSlavedUpdate
       6 ModelConditionUpgrade
-      5 weapon set: unsupported: no primary weapon
       2 AnimationSteeringUpdate
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
@@ -413,8 +406,6 @@ FactionGLADemolitionGeneral
       1 SabotageFakeBuildingCrateCollide
       1 SabotageInternetCenterCrateCollide
       1 SpawnPointProductionExitUpdate
-      1 weapon set: missing AttackRange
-      1 weapon set: unsupported weapon numeric domain
 FactionGLAStealthGeneral
       1 start: Slth_GLASupplyStash: temporary stealth grants are unported
 ";

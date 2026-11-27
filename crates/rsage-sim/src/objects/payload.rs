@@ -760,7 +760,7 @@ impl World {
                     })
                     .collect();
                 for j in victims {
-                    if let Some(hit) = self.hit(j, per_pulse, data.damage_type) {
+                    if let Some((j, hit)) = self.hit_from(id, j, per_pulse, data.damage_type) {
                         self.finish_hit(id, j, hit, &data.death_type, emit);
                     }
                 }
@@ -2279,6 +2279,7 @@ mod tests {
                     max_health: 100.0,
                     initial_health: 100.0,
                     hive: vec![],
+                    swallow: vec![],
                     subdual: None,
                     life: Default::default(),
                 },

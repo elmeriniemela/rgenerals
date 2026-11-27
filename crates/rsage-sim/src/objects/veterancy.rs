@@ -64,7 +64,9 @@ impl World {
         match &self.veterancy {
             Some(rules) => rules.compute(
                 flags,
-                o.weapons(&self.templates).and_then(|d| d.bonus.as_ref()),
+                o.weapons(&self.templates)
+                    .and_then(|d| d.weapon(o.current_slot.get()))
+                    .and_then(|w| w.bonus.as_ref()),
             ),
             None => Bonus::default(),
         }

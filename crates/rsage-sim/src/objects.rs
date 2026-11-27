@@ -162,6 +162,9 @@ pub enum ModuleData {
         /// HiveStructureBody's PropagateDamageTypesToSlavesWhenExisting.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         hive: Vec<crate::damage_types::DamageType>,
+        /// HiveStructureBody's SwallowDamageTypesIfSlavesNotExisting.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        swallow: Vec<crate::damage_types::DamageType>,
         /// SubdualDamageCap, SubdualDamageHealRate (frames) and SubdualDamageHealAmount.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subdual: Option<(f32, u32, f32)>,
@@ -187,8 +190,9 @@ pub enum ModuleData {
         force_idle_frames: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mood: Option<ai::Mood>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        turret: Option<crate::turret::Data>,
+        /// TurretAIData of `Turret`, then `AltTurret`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        turrets: Vec<crate::turret::Data>,
         /// JetAIUpdateModuleData: its update never sleeps.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         jet: Option<JetData>,
@@ -1758,15 +1762,13 @@ impl SlotState {
     /// The extra slots' new weapons, their clips full (`loadAmmoNow`).
     fn loaded(definitions: Option<&Definitions>) -> [Self; 2] {
         std::array::from_fn(|i| Self {
-            ammo: definitions
-                .and_then(|d| d.extra_weapons[i].as_ref())
-                .map_or(0, |w| {
-                    if w.clip_size == 0 {
-                        i32::MAX as u32
-                    } else {
-                        w.clip_size
-                    }
-                }),
+            ammo: definitions.and_then(|d| d.weapon(i + 1)).map_or(0, |w| {
+                if w.clip_size == 0 {
+                    i32::MAX as u32
+                } else {
+                    w.clip_size
+                }
+            }),
             ..Default::default()
         })
     }
@@ -2915,7 +2917,7 @@ impl World {
             .iter()
             .flat_map(|t| &t.weapon_sets)
             .filter_map(|s| s.definitions.as_ref())
-            .map(|d| d.damage)
+            .map(|d| d.lead().damage)
             .fold(0.0_f32, f32::max);
         for (index, template) in templates.iter().enumerate() {
             for set in &template.weapon_sets {
@@ -3159,9 +3161,9 @@ impl World {
             _ => (0.0, 0.0),
         };
         let active = matches!(body.map(|m| &m.data), Some(ModuleData::ActiveBody { .. }));
-        let ammo = match weapons {
-            Some(d) if active && d.clip_size == 0 => i32::MAX as u32,
-            Some(d) if active => d.clip_size,
+        let ammo = match weapons.and_then(|d| d.weapon(0)) {
+            Some(w) if active && w.clip_size == 0 => i32::MAX as u32,
+            Some(w) if active => w.clip_size,
             _ => 0,
         };
         // Object::Object: modules are constructed in behavior order; constructor
@@ -3187,7 +3189,7 @@ impl World {
             if let ModuleData::AiUpdate {
                 force_idle_frames,
                 mood,
-                turret,
+                ref turrets,
                 ..
             } = spec.data
             {
@@ -3204,7 +3206,7 @@ impl World {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
                     module.set_jet(j, helipad);
                 }
-                if let Some(data) = turret {
+                for &data in turrets {
                     module.set_turret(data, now, &mut self.random.logic);
                 }
                 ai = Some(module);
@@ -3409,7 +3411,7 @@ impl World {
             shroud_clearing_range: None,
             sight_scalar: 1.0,
             detector_enabled: None,
-            current_slot: std::cell::Cell::new(0),
+            current_slot: std::cell::Cell::new(weapons.map_or(0, Definitions::lead_slot)),
             slots: SlotState::loaded(weapons),
             weapon_set_flags: 0,
             weapon_set,
@@ -5156,14 +5158,14 @@ impl World {
         let d = o.weapons(&self.templates)?;
         let (size, ammo, ready, reloading, pre_attack) = match slot {
             0 => (
-                d.clip_size,
+                d.weapon(0)?.clip_size,
                 o.actor.ammo,
                 o.actor.ready_at,
                 o.reloading,
                 o.pre_attack_until,
             ),
             1 | 2 => {
-                let size = d.extra_weapons[slot - 1].as_ref()?.clip_size;
+                let size = d.weapon(slot)?.clip_size;
                 let s = o.slots[slot - 1];
                 (size, s.ammo, s.ready_at, s.reloading, s.pre_attack_until)
             }
@@ -5249,7 +5251,7 @@ impl World {
         if let Some(r) = self.templates[template]
             .weapon_sets
             .iter()
-            .find_map(|s| s.definitions.as_ref()?.range.as_ref())
+            .find_map(|s| s.definitions.as_ref()?.lead().range.as_ref())
         {
             return Some(r.bounding_circle_radius);
         }
@@ -5358,7 +5360,7 @@ impl World {
             return None;
         }
         let Some(slots) = &definition.weapon_slots else {
-            return Some(0);
+            return Some(definition.lead_slot());
         };
         let victim_template = &self.templates[victim.template];
         if self.armor_unported(victim) {
@@ -8451,7 +8453,7 @@ impl World {
         if request_assist_range > 0.0 && position.is_none() {
             self.request_assistance(id, target, request_assist_range);
         }
-        let j = self.index(target);
+        let mut j = self.index(target);
         // Weapon::privateFireWeapon: a ScatterTarget table turns the shot into one at
         // the victim's position plus an offset not yet used since the last reload
         // (rebuildScatterTargets refills the table with the clip), on the ground.
@@ -8523,13 +8525,16 @@ impl World {
         let hit = if projectile || blast.is_some() || aim.is_some() {
             None
         } else {
-            match self.hit(
-                j.expect("object shot has a victim"),
-                raw_damage,
-                damage_type,
-            ) {
-                Some(hit) => Some(hit),
-                None => return,
+            // A swallowed hive hit fires the weapon but has no effect.
+            match self.hive_redirect(j.expect("object shot has a victim"), id, damage_type) {
+                None => None,
+                Some(k) => {
+                    j = Some(k);
+                    match self.hit(k, raw_damage, damage_type) {
+                        Some(hit) => Some(hit),
+                        None => return,
+                    }
+                }
             }
         };
         if let (Some(hit), Some(status)) = (&hit, &damage_status)
@@ -8684,6 +8689,69 @@ impl World {
     /// ActiveBody::attemptDamage's health change for one victim: armor adjustment
     /// by the victim's own table, clamp to its own maximum. `None` when the victim's
     /// armor is not representable (recorded as a boundary).
+    /// `HiveStructureBody::attemptDamage`: a propagated damage type from an existing
+    /// shooter goes to the slave (SpawnBehavior), else the rider, closest to it (2D
+    /// centers; the first wins ties). Without one, a swallowed type deals nothing
+    /// (None); anything else hits the hive itself.
+    pub(super) fn hive_redirect(
+        &self,
+        j: usize,
+        source: u32,
+        damage_type: crate::damage_types::DamageType,
+    ) -> Option<usize> {
+        let hive = self.objects[j].as_ref().unwrap();
+        let template = &self.templates[hive.template];
+        let Some(swallow) = template.modules.iter().find_map(|m| match &m.data {
+            ModuleData::ActiveBody { hive, swallow, .. } if hive.contains(&damage_type) => {
+                Some(swallow)
+            }
+            _ => None,
+        }) else {
+            return Some(j);
+        };
+        let Some(shooter) = self.object(source) else {
+            return Some(j);
+        };
+        let spawner = hive
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::Spawner { .. }));
+        let candidates = match spawner {
+            Some(slot) => hive
+                .spawn_states
+                .get(&slot)
+                .map_or(vec![], |s| s.members().to_vec()),
+            None if hive.contain.is_some() => self.riders(hive.actor.id),
+            None => return Some(j),
+        };
+        let at = shooter.position;
+        let mut closest: Option<(usize, f32)> = None;
+        for id in candidates {
+            let Some(k) = self.index(id) else { continue };
+            let p = self.objects[k].as_ref().unwrap().position;
+            let distance = (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2);
+            if closest.is_none_or(|(_, d)| d > distance) {
+                closest = Some((k, distance));
+            }
+        }
+        match closest {
+            Some((k, _)) => Some(k),
+            None if swallow.contains(&damage_type) => None,
+            None => Some(j),
+        }
+    }
+    /// `attemptDamage` from `source`: the hive redirect, then the hit, with the index
+    /// of the object actually damaged.
+    fn hit_from(
+        &mut self,
+        source: u32,
+        j: usize,
+        raw_damage: f32,
+        damage_type: crate::damage_types::DamageType,
+    ) -> Option<(usize, Hit)> {
+        let j = self.hive_redirect(j, source, damage_type)?;
+        self.hit(j, raw_damage, damage_type).map(|hit| (j, hit))
+    }
     fn hit(
         &mut self,
         j: usize,
@@ -8692,7 +8760,6 @@ impl World {
     ) -> Option<Hit> {
         let tick = self.tick;
         let victim = self.objects[j].as_ref().unwrap();
-        let target = victim.actor.id;
         let template = &self.templates[victim.template];
         // Victim's armor and (veterancy-scaled) maximum, not the shooter's.
         let maximum = victim.max_health;
@@ -8735,14 +8802,6 @@ impl World {
                 maximum,
                 died: false,
             });
-        }
-        if template.modules.iter().any(
-            |m| matches!(&m.data, ModuleData::ActiveBody { hive, .. } if hive.contains(&damage_type)),
-        ) {
-            self.boundary(
-                target,
-                "damage: HiveStructureBody propagation to slaves or riders not ported",
-            );
         }
         if matches!(
             damage_type,
@@ -9071,7 +9130,7 @@ impl World {
                 word(v);
             }
             if o.weapons(&self.templates)
-                .is_some_and(|d| d.extra_weapons.iter().any(Option::is_some))
+                .is_some_and(|d| d.slots[1..].iter().any(Option::is_some))
             {
                 word(o.current_slot.get() as u32);
                 for s in &o.slots {

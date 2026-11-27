@@ -594,20 +594,34 @@ lack, then the first set). A different weapon set starts its weapons with full c
 (`WeaponSet::updateWeaponSet`, below); an armor set takes effect at once. Health comes from the
 body module alone, and `Armor = None` (or no ArmorSet) passes damage unadjusted.
 
-A set outside the ported weapon subset loads without weapons, records a `weapon set:` boundary
-when an object selects it, and appears in `rsage sim factory --json`'s `definition_failures`
-(the same for `armor set:`). The stock report lists 37 templates: two-turret and AltTurret
-units (Battleship, Troop Crawler, GLA Light Tank), the Battle Bus's sets without a PRIMARY
-weapon, the Scud Storm's and Aircraft Carrier's numeric domains, the Demo Trap's missing
-AttackRange and four unsupported locomotors. Weapons without a projectile
+A set holds its PRIMARY, SECONDARY and TERTIARY weapons (`WeaponTemplateSet::m_template`).
+Its lead slot, PRIMARY or else the first named slot (the Battle Bus's SECONDARY, a
+Demolition unit's TERTIARY suicide), always fires and is the current slot of a new set;
+another named slot fires when its weapon is in the ported subset, else it only takes part in
+weapon choice. Weapons start from the `WeaponTemplate` constructor: zero damage (the Scud
+Storm's missile does the harm), a zero AttackRange (`DummyWeapon`) and ANTI_GROUND, with
+ranges up to the stock 1,000,000 sentinels. A set outside the ported subset loads without
+weapons, records a `weapon set:` boundary when an object selects it, and appears in
+`rsage sim factory --json`'s `definition_failures` (the same for `armor set:`); the stock
+report lists only four unsupported campaign locomotors. Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
 damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
 detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
 (the killing blow starts the second life at full `SecondLifeMaxHealth` and sets ARMORSET_SECOND_LIFE)
-bound damage in `hit`. A single `Turret` block drives the turret AI; turrets accept `NaturalTurretAngle` and
-`FiresWhileTurning`; the Strategy Center's gun fires only under Bombardment.
+bound damage in `hit`. `HiveStructureBody` (`attemptDamage`) passes a
+`PropagateDamageTypesToSlavesWhenExisting` hit from an existing shooter to the slave
+(SpawnBehavior order), else the rider, closest to it in 2D; with none, a
+`SwallowDamageTypesIfSlavesNotExisting` type deals nothing and the shot still counts. Both lists
+read as `INI::parseDamageTypeFlags` (each line starts from ALL; NONE clears and continues);
+`combat::stinger_site_passes_rifle_fire_to_its_soldiers` covers a Stinger Site. `Turret` and
+`AltTurret` give the AI TURRET_MAIN and TURRET_ALT (`m_turretAI`): each takes the attack target
+when it controls the current slot and runs its own idle scan, and a block without
+TurretTurnRate turns at DEFAULT_TURN_RATE with no controlled slots unless listed
+(`combat::turret_without_a_turn_rate_aims_at_the_default_rate`); turrets accept
+`NaturalTurretAngle` and `FiresWhileTurning`; the Strategy Center's gun fires only under
+Bombardment.
 `Object::preFireCurrentWeapon` starts pre-attack only when the next shot is at most
 one frame away, preserving the clip reload before the next wind-up. The local
 stock-data `combat::tomahawk_structure_attack` test covers the attack path; the
@@ -625,4 +639,4 @@ target by `TurretFireAngleSweep`, at `TurretSweepSpeedModifier` times its turn r
 counts as aligned within the sweep (`TurretAIAimTurretState`; synthetic
 `turret::tests::a_firing_turret_sweeps_across_its_target`, as no USA unit sweeps).
 
-Not ported: `AltTurret`s and the second life's slow death presentation.
+Not ported: the alt turret's drawn pose and the second life's slow death presentation.

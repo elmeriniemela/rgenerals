@@ -475,14 +475,19 @@ impl World {
             .definitions
             .as_ref()
             .is_some_and(|d| d.weapon_lock_shared);
-        let clip = spec.definitions.as_ref().map(|d| d.clip_size);
+        let clip = spec
+            .definitions
+            .as_ref()
+            .and_then(|d| d.weapon(0))
+            .map(|w| w.clip_size);
+        let lead = spec.definitions.as_ref().map_or(0, |d| d.lead_slot());
         let slots = SlotState::loaded(spec.definitions.as_ref());
         let unported = spec.unported.clone();
         let o = self.objects[index].as_mut().unwrap();
         o.weapon_set = set;
         if !shared {
             o.weapon_lock = None;
-            o.current_slot.set(0);
+            o.current_slot.set(lead);
         }
         o.slots = slots;
         // ClipSize 0 is an unlimited clip.

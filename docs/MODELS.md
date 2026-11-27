@@ -251,8 +251,8 @@ any further W3DModelDraw (the Strategy Center's ABStrategy_A8 gun,
 `Control_Bone` rotations: Z by the AI angle plus `TurretArtAngle`, Y by
 `-(pitch + TurretArtPitch)`. Controls postmultiply each pivot and carry its children,
 including on models without clips via a bind pose. Weapon FX bone positions still
-read the default state's turret. AltTurret (only the scripted USA battleships) and
-scale changes remain unported.
+read the default state's turret. The AltTurret's drawn pose (only the scripted USA
+battleships) and scale changes remain unported.
 Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use

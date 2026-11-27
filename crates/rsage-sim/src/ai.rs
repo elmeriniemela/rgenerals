@@ -589,7 +589,8 @@ pub struct Ai {
     motion: Option<Motion>,
     /// SupplyTruckStateMachine (SupplyTruckAIUpdate only).
     supply: Option<Machine>,
-    turret: Option<Turret>,
+    /// `m_turretAI`: TURRET_MAIN, then TURRET_ALT.
+    turrets: Vec<Turret>,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -673,7 +674,7 @@ pub struct Effects {
 struct Bound<'a, 'c, W: World> {
     ai: &'a mut AiState,
     attack: &'a mut Attack,
-    turret: Option<&'a mut Turret>,
+    turrets: &'a mut [Turret],
     world: &'a W,
     id: u32,
     rng: &'a mut Random,
@@ -1102,7 +1103,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.fire_entered(firing, victim);
         if status == sm::CONTINUE {
             self.ai.attacking = true;
-            if let Some(turret) = self.turret.as_deref_mut() {
+            for turret in self.turrets.iter_mut() {
                 let target = turret.controls(slot).then_some(victim);
                 let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
                 self.effects.weapon_calls.push(fire);
@@ -1215,7 +1216,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         }
         if approaching(self.attack)
             && self.ai.initial_approach
-            && self.turret.as_deref().is_some_and(|t| t.controls(slot))
+            && self.turrets.iter().any(|t| t.controls(slot))
             && let Some(target) = self.next_mood_target(true, false)
         {
             self.ai.temporary_target = Some(target);
@@ -1225,7 +1226,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             .temporary_target
             .filter(|&t| self.world.exists(t) && !self.world.effectively_dead(t));
         self.ai.temporary_target = temporary;
-        if let Some(turret) = self.turret.as_deref_mut() {
+        for turret in self.turrets.iter_mut() {
             let target = turret.controls(slot).then_some(temporary.unwrap_or(victim));
             let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
@@ -1279,7 +1280,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let firing = self.attack.snapshot().firing;
         self.attack.stop_with(now, &context, mobile.as_mut());
         self.fire_entered(firing, victim);
-        if let Some(turret) = self.turret.as_deref_mut() {
+        for turret in self.turrets.iter_mut() {
             let fire = turret.set_target(None, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
         }
@@ -1941,7 +1942,7 @@ impl Ai {
             locked: false,
             motion: None,
             supply: None,
-            turret: None,
+            turrets: vec![],
         }
     }
     pub fn set_chinook(&mut self, data: chinook::Data) {
@@ -2176,7 +2177,7 @@ impl Ai {
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
         self.attack = Attack::mobile();
-        if self.turret.as_ref().is_some_and(Turret::turns) {
+        if self.turrets.iter().any(Turret::turns) {
             self.attack.set_turreted();
         }
     }
@@ -2187,23 +2188,23 @@ impl Ai {
         if turret.turns() {
             self.attack.set_turreted();
         }
-        self.turret = Some(turret);
+        self.turrets.push(turret);
     }
     /// Whether the turret's TurretMoveLoop plays.
     pub fn turret_sound(&self) -> bool {
-        self.turret.as_ref().is_some_and(|t| t.sound())
+        self.turrets.iter().any(Turret::sound)
     }
     /// LANDING_IN_PROGRESS, for a JetAIUpdate.
     pub fn jet_landing(&self) -> Option<bool> {
         self.s.jet.as_ref().map(|j| j.landing)
     }
-    /// `TurretAI::getTurretAngle` of the (single) turret, when present.
+    /// `TurretAI::getTurretAngle` of TURRET_MAIN, when present.
     pub fn turret_angle(&self) -> Option<f32> {
-        self.turret.as_ref().map(|t| t.snapshot().angle)
+        self.turrets.first().map(|t| t.snapshot().angle)
     }
-    /// `TurretAI::getTurretPitch` of the (single) turret, when present.
+    /// `TurretAI::getTurretPitch` of TURRET_MAIN, when present.
     pub fn turret_pitch(&self) -> Option<f32> {
-        self.turret.as_ref().map(|t| t.snapshot().pitch)
+        self.turrets.first().map(|t| t.snapshot().pitch)
     }
     pub fn hash_jet(&self, crc: &mut rsage_compat::checksum::Crc) {
         if let Some(j) = &self.s.jet {
@@ -2211,23 +2212,24 @@ impl Ai {
         }
     }
     pub fn hash_turret(&self, crc: &mut rsage_compat::checksum::Crc) {
-        let Some(turret) = &self.turret else { return };
-        let s = turret.snapshot();
-        crc.update(b"turret-v1");
-        for value in [
-            s.machine.current.unwrap_or(u32::MAX),
-            s.machine.sleep_till,
-            u32::from(s.machine.initialized),
-            s.angle.to_bits(),
-            s.pitch.to_bits(),
-            s.target.unwrap_or(u32::MAX),
-            u32::from(s.idle_mood_target),
-            s.idle_target_team.unwrap_or(u32::MAX),
-            s.next_idle_scan,
-            s.hold_until,
-            s.scan_angle.to_bits(),
-        ] {
-            crc.update(&value.to_le_bytes());
+        for turret in &self.turrets {
+            let s = turret.snapshot();
+            crc.update(b"turret-v1");
+            for value in [
+                s.machine.current.unwrap_or(u32::MAX),
+                s.machine.sleep_till,
+                u32::from(s.machine.initialized),
+                s.angle.to_bits(),
+                s.pitch.to_bits(),
+                s.target.unwrap_or(u32::MAX),
+                u32::from(s.idle_mood_target),
+                s.idle_target_team.unwrap_or(u32::MAX),
+                s.next_idle_scan,
+                s.hold_until,
+                s.scan_angle.to_bits(),
+            ] {
+                crc.update(&value.to_le_bytes());
+            }
         }
     }
     /// Supply state words for the world checksum (trucks only).
@@ -2332,13 +2334,13 @@ impl Ai {
     /// `AIUpdateInterface::recenterTurret`.
     pub fn recenter_turret(&mut self, now: u32, rng: &mut Random) {
         let next_mood_check = self.s.next_mood_check;
-        if let Some(turret) = self.turret.as_mut() {
+        for turret in self.turrets.iter_mut() {
             turret.recenter(now, next_mood_check, rng);
         }
     }
     /// `AIUpdateInterface::isTurretInNaturalPosition`: false without a turret.
     pub fn turret_natural(&self) -> bool {
-        self.turret.as_ref().is_some_and(Turret::natural)
+        self.turrets.first().is_some_and(Turret::natural)
     }
     pub fn snapshot(&self) -> Snapshot {
         let m = self.machine.snapshot();
@@ -2359,16 +2361,16 @@ impl Ai {
             last_source: self.last_source,
             attack: self.attack.snapshot(),
             motion: self.motion.as_ref().map(Motion::snapshot),
-            turret: self.turret.as_ref().map(Turret::snapshot),
+            turret: self.turrets.first().map(Turret::snapshot),
         }
     }
     /// OBJECT_STATUS_IS_FIRING_WEAPON includes the turret FIRE state.
     pub fn firing(&self) -> bool {
         self.attack.snapshot().firing
             || self
-                .turret
-                .as_ref()
-                .is_some_and(|t| t.snapshot().machine.current == Some(turret::FIRE))
+                .turrets
+                .iter()
+                .any(|t| t.snapshot().machine.current == Some(turret::FIRE))
     }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
         self.attack.snapshot()
@@ -2416,7 +2418,7 @@ impl Ai {
         let mut b = Bound {
             ai: &mut self.s,
             attack: &mut self.attack,
-            turret: self.turret.as_mut(),
+            turrets: &mut self.turrets,
             world,
             id,
             rng,
@@ -2500,84 +2502,78 @@ impl Ai {
             }
             m.update(world.now(), b)
         });
-        let lost_opportunity = self.turret.as_ref().is_some_and(|t| {
-            let s = t.snapshot();
-            s.idle_mood_target
-                && s.target.is_none_or(|v| {
-                    !world.able_to_attack_new(id, v) || world.team_identity(v) != s.idle_target_team
-                })
-        });
-        if lost_opportunity {
-            let fire = self.turret.as_mut().unwrap().set_target(
-                None,
-                world.now(),
-                self.s.next_mood_check,
-                rng,
-            );
-            effects.weapon_calls.push(fire);
-        }
-        // TurretAIIdleState checks its own mood even while the body is moving.
-        // A disabled turret's machine runs only while recentering.
-        let turret_runs = world.turret_enabled(id)
-            || self
-                .turret
-                .as_ref()
-                .is_some_and(|t| t.snapshot().machine.current == Some(crate::turret::RECENTER));
-        let turret_idle = turret_runs
-            && self.turret.as_ref().is_some_and(|t| {
-                let s = t.snapshot();
-                s.machine.current == Some(crate::turret::IDLE)
-                    && s.machine.sleep_till <= world.now()
-            });
-        if !self.dead && turret_idle {
-            let victim = self.with(world, id, rng, effects, ctx.as_deref_mut(), |_, b| {
-                b.next_mood_target(true, true)
-            });
-            if let Some(victim) = victim
-                && world
-                    .choose_weapon(id, victim, CommandSource::Ai)
-                    .is_some_and(|slot| self.turret.as_ref().unwrap().controls(slot))
-            {
-                let fire = self.turret.as_mut().unwrap().set_idle_target(
-                    victim,
-                    world.team_identity(victim),
-                    world.now(),
-                    self.s.next_mood_check,
-                    rng,
-                );
+        let mut turret_sleep: Option<u32> = None;
+        for i in 0..self.turrets.len() {
+            let lost_opportunity = {
+                let s = self.turrets[i].snapshot();
+                s.idle_mood_target
+                    && s.target.is_none_or(|v| {
+                        !world.able_to_attack_new(id, v)
+                            || world.team_identity(v) != s.idle_target_team
+                    })
+            };
+            if lost_opportunity {
+                let fire =
+                    self.turrets[i].set_target(None, world.now(), self.s.next_mood_check, rng);
                 effects.weapon_calls.push(fire);
             }
-        }
-        let turret_sleep = if !self.dead && turret_runs {
-            self.turret.as_mut().map(|turret| {
-                let input = turret.snapshot().target.and_then(|target| {
-                    if self.s.position_attack && target == 0 {
-                        world.position_turret_inputs(id, self.s.goal_position)
-                    } else {
-                        world.turret_inputs(id, target)
-                    }
+            // TurretAIIdleState checks its own mood even while the body is moving.
+            // A disabled turret's machine runs only while recentering.
+            let turret_runs = world.turret_enabled(id)
+                || self.turrets[i].snapshot().machine.current == Some(crate::turret::RECENTER);
+            let turret_idle = turret_runs && {
+                let s = self.turrets[i].snapshot();
+                s.machine.current == Some(crate::turret::IDLE)
+                    && s.machine.sleep_till <= world.now()
+            };
+            if !self.dead && turret_idle {
+                let victim = self.with(world, id, rng, effects, ctx.as_deref_mut(), |_, b| {
+                    b.next_mood_target(true, true)
                 });
-                let (sleep, shot, fire) =
-                    turret.update(world.now(), rng, input, self.s.next_mood_check);
-                effects.weapon_calls.push(fire);
-                if fire.pre_fire
-                    && !self.s.position_attack
-                    && let Some(victim) = turret.snapshot().target
+                if let Some(victim) = victim
+                    && world
+                        .choose_weapon(id, victim, CommandSource::Ai)
+                        .is_some_and(|slot| self.turrets[i].controls(slot))
                 {
-                    claim_team_target(world, effects, id, victim);
+                    let fire = self.turrets[i].set_idle_target(
+                        victim,
+                        world.team_identity(victim),
+                        world.now(),
+                        self.s.next_mood_check,
+                        rng,
+                    );
+                    effects.weapon_calls.push(fire);
                 }
-                if let Some(target) = shot {
-                    if self.s.position_attack {
-                        effects.fired_position = Some(self.s.goal_position);
-                    } else {
-                        effects.fired = Some(target);
-                    }
+            }
+            if self.dead || !turret_runs {
+                continue;
+            }
+            let turret = &mut self.turrets[i];
+            let input = turret.snapshot().target.and_then(|target| {
+                if self.s.position_attack && target == 0 {
+                    world.position_turret_inputs(id, self.s.goal_position)
+                } else {
+                    world.turret_inputs(id, target)
                 }
-                sleep
-            })
-        } else {
-            None
-        };
+            });
+            let (sleep, shot, fire) =
+                turret.update(world.now(), rng, input, self.s.next_mood_check);
+            effects.weapon_calls.push(fire);
+            if fire.pre_fire
+                && !self.s.position_attack
+                && let Some(victim) = turret.snapshot().target
+            {
+                claim_team_target(world, effects, id, victim);
+            }
+            if let Some(target) = shot {
+                if self.s.position_attack {
+                    effects.fired_position = Some(self.s.goal_position);
+                } else {
+                    effects.fired = Some(target);
+                }
+            }
+            turret_sleep = Some(turret_sleep.map_or(sleep, |s| s.min(sleep)));
+        }
         if let Some(goal) = effects.attack_move.take() {
             self.attack_move_to_position(
                 world,
@@ -2707,7 +2703,7 @@ impl Ai {
     }
     /// `getWhichTurretForCurWeapon` is valid: the turret controls weapon `slot`.
     pub fn turret_controls(&self, slot: usize) -> bool {
-        self.turret.as_ref().is_some_and(|t| t.controls(slot))
+        self.turrets.iter().any(|t| t.controls(slot))
     }
     /// The temporary state, if any (getTemporaryState).
     pub fn temporary_state(&self) -> Option<u32> {

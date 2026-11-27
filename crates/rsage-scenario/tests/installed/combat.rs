@@ -1421,3 +1421,46 @@ fn orders_past_the_map_edge_are_clipped() {
         ],
     }));
 }
+
+/// Source-derived (TurretAIData): GLALightTank's Turret block has no TurretTurnRate,
+/// so it turns at DEFAULT_TURN_RATE; its single PRIMARY gun now loads and fires.
+#[test]
+fn turret_without_a_turn_rate_aims_at_the_default_rate() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLALightTank", [1000.0, 650.0, 40.0]],
+            [2, 2, "AmericaVehicleDozer", [1000.0, 800.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 400, "object": 1, "see": "The slow turret came round and fired", "min_shots": 1},
+        ],
+    }));
+}
+
+/// Source-derived (HiveStructureBody::attemptDamage): a Stinger Site passes small-arms
+/// fire to the Stinger soldier closest to the shooter, so the site itself stays whole.
+#[test]
+fn stinger_site_passes_rifle_fire_to_its_soldiers() {
+    play(json!({
+        "objects": [
+            [1, 2, "GLAStingerSite", [1000.0, 650.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [1000.0, 820.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [1020.0, 820.0, 40.0]],
+            [4, 1, "AmericaInfantryRanger", [980.0, 820.0, 40.0]],
+        ],
+        "messages": [
+            [200, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
+            [201, 1, {"type": "do_attack_object", "target": 1}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 400, "object": 2, "see": "The Rangers shoot at the site", "min_shots": 3},
+            {"tick": 400, "object": 1, "see": "Its soldiers took the rifle fire", "health": 1000.0},
+        ],
+    }));
+}

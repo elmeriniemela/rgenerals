@@ -122,25 +122,41 @@ fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool, bool, bool, bool) {
     )
 }
 
-/// The bounded TurretAIData of a single turret (yaw, fixed fire pitch, idle scans).
-fn single_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
-    let turrets: Vec<_> = fields.iter().filter(|e| e.token == "Turret").collect();
-    let [turret] = turrets.as_slice() else {
-        return Err(Error("one Turret block required".into()));
-    };
-    let Value::Block { fields: data, .. } = &turret.value else {
-        return Err(Error("invalid Turret block".into()));
-    };
+/// The TurretAIData of an AIUpdate's `Turret` and `AltTurret` blocks (TURRET_MAIN,
+/// then TURRET_ALT).
+fn turrets(fields: &[Entry]) -> Result<Vec<rsage_sim::turret::Data>> {
+    let mut out = vec![];
+    for token in ["Turret", "AltTurret"] {
+        let blocks: Vec<_> = fields.iter().filter(|e| e.token == token).collect();
+        match blocks.as_slice() {
+            [] => {}
+            [turret] => {
+                let Value::Block { fields: data, .. } = &turret.value else {
+                    return Err(Error(format!("invalid {token} block")));
+                };
+                out.push(turret_data(data)?);
+            }
+            _ => return Err(Error(format!("more than one {token} block"))),
+        }
+    }
+    Ok(out)
+}
+
+/// One TurretAIData block (yaw, fire pitch, sweeps and idle scans).
+fn turret_data(data: &[Entry]) -> Result<rsage_sim::turret::Data> {
     if !definitions::supported_turret_fields(data) {
         return Err(Error("unsupported turret field".into()));
     }
-    let turn_rate = real(data, "TurretTurnRate", 0.0);
+    // TurretAIData::TurretAIData: DEFAULT_TURN_RATE (0.01 radians per frame), a
+    // two-second recenter and no controlled slots.
+    let turn_rate = real(data, "TurretTurnRate", 0.01);
     let recenter_frames = uint(data, "RecenterTime", 60);
-    let Some(Value::Tokens(slots)) = last(data, "ControlledWeaponSlots") else {
-        return Err(Error("turret needs controlled slots".into()));
+    let slots = match last(data, "ControlledWeaponSlots") {
+        Some(Value::Tokens(slots)) => slots.clone(),
+        _ => vec![],
     };
     let mut controlled_slots = 0u8;
-    for slot in slots {
+    for slot in &slots {
         let bit = match slot.as_str() {
             "PRIMARY" => 0,
             "SECONDARY" => 1,
@@ -150,7 +166,7 @@ fn single_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
         controlled_slots |= 1 << bit;
     }
     // A zero rate is a fake turret (the Comanche's) whose owner turns to aim.
-    if !turn_rate.is_finite() || turn_rate < 0.0 || controlled_slots & 1 == 0 {
+    if !turn_rate.is_finite() || turn_rate < 0.0 {
         return Err(Error("invalid turret rate/slots".into()));
     }
     // TurretFireAngleSweep / TurretSweepSpeedModifier per weapon slot (defaults 0, 1).
@@ -327,8 +343,9 @@ pub(crate) fn flags(
     }
     flags
 }
-// INI::parseDeathTypeFlags / parseVeterancyLevelFlags differ from BitFlags:
-// every line starts with ALL; NONE does not terminate the following edits.
+// INI::parseDeathTypeFlags / parseVeterancyLevelFlags / parseDamageTypeFlags differ
+// from BitFlags: every line starts with ALL; NONE does not terminate the following
+// edits.
 fn death_flags(fields: &[Entry], token: &str, names: &[&str]) -> Result<Vec<String>> {
     let mut bits = vec![true; names.len()];
     for e in fields.iter().filter(|e| e.token == token) {
@@ -1000,9 +1017,7 @@ fn ai_update(
                 xp: uint(fields, "XpPerCashUpdate", 0) as i32,
             }
         }),
-        turret: definitions::single_gun_turret(thing)
-            .then(|| single_turret(fields))
-            .transpose()?,
+        turrets: turrets(fields)?,
     })
 }
 
@@ -2146,17 +2161,25 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "ActiveBody" | "StructureBody" | "ImmortalBody" | "HighlanderBody" | "UndeadBody"
             | "HiveStructureBody" => {
                 use rsage_sim::damage_types::DamageType;
-                let hive = flags(
-                    fields,
-                    "PropagateDamageTypesToSlavesWhenExisting",
-                    &DamageType::NAMES,
-                    &[],
-                );
+                // INI::parseDamageTypeFlags; HiveStructureBodyModuleData defaults to none.
+                let damage_flags = |token: &str| -> Result<Vec<String>> {
+                    if fields.iter().any(|e| e.token == token) {
+                        death_flags(fields, token, &DamageType::NAMES)
+                    } else {
+                        Ok(vec![])
+                    }
+                };
+                let hive = damage_flags("PropagateDamageTypesToSlavesWhenExisting")?;
+                let swallow = damage_flags("SwallowDamageTypesIfSlavesNotExisting")?;
                 ModuleData::ActiveBody {
                     tag,
                     max_health: real(fields, "MaxHealth", 0.0),
                     initial_health: real(fields, "InitialHealth", 0.0),
                     hive: hive
+                        .iter()
+                        .filter_map(|n| DamageType::from_name(n))
+                        .collect(),
+                    swallow: swallow
                         .iter()
                         .filter_map(|n| DamageType::from_name(n))
                         .collect(),
@@ -2375,6 +2398,33 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod turret_tests {
+    use super::*;
+    /// Source-derived (TurretAIData, AIUpdateModuleData::parseTurret/parseAltTurret):
+    /// `Turret` is TURRET_MAIN and `AltTurret` TURRET_ALT, each with its own slots; a
+    /// block without TurretTurnRate turns at DEFAULT_TURN_RATE (0.01 rad/frame) and
+    /// one without ControlledWeaponSlots controls none.
+    #[test]
+    fn main_and_alt_turrets_parse_with_original_defaults() {
+        let mut c = Catalog::empty();
+        let text = "Object Ship\nBehavior = AIUpdateInterface ai\nTurret\nTurretTurnRate = 180\nControlledWeaponSlots = PRIMARY\nEnd\nAltTurret\nControlledWeaponSlots = SECONDARY\nEnd\nEnd\nEnd\nObject Bare\nBehavior = AIUpdateInterface ai\nTurret\nEnd\nEnd\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let things = rsage_assets::data::objects::Things::build(&c).unwrap();
+        let fields = |name: &str| things.get(name).unwrap().behaviors[0].module.fields.clone();
+        let ship = turrets(&fields("Ship")).unwrap();
+        assert_eq!(ship.len(), 2);
+        assert_eq!(ship[0].controlled_slots, 0b001);
+        assert_eq!(ship[1].controlled_slots, 0b010);
+        assert_eq!(ship[1].turn_rate, 0.01);
+        assert_eq!(ship[1].recenter_frames, 60);
+        let bare = turrets(&fields("Bare")).unwrap();
+        assert_eq!(bare.len(), 1);
+        assert_eq!(bare[0].controlled_slots, 0);
+        assert_eq!(bare[0].turn_rate, 0.01);
     }
 }
 

@@ -1,34 +1,34 @@
-# Next: weapon sets and turrets from the original modules
+# Next: the shared weapon-bonus and status layer
 
-Milestone 7a ([PLAN](PLAN.md#milestones)) starts with its entry criterion: combat
-definitions come from the original modules, with no template-name special cases, and
-load failures are reported as boundaries. Rewrite this file when the following task
-changes.
+Milestone 7a ([PLAN](PLAN.md#milestones)): weapon sets, turrets and bodies now come
+from the original modules. Next come the bonus and status modules several factions
+share, before any faction's units are ported on top of them. Rewrite this file when
+the following task changes.
 
 ## Outcome
 
-Every stock weapon set, armor set and turret that the original `WeaponSet`,
-`WeaponTemplate` and `TurretAIData` accept loads, so `sim factory` reports no
-`weapon set:` failure outside cinematic and campaign-only templates. A set holds
-three optional slot weapons, so sets without a PRIMARY (the Battle Bus, the
-Demolition general's suicide-only units) work. Zero-damage weapons (Scud Storm,
-suicide) and range-less ones (`DummyWeapon`) take the original defaults, as do
-turrets without `TurretTurnRate`. `AltTurret` gives a second turret for its slots.
-Fix new USA play-test reports first. Trace the original call sites before changing
-behavior (D32 in [DECISIONS](DECISIONS.md)).
+- `skirmish::faction_tech_tree_backlogs` also follows the objects that special powers,
+  OCLs and weapons create (the Nuke Silo's missile, the minefield's mines), so each
+  faction's list is complete.
+- `TempWeaponBonusHelper` and `WeaponBonusUpdate` apply and expire temporary weapon
+  bonus conditions; `HordeUpdate` and `PropagandaTowerBehavior` grant theirs.
+- `GenerateMinefieldBehavior` and `MinefieldBehavior` lay and run mines.
+- Temporary stealth grants (`GrantTemporaryStealth`, `GrantStealthBehavior`) work, so
+  the GLA Stealth general's game starts.
+- These rows leave every faction's backlog. Fix new USA play-test reports first.
+  Trace the original call sites before changing behavior (D32 in
+  [DECISIONS](DECISIONS.md)).
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [ATTACK](ATTACK.md#weapons-armor-and-damage), `rsage-scenario` `definitions.rs`,
-  `rsage-sim` `shared.rs`, `weapon_set.rs` and `turret.rs`; `Weapon.cpp`,
-  `WeaponSet.cpp` and `TurretAI.cpp` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [UPGRADES](UPGRADES.md) (weapon bonuses), [ATTACK](ATTACK.md#stealth) and the
+  original modules via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic tests for slot-only sets, zero-damage and default-range
-  weapons and two turrets; stock-data gameplay tests for a reached template such as
-  the Battle Bus or the Scud Storm.
-- `skirmish::faction_tech_tree_backlogs` loses the `weapon set:` rows.
+- Source-derived synthetic tests for bonus lifetimes and minefield layout; stock-data
+  gameplay tests with a Propaganda Tower, a horde, a Gattling-mine field and the GLA
+  Stealth general's start.
 - Verify headlessly with exact tests, formatting and Clippy.
