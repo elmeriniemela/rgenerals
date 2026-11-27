@@ -907,6 +907,20 @@ pub struct FactoryReport {
     pub stub_updates: u64,
     pub checksum: u32,
 }
+/// Every name an INI entry list holds (strings, tokens, slots and nested blocks).
+fn entry_names(entries: &[rsage_assets::data::Entry], out: &mut Vec<String>) {
+    use rsage_assets::data::Value;
+    for e in entries {
+        match &e.value {
+            Value::Str(s) | Value::Slot(_, s) | Value::Keyed(s, _) => out.push(s.clone()),
+            Value::Strings(v) | Value::Tokens(v) => out.extend(v.iter().cloned()),
+            Value::Block { fields, .. } => entry_names(fields, out),
+            Value::Module(m) => entry_names(&m.fields, out),
+            _ => {}
+        }
+    }
+}
+
 /// Each weapon or armor set outside the ported subset, once per reason.
 fn unported_sets(t: &rsage_sim::objects::ThingTemplate) -> std::collections::BTreeSet<String> {
     t.weapon_sets
@@ -924,7 +938,8 @@ fn unported_sets(t: &rsage_sim::objects::ThingTemplate) -> std::collections::BTr
 
 /// A faction's skirmish backlog: what a one-player skirmish of `faction` (a stock AI on
 /// Tournament Desert, so its build list and scripts load too) reaches that is not
-/// ported, each gap with the templates that reach it. Gaps are stub and unported die
+/// ported, each gap with the templates that reach it. The objects its objects create
+/// (through OCLs, weapons and named spawns) count too. Gaps are stub and unported die
 /// modules, unported upgrade effects and special power kinds, weapon/armor sets
 /// outside the ported subset, tech-tree templates without supported movement, and a
 /// start the loader refuses. ObjectDefectionHelper, on every object, is left out.
@@ -934,7 +949,7 @@ pub fn tech_tree_gaps(
 ) -> Result<BTreeMap<String, Vec<String>>> {
     use rsage_sim::objects::ModuleData;
     let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let store = templates::Store::new(vfs)?;
+    let mut store = templates::Store::new(vfs)?;
     let (building, units, _) = store.player_template(faction)?;
     let roots: Vec<String> = std::iter::once(building).chain(units).collect();
     for name in store.tech_tree(&roots) {
@@ -961,7 +976,48 @@ pub fn tech_tree_gaps(
             return Ok(gaps);
         }
     };
-    for t in world.core().templates() {
+    // What the original creates at run time from these objects: every name their INI
+    // entries resolve as an Object, through the ObjectCreationLists and weapons they
+    // name (special power, death and detonation lists, projectiles, spawns), whether or
+    // not the port can already run it.
+    let loaded: Vec<String> = world
+        .core()
+        .templates()
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    let mut objects: std::collections::BTreeSet<String> = loaded.iter().cloned().collect();
+    let mut visited = std::collections::BTreeSet::new();
+    let mut queue: Vec<(&str, String)> = loaded.iter().map(|n| ("Object", n.clone())).collect();
+    let mut created = vec![];
+    while let Some((kind, name)) = queue.pop() {
+        if !visited.insert((kind, name.clone())) {
+            continue;
+        }
+        let mut names = vec![];
+        for block in store.catalog.definitions(kind, &name) {
+            entry_names(&block.fields, &mut names);
+        }
+        for n in names {
+            for kind in ["Object", "ObjectCreationList", "Weapon"] {
+                if store.catalog.definitions(kind, &n).is_empty() {
+                    continue;
+                }
+                if kind == "Object" && objects.insert(n.clone()) {
+                    created.push(n.clone());
+                }
+                queue.push((kind, n.clone()));
+            }
+        }
+    }
+    let mut extra = vec![];
+    for name in created {
+        match store.load_unit(&name) {
+            Ok(t) => extra.push(t.clone()),
+            Err(e) => gaps.entry(format!("load: {}", e.0)).or_default().push(name),
+        }
+    }
+    for t in world.core().templates().iter().chain(&extra) {
         let mut why: std::collections::BTreeSet<String> = unported_sets(t);
         for m in &t.modules {
             match &m.data {

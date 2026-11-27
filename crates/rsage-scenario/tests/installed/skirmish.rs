@@ -279,18 +279,24 @@ fn faction_tech_tree_backlogs() {
 const BACKLOGS: &str = r"
 FactionAmerica
      30 TempWeaponBonusHelper
+      1 ProjectileStreamUpdate
 FactionChina
      22 TempWeaponBonusHelper
      13 GenerateMinefieldBehavior
       3 HordeUpdate
+      3 MinefieldBehavior
       3 PropagandaTowerBehavior
       3 WeaponBonusUpdate
+      2 FirestormDynamicGeometryInfoUpdate
+      2 NeutronBlastBehavior
+      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 ModelConditionUpgrade
-      1 NeutronBlastBehavior
+      1 NeutronMissileSlowDeathBehavior
+      1 NeutronMissileUpdate
       1 OverchargeBehavior
       1 SpyVisionUpdate
 FactionGLA
@@ -298,6 +304,7 @@ FactionGLA
       6 MobMemberSlavedUpdate
       6 ModelConditionUpgrade
       2 AnimationSteeringUpdate
+      2 ProjectileStreamUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 ConvertToCarBombCrateCollide
@@ -316,56 +323,77 @@ FactionGLA
       1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
-     33 TempWeaponBonusHelper
+     34 TempWeaponBonusHelper
+      1 EMPUpdate
+      1 ProjectileStreamUpdate
 FactionAmericaLaserGeneral
      30 TempWeaponBonusHelper
+      1 ProjectileStreamUpdate
 FactionAmericaAirForceGeneral
      31 TempWeaponBonusHelper
+      1 ProjectileStreamUpdate
 FactionChinaTankGeneral
      20 TempWeaponBonusHelper
-     13 GenerateMinefieldBehavior
+     16 GenerateMinefieldBehavior
       3 HordeUpdate
+      3 MinefieldBehavior
       3 PropagandaTowerBehavior
       3 WeaponBonusUpdate
+      2 FirestormDynamicGeometryInfoUpdate
+      2 OverchargeBehavior
+      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 ModelConditionUpgrade
-      1 OverchargeBehavior
+      1 NeutronBlastBehavior
+      1 NeutronMissileSlowDeathBehavior
+      1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionChinaInfantryGeneral
+     21 GenerateMinefieldBehavior
      18 TempWeaponBonusHelper
-     14 GenerateMinefieldBehavior
+      3 MinefieldBehavior
+      3 OverchargeBehavior
       3 PropagandaTowerBehavior
       3 WeaponBonusUpdate
+      2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
       2 HordeUpdate
       2 MissileLauncherBuildingUpdate
+      2 NeutronBlastBehavior
+      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 ModelConditionUpgrade
-      1 NeutronBlastBehavior
-      1 OverchargeBehavior
+      1 NeutronMissileSlowDeathBehavior
+      1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionChinaNukeGeneral
      22 TempWeaponBonusHelper
-     13 GenerateMinefieldBehavior
+     16 GenerateMinefieldBehavior
       3 HordeUpdate
+      3 MinefieldBehavior
       3 PropagandaTowerBehavior
       3 WeaponBonusUpdate
+      2 FirestormDynamicGeometryInfoUpdate
+      2 NeutronBlastBehavior
+      2 OverchargeBehavior
+      2 ProjectileStreamUpdate
       1 CashHackSpecialPower
       1 EMPUpdate
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 ModelConditionUpgrade
-      1 NeutronBlastBehavior
-      1 OverchargeBehavior
+      1 NeutronMissileSlowDeathBehavior
+      1 NeutronMissileUpdate
       1 SpyVisionUpdate
 FactionGLAToxinGeneral
-     34 TempWeaponBonusHelper
+     35 TempWeaponBonusHelper
+     10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
-      6 ModelConditionUpgrade
+      2 ProjectileStreamUpdate
       1 AnimationSteeringUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
@@ -386,12 +414,13 @@ FactionGLAToxinGeneral
       1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
      43 TempWeaponBonusHelper
+     10 ModelConditionUpgrade
       6 MobMemberSlavedUpdate
-      6 ModelConditionUpgrade
       2 AnimationSteeringUpdate
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
       2 HijackerUpdate
+      2 ProjectileStreamUpdate
       2 SabotageCommandCenterCrateCollide
       2 SabotageMilitaryFactoryCrateCollide
       2 SabotagePowerPlantCrateCollide

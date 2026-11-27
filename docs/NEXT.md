@@ -7,9 +7,6 @@ the following task changes.
 
 ## Outcome
 
-- `skirmish::faction_tech_tree_backlogs` also follows the objects that special powers,
-  OCLs and weapons create (the Nuke Silo's missile, the minefield's mines), so each
-  faction's list is complete.
 - `TempWeaponBonusHelper` and `WeaponBonusUpdate` apply and expire temporary weapon
   bonus conditions; `HordeUpdate` and `PropagandaTowerBehavior` grant theirs.
 - `GenerateMinefieldBehavior` and `MinefieldBehavior` lay and run mines.
