@@ -726,9 +726,18 @@ pub struct Hlod {
     pub hierarchy: String,
     pub lods: Vec<Vec<SubObject>>,
 }
+/// One W3dBoxStruct (OBBoxRenderObjClass / AABoxRenderObjClass prototype).
+#[derive(Debug, Clone, Serialize)]
+pub struct W3dBox {
+    pub name: String,
+    /// W3D_BOX_ATTRIBUTE flags (ORIENTED 1, ALIGNED 2, collision types).
+    pub attributes: u32,
+    pub center: [f32; 3],
+    pub extent: [f32; 3],
+}
 #[derive(Debug, Serialize)]
 pub struct Document {
-    pub box_names: Vec<String>,
+    pub boxes: Vec<W3dBox>,
     pub chunks: Vec<ChunkInfo>,
     pub meshes: Vec<Mesh>,
     pub hierarchies: Vec<Hierarchy>,
@@ -920,7 +929,7 @@ fn decode_chunks(data: &[u8], meshes_wanted: bool) -> Result<Document> {
     let mut meshes = vec![];
     let mut hierarchies = vec![];
     let mut hlods = vec![];
-    let mut box_names = vec![];
+    let mut boxes = vec![];
     for c in &list {
         match c.id {
             0 if meshes_wanted => meshes.push(mesh(c)?),
@@ -931,12 +940,17 @@ fn decode_chunks(data: &[u8], meshes_wanted: bool) -> Result<Document> {
                 if r.u32()? != 0x10000 {
                     return Err(Error("unsupported W3D box version".into()));
                 }
+                let attributes = r.u32()?;
+                let name = r.name(32)?;
                 r.u32()?;
-                box_names.push(r.name(32)?);
-                r.u32()?;
-                r.vec3()?;
-                r.vec3()?;
+                let (center, extent) = (r.vec3()?, r.vec3()?);
                 r.done()?;
+                boxes.push(W3dBox {
+                    name,
+                    attributes,
+                    center,
+                    extent,
+                });
             }
             _ => {}
         }
@@ -953,7 +967,7 @@ fn decode_chunks(data: &[u8], meshes_wanted: bool) -> Result<Document> {
         }
     }
     Ok(Document {
-        box_names,
+        boxes,
         chunks: list.iter().map(Chunk::info).collect(),
         meshes,
         hierarchies,
@@ -1003,6 +1017,17 @@ pub struct PosedMesh {
     pub normals: Vec<[f32; 3]>,
     #[serde(skip)]
     pub triangles: Vec<[u32; 3]>,
+    /// A skin's file positions, each in its vertex bone's space (`MeshClass::Cast_Ray`
+    /// tests these undeformed, at the mesh's own transform).
+    #[serde(skip)]
+    pub skin_positions: Option<Vec<[f32; 3]>>,
+}
+/// A top-LOD box sub-object: its prototype, HLOD bone and that bone's base pose.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelBox {
+    pub w3d: W3dBox,
+    pub bone: usize,
+    pub rest: Matrix,
 }
 #[derive(Debug, Serialize)]
 pub struct LoadedModel {
@@ -1016,6 +1041,10 @@ pub struct LoadedModel {
     /// Each pivot's parent (`HTreeClass::Get_Parent_Index`; the root has none).
     pub parents: Vec<Option<usize>>,
     pub omitted_subobjects: Vec<String>,
+    /// The top LOD's box sub-objects (omitted from drawing).
+    pub boxes: Vec<ModelBox>,
+    /// The base pose transform of each mesh's sub-object bone, in `meshes` order.
+    pub mesh_rest: Vec<Matrix>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub sphere: ([f32; 3], f32),
@@ -1125,6 +1154,8 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
     let lod_index = hlod.lods.len() - 1;
     let mut meshes = vec![];
     let mut omitted_subobjects = vec![];
+    let mut boxes = vec![];
+    let mut mesh_rest = vec![];
     let mut bounds_min = [f32::INFINITY; 3];
     let mut bounds_max = [f32::NEG_INFINITY; 3];
     let mut geometry = vec![];
@@ -1148,7 +1179,18 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
                 .name
                 .split_once('.')
                 .is_some_and(|(container, _)| container.eq_ignore_ascii_case(&hlod.name));
-            if !chunks_from_boxes(&files[0].document, &sub.name) && !local {
+            if let Some(b) = files[0]
+                .document
+                .boxes
+                .iter()
+                .find(|b| b.name.eq_ignore_ascii_case(&sub.name))
+            {
+                boxes.push(ModelBox {
+                    w3d: b.clone(),
+                    bone: sub.bone,
+                    rest: transforms[sub.bone],
+                });
+            } else if !local {
                 return Err(Error(format!("unresolved W3D subobject {}", sub.name)));
             }
             omitted_subobjects.push(sub.name.clone());
@@ -1211,7 +1253,9 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
                 texture_indices.push(index);
             }
         }
+        mesh_rest.push(transforms[sub.bone]);
         meshes.push(PosedMesh {
+            skin_positions: mesh.bones.as_ref().map(|_| mesh.positions.clone()),
             material: mesh.material.clone(),
             attributes: mesh.attributes,
             bone: sub.bone,
@@ -1244,6 +1288,8 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         lod_index,
         meshes,
         omitted_subobjects,
+        boxes,
+        mesh_rest,
         bounds_min,
         bounds_max,
         sphere: sphere.unwrap_or(([0.0; 3], 0.0)),
@@ -1271,12 +1317,6 @@ fn add_spheres(a: ([f32; 3], f32), b: ([f32; 3], f32)) -> ([f32; 3], f32) {
             radius,
         )
     }
-}
-fn chunks_from_boxes(document: &Document, name: &str) -> bool {
-    document
-        .box_names
-        .iter()
-        .any(|n| n.eq_ignore_ascii_case(name))
 }
 
 #[cfg(test)]

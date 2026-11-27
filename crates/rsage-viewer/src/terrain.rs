@@ -271,6 +271,81 @@ pub struct Instance {
     /// occludee's player color index (1..=7); read only by the draw order.
     pub occlusion: [u32; 4],
 }
+/// One drawn render object of an object, as `RTS3DScene::castRay` tests it for
+/// `W3DView::pickDrawable`: its model slot (`None`: the primary model), hidden
+/// sub-objects and placement.
+#[derive(Clone, Copy, Debug)]
+pub struct PickSource {
+    pub id: u32,
+    model: Option<usize>,
+    hidden: u32,
+    position: [f32; 3],
+    rotation: [[f32; 3]; 3],
+}
+impl PickSource {
+    fn of(id: u32, model: Option<usize>, instance: &Instance) -> Self {
+        Self {
+            id,
+            model,
+            hidden: instance.hidden,
+            position: instance.position,
+            rotation: instance.rotation,
+        }
+    }
+}
+/// `CollisionMath::Collide(LineSegClass, TriClass)`: the two-sided ray-triangle
+/// distance along `dir`.
+fn ray_triangle(eye: [f32; 3], dir: [f32; 3], t: [[f32; 3]; 3]) -> Option<f32> {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(dir, e2);
+    let det = dot(e1, p);
+    if det == 0.0 {
+        return None;
+    }
+    let s = sub(eye, t[0]);
+    let u = dot(s, p) / det;
+    let q = cross(s, e1);
+    let v = dot(dir, q) / det;
+    let d = dot(e2, q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && d >= 0.0).then_some(d)
+}
+/// The 12 triangles of a box from its center and three half-extent axes.
+fn box_triangles(center: [f32; 3], axes: [[f32; 3]; 3]) -> impl Iterator<Item = [[f32; 3]; 3]> {
+    let corner = move |i: usize| {
+        std::array::from_fn(|k| {
+            center[k]
+                + (0..3)
+                    .map(|a| {
+                        if i >> a & 1 == 1 {
+                            axes[a][k]
+                        } else {
+                            -axes[a][k]
+                        }
+                    })
+                    .sum::<f32>()
+        })
+    };
+    // Two triangles per face: each face holds the corners with one bit fixed.
+    (0..3).flat_map(move |a| {
+        [0, 1].into_iter().flat_map(move |side| {
+            let (b, c) = ((a + 1) % 3, (a + 2) % 3);
+            let at = |x: usize, y: usize| corner(side << a | x << b | y << c);
+            [
+                [at(0, 0), at(1, 0), at(1, 1)],
+                [at(0, 0), at(1, 1), at(0, 1)],
+            ]
+        })
+    })
+}
 /// [`Instance::occlusion`]'s potential occluder (a STRUCTURE) and occludee roles.
 pub const OCCLUDER: u32 = 1;
 pub const OCCLUDEE: u32 = 2;
@@ -1650,7 +1725,7 @@ impl View {
             extras.entry(slot).or_default();
         }
         // frame_instances places the ghost and lights these once per frame.
-        let (instances, extra_instances) = self.unplaced_instances(player);
+        let (instances, extra_instances) = self.unplaced_instances(player, &mut vec![]);
         let counts: Vec<usize> = extra_instances.iter().map(Vec::len).collect();
         let primary_count = instances.len();
         self.posed = Some((instances, extra_instances));
@@ -2556,10 +2631,145 @@ impl View {
         player: &crate::playback::Playback,
         ghost: Option<&Ghost>,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
-        let (mut primary, mut extra) = self.unplaced_instances(player);
+        let (mut primary, mut extra) = self.unplaced_instances(player, &mut vec![]);
         self.place_ghost(player, ghost, &mut extra);
         self.light_instances(player, &mut primary, &mut extra);
         (primary, extra)
+    }
+    /// The render objects each drawn object presents to the pick ray this frame.
+    pub fn pick_sources(&self, player: &crate::playback::Playback) -> Vec<PickSource> {
+        let mut picks = vec![];
+        self.unplaced_instances(player, &mut picks);
+        picks
+    }
+    /// `RTS3DScene::castRay` against one render object: the quick ray-sphere test,
+    /// then `HLodClass::Cast_Ray` over the top LOD. A mesh collides unless hidden,
+    /// hidden by its animation or blended (`Is_Alpha`: headlights and flashes), with
+    /// its current pose; a skin with its undeformed bone-space vertices at its own
+    /// transform; an oriented box with its bone, an aligned one along the world axes.
+    /// Returns the distance along `dir` (view space) to the nearest hit.
+    pub fn pick_distance(
+        &self,
+        player: &crate::playback::Playback,
+        source: &PickSource,
+        eye: [f32; 3],
+        dir: [f32; 3],
+    ) -> Option<f32> {
+        use rsage_assets::w3d::transform;
+        let (model, sample) = match source.model {
+            None => {
+                let index = self.actor_poses.iter().position(|p| p.id == source.id);
+                let sample = self
+                    .primary_anim
+                    .as_ref()
+                    .zip(index)
+                    .and_then(|(a, i)| a.samples.get(i).filter(|_| a.keys[i].is_some()));
+                (self.model.as_ref()?, sample)
+            }
+            Some(slot) => {
+                let m = &self.static_models[slot];
+                let base = m.unit.split(":@").next().unwrap_or(&m.unit);
+                let index = player
+                    .binding(base)
+                    .and_then(|b| b.tracks.iter().position(|t| t.id == source.id));
+                let sample = m
+                    .anim
+                    .as_ref()
+                    .zip(index)
+                    .and_then(|(a, i)| a.samples.get(i).filter(|_| a.keys[i].is_some()));
+                (&m.model, sample)
+            }
+        };
+        let r = source.rotation;
+        let place = |p: [f32; 3]| -> [f32; 3] {
+            let v = [p[0], p[2], p[1]];
+            std::array::from_fn(|k| {
+                r[0][k] * v[0] + r[1][k] * v[1] + r[2][k] * v[2] + source.position[k]
+            })
+        };
+        let (center, radius) = model.sphere;
+        let to = {
+            let c = place(center);
+            [c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]]
+        };
+        let along = to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2];
+        let length = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+        let along = along / length;
+        if radius * radius - (to[0] * to[0] + to[1] * to[1] + to[2] * to[2] - along * along) < 0.0 {
+            return None;
+        }
+        let bone = |bone: usize, rest: rsage_assets::w3d::Matrix| {
+            sample
+                .and_then(|(w, _)| w.transforms.get(bone).copied())
+                .unwrap_or(rest)
+        };
+        let shown =
+            |bone: usize| sample.is_none_or(|(w, _)| w.visibility.get(bone) != Some(&false));
+        let mut best: Option<f32> = None;
+        let mut hit = |t: [[f32; 3]; 3]| {
+            if let Some(d) = ray_triangle(eye, dir, t)
+                && best.is_none_or(|b| d < b)
+            {
+                best = Some(d);
+            }
+        };
+        for (i, mesh) in model.meshes.iter().enumerate() {
+            if (i < 32 && source.hidden >> i & 1 == 1)
+                || mesh.material.as_ref().is_some_and(crate::shadow::alpha)
+            {
+                continue;
+            }
+            let posed = sample.and_then(|(_, pose)| pose.meshes.get(i));
+            if posed.is_some_and(|m| !m.visible) || !shown(mesh.bone) {
+                continue;
+            }
+            let at = |v: usize| -> [f32; 3] {
+                match &mesh.skin_positions {
+                    Some(raw) => place(transform(
+                        bone(mesh.bone, model.mesh_rest[i]),
+                        raw[v],
+                        false,
+                    )),
+                    None => place(posed.map_or(mesh.positions[v], |m| m.positions[v])),
+                }
+            };
+            for tri in &mesh.triangles {
+                hit(tri.map(|v| at(v as usize)));
+            }
+        }
+        for b in &model.boxes {
+            if !shown(b.bone) {
+                continue;
+            }
+            let m = bone(b.bone, b.rest);
+            let (c, e) = (b.w3d.center, b.w3d.extent);
+            let center = place(transform(m, c, false));
+            // W3D_BOX_ATTRIBUTE_ORIENTED: OBBoxRenderObjClass turns with its bone;
+            // else AABoxRenderObjClass offsets the bone's translation only.
+            let axes: [[f32; 3]; 3] = if b.w3d.attributes & 1 != 0 {
+                std::array::from_fn(|a| {
+                    let mut unit = [0.0; 3];
+                    unit[a] = e[a];
+                    let v = place(transform(m, unit, true));
+                    let o = place([0.0; 3]);
+                    [v[0] - o[0], v[1] - o[1], v[2] - o[2]]
+                })
+            } else {
+                let world = place([m[0][3], m[1][3], m[2][3]]);
+                let center = [world[0] + c[0], world[1] + c[2], world[2] + c[1]];
+                for t in box_triangles(
+                    center,
+                    [[e[0], 0.0, 0.0], [0.0, e[2], 0.0], [0.0, 0.0, e[1]]],
+                ) {
+                    hit(t);
+                }
+                continue;
+            };
+            for t in box_triangles(center, axes) {
+                hit(t);
+            }
+        }
+        best
     }
     /// `instances` for this frame, reusing those of the last `update_actor_poses`.
     pub fn frame_instances(
@@ -2655,6 +2865,7 @@ impl View {
     fn unplaced_instances(
         &self,
         player: &crate::playback::Playback,
+        picks: &mut Vec<PickSource>,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
         let mut primary = vec![];
         let mut extra: Vec<Vec<Instance>> = vec![vec![]; self.static_models.len()];
@@ -2813,6 +3024,15 @@ impl View {
                 for &other in variants(module_key) {
                     let model = &self.static_models[other];
                     let shown = !hidden && slot == Some(other);
+                    if shown {
+                        picks.push(PickSource {
+                            id: actor.id,
+                            model: Some(other),
+                            hidden: 0,
+                            position: [p[0], FOOT + p[2] - offset, p[1]],
+                            rotation: view_rotation(s.transform),
+                        });
+                    }
                     if model.anim.is_some() || shown {
                         extra[other].push(Instance {
                             position: if shown {
@@ -2879,8 +3099,12 @@ impl View {
                     let key = format!("{}:ATTACH{k}{suffix}", s.key);
                     if let Some(&slot) = index.get(key.as_str()) {
                         extra[slot].push(instance);
+                        picks.push(PickSource::of(actor.id, Some(slot), &instance));
                     }
                 }
+            }
+            if primary_actor && !hidden && animated {
+                picks.push(PickSource::of(actor.id, None, &instance));
             }
             if primary_actor {
                 primary.push(Instance {
@@ -2899,6 +3123,9 @@ impl View {
                     if self.static_models[other_slot].anim.is_none() {
                         continue;
                     }
+                    if !hidden && !animated && slot == Some(other_slot) {
+                        picks.push(PickSource::of(actor.id, slot, &instance));
+                    }
                     extra[other_slot].push(Instance {
                         position: if hidden || animated || slot != Some(other_slot) {
                             [p[0], PARKED, p[1]]
@@ -2914,6 +3141,7 @@ impl View {
                     && let Some(slot) = slot
                 {
                     extra[slot].push(instance);
+                    picks.push(PickSource::of(actor.id, Some(slot), &instance));
                 }
             }
         }
@@ -4813,6 +5041,38 @@ impl Gpu {
 
 #[cfg(test)]
 mod tests {
+    /// Synthetic CollisionMath: a ray hits a triangle from either side within it,
+    /// and a box from outside at its near face.
+    #[test]
+    fn pick_rays_hit_two_sided_triangles_and_box_faces() {
+        let tri = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 2.0]];
+        assert_eq!(
+            super::ray_triangle([0.5, 3.0, 0.5], [0.0, -1.0, 0.0], tri),
+            Some(3.0)
+        );
+        assert_eq!(
+            super::ray_triangle([0.5, -2.0, 0.5], [0.0, 1.0, 0.0], tri),
+            Some(2.0)
+        );
+        assert_eq!(
+            super::ray_triangle([1.5, 3.0, 1.5], [0.0, -1.0, 0.0], tri),
+            None
+        );
+        assert_eq!(
+            super::ray_triangle([0.5, 3.0, 0.5], [0.0, 1.0, 0.0], tri),
+            None
+        );
+        let axes = [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]];
+        let nearest = |eye: [f32; 3], dir: [f32; 3]| {
+            super::box_triangles([10.0, 0.0, 0.0], axes)
+                .filter_map(|t| super::ray_triangle(eye, dir, t))
+                .reduce(f32::min)
+        };
+        assert_eq!(super::box_triangles([0.0; 3], axes).count(), 12);
+        assert_eq!(nearest([10.0, 10.0, 0.0], [0.0, -1.0, 0.0]), Some(8.0));
+        assert_eq!(nearest([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), Some(9.0));
+        assert_eq!(nearest([10.0, 10.0, 3.5], [0.0, -1.0, 0.0]), None);
+    }
     use super::*;
     #[test]
     fn fog_border_texels_are_shrouded_outside_the_cells() {

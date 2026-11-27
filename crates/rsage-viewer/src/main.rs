@@ -3849,6 +3849,85 @@ mod installed_team_preparation {
         }
         assert!(checked);
     }
+    /// Local integration: W3DView::pickDrawable tests the drawn geometry. A Ranger is
+    /// picked through its PICKBOX (an oriented box sub-object), narrower than the
+    /// footprint's 8-unit minimum; a Crusader through its hull and its barrel beyond
+    /// the hull; a click beside either falls to the ground.
+    #[test]
+    fn stock_picking_hits_drawn_geometry() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                object(900, "AmericaInfantryRanger", [1300.0, 760.0]),
+                object(901, "AmericaTankCrusader", [1400.0, 760.0]),
+            ],
+            "messages": [],
+        });
+        let (mut player, mut view) = super::prepare_value(vfs, scenario, "pick", false).unwrap();
+        for _ in 0..5 {
+            player.single_step();
+        }
+        view.update_actor_poses(&player).unwrap();
+        view.camera.set_look_at([1350.0, 760.0]);
+        view.update_fog(&player);
+        let core = player.world.core();
+        let at = |id: u32, offset: [f32; 3]| {
+            let p = core.object(id).unwrap().position;
+            let screen = view
+                .camera
+                .project([p[0] + offset[0], p[2] + offset[2], p[1] + offset[1]])
+                .unwrap();
+            crate::input::pick(&view, &player, screen)
+        };
+        let sources = view.pick_sources(&player);
+        // A ray straight down at an offset from the object: the drawn geometry's top.
+        let top = |id: u32, dx: f32, dy: f32| {
+            let p = core.object(id).unwrap().position;
+            let eye = [p[0] + dx, 500.0, p[1] + dy];
+            sources
+                .iter()
+                .filter(|s| s.id == id)
+                .filter_map(|s| view.pick_distance(&player, s, eye, [0.0, -1.0, 0.0]))
+                .reduce(f32::min)
+                .map(|d| 500.0 - d - crate::terrain::FOOT - p[2])
+        };
+        // The Ranger's PICKBOX: 9.7 by 13.1 wide, its top 17.5 above the ground.
+        let ranger = top(900, 0.0, 0.0).unwrap();
+        assert!((17.0..18.0).contains(&ranger), "{ranger}");
+        assert!(top(900, 4.0, 0.0).is_some() && top(900, 0.0, 6.0).is_some());
+        for (dx, dy) in [(8.0, 0.0), (-8.0, 0.0), (0.0, 8.0), (0.0, -8.0)] {
+            assert_eq!(top(900, dx, dy), None, "beside the Ranger at {dx} {dy}");
+        }
+        // The Crusader's hull under its turret, its barrel reaching 20 forward, and
+        // nothing beside it.
+        let hull = top(901, 0.0, 0.0).unwrap();
+        assert!((9.0..10.5).contains(&hull), "{hull}");
+        assert!(top(901, 20.0, 0.0).is_some(), "the barrel");
+        assert_eq!(top(901, 0.0, 12.0), None);
+        assert_eq!(top(901, -20.0, 0.0), None);
+        for id in [900, 901] {
+            assert_eq!(at(id, [0.0, 0.0, 4.0]), Some(crate::input::Pick::Actor(id)));
+            assert!(matches!(
+                at(id, [0.0, -30.0, 0.0]),
+                Some(crate::input::Pick::Ground(_))
+            ));
+        }
+    }
     /// Local integration: a stock Spy Drone's DynamicShroudClearingRangeUpdate shows
     /// every player its GridDecalTemplate as a ring of 30 additive decals while its
     /// vision grows: snapped to 23-unit cells and widening, then gone once the range

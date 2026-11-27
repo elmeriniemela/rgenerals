@@ -280,6 +280,20 @@ fn blended(material: &rsage_assets::w3d::Material) -> bool {
     }
 }
 
+/// `MeshClass::Load_W3D`'s `Is_Alpha` alone: some first-pass polygon blends (a
+/// source blend other than ONE or a nonzero destination blend) without alpha testing.
+pub fn alpha(material: &rsage_assets::w3d::Material) -> bool {
+    let used = |s: &[u8; 16]| s[12] != 1 && (s[3] != 0 || s[7] != 1);
+    if material.triangle_shader_ids.is_empty() {
+        used(&material.shader)
+    } else {
+        material
+            .triangle_shader_ids
+            .iter()
+            .any(|&i| used(&material.shaders[i]))
+    }
+}
+
 /// Per ThingTemplate index: its `Shadow = SHADOW_VOLUME` caster, from the template's
 /// draw model and ShadowSizeX (`W3DVolumetricShadowManager::addShadow`), shared per
 /// model and size.

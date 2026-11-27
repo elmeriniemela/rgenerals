@@ -319,10 +319,17 @@ fn under_construction(player: &Playback, id: u32) -> bool {
         .is_some_and(|s| s.under_construction)
 }
 
-/// The nearest visible selectable or structure object under the cursor, else the ground.
+/// `W3DView::pickDrawable`: the visible selectable or structure object whose drawn
+/// geometry the cursor ray hits first, else the ground. An object drawn without a
+/// loaded model takes its geometry footprint instead.
 pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
     let (eye, dir) = view.camera.ray(cursor);
     let core = player.world.core();
+    let mut sources: std::collections::HashMap<u32, Vec<crate::terrain::PickSource>> =
+        Default::default();
+    for s in view.pick_sources(player) {
+        sources.entry(s.id).or_default().push(s);
+    }
     let mut best: Option<(f32, u32)> = None;
     for o in core.objects() {
         let p = [o.position[0], o.position[2], o.position[1]];
@@ -334,6 +341,18 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
             || !(core.selectable(o.actor.id) || kind(player, o, "STRUCTURE"))
             || !crate::presentation::visible(player, view, o)
         {
+            continue;
+        }
+        if let Some(sources) = sources.get(&o.actor.id) {
+            let hit = sources
+                .iter()
+                .filter_map(|s| view.pick_distance(player, s, eye, dir))
+                .reduce(f32::min);
+            if let Some(t) = hit
+                && best.is_none_or(|(b, _)| t < b)
+            {
+                best = Some((t, o.actor.id));
+            }
             continue;
         }
         let entry = core.partition().and_then(|p| p.entry(o.actor.id));

@@ -23,7 +23,6 @@ player's commands or are presentation.
 
 | Gap | Original | Owner |
 |---|---|---|
-| W3D render-object picking (the viewer picks geometry footprints) | `W3DView::pickDrawable` | [VIEWER](VIEWER.md#input-path) |
 | The game shell: the shell map, War School advice, tooltips, chat, user maps | `Shell`, `MainMenu`, `SkirmishGameOptionsMenu` | [VIEWER](VIEWER.md#game-shell) |
 
 ## Presentation

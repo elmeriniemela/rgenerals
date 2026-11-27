@@ -409,12 +409,22 @@ at most ten seconds of game time behind until the game ends. Synthetic evidence:
 ## Input path
 
 Each input becomes an original GameMessage queued with `World::queue_message` on the
-current frame (D26); picking takes the visible selectable or structure object
-whose geometry footprint the camera ray enters first, and then the logical terrain. The
-footprint is a box turned by the object's angle (else a circle of the major radius),
-raised to the object's height, with each extent at least 8 units. Nearer objects, such
-as a tall building in front, take the click. The original's W3D render-object picking
-is not ported. The local player
+current frame (D26). Picking follows `W3DView::pickDrawable` and
+`RTS3DScene::castRay`: the visible selectable or structure object whose drawn render
+objects the camera ray hits first, else the logical terrain. Each render object (the
+condition model, its scaffold variant, further W3DModelDraw modules) passes the quick
+bounding-sphere test, then `HLodClass::Cast_Ray` tests the top LOD two-sided. A mesh
+collides in its current pose unless it is hidden, hidden by its animation or blended
+(`Is_Alpha`, as for headlights and muzzle flashes). A skin collides with its
+undeformed bone-space vertices at its own transform, so infantry are picked through
+their PICKBOX. An oriented box turns with its bone; an aligned one follows the world
+axes. Nearer objects, such as a tall building in front, take the click. An object
+rsage draws without a loaded model keeps a geometry footprint: a box turned by its
+angle (else a circle of the major radius), raised to its height, each extent at least
+8 units. Not ported: camera-aligned and oriented meshes (ALIGNED, ORIENTED) and the
+collision types themselves (the selectable and structure filters stand in for
+PICK_TYPE). `stock_picking_hits_drawn_geometry` (local integration) checks a Ranger's
+box and a Crusader's hull and barrel. The local player
 owns the first non-map object. The viewer keeps the session scenario (default
 `artifacts/sessions/session.json`, `--export` overrides) as the latest play-test only:
 it rewrites the file at start, every 10 s of game time, after a restart and on exit,
