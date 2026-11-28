@@ -2050,6 +2050,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 }
             }
             "ProjectileStreamUpdate" => ModuleData::ProjectileStream { tag },
+            "MissileLauncherBuildingUpdate" => ModuleData::MissileLauncher {
+                tag,
+                data: rsage_sim::objects::launcher::LauncherData {
+                    power: field_text(fields, "SpecialPowerTemplate").unwrap_or_default(),
+                    open: uint(fields, "DoorOpenTime", 0),
+                    wait_open: uint(fields, "DoorWaitOpenTime", 0),
+                    closing: uint(fields, "DoorCloseTime", 0),
+                },
+            },
             "EMPUpdate" => ModuleData::Emp {
                 tag,
                 data: rsage_sim::objects::emp::EmpData {

@@ -8,7 +8,7 @@ list. Rewrite this file when the following task changes.
 ## Outcome
 
 - `skirmish::faction_tech_tree_backlogs` lists nothing for the four China factions.
-  The modules to port are `HelixContain`, `MissileLauncherBuildingUpdate`, `NeutronMissileUpdate`,
+  The modules to port are `HelixContain`, `NeutronMissileUpdate`,
   `NeutronMissileSlowDeathBehavior`, `NeutronBlastBehavior` and
   `FirestormDynamicGeometryInfoUpdate`.
 - The China AI's script deltas run. A China AI-against-AI game, like

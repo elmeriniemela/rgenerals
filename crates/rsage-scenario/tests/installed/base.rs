@@ -858,3 +858,30 @@ fn china_cash_hack_steals_from_the_enemy() {
         ],
     }));
 }
+
+/// MissileLauncherBuildingUpdate: the Nuke Silo's door opens DoorOpenTime (8 s) before
+/// its 6-minute power is ready and stays open; firing waits DoorWaitOpenTime (2 s),
+/// then closes it over DoorCloseTime (8 s).
+#[test]
+fn nuke_silo_door_opens_before_its_missile_is_ready() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaNuclearMissileLauncher", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1600.0, 1600.0, 40.0]],
+            [3, 1, "ChinaPowerPlant", [1000.0, 700.0, 40.0]],
+        ],
+        "messages": [
+            [10850, 1, {"type": "do_special_power_at_location", "power": "SuperweaponNeutronMissile", "position": [1600.0, 1600.0, 40.0], "angle": 0.0, "source": 1}],
+        ],
+        "expect": [
+            {"tick": 10559, "object": 1, "see": "Closed until 8 s before the power is ready", "flags": []},
+            {"tick": 10561, "object": 1, "see": "then opening", "flags": ["DOOR_1_OPENING"]},
+            {"tick": 10800, "object": 1, "see": "until just before ready", "flags": ["DOOR_1_OPENING"]},
+            {"tick": 10801, "object": 1, "see": "open while the missile is ready", "flags": ["DOOR_1_WAITING_OPEN"]},
+            {"tick": 10852, "object": 1, "see": "Fired: waiting to close", "flags": ["DOOR_1_WAITING_TO_CLOSE"]},
+            {"tick": 10912, "object": 1, "see": "after DoorWaitOpenTime it closes", "flags": ["DOOR_1_CLOSING"]},
+            {"tick": 11200, "object": 1, "see": "closed after DoorCloseTime", "flags": []},
+        ],
+    }));
+}

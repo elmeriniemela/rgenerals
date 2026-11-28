@@ -413,8 +413,10 @@ impl World {
         if under_power || self.under_construction_site(id) || !usable {
             return;
         }
-        // initiateIntentToDoSpecialPower: recordSpecialPowerUsed.
+        // initiateIntentToDoSpecialPower: recordSpecialPowerUsed, and the
+        // SpecialPowerUpdateModules' intent (a launcher's door starts closing).
         self.academy_special_power(player, power);
+        self.missile_launcher_fired(id, power);
         // The Strategy Center's BattlePlanUpdate took the plan before this call.
         if self
             .object(id)

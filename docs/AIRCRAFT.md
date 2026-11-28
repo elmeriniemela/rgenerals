@@ -417,6 +417,18 @@ holds, if any. It counts as money earned. A disabled Command Center cannot fire 
 Evidence `base::china_cash_hack_steals_from_the_enemy`. Not ported: the red GUI:LoseCash
 text at the victim (the green GUI:AddCash floats above the Command Center).
 
+## Missile launcher doors
+
+`objects/launcher.rs` ports `MissileLauncherBuildingUpdate` on China's Nuke Silo. The
+door starts opening DoorOpenTime before its power's ready frame (`getReadyFrame`) and is
+open once the power is ready. Firing the power (`initiateIntentToDoSpecialPower`) holds it
+open for DoorWaitOpenTime, and then it closes over DoorCloseTime, or over half the time
+to the next ready frame if that is shorter. Each state sets its DOOR_1 model condition
+(OPENING, WAITING_OPEN, WAITING_TO_CLOSE, CLOSING). Like other updates, it does not run
+while the silo is disabled, including when it is underpowered. Evidence
+`base::nuke_silo_door_opens_before_its_missile_is_ready`. Not ported: the state FX, the
+open idle sound and the animation loop duration.
+
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's

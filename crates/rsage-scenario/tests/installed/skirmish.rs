@@ -282,7 +282,6 @@ FactionChina
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
       1 HelixContain
-      1 MissileLauncherBuildingUpdate
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
 FactionGLA
@@ -310,14 +309,12 @@ FactionAmericaAirForceGeneral
 FactionChinaTankGeneral
       2 FirestormDynamicGeometryInfoUpdate
       1 HelixContain
-      1 MissileLauncherBuildingUpdate
       1 NeutronBlastBehavior
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
 FactionChinaInfantryGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
-      2 MissileLauncherBuildingUpdate
       2 NeutronBlastBehavior
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
@@ -325,7 +322,6 @@ FactionChinaNukeGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
       1 HelixContain
-      1 MissileLauncherBuildingUpdate
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
 FactionGLAToxinGeneral

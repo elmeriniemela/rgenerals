@@ -40,6 +40,7 @@ pub mod cleanup;
 pub mod countermeasures;
 pub mod emp;
 mod height_die;
+pub mod launcher;
 mod leaflet;
 pub mod minefield;
 mod missile;
@@ -603,6 +604,11 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// MissileLauncherBuildingUpdate.
+    MissileLauncher {
+        tag: String,
+        data: launcher::LauncherData,
+    },
     /// EMPUpdate.
     Emp {
         tag: String,
@@ -799,6 +805,7 @@ impl ModuleData {
             | Self::Overcharge { tag, .. }
             | Self::ProjectileStream { tag }
             | Self::Emp { tag, .. }
+            | Self::MissileLauncher { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1597,6 +1604,8 @@ pub struct Object {
     /// LeafletDropBehavior's `m_startFrame`; EMPUpdate's creation frame.
     leaflet_start: u32,
     emp_start: Option<u32>,
+    /// MissileLauncherBuildingUpdate's door.
+    launcher: launcher::Launcher,
     /// `Object::m_formationID` (0 is NO_FORMATION_ID) and `m_formationOffset`.
     formation_id: u32,
     formation_offset: [f32; 2],
@@ -3389,6 +3398,7 @@ impl World {
             emp_until: 0,
             leaflet_start: 0,
             emp_start: None,
+            launcher: Default::default(),
             formation_id: 0,
             formation_offset: [0.0; 2],
             height_die: Default::default(),
@@ -6721,6 +6731,10 @@ impl World {
                 ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
                 ModuleData::ProjectileStream { .. } => self.update_projectile_stream(index),
                 ModuleData::Emp { data, .. } => self.update_emp(index, &data),
+                ModuleData::MissileLauncher { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_missile_launcher(index, &data)
+                }
                 ModuleData::PropagandaTower { ref data, .. } => {
                     let data = data.clone();
                     self.update_propaganda(index, &data)
@@ -9669,6 +9683,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::Minefield { data, .. } => update && data.virtual_mines > 0,
         ModuleData::ProjectileStream { .. } => update,
         ModuleData::Emp { data, .. } => update && data.radius.is_finite(),
+        ModuleData::MissileLauncher { data, .. } => update && !data.power.is_empty(),
         ModuleData::Overcharge { data, .. } => {
             update && data.drain.is_finite() && data.floor.is_finite()
         }
