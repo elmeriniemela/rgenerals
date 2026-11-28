@@ -65,6 +65,9 @@ pub struct SlowDeath {
     /// JetSlowDeathBehaviorModuleData extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jet: Option<Box<JetDeath>>,
+    /// BattleBusSlowDeathBehaviorModuleData extras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus: Option<Box<super::battle_bus::BusDeath>>,
     /// NeutronMissileSlowDeathBehavior's enabled blast waves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub neutron: Vec<super::neutron::NeutronWave>,

@@ -367,7 +367,8 @@ impl World {
         // reservable; with a door animation the unit waits for the open door, and the
         // finished entry keeps "overbuilding" until then.
         let (template, remaining) = (head.template, head.remaining());
-        if matches!(spec.exit, prod::Exit::None) {
+        // A spawn-point exit only takes SpawnBehavior's spawns here.
+        if matches!(spec.exit, prod::Exit::None | prod::Exit::SpawnPoint(_)) {
             return SLEEP_NONE;
         }
         for _ in 0..remaining {
@@ -574,7 +575,7 @@ impl World {
         let mover = self.mover(index);
         if let Some(mut rally) = self.queue_mut(producer).rally {
             match spec.exit {
-                prod::Exit::None | prod::Exit::Parking(_) => {}
+                prod::Exit::None | prod::Exit::Parking(_) | prod::Exit::SpawnPoint(_) => {}
                 prod::Exit::SupplyCenter => path.push(rally),
                 prod::Exit::Default | prod::Exit::Queue(_) => {
                     if let Some(mover) = mover.filter(|m| !m.airborne) {

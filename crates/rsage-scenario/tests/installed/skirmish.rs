@@ -207,6 +207,23 @@ fn usa_ai_fights_the_usa_ai() {
     }));
 }
 
+/// Two stock GLA AIs build up and raid each other for 48,000 frames: both Command
+/// Centers stand, damaged. The outcome moves with
+/// any change to combat; re-pin it from the current match when it does.
+#[test]
+fn gla_ai_fights_the_gla_ai() {
+    play(json!({
+        "map_objects": true,
+        // The four reports NEXT.md's task ports.
+        "allowed_boundaries": ["death: crate creation not ported", "ocl: nugget kind not ported", "ocl: nugget options not ported", "team: product GLAVehicleTechnical has unsupported movement"],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionGLA", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 4868.8115, "score": 138848},
+            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "GLACommandCenter", "player": 2, "health": 4108.579, "score": 128711},
+        ],
+    }));
+}
+
 /// Loss of the stock build-list's supply and production buildings triggers rebuilds.
 #[test]
 fn usa_ai_replaces_supply_and_production() {
@@ -280,14 +297,6 @@ const BACKLOGS: &str = r"
 FactionAmerica
 FactionChina
 FactionGLA
-      6 MobMemberSlavedUpdate
-      2 AnimationSteeringUpdate
-      1 BattleBusSlowDeathBehavior
-      1 CashBountyPower
-      1 DemoTrapUpdate
-      1 FireOCLAfterWeaponCooldownUpdate
-      1 RadiusDecalUpdate
-      1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
 FactionAmericaLaserGeneral
 FactionAmericaAirForceGeneral
@@ -295,32 +304,8 @@ FactionChinaTankGeneral
 FactionChinaInfantryGeneral
 FactionChinaNukeGeneral
 FactionGLAToxinGeneral
-      6 MobMemberSlavedUpdate
-      1 AnimationSteeringUpdate
-      1 BattleBusSlowDeathBehavior
-      1 CashBountyPower
-      1 DemoTrapUpdate
-      1 FireOCLAfterWeaponCooldownUpdate
-      1 RadiusDecalUpdate
-      1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
-      6 MobMemberSlavedUpdate
-      2 AnimationSteeringUpdate
-      1 BattleBusSlowDeathBehavior
-      1 CashBountyPower
-      1 DemoTrapUpdate
-      1 FireOCLAfterWeaponCooldownUpdate
-      1 RadiusDecalUpdate
-      1 SpawnPointProductionExitUpdate
 FactionGLAStealthGeneral
-      6 MobMemberSlavedUpdate
-      2 AnimationSteeringUpdate
-      1 BattleBusSlowDeathBehavior
-      1 CashBountyPower
-      1 DemoTrapUpdate
-      1 FireOCLAfterWeaponCooldownUpdate
-      1 RadiusDecalUpdate
-      1 SpawnPointProductionExitUpdate
 ";
 
 /// Determinism and saves: two USA AIs on Tournament Desert reach the same checksum
@@ -404,7 +389,7 @@ fn skirmish_music_scripts_follow_the_usa_playlist() {
 fn gla_stealth_general_starts_and_camo_nets_its_command_center() {
     play(json!({
         "map_objects": true,
-        "allowed_boundaries": ["module: CashBountyPower is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [
             {"player": 1, "template": "FactionGLAStealthGeneral", "start": 1},
             {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},

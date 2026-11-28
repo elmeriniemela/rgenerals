@@ -748,6 +748,9 @@ impl Binding {
                 if c.front_crushed {
                     flags.push("FRONTCRUSHED");
                 }
+                if c.second_life {
+                    flags.push("SECOND_LIFE");
+                }
                 if c.back_crushed {
                     flags.push("BACKCRUSHED");
                 }

@@ -530,6 +530,7 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| e.value.clone())
         };
+        let spawn_point = module("SpawnPointProductionExitUpdate");
         let (exit_kind, exit) = match (
             module("SupplyCenterProductionExitUpdate"),
             module("DefaultProductionExitUpdate"),
@@ -548,6 +549,17 @@ impl Store {
                     airborne: matches!(last(m, "AllowAirborneCreation"), Some(Value::Bool(true))),
                 };
                 (Exit::Queue(queue), m)
+            }
+            (None, None, None) if spawn_point.is_some() => {
+                let m = spawn_point.unwrap();
+                let prefix = match last(m, "SpawnPointBoneName") {
+                    Some(Value::Str(s)) => s,
+                    _ => String::new(),
+                };
+                (
+                    Exit::SpawnPoint(self.numbered_bones(vfs, name, &prefix, 10)?),
+                    m,
+                )
             }
             // ParkingPlaceBehavior as the exit (an airfield).
             (None, None, None) if module("ParkingPlaceBehavior").is_some() => {
@@ -899,6 +911,9 @@ impl Store {
                     max: crate::factory::uint(fields, "MaxDuration", 0),
                 },
                 "SpecialAbility" => rsage_sim::special_power::Kind::SpecialAbility,
+                "CashBountyPower" => rsage_sim::special_power::Kind::CashBounty {
+                    bounty: crate::factory::real(fields, "Bounty", 0.0),
+                },
                 "CashHackSpecialPower" => rsage_sim::special_power::Kind::CashHack {
                     amount: crate::factory::int(fields, "MoneyAmount", 0).max(0) as u32,
                     upgrades: fields
@@ -2118,6 +2133,7 @@ impl Store {
         spec.supersonic = self.move_spec_for(name, "SET_SUPERSONIC")?.map(Box::new);
         spec.sluggish = self.move_spec_for(name, "SET_SLUGGISH")?.map(Box::new);
         spec.freefall = self.move_spec_for(name, "SET_FREEFALL")?.map(Box::new);
+        spec.wander = self.move_spec_for(name, "SET_WANDER")?.map(Box::new);
         spec.upgraded = self
             .move_spec_for(name, "SET_NORMAL_UPGRADED")
             .ok()
@@ -2215,6 +2231,7 @@ impl Store {
             supersonic: None,
             sluggish: None,
             freefall: None,
+            wander: None,
         }))
     }
     /// One pristine bone position of the default model (`getPristineBonePositions`).
@@ -2567,6 +2584,36 @@ impl Store {
                 rsage_compat::numeric::atan2(m[1][0], m[0][0]),
             )
         }))
+    }
+    /// `Drawable::getPristineBonePositions(prefix, 1, ..., max)`: the default model's
+    /// PREFIX01.. bones up to the first missing one, as positions and Z rotations.
+    pub fn numbered_bones(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        prefix: &str,
+        max: usize,
+    ) -> Result<Vec<([f32; 3], f32)>> {
+        let Some(model) = self.default_model(name)? else {
+            return Ok(vec![]);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        let prefix = prefix.to_ascii_lowercase();
+        Ok((1..=max)
+            .map_while(|i| {
+                let m = bones
+                    .iter()
+                    .find(|(b, _)| *b == format!("{prefix}{i:02}"))?
+                    .1;
+                Some((
+                    [m[0][3], m[1][3], m[2][3]],
+                    rsage_compat::numeric::atan2(m[1][0], m[0][0]),
+                ))
+            })
+            .collect())
     }
     /// ChinookCombatDropState pristine RopeStart and RopeEnd transforms.
     pub fn rappel_bones(
@@ -3059,6 +3106,12 @@ impl Store {
             center_of_mass_offset: scalar("CenterOfMassOffset", 0.0)?,
             ground_stiffness: self.globals.ground_stiffness,
             no_collide_force: matches!(field("AllowCollideForce"), Some(Value::Bool(false))),
+            shock: [
+                scalar("ShockResistance", 0.0)?,
+                scalar("ShockMaxYaw", rsage_sim::physics::DEFAULT_SHOCK[1])?,
+                scalar("ShockMaxPitch", rsage_sim::physics::DEFAULT_SHOCK[2])?,
+                scalar("ShockMaxRoll", rsage_sim::physics::DEFAULT_SHOCK[3])?,
+            ],
         }))
     }
     /// GeometryInfo INI setters assign fields independently (changing Geometry

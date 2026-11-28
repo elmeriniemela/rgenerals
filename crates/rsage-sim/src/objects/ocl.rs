@@ -72,7 +72,12 @@ impl World {
     }
     /// `ObjectCreationList::create(ocl, source, NULL)`.
     pub(super) fn create_ocl(&mut self, name: &str, source: u32) {
-        self.create_nuggets(name, source, None);
+        self.create_nuggets(name, source, None, 0);
+    }
+    /// `ObjectCreationList::create(ocl, source, source, lifetimeFrames)`: a nonzero
+    /// lifetime overrides the created objects' LifetimeUpdate range.
+    pub(super) fn create_ocl_lifetime(&mut self, name: &str, source: u32, lifetime: u32) {
+        self.create_nuggets(name, source, None, lifetime);
     }
     /// `ObjectCreationList::create(ocl, source, primary, secondary, angle)`: created at
     /// `primary` aiming at `secondary`.
@@ -84,16 +89,22 @@ impl World {
         secondary: [f32; 3],
         angle: f32,
     ) {
-        self.create_nuggets(name, source, Some((primary, secondary, angle)));
+        self.create_nuggets(name, source, Some((primary, secondary, angle)), 0);
     }
-    fn create_nuggets(&mut self, name: &str, source: u32, at: Option<([f32; 3], [f32; 3], f32)>) {
+    fn create_nuggets(
+        &mut self,
+        name: &str,
+        source: u32,
+        at: Option<([f32; 3], [f32; 3], f32)>,
+        lifetime: u32,
+    ) {
         let Some(list) = self.retained.ocls.get(name).cloned() else {
             self.boundary(source, "ocl: list not prepared by the host");
             return;
         };
         for nugget in &list.nuggets {
             match nugget {
-                Nugget::Generic(g) => self.create_generic(g, source, at.map(|a| a.0)),
+                Nugget::Generic(g) => self.create_generic(g, source, at.map(|a| a.0), lifetime),
                 Nugget::DeliverPayload(d) => {
                     let origin = self.object(source).map_or([0.0; 3], |o| o.position);
                     let (primary, secondary) = at.map_or((origin, origin), |a| (a.0, a.1));
@@ -133,7 +144,7 @@ impl World {
             }
         }
     }
-    fn create_generic(&mut self, g: &Generic, source: u32, at: Option<[f32; 3]>) {
+    fn create_generic(&mut self, g: &Generic, source: u32, at: Option<[f32; 3]>, lifetime: u32) {
         let Some((mut mtx, orientation)) = self.transform_of(source) else {
             return;
         };
@@ -226,7 +237,7 @@ impl World {
                     .insert(chute, payload::Parachute::new(id, rates));
             }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
-            self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source);
+            self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source, lifetime);
             // ContainInsideSourceObject: into the source's contain, or stillborn.
             if g.contain_inside {
                 if self.valid_container_for(source, id, true) {
@@ -237,7 +248,16 @@ impl World {
             }
         }
         if let Some(chute) = container {
-            self.do_stuff_to_object(chute, None, g, position, &mtx, orientation, source);
+            self.do_stuff_to_object(
+                chute,
+                None,
+                g,
+                position,
+                &mtx,
+                orientation,
+                source,
+                lifetime,
+            );
         }
     }
     pub(super) fn lifetime_handle(&self, id: u32) -> Option<Handle> {
@@ -259,19 +279,22 @@ impl World {
         mtx: &Matrix,
         mut orientation: f32,
         source: u32,
+        lifetime: u32,
     ) {
         let now = self.tick;
         if let Some(index) = self.index(id) {
             self.objects[index].as_mut().unwrap().producer = source;
         }
-        if g.max_frames > 0
+        // A passed-in lifetime overrides the nugget's MinLifetime/MaxLifetime.
+        let (min, max) = if lifetime > 0 {
+            (lifetime, lifetime)
+        } else {
+            (g.min_frames, g.max_frames)
+        };
+        if max > 0
             && let Some(handle) = self.lifetime_handle(id)
         {
-            let delay = (self
-                .random
-                .logic
-                .int(g.min_frames as i32, g.max_frames as i32) as u32)
-                .max(1);
+            let delay = (self.random.logic.int(min as i32, max as i32) as u32).max(1);
             self.scheduler.set_wake_delay(handle, now, delay);
         }
         if let Some(model) = model {
@@ -588,6 +611,7 @@ mod tests {
                 allow_bounce: false,
                 kill_when_resting: false,
                 pitch_roll_yaw_factor: 1.0,
+                shock: crate::physics::DEFAULT_SHOCK,
                 center_of_mass_offset: 0.0,
                 ground_stiffness: 0.5,
                 no_collide_force: false,

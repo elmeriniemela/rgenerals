@@ -2605,6 +2605,7 @@ mod tests {
                 allow_bounce: false,
                 kill_when_resting: false,
                 pitch_roll_yaw_factor: 2.0,
+                shock: crate::physics::DEFAULT_SHOCK,
                 center_of_mass_offset: 0.0,
                 ground_stiffness: 0.5,
                 no_collide_force: false,

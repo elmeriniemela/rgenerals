@@ -15,6 +15,9 @@ pub enum Exit {
     Queue(QueueExit),
     /// ParkingPlaceBehavior (an airfield): helipad and parking spaces.
     Parking(Box<ParkingSpec>),
+    /// SpawnPointProductionExitUpdate: the SpawnPointBoneName01.. pristine bones (model
+    /// space, Z rotations), where SpawnBehavior's spawns stand held.
+    SpawnPoint(Vec<([f32; 3], f32)>),
     /// No exit module: the producer only researches upgrades.
     None,
 }

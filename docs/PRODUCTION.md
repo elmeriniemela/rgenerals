@@ -191,6 +191,16 @@ whose riders start hacking on entry. Not ported: the floating cash text and soun
 Stinger Sites, Tunnel Networks and Angry Mobs keep `SpawnNumber` units: `SpawnBehavior::update` polls
 every 15 frames, creates one spawn per due replacement time and cycles `SpawnTemplateName`s. A dead
 member schedules a replacement after `SpawnReplaceDelay`; `AggregateHealth` destroys a parent with no
-members; `SpawnedRequireSpawner` members die with it. Slaves follow through `SlavedUpdate`. Subset:
-a parent without a production exit stands its spawns in a ring (spawn point bones and budding are not
-read), and `MobMemberSlavedUpdate` and orphan reclaiming are not ported.
+members; `SpawnedRequireSpawner` members die with it. Slaves follow through `SlavedUpdate`
+(an Angry Mob's through `MobMemberSlavedUpdate`, [ATTACK](ATTACK.md#angry-mob)).
+
+`SpawnPointProductionExitUpdate` (the Stinger Site) is the parent's exit. Its
+`reserveDoorForExit` forgets occupiers that no longer exist and offers the first free
+SpawnPointBoneName01.. pristine bone (at most ten); with none free, no spawn is made.
+`exitObjectViaDoor` puts the spawn on that bone at ground height, facing the parent's
+angle plus the bone's Z rotation, and holds it there (DISABLED_HELD) until its master
+dies. It takes no produced units. Evidence
+`abilities::gla_stinger_site_soldiers_stand_on_their_spawn_points`.
+
+Subset: a parent without a production exit stands its spawns in a ring. Budding and
+orphan reclaiming are not ported.

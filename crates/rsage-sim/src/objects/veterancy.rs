@@ -75,7 +75,7 @@ impl World {
         }
     }
     /// `Object::scoreTheKill`: the victim's loss and the killer's kill on their score
-    /// keepers, then skill points and experience (no bounty is ported).
+    /// keepers, then skill points, the cash bounty and experience.
     pub(super) fn score_the_kill(&mut self, killer: u32, victim: usize) {
         let Some(k) = self.index(killer) else { return };
         let v = self.objects[victim].as_ref().unwrap();
@@ -103,8 +103,9 @@ impl World {
         let level = usize::from(v.level);
         let value = experience.map_or(0, |e| e.value[level]);
         let skill = experience.map_or(0, |e| e.skill(level));
-        self.add_experience_points(k, value, true);
         self.add_skill_points_for_kill(killer_player, skill);
+        self.bounty_for_kill(killer, victim);
+        self.add_experience_points(k, value, true);
     }
     /// `ExperienceTracker::addExperiencePoints`; a live experience sink gets the gain
     /// times this tracker's scalar instead.

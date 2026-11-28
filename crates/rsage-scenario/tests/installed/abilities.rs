@@ -193,6 +193,176 @@ fn gla_car_bomb_and_hijacker() {
     }));
 }
 
+/// An Angry Mob's nexus spawns its ten members; they follow it (MobMemberSlavedUpdate
+/// catches up to the nexus) and, told to attack, take the order on and kill an enemy
+/// Ranger. The nexus's health is the members' share of ten whole members.
+#[test]
+fn gla_angry_mob_follows_and_attacks() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryAngryMobNexus", [1000, 1000, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1450, 1100, 40.0]],
+        ],
+        "messages": [
+            [100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [101, 1, {"type": "do_move_to", "position": [1250, 1000, 40.0]}],
+            [700, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 99, "object": 3, "see": "A member stands by the nexus", "unit": "GLAInfantryAngryMobPistol01", "near": [1000, 1000], "within": 40},
+            {"tick": 650, "object": 3, "see": "It followed the nexus", "near": [1250, 1000], "within": 60},
+            {"tick": 1000, "object": 1, "see": "The nexus's health fell with a lost member", "health": 87999.12},
+            {"tick": 1600, "object": 2, "see": "The mob killed the Ranger", "removed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// With Cash Bounty 1 bought, each Ranger the GLA Rebels kill pays 5% of its $225 cost,
+/// rounded up (`Player::doBountyForKill`), and the player keeps the highest bounty of
+/// its Command Center's CashBountyPower modules whose sciences it has.
+#[test]
+fn gla_cash_bounty() {
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLACommandCenter", [700, 700, 40.0]],
+            [901, 1, "GLAInfantryRebel", [1000, 1000, 40.0]],
+            [902, 1, "GLAInfantryRebel", [1010, 1000, 40.0]],
+            [903, 1, "GLAInfantryRebel", [1020, 1000, 40.0]],
+            [904, 2, "AmericaInfantryRanger", [1010, 1100, 40.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [{
+            "name": "Promote", "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[{"type": "true"}]],
+            "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 3}],
+            "false_actions": [],
+        }], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_CashBounty1"}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 904, "see": "The Ranger is dead", "removed": true},
+            {"tick": 600, "object": 901, "see": "The kill paid 5% of $225, rounded up", "money": 12},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// A proximity-fused demo trap blows up under a Ranger walking past it. One switched to
+/// its manual slot lets another Ranger pass, then goes off when ordered to detonate
+/// (DemoTrapUpdate's weapon slots are its modes).
+#[test]
+fn gla_demo_traps() {
+    play(json!({
+        "objects": [
+            [1, 1, "Demo_GLADemoTrap", [1200, 1000, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1200, 800, 40.0]],
+            [3, 1, "Demo_GLADemoTrap", [1600, 1000, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [1600, 800, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [2, 1, {"type": "switch_weapons", "slot": 2}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [4, 2, {"type": "do_move_to", "position": [1200, 1200, 40.0]}],
+            [5, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [6, 2, {"type": "do_move_to", "position": [1600, 1200, 40.0]}],
+            [400, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [401, 1, {"type": "switch_weapons", "slot": 0}],
+        ],
+        "expect": [
+            {"tick": 399, "object": 1, "see": "The proximity trap went off", "removed": true},
+            {"tick": 399, "object": 2, "see": "under the first Ranger", "dead": true},
+            {"tick": 399, "object": 3, "see": "The manual trap waits", "dead": false},
+            {"tick": 399, "object": 4, "see": "and the second Ranger walks past it", "dead": false, "health": 180},
+            {"tick": 410, "object": 3, "see": "Ordered to detonate, it went off", "dead": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// The Toxin Tractor contaminates the ground: once its spray stops, a poison field
+/// stays for ten seconds per second of spraying (FireOCLAfterWeaponCooldownUpdate).
+#[test]
+fn gla_toxin_tractor_leaves_a_poison_field() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAVehicleToxinTruck", [1000, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_weapon_at_location", "slot": 1, "position": [1010.0, 1000.0, 40.0], "max_shots": 2147483647}],
+            [90, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 89, "object": 1, "see": "The tractor sprays the ground", "slot": 1, "shots": 15},
+            {"tick": 94, "object": 17, "see": "Until its spray lapses there is no field", "removed": true},
+            {"tick": 96, "object": 17, "see": "then one forms under the tractor", "unit": "PoisonFieldMedium", "near": [1005, 1005], "within": 2},
+            {"tick": 990, "object": 17, "see": "Three seconds of spraying leave it for thirty", "unit": "PoisonFieldMedium"},
+            {"tick": 1000, "object": 17, "see": "and then it is gone", "removed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// The Stinger Site's soldiers stand on its SpawnPoint bones and stay there
+/// (SpawnPointProductionExitUpdate) instead of walking out of it.
+#[test]
+fn gla_stinger_site_soldiers_stand_on_their_spawn_points() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAStingerSite", [1000, 1000, 40.0]],
+        ],
+        "expect": [
+            {"tick": 30, "object": 2, "see": "One soldier stands on SpawnPoint01", "unit": "GLAInfantryStingerSoldier", "near": [1014, 1007], "within": 1},
+            {"tick": 30, "object": 3, "see": "one on SpawnPoint02", "unit": "GLAInfantryStingerSoldier", "near": [985, 1000], "within": 1},
+            {"tick": 30, "object": 4, "see": "and one on SpawnPoint03", "unit": "GLAInfantryStingerSoldier", "near": [1007, 985], "within": 1},
+            {"tick": 300, "object": 2, "see": "and they stay put", "state": "AI_IDLE", "near": [1014, 1007], "within": 1},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// A Battle Bus "killed" the first time is thrown into the air with its passengers
+/// hurt, lands as a held hulk with its second life's health, and dies once it has
+/// been empty for a second (BattleBusSlowDeathBehavior through UndeadBody).
+#[test]
+fn gla_battle_bus_second_life() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAVehicleBattleBus", [1000, 1000, 40.0]],
+            [2, 1, "GLAInfantryRebel", [1000, 960, 40.0]],
+            [3, 1, "GLAInfantryRebel", [1010, 960, 40.0]],
+            [4, 2, "AmericaTankCrusader", [1300, 1000, 40.0]],
+            [5, 2, "AmericaTankCrusader", [1300, 1040, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [60, 2, {"type": "create_selected_group", "new_group": true, "objects": [4, 5]}],
+            [61, 2, {"type": "do_attack_object", "target": 1}],
+            [410, 2, {"type": "do_move_to", "position": [2200, 1000, 40.0]}],
+            [520, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [521, 1, {"type": "do_move_to", "position": [800, 1000, 40.0]}],
+            [600, 1, {"type": "evacuate"}],
+        ],
+        "expect": [
+            {"tick": 405, "object": 1, "see": "The bus is down to its last hit points", "health": 22, "near": [1000, 1000], "within": 1},
+            {"tick": 420, "object": 1, "see": "then flies up on its second life", "health": 650, "altitude": 27.5},
+            {"tick": 420, "object": 2, "see": "and its passengers lost half their health", "health": 60, "inside": 1},
+            {"tick": 480, "object": 1, "see": "It lands, taking a little fall damage", "health": 646.29443, "altitude": 0},
+            {"tick": 590, "object": 1, "see": "The hulk is held where it landed", "near": [1000, 1000], "within": 1, "dead": false},
+            {"tick": 654, "object": 1, "see": "Empty, it holds out briefly", "dead": false},
+            {"tick": 660, "object": 1, "see": "then dies", "dead": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15

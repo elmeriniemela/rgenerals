@@ -35,6 +35,8 @@ pub struct Inputs {
     /// (a mover that turns to aim); `None` keeps the explicit fixture angle.
     pub orientation: Option<f32>,
     pub weapon_status: WeaponStatus,
+    /// The current weapon slot (`m_curWeapon`).
+    pub slot: usize,
 }
 /// Providers are consulted at each callback; production contexts resolve IDs in a world.
 pub trait Context {
@@ -70,7 +72,8 @@ pub struct Attack {
     set_locomotor: bool,
     firing: bool,
     mobile: bool,
-    turreted: bool,
+    /// The weapon slots on a turret that can turn (`getWhichTurretForCurWeapon`).
+    turreted: u8,
     /// AIAttackState's m_follow (AIGuardAttackAggressorState's attack).
     follow: bool,
     approach: Approach,
@@ -83,7 +86,7 @@ struct Bound<'a, 'm, 'c, C: Context> {
     shot: bool,
     approach: &'a mut Approach,
     mobile: Option<&'a mut Mobile<'m, 'c>>,
-    turreted: bool,
+    turreted: u8,
     /// The immobile graph: CHASE is a FailureState.
     immobile: bool,
     follow: bool,
@@ -133,12 +136,12 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             return sm::FAILURE;
         }
         if state == AIM {
-            if self.turreted {
-                // AIAttackAimAtTargetState delegates a turning turret's aim/fire
-                // to TurretAI and deliberately never succeeds itself.
+            let inputs = self.context.inputs();
+            if self.turreted & (1 << inputs.slot) != 0 {
+                // AIAttackAimAtTargetState delegates aim/fire of a weapon on a
+                // turning turret to TurretAI and deliberately never succeeds itself.
                 return sm::CONTINUE;
             }
-            let inputs = self.context.inputs();
             let aim_delta = inputs.aim_delta.max(0.035);
             if let Some(m) = self.mobile.as_deref_mut()
                 && !m.target.turn_in_place
@@ -244,7 +247,7 @@ impl Default for Attack {
             set_locomotor: false,
             firing: false,
             mobile: false,
-            turreted: false,
+            turreted: 0,
             follow: false,
             approach: Approach::default(),
         }
@@ -307,7 +310,7 @@ impl Attack {
             set_locomotor: false,
             firing: false,
             mobile: true,
-            turreted: false,
+            turreted: 0,
             follow: false,
             approach: Approach::default(),
         }
@@ -315,8 +318,9 @@ impl Attack {
     pub fn is_mobile(&self) -> bool {
         self.mobile
     }
-    pub fn set_turreted(&mut self) {
-        self.turreted = true;
+    /// A turning turret controls weapon slots `slots`.
+    pub fn set_turreted(&mut self, slots: u8) {
+        self.turreted |= slots;
     }
     /// The entered AIAttackState's follow flag.
     pub fn set_follow(&mut self, follow: bool) {

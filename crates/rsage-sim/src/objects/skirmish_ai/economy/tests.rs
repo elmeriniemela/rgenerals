@@ -130,6 +130,7 @@ fn world() -> World {
                     earned: 0,
                     radar_disabled: false,
                     sabotaged_until: 0,
+                    cash_bounty: 0.0,
                 },
             )]
             .into(),
@@ -181,6 +182,7 @@ fn world() -> World {
         upgraded: None,
         panic: None,
         freefall: None,
+        wander: None,
         supersonic: None,
         sluggish: None,
     };

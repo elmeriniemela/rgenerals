@@ -61,6 +61,7 @@ impl World {
     /// startSlavedEffects, shared by ObjectCreationList and SpawnBehavior.
     pub(super) fn enslave(&mut self, id: u32, master: u32) {
         let Some(index) = self.index(id) else { return };
+        self.enslave_mob_member(index, master);
         let o = self.objects[index].as_ref().unwrap();
         let data = o.modules.iter().find_map(|m| match m {
             ModuleData::Slaved { data, .. } => Some(*data),
@@ -228,6 +229,15 @@ impl World {
         };
         crate::geometry::boundary_distance(from, to, radius, 0.0).0
     }
+    /// `SlavedUpdate::stopSlavedEffects` (`onSlaverDie`): no master or guard offset,
+    /// selectable again and no longer DISABLED_HELD.
+    pub(super) fn stop_slaved_effects(&mut self, index: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.slaver = None;
+        o.slave.offset = [0.0; 3];
+        o.unselectable = false;
+        o.held = false;
+    }
     pub(super) fn update_slaved(&mut self, index: usize, slot: usize) -> u32 {
         let o = self.objects[index].as_mut().unwrap();
         o.slave.wait = o.slave.wait.saturating_sub(1);
@@ -254,12 +264,8 @@ impl World {
             .object(master)
             .filter(|m| !Self::effectively_dead(m) && !m.unmanned)
         else {
-            let o = self.objects[index].as_mut().unwrap();
-            o.slaver = None;
-            o.slave.offset = [0.0; 3];
-            o.unselectable = false;
-            o.held = false;
-            o.unmanned = true;
+            self.stop_slaved_effects(index);
+            self.objects[index].as_mut().unwrap().unmanned = true;
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
             });

@@ -152,6 +152,11 @@ impl World {
                 })
                 .collect();
         }
+        if data.aggregate {
+            self.aggregate_spawn_states(index, slot, data.number);
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        let state = o.spawn_states.entry(slot).or_default();
         if now < state.next_check {
             return SLEEP_NONE;
         }
@@ -191,11 +196,13 @@ impl World {
             .entry(slot)
             .or_default()
     }
-    /// `SpawnBehavior::createSpawn`. The parent's exit bones are not read: without a
-    /// production exit the spawn stands around the parent at SpawnPoint distance.
+    /// `SpawnBehavior::createSpawn` through the parent's exit: a SpawnPoint exit's
+    /// first free bone (held there), a Default or SupplyCenter exit, and otherwise
+    /// (no exit module) a ring around the parent.
     fn create_spawn(&mut self, index: usize, slot: usize, data: &SpawnData) -> bool {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, template, center) = (o.actor.id, o.actor.player, o.template, o.position);
+        let angle = o.angle;
         // A world without movement (the factory census) creates nothing.
         if !self.movement_enabled {
             return false;
@@ -213,6 +220,25 @@ impl World {
             .as_ref()
             .and_then(|p| p.specs[template].clone());
         let spawned = match spec {
+            Some(crate::production::Spec {
+                exit: crate::production::Exit::SpawnPoint(points),
+                ..
+            }) => {
+                let Some(spot) = self.reserve_spawn_point(index, points.len()) else {
+                    return false;
+                };
+                let (bone, bone_angle) = points[spot];
+                let mut at = crate::supply::to_world(center, angle, bone);
+                at[2] = self.ground_height(at[0], at[1]);
+                let spawned = self.new_payload_object(name, player, at, angle + bone_angle);
+                if let Some(c) = spawned.and_then(|s| self.index(s)) {
+                    // "You are stuck here, little man": DISABLED_HELD.
+                    self.objects[c].as_mut().unwrap().held = true;
+                    self.objects[index].as_mut().unwrap().spawn_point_occupiers[spot] =
+                        spawned.unwrap();
+                }
+                spawned
+            }
             Some(spec)
                 if matches!(
                     spec.exit,
@@ -254,6 +280,22 @@ impl World {
             state.one_shot_left = state.one_shot_left.saturating_sub(1);
         }
         true
+    }
+    /// `SpawnPointProductionExitUpdate::reserveDoorForExit`: forget occupiers that no
+    /// longer exist, then the first free spawn point (`exitObjectViaDoor` takes the
+    /// same one).
+    fn reserve_spawn_point(&mut self, index: usize, count: usize) -> Option<usize> {
+        let mut occupiers =
+            std::mem::take(&mut self.objects[index].as_mut().unwrap().spawn_point_occupiers);
+        occupiers.resize(count, 0);
+        for o in &mut occupiers {
+            if *o != 0 && self.object(*o).is_none() {
+                *o = 0;
+            }
+        }
+        let free = occupiers.iter().position(|&o| o == 0);
+        self.objects[index].as_mut().unwrap().spawn_point_occupiers = occupiers;
+        free
     }
     /// `SpawnBehavior::onSpawnDeath`, called for the dying object's producer.
     pub(super) fn spawn_member_died(&mut self, index: usize) {
@@ -309,6 +351,8 @@ impl World {
             let members = self.spawn_state(index, slot).members.clone();
             for member in members {
                 if let Some(c) = self.index(member) {
+                    // SlavedUpdateInterface::onSlaverDie.
+                    self.free_mob_member(c);
                     self.objects[c].as_mut().unwrap().producer = 0;
                     if require {
                         self.kill_object(member);

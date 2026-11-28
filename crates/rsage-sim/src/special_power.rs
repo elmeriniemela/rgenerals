@@ -63,6 +63,8 @@ pub enum CreateLocation {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Kind {
+    /// `CashBountyPower`: Bounty (parsePercentToReal) of a killed enemy's build cost.
+    CashBounty { bounty: f32 },
     /// `OCLSpecialPower`: the default list, science upgrades of it and where it starts.
     Ocl {
         ocl: String,

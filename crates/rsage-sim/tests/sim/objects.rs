@@ -926,6 +926,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         allow_bounce: false,
         kill_when_resting: false,
         pitch_roll_yaw_factor: 2.0,
+        shock: rsage_sim::physics::DEFAULT_SHOCK,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
         no_collide_force: false,
@@ -974,6 +975,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         freefall: None,
         supersonic: None,
         sluggish: None,
+        wander: None,
     });
     if group {
         w.set_group_config(GroupConfig {
@@ -1390,6 +1392,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         heli: None,
         jet: None,
         neutron: vec![],
+        bus: None,
     }
 }
 #[test]
@@ -1808,6 +1811,7 @@ fn falling_bodies_take_falling_damage_on_landing() {
         allow_bounce: false,
         kill_when_resting: false,
         pitch_roll_yaw_factor: 2.0,
+        shock: rsage_sim::physics::DEFAULT_SHOCK,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
         no_collide_force: false,

@@ -372,6 +372,10 @@ impl Turret {
     pub fn controls(&self, slot: usize) -> bool {
         self.data.controlled_slots & (1 << slot) != 0
     }
+    /// ControlledWeaponSlots as a slot mask.
+    pub fn controlled_slots(&self) -> u8 {
+        self.data.controlled_slots
+    }
     /// `getTurretTurnRate() != 0`.
     pub fn turns(&self) -> bool {
         self.data.turn_rate != 0.0

@@ -171,13 +171,18 @@ pub fn load_weapon_set(
             .is_some_and(|e| matches!(e.value, Value::Bool(true))),
         excluded_modules: declared_behaviors(catalog, unit),
     };
-    // Other slots fire too when their whole weapon is in the ported subset; otherwise
-    // they only take part in weapon choice.
+    // Other slots fire too when their whole weapon is in the ported subset and deals
+    // damage (a spray's is secondary radius damage only); otherwise they only take
+    // part in weapon choice.
     for (slot, name) in &others {
         let mut w = blank_weapon(name);
         if apply_weapon(&one("Weapon", name)?, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
-            && w.damage > 0.0
+            && (w.damage > 0.0
+                || w.projectile
+                    .as_ref()
+                    .or(w.blast.as_ref())
+                    .is_some_and(|p| p.secondary_damage > 0.0))
         {
             d.slots[*slot] = Some(w);
         }

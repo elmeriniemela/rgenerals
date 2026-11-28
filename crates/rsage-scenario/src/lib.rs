@@ -527,6 +527,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                             );
                             wanted.extend(h.final_rubble.iter().cloned());
                         }
+                        if let Some(b) = &data.bus {
+                            names.extend([&b.ocl_start, &b.ocl_hit_ground].into_iter().flatten());
+                        }
                         if let Some(j) = &data.jet {
                             names.extend(
                                 [
@@ -558,6 +561,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         air.iter().chain(ground).collect()
                     }
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::CooldownOcl { data, .. } => {
+                        data.ocl.iter().collect()
+                    }
                     rsage_sim::objects::ModuleData::Minefield { data, .. } => {
                         data.ocl.iter().collect()
                     }
@@ -1159,6 +1165,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::SlowDeath { data, .. } if data.jet.is_some() => {
                     ("JetSlowDeathBehavior", true)
                 }
+                ModuleData::SlowDeath { data, .. } if data.bus.is_some() => {
+                    ("BattleBusSlowDeathBehavior", true)
+                }
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::CrateDie { .. } => ("CreateCrateDie", true),
@@ -1186,6 +1195,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::NeutronMissile { .. } => ("NeutronMissileUpdate", true),
                 ModuleData::Firestorm { .. } => ("FirestormDynamicGeometryInfoUpdate", true),
                 ModuleData::Hijacker { .. } => ("HijackerUpdate", true),
+                ModuleData::MobMember { .. } => ("MobMemberSlavedUpdate", true),
+                ModuleData::DemoTrap { .. } => ("DemoTrapUpdate", true),
+                ModuleData::CooldownOcl { .. } => ("FireOCLAfterWeaponCooldownUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),

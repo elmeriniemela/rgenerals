@@ -18,12 +18,15 @@ use std::sync::Arc;
 
 pub mod ability;
 mod assault;
+pub mod battle_bus;
 mod button_hunt;
 mod collide;
 mod command;
 mod construction;
 mod contain;
+pub mod cooldown_ocl;
 pub mod death;
+pub mod demo_trap;
 pub mod deploy;
 mod deposit;
 mod group;
@@ -46,6 +49,7 @@ pub mod launcher;
 mod leaflet;
 pub mod minefield;
 mod missile;
+pub mod mob;
 pub mod neutron;
 mod ocl;
 pub mod overcharge;
@@ -607,6 +611,21 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// DemoTrapUpdate.
+    /// FireOCLAfterWeaponCooldownUpdate.
+    CooldownOcl {
+        tag: String,
+        data: cooldown_ocl::CooldownOclData,
+    },
+    DemoTrap {
+        tag: String,
+        data: demo_trap::DemoTrapData,
+    },
+    /// MobMemberSlavedUpdate: an Angry Mob member.
+    MobMember {
+        tag: String,
+        data: mob::MobData,
+    },
     /// HijackerUpdate: ParachuteName for an airborne vehicle's Hijacker.
     Hijacker {
         tag: String,
@@ -833,6 +852,9 @@ impl ModuleData {
             | Self::NeutronMissile { tag, .. }
             | Self::Firestorm { tag, .. }
             | Self::Hijacker { tag, .. }
+            | Self::MobMember { tag, .. }
+            | Self::DemoTrap { tag, .. }
+            | Self::CooldownOcl { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1526,6 +1548,9 @@ pub struct Conditions {
     /// EXPLODED_BOUNCING once it touched the ground (true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exploded: Option<bool>,
+    /// MODELCONDITION_SECOND_LIFE: the landed Battle Bus hulk.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_life: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -1655,6 +1680,17 @@ pub struct Object {
     hijacked: bool,
     /// HijackerUpdate's vehicle while riding in it.
     hijack: Option<hijack::Hijack>,
+    /// MobMemberSlavedUpdate's state.
+    mob: Option<mob::Member>,
+    /// DemoTrapUpdate's state.
+    demo_trap: demo_trap::DemoTrap,
+    /// BattleBusSlowDeathBehavior's first-death and empty-hulk state.
+    bus: Option<battle_bus::Bus>,
+    /// UndeadBody's second life began in this hit (the damage dealt): `finish_hit`
+    /// runs startSecondLife's slow-death roll with the death type.
+    second_life_pending: Option<f32>,
+    /// Each FireOCLAfterWeaponCooldownUpdate's state, by module slot.
+    cooldown_ocl: BTreeMap<usize, cooldown_ocl::CooldownOcl>,
     /// BunkerBusterBehavior's m_victimID.
     bunker_victim: Option<u32>,
     /// DynamicShroudClearingRangeUpdate's countdowns and ranges.
@@ -1788,6 +1824,8 @@ pub struct Object {
     /// AutoFindHealingUpdate::m_nextScanFrames.
     heal_scan: u32,
     spawn_states: BTreeMap<usize, spawn::State>,
+    /// SpawnPointProductionExitUpdate's m_spawnPointOccupier (0 = free).
+    spawn_point_occupiers: Vec<u32>,
     /// DISABLED_HELD and `m_containedBy` (a transport rider), `m_containedByFrame`,
     /// and WEAPONBONUSCONDITION_GARRISONED.
     held: bool,
@@ -2445,6 +2483,9 @@ pub struct MoveSpec {
     /// SET_FREEFALL (an unopened parachute).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freefall: Option<Box<MoveSpec>>,
+    /// SET_WANDER (Angry Mob members while ahead of their nexus).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wander: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -3455,6 +3496,11 @@ impl World {
             car_bomb: false,
             hijacked: false,
             hijack: None,
+            mob: None,
+            demo_trap: Default::default(),
+            cooldown_ocl: BTreeMap::new(),
+            bus: None,
+            second_life_pending: None,
             dynamic_shroud: specs.iter().find_map(|m| match &m.data {
                 ModuleData::DynamicShroud { data, .. } => {
                     Some(shroud::DynamicShroud::new(data, self.tick))
@@ -3555,6 +3601,7 @@ impl World {
             heal_soonest: BTreeMap::new(),
             heal_scan: 0,
             spawn_states: BTreeMap::new(),
+            spawn_point_occupiers: Vec::new(),
             held: false,
             contained_by: None,
             contained_frame: 0,
@@ -3616,6 +3663,27 @@ impl World {
             }
         }
         self.battle_plan_new_object(index as usize);
+        if self.objects[index as usize]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::MobMember { .. }))
+        {
+            self.create_mob_member(index as usize);
+        }
+        let trap = self.objects[index as usize]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::DemoTrap { data, .. } => Some(data.clone()),
+                _ => None,
+            });
+        if let Some(data) = trap {
+            self.create_demo_trap(index as usize, &data);
+        }
         self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
@@ -4209,6 +4277,7 @@ impl World {
             LOCOMOTORSET_SUPERSONIC => normal.supersonic.as_deref().cloned(),
             LOCOMOTORSET_SLUGGISH => normal.sluggish.as_deref().cloned(),
             LOCOMOTORSET_PANIC => normal.panic.as_deref().cloned(),
+            mob::LOCOMOTORSET_WANDER => normal.wander.as_deref().cloned(),
             LOCOMOTORSET_FREEFALL => normal.freefall.as_deref().cloned(),
             _ => Some(match (&normal.upgraded, o.locomotor_upgrade) {
                 (Some(u), true) => (**u).clone(),
@@ -5453,9 +5522,7 @@ impl World {
     /// temporary lock never replaces a permanent one.
     pub(super) fn set_weapon_lock(&mut self, index: usize, slot: usize, permanent: bool) {
         let o = self.objects[index].as_ref().unwrap();
-        let exists = o
-            .weapons(&self.templates)
-            .is_some_and(|d| d.slot(slot).is_some());
+        let exists = o.weapons(&self.templates).is_some_and(|d| d.has_slot(slot));
         if exists && (permanent || !o.weapon_lock.is_some_and(|(_, p)| p)) {
             o.current_slot.set(slot);
             self.objects[index].as_mut().unwrap().weapon_lock = Some((slot, permanent));
@@ -5713,6 +5780,7 @@ impl World {
             } else {
                 attack::WeaponStatus::NotReady
             },
+            slot: o.current_slot.get(),
         }
     }
     fn turret_inputs(&self, id: u32, victim: u32) -> Option<crate::turret::Inputs> {
@@ -6186,7 +6254,7 @@ impl World {
                     return;
                 };
                 // groupAttackObjectPrivate: members sorted near to far from the victim
-                // (stable merge sort), DISABLED_HELD skipped; no slaves exist.
+                // (stable merge sort), DISABLED_HELD skipped.
                 let victim = self.object(target).unwrap().position;
                 let mut ordered: Vec<(f32, u32)> = members
                     .iter()
@@ -6212,6 +6280,8 @@ impl World {
                             self.attack_object_order(rider, target, forced);
                         }
                     }
+                    let attack = mob::SlaveOrder::Attack(target);
+                    self.order_slaves(id, attack, CommandSource::Player);
                     if id == target
                         || self.jet_gate(id, CommandSource::Player, JetCommand::Attack(target))
                         || self.hack_gate(id, CommandSource::Player, JetCommand::Attack(target))
@@ -6597,6 +6667,7 @@ impl World {
                             idled
                         },
                     );
+                    self.order_slaves(id, mob::SlaveOrder::Idle, CommandSource::Player);
                 }
             }
         }
@@ -6709,22 +6780,23 @@ impl World {
                         sleep
                     }
                 }
-                ModuleData::SlowDeath { .. } => {
-                    if !self.objects[index]
-                        .as_ref()
-                        .unwrap()
-                        .death
-                        .as_ref()
-                        .is_some_and(|(active, _)| *active == slot)
+                ModuleData::SlowDeath { ref data, .. } => {
+                    let o = self.objects[index].as_ref().unwrap();
+                    if o.death.is_none()
+                        && o.bus.is_some()
+                        && let Some(bus) = data.bus.clone()
                     {
+                        self.update_bus(index, &bus)
+                    } else if !o.death.as_ref().is_some_and(|(active, _)| *active == slot) {
                         self.scheduler
                             .finish_update(self.tick, SLEEP_FOREVER as i32);
                         continue;
+                    } else {
+                        if self.update_death(index, slot) {
+                            destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
+                        }
+                        SLEEP_NONE
                     }
-                    if self.update_death(index, slot) {
-                        destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
-                    }
-                    SLEEP_NONE
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
@@ -6884,6 +6956,15 @@ impl World {
                     self.update_neutron_missile(index, &data)
                 }
                 ModuleData::Firestorm { data, .. } => self.update_firestorm(index, &data),
+                ModuleData::MobMember { data, .. } => self.update_mob_member(index, &data),
+                ModuleData::DemoTrap { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_demo_trap(index, &data)
+                }
+                ModuleData::CooldownOcl { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_cooldown_ocl(index, slot, &data)
+                }
                 ModuleData::Hijacker { ref parachute, .. } => {
                     let parachute = parachute.clone();
                     self.update_hijacker(index, &parachute)
@@ -7018,6 +7099,15 @@ impl World {
     /// `Object::kill()`: UNRESISTABLE damage of the maximum health, NORMAL death.
     /// An InactiveBody only processes its die modules, once.
     pub(super) fn kill_object(&mut self, id: u32) {
+        self.kill_object_as(id, crate::damage_types::DamageType::Unresistable, "NORMAL");
+    }
+    /// `Object::kill(damageType, deathType)`.
+    pub(super) fn kill_object_as(
+        &mut self,
+        id: u32,
+        damage_type: crate::damage_types::DamageType,
+        death: &str,
+    ) {
         let Some(index) = self.index(id) else { return };
         let o = self.objects[index].as_mut().unwrap();
         let inactive = o
@@ -7027,20 +7117,17 @@ impl World {
         if inactive {
             if o.actor.death_tick.is_none() {
                 o.actor.death_tick = Some(self.tick);
-                self.on_die(index, None, "NORMAL", 0.0, 0.0, 0.0);
+                self.on_die(index, None, death, 0.0, 0.0, 0.0);
             }
         } else if o.actor.health > 0.0 {
             let maximum = o.max_health;
-            if let Some(hit) = self.hit(
-                index,
-                maximum,
-                crate::damage_types::DamageType::Unresistable,
-            ) && hit.died
+            if let Some(hit) = self.hit(index, maximum, damage_type)
+                && hit.died
             {
                 self.on_die(
                     index,
                     None,
-                    "NORMAL",
+                    death,
                     hit.damage,
                     hit.before - hit.health,
                     hit.maximum,
@@ -7425,6 +7512,8 @@ impl World {
         self.handle_shroud(id);
         self.cancel_all_production(id);
         self.spawn_member_died(index);
+        // BattleBusSlowDeathBehavior::onDie: a real death ends the first death.
+        self.objects[index].as_mut().unwrap().bus = None;
         let mut handled = false;
         let mut slow_started = false;
         for module in modules {
@@ -7845,11 +7934,17 @@ impl World {
     fn fling_corpse(&mut self, index: usize, fling: [f32; 4]) -> bool {
         const MIN_ALTITUDE: f32 = 1.0;
         let o = self.objects[index].as_ref().unwrap();
-        let (id, held, mut position) = (o.actor.id, o.held, o.position);
-        if held {
-            // A held slave (the Stinger soldier) is freed through SlavedUpdate first.
-            self.boundary(id, "death: fling of a held object not ported");
+        // "Just in case this is a stingersoldier or other HELD object, lets set them
+        // free so they will fly": SlavedUpdate::onSlaverDie.
+        if o.held
+            && o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Slaved { .. }))
+        {
+            self.stop_slaved_effects(index);
         }
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, mut position) = (o.actor.id, o.position);
         if !self.physics.contains_key(&id) {
             return false;
         }
@@ -9057,6 +9152,7 @@ impl World {
         // UndeadBody::startSecondLife: fully healed at the second life's maximum.
         if let Some(max_health) = second_life {
             victim.second_life = true;
+            victim.second_life_pending = Some(damage);
             victim.max_health = max_health;
             victim.actor.health = max_health;
         }
@@ -9239,6 +9335,10 @@ impl World {
             self.dying_from_crush = damage_type == crate::damage_types::DamageType::Crush;
             self.on_die(j, Some(source), death, damage, before - health, maximum);
             self.dying_from_crush = false;
+        }
+        // UndeadBody::attemptDamage: startSecondLife after the damage is taken.
+        if let Some(dealt) = self.objects[j].as_mut().unwrap().second_life_pending.take() {
+            self.start_second_life(j, death, dealt);
         }
         // Retaliate even when dead: nearby friends still get revenge.
         self.retaliate_on_damage(j, source);
@@ -9749,6 +9849,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::MissileLauncher { data, .. } => update && !data.power.is_empty(),
         ModuleData::NeutronBlast { data, .. } => update && data.radius.is_finite(),
         ModuleData::Hijacker { .. } => update,
+        ModuleData::MobMember { data, .. } => update && data.catch_up.is_finite(),
+        ModuleData::DemoTrap { data, .. } => update && data.range.is_finite(),
+        ModuleData::CooldownOcl { data, .. } => update && data.slot < 3,
         ModuleData::Firestorm { data, .. } => {
             update
                 && data.transition > 0

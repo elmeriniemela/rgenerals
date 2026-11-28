@@ -49,6 +49,26 @@ impl Trigger {
             activation.iter().any(|n| keys.contains(*n))
         }
     }
+    /// `UpgradeMux::testUpgradeConditions`: no conflicting name completed, and the
+    /// TriggeredBy names (any, or all with RequiresAllTriggers) when there are some.
+    /// Unlike `would_upgrade`, a module without triggers passes.
+    pub fn test_conditions(&self, keys: &BTreeSet<String>, known: impl Fn(&str) -> bool) -> bool {
+        if self
+            .conflicts_with
+            .iter()
+            .any(|n| known(n) && keys.contains(n))
+        {
+            return false;
+        }
+        let activation: Vec<&String> = self.triggered_by.iter().filter(|n| known(n)).collect();
+        if activation.is_empty() {
+            true
+        } else if self.requires_all {
+            activation.iter().all(|n| keys.contains(*n))
+        } else {
+            activation.iter().any(|n| keys.contains(*n))
+        }
+    }
 }
 
 /// What a module does when it fires.

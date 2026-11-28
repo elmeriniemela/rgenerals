@@ -77,8 +77,10 @@ impl World {
     }
     /// `Player::grantScience` (scripts).
     pub fn grant_science(&mut self, player: u32, science: &str) {
-        if let Some(rank) = self.ranks.get_mut(&player) {
-            rank.sciences.insert(science.to_owned());
+        if let Some(rank) = self.ranks.get_mut(&player)
+            && rank.sciences.insert(science.to_owned())
+        {
+            self.cash_bounty_science(player, science);
         }
     }
     /// MSG_PURCHASE_SCIENCE.
@@ -89,6 +91,7 @@ impl World {
         {
             let cost = rules.sciences[science].cost;
             self.academy_generals_points(player, cost);
+            self.cash_bounty_science(player, science);
         }
     }
     /// `addSkillPointsForKill` of `Object::scoreTheKill`, at the victim's level.

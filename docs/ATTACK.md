@@ -158,7 +158,9 @@ that walks off mid wind-up. The portable-structure ContinueState chase is not po
 
 ## Turning to aim
 
-`AIAttackAimAtTargetState::update` for a non-turret weapon (or a zero-rate turret):
+`AIAttackAimAtTargetState::update` asks `getWhichTurretForCurWeapon` every frame. A
+current slot outside every turning turret's ControlledWeaponSlots (the Toxin Tractor's
+sprayer, or any slot of a zero-rate turret) aims with the body:
 `getRelativeAngle2D` to the victim against the weapon's `AcceptableAimDelta` (at least
 0.035 rad); outside it the AIM state sets `setLocomotorGoalOrientation` (every ported
 locomotor turns in place) and `onExit` clears the goal it set. `doLocomotor`'s ANGLE goal
@@ -683,6 +685,97 @@ airborne. Evidence `abilities::gla_car_bomb_and_hijacker`. Not ported: the visio
 range the car takes from its driver, MakeCarBombSuccess's FXList and the radar
 re-add.
 
+### Angry Mob
+
+The nexus's SpawnBehavior (AggregateHealth) spawns the members. Each frame
+`computeAggregateStates` gives the nexus and its members the highest veterancy level
+among them, and sets the nexus's health to the members' share of SpawnNumber full-health
+members (ImmortalBody: at least one hit point). AIGroup passes a group's attack, attack
+position and stop orders to the slaves of a spawner without SlavesHaveFreeWill
+(`orderSlavesToAttackTarget` as a forced attack, `orderSlavesToAttackPosition`,
+`orderSlavesToGoIdle`).
+
+`MobMemberSlavedUpdate` decides every 16th frame. Its first wait is drawn at creation.
+- **Strayed beyond MustCatchUpRadius:** if the nexus moves, the member takes SET_WANDER
+  when ahead of it, SET_PANIC when behind, and heads for the nexus's goal unless its own
+  goal is within five cells of it. If the nexus is still, the member panics back to it.
+  Beyond three radii a crisis counter runs: past a third of CatchUpCrisisBailTime it
+  heads straight for the nexus, past all of it the member dies.
+- **Moving together:** one draw in eleven each picks WANDER, PANIC or NORMAL.
+- **Standing:** a stopped nexus stops it. Otherwise the member may take its own mood
+  target, within the Squirrelliness share of self-tasking members (`maySpawnSelfTaskAI`,
+  only after the nexus's own AI chose its last command). Failing that it attacks the
+  nexus's last victim.
+- **No nexus left:** the member dies.
+
+Evidence `abilities::gla_angry_mob_follows_and_attacks`. Not ported: going prone when
+the nexus is damaged (`onSlaverDamage`), the shared selection, the health box offset and
+budding exits (members appear around the nexus).
+
+### Weapon cooldown OCLs
+
+`FireOCLAfterWeaponCooldownUpdate` watches one WeaponSlot every frame. The Toxin
+Tractor's spray uses it to leave a poison field. A frame counts as valid when that slot
+is the current weapon and `testUpgradeConditions` passes on the object's and player's
+upgrades. Its upgrade mux differs from an upgrade module's: a module with only
+ConflictsWith holds until a conflict completes. Upgrade_Veterancy_HEROIC switches the
+tractor to the stronger field.
+
+- **Counting:** each valid frame after a shot adds one (the first records the start
+  frame).
+- **Run ends:** a valid frame on which the weapon could have fired but did not runs the
+  OCL once MinShotsToCreateOCL shots are counted. So does the slot ceasing to be current
+  while the upgrades still allow it.
+- **Lifetime:** OCLLifetimePerSecond milliseconds per second since the start, capped at
+  OCLLifetimeMaxCap. It replaces the created objects' LifetimeUpdate range
+  (`doStuffToObj`'s lifetimeFrames).
+
+A change of validity resets the count. Evidence
+`abilities::gla_toxin_tractor_leaves_a_poison_field`.
+
+### Battle Bus
+
+UndeadBody's `startSecondLife` runs after the hit is taken, including its damage
+modules and fear roll. It draws the usual weighted roll among the applicable
+slow-death modules, with no overkill since the hit is clipped to the health left. A
+plain SlowDeathBehavior picked here is a boundary. A BattleBusSlowDeathBehavior
+picked here begins the first death:
+- **The throw:** FXStartUndeath and OCLStartUndeath, the AI idles, acceleration
+  cleared and the 2D velocity scrubbed. `applyShock` adds ThrowForce upward, less
+  ShockResistance. `applyRandomRotation` turns bouncing on and adds the Shock maxima
+  times integer draws of -1, 0 or 1 (`GameLogicRandomValue`), unless the unit sticks
+  to the ground.
+- **Passengers:** they take PercentDamageToPassengers of their maximum health
+  (`processDamageToContained`).
+- **Landing:** from ten frames on, the first frame not above the terrain lands it.
+  FXHitGround and OCLHitGround run, SECOND_LIFE is set, the AI idles, physics stops
+  and the bus is held (DISABLED_HELD).
+- **Empty hulk:** every 15 frames a hulk with EmptyHulkDestructionDelay checks its
+  passengers. Empty, it starts the delay; refilled, it clears it. Once the delay has
+  passed it is killed with PENALTY damage and an EXTRA_4 death, which its own
+  DeathTypes exclude.
+
+A real death ends the first death and is the ordinary slow death. Evidence
+`abilities::gla_battle_bus_second_life`.
+
+### Demo traps
+
+`DemoTrapUpdate` uses the trap's weapon slot as its mode. At creation it takes the
+VETERAN weapon set and temporarily locks DefaultProximityMode's slot (proximity or
+manual). The SWITCH_WEAPON buttons lock another slot. The update runs every frame:
+- **Detonation slot locked:** the trap goes off at once.
+- **Manual slot locked:** it waits.
+- **Proximity slot locked:** every ScanRate frames it scans TriggerDetonationRange
+  (2D) and goes off for any living, uncontained enemy on the ground that is not of
+  an IgnoreTargetTypes kind. A dozer attacking with a DISARM weapon does not set it
+  off. Without AutoDetonationWithFriendsInvolved, a friend in range ends the scan.
+
+Going off fires the DetonationWeapon (when built and unsold), then kills the trap.
+With DetonateWhenKilled, a trap killed any other way goes off too. The stock trap has
+no DetonationWeapon: its SlowDeathBehavior's FINAL weapon does the blast. A slot counts
+for the lock when it holds any weapon (`m_weapons[slot]`), the trap's DummyWeapon too.
+Evidence `abilities::gla_demo_traps`.
+
 ## Deploying units
 
 `DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) runs before the AI every frame (it never sleeps):
@@ -710,8 +803,8 @@ body module alone, and `Armor = None` (or no ArmorSet) passes damage unadjusted.
 A set holds its PRIMARY, SECONDARY and TERTIARY weapons (`WeaponTemplateSet::m_template`).
 Its lead slot, PRIMARY or else the first named slot (the Battle Bus's SECONDARY, a
 Demolition unit's TERTIARY suicide), always fires and is the current slot of a new set;
-another named slot fires when its weapon is in the ported subset, else it only takes part in
-weapon choice. Weapons start from the `WeaponTemplate` constructor: zero damage (the Scud
+another named slot fires when its weapon is in the ported subset and deals primary or
+secondary damage, else it only takes part in weapon choice. Weapons start from the `WeaponTemplate` constructor: zero damage (the Scud
 Storm's missile does the harm), a zero AttackRange (`DummyWeapon`) and ANTI_GROUND, with
 ranges up to the stock 1,000,000 sentinels. A set outside the ported subset loads without
 weapons, records a `weapon set:` boundary when an object selects it, and appears in
@@ -722,7 +815,8 @@ at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot m
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
 damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
 detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
-(the killing blow starts the second life at full `SecondLifeMaxHealth` and sets ARMORSET_SECOND_LIFE)
+(the killing blow starts the second life at full `SecondLifeMaxHealth`, sets ARMORSET_SECOND_LIFE
+and rolls a slow death, [Battle Bus](#battle-bus))
 bound damage in `hit`. `HiveStructureBody` (`attemptDamage`) passes a
 `PropagateDamageTypesToSlavesWhenExisting` hit from an existing shooter to the slave
 (SpawnBehavior order), else the rider, closest to it in 2D; with none, a

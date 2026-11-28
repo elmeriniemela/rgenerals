@@ -10,6 +10,7 @@ fn stop_dead_target_and_reengage_clear_attack_flags_without_firing_early() {
         preventing_aim: false,
         orientation: None,
         weapon_status: WeaponStatus::Ready,
+        slot: 0,
     };
     a.start(0, input);
     assert!(!a.update(0, input));

@@ -211,7 +211,7 @@ impl World {
         self.sound(id, SoundSource::Misc("DefectorTimerTickSound"), None, None);
     }
     /// `aiIdle(CMD_FROM_AI)`.
-    fn idle_object(&mut self, id: u32) {
+    pub(super) fn idle_object(&mut self, id: u32) {
         if self.object(id).is_some_and(|o| o.ai.is_some()) {
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)

@@ -238,6 +238,7 @@ impl World {
                     self.attack_position_order(rider, position, source);
                 }
             }
+            self.order_slaves(id, mob::SlaveOrder::AttackPosition(position), source);
             if self.jet_gate(id, source, JetCommand::AttackPosition(position))
                 || self.hack_gate(id, source, JetCommand::AttackPosition(position))
             {

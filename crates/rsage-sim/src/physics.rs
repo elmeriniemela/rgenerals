@@ -37,6 +37,14 @@ pub struct Definition {
     /// `AllowCollideForce = No` (flame and toxin fields).
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_collide_force: bool,
+    /// ShockResistance, ShockMaxYaw, ShockMaxPitch and ShockMaxRoll.
+    #[serde(default = "default_shock")]
+    pub shock: [f32; 4],
+}
+/// PhysicsBehaviorModuleData's shock defaults (DEFAULT_SHOCK_YAW/PITCH/ROLL).
+pub const DEFAULT_SHOCK: [f32; 4] = [0.0, 0.05, 0.025, 0.025];
+fn default_shock() -> [f32; 4] {
+    DEFAULT_SHOCK
 }
 fn is_false(v: &bool) -> bool {
     !*v
@@ -272,6 +280,19 @@ impl Physics {
         let vy = self.state.velocity[1] * direction[1];
         let speed = (vx * vx + vy * vy).sqrt();
         if vx + vy >= 0.0 { speed } else { -speed }
+    }
+    /// `clearAcceleration`.
+    pub fn clear_acceleration(&mut self) {
+        self.state.acceleration = [0.0; 3];
+    }
+    /// `applyRandomRotation` with its three drawn modifiers (yaw, pitch, roll): bouncing
+    /// on and the Shock maxima added to the rates.
+    pub fn apply_random_rotation(&mut self, modifiers: [f32; 3]) {
+        self.state.bounce = true;
+        let [_, yaw, pitch, roll] = self.definition.shock;
+        self.state.rates[0] += yaw * modifiers[0];
+        self.state.rates[1] += pitch * modifiers[1];
+        self.state.rates[2] += roll * modifiers[2];
     }
     pub fn scrub_velocity_2d(&mut self, mut desired: f32) {
         if desired < 0.001 {

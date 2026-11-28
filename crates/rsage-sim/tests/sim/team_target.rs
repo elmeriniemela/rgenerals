@@ -84,6 +84,7 @@ impl World for View {
             preventing_aim: false,
             orientation: None,
             weapon_status: attack::WeaponStatus::Ready,
+            slot: 0,
         }
     }
 }

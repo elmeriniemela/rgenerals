@@ -69,6 +69,12 @@ pub struct Player {
     /// the production away until the frame after it (zero: not sabotaged).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sabotaged_until: u32,
+    /// `Player::m_cashBountyPercent`.
+    #[serde(default, skip_serializing_if = "is_zero_real")]
+    pub cash_bounty: f32,
+}
+fn is_zero_real(v: &f32) -> bool {
+    *v == 0.0
 }
 fn is_zero(v: &u32) -> bool {
     *v == 0

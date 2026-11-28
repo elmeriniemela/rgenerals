@@ -83,6 +83,7 @@ impl World {
             timers.push(t);
         }
         self.objects[index].as_mut().unwrap().special_powers = timers;
+        self.cash_bounty_creation(index, Bounty::Created);
     }
     /// SpecialPowerCreate::onBuildComplete -> onSpecialPowerCreation on every module.
     pub(super) fn special_power_build_complete(&mut self, index: usize) {
@@ -117,6 +118,7 @@ impl World {
                 t.pause(true, now);
             }
         }
+        self.cash_bounty_creation(index, Bounty::Any);
     }
     /// `TheSpecialPowerStore::findSpecialPowerTemplate`.
     pub fn special_power_template(&self, power: &str) -> Option<&crate::special_power::Template> {
@@ -813,5 +815,110 @@ impl World {
         }
         *cached = next as i32;
         false
+    }
+}
+
+/// Which CashBountyPower modules raise the bounty.
+#[derive(Clone, Copy)]
+pub(super) enum Bounty<'a> {
+    /// `onObjectCreated`: those whose RequiredScience the player has.
+    Created,
+    /// SpecialPowerCreate's build complete (`onSpecialPowerCreation` on every module,
+    /// whatever the sciences).
+    Any,
+    /// `Player::addScience`: those requiring this science.
+    Science(&'a str),
+}
+
+impl World {
+    /// `CashBountyPower::onObjectCreated` and `onSpecialPowerCreation`: the player
+    /// keeps the highest Bounty.
+    pub(super) fn cash_bounty_creation(&mut self, index: usize, science: Bounty) {
+        let o = self.objects[index].as_ref().unwrap();
+        let player = o.actor.player;
+        let Some(spec) = self.retained.special_power_specs.get(o.template) else {
+            return;
+        };
+        let mut best = None::<f32>;
+        for (slot, kind) in spec.kinds.iter().enumerate() {
+            let crate::special_power::Kind::CashBounty { bounty } = *kind else {
+                continue;
+            };
+            let required = spec
+                .modules
+                .get(slot)
+                .and_then(|(power, _)| self.retained.special_powers.get(power))
+                .and_then(|t| t.science.clone());
+            let applies = match (science, &required) {
+                (Bounty::Any, _) => true,
+                (Bounty::Created, Some(r)) => self.has_science(player, r),
+                (Bounty::Science(s), Some(r)) => r == s,
+                (_, None) => false,
+            };
+            if applies {
+                best = Some(best.map_or(bounty, |b: f32| b.max(bounty)));
+            }
+        }
+        if let Some(bounty) = best
+            && let Some(p) = self
+                .construction
+                .as_mut()
+                .and_then(|c| c.report.players.get_mut(&player))
+            && bounty > p.cash_bounty
+        {
+            p.cash_bounty = bounty;
+        }
+    }
+    /// `Player::addScience` waking its powers: each object's CashBountyPower with that
+    /// RequiredScience runs `onSpecialPowerCreation`.
+    pub(super) fn cash_bounty_science(&mut self, player: u32, science: &str) {
+        let owned: Vec<usize> = (0..self.objects.len())
+            .filter(|&i| {
+                self.objects[i]
+                    .as_ref()
+                    .is_some_and(|o| o.actor.player == player)
+            })
+            .collect();
+        for index in owned {
+            self.cash_bounty_creation(index, Bounty::Science(science));
+        }
+    }
+    /// `Player::doBountyForKill`: the killer's player earns its bounty share of the
+    /// victim's build cost (rounded up), shown above the killer.
+    pub(super) fn bounty_for_kill(&mut self, killer: u32, victim: usize) {
+        let v = self.objects[victim].as_ref().unwrap();
+        if self.under_construction_site(v.actor.id) {
+            return;
+        }
+        let (victim_player, template) = (v.actor.player, v.template);
+        let Some(k) = self.object(killer) else { return };
+        let (player, position) = (k.actor.player, k.position);
+        let percent = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.players.get(&player))
+            .map_or(0.0, |p| p.cash_bounty);
+        let cost = self.build_cost(victim_player, template) as f32;
+        let bounty = (cost * percent).ceil() as u32;
+        if bounty == 0 {
+            return;
+        }
+        let Some(p) = self
+            .construction
+            .as_mut()
+            .and_then(|c| c.report.players.get_mut(&player))
+        else {
+            return;
+        };
+        p.money = p.money.wrapping_add(bounty);
+        p.earned = p.earned.wrapping_add(bounty);
+        self.notices.push(Notice::Cash {
+            object: killer,
+            player,
+            amount: bounty as i32,
+            position: [position[0], position[1], position[2] + 10.0],
+            scatter: false,
+            stealth: false,
+        });
     }
 }

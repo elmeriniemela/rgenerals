@@ -135,6 +135,15 @@ Center's upgrade instead). The skirmish AI spends points on a random AISideInfo 
 (SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Not ported: the skill
 modifier.
 
+`CashBountyPower` raises the player's `m_cashBountyPercent` to its Bounty and never
+lowers it. This happens when its object is created and the player has the power's
+RequiredScience (`onObjectCreated`), when that science is granted or bought, and, as in
+the original, on every module when a SpecialPowerCreate building completes construction,
+whatever the sciences. Each enemy kill then pays that share of the victim's build cost,
+rounded up and counted as earned, with `GUI:AddCash` above the killer
+(`Player::doBountyForKill`). Victims under construction pay nothing. Evidence
+`abilities::gla_cash_bounty`. Not ported: the floating text's yellow color.
+
 ## Upgraded sets
 
 `WeaponSetUpgrade` sets WEAPONSET_PLAYER_UPGRADE and `ArmorUpgrade` ARMORSET_PLAYER_UPGRADE

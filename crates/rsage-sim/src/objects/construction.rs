@@ -43,6 +43,7 @@ impl World {
                             earned: 0,
                             radar_disabled: false,
                             sabotaged_until: 0,
+                            cash_bounty: 0.0,
                         },
                     )
                     .is_some()

@@ -531,6 +531,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         }),
         heli: None,
         neutron: vec![],
+        bus: None,
     })
 }
 
@@ -702,7 +703,7 @@ fn constructor(
         | "StructureToppleUpdate"
         | "StructureCollapseUpdate"
         | "PowerPlantUpdate" => wake(SLEEP_FOREVER),
-        "SlowDeathBehavior" => {
+        "SlowDeathBehavior" | "BattleBusSlowDeathBehavior" => {
             if int(f, "ProbabilityModifier", 10) < 1 {
                 return Err(Error("ProbabilityModifier must be >= 1".into()));
             }
@@ -903,11 +904,13 @@ const DELEGATED: &[&str] = &[
     "CleanupAreaPower",
     "SpyVisionSpecialPower",
     "CashHackSpecialPower",
+    "CashBountyPower",
     "SpecialAbility",
     "SpecialPowerCreate",
     "DefaultProductionExitUpdate",
     "QueueProductionExitUpdate",
     "SupplyCenterProductionExitUpdate",
+    "SpawnPointProductionExitUpdate",
     "SupplyWarehouseCreate",
     "SupplyCenterCreate",
     "SquishCollide",
@@ -915,8 +918,16 @@ const DELEGATED: &[&str] = &[
 
 /// Modules whose original effects are drawable model conditions only:
 /// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`), PREORDER (`PreorderCreate`) and
-/// POWER_PLANT_UPGRADING/UPGRADED (`PowerPlantUpdate`; PowerPlantUpgrade gives the power).
-const CLIENT_ONLY: &[&str] = &["RadarUpdate", "PreorderCreate", "PowerPlantUpdate"];
+/// POWER_PLANT_UPGRADING/UPGRADED (`PowerPlantUpdate`; PowerPlantUpgrade gives the power),
+/// plus `RadiusDecalUpdate`, which only holds an OCL delivery's target decal, and
+/// `AnimationSteeringUpdate`'s CENTER_TO_LEFT/RIGHT turn conditions.
+const CLIENT_ONLY: &[&str] = &[
+    "AnimationSteeringUpdate",
+    "RadarUpdate",
+    "PreorderCreate",
+    "PowerPlantUpdate",
+    "RadiusDecalUpdate",
+];
 
 /// The simulation template for one catalog thing template.
 /// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
@@ -1525,6 +1536,52 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     min_delay: uint(fields, "MinSpreadDelay", 0),
                     max_delay: uint(fields, "MaxSpreadDelay", 0),
                     range: real(fields, "SpreadTryRange", 0.0),
+                },
+            },
+            "DemoTrapUpdate" => ModuleData::DemoTrap {
+                tag,
+                data: {
+                    let slot = |field: &str| match field_text(fields, field).as_deref() {
+                        Some("SECONDARY") => 1,
+                        Some("TERTIARY") => 2,
+                        _ => 0,
+                    };
+                    let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                    rsage_sim::objects::demo_trap::DemoTrapData {
+                        proximity_default: boolean(fields, "DefaultProximityMode", false),
+                        detonation_slot: slot("DetonationWeaponSlot"),
+                        proximity_slot: slot("ProximityModeWeaponSlot"),
+                        manual_slot: slot("ManualModeWeaponSlot"),
+                        range: real(fields, "TriggerDetonationRange", 0.0),
+                        ignore: flags(fields, "IgnoreTargetTypes", kinds, &[]),
+                        scan: uint(fields, "ScanRate", 0),
+                        friendly: boolean(fields, "AutoDetonationWithFriendsInvolved", false),
+                        weapon: field_text(fields, "DetonationWeapon"),
+                        when_killed: boolean(fields, "DetonateWhenKilled", false),
+                    }
+                },
+            },
+            "FireOCLAfterWeaponCooldownUpdate" => ModuleData::CooldownOcl {
+                tag,
+                data: rsage_sim::objects::cooldown_ocl::CooldownOclData {
+                    trigger: upgrade_trigger(fields),
+                    ocl: field_text(fields, "OCL"),
+                    slot: match field_text(fields, "WeaponSlot").as_deref() {
+                        Some("SECONDARY") => 1,
+                        Some("TERTIARY") => 2,
+                        _ => 0,
+                    },
+                    min_shots: uint(fields, "MinShotsToCreateOCL", 1),
+                    per_second: uint(fields, "OCLLifetimePerSecond", 1000),
+                    max_frames: uint(fields, "OCLLifetimeMaxCap", 1000),
+                },
+            },
+            "MobMemberSlavedUpdate" => ModuleData::MobMember {
+                tag,
+                data: rsage_sim::objects::mob::MobData {
+                    catch_up: int(fields, "MustCatchUpRadius", 0) as f32,
+                    squirrelliness: real(fields, "Squirrelliness", 0.0),
+                    bail: uint(fields, "CatchUpCrisisBailTime", 0),
                 },
             },
             "SlavedUpdate" => ModuleData::Slaved {
@@ -2368,6 +2425,25 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
                 data: slow_death(fields)?,
+            },
+            "BattleBusSlowDeathBehavior" => ModuleData::SlowDeath {
+                tag,
+                data: {
+                    let mut data = slow_death(fields)?;
+                    let name = |token: &str| {
+                        field_text(fields, token).filter(|s| !s.eq_ignore_ascii_case("None"))
+                    };
+                    data.bus = Some(Box::new(rsage_sim::objects::battle_bus::BusDeath {
+                        fx_start: name("FXStartUndeath"),
+                        ocl_start: name("OCLStartUndeath"),
+                        fx_hit_ground: name("FXHitGround"),
+                        ocl_hit_ground: name("OCLHitGround"),
+                        throw_force: real(fields, "ThrowForce", 1.0),
+                        passenger_damage: real(fields, "PercentDamageToPassengers", 0.0),
+                        empty_delay: uint(fields, "EmptyHulkDestructionDelay", 0),
+                    }));
+                    data
+                },
             },
             "NeutronMissileSlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,

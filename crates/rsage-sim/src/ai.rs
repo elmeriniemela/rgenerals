@@ -2184,8 +2184,8 @@ impl Ai {
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
         self.attack = Attack::mobile();
-        if self.turrets.iter().any(Turret::turns) {
-            self.attack.set_turreted();
+        for t in self.turrets.iter().filter(|t| t.turns()) {
+            self.attack.set_turreted(t.controlled_slots());
         }
     }
     /// AIAttackAimAtTargetState leaves aiming to a turret that can turn; a zero-rate
@@ -2193,7 +2193,7 @@ impl Ai {
     pub fn set_turret(&mut self, data: turret::Data, now: u32, rng: &mut Random) {
         let turret = Turret::new(data, now, rng);
         if turret.turns() {
-            self.attack.set_turreted();
+            self.attack.set_turreted(turret.controlled_slots());
         }
         self.turrets.push(turret);
     }
@@ -2891,6 +2891,23 @@ impl Ai {
             m.set(state, world.now(), b).unwrap();
         });
         self.last_source = Some(source);
+    }
+    /// `getNextMoodTarget(calledByAI, calledDuringIdle)` asked from outside the
+    /// machine (MobMemberSlavedUpdate's self-tasking).
+    #[allow(clippy::too_many_arguments)]
+    pub fn mood_target<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        called_by_ai: bool,
+        during_idle: bool,
+    ) -> Option<u32> {
+        self.with(world, id, rng, effects, ctx, |_, b| {
+            b.next_mood_target(called_by_ai, during_idle)
+        })
     }
     /// privateAttackObject. Returns true if the AI should be woken (notify).
     #[allow(clippy::too_many_arguments)]

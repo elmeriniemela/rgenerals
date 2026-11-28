@@ -64,6 +64,16 @@ pub struct SlotWeapon {
     pub attack_garrisoned: bool,
 }
 impl Definitions {
+    /// Whether slot `slot` holds a weapon (`m_weapons[slot]`), firing or not: a
+    /// non-damaging one such as the demo trap's DummyWeapon modes counts.
+    pub fn has_slot(&self, slot: usize) -> bool {
+        self.slots.get(slot).is_some_and(Option::is_some)
+            || self
+                .weapon_slots
+                .as_ref()
+                .and_then(|s| s.get(slot))
+                .is_some_and(Option::is_some)
+    }
     /// The firing data of weapon slot `slot` (0 = PRIMARY), if it fires.
     pub fn slot(&self, slot: usize) -> Option<SlotWeapon> {
         self.slots.get(slot)?.clone()
