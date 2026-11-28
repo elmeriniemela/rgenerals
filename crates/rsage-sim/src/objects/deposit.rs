@@ -22,7 +22,7 @@ impl Deposit {
 
 impl World {
     /// `Object::isNeutralControlled`: the map's neutral player (empty side name).
-    fn neutral_controlled(&self, player: u32) -> bool {
+    pub(super) fn neutral_controlled(&self, player: u32) -> bool {
         self.players
             .as_ref()
             .map_or(player == MAP_PLAYER_BASE, |r| {

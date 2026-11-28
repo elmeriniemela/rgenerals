@@ -1185,6 +1185,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::NeutronBlast { .. } => ("NeutronBlastBehavior", true),
                 ModuleData::NeutronMissile { .. } => ("NeutronMissileUpdate", true),
                 ModuleData::Firestorm { .. } => ("FirestormDynamicGeometryInfoUpdate", true),
+                ModuleData::Hijacker { .. } => ("HijackerUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),

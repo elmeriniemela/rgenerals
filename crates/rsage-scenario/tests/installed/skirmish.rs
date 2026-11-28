@@ -284,11 +284,8 @@ FactionGLA
       2 AnimationSteeringUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
-      1 ConvertToCarBombCrateCollide
-      1 ConvertToHijackedVehicleCrateCollide
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
-      1 HijackerUpdate
       1 RadiusDecalUpdate
       1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
@@ -302,19 +299,13 @@ FactionGLAToxinGeneral
       1 AnimationSteeringUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
-      1 ConvertToCarBombCrateCollide
-      1 ConvertToHijackedVehicleCrateCollide
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
-      1 HijackerUpdate
       1 RadiusDecalUpdate
       1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
-      2 ConvertToCarBombCrateCollide
-      2 ConvertToHijackedVehicleCrateCollide
-      2 HijackerUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 DemoTrapUpdate
@@ -324,9 +315,6 @@ FactionGLADemolitionGeneral
 FactionGLAStealthGeneral
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
-      2 ConvertToCarBombCrateCollide
-      2 ConvertToHijackedVehicleCrateCollide
-      2 HijackerUpdate
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 DemoTrapUpdate

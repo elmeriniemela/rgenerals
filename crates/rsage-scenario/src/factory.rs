@@ -1568,7 +1568,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "SabotageSupplyCenterCrateCollide"
             | "SabotageMilitaryFactoryCrateCollide"
             | "SabotageFakeBuildingCrateCollide"
-            | "SabotageInternetCenterCrateCollide" => ModuleData::Crate {
+            | "SabotageInternetCenterCrateCollide"
+            | "ConvertToCarBombCrateCollide"
+            | "ConvertToHijackedVehicleCrateCollide" => ModuleData::Crate {
                 tag,
                 data: {
                     let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
@@ -1598,6 +1600,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                     owner_levels: boolean(fields, "AddsOwnerVeterancy", false),
                                     pilot: boolean(fields, "IsPilot", false),
                                 }
+                            }
+                            "ConvertToCarBombCrateCollide" => {
+                                rsage_sim::objects::payload::CrateKind::CarBomb
+                            }
+                            "ConvertToHijackedVehicleCrateCollide" => {
+                                rsage_sim::objects::payload::CrateKind::Hijack
                             }
                             name => {
                                 use rsage_sim::objects::payload::SabotageVictim as V;
@@ -2382,6 +2390,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         })
                         .collect();
                     data
+                },
+            },
+            "HijackerUpdate" => ModuleData::Hijacker {
+                tag,
+                parachute: match last(fields, "ParachuteName") {
+                    Some(Value::Str(s)) => s.clone(),
+                    Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                    _ => String::new(),
                 },
             },
             "FirestormDynamicGeometryInfoUpdate" => ModuleData::Firestorm {

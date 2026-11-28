@@ -274,6 +274,10 @@ pub enum CrateKind {
         frames: u32,
         steal: u32,
     },
+    /// ConvertToCarBombCrateCollide: the Terrorist makes the vehicle a car bomb.
+    CarBomb,
+    /// ConvertToHijackedVehicleCrateCollide: the Hijacker steals the enemy vehicle.
+    Hijack,
 }
 /// Which `Sabotage*CrateCollide` and so which buildings it takes.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -1015,13 +1019,14 @@ impl World {
                 .filter(|data| executes(other, data))
                 .map(|data| data.kind.clone())
                 .collect();
+            let mut spent = false;
             for kind in run {
-                self.execute_crate(&kind, id, picker, player);
+                spent |= self.execute_crate(&kind, id, picker, player);
                 // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
                 let sound = match kind {
                     CrateKind::Money { .. } => Some("CrateMoney"),
                     CrateKind::Heal => Some("CrateHeal"),
-                    CrateKind::Veterancy { .. } | CrateKind::Sabotage { .. } => None,
+                    _ => None,
                 };
                 self.notices.push(Notice::CrateCollected {
                     picker,
@@ -1030,10 +1035,13 @@ impl World {
                     sound,
                 });
             }
-            self.queue_destroy(id);
+            if spent {
+                self.queue_destroy(id);
+            }
         }
     }
-    fn execute_crate(&mut self, kind: &CrateKind, crate_id: u32, picker: u32, player: u32) {
+    /// `executeCrateBehavior`: true when the crate (or the unit) is spent.
+    fn execute_crate(&mut self, kind: &CrateKind, crate_id: u32, picker: u32, player: u32) -> bool {
         match kind {
             CrateKind::Money { money, boost } => {
                 let mut amount = *money;
@@ -1068,7 +1076,7 @@ impl World {
                 pilot,
             } => {
                 let Some(index) = self.index(picker) else {
-                    return;
+                    return false;
                 };
                 // EffectRange 0 (every stock crate): gainExpForLevel on the collider.
                 let levels = self.crate_levels(crate_id, *owner_levels);
@@ -1086,7 +1094,10 @@ impl World {
                 frames,
                 steal,
             } => self.sabotage(*victim, *frames, *steal, crate_id, picker),
+            CrateKind::CarBomb => return self.convert_to_car_bomb(crate_id, picker),
+            CrateKind::Hijack => return self.hijack_vehicle(crate_id, picker),
         }
+        true
     }
     /// Each `Sabotage*CrateCollide::executeCrateBehavior` past its goal test:
     /// `tryInfiltrationEvent`, `doSabotageFeedbackFX` (sound and flash, none for a
@@ -1192,7 +1203,9 @@ impl World {
             .map(|a| a.goal_object() == Some(other.actor.id));
         match kind {
             CrateKind::Veterancy { .. } => goal == Some(true),
-            CrateKind::Sabotage { .. } => goal != Some(false),
+            CrateKind::Sabotage { .. } | CrateKind::CarBomb | CrateKind::Hijack => {
+                goal != Some(false)
+            }
             CrateKind::Money { .. } | CrateKind::Heal => true,
         }
     }

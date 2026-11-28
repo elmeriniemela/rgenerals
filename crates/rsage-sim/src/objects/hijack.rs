@@ -1,0 +1,230 @@
+//! `ConvertToCarBombCrateCollide` (the Terrorist turns a vehicle into a car bomb),
+//! `ConvertToHijackedVehicleCrateCollide` (the Hijacker steals an enemy vehicle) and
+//! `HijackerUpdate` (he rides hidden inside it and steps out when it is gone). See
+//! docs/ATTACK.md#hijacking-and-car-bombs.
+use super::*;
+
+/// `WeaponSetType` WEAPONSET_CARBOMB.
+const WEAPONSET_CARBOMB: u32 = 7;
+
+/// HijackerUpdate's m_targetID, m_wasTargetAirborne and m_ejectPos while in a vehicle.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Hijack {
+    pub target: u32,
+    pub airborne: bool,
+    pub eject: [f32; 3],
+}
+
+impl World {
+    /// `ConvertToCarBombCrateCollide::isValidToExecute` past the CrateCollide checks:
+    /// no aircraft, boat or car bomb, and the vehicle has a CARBOMB weapon set that it
+    /// does not use yet.
+    pub(super) fn car_bomb_valid(&self, other: &Object) -> bool {
+        let t = &self.templates[other.template];
+        let flag = 1 << WEAPONSET_CARBOMB;
+        !t.is_kind_of("AIRCRAFT")
+            && !t.is_kind_of("BOAT")
+            && !other.car_bomb
+            && t.weapon_set(flag)
+                .is_some_and(|s| t.weapon_sets[s].conditions & flag != 0)
+            && other.weapon_set_flags & flag == 0
+    }
+    /// `ConvertToHijackedVehicleCrateCollide::isValidToExecute` past the CrateCollide
+    /// checks: an enemy ground vehicle not immune to capture, not a drone, not
+    /// hijacked already, and a transport only when empty.
+    pub(super) fn hijack_valid(&self, me: &Object, other: &Object) -> bool {
+        let t = &self.templates[other.template];
+        !["IMMUNE_TO_CAPTURE", "AIRCRAFT", "BOAT", "DRONE"]
+            .iter()
+            .any(|k| t.is_kind_of(k))
+            && !other.hijacked
+            && self.player_enemies(me.actor.player, other.actor.player)
+            && !(t.is_kind_of("TRANSPORT") && !self.riders(other.actor.id).is_empty())
+    }
+    /// `ConvertToCarBombCrateCollide::executeCrateBehavior`: a booby trap on the
+    /// vehicle may kill either first; otherwise it takes the CARBOMB weapon set,
+    /// defects to the Terrorist's player with his map name, shroud range and level.
+    /// True when the Terrorist is spent.
+    pub(super) fn convert_to_car_bomb(&mut self, id: u32, other: u32) -> bool {
+        if self.check_and_detonate_booby_trap(other, Some(id))
+            && [other, id]
+                .iter()
+                .any(|&o| self.object(o).is_none_or(Self::effectively_dead))
+        {
+            return false;
+        }
+        let (Some(index), Some(me)) = (self.index(other), self.object(id)) else {
+            return false;
+        };
+        let (player, level) = (me.actor.player, me.level);
+        let range = self.shroud_range_of(me);
+        self.set_weapon_set_flag(index, WEAPONSET_CARBOMB, true);
+        self.defect(other, player);
+        self.transfer_object_name(id, other);
+        self.set_shroud_clearing_range(other, range);
+        self.objects[index].as_mut().unwrap().car_bomb = true;
+        self.set_veterancy_level(index, level, false);
+        true
+    }
+    /// `ConvertToHijackedVehicleCrateCollide::executeCrateBehavior`: the vehicle joins
+    /// the Hijacker's player, stops (dozer tasks too) and both take the higher level.
+    /// Without an EjectPilotDie the Hijacker is spent (true); otherwise he rides
+    /// hidden inside, out of the world, with his shroud range on the vehicle.
+    pub(super) fn hijack_vehicle(&mut self, id: u32, other: u32) -> bool {
+        let (Some(me), Some(v)) = (self.object(id), self.object(other)) else {
+            return false;
+        };
+        let (player, victim) = (me.actor.player, v.actor.player);
+        let range = self.shroud_range_of(me);
+        self.notices.push(Notice::Infiltration { target: other });
+        self.notices.push(Notice::Eva {
+            player: victim,
+            message: "VehicleStolen",
+        });
+        self.set_object_team(other, player);
+        let (index, ri) = (self.index(other).unwrap(), self.index(id).unwrap());
+        self.objects[index].as_mut().unwrap().hijacked = true;
+        self.idle_object(other);
+        if self.construction.is_some() {
+            self.cancel_task_kind(other, false);
+            self.cancel_task_kind(other, true);
+        }
+        self.sound(id, SoundSource::Named("HijackDriver".into()), None, None);
+        self.transfer_object_name(id, other);
+        let highest = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .level
+            .max(self.objects[ri].as_ref().unwrap().level);
+        self.set_veterancy_level(ri, highest, false);
+        self.set_veterancy_level(index, highest, false);
+        let ejects = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::EjectPilot { .. }));
+        if !ejects {
+            return true;
+        }
+        let eject = self.objects[index].as_ref().unwrap().position;
+        self.objects[ri].as_mut().unwrap().hijack = Some(Hijack {
+            target: other,
+            airborne: false,
+            eject,
+        });
+        self.idle_object(id);
+        self.set_shroud_clearing_range(other, range);
+        self.leave_world(ri, other);
+        false
+    }
+    /// `HijackerUpdate::update`: inside, the Hijacker follows the vehicle and both keep
+    /// the higher level; once it is gone he steps back into the world where it was
+    /// (in a ParachuteName container when it was airborne) and idles.
+    pub(super) fn update_hijacker(&mut self, index: usize, parachute: &str) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(hijack) = o.hijack else {
+            return SLEEP_NONE;
+        };
+        let id = o.actor.id;
+        if let Some(ti) = self.index(hijack.target) {
+            let t = self.objects[ti].as_ref().unwrap();
+            let (position, airborne) = (t.position, self.significantly_above_terrain(t));
+            let highest = t.level.max(self.objects[index].as_ref().unwrap().level);
+            let o = self.objects[index].as_mut().unwrap();
+            o.position = position;
+            o.hijack = Some(Hijack {
+                target: hijack.target,
+                airborne,
+                eject: position,
+            });
+            self.set_veterancy_level(index, highest, false);
+            self.set_veterancy_level(ti, highest, false);
+            return SLEEP_NONE;
+        }
+        self.objects[index].as_mut().unwrap().hijack = None;
+        self.enter_world(index, hijack.eject);
+        self.idle_object(id);
+        if hijack.airborne {
+            let player = self.objects[index].as_ref().unwrap().actor.player;
+            if let Some(container) = self.new_payload_object(parachute, player, hijack.eject, 0.0) {
+                if self.valid_container_for(container, id, true) {
+                    self.add_to_contain(container, id);
+                } else {
+                    self.boundary(id, "hijacker: parachute not valid for the hijacker");
+                }
+            }
+        }
+        SLEEP_NONE
+    }
+    /// The Hijacker's `unRegisterObject` and hidden drawable, held inside the vehicle.
+    fn leave_world(&mut self, index: usize, vehicle: u32) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if let Some(p) = &mut self.partition {
+            p.unregister(id);
+        }
+        if let (Some(mover), Some(finder)) = (self.mover(index), self.pathfinder.as_mut()) {
+            finder.remove_pos(&mover);
+            finder.remove_goal(&mover);
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        o.held = true;
+        o.contained_by = Some(vehicle);
+    }
+    /// The Hijacker's `registerObject` at `position`, shown again.
+    fn enter_world(&mut self, index: usize, position: [f32; 3]) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.held = false;
+        o.contained_by = None;
+        o.position = position;
+        let (id, template, angle) = (o.actor.id, o.template, o.angle);
+        let immobile = self.templates[template].is_kind_of("IMMOBILE");
+        let geometry = self.retained.geometries[template];
+        if let Some(p) = &mut self.partition
+            && p.entry(id).is_none()
+        {
+            p.register(id, position, angle, geometry, immobile)
+                .expect("re-registered hijacker");
+        }
+        self.handle_shroud(id);
+    }
+    /// `Object::defect(team, 0)` of a unit: cancelled production, the new owner, no
+    /// undetected-defector time, an idle AI, VoiceDefect and the defection flash with
+    /// DefectorTimerTickSound. Contained, sold or unfinished objects stay.
+    fn defect(&mut self, id: u32, player: u32) {
+        let Some(o) = self.object(id) else { return };
+        if o.contained_by.is_some()
+            || o.actor.player == player
+            || o.sold
+            || self.under_construction_site(id)
+        {
+            return;
+        }
+        if let Some(index) = self.index(id) {
+            self.objects[index].as_mut().unwrap().defector_until = 0;
+        }
+        self.capture_object(id, player);
+        self.idle_object(id);
+        self.sound(id, SoundSource::Field("VoiceDefect"), None, None);
+        self.notices
+            .push(Notice::CaptureFlash { target: id, player });
+        self.sound(id, SoundSource::Misc("DefectorTimerTickSound"), None, None);
+    }
+    /// `aiIdle(CMD_FROM_AI)`.
+    fn idle_object(&mut self, id: u32) {
+        if self.object(id).is_some_and(|o| o.ai.is_some()) {
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
+            });
+        }
+    }
+    /// `getShroudClearingRange`.
+    fn shroud_range_of(&self, o: &Object) -> f32 {
+        o.shroud_clearing_range.unwrap_or(
+            self.retained
+                .shroud_ranges
+                .get(o.template)
+                .map_or(0.0, |r| r.0),
+        )
+    }
+}

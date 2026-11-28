@@ -84,7 +84,7 @@ impl World {
         let t = &self.templates[other.template];
         let building = data.building_pickup && t.is_kind_of("STRUCTURE");
         let airborne = me.position[2] - self.ground_height_clamped(me.position) > 2.0;
-        let valid = other.actor.player < MAP_PLAYER_BASE
+        let valid = !self.neutral_controlled(other.actor.player)
             && (other.ai.is_some() || building)
             && data.required.iter().all(|k| t.is_kind_of(k))
             && !data.forbidden.iter().any(|k| t.is_kind_of(k))
@@ -98,6 +98,8 @@ impl World {
                     owner_levels,
                     pilot,
                 } => self.veterancy_crate_valid(me.actor.id, other, owner_levels, pilot),
+                payload::CrateKind::CarBomb => self.car_bomb_valid(other),
+                payload::CrateKind::Hijack => self.hijack_valid(me, other),
                 payload::CrateKind::Sabotage { victim, .. } => {
                     victim.takes(t) && self.player_enemies(me.actor.player, other.actor.player)
                 }

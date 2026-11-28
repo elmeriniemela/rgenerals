@@ -156,6 +156,43 @@ fn gla_saboteurs() {
     }));
 }
 
+/// A Terrorist climbs into a civilian sedan and makes it a car bomb of his own player;
+/// ordered at an enemy barracks it blows up against it. A Hijacker steals an enemy Humvee
+/// and rides hidden inside it; when the Crusader that now sees it as an enemy destroys
+/// it, he steps out where it was.
+#[test]
+fn gla_car_bomb_and_hijacker() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryTerrorist", [1000, 1000, 40.0]],
+            [2, 3, "CarSedan01", [1000, 1150, 40.0]],
+            [3, 1, "GLAInfantryHijacker", [1600, 1115, 40.0]],
+            [4, 2, "AmericaVehicleHumvee", [1600, 1150, 40.0]],
+            [5, 2, "AmericaTankCrusader", [1600, 1330, 40.0]],
+            [6, 2, "AmericaBarracks", [1000, 1700, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 2}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 1, {"type": "enter", "target": 4}],
+            [300, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [301, 1, {"type": "do_attack_object", "target": 6}],
+        ],
+        "expect": [
+            {"tick": 299, "object": 1, "see": "The Terrorist is spent", "removed": true},
+            {"tick": 299, "object": 2, "see": "The sedan is his car bomb", "player": 1},
+            {"tick": 60, "object": 4, "see": "The Humvee is the GLA's", "player": 1},
+            {"tick": 60, "object": 3, "see": "The Hijacker rides inside it", "inside": 4},
+            {"tick": 900, "object": 2, "see": "The car bomb blew up", "removed": true},
+            {"tick": 900, "object": 6, "see": "at the barracks", "health": 329.6988},
+            {"tick": 900, "object": 4, "see": "The Crusader destroyed the stolen Humvee", "removed": true},
+            {"tick": 900, "object": 3, "see": "The Hijacker stepped out", "inside": 0},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15

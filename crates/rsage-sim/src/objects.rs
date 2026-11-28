@@ -29,6 +29,7 @@ mod deposit;
 mod group;
 pub mod hack;
 mod heal;
+pub mod hijack;
 pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 pub mod academy;
@@ -606,6 +607,11 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// HijackerUpdate: ParachuteName for an airborne vehicle's Hijacker.
+    Hijacker {
+        tag: String,
+        parachute: String,
+    },
     /// FirestormDynamicGeometryInfoUpdate.
     Firestorm {
         tag: String,
@@ -826,6 +832,7 @@ impl ModuleData {
             | Self::NeutronBlast { tag, .. }
             | Self::NeutronMissile { tag, .. }
             | Self::Firestorm { tag, .. }
+            | Self::Hijacker { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1642,6 +1649,12 @@ pub struct Object {
     /// NeutronMissileSlowDeathBehavior's blast progress once its slow death runs.
     neutron_waves: Option<neutron::NeutronWaves>,
     firestorm: Option<firestorm::Firestorm>,
+    /// OBJECT_STATUS_IS_CARBOMB.
+    car_bomb: bool,
+    /// OBJECT_STATUS_HIJACKED.
+    hijacked: bool,
+    /// HijackerUpdate's vehicle while riding in it.
+    hijack: Option<hijack::Hijack>,
     /// BunkerBusterBehavior's m_victimID.
     bunker_victim: Option<u32>,
     /// DynamicShroudClearingRangeUpdate's countdowns and ranges.
@@ -3439,6 +3452,9 @@ impl World {
             neutron: None,
             neutron_waves: None,
             firestorm: None,
+            car_bomb: false,
+            hijacked: false,
+            hijack: None,
             dynamic_shroud: specs.iter().find_map(|m| match &m.data {
                 ModuleData::DynamicShroud { data, .. } => {
                     Some(shroud::DynamicShroud::new(data, self.tick))
@@ -6868,6 +6884,10 @@ impl World {
                     self.update_neutron_missile(index, &data)
                 }
                 ModuleData::Firestorm { data, .. } => self.update_firestorm(index, &data),
+                ModuleData::Hijacker { ref parachute, .. } => {
+                    let parachute = parachute.clone();
+                    self.update_hijacker(index, &parachute)
+                }
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
@@ -9728,6 +9748,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::Emp { data, .. } => update && data.radius.is_finite(),
         ModuleData::MissileLauncher { data, .. } => update && !data.power.is_empty(),
         ModuleData::NeutronBlast { data, .. } => update && data.radius.is_finite(),
+        ModuleData::Hijacker { .. } => update,
         ModuleData::Firestorm { data, .. } => {
             update
                 && data.transition > 0

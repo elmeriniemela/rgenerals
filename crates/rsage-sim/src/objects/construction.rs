@@ -721,7 +721,7 @@ impl World {
     }
     /// `newTask`'s "handle getting two tasks": a pending task of the same kind is
     /// cancelled (`cancelTask`, which idles the dozer).
-    fn cancel_task_kind(&mut self, id: u32, repair: bool) {
+    pub(super) fn cancel_task_kind(&mut self, id: u32, repair: bool) {
         let report = &self.construction.as_ref().unwrap().report;
         let same = |t: &build::Task| t.repair == repair && t.target != 0;
         if report.pending.get(&id).is_some_and(same) {

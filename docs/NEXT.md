@@ -9,11 +9,10 @@ changes.
 ## Outcome
 
 - Port the GLA rows of `skirmish::faction_tech_tree_backlogs` until they are empty:
-  the Terrorist's ConvertToCarBombCrateCollide, the Hijacker's
-  ConvertToHijackedVehicleCrateCollide and HijackerUpdate, the Angry Mob's
-  MobMemberSlavedUpdate, then AnimationSteeringUpdate, BattleBusSlowDeathBehavior,
-  CashBountyPower, DemoTrapUpdate, FireOCLAfterWeaponCooldownUpdate, RadiusDecalUpdate
-  and SpawnPointProductionExitUpdate. Repin the table from the test's printed list,
+  the Angry Mob's MobMemberSlavedUpdate, then AnimationSteeringUpdate,
+  BattleBusSlowDeathBehavior, CashBountyPower, DemoTrapUpdate,
+  FireOCLAfterWeaponCooldownUpdate, RadiusDecalUpdate and
+  SpawnPointProductionExitUpdate. Repin the table from the test's printed list,
   then run a GLA AI-against-AI game.
 - Fix new play-test reports first. Trace the original call sites before changing
   behavior (D32 in [DECISIONS](DECISIONS.md)).
@@ -22,7 +21,7 @@ changes.
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [ATTACK](ATTACK.md#sabotage) (the CrateCollide family), [OBJECTS](OBJECTS.md) and the
+- [ATTACK](ATTACK.md#special-abilities), [OBJECTS](OBJECTS.md) and the
   original modules via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
