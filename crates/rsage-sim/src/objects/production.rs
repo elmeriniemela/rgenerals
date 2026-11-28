@@ -95,6 +95,19 @@ impl World {
         }
         count < maximum as usize
     }
+    /// A product with a move spec, or whose BuildVariations (the Technical's chassis,
+    /// one of which `newObject` builds) all have one.
+    fn movable_product(&self, template: usize) -> bool {
+        let variations = &self.templates[template].build_variations;
+        self.retained.move_specs[template].is_some()
+            || (!variations.is_empty()
+                && variations.iter().all(|v| {
+                    self.templates
+                        .iter()
+                        .position(|t| &t.name == v)
+                        .is_some_and(|i| self.retained.move_specs[i].is_some())
+                }))
+    }
     /// MSG_QUEUE_UNIT_CREATE for the single selected producer: ProductionUpdate::
     /// queueCreateUnit behind BuildAssistant::canMakeUnit.
     pub(super) fn queue_unit(&mut self, producer: u32, unit: &str, production_id: u32) {
@@ -117,7 +130,7 @@ impl World {
         let c = self.construction.as_ref().unwrap();
         if constructing
             || self.templates[template].is_kind_of("STRUCTURE")
-            || self.retained.move_specs[template].is_none()
+            || !self.movable_product(template)
             || !c.report.players.contains_key(&player)
             || c.report
                 .sites

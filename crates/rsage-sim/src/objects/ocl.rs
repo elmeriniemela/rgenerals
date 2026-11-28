@@ -138,11 +138,30 @@ impl World {
                         .1
                         .set_rates(yaw, roll, pitch);
                 }
+                Nugget::Attack { slot, shots } => {
+                    // Without a secondary position the source only DEBUG_CRASHes.
+                    if let Some((_, secondary, _)) = at {
+                        self.ocl_attack(source, *slot, *shots, secondary);
+                    }
+                }
                 Nugget::Unsupported { .. } => {
                     self.boundary(source, "ocl: nugget kind not ported");
                 }
             }
         }
+    }
+    /// `AttackNugget::create`: an AI source locks the slot temporarily and attacks the
+    /// position with at most `shots` shots.
+    fn ocl_attack(&mut self, source: u32, slot: usize, shots: i32, position: [f32; 3]) {
+        let Some(index) = self.index(source) else {
+            return;
+        };
+        if self.objects[index].as_ref().unwrap().ai.is_none() {
+            return;
+        }
+        self.set_weapon_lock(index, slot, false);
+        self.attack_position_order(source, position, CommandSource::Ai);
+        self.set_max_shots_for_group(&[source], shots);
     }
     fn create_generic(&mut self, g: &Generic, source: u32, at: Option<[f32; 3]>, lifetime: u32) {
         let Some((mut mtx, orientation)) = self.transform_of(source) else {
@@ -169,10 +188,6 @@ impl World {
         }
         if g.requires_live_player && self.dead_players.contains(&player) {
             return; // no useful objects for dead players
-        }
-        if !g.unsupported.is_empty() {
-            self.boundary(source, "ocl: nugget options not ported");
-            return;
         }
         // The container exists before its contents; only a ParachuteContain is ported.
         let container = g.put_in_container.as_ref().and_then(|name| {
@@ -236,8 +251,27 @@ impl World {
                 self.parachutes
                     .insert(chute, payload::Parachute::new(id, rates));
             }
+            // SpreadFormation: findPositionAround (FPF_USE_HIGHEST_LAYER) from a random
+            // minimum radius; a failed search keeps the creation position here.
+            let mut at = position;
+            if let Some([min_a, min_b, max]) = g.spread_formation {
+                let options = crate::supply::FindOptions {
+                    min_radius: self.random.logic.real(min_a, min_b),
+                    max_radius: max,
+                    ignore: id,
+                    source_to_path: 0,
+                    max_z_delta: 1e10,
+                    ally_units_of: 0,
+                };
+                if let Some(finder) = self.pathfinder.as_ref() {
+                    let mut rng = self.random.logic.clone();
+                    let spot = self.find_position_around(position, &options, &mut rng, finder);
+                    self.random.logic = rng;
+                    at = spot.unwrap_or(position);
+                }
+            }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
-            self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source, lifetime);
+            self.do_stuff_to_object(id, model, g, at, &mtx, orientation, source, lifetime);
             // ContainInsideSourceObject: into the source's contain, or stillborn.
             if g.contain_inside {
                 if self.valid_container_for(source, id, true) {
@@ -245,6 +279,14 @@ impl World {
                 } else {
                     let _ = self.destroy(id);
                 }
+            }
+            if g.dies_on_bad_land {
+                self.kill_on_bad_land(id);
+            }
+            // FadeIn/FadeOut: the drawable fade is client presentation; each plays
+            // FadeSound at the source.
+            for sound in &g.fade_sounds {
+                self.sound(source, SoundSource::Named(sound.clone()), None, None);
             }
         }
         if let Some(chute) = container {
@@ -306,8 +348,11 @@ impl World {
         }
         let offset = mtx.rotate_vector(g.offset);
         let mut chunk = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
-        // GameLogicRandomValueReal( minHealth, maxHealth ): drawn for every object.
-        self.random.logic.real(g.min_health, g.max_health);
+        // setInitialHealth(GameLogicRandomValueReal(minHealth, maxHealth) * 100).
+        let percent = self.random.logic.real(g.min_health, g.max_health) * 100.0;
+        if let Some(index) = self.index(id) {
+            self.apply_initial_health(index, percent as i32);
+        }
         if g.inherits_veterancy
             && let (Some(index), Some(level)) =
                 (self.index(id), self.object(source).map(|o| o.level))

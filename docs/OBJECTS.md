@@ -332,7 +332,8 @@ over the next few seconds.
 | Tumbling physics | `PhysicsBehavior::update/handleBounce/setAngles/applyYPRDamping`, `KillWhenRestingOnGround` | `physics.rs` |
 | Structure death | `CreateObjectDie::onDie` (`CreationList`, die-mux exemptions); `BuildAssistant::clearRemovableForConstruction` | die-module arm of `on_die`; `construct` clears dead things |
 | Kill | `Object::kill`, `LifetimeUpdate::update`, `InactiveBody::attemptDamage` | `World::kill_object`, `LifetimeUpdate` stub arm |
-| Crates | `CreateCrateDie::onDie` (ally test, creation-chance draw, veterancy/killer tests) | `World::crate_die` |
+| Crates | `CreateCrateDie::onDie/testCreationChance/testVeterancyLevel/testKillerType/testKillerScience/createCrate` | `World::crate_die`, `create_crate` |
+| Attack nugget | `AttackNugget::create` | `objects/ocl::ocl_attack` |
 
 Quirks kept: `parseDebrisObjectNames` keeps only every other name; an inactive body's
 0/0 overkill ratio converts to the x87 integer indefinite (probability weight 1);
@@ -343,8 +344,7 @@ Structures run their `CreateObjectDie` lists the same way (a destroyed power pla
 are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
 may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
 boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
-stamp, crate creation, `Attack` nuggets,
-formation/health nugget options, PutInContainer other than a parachute, object collision
+stamp, PutInContainer other than a parachute, object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
@@ -359,6 +359,31 @@ do nothing, matching the source's DEBUG_CRASH-only paths. Evidence: source-deriv
 behavior with the synthetic `random_force_affects_primary_only_for_the_object_overload`
 test and local integration `combat::crusader_destroys_technical` through an attack order.
 `FireWeapon` and `DeliverPayload` are covered in [AIRCRAFT](AIRCRAFT.md#payload-delivery).
+
+A generic nugget's creation gets `setInitialHealth` of a MinHealth to MaxHealth draw.
+With `SpreadFormation`, each creation draws a minimum radius between
+MinDistanceAFormation and MinDistanceBFormation and is placed by `findPositionAround`
+out to MaxDistanceFormation (a failed search keeps the creation point). With
+`DiesOnBadLand`, a creation off the map or on a cliff, water or impassable cell is
+killed, as a parachute's rider is. FadeIn and FadeOut each play FadeSound at the
+source; the drawable fade is client side. The `Attack` nugget, given a secondary
+position, temporarily locks WeaponSlot on an AI source and orders an attack on that
+position with at most NumberOfShots shots; its delivery decal is client side. Evidence
+`abilities::gla_rebel_ambush` and `abilities::gla_scud_storm`.
+
+`CreateCrateDie` crates: a dying object with a crate module tests in turn the killer
+not being an ally, CreationChance, VeterancyLevel, KillerType and KillerScience (the
+killer's player owns it). Then it picks a CrateObject by contiguous chance, finds a spot
+within 5 that only enemy units block, else within 125, and creates the crate at a
+random angle for the neutral player. With OwnedByMaker the crate goes to the dying
+object's player.
+`SalvageCrateCollide` (SALVAGER pickers) first gives the armor upgrade, then the two
+weapon upgrades (WEAPONSET_CRATEUPGRADE_ONE/TWO) on WeaponChance. It then gives a level
+on LevelChance and pays MinMoney to MaxMoney otherwise, playing CrateSalvage or
+CrateMoney. A PickupScience crate needs the picker's player to own the science. The
+original `checkForCrateToPickup` clears its crate-created flag before looking the crate
+up, so its notifyCrate never runs, and that is kept. Evidence
+`abilities::gla_salvage_crates`.
 
 ### Pilots
 

@@ -4637,6 +4637,7 @@ impl World {
                 ignore: 0,
                 source_to_path: 0,
                 max_z_delta: 1e10,
+                ally_units_of: 0,
             };
             let mut rng = self.random.logic.clone();
             let found = self.find_position_around(landing, &options, &mut rng, pathfinder);
@@ -7829,13 +7830,15 @@ impl World {
     /// draws its creation chance first, then runs its veterancy and killer tests.
     fn crate_die(&mut self, index: usize, killer: Option<u32>, crates: &[death::Crate]) {
         let me = self.objects[index].as_ref().unwrap();
-        let (id, player, level) = (me.actor.id, me.actor.player, me.level);
+        let (player, level) = (me.actor.player, me.level);
         let killer = killer
             .and_then(|k| self.object(k))
             .map(|k| (k.actor.player, k.template));
-        if killer.is_some_and(|(p, _)| p == player) {
+        // getRelationship(me) == ALLIES: no crate for killing an ally.
+        if killer.is_some_and(|(p, _)| self.player_allies(p, player)) {
             return;
         }
+        let killer_player = killer.map(|(p, _)| p);
         for template in crates {
             if self.random.logic.real(0.0, 1.0) >= template.chance {
                 continue;
@@ -7853,11 +7856,53 @@ impl World {
             {
                 continue;
             }
-            if template.killer_science && killer.is_none() {
+            if let Some(science) = &template.killer_science
+                && !killer_player.is_some_and(|p| self.has_science(p, science))
+            {
                 continue;
             }
-            self.boundary(id, "death: crate creation not ported");
+            if let Some(crate_id) = self.create_crate(index, template)
+                && template.owned_by_maker
+            {
+                self.set_object_team(crate_id, player);
+            }
+            // The killer AI's notifyCrate is never acted on: checkForCrateToPickup
+            // clears m_crateCreated before looking it up.
         }
+    }
+    /// `CreateCrateDie::createCrate`: one CrateObject by its contiguous chances, within
+    /// 5 of the dead object ignoring its friends' units, else within 125, facing a
+    /// random way. Neutral unless OwnedByMaker.
+    fn create_crate(&mut self, index: usize, data: &death::Crate) -> Option<u32> {
+        let o = self.objects[index].as_ref().unwrap();
+        let (me, center) = (o.actor.id, o.position);
+        let pick = self.random.logic.real(0.0, 1.0);
+        let mut total = 0.0;
+        let name = data.objects.iter().find_map(|(name, chance)| {
+            total += chance;
+            (total > pick).then_some(name.clone())
+        })?;
+        self.templates.iter().position(|t| t.name == name)?;
+        let mut options = crate::supply::FindOptions {
+            min_radius: 0.0,
+            max_radius: 5.0,
+            ignore: 0,
+            source_to_path: 0,
+            max_z_delta: 1e10,
+            ally_units_of: me,
+        };
+        let finder = self.pathfinder.as_ref()?;
+        let mut rng = self.random.logic.clone();
+        let mut spot = self.find_position_around(center, &options, &mut rng, finder);
+        if spot.is_none() {
+            options.max_radius = 125.0;
+            options.ally_units_of = 0;
+            spot = self.find_position_around(center, &options, &mut rng, finder);
+        }
+        self.random.logic = rng;
+        let spot = spot?;
+        let angle = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
+        self.new_payload_object(&name, MAP_PLAYER_BASE, spot, angle)
     }
     fn begin_slow_death(
         &mut self,

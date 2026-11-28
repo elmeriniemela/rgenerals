@@ -111,6 +111,7 @@ impl World {
                         ignore: 0,
                         source_to_path: 0,
                         max_z_delta: 1.0e10,
+                        ally_units_of: 0,
                     },
                     finder,
                     1.5 * PI,

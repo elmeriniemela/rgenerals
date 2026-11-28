@@ -34,7 +34,15 @@ pub struct Crate {
     pub veterancy: Option<u8>,
     /// `KilledByType`: kinds the killer must have all of (empty: no test).
     pub killed_by: Vec<String>,
-    pub killer_science: bool,
+    /// KillerScience the killer's player must have.
+    #[serde(default)]
+    pub killer_science: Option<String>,
+    /// CrateObject: crate templates and their chances (a contiguous distribution).
+    #[serde(default)]
+    pub objects: Vec<(String, f32)>,
+    /// OwnedByMaker: the crate joins the dying object's player.
+    #[serde(default)]
+    pub owned_by_maker: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

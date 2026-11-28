@@ -298,6 +298,7 @@ impl Ai {
                 ignore: 0,
                 source_to_path: 0,
                 max_z_delta: 1e10,
+                ally_units_of: 0,
             };
             if let Some(found) = world.find_position_around(position, &options, rng, c) {
                 position = found;
@@ -499,6 +500,7 @@ impl<W: World> Bound<'_, '_, W> {
                 ignore: 0,
                 source_to_path: 0,
                 max_z_delta: 1e10,
+                ally_units_of: 0,
             };
             if let Some(found) = self.world.find_position_around(dest, &options, self.rng, c) {
                 dest = found;
@@ -593,6 +595,7 @@ impl<W: World> Bound<'_, '_, W> {
                     ignore: 0,
                     source_to_path: 0,
                     max_z_delta: 1e10,
+                    ally_units_of: 0,
                 };
                 if let Some(found) = self.world.find_position_around(dest, &options, self.rng, c) {
                     dest = found;

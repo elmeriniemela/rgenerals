@@ -91,7 +91,11 @@ impl World {
             && !Self::effectively_dead(other)
             && (!airborne || building)
             && !(data.forbid_owner && other.actor.player == me.actor.player)
-            && !t.is_kind_of("PARACHUTE");
+            && !t.is_kind_of("PARACHUTE")
+            && data
+                .science
+                .as_ref()
+                .is_none_or(|s| self.has_science(other.actor.player, s));
         valid
             && match data.kind {
                 payload::CrateKind::Veterancy {
@@ -99,6 +103,7 @@ impl World {
                     pilot,
                 } => self.veterancy_crate_valid(me.actor.id, other, owner_levels, pilot),
                 payload::CrateKind::CarBomb => self.car_bomb_valid(other),
+                payload::CrateKind::Salvage { .. } => t.is_kind_of("SALVAGER"),
                 payload::CrateKind::Hijack => self.hijack_valid(me, other),
                 payload::CrateKind::Sabotage { victim, .. } => {
                     victim.takes(t) && self.player_enemies(me.actor.player, other.actor.player)

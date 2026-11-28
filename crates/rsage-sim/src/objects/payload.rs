@@ -253,6 +253,9 @@ pub struct CrateData {
     pub forbidden: Vec<String>,
     pub building_pickup: bool,
     pub forbid_owner: bool,
+    /// PickupScience the picker's player must have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub science: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -264,6 +267,13 @@ pub enum CrateKind {
     },
     /// HealCrateCollide: every object of the picker's player heals fully.
     Heal,
+    /// SalvageCrateCollide (a SALVAGER picks it up): an armor upgrade, else a weapon
+    /// upgrade by WeaponChance, else a level by LevelChance, else MinMoney..MaxMoney.
+    Salvage {
+        weapon: f32,
+        level: f32,
+        money: [i32; 2],
+    },
     /// VeterancyCrateCollide: the picker gains a level, or (`AddsOwnerVeterancy`) the
     /// crate's own levels; `IsPilot` limits it to its player's ground vehicles.
     Veterancy { owner_levels: bool, pilot: bool },
@@ -1094,6 +1104,11 @@ impl World {
                 frames,
                 steal,
             } => self.sabotage(*victim, *frames, *steal, crate_id, picker),
+            CrateKind::Salvage {
+                weapon,
+                level,
+                money,
+            } => self.salvage(picker, player, *weapon, *level, *money),
             CrateKind::CarBomb => return self.convert_to_car_bomb(crate_id, picker),
             CrateKind::Hijack => return self.hijack_vehicle(crate_id, picker),
         }
@@ -1206,7 +1221,68 @@ impl World {
             CrateKind::Sabotage { .. } | CrateKind::CarBomb | CrateKind::Hijack => {
                 goal != Some(false)
             }
-            CrateKind::Money { .. } | CrateKind::Heal => true,
+            CrateKind::Money { .. } | CrateKind::Heal | CrateKind::Salvage { .. } => true,
+        }
+    }
+    /// `SalvageCrateCollide::executeCrateBehavior`. Each chance below 100% draws.
+    fn salvage(&mut self, picker: u32, player: u32, weapon: f32, level: f32, money: [i32; 2]) {
+        use crate::weapon_set::{
+            WEAPONSET_CRATEUPGRADE_ONE as W1, WEAPONSET_CRATEUPGRADE_TWO as W2,
+        };
+        const A1: u32 = 6; // ARMORSET_CRATE_UPGRADE_ONE
+        const A2: u32 = 7; // ARMORSET_CRATE_UPGRADE_TWO
+        let Some(index) = self.index(picker) else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let t = &self.templates[o.template];
+        let armor = t.is_kind_of("ARMOR_SALVAGER") && o.armor_set_flags & (1 << A2) == 0;
+        let weapons = t.is_kind_of("WEAPON_SALVAGER") && o.weapon_set_flags & (1 << W2) == 0;
+        let trainable = t.experience.is_some_and(|e| e.trainable);
+        let levels = usize::from(o.level) < LEVEL_LAST && trainable;
+        let (armor_flags, weapon_flags) = (o.armor_set_flags, o.weapon_set_flags);
+        let chance = |c: f32, w: &mut Self| c == 1.0 || w.random.logic.real(0.0, 1.0) < c;
+        let sound = |w: &mut Self, name: &'static str| {
+            w.sound(picker, SoundSource::Misc(name), None, None);
+        };
+        if armor {
+            if armor_flags & (1 << A1) != 0 {
+                self.set_armor_set_flag(index, A1, false);
+                self.set_armor_set_flag(index, A2, true);
+            } else {
+                self.set_armor_set_flag(index, A1, true);
+            }
+            sound(self, "CrateSalvage");
+        } else if weapons && chance(weapon, self) {
+            if weapon_flags & (1 << W1) != 0 {
+                self.set_weapon_set_flag(index, W1, false);
+                self.set_weapon_set_flag(index, W2, true);
+            } else {
+                self.set_weapon_set_flag(index, W1, true);
+            }
+            sound(self, "CrateSalvage");
+        } else if levels && chance(level, self) {
+            // gainExpForLevel(1).
+            let o = self.objects[index].as_ref().unwrap();
+            let next = (usize::from(o.level) + 1).min(LEVEL_LAST);
+            let required = self.templates[o.template].experience.unwrap().required[next];
+            self.add_experience_points(index, required - o.experience, true);
+        } else {
+            let amount = if money[0] != money[1] {
+                self.random.logic.int(money[0], money[1])
+            } else {
+                money[0]
+            };
+            if amount > 0
+                && let Some(p) = self
+                    .construction
+                    .as_mut()
+                    .and_then(|c| c.report.players.get_mut(&player))
+            {
+                p.money = p.money.wrapping_add(amount as u32);
+                p.earned = p.earned.wrapping_add(amount as u32);
+            }
+            sound(self, "CrateMoney");
         }
     }
     /// `VeterancyCrateCollide::isValidToExecute` past the CrateCollide checks.
@@ -2339,6 +2415,7 @@ impl World {
                             ignore: 0,
                             source_to_path: 0,
                             max_z_delta: 1e10,
+                            ally_units_of: 0,
                         };
                         let mut rng = self.random.logic.clone();
                         let found = self.pathfinder.as_ref().map(|finder| {
@@ -2441,7 +2518,14 @@ impl World {
                 self.build_idle(rider);
             }
         }
-        let p = self.objects[ri].as_ref().unwrap().position;
+        self.kill_on_bad_land(rider);
+    }
+    /// The bad-land kill ParachuteContain::onRemoving and an OCL's DiesOnBadLand share:
+    /// off the map or on a cliff, water or impassable pathfind cell, the object dies.
+    pub(super) fn kill_on_bad_land(&mut self, id: u32) {
+        let Some(p) = self.object(id).map(|o| o.position) else {
+            return;
+        };
         let cell = self.pathfinder.as_ref().and_then(|f| {
             f.cell_kind(
                 (p[0] / crate::pathfinding::CELL_SIZE) as i32,
@@ -2461,7 +2545,7 @@ impl World {
                 )
             });
         if self.off_map(p) || bad {
-            self.kill_object(rider);
+            self.kill_object(id);
         }
     }
 }

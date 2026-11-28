@@ -49,6 +49,10 @@ pub struct Expectation {
     /// `DOCKING`, `CARRYING` or `EXPLODED_FLAILING`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flags: Option<Vec<String>>,
+    /// Exactly the model conditions the weapon set flags mirror
+    /// (`weapon_set::model_conditions`), for example `WEAPONSET_CRATEUPGRADE_ONE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_sets: Option<Vec<String>>,
     /// `getAmmoPipShowingInfo`: [clip size, remaining] of the ShowsAmmoPips weapon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ammo_pips: Option<[u32; 2]>,
@@ -309,6 +313,10 @@ impl Checker {
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.slot.is_none_or(|s| object.current_slot() == s)
+                    && e.weapon_sets.as_ref().is_none_or(|w| {
+                        rsage_sim::weapon_set::model_conditions(object.weapon_set_flags)
+                            .eq(w.iter().map(String::as_str))
+                    })
                     && e.healing_icon
                         .is_none_or(|h| world.core().healing_icon(e.object) == h)
                     && e.charge.is_none_or(|[target, seconds]| {
@@ -397,6 +405,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.charge.is_some()
                 || e.button.is_some()
                 || e.flags.is_some()
+                || e.weapon_sets.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()
                 || e.construction.is_some()

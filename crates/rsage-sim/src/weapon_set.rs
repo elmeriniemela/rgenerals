@@ -20,6 +20,8 @@ pub const WEAPONSET_VETERAN: u32 = 0;
 pub const WEAPONSET_ELITE: u32 = 1;
 pub const WEAPONSET_HERO: u32 = 2;
 pub const WEAPONSET_PLAYER_UPGRADE: u32 = 3;
+pub const WEAPONSET_CRATEUPGRADE_ONE: u32 = 4;
+pub const WEAPONSET_CRATEUPGRADE_TWO: u32 = 5;
 pub const WEAPONSET_RIDER1: u32 = 9;
 
 /// `TheWeaponSetTypeToModelConditionTypeMap`: the model condition each weapon set

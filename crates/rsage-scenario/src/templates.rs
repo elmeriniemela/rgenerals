@@ -2931,6 +2931,28 @@ impl Store {
             // model of the first state declaring it (the original reads the current,
             // animated state).
             let mut bone = find(&format!("{launch_bone}01")).or_else(|| find(&launch_bone));
+            // The original reads the drawable's current, animated state: a firing
+            // state (FIRING_<slot> or an alias of it) with its own model launches from
+            // that model's bone at its MANUAL animation's start frame, as the Scud
+            // Storm's raised missiles do.
+            if let Some((firing, clip, last)) = firing_model(&module.module.fields, slot)
+                && !firing.eq_ignore_ascii_case(&model)
+            {
+                let path = format!("art/w3d/{}.w3d", firing.to_ascii_lowercase());
+                let bones = match clip.as_deref().and_then(|c| c.split_once('.')) {
+                    Some((_, clip)) => rsage_assets::w3d::animation::bone_transforms_at(
+                        vfs,
+                        &path,
+                        &format!("art/w3d/{}.w3d", clip.to_ascii_lowercase()),
+                        last,
+                    )?,
+                    None => rsage_assets::w3d::pristine_bone_transforms(vfs, &path)?,
+                };
+                let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
+                bone = find(&format!("{launch_bone}01"))
+                    .or_else(|| find(&launch_bone))
+                    .or(bone);
+            }
             let weaponless = !template
                 .weapon_sets
                 .iter()
@@ -3940,4 +3962,36 @@ pub struct SpawnClass {
     pub optimized_tree: bool,
     pub prop: bool,
     pub fluff: bool,
+}
+
+/// The model, animation and START_FRAME_LAST flag of the W3DModelDraw condition state
+/// the slot's FIRING_<A|B|C> condition selects: a ConditionState naming it, or the
+/// state an AliasConditionState with it follows.
+fn firing_model(fields: &[Entry], slot: usize) -> Option<(String, Option<String>, bool)> {
+    let firing = ["FIRING_A", "FIRING_B", "FIRING_C"][slot];
+    let mut last: Option<&[Entry]> = None;
+    for e in fields {
+        match (&e.token[..], &e.value) {
+            ("ConditionState", Value::Block { args, fields }) => {
+                last = Some(fields);
+                if !args.iter().any(|a| a == firing) {
+                    continue;
+                }
+            }
+            ("AliasConditionState", Value::Flags(t)) if t.iter().any(|a| a == firing) => {}
+            _ => continue,
+        }
+        let state = last?;
+        let token = |name: &str| {
+            state.iter().rev().find_map(|e| match &e.value {
+                Value::Tokens(t) if e.token == name && t.len() == 1 => Some(t[0].clone()),
+                _ => None,
+            })
+        };
+        let end = state.iter().any(|e| {
+            e.token == "Flags" && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
+        });
+        return Some((token("Model")?, token("Animation"), end));
+    }
+    None
 }

@@ -48,14 +48,18 @@ impl World {
         if self.tick != 0 {
             return Err("initial health is set before the first frame".into());
         }
+        self.apply_initial_health(index, percent);
+        Ok(())
+    }
+    /// `setInitialHealth` on a live object (an OCL creation's MinHealth/MaxHealth).
+    pub(super) fn apply_initial_health(&mut self, index: usize, percent: i32) {
         let o = self.objects[index].as_ref().unwrap();
         if !o.has_body {
-            return Ok(());
+            return;
         }
         let initial = self.initial_health(o);
         let o = self.objects[index].as_mut().unwrap();
         o.actor.health = (percent as f32 / 100.0 * initial).clamp(0.0, o.max_health);
-        Ok(())
     }
     /// The object's body damage state (the drawable's DAMAGED/REALLY_DAMAGED condition).
     pub fn body_damage(&self, id: u32) -> Option<BodyDamage> {

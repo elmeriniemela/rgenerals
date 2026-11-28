@@ -152,6 +152,7 @@ impl<W: World> DockBound<'_, '_, W> {
             },
             source_to_path: self.id,
             max_z_delta: 1e10,
+            ally_units_of: 0,
         };
         self.world
             .find_position_around(origin, &options, self.rng, self.ctx)

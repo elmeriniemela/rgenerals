@@ -14,8 +14,11 @@ are drawn as the static `AVTankShel` model (yaw only).
 `ModelConditionInfo::validateWeaponBarrelInfo` supplies that count from consecutive
 numbered fire FX, recoil, muzzle-flash or launch bones, falling back to an
 unnumbered bone. Shot records carry the fired barrel for client effects; projectile
-launch positions still use their existing launch offset. Condition-specific barrel
-layouts remain unported.
+launch positions still use their existing launch offset. A slot whose FIRING state
+(a ConditionState naming FIRING_A/B/C, or the state an AliasConditionState with it
+follows) has its own model launches from that model's bone at its animation's start
+frame (START_FRAME_LAST: its last). The Scud Storm's raised missiles do this
+(`abilities::gla_scud_storm`). Other condition-specific barrel layouts remain unported.
 
 | Step | Source | Rust |
 |---|---|---|

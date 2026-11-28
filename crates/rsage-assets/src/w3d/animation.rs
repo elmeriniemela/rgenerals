@@ -546,6 +546,31 @@ pub struct Inspection<'a> {
     pub poses: Vec<Pose>,
 }
 
+/// Bone transforms by lowercase name in pivot order at the first (or last) frame of the
+/// clip at `clip_path` on the model at `model_path`: a drawable's animated bones in a
+/// MANUAL condition state (START_FRAME_FIRST or START_FRAME_LAST).
+pub fn bone_transforms_at(
+    vfs: &VirtualFileSystem,
+    model_path: &str,
+    clip_path: &str,
+    last_frame: bool,
+) -> Result<Vec<(String, Matrix)>> {
+    let model = super::load(vfs, model_path)?;
+    let clip = load(vfs, clip_path, &model)?.clip;
+    let frame = if last_frame {
+        clip.frame_count.saturating_sub(1) as f32
+    } else {
+        0.0
+    };
+    let tree = hierarchy(&model)?;
+    let (_, transforms) = transforms(&clip, tree, frame)?;
+    Ok(tree
+        .pivots
+        .iter()
+        .zip(transforms)
+        .map(|(p, t)| (p.name.to_ascii_lowercase(), t))
+        .collect())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

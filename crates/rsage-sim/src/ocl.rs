@@ -55,8 +55,16 @@ pub struct Generic {
     pub skip_if_airborne: bool,
     /// `AnimationSet` lines (each is a logic draw for debris).
     pub anim_sets: u32,
-    /// Original fields that are set but not ported; executing the nugget records them.
-    pub unsupported: Vec<String>,
+    /// `SpreadFormation` with MinDistanceAFormation, MinDistanceBFormation and
+    /// MaxDistanceFormation: each creation is placed by findPositionAround.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_formation: Option<[f32; 3]>,
+    /// `DiesOnBadLand`: a creation off the map or on bad land dies.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dies_on_bad_land: bool,
+    /// `FadeSound`, once for each of FadeIn and FadeOut.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fade_sounds: Vec<String>,
 }
 
 /// `DeliverPayloadNugget` and its `DeliverPayloadData`.
@@ -129,7 +137,13 @@ pub enum Nugget {
         min_pitch: f32,
         max_pitch: f32,
     },
-    /// A nugget kind that is not ported (`Attack`, ...).
+    /// `Attack`: the primary locks WeaponSlot temporarily and attacks the secondary
+    /// position with NumberOfShots. Its DeliveryDecal is client presentation only.
+    Attack {
+        slot: usize,
+        shots: i32,
+    },
+    /// A nugget kind that is not ported.
     Unsupported {
         name: String,
     },

@@ -1,22 +1,17 @@
-# Next: the GLA play-test reports
+# Next: the China AI play-test reports
 
 Milestone 7a ([PLAN](PLAN.md#milestones)): combat definitions and the shared bonus,
 minefield and stealth-grant layer come from the original modules. Every faction's
-`skirmish::faction_tech_tree_backlogs` list is empty. `skirmish::gla_ai_fights_the_gla_ai`
-still reaches four unported paths; port them, then the China AI. Rewrite this file
-when the following task changes.
+`skirmish::faction_tech_tree_backlogs` list is empty, and every faction and general
+plays a stock AI game against the USA AI without boundaries
+(`skirmish::<faction>_plays_the_usa_ai`). Next is a China AI against China AI
+match. Rewrite this file when the following task changes.
 
 ## Outcome
 
-- Port the boundaries `skirmish::gla_ai_fights_the_gla_ai` allows, until its
-  `allowed_boundaries` is empty:
-  - `death: crate creation not ported`: CreateCrateDie's crates (the salvage crates
-    GLA units drop and pick up).
-  - `ocl: nugget kind not ported` and `ocl: nugget options not ported`: the
-    ObjectCreationList nuggets and options the GLA game reaches.
-  - `team: product GLAVehicleTechnical has unsupported movement`: AI team
-    production of the Technical.
-- Repin the match outcome from the current run, then start the China AI.
+- Add `skirmish::china_ai_fights_the_china_ai` (48,000 frames, as the USA and GLA
+  matches), and port each boundary it reaches until its `allowed_boundaries` is empty.
+- Pin the match outcome from the current run.
 - Fix new play-test reports first. Trace the original call sites before changing
   behavior (D32 in [DECISIONS](DECISIONS.md)).
 

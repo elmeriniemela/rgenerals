@@ -363,6 +363,36 @@ fn gla_battle_bus_second_life() {
     }));
 }
 
+/// Technicals kill a Humvee; its CreateCrateDie leaves a salvage crate for the GLA
+/// salvagers, and the Technical that drives over it gets the first weapon upgrade
+/// (SalvageCrateCollide's WeaponChance 100%).
+#[test]
+fn gla_salvage_crates() {
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [901, 1, "GLAVehicleTechnical", [1000, 1000, 40.0]],
+            [902, 1, "GLAVehicleTechnical", [1030, 1000, 40.0]],
+            [903, 1, "GLAVehicleTechnical", [970, 1000, 40.0]],
+            [904, 2, "AmericaVehicleHumvee", [1000, 1080, 40.0]],
+        ],
+        "messages": [
+            [210, 1, {"type": "create_selected_group", "new_group": true, "objects": [903]}],
+            [211, 1, {"type": "do_move_to", "position": [1001, 1071, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 909, "see": "The Humvee is a dead hull", "unit": "AmericaVehicleHumveeDeadHull", "dead": true},
+            {"tick": 200, "object": 910, "see": "and a salvage crate lies beside it", "unit": "SalvageCrate", "near": [1001, 1071], "within": 1},
+            {"tick": 200, "object": 903, "see": "The third Technical is not upgraded yet", "weapon_sets": []},
+            {"tick": 400, "object": 910, "see": "It drove over the crate", "removed": true},
+            {"tick": 400, "object": 903, "see": "and took the first weapon upgrade", "weapon_sets": ["WEAPONSET_CRATEUPGRADE_ONE"]},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15
@@ -570,5 +600,69 @@ fn script_hunts_with_a_command_button() {
             {"tick": 1100, "object": 902, "see": "The farther plant still stands", "health": 1500},
             {"tick": 2500, "object": 902, "see": "His rescan charged and destroyed it too", "removed": true},
         ],
+    }));
+}
+
+/// The Scud Storm's SUPERWEAPON_ScudStorm Attack nugget locks its PRIMARY weapon and
+/// orders an attack on the target with NumberOfShots 9. The missiles rise from the
+/// raised launcher (the ATTACKING state's model at its first frame) and level the War
+/// Factory; the structure is idle again once the clip is spent.
+#[test]
+fn gla_scud_storm() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAScudStorm", [800, 1000, 40.0]],
+            [2, 2, "AmericaWarFactory", [1400, 1000, 40.0]],
+        ],
+        "messages": [
+            [9001, 1, {"type": "do_special_power_at_location", "power": "SuperweaponScudStorm", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+        ],
+        "expect": [
+            {"tick": 9002, "object": 1, "see": "The Scud Storm attacks the target position", "state": "AI_ATTACK_POSITION"},
+            {"tick": 9200, "object": 11, "see": "A missile climbs straight up from the launcher", "unit": "ScudStormMissile", "near": [801, 969], "within": 1},
+            {"tick": 9260, "object": 2, "see": "The War Factory is untouched while the missiles fly", "health": 2000.0},
+            {"tick": 9300, "object": 2, "see": "The missiles have destroyed it", "removed": true},
+            {"tick": 9300, "object": 1, "see": "All nine shots are spent and the Scud Storm idles", "state": "AI_IDLE"},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// The Rebel Ambush's SUPERWEAPON_RebelAmbush1 CreateObject nugget places its four
+/// Rebels in a SpreadFormation: findPositionAround the target from a random minimum
+/// radius between MinDistanceAFormation 20 and MinDistanceBFormation 30. They land on
+/// good ground, so DiesOnBadLand spares them.
+#[test]
+fn gla_rebel_ambush() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLACommandCenter", [1250, 700, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_RebelAmbush1"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponRebelAmbush", "position": [1600.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 20, "object": 905, "see": "The first Rebel appears 27 from the target", "unit": "GLAInfantryRebel", "near": [1574, 993], "within": 1},
+            {"tick": 20, "object": 906, "see": "the second 23 away", "unit": "GLAInfantryRebel", "near": [1589, 1020], "within": 1},
+            {"tick": 20, "object": 907, "see": "the third 26 away", "unit": "GLAInfantryRebel", "near": [1611, 976], "within": 1},
+            {"tick": 20, "object": 908, "see": "and the fourth 27 away", "unit": "GLAInfantryRebel", "near": [1596, 973], "within": 1},
+            {"tick": 20, "object": 909, "see": "There are only four", "removed": true},
+            {"tick": 200, "object": 905, "see": "The Rebels live on good ground", "dead": false, "state": "AI_IDLE"},
+        ],
+        "allowed_boundaries": [],
     }));
 }

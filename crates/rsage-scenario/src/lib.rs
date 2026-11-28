@@ -318,8 +318,24 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 if !store.contains(&unit.name) {
                     continue;
                 }
+                // ThingFactory::newObject builds one of the BuildVariations (the
+                // Technical's chassis), so their movement is what matters.
+                let variations: Vec<String> = match store
+                    .thing(&unit.name)
+                    .ok()
+                    .and_then(|t| t.field("BuildVariations"))
+                {
+                    Some(rsage_assets::data::Value::Strings(v)) => {
+                        v.iter().filter(|v| store.contains(v)).cloned().collect()
+                    }
+                    _ => vec![],
+                };
+                let moves = |n: &str| matches!(store.move_spec(n), Ok(Some(_)));
                 match store.move_spec(&unit.name) {
                     Ok(Some(_)) => wanted.push(unit.name.clone()),
+                    Ok(None) if !variations.is_empty() && variations.iter().all(|v| moves(v)) => {
+                        wanted.push(unit.name.clone());
+                    }
                     Ok(None) => spec
                         .unavailable_products
                         .push((unit.name.clone(), "no supported movement".into())),
@@ -559,6 +575,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     }
                     rsage_sim::objects::ModuleData::EjectPilot { air, ground, .. } => {
                         air.iter().chain(ground).collect()
+                    }
+                    rsage_sim::objects::ModuleData::CrateDie { crates, .. } => {
+                        wanted.extend(
+                            crates
+                                .iter()
+                                .flat_map(|c| c.objects.iter().map(|(n, _)| n.clone()))
+                                .filter(|n| store.contains(n)),
+                        );
+                        vec![]
                     }
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
                     rsage_sim::objects::ModuleData::CooldownOcl { data, .. } => {

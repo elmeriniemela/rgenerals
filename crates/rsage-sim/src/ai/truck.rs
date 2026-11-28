@@ -249,6 +249,7 @@ impl<W: World> TruckBound<'_, '_, W> {
             ignore: NONE,
             source_to_path: NONE,
             max_z_delta: 1e10,
+            ally_units_of: 0,
         };
         let Some(ctx) = self.ctx.as_deref() else {
             return sm::FAILURE;

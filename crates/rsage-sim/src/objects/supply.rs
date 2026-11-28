@@ -507,9 +507,16 @@ impl World {
                         major: 5.0,
                         minor: 5.0,
                     };
+                    let me = self.object(options.ally_units_of);
                     if self.objects().any(|o| {
                         o.actor.id != options.ignore
                             && o.actor.id != options.source_to_path
+                            && !me.is_some_and(|me| {
+                                !self.player_enemies(me.actor.player, o.actor.player)
+                                    && ["INFANTRY", "VEHICLE"]
+                                        .iter()
+                                        .any(|k| self.templates[o.template].is_kind_of(k))
+                            })
                             && self.build_collision(pos, probe, 5.0, angle, o)
                     }) {
                         continue;

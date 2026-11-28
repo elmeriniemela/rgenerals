@@ -187,8 +187,8 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 1
-/// destroys player 2's Command Center and its dozers. The outcome moves with any change to combat (riders aiming before they
+/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 2
+/// destroys player 1's Command Center and wins. The outcome moves with any change to combat (riders aiming before they
 /// launch flipped it); re-pin it from the current match when it does.
 #[test]
 fn usa_ai_fights_the_usa_ai() {
@@ -199,10 +199,10 @@ fn usa_ai_fights_the_usa_ai() {
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
             {"tick": 18000, "object": 151, "see": "Player 2 trained another dozer", "unit": "AmericaVehicleDozer", "player": 2},
-            {"tick": 48000, "object": 146, "see": "Player 2 lost its first dozer", "removed": true},
-            {"tick": 48000, "object": 151, "see": "and the replacement", "removed": true},
-            {"tick": 48000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
-            {"tick": 48000, "object": 147, "see": "Player 1's Command Center still stands", "unit": "AmericaCommandCenter", "player": 1},
+            {"tick": 48000, "object": 146, "see": "Player 2's first dozer lives", "unit": "AmericaVehicleDozer", "health": 250.0},
+            {"tick": 48000, "object": 151, "see": "and so does the replacement, damaged", "unit": "AmericaVehicleDozer", "health": 42.0},
+            {"tick": 48000, "object": 148, "see": "Player 2's Command Center stands", "unit": "AmericaCommandCenter", "player": 2},
+            {"tick": 48000, "object": 147, "see": "Player 1 lost its Command Center", "removed": true},
         ],
     }));
 }
@@ -214,14 +214,172 @@ fn usa_ai_fights_the_usa_ai() {
 fn gla_ai_fights_the_gla_ai() {
     play(json!({
         "map_objects": true,
-        // The four reports NEXT.md's task ports.
-        "allowed_boundaries": ["death: crate creation not ported", "ocl: nugget kind not ported", "ocl: nugget options not ported", "team: product GLAVehicleTechnical has unsupported movement"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionGLA", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
         "expect": [
-            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 4868.8115, "score": 138848},
-            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "GLACommandCenter", "player": 2, "health": 4108.579, "score": 128711},
+            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 2517.7637, "score": 139319},
+            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "GLACommandCenter", "player": 2, "health": 2790.7734, "score": 127399},
         ],
     }));
+}
+
+/// Each faction and general's stock AI plays the USA AI for 18,000 frames with no
+/// boundary; the outcome moves with any change to combat, so re-pin it from the
+/// current match when it does.
+fn faction_plays_the_usa_ai(
+    template: &str,
+    center: &str,
+    health: f32,
+    score: i64,
+    usa: Option<(f32, i64)>,
+) {
+    let usa = match usa {
+        Some((health, score)) => {
+            json!({"tick": 18000, "object": 148, "see": "The USA AI's Command Center stands", "unit": "AmericaCommandCenter", "health": health, "score": score})
+        }
+        None => {
+            json!({"tick": 18000, "object": 148, "see": "The USA AI lost its Command Center", "removed": true})
+        }
+    };
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": template, "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 18000, "object": 147, "see": "The faction's Command Center stands", "unit": center, "player": 1, "health": health, "score": score},
+            usa,
+        ],
+    }));
+}
+
+#[test]
+fn america_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionAmerica",
+        "AmericaCommandCenter",
+        5000.0,
+        56900,
+        Some((5000.0, 56600)),
+    );
+}
+
+#[test]
+fn america_superweapon_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionAmericaSuperWeaponGeneral",
+        "SupW_AmericaCommandCenter",
+        5000.0,
+        43400,
+        Some((5000.0, 52200)),
+    );
+}
+
+#[test]
+fn america_laser_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionAmericaLaserGeneral",
+        "Lazr_AmericaCommandCenter",
+        5000.0,
+        56600,
+        Some((5000.0, 49700)),
+    );
+}
+
+#[test]
+fn america_air_force_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionAmericaAirForceGeneral",
+        "AirF_AmericaCommandCenter",
+        5000.0,
+        59500,
+        Some((5000.0, 56100)),
+    );
+}
+#[test]
+fn china_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionChina",
+        "ChinaCommandCenter",
+        4160.0,
+        49100,
+        Some((5000.0, 58300)),
+    );
+}
+
+#[test]
+fn china_tank_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionChinaTankGeneral",
+        "Tank_ChinaCommandCenter",
+        5000.0,
+        64425,
+        None,
+    );
+}
+
+#[test]
+fn china_infantry_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionChinaInfantryGeneral",
+        "Infa_ChinaCommandCenter",
+        5000.0,
+        64000,
+        None,
+    );
+}
+
+#[test]
+fn china_nuke_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionChinaNukeGeneral",
+        "Nuke_ChinaCommandCenter",
+        5000.0,
+        56700,
+        Some((5000.0, 57600)),
+    );
+}
+
+#[test]
+fn gla_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionGLA",
+        "GLACommandCenter",
+        5000.0,
+        57993,
+        Some((5000.0, 53000)),
+    );
+}
+
+#[test]
+fn gla_toxin_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionGLAToxinGeneral",
+        "Chem_GLACommandCenter",
+        5000.0,
+        62648,
+        Some((5000.0, 51400)),
+    );
+}
+
+#[test]
+fn gla_demolition_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionGLADemolitionGeneral",
+        "Demo_GLACommandCenter",
+        5000.0,
+        59139,
+        Some((5000.0, 50100)),
+    );
+}
+#[test]
+fn gla_stealth_general_plays_the_usa_ai() {
+    faction_plays_the_usa_ai(
+        "FactionGLAStealthGeneral",
+        "Slth_GLACommandCenter",
+        5000.0,
+        58564,
+        Some((5000.0, 50500)),
+    );
 }
 
 /// Loss of the stock build-list's supply and production buildings triggers rebuilds.

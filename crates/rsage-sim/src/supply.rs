@@ -465,6 +465,9 @@ pub struct FindOptions {
     pub source_to_path: u32,
     /// Largest height difference from the center (FindPositionOptions::maxZDelta).
     pub max_z_delta: f32,
+    /// FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS with this relationship object (0: off):
+    /// its non-enemy infantry and vehicles do not block.
+    pub ally_units_of: u32,
 }
 
 #[cfg(test)]

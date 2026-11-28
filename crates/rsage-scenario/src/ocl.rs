@@ -1,5 +1,5 @@
 //! ObjectCreationList definitions from the stock catalog: creation, delivery,
-//! weapon and random-force nuggets.
+//! weapon, random-force and attack nuggets.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::factory::{boolean, flags, int, last, real, uint};
 use rsage_assets::data::{Catalog, Entry, Value, table};
@@ -23,19 +23,6 @@ fn names(fields: &[Entry], token: &str) -> Vec<String> {
 }
 
 fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
-    let mut unsupported = vec![];
-    for (token, on) in [
-        ("SpreadFormation", boolean(fields, "SpreadFormation", false)),
-        ("DiesOnBadLand", boolean(fields, "DiesOnBadLand", false)),
-        (
-            "MinHealth/MaxHealth",
-            real(fields, "MinHealth", 1.0) != 1.0 || real(fields, "MaxHealth", 1.0) != 1.0,
-        ),
-    ] {
-        if on {
-            unsupported.push(token.to_owned());
-        }
-    }
     let disposition = flags(
         fields,
         "Disposition",
@@ -97,7 +84,23 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         put_in_container: text(fields, "PutInContainer"),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
         anim_sets: fields.iter().filter(|e| e.token == "AnimationSet").count() as u32,
-        unsupported,
+        spread_formation: boolean(fields, "SpreadFormation", false).then(|| {
+            [
+                real(fields, "MinDistanceAFormation", 0.0),
+                real(fields, "MinDistanceBFormation", 0.0),
+                real(fields, "MaxDistanceFormation", 0.0),
+            ]
+        }),
+        dies_on_bad_land: boolean(fields, "DiesOnBadLand", false),
+        fade_sounds: text(fields, "FadeSound")
+            .map(|sound| {
+                ["FadeIn", "FadeOut"]
+                    .iter()
+                    .filter(|t| boolean(fields, t, false))
+                    .map(|_| sound.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -195,6 +198,14 @@ pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
                 max_magnitude: real(fields, "MaxForceMagnitude", 0.0),
                 min_pitch: real(fields, "MinForcePitch", 0.0),
                 max_pitch: real(fields, "MaxForcePitch", 0.0),
+            },
+            ("Attack", Value::Block { fields, .. }) => Nugget::Attack {
+                slot: match text(fields, "WeaponSlot").as_deref() {
+                    Some("SECONDARY") => 1,
+                    Some("TERTIARY") => 2,
+                    _ => 0,
+                },
+                shots: int(fields, "NumberOfShots", 1),
             },
             (other, _) => Nugget::Unsupported { name: other.into() },
         });

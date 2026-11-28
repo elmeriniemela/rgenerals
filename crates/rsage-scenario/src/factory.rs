@@ -465,7 +465,18 @@ fn crate_templates(catalog: &Catalog, fields: &[Entry]) -> Vec<rsage_sim::object
                     table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]),
                     &[],
                 ),
-                killer_science: last(f, "KillerScience").is_some(),
+                killer_science: field_text(f, "KillerScience"),
+                objects: f
+                    .iter()
+                    .filter(|e| e.token == "CrateObject")
+                    .filter_map(|e| match &e.value {
+                        Value::Tokens(t) if t.len() == 2 => {
+                            Some((t[0].clone(), t[1].parse().unwrap_or(0.0)))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                owned_by_maker: boolean(f, "OwnedByMaker", false),
             }
         })
         .collect()
@@ -1617,6 +1628,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 at_edge: boolean(fields, "CreateAtEdge", false),
             },
             "MoneyCrateCollide"
+            | "SalvageCrateCollide"
             | "HealCrateCollide"
             | "VeterancyCrateCollide"
             | "SabotagePowerPlantCrateCollide"
@@ -1636,6 +1648,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         forbidden: flags(fields, "ForbiddenKindOf", kinds, &[]),
                         building_pickup: boolean(fields, "BuildingPickup", false),
                         forbid_owner: boolean(fields, "ForbidOwnerPlayer", false),
+                        science: field_text(fields, "PickupScience"),
                         kind: match m.module.name.as_str() {
                             "MoneyCrateCollide" => rsage_sim::objects::payload::CrateKind::Money {
                                 money: uint(fields, "MoneyProvided", 0),
@@ -1652,6 +1665,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 },
                             },
                             "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
+                            "SalvageCrateCollide" => {
+                                rsage_sim::objects::payload::CrateKind::Salvage {
+                                    weapon: real(fields, "WeaponChance", 1.0),
+                                    level: real(fields, "LevelChance", 0.25),
+                                    money: [
+                                        int(fields, "MinMoney", 25),
+                                        int(fields, "MaxMoney", 75),
+                                    ],
+                                }
+                            }
                             "VeterancyCrateCollide" => {
                                 rsage_sim::objects::payload::CrateKind::Veterancy {
                                     owner_levels: boolean(fields, "AddsOwnerVeterancy", false),
