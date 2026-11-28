@@ -514,8 +514,54 @@ impl World {
                 }
                 self.initiate_ability(id, ability, target);
             }
+            Some(Kind::CashHack { amount, upgrades }) => {
+                if let Target::Object(victim) = target {
+                    let amount = upgrades
+                        .iter()
+                        .find(|(science, _)| self.has_science(player, science))
+                        .map_or(*amount, |(_, a)| *a);
+                    self.cash_hack(id, slot, power, victim, amount);
+                }
+            }
             _ => self.boundary(id, "special power: module kind not ported"),
         }
+    }
+    /// `CashHackSpecialPower::doSpecialPowerAtObject`: the power triggers at the
+    /// victim, then up to `amount` of its owner's money moves to ours (counted as
+    /// earned).
+    fn cash_hack(&mut self, id: u32, slot: usize, power: &str, victim: u32, amount: u32) {
+        let Some(v) = self.object(victim) else { return };
+        let (theirs, at) = (v.actor.player, v.position);
+        self.trigger_special_power(id, slot, power, Some(at));
+        let o = self.object(id).unwrap();
+        let (ours, position) = (o.actor.player, o.position);
+        let Some(c) = self.construction.as_mut() else {
+            return;
+        };
+        let cash = c
+            .report
+            .players
+            .get(&theirs)
+            .map_or(0, |p| p.money)
+            .min(amount);
+        if cash == 0 || !c.report.players.contains_key(&ours) {
+            return;
+        }
+        c.report.players.get_mut(&theirs).unwrap().money -= cash;
+        let p = c.report.players.get_mut(&ours).unwrap();
+        p.money = p.money.wrapping_add(cash);
+        p.earned = p.earned.wrapping_add(cash);
+        self.academy_income(ours);
+        // The green GUI:AddCash above the hacker; the red GUI:LoseCash at the victim
+        // is not presented.
+        self.notices.push(Notice::Cash {
+            object: id,
+            player: ours,
+            amount: cash as i32,
+            position: [position[0], position[1], position[2] + 20.0],
+            scatter: false,
+            stealth: false,
+        });
     }
     /// `SpecialPowerModule::triggerSpecialPower`: a view object at the location, then the
     /// recharge.

@@ -408,6 +408,15 @@ Superweapon general's Patriot pulses a Humvee from the first hit and keeps it th
 (`combat::emp_patriot_disables_a_humvee`). Not ported: the pulse's scale, tint, flash
 and spark particles, and the black tint of a downed aircraft.
 
+## Cash Hack
+
+`CashHackSpecialPower` (China's Command Center): fired at an object, the power triggers
+at the victim, and then up to MoneyAmount of the victim owner's money moves to the
+firing player. That is the amount of the first UpgradeMoneyAmount science the player
+holds, if any. It counts as money earned. A disabled Command Center cannot fire it.
+Evidence `base::china_cash_hack_steals_from_the_enemy`. Not ported: the red GUI:LoseCash
+text at the victim (the green GUI:AddCash floats above the Command Center).
+
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's

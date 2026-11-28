@@ -901,6 +901,7 @@ const DELEGATED: &[&str] = &[
     "OCLSpecialPower",
     "CleanupAreaPower",
     "SpyVisionSpecialPower",
+    "CashHackSpecialPower",
     "SpecialAbility",
     "SpecialPowerCreate",
     "DefaultProductionExitUpdate",

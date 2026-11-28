@@ -899,6 +899,19 @@ impl Store {
                     max: crate::factory::uint(fields, "MaxDuration", 0),
                 },
                 "SpecialAbility" => rsage_sim::special_power::Kind::SpecialAbility,
+                "CashHackSpecialPower" => rsage_sim::special_power::Kind::CashHack {
+                    amount: crate::factory::int(fields, "MoneyAmount", 0).max(0) as u32,
+                    upgrades: fields
+                        .iter()
+                        .filter(|e| e.token == "UpgradeMoneyAmount")
+                        .filter_map(|e| match &e.value {
+                            Value::Tokens(t) if t.len() >= 2 => {
+                                Some((t[0].clone(), t[1].parse::<i32>().ok()?.max(0) as u32))
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                },
                 name => rsage_sim::special_power::Kind::Unported {
                     name: name.to_owned(),
                 },

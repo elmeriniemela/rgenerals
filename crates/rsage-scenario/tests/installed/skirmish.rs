@@ -281,7 +281,6 @@ FactionAmerica
 FactionChina
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
-      1 CashHackSpecialPower
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 NeutronMissileSlowDeathBehavior
@@ -310,7 +309,6 @@ FactionAmericaLaserGeneral
 FactionAmericaAirForceGeneral
 FactionChinaTankGeneral
       2 FirestormDynamicGeometryInfoUpdate
-      1 CashHackSpecialPower
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 NeutronBlastBehavior
@@ -321,13 +319,11 @@ FactionChinaInfantryGeneral
       2 HelixContain
       2 MissileLauncherBuildingUpdate
       2 NeutronBlastBehavior
-      1 CashHackSpecialPower
       1 NeutronMissileSlowDeathBehavior
       1 NeutronMissileUpdate
 FactionChinaNukeGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 NeutronBlastBehavior
-      1 CashHackSpecialPower
       1 HelixContain
       1 MissileLauncherBuildingUpdate
       1 NeutronMissileSlowDeathBehavior

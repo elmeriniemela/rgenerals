@@ -821,3 +821,40 @@ fn china_satellite_hacks_spy_on_enemies() {
         ],
     }));
 }
+
+/// CashHackSpecialPower: China's Command Center steals MoneyAmount (1000) from the
+/// targeted building's owner; the power then recharges for ReloadTime.
+#[test]
+fn china_cash_hack_steals_from_the_enemy() {
+    let script = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "ChinaCommandCenter", [1250.0, 700.0, 0.0]],
+            [901, 2, "AmericaPowerPlant", [1600.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_CashHack1"}],
+            [11, 1, {"type": "do_special_power_at_object", "power": "SuperweaponCashHack", "target": 901, "source": 900}],
+            [12, 1, {"type": "purchase_science", "science": "SCIENCE_CashHack2"}],
+            [13, 1, {"type": "do_special_power_at_object", "power": "SuperweaponCashHack", "target": 901, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 900, "see": "Before the hack", "money": 10000},
+            {"tick": 10, "object": 901, "see": "the enemy's purse", "money": 10000},
+            {"tick": 12, "object": 900, "see": "MoneyAmount stolen", "money": 11000},
+            {"tick": 12, "object": 901, "see": "from the enemy", "money": 9000},
+            {"tick": 14, "object": 900, "see": "Recharging: a second hack does nothing", "money": 11000},
+        ],
+    }));
+}

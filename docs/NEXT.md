@@ -8,8 +8,7 @@ list. Rewrite this file when the following task changes.
 ## Outcome
 
 - `skirmish::faction_tech_tree_backlogs` lists nothing for the four China factions.
-  The modules to port are `HelixContain`, `CashHackSpecialPower`,
-  `MissileLauncherBuildingUpdate`, `NeutronMissileUpdate`,
+  The modules to port are `HelixContain`, `MissileLauncherBuildingUpdate`, `NeutronMissileUpdate`,
   `NeutronMissileSlowDeathBehavior`, `NeutronBlastBehavior` and
   `FirestormDynamicGeometryInfoUpdate`.
 - The China AI's script deltas run. A China AI-against-AI game, like
@@ -28,6 +27,6 @@ list. Rewrite this file when the following task changes.
 ## Acceptance
 
 - Source-derived synthetic tests where the rules are arithmetic. Stock-data gameplay
-  tests for the Helix, the Nuke Silo's missile and Cash Hack, plus the China
-  AI-against-AI run.
+  tests for the Helix and the Nuke Silo's missile, plus the China AI-against-AI
+  run.
 - Verify headlessly with exact tests, formatting and Clippy.
