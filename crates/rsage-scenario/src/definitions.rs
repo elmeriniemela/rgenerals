@@ -525,7 +525,15 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 speed = (value > 0.0).then_some(value);
             }
             "DamageDealtAtSelfPosition" => d.blast_at_self = matches!(v, Value::Bool(true)),
-            "ProjectileDetonationOCL" => detonation_ocl = v.str().map(str::to_owned),
+            // parseAllVetLevelsAsciiString stays raw tokens in the catalog.
+            "ProjectileDetonationOCL" => {
+                detonation_ocl = match v {
+                    Value::Str(s) => Some(s.clone()),
+                    Value::Tokens(t) => t.first().cloned(),
+                    _ => None,
+                }
+                .filter(|s| !s.is_empty());
+            }
             "ProjectileStreamName" => stream = v.str().map(str::to_owned),
             "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
             "ShowsAmmoPips" => d.shows_ammo_pips = matches!(v, Value::Bool(true)),

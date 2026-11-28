@@ -64,7 +64,7 @@ impl World {
             {
                 continue;
             }
-            self.objects[v].as_mut().unwrap().emp_until = until;
+            self.set_emp_until(v, until);
         }
     }
 }

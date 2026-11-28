@@ -391,6 +391,23 @@ DisabledDuration. A disabled unit keeps its existing orders but does not run the
 attaches its LeafletFXParticleSystem, and disabled units darken as
 [VIEWER](VIEWER.md#playing) describes.
 
+## EMP
+
+`objects/emp.rs` ports `EMPUpdate`. A pulse object (from a weapon's detonation OCL or a
+power) takes its frame at creation. At StartFadeTime it disables, and at Lifetime it
+dies. Its targets are the objects within EffectRadius (bounding sphere, 3D) that are
+vehicles, structures or SPAWNS_ARE_THE_WEAPONS. A pulse whose producer's victim is
+airborne affects only airborne targets. A non-hardened aircraft in the air is killed
+outright. A structure must be a faction structure, and DoesNotAffectMyOwnBuildings
+spares its owner's. With DoesNotAffect ALLIES, allied units are spared. Each victim gets
+DISABLED_EMP for DisabledDuration. A missed aircraft victim within the radius check
+(lengthSqr against radius * 2 or 40², as the original compares) is disabled anyway.
+DISABLED_EMP and the Leaflet Drop run `onDisabledEdge` on both edges: a pulsed power plant
+loses its production and an Internet Center its spy vision until it recovers. The
+Superweapon general's Patriot pulses a Humvee from the first hit and keeps it there
+(`combat::emp_patriot_disables_a_humvee`). Not ported: the pulse's scale, tint, flash
+and spark particles, and the black tint of a downed aircraft.
+
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's

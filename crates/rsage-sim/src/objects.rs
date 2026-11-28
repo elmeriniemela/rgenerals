@@ -38,6 +38,7 @@ pub mod body;
 pub mod bonus;
 pub mod cleanup;
 pub mod countermeasures;
+pub mod emp;
 mod height_die;
 mod leaflet;
 pub mod minefield;
@@ -602,6 +603,11 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// EMPUpdate.
+    Emp {
+        tag: String,
+        data: emp::EmpData,
+    },
     /// OverchargeBehavior.
     Overcharge {
         tag: String,
@@ -792,6 +798,7 @@ impl ModuleData {
             | Self::Horde { tag, .. }
             | Self::Overcharge { tag, .. }
             | Self::ProjectileStream { tag }
+            | Self::Emp { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1587,8 +1594,9 @@ pub struct Object {
     paralyzed_until: u32,
     /// DISABLED_EMP's end frame.
     emp_until: u32,
-    /// LeafletDropBehavior's `m_startFrame`.
+    /// LeafletDropBehavior's `m_startFrame`; EMPUpdate's creation frame.
     leaflet_start: u32,
+    emp_start: Option<u32>,
     /// `Object::m_formationID` (0 is NO_FORMATION_ID) and `m_formationOffset`.
     formation_id: u32,
     formation_offset: [f32; 2],
@@ -3380,6 +3388,7 @@ impl World {
             paralyzed_until: 0,
             emp_until: 0,
             leaflet_start: 0,
+            emp_start: None,
             formation_id: 0,
             formation_offset: [0.0; 2],
             height_die: Default::default(),
@@ -6711,6 +6720,7 @@ impl World {
                 }
                 ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
                 ModuleData::ProjectileStream { .. } => self.update_projectile_stream(index),
+                ModuleData::Emp { data, .. } => self.update_emp(index, &data),
                 ModuleData::PropagandaTower { ref data, .. } => {
                     let data = data.clone();
                     self.update_propaganda(index, &data)
@@ -9658,6 +9668,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         }
         ModuleData::Minefield { data, .. } => update && data.virtual_mines > 0,
         ModuleData::ProjectileStream { .. } => update,
+        ModuleData::Emp { data, .. } => update && data.radius.is_finite(),
         ModuleData::Overcharge { data, .. } => {
             update && data.drain.is_finite() && data.floor.is_finite()
         }

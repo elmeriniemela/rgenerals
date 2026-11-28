@@ -1485,15 +1485,23 @@ impl World {
             self.spy_vision_disabled_edge(index, true);
         }
     }
-    /// `Object::checkDisabledStatus` for DISABLED_HACKED, at the end of the frame.
+    /// `Object::checkDisabledStatus` for DISABLED_HACKED and DISABLED_EMP, at the
+    /// end of the frame.
     pub(super) fn update_hacked(&mut self) {
         let now = self.tick;
         for index in 0..self.objects.len() {
             let Some(o) = self.objects[index].as_mut() else {
                 continue;
             };
-            if o.hacked && now >= o.hacked_until {
-                o.hacked = false;
+            let hack_ends = o.hacked && now >= o.hacked_until;
+            let emp_ends = o.emp_until != 0 && now >= o.emp_until;
+            if hack_ends || emp_ends {
+                if hack_ends {
+                    o.hacked = false;
+                }
+                if emp_ends {
+                    o.emp_until = 0;
+                }
                 if !o.disabled(now) {
                     self.disabled_power_edge(index, false);
                     self.spy_vision_disabled_edge(index, false);
@@ -1503,7 +1511,7 @@ impl World {
     }
     /// `onDisabledEdge`'s power adjustment: a producer's EnergyProduction (and an
     /// upgraded or overcharged plant's bonus) leaves while it is disabled.
-    fn disabled_power_edge(&mut self, index: usize, disabling: bool) {
+    pub(super) fn disabled_power_edge(&mut self, index: usize, disabling: bool) {
         let o = self.objects[index].as_ref().unwrap();
         let (player, template) = (o.actor.player, o.template);
         let upgraded = o.upgraded.iter().any(|&slot| {

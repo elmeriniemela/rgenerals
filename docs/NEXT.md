@@ -8,11 +8,10 @@ list. Rewrite this file when the following task changes.
 ## Outcome
 
 - `skirmish::faction_tech_tree_backlogs` lists nothing for the four China factions.
-  The modules to port are `HelixContain`, `EMPUpdate`, `CashHackSpecialPower`,
+  The modules to port are `HelixContain`, `CashHackSpecialPower`,
   `MissileLauncherBuildingUpdate`, `NeutronMissileUpdate`,
   `NeutronMissileSlowDeathBehavior`, `NeutronBlastBehavior` and
-  `FirestormDynamicGeometryInfoUpdate`. `EMPUpdate` is also the USA Superweapon
-  general's last row.
+  `FirestormDynamicGeometryInfoUpdate`.
 - The China AI's script deltas run. A China AI-against-AI game, like
   `usa_ai_fights_the_usa_ai`, reaches no unlisted boundary.
 - Fix new USA play-test reports first. Trace the original call sites before changing
@@ -29,6 +28,6 @@ list. Rewrite this file when the following task changes.
 ## Acceptance
 
 - Source-derived synthetic tests where the rules are arithmetic. Stock-data gameplay
-  tests for the Helix, the Nuke Silo's missile, EMP and Cash Hack, plus the China
+  tests for the Helix, the Nuke Silo's missile and Cash Hack, plus the China
   AI-against-AI run.
 - Verify headlessly with exact tests, formatting and Clippy.

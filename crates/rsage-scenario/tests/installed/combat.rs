@@ -1572,3 +1572,23 @@ fn dragon_tank_flames_feed_its_projectile_stream() {
         ],
     }));
 }
+
+/// EMPUpdate: the Superweapon general's Patriot fires EMP missiles at a vehicle; each
+/// missile's detonation creates an EMPPatriotEffectSpheroid, which at StartFadeTime
+/// disables the vehicles within EffectRadius for DisabledDuration (DISABLED_EMP).
+#[test]
+fn emp_patriot_disables_a_humvee() {
+    play(json!({
+        "objects": [
+            [1, 1, "SupW_AmericaPatriotBattery", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [1000.0, 800.0, 40.0]],
+            [3, 2, "AmericaVehicleHumvee", [1200.0, 1000.0, 40.0]],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 42, "object": 3, "see": "The first EMP missile has hit; its spheroid waits StartFadeTime", "emp": false, "health": 225.0},
+            {"tick": 43, "object": 3, "see": "then disables the Humvee (DISABLED_EMP)", "emp": true},
+            {"tick": 100, "object": 3, "see": "Each pulse renews it; disabled, it cannot drive away", "emp": true, "near": [1205.0, 1005.0], "within": 1.0},
+        ],
+    }));
+}

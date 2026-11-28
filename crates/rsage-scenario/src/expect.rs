@@ -114,6 +114,9 @@ pub struct Expectation {
     /// DISABLED_SUBDUED (subdual damage reached the maximum health).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subdued: Option<bool>,
+    /// DISABLED_EMP now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emp: Option<bool>,
     /// OBJECT_STATUS_AFLAME (FlammableUpdate burning).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aflame: Option<bool>,
@@ -254,6 +257,8 @@ impl Checker {
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
                     && e.hacked.is_none_or(|h| object.hacked() == h)
                     && e.subdued.is_none_or(|h| object.subdued() == h)
+                    && e.emp
+                        .is_none_or(|h| world.core().emp_disabled(e.object) == h)
                     && e.aflame.is_none_or(|a| world.core().aflame(e.object) == a)
                     && e.boxes
                         .is_none_or(|b| world.core().truck_boxes(e.object) == Some(b))
@@ -400,6 +405,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.power.is_some()
                 || e.hacked.is_some()
                 || e.subdued.is_some()
+                || e.emp.is_some()
                 || e.aflame.is_some()
                 || e.boxes.is_some()
                 || e.stored.is_some()
@@ -589,6 +595,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if world.core().object(id).is_some_and(|o| o.subdued()) {
         observed.push_str(" subdued");
+    }
+    if world.core().emp_disabled(id) {
+        observed.push_str(" emp");
     }
     if world.core().aflame(id) {
         observed.push_str(" aflame");

@@ -2049,6 +2049,18 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 }
             }
             "ProjectileStreamUpdate" => ModuleData::ProjectileStream { tag },
+            "EMPUpdate" => ModuleData::Emp {
+                tag,
+                data: rsage_sim::objects::emp::EmpData {
+                    life: uint(fields, "Lifetime", 1),
+                    fade: uint(fields, "StartFadeTime", 0),
+                    disabled: uint(fields, "DisabledDuration", 0),
+                    radius: real(fields, "EffectRadius", 200.0),
+                    spare_allies: matches!(last(fields, "DoesNotAffect"),
+                        Some(Value::Flags(v)) if v.iter().any(|f| f == "ALLIES")),
+                    spare_own_buildings: boolean(fields, "DoesNotAffectMyOwnBuildings", false),
+                },
+            },
             "OverchargeBehavior" => ModuleData::Overcharge {
                 tag,
                 data: rsage_sim::objects::overcharge::OverchargeData {

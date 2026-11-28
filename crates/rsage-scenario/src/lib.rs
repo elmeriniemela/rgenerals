@@ -1164,6 +1164,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Horde { .. } => ("HordeUpdate", true),
                 ModuleData::Overcharge { .. } => ("OverchargeBehavior", true),
                 ModuleData::ProjectileStream { .. } => ("ProjectileStreamUpdate", true),
+                ModuleData::Emp { .. } => ("EMPUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),
