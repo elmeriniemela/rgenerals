@@ -594,6 +594,7 @@ fn helix_napalm_bomb() {
 
 /// The veteran Comanche of `comanche_attack` flies over an enemy Patriot battery and is
 /// shot down: when its blades fly off, its veteran pilot parachutes down and lands.
+/// OCL setInitialHealth uses the pilot's base InitialHealth after its create modules.
 #[test]
 fn veteran_comanche_pilot_parachutes_down() {
     if crate::common::vfs().is_none() {
@@ -622,7 +623,7 @@ fn veteran_comanche_pilot_parachutes_down() {
             {"tick": 2060, "object": 48, "see": "The open parachute steers to a clear spot", "unit": "AmericaParachute", "state": "AI_MOVE_TO", "altitude": 85.1},
             {"tick": 2220, "object": 48, "see": "and sinks at its SpeedLimitZ", "state": "AI_IDLE", "altitude": 2.7},
             {"tick": 2229, "object": 48, "see": "On landing the parachute dies", "health": 0},
-            {"tick": 2229, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1175, 495], "within": 2, "health": 120.00001},
+            {"tick": 2229, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1175, 495], "within": 2, "health": 100},
         ],
     }));
     assert_eq!(

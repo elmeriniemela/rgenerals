@@ -5019,7 +5019,8 @@ mod installed_team_preparation {
             "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
             "seed": 1, "tick_limit": 1450,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-            "objects": [object(1, "AmericaVehicleDozer", [if fog {950.0} else {350.0}, 500.0, if fog {40.0} else {60.0}]),
+            // Shroud off leaves fog: the construction site must be in the dozer's sight.
+            "objects": [object(1, "AmericaVehicleDozer", [if fog {950.0} else {450.0}, 500.0, 40.0]),
                 object(2, "AmericaWarFactory", [1050.0, 500.0, 40.0]),
                 object(4, "AmericaPowerPlant", [800.0, 900.0, 40.0])],
             "messages": if fog { serde_json::json!([]) } else { serde_json::json!([
@@ -6402,7 +6403,7 @@ mod installed_team_preparation {
         view.reveal = false;
         command_bar_builds_and_trains(player, view);
     }
-    /// The stock OCL powers that fly in: the paratroopers land near the target and the
+    /// The stock OCL powers that fly in: the paratroopers descend and land and the
     /// planes leave; bombs and missiles do damage where they fall.
     fn aircraft_powers_deliver(mut player: crate::playback::Playback, center: u32) {
         use crate::input;
@@ -6452,9 +6453,17 @@ mod installed_team_preparation {
         let created = player.world.core().objects().count() - start;
         assert!(created > 3, "the powers created their transports");
         let mut peak = 0.0_f32;
+        let mut landings = std::collections::BTreeMap::new();
         for _ in 0..3000 {
             player.world.step(|_| {});
-            peak = peak.max(rangers(&player).iter().map(|r| r.1[2]).fold(0.0, f32::max));
+            for (id, position, inside) in rangers(&player) {
+                peak = peak.max(position[2]);
+                if inside.is_none() {
+                    // ParachuteContain releases at landing; idle troops can then
+                    // acquire enemies and move away during the rest of the test.
+                    landings.entry(id).or_insert(position);
+                }
+            }
         }
         let landed = rangers(&player);
         let notes = player
@@ -6466,9 +6475,11 @@ mod installed_team_preparation {
             .collect::<std::collections::BTreeSet<_>>();
         eprintln!("{notes:?}");
         assert_eq!(landed.len(), 5, "{landed:?}");
-        for (_, p, inside) in landed {
-            assert!(inside.is_none());
-            assert!((p[0] - target[0]).hypot(p[1] - target[1]) < 60.0, "{p:?}");
+        assert!(landed.iter().all(|(_, _, inside)| inside.is_none()));
+        assert_eq!(landings.len(), 5, "{landings:?}");
+        // ParachuteDirectly supplies an AI destination, not a landing radius:
+        // ParachuteContain::onCollide(NULL) releases riders on ground contact.
+        for p in landings.values() {
             let ground = player
                 .world
                 .core()
@@ -6594,19 +6605,17 @@ mod installed_team_preparation {
                 ("Medium Army", "USA", "CPU", "Playing")
             ]
         );
-        // Recolor_Asset: HOUSECOLOR meshes take ColorBlue locally and ColorRed opposed.
+        // Recolor_Asset: HOUSECOLOR meshes take each resolved lobby slot's color.
         assert!(
             view.static_models
                 .iter()
                 .any(|m| m.plan.batches.iter().any(|b| b.house))
         );
-        let local = player.local.unwrap();
-        let blue = [67.0, 104.0, 254.0].map(|v: f32| v / 255.0);
-        assert_eq!(crate::presentation::house(&player, local), blue);
-        assert_eq!(
-            crate::presentation::house(&player, 1 - local),
-            [1.0, 0.0, 0.0]
-        );
+        assert_eq!(player.control_bar.house_colors.len(), 2);
+        for owner in [1, 2] {
+            let color = player.control_bar.house_colors[&owner].map(|v| v as f32 / 255.0);
+            assert_eq!(crate::presentation::house(&player, owner), color);
+        }
         // W3DView::init with GameData's camera: the start looks north from the south
         // base toward the enemy, centered on the local Command Center.
         assert!(view.stock_camera.is_some(), "{:?}", bar.camera);

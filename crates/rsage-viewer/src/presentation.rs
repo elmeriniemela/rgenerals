@@ -445,8 +445,8 @@ pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
     let factor = player.control_bar.selection_flash_saturation;
     house.map(|c| (c * factor - factor * 0.5) * scale)
 }
-/// The owner's house color: the stock `ColorBlue` for the local player and `ColorRed`
-/// for every other skirmish player; map players keep their materials.
+/// The owner's resolved lobby color, falling back to local blue/opposed red for
+/// scenarios without a lobby; map players keep their materials.
 pub fn house(player: &Playback, owner: u32) -> [f32; 3] {
     house_of(&player.control_bar, player.local, owner)
 }

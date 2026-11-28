@@ -360,7 +360,12 @@ behavior with the synthetic `random_force_affects_primary_only_for_the_object_ov
 test and local integration `combat::crusader_destroys_technical` through an attack order.
 `FireWeapon` and `DeliverPayload` are covered in [AIRCRAFT](AIRCRAFT.md#payload-delivery).
 
-A generic nugget's creation gets `setInitialHealth` of a MinHealth to MaxHealth draw.
+A generic nugget's creation gets `setInitialHealth` of a MinHealth to MaxHealth draw
+after its create modules and before inherited veterancy. `ActiveBody` applies this
+percentage to base InitialHealth, so a pilot already promoted by `VeterancyGainCreate`
+starts at 100 health even though its veteran maximum is 120. Source-derived behavior
+has local integration evidence in `combat::veteran_tomahawk_ejects_a_pilot` and
+`aircraft::veteran_comanche_pilot_parachutes_down`.
 With `SpreadFormation`, each creation draws a minimum radius between
 MinDistanceAFormation and MinDistanceBFormation and is placed by `findPositionAround`
 out to MaxDistanceFormation (a failed search keeps the creation point). With

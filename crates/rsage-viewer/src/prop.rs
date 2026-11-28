@@ -165,7 +165,8 @@ mod tests {
             "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
             "seed": 1, "tick_limit": 32,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleDozer", "position": [350., 500., 60.],
+            // Shroud off leaves fog: keep the site within the dozer's sight.
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleDozer", "position": [450., 500., 40.],
                 "module_tags": null, "aim_inputs": {"relative_angle": 0., "aim_delta": 0., "preventing_aim": false}}],
             "messages": [
                 {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},

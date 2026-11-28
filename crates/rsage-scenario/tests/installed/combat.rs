@@ -523,6 +523,7 @@ fn paladin_laser_hits_each_tomahawk_missile_once() {
 /// A Tomahawk launcher made veteran by two power plant kills is destroyed by a Crusader
 /// beside it: its pilot ejects as a veteran and, for its InvulnerableTime of two seconds,
 /// is an undetected defector the idle Crusader does not acquire.
+/// OCL setInitialHealth leaves the veteran pilot at its base 100 health.
 #[test]
 fn veteran_tomahawk_ejects_a_pilot() {
     play(json!({
@@ -550,10 +551,10 @@ fn veteran_tomahawk_ejects_a_pilot() {
             {"tick": 3990, "object": 7, "see": "The Crusader destroyed the launcher", "removed": true},
             // A packed DeployStyleAIUpdate turret no longer runs its machine;
             // the launcher now dies early enough to check protection at 3890.
-            {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 120.00001},
+            {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 100},
             {"tick": 3890, "object": 6, "see": "The idle Crusader ignores the invulnerable pilot", "state": "AI_IDLE", "shots": 4},
             {"tick": 3990, "object": 6, "see": "After protection expires it shoots him", "state": "AI_ATTACK_OBJECT", "min_shots": 5},
-            {"tick": 3990, "object": 106, "see": "The shells hit the pilot", "health": 108.00001}
+            {"tick": 3990, "object": 106, "see": "The shells hit the pilot", "health": 88}
         ],
     }));
 }

@@ -491,8 +491,9 @@ and `raptor_sortie` gameplay tests cover them. Selected units in a control group
 `Drawable::drawUIText` numeral above the bar's left end (DrawGroupInfo: -20% of the bar
 width, -10 pixels, white with a black drop shadow); assigning a group moves members out
 of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECOLOR`
-meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with the stock `ColorBlue` for you and
-`ColorRed` for other skirmish players; map players keep their materials, `ZHC` palette
+meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with each lobby slot's resolved
+multiplayer color. Scenarios without a lobby use stock `ColorBlue` locally and
+`ColorRed` for other players; map players keep their materials, `ZHC` palette
 textures are not remapped, and selection still brightens the whole model.
 The end-of-game scripts' windows draw over the game: Victorious.wnd, Defeat.wnd,
 LocalDefeat.wnd (the local player lost while others play on) or ObserverQuit.wnd

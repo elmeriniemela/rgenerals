@@ -5354,8 +5354,12 @@ mod tests {
         player.toggle_pause();
         player.faster();
         player.advance(std::time::Duration::from_millis(100));
-        assert_eq!(player.world.tick(), 7);
-        close(player.clouds.offset, [-0.00462, -0.00693]);
+        // At 2x, playback caps a redraw at four accepted ticks and drops backlog.
+        assert_eq!(player.world.tick(), 5);
+        close(player.clouds.offset, [-0.00330, -0.00495]);
+        player.advance(std::time::Duration::ZERO);
+        assert_eq!(player.world.tick(), 5);
+        close(player.clouds.offset, [-0.00330, -0.00495]);
         player.restart();
         assert_eq!(player.clouds.offset, [0.0; 4]);
         player.single_step();

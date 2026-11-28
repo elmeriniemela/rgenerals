@@ -3764,7 +3764,8 @@ mod tests {
             "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 700,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleDozer",
-                "position": [350.0, 500.0, 60.0], "module_tags": null,
+                // Shroud off leaves fog: keep the site within the dozer's sight.
+                "position": [450.0, 500.0, 40.0], "module_tags": null,
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
             "messages": [
                 {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
