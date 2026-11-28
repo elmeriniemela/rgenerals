@@ -39,6 +39,7 @@ pub mod bonus;
 pub mod cleanup;
 pub mod countermeasures;
 pub mod emp;
+pub mod firestorm;
 mod height_die;
 pub mod launcher;
 mod leaflet;
@@ -605,6 +606,11 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// FirestormDynamicGeometryInfoUpdate.
+    Firestorm {
+        tag: String,
+        data: firestorm::FirestormData,
+    },
     /// NeutronMissileUpdate: the Nuke Silo missile's flight.
     NeutronMissile {
         tag: String,
@@ -819,6 +825,7 @@ impl ModuleData {
             | Self::MissileLauncher { tag, .. }
             | Self::NeutronBlast { tag, .. }
             | Self::NeutronMissile { tag, .. }
+            | Self::Firestorm { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1634,6 +1641,7 @@ pub struct Object {
     neutron: Option<Box<neutron::NeutronMissile>>,
     /// NeutronMissileSlowDeathBehavior's blast progress once its slow death runs.
     neutron_waves: Option<neutron::NeutronWaves>,
+    firestorm: Option<firestorm::Firestorm>,
     /// BunkerBusterBehavior's m_victimID.
     bunker_victim: Option<u32>,
     /// DynamicShroudClearingRangeUpdate's countdowns and ranges.
@@ -2274,6 +2282,9 @@ pub struct World {
     flights: BTreeMap<u32, payload::Flight>,
     parachutes: BTreeMap<u32, payload::Parachute>,
     pending_blasts: Vec<payload::PendingBlast>,
+    /// `WeaponTemplate::m_historicDamage` by weapon: detonation frames and positions.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    historic: BTreeMap<String, Vec<(u32, [f32; 3])>>,
     /// Objects burning (FlammableUpdate awake).
     burning: Vec<u32>,
     /// Objects with subdual damage to heal.
@@ -3135,6 +3146,7 @@ impl World {
             flights: BTreeMap::new(),
             parachutes: BTreeMap::new(),
             pending_blasts: vec![],
+            historic: BTreeMap::new(),
             subdual_healing: vec![],
             burning: vec![],
             sell_list: vec![],
@@ -3426,6 +3438,7 @@ impl World {
             experience_sink: None,
             neutron: None,
             neutron_waves: None,
+            firestorm: None,
             dynamic_shroud: specs.iter().find_map(|m| match &m.data {
                 ModuleData::DynamicShroud { data, .. } => {
                     Some(shroud::DynamicShroud::new(data, self.tick))
@@ -6854,6 +6867,7 @@ impl World {
                 ModuleData::NeutronMissile { data, .. } => {
                     self.update_neutron_missile(index, &data)
                 }
+                ModuleData::Firestorm { data, .. } => self.update_firestorm(index, &data),
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
@@ -9713,6 +9727,12 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::Emp { data, .. } => update && data.radius.is_finite(),
         ModuleData::MissileLauncher { data, .. } => update && !data.power.is_empty(),
         ModuleData::NeutronBlast { data, .. } => update && data.radius.is_finite(),
+        ModuleData::Firestorm { data, .. } => {
+            update
+                && data.transition > 0
+                && data.damage.is_finite()
+                && data.damage_delay.is_finite()
+        }
         ModuleData::NeutronMissile { data, .. } => {
             update && data.relative_speed.is_finite() && data.max_turn_rate.is_finite()
         }

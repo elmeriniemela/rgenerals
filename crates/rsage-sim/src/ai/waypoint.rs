@@ -211,6 +211,9 @@ impl<W: World> Bound<'_, '_, W> {
             self.follow(attack).offset = [position[0] - center[0], position[1] - center[1]];
         }
         let Some(goal) = self.compute_waypoint_goal(attack) else {
+            if self.ctx.is_some() && self.motion.is_none() {
+                return sm::FAILURE;
+            }
             self.effects
                 .boundaries
                 .push("move: locomotor/pathfinder not ported");

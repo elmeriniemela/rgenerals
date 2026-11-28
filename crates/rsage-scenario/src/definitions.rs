@@ -368,6 +368,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     let (mut min_pitch, mut max_pitch) = (-std::f32::consts::PI, std::f32::consts::PI);
     let mut detonation_ocl = None;
     let mut stream = None;
+    let mut historic = (0, 0, 0.0, String::new());
     let mut scatter_target_scalar = 0.0;
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
@@ -535,6 +536,20 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 .filter(|s| !s.is_empty());
             }
             "ProjectileStreamName" => stream = v.str().map(str::to_owned),
+            "HistoricBonusTime" => match v {
+                Value::UInt(x) => historic.0 = *x,
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
+            "HistoricBonusCount" => match v {
+                Value::Int(x) => historic.1 = *x,
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
+            "HistoricBonusRadius" => historic.2 = finite(&e.token, v.real())?,
+            "HistoricBonusWeapon" => match v {
+                Value::Str(x) => historic.3 = x.clone(),
+                Value::Tokens(t) if t.len() == 1 => historic.3 = t[0].clone(),
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
             "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
             "ShowsAmmoPips" => d.shows_ammo_pips = matches!(v, Value::Bool(true)),
             "AutoReloadWhenIdle" => match v {
@@ -605,10 +620,6 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             | "ScaleWeaponSpeed"
             | "HitStoredTarget"
             | "SuspendFXDelay"
-            | "HistoricBonusTime"
-            | "HistoricBonusRadius"
-            | "HistoricBonusCount"
-            | "HistoricBonusWeapon"
             | "ShockWaveAmount"
             | "ShockWaveRadius"
             | "ShockWaveTaperOff"
@@ -658,6 +669,13 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     .then_some([min_pitch, max_pitch]),
                 detonation_ocl,
                 stream,
+                historic: (historic.1 > 0).then(|| rsage_sim::projectile::Historic {
+                    name: d.weapon.clone(),
+                    time: historic.0,
+                    count: historic.1,
+                    radius: historic.2,
+                    weapon: historic.3.clone(),
+                }),
             });
         }
         None => {
@@ -679,6 +697,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     affects,
                     pitch: None,
                     detonation_ocl: None,
+                    historic: None,
                     stream: None,
                 });
             }
@@ -704,9 +723,13 @@ pub fn temp_weapon(
         .and_then(|e| e.value.str())
         .filter(|s| !s.eq_ignore_ascii_case("NONE"))
         .map(str::to_owned);
-    let damage_type = last("DamageType")
-        .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
-        .and_then(DamageType::from_name)?;
+    // WeaponTemplate's default DamageType is EXPLOSION.
+    let damage_type = match last("DamageType") {
+        Some(e) => {
+            index_name("DamageTypeFlags::parseFromINI", &e.value).and_then(DamageType::from_name)?
+        }
+        None => DamageType::Explosion,
+    };
     let death_type = last("DeathType")
         .and_then(|e| index_name("TheDeathNames", &e.value))
         .unwrap_or("NORMAL")
@@ -726,8 +749,17 @@ pub fn temp_weapon(
         }),
         _ => p::AFFECTS_ALLIES | p::AFFECTS_ENEMIES | p::AFFECTS_NEUTRALS,
     };
+    // parseAllVetLevelsAsciiString stays raw tokens in the catalog.
+    let fire_ocl = last("FireOCL")
+        .and_then(|e| match &e.value {
+            Value::Str(s) => Some(s.clone()),
+            Value::Tokens(t) => t.first().cloned(),
+            _ => None,
+        })
+        .filter(|s| !s.is_empty());
     Some(rsage_sim::objects::payload::TempWeapon {
         projectile,
+        fire_ocl,
         damage: real("PrimaryDamage"),
         damage_type,
         death_type,

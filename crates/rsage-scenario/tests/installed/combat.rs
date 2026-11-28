@@ -1616,3 +1616,29 @@ fn neutron_shell_kills_crews_and_leaves_tanks_neutral() {
         ],
     }));
 }
+
+/// WeaponTemplate's historic bonus: three Inferno Cannon shells landing within 20 of
+/// each other inside 3 s fire FirestormSmallCreationWeapon, whose FireOCL creates a
+/// FirestormSmall there. FirestormDynamicGeometryInfoUpdate grows it to radius 90
+/// and back, burning what it covers every half second.
+#[test]
+fn inferno_cannon_volley_starts_a_firestorm() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaVehicleInfernoCannon", [400.0, 540.0, 40.0]],
+            [2, 1, "ChinaVehicleInfernoCannon", [400.0, 560.0, 40.0]],
+            [3, 1, "ChinaVehicleInfernoCannon", [400.0, 580.0, 40.0]],
+            [4, 2, "AmericaTankCrusader", [650.0, 560.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [700.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [2, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 78, "object": 5, "see": "The shells' own blasts miss the Crusader beside the target", "health": 480.0},
+            {"tick": 600, "object": 5, "see": "Two firestorms (one per volley) burned it", "health": 157.5},
+        ],
+    }));
+}

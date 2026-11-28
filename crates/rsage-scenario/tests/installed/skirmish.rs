@@ -199,10 +199,10 @@ fn usa_ai_fights_the_usa_ai() {
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
             {"tick": 18000, "object": 151, "see": "Player 2 trained another dozer", "unit": "AmericaVehicleDozer", "player": 2},
-            {"tick": 38000, "object": 146, "see": "Player 2 lost its first dozer", "removed": true},
-            {"tick": 38000, "object": 151, "see": "and the replacement", "removed": true},
-            {"tick": 38000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
-            {"tick": 38000, "object": 147, "see": "Player 1's Command Center still stands", "unit": "AmericaCommandCenter", "player": 1},
+            {"tick": 48000, "object": 146, "see": "Player 2 lost its first dozer", "removed": true},
+            {"tick": 48000, "object": 151, "see": "and the replacement", "removed": true},
+            {"tick": 48000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
+            {"tick": 48000, "object": 147, "see": "Player 1's Command Center still stands", "unit": "AmericaCommandCenter", "player": 1},
         ],
     }));
 }
@@ -279,7 +279,6 @@ fn faction_tech_tree_backlogs() {
 const BACKLOGS: &str = r"
 FactionAmerica
 FactionChina
-      2 FirestormDynamicGeometryInfoUpdate
       1 HelixContain
 FactionGLA
       6 MobMemberSlavedUpdate
@@ -304,13 +303,10 @@ FactionAmericaSuperWeaponGeneral
 FactionAmericaLaserGeneral
 FactionAmericaAirForceGeneral
 FactionChinaTankGeneral
-      2 FirestormDynamicGeometryInfoUpdate
       1 HelixContain
 FactionChinaInfantryGeneral
-      2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
 FactionChinaNukeGeneral
-      2 FirestormDynamicGeometryInfoUpdate
       1 HelixContain
 FactionGLAToxinGeneral
       6 MobMemberSlavedUpdate

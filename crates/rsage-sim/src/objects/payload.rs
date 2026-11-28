@@ -103,6 +103,9 @@ pub struct TempWeapon {
     /// ProjectileObject: fired as a shell (only NeutronMissileUpdate ones are ported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<String>,
+    /// FireOCL: created at the firing object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_ocl: Option<String>,
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
     pub death_type: String,
@@ -1139,6 +1142,7 @@ impl World {
         let Some(player) = self.object(source).map(|o| o.actor.player) else {
             return;
         };
+        self.fire_ocl(weapon, source);
         self.pending_blasts.push(PendingBlast {
             weapon: weapon.to_owned(),
             source,
@@ -1155,6 +1159,7 @@ impl World {
         ) else {
             return;
         };
+        self.fire_ocl(weapon, source);
         self.pending_blasts.push(PendingBlast {
             weapon: weapon.to_owned(),
             source,
@@ -1162,6 +1167,18 @@ impl World {
             position,
             primary: Some(victim),
         });
+    }
+    /// `fireWeaponTemplate`'s FireOCL: `ObjectCreationList::create(ocl, source)`, at
+    /// the firing object whatever the target.
+    fn fire_ocl(&mut self, weapon: &str, source: u32) {
+        if let Some(ocl) = self
+            .retained
+            .temp_weapons
+            .get(weapon)
+            .and_then(|w| w.fire_ocl.clone())
+        {
+            self.create_ocl(&ocl, source);
+        }
     }
     pub(super) fn flush_temp_weapons(&mut self, emit: &mut impl FnMut(Event)) {
         for blast in std::mem::take(&mut self.pending_blasts) {
@@ -1201,6 +1218,7 @@ impl World {
                 affects: w.affects,
                 pitch: None,
                 detonation_ocl: None,
+                historic: None,
             },
             damage: w.damage,
             damage_type: w.damage_type,

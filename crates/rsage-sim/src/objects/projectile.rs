@@ -526,6 +526,32 @@ impl World {
             .unwrap()
             .detonated = true;
     }
+    /// `dealDamageInternal`'s historic bonus. When this detonation makes HistoricBonusCount
+    /// within HistoricBonusRadius (2D) and HistoricBonusTime, the bonus weapon fires
+    /// from the source at the position and the template's history clears; otherwise the
+    /// detonation joins the history. The history expires after HistoricBonusTime rather
+    /// than GameData's HistoricDamageLimit; with the stock limit the longer, the same
+    /// entries count.
+    fn historic_damage(&mut self, h: &proj::Historic, source: u32, position: [f32; 3]) {
+        if h.weapon == h.name {
+            return;
+        }
+        let now = self.tick;
+        let oldest = now.saturating_sub(h.time);
+        let list = self.historic.entry(h.name.clone()).or_default();
+        list.retain(|&(frame, _)| frame >= oldest);
+        let r2 = h.radius * h.radius;
+        let count = list
+            .iter()
+            .filter(|(_, p)| (p[0] - position[0]).powi(2) + (p[1] - position[1]).powi(2) <= r2)
+            .count() as i32;
+        if count >= h.count - 1 {
+            list.clear();
+            self.fire_temp_weapon(&h.weapon, source, position);
+        } else {
+            list.push((now, position));
+        }
+    }
     /// `WeaponTemplate::dealDamageInternal` for a projectile detonation at
     /// `position` (no primary victim: the detonation is by position).
     pub(super) fn blast_damage(
@@ -537,6 +563,9 @@ impl World {
         let weapon = &blast.weapon;
         if let Some(ocl) = &weapon.detonation_ocl {
             self.create_ocl_at(ocl, blast.launcher, position, position, 0.0);
+        }
+        if let Some(h) = &weapon.historic {
+            self.historic_damage(h, blast.source, position);
         }
         // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags).
         let bonus = match &self.veterancy {

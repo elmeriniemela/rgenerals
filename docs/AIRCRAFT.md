@@ -448,7 +448,8 @@ comes from the slow death's MIDPOINT OCL. Evidence
 `base::nuke_silo_missile_destroys_the_target_base`. Not ported: the launch bone's
 animated pose (the pristine bone of the first door state declaring it is used),
 collisions with objects in flight, scorch waves (BURNED model condition, tree
-shadows), the jitter, the FX and the delivery decal. Other temp weapons with a ProjectileObject report a boundary.
+shadows), the jitter, the FX and the delivery decal. Other temp weapons with a
+ProjectileObject report a boundary.
 
 ## Supply Drop Zone and crates
 

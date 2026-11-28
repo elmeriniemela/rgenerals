@@ -1516,7 +1516,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     let adjusts = object.is_none_or(|(t, _)| m.mover.ignored_obstacle != t);
                     return m.enter_move_with(&mut self.ai.move_to, c, goal, adjusts);
                 }
-                // Without movement services the unit holds position.
+                // An empty locomotor set (Locomotor = SET_NORMAL None): computePath
+                // fails. Without movement services the unit holds position.
+                if self.ctx.is_some() {
+                    return sm::FAILURE;
+                }
                 self.effects
                     .boundaries
                     .push("move: locomotor/pathfinder not ported");
@@ -1535,6 +1539,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let mut st = std::mem::take(&mut self.ai.attack_move.st);
                 let result = match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                     (Some(m), Some(c)) => m.enter_move_to(&mut st, c, goal),
+                    (None, Some(_)) => sm::FAILURE,
                     _ => {
                         self.effects
                             .boundaries

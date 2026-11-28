@@ -63,6 +63,9 @@ pub struct GarrisonHitKill {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Weapon {
+    /// HistoricBonusTime/Count/Radius/Weapon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub historic: Option<Historic>,
     /// `ProjectileDetonationOCL`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detonation_ocl: Option<String>,
@@ -87,6 +90,19 @@ pub struct Weapon {
     /// MinTargetPitch / MaxTargetPitch when the weapon is pitch limited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch: Option<[f32; 2]>,
+}
+
+/// A weapon's historic bonus: `count` detonations within `radius` (2D) and `time`
+/// frames of each other fire `weapon` there. `name` keys the weapon template's shared
+/// damage history.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Historic {
+    pub name: String,
+    pub time: u32,
+    pub count: i32,
+    pub radius: f32,
+    pub weapon: String,
 }
 
 /// The drawable's pristine launch data for one weapon slot's first barrel.

@@ -544,6 +544,30 @@ minefields (reported as a boundary), DISARM damage
 (`LandMineInterface::disarm`), the GenerationFX, mines on bridge layers and the
 original's own water test.
 
+## Firestorms
+
+A projectile weapon's HistoricBonusCount/Radius/Time/Weapon (`dealDamageInternal`) keeps
+one detonation history per weapon template, shared across units. A detonation fires
+HistoricBonusWeapon from the shell at its position, and clears the history, once
+HistoricBonusCount detonations fall within HistoricBonusRadius (2D) of it inside
+HistoricBonusTime. Otherwise it joins the history. The history expires after
+HistoricBonusTime rather than GameData's HistoricDamageLimit; with the stock limit the
+longer, the same entries count. Every temp weapon's FireOCL (`fireWeaponTemplate`)
+creates its list at the firing object. This covers firestorms, fire, poison and
+radiation fields from death and creation weapons, and crashing vehicles' debris. A
+weapon without DamageType defaults to EXPLOSION.
+
+`objects/firestorm.rs` ports `FirestormDynamicGeometryInfoUpdate` over
+`DynamicGeometryInfoUpdate`. After InitialDelay the geometry moves linearly from the
+initial to the final height and radii over TransitionTime, and back once with
+ReverseAtTransitionTime. From the start, every DelayBetweenDamageFrames it deals
+DamageAmount FLAME damage (BURNED deaths) to everything its current major radius
+reaches (FROM_BOUNDINGSPHERE_2D) that is not more than MaxHeightForDamage above it.
+The radius lives in the update's state, not in the object's partition geometry.
+Evidence `combat::inferno_cannon_volley_starts_a_firestorm`. Not ported: the particle
+systems and their emission radius, the FX list, the scorch mark, the Academy's
+firestorm count and VeterancyFireOCL.
+
 ## Special abilities
 
 `SpecialAbilityUpdate` for capture (Ranger, Red Guard, Rebel, Black Lotus), the Hacker's building

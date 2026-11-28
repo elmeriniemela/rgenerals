@@ -362,6 +362,22 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
             _ => queued_unit(m),
         }));
+        // A temp weapon's FireOCL creates its objects where it fires.
+        for list_name in store
+            .temp_weapons()
+            .values()
+            .filter_map(|w| w.fire_ocl.clone())
+        {
+            if let Some(mut list) = ocl::load(&store.catalog, &list_name)? {
+                store.prepare_deliveries(&mut list);
+                wanted.extend(
+                    ocl::templates(&store.catalog, &list)
+                        .into_iter()
+                        .filter(|t| store.move_spec(t).is_ok()),
+                );
+                lists.insert(list_name, list);
+            }
+        }
         while let Some(name) = wanted.pop() {
             if data.iter().any(|t| t.name == name) {
                 continue;
@@ -1168,6 +1184,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::MissileLauncher { .. } => ("MissileLauncherBuildingUpdate", true),
                 ModuleData::NeutronBlast { .. } => ("NeutronBlastBehavior", true),
                 ModuleData::NeutronMissile { .. } => ("NeutronMissileUpdate", true),
+                ModuleData::Firestorm { .. } => ("FirestormDynamicGeometryInfoUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),

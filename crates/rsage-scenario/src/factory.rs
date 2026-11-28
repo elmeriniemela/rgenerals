@@ -2351,6 +2351,27 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     data
                 },
             },
+            "FirestormDynamicGeometryInfoUpdate" => ModuleData::Firestorm {
+                tag,
+                data: rsage_sim::objects::firestorm::FirestormData {
+                    initial_delay: uint(fields, "InitialDelay", 0),
+                    initial: [
+                        real(fields, "InitialHeight", 0.0),
+                        real(fields, "InitialMajorRadius", 0.0),
+                        real(fields, "InitialMinorRadius", 0.0),
+                    ],
+                    last: [
+                        real(fields, "FinalHeight", 0.0),
+                        real(fields, "FinalMajorRadius", 0.0),
+                        real(fields, "FinalMinorRadius", 0.0),
+                    ],
+                    transition: uint(fields, "TransitionTime", 1),
+                    reverse: boolean(fields, "ReverseAtTransitionTime", false),
+                    damage_delay: real(fields, "DelayBetweenDamageFrames", 0.0),
+                    damage: real(fields, "DamageAmount", 0.0),
+                    max_height: real(fields, "MaxHeightForDamage", 20.0),
+                },
+            },
             "NeutronMissileUpdate" => ModuleData::NeutronMissile {
                 tag,
                 data: rsage_sim::objects::neutron::NeutronMissileData {

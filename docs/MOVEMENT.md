@@ -65,6 +65,10 @@ Ranger 1 ends with 25 health.
 
 ## Boundaries
 
+An AI with an empty locomotor set (`Locomotor = SET_NORMAL None`, as on bombs) fails a
+move, attack-move or waypoint order, because `computePath` finds no path. Only a world
+without movement services records the "locomotor/pathfinder not ported" boundary.
+
 Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
 aircraft paths, source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
