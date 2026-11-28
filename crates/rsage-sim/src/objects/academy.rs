@@ -91,7 +91,7 @@ impl World {
             .construction
             .as_ref()
             .and_then(|c| c.report.players.get(&player))
-            .map(|p| (p.money, p.production >= p.consumption));
+            .map(|p| (p.money, p.sufficient()));
         let a = self.academy_mut(player);
         if let Some((money, power)) = report {
             if a.supply_centers_built == 0

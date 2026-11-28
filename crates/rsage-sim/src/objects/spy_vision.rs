@@ -113,18 +113,29 @@ impl World {
             .filter(|&slot| matches!(o.modules[slot], ModuleData::SpyVision { .. }))
             .collect()
     }
-    /// `SpyVisionUpdate::onDisabledEdge` -> `setDisabledUntilFrame`: disabling ends
-    /// the vision; either edge restarts the timers, enabling at once.
+    /// `SpyVisionUpdate::onDisabledEdge`: disabled for good, or enabled now.
     pub(super) fn spy_vision_disabled_edge(&mut self, index: usize, disabled: bool) {
-        let player = self.objects[index].as_ref().unwrap().actor.player;
+        self.spy_vision_disabled_until(index, if disabled { u32::MAX } else { 0 });
+    }
+    /// `SpyVisionUpdate::setDisabledUntilFrame`: a later frame ends the vision and
+    /// sleeps until it; either way the timers restart on the next update.
+    pub(super) fn spy_vision_disabled_until(&mut self, index: usize, frame: u32) {
+        let (player, now) = (
+            self.objects[index].as_ref().unwrap().actor.player,
+            self.tick,
+        );
         for slot in self.spy_slots(index) {
-            if disabled && self.spy_mut(index, slot).active {
+            if frame > now && self.spy_mut(index, slot).active {
                 self.spy_activation(index, slot, player, false);
             }
             self.spy_mut(index, slot).reset = true;
             if let Some(h) = self.module_handle(index, slot) {
-                let delay = if disabled { SLEEP_FOREVER } else { SLEEP_NONE };
-                self.scheduler.set_wake_delay(h, self.tick, delay);
+                let delay = match frame {
+                    u32::MAX => SLEEP_FOREVER,
+                    f if f > now => f - now,
+                    _ => SLEEP_NONE,
+                };
+                self.scheduler.set_wake_delay(h, now, delay);
             }
         }
     }

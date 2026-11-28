@@ -69,31 +69,40 @@ impl World {
         let Some(me) = self.object(id) else {
             return false;
         };
-        let t = &self.templates[other.template];
         me.modules.iter().any(|m| match m {
-            ModuleData::Crate { data, .. } => {
-                let building = data.building_pickup && t.is_kind_of("STRUCTURE");
-                let airborne = me.position[2] - self.ground_height_clamped(me.position) > 2.0;
-                // CrateCollide::isValidToExecute.
-                let valid = other.actor.player < MAP_PLAYER_BASE
-                    && (other.ai.is_some() || building)
-                    && data.required.iter().all(|k| t.is_kind_of(k))
-                    && !data.forbidden.iter().any(|k| t.is_kind_of(k))
-                    && !Self::effectively_dead(other)
-                    && (!airborne || building)
-                    && !(data.forbid_owner && other.actor.player == me.actor.player)
-                    && !t.is_kind_of("PARACHUTE");
-                valid
-                    && match data.kind {
-                        payload::CrateKind::Veterancy {
-                            owner_levels,
-                            pilot,
-                        } => self.veterancy_crate_valid(id, other, owner_levels, pilot),
-                        _ => true,
-                    }
-            }
+            ModuleData::Crate { data, .. } => self.crate_valid(me, data, other),
             _ => false,
         })
+    }
+    /// One `CrateCollide::isValidToExecute` with its subclass's own tests.
+    pub(super) fn crate_valid(
+        &self,
+        me: &Object,
+        data: &payload::CrateData,
+        other: &Object,
+    ) -> bool {
+        let t = &self.templates[other.template];
+        let building = data.building_pickup && t.is_kind_of("STRUCTURE");
+        let airborne = me.position[2] - self.ground_height_clamped(me.position) > 2.0;
+        let valid = other.actor.player < MAP_PLAYER_BASE
+            && (other.ai.is_some() || building)
+            && data.required.iter().all(|k| t.is_kind_of(k))
+            && !data.forbidden.iter().any(|k| t.is_kind_of(k))
+            && !Self::effectively_dead(other)
+            && (!airborne || building)
+            && !(data.forbid_owner && other.actor.player == me.actor.player)
+            && !t.is_kind_of("PARACHUTE");
+        valid
+            && match data.kind {
+                payload::CrateKind::Veterancy {
+                    owner_levels,
+                    pilot,
+                } => self.veterancy_crate_valid(me.actor.id, other, owner_levels, pilot),
+                payload::CrateKind::Sabotage { victim, .. } => {
+                    victim.takes(t) && self.player_enemies(me.actor.player, other.actor.player)
+                }
+                _ => true,
+            }
     }
     /// `Player::getAiBaseCenter`: set once the AI's build list names a template.
     fn ai_base_center(&self, player: u32) -> Option<[f32; 2]> {

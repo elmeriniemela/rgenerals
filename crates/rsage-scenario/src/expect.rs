@@ -106,6 +106,7 @@ pub struct Expectation {
     /// The object's player's `ScoreKeeper::calculateScore`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<i32>,
+    /// The object's player's `Energy::getProduction` (zero while sabotaged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<i32>,
     /// DISABLED_HACKED (a Hacker's or Black Lotus's hack).
@@ -254,7 +255,7 @@ impl Checker {
                     && e.attitude
                         .is_none_or(|a| attitude(world, e.object) == Some(a))
                     && e.power
-                        .is_none_or(|m| player.is_some_and(|p| p.production == m))
+                        .is_none_or(|m| player.is_some_and(|p| p.output() == m))
                     && e.hacked.is_none_or(|h| object.hacked() == h)
                     && e.subdued.is_none_or(|h| object.subdued() == h)
                     && e.emp

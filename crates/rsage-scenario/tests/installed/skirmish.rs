@@ -290,13 +290,6 @@ FactionGLA
       1 FireOCLAfterWeaponCooldownUpdate
       1 HijackerUpdate
       1 RadiusDecalUpdate
-      1 SabotageCommandCenterCrateCollide
-      1 SabotageFakeBuildingCrateCollide
-      1 SabotageInternetCenterCrateCollide
-      1 SabotageMilitaryFactoryCrateCollide
-      1 SabotagePowerPlantCrateCollide
-      1 SabotageSuperweaponCrateCollide
-      1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionAmericaSuperWeaponGeneral
 FactionAmericaLaserGeneral
@@ -315,13 +308,6 @@ FactionGLAToxinGeneral
       1 FireOCLAfterWeaponCooldownUpdate
       1 HijackerUpdate
       1 RadiusDecalUpdate
-      1 SabotageCommandCenterCrateCollide
-      1 SabotageFakeBuildingCrateCollide
-      1 SabotageInternetCenterCrateCollide
-      1 SabotageMilitaryFactoryCrateCollide
-      1 SabotagePowerPlantCrateCollide
-      1 SabotageSuperweaponCrateCollide
-      1 SabotageSupplyCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLADemolitionGeneral
       6 MobMemberSlavedUpdate
@@ -329,18 +315,11 @@ FactionGLADemolitionGeneral
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
       2 HijackerUpdate
-      2 SabotageCommandCenterCrateCollide
-      2 SabotageMilitaryFactoryCrateCollide
-      2 SabotagePowerPlantCrateCollide
-      2 SabotageSuperweaponCrateCollide
-      2 SabotageSupplyCenterCrateCollide
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
       1 RadiusDecalUpdate
-      1 SabotageFakeBuildingCrateCollide
-      1 SabotageInternetCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 FactionGLAStealthGeneral
       6 MobMemberSlavedUpdate
@@ -348,18 +327,11 @@ FactionGLAStealthGeneral
       2 ConvertToCarBombCrateCollide
       2 ConvertToHijackedVehicleCrateCollide
       2 HijackerUpdate
-      2 SabotageCommandCenterCrateCollide
-      2 SabotageMilitaryFactoryCrateCollide
-      2 SabotagePowerPlantCrateCollide
-      2 SabotageSuperweaponCrateCollide
-      2 SabotageSupplyCenterCrateCollide
       1 BattleBusSlowDeathBehavior
       1 CashBountyPower
       1 DemoTrapUpdate
       1 FireOCLAfterWeaponCooldownUpdate
       1 RadiusDecalUpdate
-      1 SabotageFakeBuildingCrateCollide
-      1 SabotageInternetCenterCrateCollide
       1 SpawnPointProductionExitUpdate
 ";
 

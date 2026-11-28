@@ -1559,46 +1559,70 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 max_delay: uint(fields, "MaxDelay", 0),
                 at_edge: boolean(fields, "CreateAtEdge", false),
             },
-            "MoneyCrateCollide" | "HealCrateCollide" | "VeterancyCrateCollide" => {
-                ModuleData::Crate {
-                    tag,
-                    data: {
-                        let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                        rsage_sim::objects::payload::CrateData {
-                            required: flags(fields, "RequiredKindOf", kinds, &[]),
-                            forbidden: flags(fields, "ForbiddenKindOf", kinds, &[]),
-                            building_pickup: boolean(fields, "BuildingPickup", false),
-                            forbid_owner: boolean(fields, "ForbidOwnerPlayer", false),
-                            kind: match m.module.name.as_str() {
-                                "MoneyCrateCollide" => {
-                                    rsage_sim::objects::payload::CrateKind::Money {
-                                        money: uint(fields, "MoneyProvided", 0),
-                                        boost: match last(fields, "UpgradedBoost") {
-                                            Some(Value::Tokens(t)) => {
-                                                t.first().zip(t.get(1)).map(|(u, b)| {
-                                                    (
-                                                        u.trim_start_matches("UpgradeType:")
-                                                            .to_owned(),
-                                                        b.trim_start_matches("Boost:")
-                                                            .parse()
-                                                            .unwrap_or(0),
-                                                    )
-                                                })
-                                            }
-                                            _ => None,
-                                        },
+            "MoneyCrateCollide"
+            | "HealCrateCollide"
+            | "VeterancyCrateCollide"
+            | "SabotagePowerPlantCrateCollide"
+            | "SabotageCommandCenterCrateCollide"
+            | "SabotageSuperweaponCrateCollide"
+            | "SabotageSupplyCenterCrateCollide"
+            | "SabotageMilitaryFactoryCrateCollide"
+            | "SabotageFakeBuildingCrateCollide"
+            | "SabotageInternetCenterCrateCollide" => ModuleData::Crate {
+                tag,
+                data: {
+                    let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                    rsage_sim::objects::payload::CrateData {
+                        required: flags(fields, "RequiredKindOf", kinds, &[]),
+                        forbidden: flags(fields, "ForbiddenKindOf", kinds, &[]),
+                        building_pickup: boolean(fields, "BuildingPickup", false),
+                        forbid_owner: boolean(fields, "ForbidOwnerPlayer", false),
+                        kind: match m.module.name.as_str() {
+                            "MoneyCrateCollide" => rsage_sim::objects::payload::CrateKind::Money {
+                                money: uint(fields, "MoneyProvided", 0),
+                                boost: match last(fields, "UpgradedBoost") {
+                                    Some(Value::Tokens(t)) => {
+                                        t.first().zip(t.get(1)).map(|(u, b)| {
+                                            (
+                                                u.trim_start_matches("UpgradeType:").to_owned(),
+                                                b.trim_start_matches("Boost:").parse().unwrap_or(0),
+                                            )
+                                        })
                                     }
-                                }
-                                "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
-                                _ => rsage_sim::objects::payload::CrateKind::Veterancy {
-                                    owner_levels: boolean(fields, "AddsOwnerVeterancy", false),
-                                    pilot: boolean(fields, "IsPilot", false),
+                                    _ => None,
                                 },
                             },
-                        }
-                    },
-                }
-            }
+                            "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
+                            "VeterancyCrateCollide" => {
+                                rsage_sim::objects::payload::CrateKind::Veterancy {
+                                    owner_levels: boolean(fields, "AddsOwnerVeterancy", false),
+                                    pilot: boolean(fields, "IsPilot", false),
+                                }
+                            }
+                            name => {
+                                use rsage_sim::objects::payload::SabotageVictim as V;
+                                rsage_sim::objects::payload::CrateKind::Sabotage {
+                                    victim: match name {
+                                        "SabotagePowerPlantCrateCollide" => V::PowerPlant,
+                                        "SabotageCommandCenterCrateCollide" => V::CommandCenter,
+                                        "SabotageSuperweaponCrateCollide" => V::Superweapon,
+                                        "SabotageSupplyCenterCrateCollide" => V::SupplyCenter,
+                                        "SabotageMilitaryFactoryCrateCollide" => V::MilitaryFactory,
+                                        "SabotageFakeBuildingCrateCollide" => V::FakeBuilding,
+                                        _ => V::InternetCenter,
+                                    },
+                                    frames: uint(fields, "SabotagePowerDuration", 0).max(uint(
+                                        fields,
+                                        "SabotageDuration",
+                                        0,
+                                    )),
+                                    steal: uint(fields, "StealCashAmount", 0),
+                                }
+                            }
+                        },
+                    }
+                },
+            },
             "StealthUpdate" => {
                 let names = table::names("TheStealthLevelNames").unwrap_or(&[]);
                 let forbidden = flags(fields, "StealthForbiddenConditions", names, &[])

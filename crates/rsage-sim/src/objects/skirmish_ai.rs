@@ -489,11 +489,11 @@ impl World {
             .and_then(|c| c.report.sites.get(&id))
             .is_some_and(|s| s.under_construction)
     }
-    fn power_sufficient(&self, player: u32) -> bool {
+    pub(super) fn power_sufficient(&self, player: u32) -> bool {
         self.construction
             .as_ref()
             .and_then(|c| c.report.players.get(&player))
-            .is_none_or(|p| p.production >= p.consumption)
+            .is_none_or(|p| p.sufficient())
     }
     pub(super) fn money(&self, player: u32) -> u32 {
         self.construction

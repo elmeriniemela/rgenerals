@@ -463,8 +463,9 @@ structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boos
 same modules. A money crate plays MiscAudio CrateMoney on its picker and a heal crate
 CrateHeal, and each crate's ExecuteAnimation plays as an InGameUI world animation
 (`ingame::tests::stock_money_crate_pickup_plays_its_world_animation`; no stock crate
-sets ExecuteFX). `DeletionUpdate` destroys its object at the random wake. Not ported:
-the other crate kinds and faction-triggered OCLUpdate.
+sets ExecuteFX). `DeletionUpdate` destroys its object at the random wake. The Saboteur's modules are in
+[ATTACK](ATTACK.md#sabotage). Not ported: the other crate kinds and faction-triggered
+OCLUpdate.
 
 ## Particle Cannon
 

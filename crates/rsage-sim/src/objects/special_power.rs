@@ -535,10 +535,16 @@ impl World {
         let Some(v) = self.object(victim) else { return };
         let (theirs, at) = (v.actor.player, v.position);
         self.trigger_special_power(id, slot, power, Some(at));
+        self.steal_cash(id, theirs, amount);
+    }
+    /// Up to `amount` of `theirs`' money moves to the owner of `id` (counted as
+    /// earned) with the green GUI:AddCash above it; the red GUI:LoseCash at the victim
+    /// is not presented. Returns the cash moved.
+    pub(super) fn steal_cash(&mut self, id: u32, theirs: u32, amount: u32) -> u32 {
         let o = self.object(id).unwrap();
         let (ours, position) = (o.actor.player, o.position);
         let Some(c) = self.construction.as_mut() else {
-            return;
+            return 0;
         };
         let cash = c
             .report
@@ -547,15 +553,13 @@ impl World {
             .map_or(0, |p| p.money)
             .min(amount);
         if cash == 0 || !c.report.players.contains_key(&ours) {
-            return;
+            return 0;
         }
         c.report.players.get_mut(&theirs).unwrap().money -= cash;
         let p = c.report.players.get_mut(&ours).unwrap();
         p.money = p.money.wrapping_add(cash);
         p.earned = p.earned.wrapping_add(cash);
         self.academy_income(ours);
-        // The green GUI:AddCash above the hacker; the red GUI:LoseCash at the victim
-        // is not presented.
         self.notices.push(Notice::Cash {
             object: id,
             player: ours,
@@ -564,6 +568,7 @@ impl World {
             scatter: false,
             stealth: false,
         });
+        cash
     }
     /// `SpecialPowerModule::triggerSpecialPower`: a view object at the location, then the
     /// recharge.
@@ -582,6 +587,12 @@ impl World {
             power: power.to_owned(),
             location,
         });
+        // ScriptEngine::notifyOfTriggeredSpecialPower; completion is
+        // SpecialPowerCompletionDie's.
+        if let Some(o) = self.object(id) {
+            self.powers_triggered
+                .push((o.actor.player, power.to_owned()));
+        }
         self.start_power_recharge(id, slot, power);
     }
     /// `SpecialPowerModule::createViewObject`: the SpecialPowerViewObject of the
@@ -633,12 +644,6 @@ impl World {
     }
     /// `SpecialPowerModule::startPowerRecharge`.
     pub(super) fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
-        // ScriptEngine::notifyOfTriggeredSpecialPower; completion is
-        // SpecialPowerCompletionDie's.
-        if let Some(o) = self.object(id) {
-            self.powers_triggered
-                .push((o.actor.player, power.to_owned()));
-        }
         let Some(template) = self.retained.special_powers.get(power).cloned() else {
             return;
         };

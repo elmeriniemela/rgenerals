@@ -641,6 +641,25 @@ the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them),
 over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
 percentage display.
 
+### Sabotage
+
+The Saboteur's `Sabotage*CrateCollide` modules (BuildingPickup) run when he touches the
+enemy building he was sent into (`enter`, or a script's SABOTAGE_BUILDING hunt: the goal
+object test of `executeCrateBehavior`). Every valid module runs, then he is spent. A
+power plant (FS_POWER) leaves its owner with no production for SabotagePowerDuration
+(`Energy::m_powerSabotagedTillFrame`: build times slow down, the power scripts and the
+AI see no power, and every energy change browns out until the frame after it). A
+command center or superweapon restarts each special power's recharge. A supply center
+moves up to StealCashAmount to the Saboteur's owner (counted as earned, with the green
+`GUI:AddCash`). A barracks, war factory or airfield (not a carrier) is hacked for
+SabotageDuration. An Internet Center and its hackers are hacked, and each of the owner's
+Internet Centers loses its spy vision until then (`setDisabledUntilFrame`). A fake
+building takes unresistable damage of its maximum health (DETONATED). The victim flashes
+and plays MiscAudio SabotageShutDownBuilding, SabotageResetTimeBuilding or
+MoneyWithdrawSound, and the local victim hears RadarNotifyInfiltrationSound and EVA
+BuildingSabotaged (CashStolen after a theft). Evidence `abilities::gla_saboteurs`. Not
+ported: the red `GUI:LoseCash` and the unused SabotageSupplyDropzoneCrateCollide.
+
 ## Deploying units
 
 `DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) runs before the AI every frame (it never sleeps):

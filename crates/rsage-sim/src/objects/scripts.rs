@@ -306,7 +306,7 @@ impl World {
         self.construction
             .as_ref()
             .and_then(|c| c.report.players.get(&player))
-            .map_or((0, 0), |p| (p.production, p.consumption))
+            .map_or((0, 0), |p| (p.output(), p.consumption))
     }
     fn evaluate_condition(
         &mut self,
@@ -475,10 +475,7 @@ impl World {
                 player: side,
                 sufficient,
             } => match player(side) {
-                Some(p) => {
-                    let (production, consumption) = self.player_energy(p);
-                    (production >= consumption) == *sufficient
-                }
+                Some(p) => self.power_sufficient(p) == *sufficient,
                 // evaluatePlayerHasPower is false without a player; NO_POWER negates it.
                 None => !*sufficient,
             },

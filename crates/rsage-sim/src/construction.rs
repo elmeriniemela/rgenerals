@@ -65,6 +65,27 @@ pub struct Player {
     pub earned: u32,
     /// `Player::m_radarDisabled`: set by a power brown-out.
     pub radar_disabled: bool,
+    /// `Energy::m_powerSabotagedTillFrame`: a Saboteur's power-plant sabotage takes
+    /// the production away until the frame after it (zero: not sabotaged).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sabotaged_until: u32,
+}
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+impl Player {
+    /// `Energy::getProduction`: nothing while sabotaged.
+    pub fn output(&self) -> i32 {
+        if self.sabotaged_until != 0 {
+            0
+        } else {
+            self.production
+        }
+    }
+    /// `Energy::hasSufficientPower`.
+    pub fn sufficient(&self) -> bool {
+        self.sabotaged_until == 0 && self.production >= self.consumption
+    }
 }
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Site {
@@ -121,7 +142,10 @@ pub struct System {
 /// Keep compound integer assignments: each truncates independently.
 pub fn frames(seconds: f32, player: &Player, rules: &Rules) -> i32 {
     let mut time = (seconds * 30.0) as i32;
-    let mut energy = if player.consumption == 0 {
+    // Energy::getEnergySupplyRatio.
+    let mut energy = if player.sabotaged_until != 0 {
+        0.0
+    } else if player.consumption == 0 {
         player.production as f32
     } else {
         player.production as f32 / player.consumption as f32

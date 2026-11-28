@@ -107,6 +107,55 @@ fn burton_timed_charge_counts_down_over_its_target() {
     }));
 }
 
+/// Saboteurs slip into enemy buildings and are spent: the power plant leaves its owner
+/// without power for 30 seconds, the supply center loses $1000 to the GLA, the barracks
+/// is hacked for 30 seconds and the Internet Center for 15, and a fake barracks is
+/// destroyed (the `Sabotage*CrateCollide` modules).
+#[test]
+fn gla_saboteurs() {
+    play(json!({
+        "money": [[1, 0], [2, 3000]],
+        "objects": [
+            [1, 1, "GLAInfantrySaboteur", [1000, 1000, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
+            [3, 1, "GLAInfantrySaboteur", [1600, 1000, 40.0]],
+            [4, 2, "AmericaSupplyCenter", [1600, 1350, 40.0]],
+            [5, 1, "GLAInfantrySaboteur", [2200, 1000, 40.0]],
+            [6, 2, "AmericaBarracks", [2200, 1300, 40.0]],
+            [7, 1, "GLAInfantrySaboteur", [1000, 2000, 40.0]],
+            [8, 2, "ChinaInternetCenter", [1000, 2350, 40.0]],
+            [9, 1, "GLAInfantrySaboteur", [1600, 2000, 40.0]],
+            [10, 2, "FakeGLABarracks", [1600, 2300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 2}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 1, {"type": "enter", "target": 4}],
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [6, 1, {"type": "enter", "target": 6}],
+            [7, 1, {"type": "create_selected_group", "new_group": true, "objects": [7]}],
+            [8, 1, {"type": "enter", "target": 8}],
+            [9, 1, {"type": "create_selected_group", "new_group": true, "objects": [9]}],
+            [10, 1, {"type": "enter", "target": 10}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 2, "see": "The power plant runs", "power": 5},
+            {"tick": 300, "object": 1, "see": "The power plant's Saboteur is spent", "removed": true},
+            {"tick": 300, "object": 2, "see": "Its owner has no power", "power": 0},
+            {"tick": 500, "object": 3, "see": "So is the supply center's", "removed": true},
+            {"tick": 500, "object": 4, "see": "The supply center's owner lost $1000", "money": 2000},
+            {"tick": 300, "object": 6, "see": "The barracks is hacked", "hacked": true},
+            {"tick": 1300, "object": 2, "see": "The power is back after 30 seconds", "power": 5},
+            {"tick": 500, "object": 8, "see": "The Internet Center is hacked", "hacked": true},
+            {"tick": 500, "object": 10, "see": "The fake barracks is destroyed", "removed": true},
+            {"tick": 1000, "object": 8, "see": "The Internet Center recovered", "hacked": false},
+            {"tick": 1300, "object": 6, "see": "The barracks recovered", "hacked": false},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15

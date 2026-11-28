@@ -6919,6 +6919,7 @@ impl World {
         self.update_beams(&mut emit);
         self.flush_temp_weapons(&mut emit);
         self.update_hacked();
+        self.update_power_sabotage();
         self.update_scuttle();
         for id in destroy_list {
             self.queue_destroy(id);

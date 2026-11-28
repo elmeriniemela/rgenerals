@@ -42,6 +42,7 @@ impl World {
                             spent: 0,
                             earned: 0,
                             radar_disabled: false,
+                            sabotaged_until: 0,
                         },
                     )
                     .is_some()
@@ -1475,12 +1476,16 @@ impl World {
     /// `Player::onPowerBrownOutChange` (every energy change): `disableRadar` or
     /// `enableRadar`, then POWERED objects of the player are set or cleared
     /// DISABLED_UNDERPOWERED.
+    /// While a Saboteur's sabotage lasts every energy change browns out
+    /// (`hasSufficientPower` is false).
     pub(super) fn power_brown_out(&mut self, player: u32, brown_out: bool) {
+        let mut brown_out = brown_out;
         if let Some(p) = self
             .construction
             .as_mut()
             .and_then(|c| c.report.players.get_mut(&player))
         {
+            brown_out |= p.sabotaged_until != 0;
             p.radar_disabled = brown_out;
         }
         let templates = self.templates.clone();
@@ -1488,6 +1493,27 @@ impl World {
             if o.actor.player == player && templates[o.template].is_kind_of("POWERED") {
                 o.underpowered = brown_out;
             }
+        }
+    }
+    /// `Player::update`: after its frame a power sabotage ends and the power is
+    /// re-evaluated.
+    pub(super) fn update_power_sabotage(&mut self) {
+        let now = self.tick;
+        let Some(c) = self.construction.as_mut() else {
+            return;
+        };
+        let ended: Vec<(u32, bool)> = c
+            .report
+            .players
+            .iter_mut()
+            .filter(|(_, p)| p.sabotaged_until != 0 && now > p.sabotaged_until)
+            .map(|(&player, p)| {
+                p.sabotaged_until = 0;
+                (player, !p.sufficient())
+            })
+            .collect();
+        for (player, brown_out) in ended {
+            self.power_brown_out(player, brown_out);
         }
     }
 }

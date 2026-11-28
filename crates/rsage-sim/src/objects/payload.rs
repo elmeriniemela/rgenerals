@@ -267,6 +267,54 @@ pub enum CrateKind {
     /// VeterancyCrateCollide: the picker gains a level, or (`AddsOwnerVeterancy`) the
     /// crate's own levels; `IsPilot` limits it to its player's ground vehicles.
     Veterancy { owner_levels: bool, pilot: bool },
+    /// The Saboteur's `Sabotage*CrateCollide` modules against an enemy building:
+    /// `frames` is SabotagePowerDuration or SabotageDuration, `steal` StealCashAmount.
+    Sabotage {
+        victim: SabotageVictim,
+        frames: u32,
+        steal: u32,
+    },
+}
+/// Which `Sabotage*CrateCollide` and so which buildings it takes.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SabotageVictim {
+    /// FS_POWER: the player's power is gone for `frames`.
+    PowerPlant,
+    /// COMMANDCENTER: its special powers restart their recharge.
+    CommandCenter,
+    /// FS_SUPERWEAPON or FS_STRATEGY_CENTER: the same.
+    Superweapon,
+    /// FS_SUPPLY_CENTER: `steal` of the owner's money moves to the saboteur's.
+    SupplyCenter,
+    /// FS_BARRACKS, FS_WARFACTORY or FS_AIRFIELD (no carrier): hacked for `frames`.
+    MilitaryFactory,
+    /// FS_FAKE: destroyed.
+    FakeBuilding,
+    /// FS_INTERNET_CENTER: hacked with its hackers, and every one of the owner's
+    /// Internet Centers loses its spy vision, for `frames`.
+    InternetCenter,
+}
+impl SabotageVictim {
+    /// The kind test of each module's `isValidToExecute`.
+    pub fn takes(self, t: &ThingTemplate) -> bool {
+        match self {
+            Self::PowerPlant => t.is_kind_of("FS_POWER"),
+            Self::CommandCenter => t.is_kind_of("COMMANDCENTER"),
+            Self::Superweapon => {
+                t.is_kind_of("FS_SUPERWEAPON") || t.is_kind_of("FS_STRATEGY_CENTER")
+            }
+            Self::SupplyCenter => t.is_kind_of("FS_SUPPLY_CENTER"),
+            Self::MilitaryFactory => {
+                !t.is_kind_of("AIRCRAFT_CARRIER")
+                    && ["FS_BARRACKS", "FS_WARFACTORY", "FS_AIRFIELD"]
+                        .iter()
+                        .any(|k| t.is_kind_of(k))
+            }
+            Self::FakeBuilding => t.is_kind_of("FS_FAKE"),
+            Self::InternetCenter => t.is_kind_of("FS_INTERNET_CENTER"),
+        }
+    }
 }
 /// `LEVEL_LAST` (heroic).
 const LEVEL_LAST: usize = 3;
@@ -913,26 +961,39 @@ impl World {
         self.create_ocl_at(&ocl, id, creation, position, 0.0);
         SLEEP_NONE
     }
-    /// `CrateCollide::onCollide` for crates on the ground and what touches them.
+    /// `CrateCollide::onCollide` for crates on the ground and what touches them: each
+    /// collide module valid for the first object in contact executes, and one that
+    /// succeeds destroys the crate (or the Saboteur).
     pub(super) fn update_crates(&mut self) {
         // Worlds without geometry (the factory coverage world) have no contacts.
         if self.retained.geometries.is_empty() {
             return;
         }
-        let crates: Vec<(u32, [f32; 3], f32, CrateData)> = self
+        let crates: Vec<(u32, [f32; 3], f32, Vec<CrateData>)> = self
             .objects()
             .filter(|o| o.contained_by.is_none())
             .filter_map(|o| {
-                let data = o.modules.iter().find_map(|m| match m {
-                    ModuleData::Crate { data, .. } => Some(data.clone()),
-                    _ => None,
-                })?;
+                let data: Vec<CrateData> = o
+                    .modules
+                    .iter()
+                    .filter_map(|m| match m {
+                        ModuleData::Crate { data, .. } => Some(data.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if data.is_empty() {
+                    return None;
+                }
                 let radius = self.retained.geometries[o.template].major;
                 Some((o.actor.id, o.position, radius, data))
             })
             .collect();
-        for (id, position, radius, data) in crates {
-            let template = self.object(id).map_or(0, |o| o.template);
+        for (id, position, radius, modules) in crates {
+            let Some(me) = self.object(id) else { continue };
+            let template = me.template;
+            let executes = |other: &Object, data: &CrateData| {
+                self.crate_valid(me, data, other) && self.crate_goal(&data.kind, id, other)
+            };
             let picker = self.objects().find(|other| {
                 let (dx, dy) = (
                     other.position[0] - position[0],
@@ -943,25 +1004,32 @@ impl World {
                     && dx * dx + dy * dy <= reach * reach
                     && other.contained_by.is_none()
                     && !self.templates[other.template].is_kind_of("CRATE")
-                    && self.would_like_to_collide(id, other)
-                    && self.veterancy_crate_entering(&data.kind, id, other)
+                    && modules.iter().any(|data| executes(other, data))
             });
-            let Some(picker) = picker.map(|o| (o.actor.id, o.actor.player)) else {
+            let Some((picker, player)) = picker.map(|o| (o.actor.id, o.actor.player)) else {
                 continue;
             };
-            self.execute_crate(&data.kind, id, picker.0, picker.1);
-            // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
-            let sound = match data.kind {
-                CrateKind::Money { .. } => Some("CrateMoney"),
-                CrateKind::Heal => Some("CrateHeal"),
-                CrateKind::Veterancy { .. } => None,
-            };
-            self.notices.push(Notice::CrateCollected {
-                picker: picker.0,
-                template,
-                position,
-                sound,
-            });
+            let other = self.object(picker).unwrap();
+            let run: Vec<CrateKind> = modules
+                .iter()
+                .filter(|data| executes(other, data))
+                .map(|data| data.kind.clone())
+                .collect();
+            for kind in run {
+                self.execute_crate(&kind, id, picker, player);
+                // MoneyCrateCollide's CrateMoney and HealCrateCollide's CrateHeal.
+                let sound = match kind {
+                    CrateKind::Money { .. } => Some("CrateMoney"),
+                    CrateKind::Heal => Some("CrateHeal"),
+                    CrateKind::Veterancy { .. } | CrateKind::Sabotage { .. } => None,
+                };
+                self.notices.push(Notice::CrateCollected {
+                    picker,
+                    template,
+                    position,
+                    sound,
+                });
+            }
             self.queue_destroy(id);
         }
     }
@@ -1013,6 +1081,97 @@ impl World {
                     self.transfer_object_name(crate_id, picker);
                 }
             }
+            CrateKind::Sabotage {
+                victim,
+                frames,
+                steal,
+            } => self.sabotage(*victim, *frames, *steal, crate_id, picker),
+        }
+    }
+    /// Each `Sabotage*CrateCollide::executeCrateBehavior` past its goal test:
+    /// `tryInfiltrationEvent`, `doSabotageFeedbackFX` (sound and flash, none for a
+    /// fake) and EVA BuildingSabotaged (CashStolen when cash moves), then the effect.
+    fn sabotage(&mut self, victim: SabotageVictim, frames: u32, steal: u32, id: u32, other: u32) {
+        let Some(index) = self.index(other) else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let (theirs, at, health) = (o.actor.player, o.position, o.max_health);
+        let powers: Vec<String> = o.special_powers.iter().map(|t| t.power.clone()).collect();
+        let until = self.tick + frames;
+        self.notices.push(Notice::Infiltration { target: other });
+        let sound = match victim {
+            SabotageVictim::FakeBuilding => None,
+            SabotageVictim::CommandCenter | SabotageVictim::Superweapon => {
+                Some("SabotageResetTimeBuilding")
+            }
+            SabotageVictim::SupplyCenter => Some("MoneyWithdrawSound"),
+            _ => Some("SabotageShutDownBuilding"),
+        };
+        if let Some(sound) = sound {
+            self.sound(other, SoundSource::Misc(sound), Some(at), None);
+            self.notices.push(Notice::CaptureFlash {
+                target: other,
+                player: theirs,
+            });
+        }
+        let mut message = Some("BuildingSabotaged");
+        match victim {
+            SabotageVictim::PowerPlant => {
+                if let Some(p) = self
+                    .construction
+                    .as_mut()
+                    .and_then(|c| c.report.players.get_mut(&theirs))
+                {
+                    p.sabotaged_until = until;
+                    self.power_brown_out(theirs, true);
+                }
+            }
+            SabotageVictim::CommandCenter | SabotageVictim::Superweapon => {
+                for (slot, power) in powers.iter().enumerate() {
+                    self.start_power_recharge(other, slot, power);
+                }
+                message = None;
+            }
+            SabotageVictim::SupplyCenter => {
+                if self.steal_cash(id, theirs, steal) > 0 {
+                    message = Some("CashStolen");
+                }
+            }
+            SabotageVictim::MilitaryFactory => self.set_hacked_until(index, until),
+            SabotageVictim::FakeBuilding => {
+                let unresistable = crate::damage_types::DamageType::Unresistable;
+                self.damage_from(other, id, health, unresistable, "DETONATED");
+                message = None;
+            }
+            SabotageVictim::InternetCenter => {
+                let centers: Vec<usize> = self
+                    .objects
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, slot)| {
+                        let c = slot.as_ref()?;
+                        (c.actor.player == theirs
+                            && self.templates[c.template].is_kind_of("FS_INTERNET_CENTER"))
+                        .then_some(i)
+                    })
+                    .collect();
+                for i in centers {
+                    self.spy_vision_disabled_until(i, until);
+                }
+                self.set_hacked_until(index, until);
+                for rider in self.riders(other) {
+                    if let Some(i) = self.index(rider) {
+                        self.set_hacked_until(i, until);
+                    }
+                }
+            }
+        }
+        if let Some(message) = message {
+            self.notices.push(Notice::Eva {
+                player: theirs,
+                message,
+            });
         }
     }
     /// `getLevelsToGain`: the crate's own level with `AddsOwnerVeterancy`, else one.
@@ -1023,14 +1182,19 @@ impl World {
             1
         }
     }
-    /// `VeterancyCrateCollide::executeCrateBehavior` runs only while the crate's AI is
-    /// entering the collider (other crates always run).
-    fn veterancy_crate_entering(&self, kind: &CrateKind, crate_id: u32, other: &Object) -> bool {
-        !matches!(kind, CrateKind::Veterancy { .. })
-            || self
-                .object(crate_id)
-                .and_then(|o| o.ai.as_ref())
-                .is_some_and(|a| a.goal_object() == Some(other.actor.id))
+    /// `executeCrateBehavior`'s goal test: a Veterancy crate runs only while its AI is
+    /// entering the collider, a Saboteur's only on the building it was sent into
+    /// (money and heal crates always run).
+    fn crate_goal(&self, kind: &CrateKind, crate_id: u32, other: &Object) -> bool {
+        let goal = self
+            .object(crate_id)
+            .and_then(|o| o.ai.as_ref())
+            .map(|a| a.goal_object() == Some(other.actor.id));
+        match kind {
+            CrateKind::Veterancy { .. } => goal == Some(true),
+            CrateKind::Sabotage { .. } => goal != Some(false),
+            CrateKind::Money { .. } | CrateKind::Heal => true,
+        }
     }
     /// `VeterancyCrateCollide::isValidToExecute` past the CrateCollide checks.
     pub(super) fn veterancy_crate_valid(
