@@ -83,6 +83,9 @@ pub struct TransportData {
     /// An `OverlordContain` (a TransportContain whose first rider rides outside).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlord: Option<OverlordData>,
+    /// A `HelixContain`: one portable structure rides outside as `portable_rider`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub helix: bool,
 }
 
 fn default_door_open_time() -> u32 {
@@ -508,6 +511,10 @@ impl World {
             return false;
         };
         let t = &self.templates[r.template];
+        // HelixContain::isValidContainerFor: a portable structure while it has none.
+        if data.helix && t.is_kind_of("PORTABLE_STRUCTURE") && c.portable_rider.is_none() {
+            return true;
+        }
         // TunnelTracker::isValidContainerFor: anything of the owner but aircraft.
         if data.tunnel.is_some() {
             let count = self.riders(container).len() as i32;
@@ -744,6 +751,18 @@ impl World {
         {
             return;
         }
+        // HelixContain::addToContain: the first portable structure is only told the
+        // carrier is its container; it stays in the world, outside the contain list.
+        if self.transport_data(ci).is_some_and(|d| d.helix)
+            && self.templates[self.objects[ri].as_ref().unwrap().template]
+                .is_kind_of("PORTABLE_STRUCTURE")
+            && self.objects[ci].as_ref().unwrap().portable_rider.is_none()
+        {
+            self.objects[ci].as_mut().unwrap().portable_rider = Some(rider);
+            self.objects[ri].as_mut().unwrap().contained_by = Some(container);
+            self.update_helix_portable(ci);
+            return;
+        }
         let slots = self.templates[self.objects[ri].as_ref().unwrap().template].transport_slots;
         let state = self.objects[ci]
             .as_mut()
@@ -800,6 +819,10 @@ impl World {
             self.recalc_garrison_owner(ci);
         }
         self.overlord_on_containing(ci, ri);
+        // HelixContain::onContaining: passengers fire with the GARRISONED bonus.
+        if self.transport_data(ci).is_some_and(|d| d.helix) {
+            self.objects[ri].as_mut().unwrap().garrisoned = true;
+        }
         self.redeploy_occupants(container);
         self.rider_changed(ci, ri, true);
         self.let_riders_upgrade_weapon_set(ci);
@@ -823,6 +846,11 @@ impl World {
     /// `TransportContain::update` and its OpenContain door timer.
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
+        // HelixContain::update: the portable structure takes the carrier's position
+        // and heading before TransportContain's update.
+        if data.helix {
+            self.update_helix_portable(index);
+        }
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let c = self.objects[index].as_mut().unwrap();
         if let Some(state) = &mut c.contain
@@ -1140,6 +1168,14 @@ impl World {
             return true;
         }
         let c = self.objects[ci].as_ref().unwrap();
+        if data.helix {
+            // HelixContain::isPassengerAllowedToFire: never from a contained carrier;
+            // the portable structure always, infantry by TransportContain's rule.
+            return c.contained_by.is_none()
+                && (c.portable_rider == Some(rider)
+                    || self.templates[r.template].is_kind_of("INFANTRY")
+                        && (data.passengers_fire || c.passengers_fire_upgrade));
+        }
         if data.overlord.is_some() {
             // OverlordContain::isPassengerAllowedToFire: infantry or portable structures
             // of an uncontained carrier, then OpenContain's flag.
@@ -1263,6 +1299,12 @@ impl World {
         if data.tunnel.is_some() {
             self.tunnel_destroyed(index);
             return;
+        }
+        // HelixContain::onDie: the portable structure dies with the carrier.
+        if data.helix
+            && let Some(rider) = self.objects[index].as_ref().unwrap().portable_rider
+        {
+            self.kill_object(rider);
         }
         self.damage_contained(index, data.damage_percent, data.burned_death);
         if data.garrison.is_none() && data.heal.is_none() {

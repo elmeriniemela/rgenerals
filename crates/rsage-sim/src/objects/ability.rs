@@ -1461,6 +1461,13 @@ impl World {
         }
         self.award_capture_bonus(index, player);
         self.handle_shroud(target);
+        // HelixContain::onCapture: so does its portable structure.
+        if old != player
+            && self.transport_data(index).is_some_and(|d| d.helix)
+            && let Some(rider) = self.objects[index].as_ref().unwrap().portable_rider
+        {
+            self.set_object_team(rider, player);
+        }
         // OverlordContain::onCapture: the carried portable structure changes sides too.
         if old != player
             && self

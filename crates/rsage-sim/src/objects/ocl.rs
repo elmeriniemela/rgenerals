@@ -227,6 +227,14 @@ impl World {
             }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
             self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source);
+            // ContainInsideSourceObject: into the source's contain, or stillborn.
+            if g.contain_inside {
+                if self.valid_container_for(source, id, true) {
+                    self.add_to_contain(source, id);
+                } else {
+                    let _ = self.destroy(id);
+                }
+            }
         }
         if let Some(chute) = container {
             self.do_stuff_to_object(chute, None, g, position, &mtx, orientation, source);

@@ -279,7 +279,6 @@ fn faction_tech_tree_backlogs() {
 const BACKLOGS: &str = r"
 FactionAmerica
 FactionChina
-      1 HelixContain
 FactionGLA
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
@@ -303,11 +302,8 @@ FactionAmericaSuperWeaponGeneral
 FactionAmericaLaserGeneral
 FactionAmericaAirForceGeneral
 FactionChinaTankGeneral
-      1 HelixContain
 FactionChinaInfantryGeneral
-      2 HelixContain
 FactionChinaNukeGeneral
-      1 HelixContain
 FactionGLAToxinGeneral
       6 MobMemberSlavedUpdate
       1 AnimationSteeringUpdate

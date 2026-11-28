@@ -20,6 +20,9 @@ pub struct Generic {
     /// `m_names`; template names (`CreateObject`) or debris model names (`CreateDebris`).
     pub names: Vec<String>,
     pub names_are_objects: bool,
+    /// ContainInsideSourceObject: the creation goes into the source's contain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contain_inside: bool,
     pub count: i32,
     pub offset: [f32; 3],
     pub disposition: u32,

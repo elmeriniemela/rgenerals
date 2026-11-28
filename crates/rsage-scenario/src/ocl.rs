@@ -26,10 +26,6 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
     let mut unsupported = vec![];
     for (token, on) in [
         ("SpreadFormation", boolean(fields, "SpreadFormation", false)),
-        (
-            "ContainInsideSourceObject",
-            boolean(fields, "ContainInsideSourceObject", false),
-        ),
         ("DiesOnBadLand", boolean(fields, "DiesOnBadLand", false)),
         (
             "MinHealth/MaxHealth",
@@ -75,6 +71,7 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
     Ok(Generic {
         names: names(fields, if objects { "ObjectNames" } else { "ModelNames" }),
         names_are_objects: objects,
+        contain_inside: boolean(fields, "ContainInsideSourceObject", false),
         count: int(fields, "Count", 1),
         offset,
         disposition: bits,

@@ -344,7 +344,7 @@ are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne s
 may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
 boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
 stamp, crate creation, `Attack` nuggets,
-formation/container/health nugget options, object collision
+formation/health nugget options, PutInContainer other than a parachute, object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed

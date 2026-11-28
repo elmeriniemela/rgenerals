@@ -1,14 +1,13 @@
-# Next: the China faction batch
+# Next: the China AI
 
 Milestone 7a ([PLAN](PLAN.md#milestones)): combat definitions and the shared bonus,
-minefield and stealth-grant layer come from the original modules. China goes first:
-its four factions (China and the Tank, Infantry and Nuke generals) share one short
-list. Rewrite this file when the following task changes.
+minefield and stealth-grant layer come from the original modules. The four China
+factions (China and the Tank, Infantry and Nuke generals) have empty
+`skirmish::faction_tech_tree_backlogs` lists; their AI comes next. Rewrite this file
+when the following task changes.
 
 ## Outcome
 
-- `skirmish::faction_tech_tree_backlogs` lists nothing for the four China factions.
-  The module left to port is `HelixContain`.
 - The China AI's script deltas run. A China AI-against-AI game, like
   `usa_ai_fights_the_usa_ai`, reaches no unlisted boundary.
 - Fix new USA play-test reports first. Trace the original call sites before changing
@@ -18,12 +17,11 @@ list. Rewrite this file when the following task changes.
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [TRANSPORT](TRANSPORT.md) (Helix), [AIRCRAFT](AIRCRAFT.md#payload-delivery)
-  (powers), [SCRIPTS](SCRIPTS.md) and the original modules via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
+- [SCRIPTS](SCRIPTS.md), [AIRCRAFT](AIRCRAFT.md#payload-delivery) (powers) and the
+  original modules via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic tests where the rules are arithmetic. Stock-data gameplay
-  tests for the Helix, plus the China AI-against-AI run.
+- Source-derived synthetic tests where the rules are arithmetic, plus the China
+  AI-against-AI run.
 - Verify headlessly with exact tests, formatting and Clippy.

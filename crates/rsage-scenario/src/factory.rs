@@ -1849,11 +1849,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "InternetHackContain"
             | "RiderChangeContain"
             | "OverlordContain"
+            | "HelixContain"
             | "HealContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 44] = [
+                const PORTED: [&str; 45] = [
+                    "ShouldDrawPips",
                     "PayloadTemplateName",
                     "KeepContainerVelocityOnExit",
                     "OrientLikeContainerOnExit",
@@ -1989,10 +1991,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 experience_sink: boolean(fields, "ExperienceSinkForRider", true),
                             }
                         }),
+                        helix: m.module.name == "HelixContain",
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
                             .filter(|t| !PORTED.contains(&t.as_str()))
+                            // A Helix's PayloadTemplateName is not created.
+                            .chain(
+                                (m.module.name == "HelixContain"
+                                    && fields.iter().any(|e| e.token == "PayloadTemplateName"))
+                                .then(|| "PayloadTemplateName".to_owned()),
+                            )
                             .collect(),
                     },
                 }

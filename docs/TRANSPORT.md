@@ -73,6 +73,22 @@ Battle Bunker's nested container requires command redirection and reports
 `contain: OverlordContain redirection is not ported` when reached. Point-defense
 lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).
 
+## Helix
+
+China's `HelixContain` is a TransportContain with one portable structure. The Gattling
+Cannon, Propaganda Tower and Battle Bunker upgrades create theirs through an
+ObjectCreationUpgrade whose OCL has ContainInsideSourceObject. That OCL option puts a
+creation into its source's contain, and destroys it when the contain refuses it (this
+also loads the Overlord's upgrades). The Helix's first portable structure is only
+told the Helix is its container: it stays in the world outside the contain list, takes
+the Helix's position and heading every update, fights by itself, changes owner with
+the Helix and dies with it. Passengers get the GARRISONED weapon bonus. Only infantry
+may fire out, with PassengersAllowedToFire or the Battle Bunker's PassengersFireUpgrade,
+and nobody fires from a contained Helix. Evidence
+`aircraft::helix_gattling_cannon_rides_and_fires`. Not ported: the carrier's body
+damage state copied to the portable structure, PayloadTemplateName on a Helix (a
+boundary; no stock Helix with passengers has one) and the pips.
+
 ## Not ported
 
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).

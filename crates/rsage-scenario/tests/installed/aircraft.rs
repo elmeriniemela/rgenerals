@@ -1455,3 +1455,30 @@ fn comanche_uses_its_cannon_on_buildings_while_missiles_reload() {
         ],
     }));
 }
+
+/// HelixContain: the Gattling Cannon upgrade's OCL (ContainInsideSourceObject) puts a
+/// ChinaHelixGattlingCannon on the Helix as its portable structure. It rides outside,
+/// follows the Helix and acquires and shoots an enemy Ranger by itself.
+#[test]
+fn helix_gattling_cannon_rides_and_fires() {
+    play(json!({
+        "money": [[1, 2000], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaVehicleHelix", [1150, 900, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150, 1050, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [1500, 1100, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaHelixGattlingCannon"}],
+            [1600, 1, {"type": "do_move_to", "position": [1500.0, 900.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 602, "object": 5, "see": "The upgrade put the cannon on the Helix", "unit": "ChinaHelixGattlingCannon", "player": 1, "near": [1150.0, 900.0], "within": 1.0},
+            {"tick": 2200, "object": 1, "see": "The Helix flew east", "near": [1500.0, 900.0], "within": 20.0},
+            {"tick": 2200, "object": 5, "see": "carrying the cannon with it", "near": [1500.0, 900.0], "within": 20.0},
+            {"tick": 2600, "object": 5, "see": "The cannon fires on its own at the Ranger there", "min_shots": 1},
+        ],
+    }));
+}
