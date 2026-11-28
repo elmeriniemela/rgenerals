@@ -280,10 +280,7 @@ const BACKLOGS: &str = r"
 FactionAmerica
 FactionChina
       2 FirestormDynamicGeometryInfoUpdate
-      2 NeutronBlastBehavior
       1 HelixContain
-      1 NeutronMissileSlowDeathBehavior
-      1 NeutronMissileUpdate
 FactionGLA
       6 MobMemberSlavedUpdate
       2 AnimationSteeringUpdate
@@ -309,21 +306,12 @@ FactionAmericaAirForceGeneral
 FactionChinaTankGeneral
       2 FirestormDynamicGeometryInfoUpdate
       1 HelixContain
-      1 NeutronBlastBehavior
-      1 NeutronMissileSlowDeathBehavior
-      1 NeutronMissileUpdate
 FactionChinaInfantryGeneral
       2 FirestormDynamicGeometryInfoUpdate
       2 HelixContain
-      2 NeutronBlastBehavior
-      1 NeutronMissileSlowDeathBehavior
-      1 NeutronMissileUpdate
 FactionChinaNukeGeneral
       2 FirestormDynamicGeometryInfoUpdate
-      2 NeutronBlastBehavior
       1 HelixContain
-      1 NeutronMissileSlowDeathBehavior
-      1 NeutronMissileUpdate
 FactionGLAToxinGeneral
       6 MobMemberSlavedUpdate
       1 AnimationSteeringUpdate

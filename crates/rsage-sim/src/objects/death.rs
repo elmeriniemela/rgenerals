@@ -65,6 +65,9 @@ pub struct SlowDeath {
     /// JetSlowDeathBehaviorModuleData extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jet: Option<Box<JetDeath>>,
+    /// NeutronMissileSlowDeathBehavior's enabled blast waves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub neutron: Vec<super::neutron::NeutronWave>,
 }
 /// `JetSlowDeathBehaviorModuleData` (delays in frames, `RollRateDelta` and
 /// `FallHowFast` as fractions). FX lists and the death loop sound are client side.

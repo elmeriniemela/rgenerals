@@ -700,12 +700,10 @@ pub fn temp_weapon(
         Some(Value::UInt(v)) => *v,
         _ => 0,
     };
-    if last("ProjectileObject")
+    let projectile = last("ProjectileObject")
         .and_then(|e| e.value.str())
-        .is_some_and(|s| !s.eq_ignore_ascii_case("NONE"))
-    {
-        return None;
-    }
+        .filter(|s| !s.eq_ignore_ascii_case("NONE"))
+        .map(str::to_owned);
     let damage_type = last("DamageType")
         .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
         .and_then(DamageType::from_name)?;
@@ -729,6 +727,7 @@ pub fn temp_weapon(
         _ => p::AFFECTS_ALLIES | p::AFFECTS_ENEMIES | p::AFFECTS_NEUTRALS,
     };
     Some(rsage_sim::objects::payload::TempWeapon {
+        projectile,
         damage: real("PrimaryDamage"),
         damage_type,
         death_type,

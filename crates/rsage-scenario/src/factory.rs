@@ -530,6 +530,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
             ]
         }),
         heli: None,
+        neutron: vec![],
     })
 }
 
@@ -2050,6 +2051,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 }
             }
             "ProjectileStreamUpdate" => ModuleData::ProjectileStream { tag },
+            "NeutronBlastBehavior" => ModuleData::NeutronBlast {
+                tag,
+                data: rsage_sim::objects::neutron::NeutronBlastData {
+                    radius: real(fields, "BlastRadius", 10.0),
+                    airborne: boolean(fields, "AffectAirborne", true),
+                    allies: boolean(fields, "AffectAllies", true),
+                },
+            },
             "MissileLauncherBuildingUpdate" => ModuleData::MissileLauncher {
                 tag,
                 data: rsage_sim::objects::launcher::LauncherData {
@@ -2318,6 +2327,42 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
                 data: slow_death(fields)?,
+            },
+            "NeutronMissileSlowDeathBehavior" => ModuleData::SlowDeath {
+                tag,
+                data: {
+                    let mut data = slow_death(fields)?;
+                    // Blast1..Blast9; the delays are parseDurationReal frames.
+                    data.neutron = (1..=9)
+                        .filter(|i| boolean(fields, &format!("Blast{i}Enabled"), false))
+                        .map(|i| {
+                            let r = |name: &str| real(fields, &format!("Blast{i}{name}"), 0.0);
+                            rsage_sim::objects::neutron::NeutronWave {
+                                delay: r("Delay"),
+                                scorch_delay: r("ScorchDelay"),
+                                inner: r("InnerRadius"),
+                                outer: r("OuterRadius"),
+                                max_damage: r("MaxDamage"),
+                                min_damage: r("MinDamage"),
+                                topple_speed: r("ToppleSpeed"),
+                            }
+                        })
+                        .collect();
+                    data
+                },
+            },
+            "NeutronMissileUpdate" => ModuleData::NeutronMissile {
+                tag,
+                data: rsage_sim::objects::neutron::NeutronMissileData {
+                    initial_dist: real(fields, "DistanceToTravelBeforeTurning", 0.0),
+                    max_turn_rate: real(fields, "MaxTurnRate", 999.0),
+                    forward_damping: real(fields, "ForwardDamping", 0.0),
+                    relative_speed: real(fields, "RelativeSpeed", 1.0),
+                    from_above: real(fields, "TargetFromDirectlyAbove", 0.0),
+                    accel_factor: real(fields, "SpecialAccelFactor", 1.0),
+                    special_time: uint(fields, "SpecialSpeedTime", 0),
+                    special_height: real(fields, "SpecialSpeedHeight", 0.0),
+                },
             },
             "ActiveBody" | "StructureBody" | "ImmortalBody" | "HighlanderBody" | "UndeadBody"
             | "HiveStructureBody" => {

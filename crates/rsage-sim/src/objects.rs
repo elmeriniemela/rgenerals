@@ -44,6 +44,7 @@ pub mod launcher;
 mod leaflet;
 pub mod minefield;
 mod missile;
+pub mod neutron;
 mod ocl;
 pub mod overcharge;
 pub mod payload;
@@ -604,6 +605,16 @@ pub enum ModuleData {
     ProjectileStream {
         tag: String,
     },
+    /// NeutronMissileUpdate: the Nuke Silo missile's flight.
+    NeutronMissile {
+        tag: String,
+        data: neutron::NeutronMissileData,
+    },
+    /// NeutronBlastBehavior (a die module).
+    NeutronBlast {
+        tag: String,
+        data: neutron::NeutronBlastData,
+    },
     /// MissileLauncherBuildingUpdate.
     MissileLauncher {
         tag: String,
@@ -806,6 +817,8 @@ impl ModuleData {
             | Self::ProjectileStream { tag }
             | Self::Emp { tag, .. }
             | Self::MissileLauncher { tag, .. }
+            | Self::NeutronBlast { tag, .. }
+            | Self::NeutronMissile { tag, .. }
             | Self::PropagandaTower { tag, .. }
             | Self::GrantStealth { tag, .. }
             | Self::Minefield { tag, .. }
@@ -1617,6 +1630,10 @@ pub struct Object {
     homing_target: Option<[f32; 3]>,
     /// ExperienceTracker::m_experienceSink.
     experience_sink: Option<u32>,
+    /// NeutronMissileUpdate's flight once fired.
+    neutron: Option<Box<neutron::NeutronMissile>>,
+    /// NeutronMissileSlowDeathBehavior's blast progress once its slow death runs.
+    neutron_waves: Option<neutron::NeutronWaves>,
     /// BunkerBusterBehavior's m_victimID.
     bunker_victim: Option<u32>,
     /// DynamicShroudClearingRangeUpdate's countdowns and ranges.
@@ -3407,6 +3424,8 @@ impl World {
             homing_target: None,
             bunker_victim: None,
             experience_sink: None,
+            neutron: None,
+            neutron_waves: None,
             dynamic_shroud: specs.iter().find_map(|m| match &m.data {
                 ModuleData::DynamicShroud { data, .. } => {
                     Some(shroud::DynamicShroud::new(data, self.tick))
@@ -6830,6 +6849,11 @@ impl World {
                 ModuleData::ClientOnly { .. } => SLEEP_FOREVER,
                 ModuleData::Parachute { .. } => self.update_parachute(index),
                 ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
+                // NeutronBlastBehavior::update does nothing.
+                ModuleData::NeutronBlast { .. } => SLEEP_FOREVER,
+                ModuleData::NeutronMissile { data, .. } => {
+                    self.update_neutron_missile(index, &data)
+                }
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
@@ -7374,6 +7398,7 @@ impl World {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
                 ModuleData::ParkingPlace { .. } => self.kill_all_parked_units(id),
                 ModuleData::LeafletDrop { .. } => self.leaflet_disable_attack(index),
+                ModuleData::NeutronBlast { data, .. } => self.neutron_blast(index, &data),
                 ModuleData::HelixPortable { .. } => {
                     if let Some(rider) = self.objects[index].as_mut().unwrap().portable_rider.take()
                     {
@@ -8283,6 +8308,9 @@ impl World {
             && !destroy
         {
             return self.update_jet_death(index, jet);
+        }
+        if !data.neutron.is_empty() {
+            self.neutron_waves(index, &data.neutron);
         }
         destroy
     }
@@ -9684,6 +9712,10 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::ProjectileStream { .. } => update,
         ModuleData::Emp { data, .. } => update && data.radius.is_finite(),
         ModuleData::MissileLauncher { data, .. } => update && !data.power.is_empty(),
+        ModuleData::NeutronBlast { data, .. } => update && data.radius.is_finite(),
+        ModuleData::NeutronMissile { data, .. } => {
+            update && data.relative_speed.is_finite() && data.max_turn_rate.is_finite()
+        }
         ModuleData::Overcharge { data, .. } => {
             update && data.drain.is_finite() && data.floor.is_finite()
         }

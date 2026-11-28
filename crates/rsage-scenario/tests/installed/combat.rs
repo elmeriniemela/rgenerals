@@ -1592,3 +1592,27 @@ fn emp_patriot_disables_a_humvee() {
         ],
     }));
 }
+
+/// NeutronBlastBehavior: a Nuke Cannon's neutron shell kills the infantry where it
+/// lands, and the tank beside them loses its crew and joins the neutral player
+/// (DISABLED_UNMANNED) without being destroyed.
+#[test]
+fn neutron_shell_kills_crews_and_leaves_tanks_neutral() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaVehicleNukeLauncher", [400.0, 560.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [650.0, 560.0, 40.0]],
+            [3, 2, "AmericaTankCrusader", [660.0, 575.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "switch_weapons", "slot": 1}],
+            [3, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 2, "see": "The blast killed the Ranger", "removed": true},
+            {"tick": 600, "object": 3, "see": "The crewless Crusader is neutral", "player": 1000, "dead": false},
+        ],
+    }));
+}

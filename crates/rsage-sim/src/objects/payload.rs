@@ -100,6 +100,9 @@ impl Parachute {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TempWeapon {
+    /// ProjectileObject: fired as a shell (only NeutronMissileUpdate ones are ported).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile: Option<String>,
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
     pub death_type: String,
@@ -1162,6 +1165,15 @@ impl World {
     }
     pub(super) fn flush_temp_weapons(&mut self, emit: &mut impl FnMut(Event)) {
         for blast in std::mem::take(&mut self.pending_blasts) {
+            let shell = self
+                .retained
+                .temp_weapons
+                .get(&blast.weapon)
+                .and_then(|w| w.projectile.clone());
+            if let Some(shell) = shell {
+                self.fire_temp_projectile(blast.source, &blast.weapon, &shell, blast.position);
+                continue;
+            }
             let Some(blast_data) = self.temp_blast(&blast) else {
                 let note = format!("weapon: temp weapon {} is unsupported", blast.weapon);
                 self.boundary(blast.source, note);

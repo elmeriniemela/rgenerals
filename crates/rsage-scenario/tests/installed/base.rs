@@ -885,3 +885,34 @@ fn nuke_silo_door_opens_before_its_missile_is_ready() {
         ],
     }));
 }
+
+/// The Nuke Silo's neutron missile: NeutronMissileUpdate climbs off the pad, turns
+/// for the point 500 above the target and drops straight down; HeightDieUpdate
+/// kills it 100 above the ground, and NeutronMissileSlowDeathBehavior's waves
+/// flatten the base around the target.
+#[test]
+fn nuke_silo_missile_destroys_the_target_base() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaNuclearMissileLauncher", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1600.0, 1600.0, 40.0]],
+            [3, 1, "ChinaPowerPlant", [1000.0, 700.0, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [1650.0, 1600.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [1750.0, 1600.0, 40.0]],
+            [6, 2, "AmericaInfantryRanger", [1850.0, 1600.0, 40.0]],
+        ],
+        "messages": [
+            [10850, 1, {"type": "do_special_power_at_location", "power": "SuperweaponNeutronMissile", "position": [1600.0, 1600.0, 40.0], "angle": 0.0, "source": 1}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 10990, "object": 4, "see": "The missile is still falling", "health": 180.0},
+            {"tick": 11030, "object": 4, "see": "The first waves only topple and scorch", "health": 180.0},
+            {"tick": 11500, "object": 4, "see": "The sixth wave killed the Ranger", "removed": true},
+            {"tick": 11500, "object": 5, "see": "and the Crusader 150 out", "removed": true},
+            {"tick": 11500, "object": 2, "see": "and flattened the Power Plant", "removed": true},
+            {"tick": 11500, "object": 6, "see": "The Ranger 250 out is past the waves", "dead": false},
+        ],
+    }));
+}

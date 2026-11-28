@@ -460,7 +460,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 if let Some(mut list) = ocl::load(&store.catalog, name)? {
                     store.prepare_deliveries(&mut list);
                     wanted.extend(
-                        ocl::templates(&list)
+                        ocl::templates(&store.catalog, &list)
                             .into_iter()
                             .filter(|t| store.move_spec(t).is_ok()),
                     );
@@ -487,7 +487,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     store.prepare_deliveries(&mut list);
                     // A template the world cannot run stays out; the nugget reports it.
                     wanted.extend(
-                        ocl::templates(&list)
+                        ocl::templates(&store.catalog, &list)
                             .into_iter()
                             .filter(|t| store.move_spec(t).is_ok()),
                     );
@@ -558,7 +558,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     if let Some(mut list) = ocl::load(&store.catalog, name)? {
                         store.prepare_deliveries(&mut list);
                         wanted.extend(
-                            ocl::templates(&list)
+                            ocl::templates(&store.catalog, &list)
                                 .into_iter()
                                 .filter(|t| store.move_spec(t).is_ok()),
                         );
@@ -1166,6 +1166,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::ProjectileStream { .. } => ("ProjectileStreamUpdate", true),
                 ModuleData::Emp { .. } => ("EMPUpdate", true),
                 ModuleData::MissileLauncher { .. } => ("MissileLauncherBuildingUpdate", true),
+                ModuleData::NeutronBlast { .. } => ("NeutronBlastBehavior", true),
+                ModuleData::NeutronMissile { .. } => ("NeutronMissileUpdate", true),
                 ModuleData::PropagandaTower { .. } => ("PropagandaTowerBehavior", true),
                 ModuleData::GrantStealth { .. } => ("GrantStealthBehavior", true),
                 ModuleData::Minefield { .. } => ("MinefieldBehavior", true),

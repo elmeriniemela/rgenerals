@@ -83,6 +83,17 @@ and its owner gone, it deletes itself. Evidence
 `combat::dragon_tank_flames_feed_its_projectile_stream`. Not ported: the stream's
 drawing (W3DProjectileStreamDraw, 7c); `stream_projectiles` gives the viewer its points.
 
+## Neutron blasts
+
+`objects/neutron.rs` ports `NeutronBlastBehavior`, the die module of the Nuke Cannon's
+neutron shell and of the neutron mine's blast object. When it dies, everything alive
+within BlastRadius (2D) is hit. Aircraft and airborne targets are skipped unless
+AffectAirborne, and allies unless AffectAllies. Infantry dies, every container's
+passengers die, and a vehicle that is not a drone loses its crew: a CLIFF_JUMPER dies,
+any other becomes DISABLED_UNMANNED, idles, is deselected and joins the neutral
+player. Evidence `combat::neutron_shell_kills_crews_and_leaves_tanks_neutral`. Not
+ported: removing the vehicle's terrain decal.
+
 ## Not ported
 
 Veterancy, weapon bonuses, `Locomotor` pitch/roll,

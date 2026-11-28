@@ -206,7 +206,7 @@ pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
 }
 
 /// Template names the list's nuggets create.
-pub fn templates(ocl: &Ocl) -> Vec<String> {
+pub fn templates(catalog: &Catalog, ocl: &Ocl) -> Vec<String> {
     let mut out = vec![];
     for nugget in &ocl.nuggets {
         match nugget {
@@ -223,6 +223,12 @@ pub fn templates(ocl: &Ocl) -> Vec<String> {
                 out.extend(d.payload.iter().map(|(name, _)| name.clone()));
                 out.extend(d.put_in_container.clone());
                 out.extend(d.visible_template.clone());
+            }
+            // A FireWeapon nugget's projectile weapon creates its shell.
+            Nugget::FireWeapon { weapon } => {
+                out.extend(
+                    crate::definitions::temp_weapon(catalog, weapon).and_then(|w| w.projectile),
+                );
             }
             _ => {}
         }

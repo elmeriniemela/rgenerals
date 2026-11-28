@@ -429,6 +429,27 @@ while the silo is disabled, including when it is underpowered. Evidence
 `base::nuke_silo_door_opens_before_its_missile_is_ready`. Not ported: the state FX, the
 open idle sound and the animation loop duration.
 
+## Neutron missile
+
+The Nuke Silo's OCLSpecialPower runs `SUPERWEAPON_NeutronMissile`, whose FireWeapon
+nugget fires NeutronMissileWeapon from the silo. `objects/neutron.rs` ports that temp
+projectile weapon for a shell with `NeutronMissileUpdate`. Its first update places the
+missile at the silo's PRIMARY launch bone (`RockPos`) and credits its kills to the
+silo. It then rises on the SpecialSpeedTime curve and flies straight on for
+DistanceToTravelBeforeTurning. After that it turns at MaxTurnRate toward the point
+TargetFromDirectlyAbove over the target, accelerating by RelativeSpeed against
+ForwardDamping. Over that point it drops straight down at half speed. HeightDieUpdate
+kills it 100 above the ground, and an armed missile below the terrain detonates.
+`NeutronMissileSlowDeathBehavior` then runs its enabled Blast waves. Each wave fires
+once after its delay from activation, topples what it reaches and deals EXPLOSION
+damage within its outer radius (2D). The damage is full inside the inner radius and
+falls off linearly (3D) to the outer, never below the minimum. The radiation field
+comes from the slow death's MIDPOINT OCL. Evidence
+`base::nuke_silo_missile_destroys_the_target_base`. Not ported: the launch bone's
+animated pose (the pristine bone of the first door state declaring it is used),
+collisions with objects in flight, scorch waves (BURNED model condition, tree
+shadows), the jitter, the FX and the delivery decal. Other temp weapons with a ProjectileObject report a boundary.
+
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's

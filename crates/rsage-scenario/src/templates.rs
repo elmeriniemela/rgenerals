@@ -2710,8 +2710,6 @@ impl Store {
         vfs: &VirtualFileSystem,
         template: &ThingTemplate,
     ) -> Result<rsage_sim::objects::ProjectileSpec> {
-        use rsage_sim::matrix::Matrix;
-        use rsage_sim::projectile::LaunchSpec;
         let thing = self.thing(&template.name)?;
         let height = thing
             .field("GeometryHeight")
@@ -2740,15 +2738,56 @@ impl Store {
             None
         };
         let barrels = self.barrels(vfs, template);
+        let empty = rsage_sim::objects::ProjectileSpec {
+            launch: None,
+            extra_launch: [None, None],
+            height,
+            barrels,
+            missile_locomotor,
+        };
         if !launches.contains(&true) {
-            return Ok(rsage_sim::objects::ProjectileSpec {
-                launch: None,
-                extra_launch: [None, None],
-                height,
-                barrels,
-                missile_locomotor,
+            // A weaponless launcher (the Nuke Silo) fires temp projectile weapons from
+            // its PRIMARY launch bone.
+            let primary_bone = thing.draws.iter().any(|m| {
+                m.module.fields.iter().any(|e| match &e.value {
+                    Value::Block { fields, .. } => fields.iter().any(|e| {
+                        e.token == "WeaponLaunchBone"
+                            && matches!(&e.value, Value::Tokens(t) if t.first().is_some_and(|s| s == "PRIMARY"))
+                    }),
+                    _ => false,
+                })
             });
+            if !primary_bone {
+                return Ok(empty);
+            }
+            return Ok(self
+                .launch_specs(vfs, template, thing, &[true, false, false])
+                .map_or(empty.clone(), |[launch, a, b]| {
+                    rsage_sim::objects::ProjectileSpec {
+                        launch,
+                        extra_launch: [a, b],
+                        ..empty
+                    }
+                }));
         }
+        let [launch, a, b] = self.launch_specs(vfs, template, thing, &launches)?;
+        Ok(rsage_sim::objects::ProjectileSpec {
+            launch,
+            extra_launch: [a, b],
+            ..empty
+        })
+    }
+    /// The launch data of each slot in `launches` from the model draw's default
+    /// condition state.
+    fn launch_specs(
+        &self,
+        vfs: &VirtualFileSystem,
+        template: &ThingTemplate,
+        thing: &rsage_assets::data::ThingTemplate,
+        launches: &[bool],
+    ) -> Result<[Option<rsage_sim::projectile::LaunchSpec>; 3]> {
+        use rsage_sim::matrix::Matrix;
+        use rsage_sim::projectile::LaunchSpec;
         // W3DModelDraw's default ConditionState: the tank draw's model and bone names.
         let module = thing
             .draws
@@ -2825,23 +2864,51 @@ impl Store {
                 Value::Block { fields, .. } => fields.as_slice(),
                 _ => &[],
             });
-            let launch_bone = state
-                .iter()
-                .chain(all_states)
-                .filter(|e| e.token == "WeaponLaunchBone")
-                .find_map(|e| match &e.value {
-                    Value::Tokens(t) if t.len() == 2 && t[0] == slot_name => {
-                        Some(t[1].to_lowercase())
-                    }
-                    _ => None,
-                })
+            let declares = |fields: &[Entry]| {
+                fields
+                    .iter()
+                    .filter(|e| e.token == "WeaponLaunchBone")
+                    .find_map(|e| match &e.value {
+                        Value::Tokens(t) if t.len() == 2 && t[0] == slot_name => {
+                            Some(t[1].to_lowercase())
+                        }
+                        _ => None,
+                    })
+            };
+            let launch_bone = declares(state)
+                .or_else(|| declares(&all_states.clone().cloned().collect::<Vec<_>>()))
                 .unwrap_or_default();
             // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
             // The upgraded state's model is not loaded here: such a bone launches from
-            // the object's origin.
-            let bone = find(&format!("{launch_bone}01"))
-                .or_else(|| find(&launch_bone))
-                .unwrap_or(rsage_sim::matrix::IDENTITY.0);
+            // the object's origin. A weaponless launcher's bone comes from the pristine
+            // model of the first state declaring it (the original reads the current,
+            // animated state).
+            let mut bone = find(&format!("{launch_bone}01")).or_else(|| find(&launch_bone));
+            let weaponless = !template
+                .weapon_sets
+                .iter()
+                .filter_map(|s| s.definitions.as_ref())
+                .any(|d| (0..3).any(|k| d.slot(k).is_some()));
+            if bone.is_none() && weaponless {
+                let model = module.module.fields.iter().find_map(|e| match &e.value {
+                    Value::Block { fields, .. } if declares(fields).is_some() => {
+                        fields.iter().find_map(|e| match (&e.token[..], &e.value) {
+                            ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                });
+                if let Some(model) = model {
+                    let bones = rsage_assets::w3d::pristine_bone_transforms(
+                        vfs,
+                        &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+                    )?;
+                    let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
+                    bone = find(&format!("{launch_bone}01")).or_else(|| find(&launch_bone));
+                }
+            }
+            let bone = bone.unwrap_or(rsage_sim::matrix::IDENTITY.0);
             Ok(Some(LaunchSpec {
                 bone: Matrix(bone),
                 turret_position: position(turret_bone.clone())?,
@@ -2850,13 +2917,7 @@ impl Store {
                 art_pitch: angle("TurretArtPitch"),
             }))
         };
-        Ok(rsage_sim::objects::ProjectileSpec {
-            launch: launch(0)?,
-            extra_launch: [launch(1)?, launch(2)?],
-            height,
-            barrels,
-            missile_locomotor,
-        })
+        Ok([launch(0)?, launch(1)?, launch(2)?])
     }
     /// `ModelConditionInfo::validateWeaponBarrelInfo` for the first model draw's
     /// default condition state: barrels 01.. while any of the numbered fire FX,

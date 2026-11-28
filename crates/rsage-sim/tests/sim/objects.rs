@@ -1389,6 +1389,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         fling: None,
         heli: None,
         jet: None,
+        neutron: vec![],
     }
 }
 #[test]
