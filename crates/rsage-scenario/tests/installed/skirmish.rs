@@ -860,23 +860,20 @@ const MAP_BACKLOGS: &str = r"
 maps/alpine assault/alpine assault.map
       5 RailroadBehavior
       2 BridgeBehavior
+      1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/armored fury/armored fury.map
 maps/barrenbadlands/barrenbadlands.map
       1 FireWeaponWhenDamagedBehavior
 maps/bear town beatdown/bear town beatdown.map
-      4 StructureCollapseUpdate
       1 FloatUpdate
 maps/bitter winter/bitter winter.map
 maps/bombardment beach/bombardment beach.map
       1 OCLUpdate
 maps/cairo commandos/cairo commandos.map
-      2 StructureToppleUpdate
       1 OCLUpdate
 maps/dark mountain/dark mountain.map
 maps/dark night/dark night.map
-      2 StructureToppleUpdate
 maps/death valley/death valley.map
-      3 StructureToppleUpdate
       1 OCLUpdate
 maps/defcon6/defcon6.map
 maps/desert fury/desert fury.map
@@ -889,16 +886,12 @@ maps/dust devil/dust devil.map
 maps/eastern everglades/eastern everglades.map
       2 script: AUDIO_OVERRIDE_VOLUME_TYPE
       2 script: PLAY_SOUND_EFFECT
-      1 StructureToppleUpdate
       1 script: CAMERA_FADE_ADD
 maps/el scorcho/el scorcho.map
       1 OCLUpdate
       1 ObjectRepulsorHelper
-      1 StructureToppleUpdate
 maps/fallen empire/fallen empire.map
-      1 start: map wall piece FortressWallLargeArch is not ported
 maps/final crusade/final crusade.map
-      1 start: invalid logical terrain dimensions/data/boundary
 maps/flash effect/flash effect.map
       1 FloatUpdate
 maps/flash fire/flash fire.map
@@ -906,29 +899,26 @@ maps/floodedplains/floodedplains.map
 maps/forgottenforestzh/forgottenforestzh.map
 maps/fortress avalanche/fortress avalanche.map
 maps/free fire zone/free fire zone.map
-      2 StructureToppleUpdate
       1 FireWeaponWhenDamagedBehavior
 maps/golden oasis/golden oasis.map
-      2 StructureToppleUpdate
-      1 StructureCollapseUpdate
       1 script: TEAM_WANDER
 maps/green pastures/green pastures.map
 maps/heartland shield/heartland shield.map
 maps/homeland alliance/homeland alliance.map
-      2 StructureCollapseUpdate
 maps/hostile dawn/hostile dawn.map
       1 OCLUpdate
 maps/iron dragon/iron dragon.map
-      1 start: map wall piece FortressWallSmallArch is not ported
+      1 OCLUpdate
 maps/killing fields/killing fields.map
       1 BridgeBehavior
+      1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/leipzig lowlands/leipzig lowlands.map
 maps/lights out/lights out.map
 maps/lone eagle/lone eagle.map
       1 OCLUpdate
 maps/manic aggression/manic aggression.map
 maps/mountain guns/mountain guns.map
-      1 start: map side allies/enemies are not ported
+      1 OCLUpdate
 maps/mountainfox/mountainfox.map
 maps/northamerica/northamerica.map
       1 OCLUpdate
@@ -936,44 +926,38 @@ maps/overland/overland.map
       1 OCLUpdate
 maps/red rock/red rock.map
 maps/rocky rampage/rocky rampage.map
-      3 StructureCollapseUpdate
       2 script: AUDIO_OVERRIDE_VOLUME_TYPE
       2 script: PLAY_SOUND_EFFECT
       1 OCLUpdate
       1 script: CAMERA_FADE_ADD
 maps/rogue agent/rogue agent.map
 maps/sand serpent/sand serpent.map
-      1 start: invalid logical terrain dimensions/data/boundary
+      1 OCLUpdate
+      1 ObjectRepulsorHelper
 maps/scorched earth/scorched earth.map
-      2 StructureToppleUpdate
 maps/seaside mutiny/seaside mutiny.map
       1 FloatUpdate
       1 OCLUpdate
 maps/silent river/silent river.map
-      1 start: model requires exactly one HLOD
+      1 OCLUpdate
 maps/thefrontline/thefrontline.map
 maps/tournament city/tournament city.map
-      7 StructureCollapseUpdate
 maps/tournament continent/tournament continent.map
 maps/tournament desert/tournament desert.map
 maps/tournament island/tournament island.map
       1 OCLUpdate
 maps/tournament lake/tournament lake.map
 maps/tournament plains/tournament plains.map
-      1 start: model requires exactly one HLOD
 maps/tournament tundra/tournament tundra.map
 maps/tournament urban/tournament urban.map
-      6 StructureCollapseUpdate
       1 OCLUpdate
 maps/tournamenta/tournamenta.map
 maps/tournamentb/tournamentb.map
 maps/twilight flame/twilight flame.map
       1 OCLUpdate
 maps/victory valley/victory valley.map
-      5 StructureCollapseUpdate
       1 OCLUpdate
 maps/wasteland warlords/wasteland warlords.map
-      1 StructureToppleUpdate
 maps/whiteout/whiteout.map
 maps/winding river/winding river.map
       4 RailroadBehavior

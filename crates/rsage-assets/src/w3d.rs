@@ -1056,13 +1056,20 @@ fn resolve_hierarchy(
     files: &mut Vec<FileInfo>,
     meshes: bool,
 ) -> Result<(String, Vec<Matrix>)> {
-    if files[0].document.hlods.is_empty() && !files[0].document.meshes.is_empty() {
+    // Bone queries skip decoding mesh contents but retain the top-level chunk IDs.
+    if files[0].document.hlods.is_empty()
+        && ((!meshes && files[0].document.chunks.iter().any(|c| c.id == 0))
+            || !files[0].document.meshes.is_empty())
+    {
         // A bare mesh asset (a shell): Create_Render_Obj builds the mesh itself, with
         // no hierarchy, so its single pivot is the identity.
         return Ok((String::new(), vec![identity()]));
     }
     if files[0].document.hlods.len() != 1 {
-        return Err(Error("model requires exactly one HLOD".into()));
+        return Err(Error(format!(
+            "model {} requires exactly one HLOD",
+            files[0].path
+        )));
     }
     let hname = files[0].document.hlods[0].hierarchy.clone();
     if !hname.is_empty()

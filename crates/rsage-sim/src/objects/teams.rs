@@ -42,6 +42,7 @@ impl World {
                 hooks: Default::default(),
                 entered_or_exited: false,
                 recruitable: None,
+                relations: Default::default(),
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -266,6 +267,7 @@ impl World {
                 hooks: Default::default(),
                 entered_or_exited: false,
                 recruitable: None,
+                relations: Default::default(),
             });
             id
         };

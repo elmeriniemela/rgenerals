@@ -602,6 +602,10 @@ impl Binding {
                 rsage_sim::objects::body::BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
                 rsage_sim::objects::body::BodyDamage::Rubble => flags.push("RUBBLE"),
             }
+            if core.post_collapse(actor.id) {
+                flags.retain(|f| *f != "RUBBLE");
+                flags.push("POST_COLLAPSE");
+            }
             // GarrisonContain::setModelGarrisoned: a hidden, stealthed garrison
             // only changes the model for its allies.
             if core.garrisonable(actor.id) {

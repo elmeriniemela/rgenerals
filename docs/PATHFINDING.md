@@ -77,10 +77,15 @@ sphere radii, the impassable/pinched passes), `setTypeAsObstacle`/`removeObstacl
 predicates, `checkDestination`, `internalFindPath`'s goal re-zoning, the dozer
 allowance and `attackBlockedByObstacleCallback` in the attack line of sight. A frame
 whose `m_nextFrameToCalculateZones` has come recalculates zones and processes no
-pathfind requests. `classifyFence` reads an uninitialized `cellBounds.hi`, so fences
-(and wall-layer removal) are explicit boundaries. Bridge layers are described in
-[TERRAIN](TERRAIN.md#bridges); attack searches stay on the ground layer. Walls,
-crusher levels above zero and closest/patch/safe searches are not ported.
+pathfind requests. `classifyFence` marks a one-tenth-cell-thick strip of `FenceWidth`
+along the object's facing, starting at `-FenceXOffset`, sampled every half cell.
+Fence cells carry the original fence obstacle bit; removal refreshes zones. The
+original leaves `cellBounds.hi` uninitialized; the port starts both bounds at the
+object's cell. Local stock-data gameplay `movement::ranger_walks_around_a_fence`
+checks arrival beyond a ChainLinkFence barrier. Bridge and wall layers are described
+in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls); attack searches stay on
+the ground layer. Dynamic wall removal, crusher levels above zero and
+closest/patch/safe searches are not ported.
 
 ## Inspection and viewing
 

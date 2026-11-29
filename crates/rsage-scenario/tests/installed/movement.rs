@@ -154,6 +154,31 @@ fn crusader_crushes_a_car() {
     }));
 }
 
+/// Pathfinder::classifyFence: five chain-link fence pieces block a 137-unit strip from
+/// their positions eastward, so a Ranger ordered straight across walks around the west
+/// end, and the fence cells' obstacle flags stand.
+#[test]
+fn ranger_walks_around_a_fence() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [1010.0, 980.0, 40.0]],
+            [2, 1000, "ChainLinkFence01", [950.0, 1050.0, 40.0]],
+            [3, 1000, "ChainLinkFence01", [977.35, 1050.0, 40.0]],
+            [4, 1000, "ChainLinkFence01", [1004.7, 1050.0, 40.0]],
+            [5, 1000, "ChainLinkFence01", [1032.05, 1050.0, 40.0]],
+            [6, 1000, "ChainLinkFence01", [1059.4, 1050.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1010.0, 1120.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 1, "see": "The Ranger arrived beyond the fence", "state": "AI_IDLE", "near": [1010.0, 1120.0], "within": 12},
+        ],
+    }));
+}
+
 /// moveAllies: a wall of idle Humvees is cheaper to cross than to drive around, so the
 /// dozer's path runs through the one at (1150, 700), which moves out of the way
 /// (aiMoveAwayFromUnit's temporary AI_MOVE_OUT_OF_THE_WAY; its machine stays idle) and in

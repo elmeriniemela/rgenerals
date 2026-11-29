@@ -164,8 +164,18 @@ impl<W: World> Bound<'_, '_, W> {
         let mut adjusts = last;
         let offset = self.ai.waypoints[usize::from(attack)].offset;
         let ctx = self.ctx.as_deref()?;
-        let mut goal = [dest[0] + offset[0], dest[1] + offset[1], 0.0];
-        goal[2] = ctx.finder.ground_height(goal[0], goal[1]);
+        // Waypoints are on the ground, except when they're on the wall.
+        let mut dest = dest;
+        let on_wall = ctx.finder.point_on_wall(dest[0], dest[1]);
+        if on_wall {
+            dest[2] = ctx.finder.wall_height();
+        }
+        let mut goal = [dest[0] + offset[0], dest[1] + offset[1], dest[2]];
+        if !on_wall {
+            goal[2] = ctx.finder.ground_height(goal[0], goal[1]);
+        } else if !ctx.finder.point_on_wall(goal[0], goal[1]) {
+            goal = dest;
+        }
         let e = ctx.finder.maximum_extent();
         let inside =
             |p: [f32; 3]| p[0] >= e.lo[0] && p[0] <= e.hi[0] && p[1] >= e.lo[1] && p[1] <= e.hi[1];

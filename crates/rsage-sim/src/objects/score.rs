@@ -132,6 +132,14 @@ impl World {
     /// `addObjectCaptured` for the new owner: a structure, SCORE ones as faction
     /// buildings.
     pub(super) fn score_captured(&mut self, id: u32, player: u32) {
+        // Object::onCapture lets the new owner sell what it stole.
+        if let Some(index) = self.index(id) {
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .script_status
+                .unsellable = false;
+        }
         let Some(o) = self.object(id) else { return };
         let t = &self.templates[o.template];
         if !t.is_kind_of("STRUCTURE") {

@@ -1484,9 +1484,54 @@ mod tests {
         assert_eq!(w.script_team(engine, "reserve"), None);
     }
 
-    /// ScriptConditions' object-count cache: PLAYER_HAS_OBJECT_COMPARISON keeps its
-    /// answer while nothing is created or destroyed, so a captured rock still counts
-    /// until a destruction makes it recount.
+    /// ScriptConditions' player-area cache follows team entry/exit; Team's override
+    /// takes precedence over the players' relationship in only one direction.
+    #[test]
+    fn player_units_in_area_refresh_and_team_relations_are_directed() {
+        let mut w = world(
+            vec![script(
+                "in-zone",
+                vec![Condition::PlayerHasUnitsInArea {
+                    player: "<This Player>".into(),
+                    area: "zone".into(),
+                }],
+                vec![
+                    add(1),
+                    Action::TeamSetOverrideRelationToTeam {
+                        team: "attackers".into(),
+                        other: "reserve".into(),
+                        relation: crate::players::Relationship::Enemies,
+                    },
+                ],
+            )],
+            &[],
+        );
+        w.assign_team_instance(3, 3);
+        w.teams.as_mut().unwrap().instances[3].active = true;
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
+        let (a, b) = (w.object(1).unwrap(), w.object(3).unwrap());
+        assert!(w.hostile(a, b));
+        assert!(w.allied(b, a));
+        // Trigger exits inspect the previous position, so the first move keeps
+        // the cached answer until the unit moves again from outside the area.
+        w.set_position(1, [40.5, 40.5, 0.0]).unwrap();
+        w.step(|_| {});
+        assert_eq!(counter(&w), 2);
+        w.set_position(1, [41.5, 40.5, 0.0]).unwrap();
+        w.step(|_| {});
+        w.step(|_| {});
+        let outside = counter(&w);
+        w.step(|_| {});
+        assert_eq!(counter(&w), outside);
+        // A non-AI member of the other team also counts when it enters.
+        w.set_position(3, [5.5, 5.5, 0.0]).unwrap();
+        w.step(|_| {});
+        w.step(|_| {});
+        assert!(counter(&w) > outside);
+    }
+
+    /// ScriptConditions' object-count cache keeps its answer until creation or death.
     #[test]
     fn object_count_conditions_cache_until_the_count_changes() {
         let rocks = Condition::PlayerHasObjects {

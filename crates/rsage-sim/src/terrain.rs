@@ -3,7 +3,7 @@
 //! Immutable simulation data only; loading and presentation belong to hosts.
 use crate::bridge::{Bridge, LAYER_Z_CLOSE_ENOUGH};
 use rsage_compat::checksum::Crc;
-use rsage_compat::numeric::{fast_float_floor, real_to_int_floor};
+use rsage_compat::numeric::{cos, fast_float_floor, real_to_int_floor, sin};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -24,6 +24,68 @@ pub struct Terrain {
     identity: u32,
     /// TerrainLogic's bridge list in creation order (the list head is the last).
     bridges: Arc<[Bridge]>,
+    /// Pathfinder's LAYER_WALL, built from the map's wall pieces.
+    #[serde(default)]
+    wall: Option<Arc<WallLayer>>,
+}
+/// A KINDOF_WALK_ON_TOP_OF_WALL map object as `Pathfinder::addWallPiece` records it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
+pub struct WallPiece {
+    pub position: [f32; 2],
+    /// Object::getOrientation.
+    pub angle: f32,
+    pub major: f32,
+    /// The minor radius, or the major radius for a sphere.
+    pub minor: f32,
+    /// GEOMETRY_BOX (get2DBounds rotates the corners).
+    pub boxed: bool,
+}
+impl WallPiece {
+    /// PathfindLayer::isPointOnWall for one piece.
+    fn contains(&self, p: [f32; 2]) -> bool {
+        let (c, s) = (cos(-self.angle), sin(-self.angle));
+        let (x, y) = (p[0] - self.position[0], p[1] - self.position[1]);
+        (x * c - y * s).abs() <= self.major && (x * s + y * c).abs() <= self.minor
+    }
+    /// GeometryInfo::get2DBounds.
+    fn bounds(&self) -> ([f32; 2], [f32; 2]) {
+        let [px, py] = self.position;
+        if !self.boxed {
+            let r = self.major;
+            return ([px - r, py - r], [px + r, py + r]);
+        }
+        let (c, s) = (cos(self.angle), sin(self.angle));
+        let (exc, eyc, exs, eys) = (
+            self.major * c,
+            self.minor * c,
+            self.major * s,
+            self.minor * s,
+        );
+        let corners = [
+            [px - exc - eys, py + eyc - exs],
+            [px + exc - eys, py + eyc + exs],
+            [px + exc + eys, py - eyc + exs],
+            [px - exc + eys, py - eyc - exs],
+        ];
+        let (mut lo, mut hi) = (corners[0], corners[0]);
+        for p in &corners[1..] {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        (lo, hi)
+    }
+}
+/// PathfindLayer for LAYER_WALL: allocateCellsForWallLayer's padded bounds and
+/// classifyWallCells' cell types, x-major over `size`. It never connects to the ground.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct WallLayer {
+    pub origin: [i32; 2],
+    pub size: [i32; 2],
+    pub cells: Vec<u8>,
+    /// Pathfinder::m_wallHeight (AIData WallHeight): an absolute height.
+    pub height: f32,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Extent {
@@ -72,9 +134,15 @@ impl Terrain {
             || boundaries.len() > 256
             || (boundaries.is_empty() && active_boundary != 0)
             || (!boundaries.is_empty() && active_boundary >= boundaries.len())
+            // The original reads every boundary as stored: a negative unused one (Final
+            // Crusade, Sand Serpent) never widens getMaximumPathfindExtent. The active
+            // boundary must lie on the map.
             || boundaries
                 .iter()
-                .any(|b| b[0] < 0 || b[1] < 0 || b[0] > width as i32 || b[1] > height as i32)
+                .any(|b| b[0] > width as i32 || b[1] > height as i32)
+            || boundaries
+                .get(active_boundary)
+                .is_some_and(|b| b[0] < 0 || b[1] < 0)
         {
             return Err("invalid logical terrain dimensions/data/boundary".into());
         }
@@ -109,6 +177,7 @@ impl Terrain {
             max_height,
             identity: crc.value(),
             bridges: Arc::new([]),
+            wall: None,
         })
     }
     pub fn identity(&self) -> u32 {
@@ -441,8 +510,8 @@ const LAYER_WALL: u8 = 15;
 
 impl Terrain {
     /// TerrainLogic::addBridgeToLogic / addLandmarkBridgeToLogic in creation order:
-    /// `Pathfinder::addBridge` hands out layers LAYER_GROUND + 1 ..= LAYER_WALL (no
-    /// stock map has wall pieces); a bridge past the last layer stays on the ground.
+    /// `Pathfinder::addBridge` hands out layers LAYER_GROUND + 1 ..= LAYER_WALL; a
+    /// bridge past the last layer stays on the ground.
     pub fn set_bridges(&mut self, bridges: Vec<Bridge>) {
         if bridges.is_empty() && self.bridges.is_empty() {
             return;
@@ -469,6 +538,113 @@ impl Terrain {
     pub fn bridges(&self) -> &[Bridge] {
         &self.bridges
     }
+    /// Pathfinder::newMap's wall layer over the pieces `addWallPiece` recorded:
+    /// allocateCellsForWallLayer, then classifyWallCells (four corners on a piece
+    /// are CLEAR, some are BRIDGE_IMPASSABLE, then clear cells beside any other
+    /// type become CLIFF).
+    pub fn set_walls(&mut self, pieces: &[WallPiece], height: f32) {
+        use crate::pathfinding::*;
+        use rsage_compat::numeric::real_to_int_ceil;
+        if pieces.is_empty() {
+            return;
+        }
+        const CELL: f32 = crate::pathfinding::CELL_SIZE;
+        let (mut lo, mut hi) = pieces[0].bounds();
+        for p in &pieces[1..] {
+            let (l, h) = p.bounds();
+            for k in 0..2 {
+                lo[k] = lo[k].min(l[k]);
+                hi[k] = hi[k].max(h[k]);
+            }
+        }
+        let e = self.info().maximum_pathfind_extent;
+        let extent = [
+            [
+                real_to_int_floor(e.lo[0] / CELL),
+                real_to_int_floor(e.lo[1] / CELL),
+            ],
+            [
+                real_to_int_floor(e.hi[0] / CELL) - 1,
+                real_to_int_floor(e.hi[1] / CELL) - 1,
+            ],
+        ];
+        let pad = CELL / 100.0;
+        let mut origin = [0; 2];
+        let mut max = [0; 2];
+        for k in 0..2 {
+            origin[k] = (real_to_int_floor((lo[k] - pad) / CELL) - 1).max(extent[0][k]);
+            max[k] = (real_to_int_ceil((hi[k] + pad) / CELL) + 1).min(extent[1][k]);
+            if max[k] <= origin[k] {
+                return;
+            }
+        }
+        let size = [max[0] - origin[0], max[1] - origin[1]];
+        let at = |i: i32, j: i32| (i * size[1] + j) as usize;
+        let on = |p: [f32; 2]| pieces.iter().any(|w| w.contains(p));
+        let mut cells = vec![CELL_IMPASSABLE; (size[0] * size[1]) as usize];
+        for i in 0..size[0] {
+            for j in 0..size[1] {
+                let lo = [(i + origin[0]) as f32 * CELL, (j + origin[1]) as f32 * CELL];
+                let hi = [lo[0] + CELL, lo[1] + CELL];
+                let count = [lo, [lo[0], hi[1]], hi, [hi[0], lo[1]]]
+                    .into_iter()
+                    .filter(|p| on(*p))
+                    .count();
+                cells[at(i, j)] = match count {
+                    4 => CELL_CLEAR,
+                    0 => CELL_IMPASSABLE,
+                    _ => CELL_BRIDGE_IMPASSABLE,
+                };
+            }
+        }
+        // Tighten up one cell (the border row and column are never pinched).
+        let mut pinched = vec![false; cells.len()];
+        for i in 1..size[0] - 1 {
+            for j in 1..size[1] - 1 {
+                pinched[at(i, j)] =
+                    (i - 1..i + 2).any(|k| (j - 1..j + 2).any(|l| cells[at(k, l)] != CELL_CLEAR));
+            }
+        }
+        for (c, p) in cells.iter_mut().zip(pinched) {
+            if p && *c == CELL_CLEAR {
+                *c = CELL_CLIFF;
+            }
+        }
+        let layer = WallLayer {
+            origin,
+            size,
+            cells,
+            height,
+        };
+        let mut crc = Crc::default();
+        crc.update(&self.identity.to_le_bytes());
+        crc.update(&serde_json::to_vec(&layer).expect("wall layer serializes"));
+        self.identity = crc.value();
+        self.wall = Some(Arc::new(layer));
+    }
+    pub fn wall(&self) -> Option<&WallLayer> {
+        self.wall.as_deref()
+    }
+    /// Pathfinder::getWallHeight (0 without wall pieces, as AIData is only read then).
+    pub fn wall_height(&self) -> f32 {
+        self.wall.as_ref().map_or(0.0, |w| w.height)
+    }
+    /// Pathfinder::isPointOnWall: the wall layer's cell under the point is CLEAR.
+    pub fn point_on_wall(&self, x: f32, y: f32) -> bool {
+        let Some(w) = &self.wall else {
+            return false;
+        };
+        const CELL: f32 = crate::pathfinding::CELL_SIZE;
+        let (i, j) = (
+            real_to_int_floor(x / CELL) - w.origin[0],
+            real_to_int_floor(y / CELL) - w.origin[1],
+        );
+        i >= 0
+            && j >= 0
+            && i < w.size[0]
+            && j < w.size[1]
+            && w.cells[(i * w.size[1] + j) as usize] == crate::pathfinding::CELL_CLEAR
+    }
     /// The bridge list as TerrainLogic walks it, from the head (last added).
     fn bridge_list(&self) -> impl Iterator<Item = &Bridge> {
         self.bridges.iter().rev()
@@ -487,6 +663,13 @@ impl Terrain {
         if layer == LAYER_GROUND {
             return ground;
         }
+        if layer == LAYER_WALL {
+            return if self.point_on_wall(x, y) {
+                self.wall_height()
+            } else {
+                ground
+            };
+        }
         match self
             .bridge_list()
             .find(|b| b.layer == layer && b.contains([x, y]))
@@ -499,11 +682,19 @@ impl Terrain {
         }
     }
     /// TerrainLogic::getLayerForDestination: the layer closest to `pos.z` among the
-    /// ground and the bridges under the point.
+    /// ground, the wall (more than half the wall height above the ground) and the
+    /// bridges under the point.
     pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
         let mut best = LAYER_GROUND;
         let ground = self.sample(pos[0], pos[1]).map_or(0.0, |s| s.height);
         let mut best_distance = (pos[2] - ground).abs();
+        if best_distance > self.wall_height() / 2.0 && self.point_on_wall(pos[0], pos[1]) {
+            let delta = (pos[2] - self.wall_height()).abs();
+            if delta < best_distance {
+                best = LAYER_WALL;
+                best_distance = delta;
+            }
+        }
         for b in self.bridge_list() {
             if b.contains([pos[0], pos[1]]) {
                 let delta = (pos[2] - b.height([pos[0], pos[1]]).0).abs();
@@ -516,11 +707,18 @@ impl Terrain {
         best
     }
     /// TerrainLogic::getHighestLayerForDestination: the closest layer at or below
-    /// `pos.z` (walls are not ported).
+    /// `pos.z`.
     pub fn highest_layer_for_destination(&self, pos: [f32; 3]) -> u8 {
         let mut best = LAYER_GROUND;
         let ground = self.sample(pos[0], pos[1]).map_or(0.0, |s| s.height);
         let mut best_distance = pos[2] - ground;
+        if best_distance > self.wall_height() / 2.0 && self.point_on_wall(pos[0], pos[1]) {
+            let delta = pos[2] - self.wall_height();
+            if delta >= 0.0 && delta.abs() < best_distance.abs() {
+                best = LAYER_WALL;
+                best_distance = delta;
+            }
+        }
         for b in self.bridge_list() {
             if b.contains([pos[0], pos[1]]) {
                 let delta = pos[2] - b.height([pos[0], pos[1]]).0;
@@ -536,6 +734,10 @@ impl Terrain {
     /// geometry minor radius `minor`: on the deck or touching an end, within
     /// LAYER_Z_CLOSE_ENOUGH_F of the deck. Bridges here never reach BODY_RUBBLE.
     pub fn interacts_with_bridge_layer(&self, pos: [f32; 3], minor: f32, layer: u8) -> bool {
+        if layer == LAYER_WALL {
+            // Objects already on the wall answer before this call (they can't fall off).
+            return self.point_on_wall(pos[0], pos[1]);
+        }
         let Some(b) = self.bridge_on_layer(layer) else {
             return false;
         };

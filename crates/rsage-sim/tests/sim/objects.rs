@@ -1827,3 +1827,102 @@ fn falling_bodies_take_falling_damage_on_landing() {
     assert!((o.actor.health - 151.5).abs() < 0.01, "{}", o.actor.health);
     assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
 }
+
+/// Source-derived phase order and retained logical position; save mid-collapse
+/// and continue both worlds through the final rubble transition.
+#[test]
+fn structure_collapse_phases_keep_rubble_and_restore_in_flight() {
+    let (s, t) = setup();
+    let mut t = t.to_vec();
+    t[0].modules.push(spec(
+        ModuleData::StructureCollapse {
+            tag: "collapse".into(),
+            data: structure_death::CollapseData {
+                mux: death_data(1).mux,
+                delay: [3, 3],
+                burst_delay: [2, 2],
+                damping: 0.0,
+                shudder: 0.6,
+                big_burst_frequency: 1,
+                height: 20.0,
+                gravity: -1.0,
+                fx: [
+                    vec!["initial".into()],
+                    vec!["delay".into()],
+                    vec!["burst".into()],
+                    vec!["final".into()],
+                ],
+                ocl: Default::default(),
+            },
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Normal,
+        vec![ConstructStep::Wake {
+            phase: Phase::Normal,
+            delay: SLEEP_FOREVER,
+        }],
+    ));
+    let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+    while w.object(7).unwrap().actor.death_tick.is_none() {
+        w.step(|_| {});
+    }
+    assert!(w.effects().iter().any(|e| e.fx == "initial"));
+    let died = w.object(7).unwrap().actor.death_tick.unwrap();
+    let position = w.object(7).unwrap().position;
+    let mut restored = w.restore(&w.save()).unwrap();
+    let mut phases = vec![];
+    let mut sunk = false;
+    for _ in 0..30 {
+        w.step(|_| {});
+        restored.step(|_| {});
+        assert_eq!(w.checksum(), restored.checksum());
+        assert_eq!(w.object(7).unwrap().position, position);
+        for e in w.effects() {
+            if ["burst", "final"].contains(&e.fx.as_str()) {
+                phases.push((w.tick() - 1, e.fx.clone()));
+            }
+        }
+        sunk |= w.structure_death_transform(7).unwrap().translation()[2] < position[2];
+    }
+    assert!(sunk);
+    assert_eq!(phases.first(), Some(&(died + 3, "burst".into())));
+    assert_eq!(phases.last().unwrap().1, "final");
+    assert_eq!(phases.iter().filter(|(_, f)| f == "final").count(), 1);
+    assert!(w.post_collapse(7));
+    assert_eq!(
+        w.structure_death_transform(7).unwrap().translation(),
+        position
+    );
+    assert!(w.boundaries().is_empty());
+}
+
+#[test]
+fn map_script_disables_and_indestructible_body_survive_restore() {
+    let (s, templates) = setup();
+    let mut invulnerable = World::new(&s, templates.clone(), "synthetic").unwrap();
+    invulnerable.set_indestructible(7);
+    let mut invulnerable_restored = invulnerable.restore(&invulnerable.save()).unwrap();
+    let mut disabled = World::new(&s, templates, "synthetic").unwrap();
+    disabled.set_script_status(
+        91,
+        ScriptStatus {
+            disabled: true,
+            ..Default::default()
+        },
+    );
+    let mut restored = disabled.restore(&disabled.save()).unwrap();
+    for _ in 0..200 {
+        invulnerable.step(|_| {});
+        invulnerable_restored.step(|_| {});
+        assert_eq!(invulnerable.checksum(), invulnerable_restored.checksum());
+        disabled.step(|_| {});
+        restored.step(|_| {});
+        assert_eq!(disabled.checksum(), restored.checksum());
+    }
+    let attacker = invulnerable.object(91).unwrap();
+    assert!(attacker.actor.shots > 0 && attacker.actor.shots < 200 / 3);
+    assert_eq!(invulnerable.object(7).unwrap().actor.health, 180.0);
+    assert_eq!(disabled.object(91).unwrap().actor.shots, 0);
+    assert_eq!(disabled.object(7).unwrap().actor.health, 180.0);
+    assert!(disabled.object(91).unwrap().disabled(200));
+}

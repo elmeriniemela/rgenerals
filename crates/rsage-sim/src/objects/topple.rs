@@ -134,7 +134,7 @@ impl World {
             transform,
         });
     }
-    fn partition_angle(&self, id: u32) -> f32 {
+    pub(super) fn partition_angle(&self, id: u32) -> f32 {
         self.partition
             .as_ref()
             .and_then(|p| p.entry(id))

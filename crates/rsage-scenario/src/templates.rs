@@ -3142,6 +3142,10 @@ impl Store {
             ],
         }))
     }
+    /// AIData WallHeight.
+    pub fn wall_height(&self) -> f32 {
+        self.globals.wall_height
+    }
     /// GeometryInfo INI setters assign fields independently (changing Geometry
     /// does not normalize minor radius as GeometryInfo::set would).
     pub fn geometry(&self, name: &str) -> Result<rsage_sim::partition::Geometry> {

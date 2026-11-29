@@ -1669,3 +1669,49 @@ fn inferno_cannon_volley_starts_a_firestorm() {
         ],
     }));
 }
+
+/// Stock StructureCollapseUpdate phases leave the post-collapse building in place.
+#[test]
+fn civilian_tv_station_collapses_to_retained_rubble() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1300.0, 650.0, 40.0]],
+            [2, 1000, "AsianTVStation", [1500.0, 650.0, 40.0]],
+        ],
+        "initial_health": [[2, 1]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_force_attack_object", "target": 2}],
+            [150, 1, {"type": "do_stop"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 600, "object": 2, "see": "The destroyed station finished collapsing and retains its rubble", "dead": true, "post_collapse": true, "near": [1500, 650], "within": 1},
+        ],
+    }));
+}
+
+/// The tower falls away from its killer and its CrushingWeapon sweeps the ground.
+#[test]
+fn civilian_tower_topples_and_crushes_units_in_its_path() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1300.0, 650.0, 40.0]],
+            [2, 1000, "StanWatchTowerTall", [1500.0, 650.0, 40.0]],
+            [3, 1000, "AmericaInfantryRanger", [1560.0, 650.0, 40.0]],
+            [4, 1000, "AmericaInfantryRanger", [1500.0, 900.0, 40.0]],
+        ],
+        "initial_health": [[2, 1]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_force_attack_object", "target": 2}],
+            [150, 1, {"type": "do_stop"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 600, "object": 2, "see": "The tower completed its topple and retains its rubble", "dead": true, "post_collapse": true},
+            {"tick": 600, "object": 3, "see": "The tower crushed the nearby Ranger as it fell away from the tank", "removed": true},
+            {"tick": 600, "object": 4, "see": "The Ranger outside the falling tower's reach survives", "dead": false},
+        ],
+    }));
+}

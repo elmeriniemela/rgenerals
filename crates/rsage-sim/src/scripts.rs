@@ -154,6 +154,16 @@ pub enum Condition {
     NamedNotDestroyed {
         unit: String,
     },
+    /// NAMED_DESTROYED: the named unit is effectively dead, or it existed once.
+    NamedDestroyed {
+        unit: String,
+    },
+    /// SKIRMISH_PLAYER_HAS_UNITS_IN_AREA: a living, non-inert, non-projectile member
+    /// of the player's teams is inside the area.
+    PlayerHasUnitsInArea {
+        player: Side,
+        area: String,
+    },
     /// PLAYER_LOST_OBJECT_TYPE: the living count fell since the last evaluation.
     PlayerLostObjectType {
         player: Side,
@@ -240,6 +250,25 @@ pub enum Action {
         counter: String,
         low: i32,
         high: i32,
+    },
+    /// NAMED_DAMAGE: UNRESISTABLE damage from no source.
+    NamedDamage {
+        unit: String,
+        amount: i32,
+    },
+    /// NAMED_DELETE: GameLogic::destroyObject.
+    NamedDelete {
+        unit: String,
+    },
+    /// NAMED_KILL: Object::kill.
+    NamedKill {
+        unit: String,
+    },
+    /// TEAM_SET_OVERRIDE_RELATION_TO_TEAM: Team::setOverrideTeamRelationship.
+    TeamSetOverrideRelationToTeam {
+        team: String,
+        other: String,
+        relation: crate::players::Relationship,
     },
     /// TEAM_SET_ATTITUDE: AIGroup::setAttitude for every member.
     TeamSetAttitude {

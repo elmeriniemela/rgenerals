@@ -76,6 +76,7 @@ mod spy_vision;
 mod start;
 pub mod stealth;
 pub mod stream;
+pub mod structure_death;
 mod supply;
 mod targeting;
 mod team_scripts;
@@ -467,6 +468,14 @@ pub enum ModuleData {
         tag: String,
         data: countermeasures::CountermeasuresData,
     },
+    StructureCollapse {
+        tag: String,
+        data: structure_death::CollapseData,
+    },
+    StructureTopple {
+        tag: String,
+        data: structure_death::ToppleData,
+    },
     /// ToppleUpdate: a crusher topples the object.
     Topple {
         tag: String,
@@ -792,6 +801,8 @@ impl ModuleData {
             | Self::BunkerBuster { tag, .. }
             | Self::PilotFindVehicle { tag, .. }
             | Self::Topple { tag, .. }
+            | Self::StructureCollapse { tag, .. }
+            | Self::StructureTopple { tag, .. }
             | Self::Countermeasures { tag, .. }
             | Self::Poisoned { tag, .. }
             | Self::Stealth { tag, .. }
@@ -1118,11 +1129,23 @@ impl Default for DrawRecoil {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DisabledTypes {
     pub underpowered: bool,
+    /// DISABLED_SCRIPT_UNDERPOWERED (tinted like any disable).
+    pub script_underpowered: bool,
+    /// DISABLED_SCRIPT_DISABLED (setDisabled leaves the tint alone).
+    pub script_disabled: bool,
     pub hacked: bool,
     pub paralyzed: bool,
     pub emp: bool,
     pub subdued: bool,
     pub unmanned: bool,
+}
+/// Object::m_scriptStatus bits a map object's properties or a script set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScriptStatus {
+    pub disabled: bool,
+    pub unpowered: bool,
+    pub unsellable: bool,
+    pub targetable: bool,
 }
 /// One `ModelConditionInfo` for model selection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1246,9 +1269,12 @@ pub struct ThingTemplate {
     pub crusher_level: i32,
     #[serde(default = "uncrushable")]
     pub crushable_level: i32,
-    /// FenceWidth: Pathfinder::classifyFence footprints (not ported).
+    /// FenceWidth: Pathfinder::classifyFence footprints.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
+    /// FenceXOffset.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fence_x_offset: f32,
     pub draw: Option<DrawData>,
     /// A parachutist's PARA_MAN bone (pristine, default model), else the geometry's
     /// height above its position (`ParachuteContain::updateBonePositions`).
@@ -1809,6 +1835,8 @@ pub struct Object {
     countermeasures: BTreeMap<usize, countermeasures::Countermeasures>,
     /// ToppleUpdate's falling state.
     topple: Option<topple::Topple>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    structure_death: BTreeMap<usize, structure_death::State>,
     /// PilotFindVehicleUpdate's `m_didMoveToBase`.
     moved_to_base: bool,
     /// PoisonedBehavior state by module slot.
@@ -1817,6 +1845,13 @@ pub struct Object {
     subdual_damage: f32,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
     subdued: bool,
+    /// ActiveBody::m_indestructible (the map's objectIndestructible).
+    #[serde(default)]
+    indestructible: bool,
+    /// Object::m_scriptStatus: OBJECT_STATUS_SCRIPT_DISABLED (DISABLED_SCRIPT_DISABLED),
+    /// _UNPOWERED (DISABLED_SCRIPT_UNDERPOWERED), _UNSELLABLE and _TARGETABLE.
+    #[serde(default)]
+    script_status: ScriptStatus,
     /// PhysicsBehavior IS_IN_FREEFALL has applied DISABLED_FREEFALL.
     freefall_disabled: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
@@ -1988,6 +2023,8 @@ impl Object {
     /// `Object::isDisabled`: power, damage, hacking, unmanned or freefall disables.
     pub fn disabled(&self, now: u32) -> bool {
         self.underpowered
+            || self.script_status.disabled
+            || self.script_status.unpowered
             || self.subdued
             || self.freefall_disabled
             || self.paralyzed_until > now
@@ -1998,12 +2035,18 @@ impl Object {
     pub fn disabled_types(&self, now: u32) -> DisabledTypes {
         DisabledTypes {
             underpowered: self.underpowered,
+            script_underpowered: self.script_status.unpowered,
+            script_disabled: self.script_status.disabled,
             hacked: self.hacked,
             paralyzed: self.paralyzed_until > now,
             emp: self.emp_until > now,
             subdued: self.subdued,
             unmanned: self.unmanned,
         }
+    }
+    /// Object::testScriptStatusBit.
+    pub fn script_status(&self) -> ScriptStatus {
+        self.script_status
     }
     /// OBJECT_STATUS_SOLD.
     pub fn sold(&self) -> bool {
@@ -2523,17 +2566,31 @@ impl World {
     pub(super) fn undetected_defector(&self, o: &Object) -> bool {
         self.tick < o.defector_until && !Self::effectively_dead(o)
     }
+    /// Team::getRelationship: `a`'s team override for `b`'s team, else the players'.
+    fn team_relationship(&self, a: &Object, b: &Object) -> crate::players::Relationship {
+        if let (Some(system), Some(ta), Some(tb)) =
+            (self.teams.as_ref(), a.team_instance, b.team_instance)
+            && let Some(r) = system
+                .instances
+                .get(ta as usize)
+                .and_then(|t| t.relations.get(&tb))
+        {
+            return *r;
+        }
+        self.player_relationship(a.actor.player, b.actor.player)
+    }
     /// `getRelationship(other) == ALLIES`.
     fn allied(&self, a: &Object, b: &Object) -> bool {
         !self.undetected_defector(a)
-            && (self.undetected_defector(b) || self.player_allies(a.actor.player, b.actor.player))
+            && (self.undetected_defector(b)
+                || self.team_relationship(a, b) == crate::players::Relationship::Allies)
     }
     /// `a->getRelationship(b) == ENEMIES`: an undetected defector is NEUTRAL to
     /// everyone and everyone's ally.
     pub(super) fn hostile(&self, a: &Object, b: &Object) -> bool {
         !self.undetected_defector(a)
             && !self.undetected_defector(b)
-            && self.player_enemies(a.actor.player, b.actor.player)
+            && self.team_relationship(a, b) == crate::players::Relationship::Enemies
     }
 }
 /// The pathfinder's object queries.
@@ -3656,9 +3713,12 @@ impl World {
                 .collect(),
             moved_to_base: false,
             topple: None,
+            structure_death: BTreeMap::new(),
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
+            indestructible: false,
+            script_status: ScriptStatus::default(),
             freefall_disabled: false,
             heal_soonest: BTreeMap::new(),
             heal_scan: 0,
@@ -5071,6 +5131,7 @@ impl World {
             } else {
                 t.fence_width
             },
+            fence_x_offset: t.fence_x_offset,
             walk_on_top_of_wall: t.is_kind_of("WALK_ON_TOP_OF_WALL"),
             rubble: self.damage_state(o) == body::BodyDamage::Rubble,
             transparent: t.is_kind_of("CAN_SEE_THROUGH_STRUCTURE"),
@@ -6878,6 +6939,9 @@ impl World {
                 ModuleData::DynamicShroud { data, .. } => self.update_dynamic_shroud(index, data),
                 ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
                 ModuleData::Topple { .. } => self.update_topple(index, slot),
+                ModuleData::StructureCollapse { .. } | ModuleData::StructureTopple { .. } => {
+                    self.update_structure_death(index, slot)
+                }
                 ModuleData::Countermeasures { .. } => self.update_countermeasures(index, slot),
                 ModuleData::Poisoned { .. } => self.update_poisoned(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
@@ -7579,7 +7643,7 @@ impl World {
         self.objects[index].as_mut().unwrap().bus = None;
         let mut handled = false;
         let mut slow_started = false;
-        for module in modules {
+        for (slot, module) in modules.into_iter().enumerate() {
             let status = self.death_status(id);
             match module {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
@@ -7767,6 +7831,18 @@ impl World {
                         self.boundary(id, "death: instant-death weapons not ported");
                     }
                     self.queue_destroy(id);
+                    handled = true;
+                }
+                ModuleData::StructureCollapse { data, .. }
+                    if data.mux.applicable(death, level, &status) =>
+                {
+                    self.begin_structure_death(index, slot, killer);
+                    handled = true;
+                }
+                ModuleData::StructureTopple { data, .. }
+                    if data.mux.applicable(death, level, &status) =>
+                {
+                    self.begin_structure_death(index, slot, killer);
                     handled = true;
                 }
                 // JetSlowDeathBehavior::onDie: a jet not significantly above the
@@ -8972,6 +9048,9 @@ impl World {
                     j = Some(k);
                     match self.hit(k, raw_damage, damage_type) {
                         Some(hit) => Some(hit),
+                        // ActiveBody ignores the damage, but privateFireWeapon
+                        // still consumes ammunition and schedules the next shot.
+                        None if self.objects[k].as_ref().unwrap().indestructible => None,
                         None => return,
                     }
                 }
@@ -9200,6 +9279,10 @@ impl World {
     ) -> Option<Hit> {
         let tick = self.tick;
         let victim = self.objects[j].as_ref().unwrap();
+        // ActiveBody::attemptDamage ignores everything on an indestructible body.
+        if victim.indestructible {
+            return None;
+        }
         let template = &self.templates[victim.template];
         // Victim's armor and (veterancy-scaled) maximum, not the shooter's.
         let maximum = victim.max_health;
@@ -9703,6 +9786,17 @@ impl World {
                 }
                 word(o.force_reload_at);
             }
+            for (&slot, state) in &o.structure_death {
+                word(slot as u32);
+                state.hash_state(&mut word);
+            }
+            word(u32::from(o.indestructible));
+            word(
+                u32::from(o.script_status.disabled)
+                    | u32::from(o.script_status.unpowered) << 1
+                    | u32::from(o.script_status.unsellable) << 2
+                    | u32::from(o.script_status.targetable) << 3,
+            );
             for (&slot, state) in &o.cleanup {
                 word(slot as u32);
                 state.hash_state(&mut word);
@@ -9980,6 +10074,22 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 && data.velocity_factor.is_finite()
                 && data.evasion_rate.is_finite()
                 && data.volleys.checked_mul(data.volley_size).is_some()
+        }
+        ModuleData::StructureCollapse { data, .. } => {
+            update
+                && data.delay[0] <= data.delay[1]
+                && data.burst_delay[0] <= data.burst_delay[1]
+                && [data.height, data.gravity, data.damping, data.shudder]
+                    .iter()
+                    .all(|v| v.is_finite())
+        }
+        ModuleData::StructureTopple { data, .. } => {
+            update
+                && data.delay[0] <= data.delay[1]
+                && data.burst_delay[0] <= data.burst_delay[1]
+                && [data.height, data.integrity, data.decay]
+                    .iter()
+                    .all(|v| v.is_finite())
         }
         ModuleData::Topple { data, .. } => {
             update

@@ -64,6 +64,9 @@ pub struct Expectation {
     pub slot: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dead: Option<bool>,
+    /// StructureCollapseUpdate or StructureToppleUpdate finished and keeps its rubble.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_collapse: Option<bool>,
     /// A surviving player reported as winner by the skirmish victory rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub winner: Option<u32>,
@@ -362,6 +365,8 @@ impl Checker {
                         world.core().subobject_visibility(e.object) == v.as_slice()
                     })
                     && e.dead.is_none_or(|d| dead == d)
+                    && e.post_collapse
+                        .is_none_or(|d| world.core().post_collapse(e.object) == d)
                     && e.defeated
                         .is_none_or(|d| world.core().player_defeated(actor.player) == d)
                     && e.music
@@ -427,6 +432,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.flags.is_some()
                 || e.weapon_sets.is_some()
                 || e.dead.is_some()
+                || e.post_collapse.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
                 || e.score.is_some()

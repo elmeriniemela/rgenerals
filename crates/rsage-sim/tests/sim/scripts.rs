@@ -71,6 +71,22 @@ fn world() -> World {
     };
     let rock = ThingTemplate {
         name: "Rock".into(),
+        modules: vec![rsage_sim::objects::ModuleSpec {
+            data: rsage_sim::objects::ModuleData::ActiveBody {
+                tag: "body".into(),
+                max_health: 100.0,
+                initial_health: 100.0,
+                hive: vec![],
+                swallow: vec![],
+                subdual: None,
+                life: Default::default(),
+            },
+            interfaces: rsage_sim::objects::MODULEINTERFACE_BODY,
+            phase: rsage_sim::scheduler::Phase::Normal,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        }],
         ..Default::default()
     };
     World::new(&s, vec![rock].into(), "synthetic").unwrap()
@@ -197,4 +213,64 @@ fn script_engine_runs_timers_counters_flags_subroutines_and_reports_unported() {
         vec![("condition NAMED_INSIDE_AREA".to_string(), 0)]
     );
     assert_eq!(counter(e, "d"), i32::from(first <= 5));
+}
+
+#[test]
+fn named_damage_kill_delete_distinguish_destroyed_and_never_existing_names() {
+    for action in [
+        Action::NamedDamage {
+            unit: "rock".into(),
+            amount: 100,
+        },
+        Action::NamedKill {
+            unit: "rock".into(),
+        },
+        Action::NamedDelete {
+            unit: "rock".into(),
+        },
+    ] {
+        let mut w = world();
+        w.name_object(1, "rock");
+        let mut act = script("act", vec![Condition::True], vec![action]);
+        act.one_shot = true;
+        let destroyed = |name: &str| {
+            script(
+                name,
+                vec![Condition::NamedDestroyed { unit: name.into() }],
+                vec![Action::SetFlag {
+                    flag: name.into(),
+                    value: true,
+                }],
+            )
+        };
+        let alive = script(
+            "alive",
+            vec![Condition::NamedNotDestroyed {
+                unit: "rock".into(),
+            }],
+            vec![Action::SetFlag {
+                flag: "alive".into(),
+                value: true,
+            }],
+        );
+        w.enable_scripts(vec![List {
+            player: 1,
+            difficulty: Difficulty::Normal,
+            scripts: vec![alive, act, destroyed("rock"), destroyed("missing")],
+            groups: vec![],
+        }])
+        .unwrap();
+        w.step(|_| {});
+        let mut restored = w.restore(&w.save()).unwrap();
+        for _ in 0..3 {
+            w.step(|_| {});
+            restored.step(|_| {});
+            assert_eq!(w.checksum(), restored.checksum());
+        }
+        let engine = w.script_engine().unwrap();
+        assert!(flag(engine, "alive"));
+        assert!(flag(engine, "rock"));
+        assert!(!flag(engine, "missing"));
+        assert!(engine.unported.is_empty());
+    }
 }

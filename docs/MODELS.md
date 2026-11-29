@@ -45,7 +45,10 @@ Synthetic tests reject malformed chunks, indices, pivots and float values. No st
 bytes enter fixtures.
 
 A W3D file with meshes but no HLOD (the tank shell `AVTankShel`) loads as a bare mesh
-on the identity pivot, as `Create_Render_Obj` builds it. Tank tread mappers
+on the identity pivot, as `Create_Render_Obj` builds it. Pristine bone queries on
+these meshes return no named pivots instead of requiring an HLOD; stock Silent River
+and Tournament Plains use this path. Source-derived synthetic evidence:
+`w3d::pristine_bones_accept_bare_meshes_without_inventing_named_pivots`. Tank tread mappers
 (`AVLeopard`) scroll using the original rates and synchronized W3D time.
 
 The user assesses appearance in the viewer. Source-derived rendering and local integration evidence do

@@ -193,6 +193,11 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             None => Condition::False,
         },
         "NAMED_NOT_DESTROYED" => Condition::NamedNotDestroyed { unit: s(0) },
+        "NAMED_DESTROYED" => Condition::NamedDestroyed { unit: s(0) },
+        "SKIRMISH_PLAYER_HAS_UNITS_IN_AREA" => Condition::PlayerHasUnitsInArea {
+            player: s(0),
+            area: s(1),
+        },
         "PLAYER_LOST_OBJECT_TYPE" => Condition::PlayerLostObjectType {
             player: s(0),
             types: s(1),
@@ -379,6 +384,22 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             counter: s(0),
             low: a.parameters[1].int,
             high: a.parameters[2].int,
+        },
+        "NAMED_DAMAGE" => Action::NamedDamage {
+            unit: s(0),
+            amount: int(1),
+        },
+        "NAMED_DELETE" => Action::NamedDelete { unit: s(0) },
+        "NAMED_KILL" => Action::NamedKill { unit: s(0) },
+        // Relationship: ENEMIES 0, NEUTRAL 1, ALLIES 2.
+        "TEAM_SET_OVERRIDE_RELATION_TO_TEAM" => Action::TeamSetOverrideRelationToTeam {
+            team: s(0),
+            other: s(1),
+            relation: match int(2) {
+                0 => rsage_sim::players::Relationship::Enemies,
+                2 => rsage_sim::players::Relationship::Allies,
+                _ => rsage_sim::players::Relationship::Neutral,
+            },
         },
         "TEAM_SET_ATTITUDE" => Action::TeamSetAttitude {
             team: s(0),

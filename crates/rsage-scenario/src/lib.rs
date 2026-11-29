@@ -261,6 +261,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
         let (mut map_health, mut map_veterancy, mut map_selectable) = (vec![], vec![], vec![]);
         let mut map_ambients = vec![];
+        let mut map_indestructible = vec![];
+        let mut map_script_status = vec![];
         // The skirmish AI players' build lists and every list's scripts.
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
@@ -303,6 +305,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_attitudes = spawn.attitudes;
             map_health = spawn.initial_health;
             map_veterancy = spawn.veterancy;
+            map_indestructible = spawn.indestructible;
+            map_script_status = spawn.script_status;
             map_selectable = spawn.selectable;
             map_ambients = spawn.ambient;
             map_count = spawn.setups.len() as u32;
@@ -561,6 +565,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         }
                         names
                     }
+                    rsage_sim::objects::ModuleData::StructureCollapse { data, .. } => {
+                        data.ocl.iter().flatten().collect()
+                    }
+                    rsage_sim::objects::ModuleData::StructureTopple { data, .. } => {
+                        data.ocl.iter().flatten().collect()
+                    }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
                     rsage_sim::objects::ModuleData::InstantDeath { ocl, .. } => {
                         ocl.iter().collect()
@@ -682,6 +692,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 let mut t = terrain::load(vfs, &s.map, s.active_boundary)?;
                 let bridges = bridge::logical(&store, vfs, &s.map, &t, source.map_objects)?;
                 t.set_bridges(bridges);
+                if source.map_objects {
+                    let (map, _) = rsage_assets::map::decode(&vfs.read(&s.map)?)?;
+                    let walls = bridge::walls(&store, &map.world.objects)?;
+                    t.set_walls(&walls, store.wall_height());
+                }
                 Ok::<_, Error>(Arc::new(t))
             })
             .transpose()?;
@@ -712,6 +727,14 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         for (id, percent) in ids.iter().zip(&map_health) {
             if let Some(percent) = percent {
                 initial.set_initial_health(*id, *percent).map_err(Error)?;
+            }
+        }
+        for (id, _) in ids.iter().zip(&map_indestructible).filter(|(_, i)| **i) {
+            initial.set_indestructible(*id);
+        }
+        for (id, status) in ids.iter().zip(&map_script_status) {
+            if *status != rsage_sim::objects::ScriptStatus::default() {
+                initial.set_script_status(*id, *status);
             }
         }
         let map_ambient = ids
@@ -1095,6 +1118,13 @@ pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, V
             }
         }
     }
+    // The map objects' unported properties, recorded when they load.
+    for b in world.core().boundaries() {
+        let name = world.core().object(b.object).map_or_else(String::new, |o| {
+            world.core().templates()[o.template].name.clone()
+        });
+        gaps.entry(b.note.to_string()).or_default().push(name);
+    }
     world_gaps(&mut store, &world, &mut gaps)?;
     Ok(gaps)
 }
@@ -1275,6 +1305,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),
                 ModuleData::AutoDeposit { .. } => ("AutoDepositUpdate", true),
                 ModuleData::Topple { .. } => ("ToppleUpdate", true),
+                ModuleData::StructureCollapse { .. } => ("StructureCollapseUpdate", true),
+                ModuleData::StructureTopple { .. } => ("StructureToppleUpdate", true),
                 ModuleData::Countermeasures { .. } => ("CountermeasuresBehavior", true),
                 ModuleData::TempWeaponBonus { .. } => ("TempWeaponBonusHelper", true),
                 ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),

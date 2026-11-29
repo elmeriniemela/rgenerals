@@ -240,7 +240,12 @@ impl Tints {
         self.0.retain(|id, _| core.object(*id).is_some());
         for o in core.objects() {
             let d = o.disabled_types(now);
-            let disabled = d.underpowered || d.hacked || d.paralyzed || d.emp || d.subdued;
+            let disabled = d.underpowered
+                || d.script_underpowered
+                || d.hacked
+                || d.paralyzed
+                || d.emp
+                || d.subdued;
             let entry = self.0.entry(o.actor.id).or_default();
             if entry.0 != disabled {
                 if disabled {

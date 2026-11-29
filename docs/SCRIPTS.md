@@ -73,7 +73,11 @@ checks, AI enemy selection, allied support and [vision](PARTITION.md#shroud-and-
 use these records. TransportContain retains its own-player boarding restriction.
 Source-derived synthetic AI selection and mutual-victory tests supplement
 `skirmish::lobby_allies_share_vision_healing_and_victory` (local stock-data integration).
-Team relationship overrides and script-driven relationship changes remain unported.
+`TEAM_SET_OVERRIDE_RELATION_TO_TEAM` sets a directed override between existing team
+instances, consulted before their players' relationships for object targeting.
+Source-derived synthetic evidence:
+`objects::team_scripts::tests::player_units_in_area_refresh_and_team_relations_are_directed`.
+Player overrides and other script-driven relationship changes remain unported.
 
 Each AI lobby slot accepts `"difficulty": "easy"`, `"medium"` (the default) or
 `"hard"`, the lobby's Easy, Medium and Hard Army. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
@@ -299,8 +303,7 @@ players' units acquire enemy buildings, and their mood scans ignore attack range
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. checkBridges never finds
 a broken bridge, because bridge destruction is not ported
-([TERRAIN](TERRAIN.md#bridges)). Boundaries: wall or
-off-map waypoint goals, crates and as-individual follows.
+([TERRAIN](TERRAIN.md#bridges)). Boundaries: off-map waypoint goals, crates and as-individual follows.
 
 TEAM_ATTACK_AREA puts each mobile member in AI_ATTACK_AREA (AIAttackAreaState): the hunt's
 attack-then-idle machine, rescanning once a second for the closest enemy inside the trigger
@@ -364,13 +367,21 @@ TEAM_APPLY_ATTACK_PRIORITY_SET gives a named set to the prototype and its AI mem
 new objects and setTeam take the prototype's set only when it names one, so produced
 units keep the default team's 'USA Tank Priority'. findClosestEnemy then uses the
 priority loop ([TARGETING](ATTACK.md#targeting)). Map object names fill m_namedObjects:
-UNIT_HEALTH (rounded percentage of InitialHealth) and NAMED_NOT_DESTROYED read them;
+UNIT_HEALTH (rounded percentage of InitialHealth), NAMED_NOT_DESTROYED and
+NAMED_DESTROYED read them. Destroyed names remain known after removal; a name that
+never existed does not satisfy NAMED_DESTROYED. NAMED_DAMAGE applies sourceless
+UNRESISTABLE damage, NAMED_KILL follows Object::kill and NAMED_DELETE queues direct
+destruction. Source-derived synthetic
+`scripts::named_damage_kill_delete_distinguish_destroyed_and_never_existing_names`
+checks these actions and restore after death;
 `<This Object>` is never set because build-list and object sequential scripts are not
 ported. PLAYER_LOST_OBJECT_TYPE caches each (player, type) living count;
 SUPPLY_SOURCE_SAFE holds its AI isSupplySourceSafe answer for two seconds;
 SKIRMISH_VALUE_IN_AREA sums BuildCost and
 PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area.
-These two, BUILT_BY_PLAYER and PLAYER_HAS_OBJECT_COMPARISON keep their answer in the
+SKIRMISH_PLAYER_HAS_UNITS_IN_AREA checks for a living member of the player's teams
+inside the area, excluding INERT and PROJECTILE objects, with the same count cache.
+These area conditions, BUILT_BY_PLAYER and PLAYER_HAS_OBJECT_COMPARISON keep their answer in the
 condition until `notifyOfObjectCreationOrDestruction` stamps a different frame (object
 creation and destruction other than projectiles and inert objects, a produced unit, a
 finished structure, entering AI_DEAD); the unit-type count only recounts for a newer

@@ -481,6 +481,23 @@ fn crate_templates(catalog: &Catalog, fields: &[Entry]) -> Vec<rsage_sim::object
         })
         .collect()
 }
+fn phase_lists<const N: usize>(
+    fields: &[Entry],
+    token: &str,
+    phases: [&str; N],
+) -> [Vec<String>; N] {
+    let mut lists: [Vec<String>; N] = std::array::from_fn(|_| vec![]);
+    for e in fields.iter().filter(|e| e.token == token) {
+        if let Value::Tokens(tokens) = &e.value
+            && let Some(phase) = tokens
+                .first()
+                .and_then(|p| phases.iter().position(|n| n == p))
+        {
+            lists[phase].extend(tokens[1..].iter().cloned());
+        }
+    }
+    lists
+}
 fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> {
     use rsage_sim::objects::death::SlowDeath;
     let mut fx: [Vec<String>; 3] = Default::default();
@@ -582,6 +599,8 @@ pub struct Globals {
     /// GameData StandardMinefieldDistance / StandardMinefieldDensity.
     minefield_distance: f32,
     minefield_density: f32,
+    /// AIData WallHeight (Pathfinder::m_wallHeight).
+    pub wall_height: f32,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -632,6 +651,7 @@ impl Globals {
             minefield_density: real(&game, "StandardMinefieldDensity", 0.01),
             supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
+            wall_height: real(&ai, "WallHeight", 0.0),
             group: rsage_sim::objects::GroupConfig {
                 min_infantry: int(&ai, "MinInfantryForGroup", 3),
                 min_vehicles: int(&ai, "MinVehiclesForGroup", 4),
@@ -1839,6 +1859,94 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     trigger: upgrade_trigger(fields),
                 },
             },
+            "StructureCollapseUpdate" => ModuleData::StructureCollapse {
+                tag,
+                data: rsage_sim::objects::structure_death::CollapseData {
+                    mux: die_mux(fields)?,
+                    delay: [
+                        uint(fields, "MinCollapseDelay", 0),
+                        uint(fields, "MaxCollapseDelay", 0),
+                    ],
+                    burst_delay: [
+                        uint(fields, "MinBurstDelay", 9999),
+                        uint(fields, "MaxBurstDelay", 9999),
+                    ],
+                    damping: real(fields, "CollapseDamping", 0.0),
+                    shudder: real(fields, "MaxShudder", 0.0),
+                    big_burst_frequency: int(fields, "BigBurstFrequency", 0),
+                    height: if thing
+                        .field("Geometry")
+                        .is_none_or(|v| matches!(v, Value::Index(0)))
+                    {
+                        thing
+                            .field("GeometryMajorRadius")
+                            .and_then(Value::real)
+                            .unwrap_or(0.0)
+                    } else {
+                        thing
+                            .field("GeometryHeight")
+                            .and_then(Value::real)
+                            .unwrap_or(1.0)
+                    },
+                    gravity: globals.gravity,
+                    fx: phase_lists(fields, "FXList", ["INITIAL", "DELAY", "BURST", "FINAL"]),
+                    ocl: phase_lists(fields, "OCL", ["INITIAL", "DELAY", "BURST", "FINAL"]),
+                },
+            },
+            "StructureToppleUpdate" => ModuleData::StructureTopple {
+                tag,
+                data: rsage_sim::objects::structure_death::ToppleData {
+                    mux: die_mux(fields)?,
+                    delay: [
+                        uint(fields, "MinToppleDelay", 0),
+                        uint(fields, "MaxToppleDelay", 0),
+                    ],
+                    burst_delay: [
+                        uint(fields, "MinToppleBurstDelay", 0),
+                        uint(fields, "MaxToppleBurstDelay", 0),
+                    ],
+                    integrity: real(fields, "StructuralIntegrity", 0.1),
+                    decay: real(fields, "StructuralDecay", 0.0),
+                    height: if thing
+                        .field("Geometry")
+                        .is_none_or(|v| matches!(v, Value::Index(0)))
+                    {
+                        thing
+                            .field("GeometryMajorRadius")
+                            .and_then(Value::real)
+                            .unwrap_or(0.0)
+                    } else {
+                        thing
+                            .field("GeometryHeight")
+                            .and_then(Value::real)
+                            .unwrap_or(1.0)
+                    },
+                    damage_fx_types: death_flags(
+                        fields,
+                        "DamageFXTypes",
+                        &rsage_sim::damage_types::DamageType::NAMES,
+                    )?,
+                    start_fx: field_text(fields, "ToppleStartFX"),
+                    delay_fx: field_text(fields, "ToppleDelayFX"),
+                    done_fx: field_text(fields, "ToppleDoneFX"),
+                    crushing_fx: field_text(fields, "CrushingFX"),
+                    crushing_weapon: field_text(fields, "CrushingWeaponName").unwrap_or_default(),
+                    angle_fx: fields
+                        .iter()
+                        .filter(|e| e.token == "AngleFX")
+                        .filter_map(|e| {
+                            let Value::Tokens(t) = &e.value else {
+                                return None;
+                            };
+                            Some((
+                                t.first()?.parse::<f32>().ok()?.to_radians(),
+                                t.get(1)?.clone(),
+                            ))
+                        })
+                        .collect(),
+                    ocl: phase_lists(fields, "OCL", ["INITIAL", "DELAY", "FINAL"]),
+                },
+            },
             "ToppleUpdate" => ModuleData::Topple {
                 tag,
                 data: rsage_sim::objects::topple::ToppleData {
@@ -2709,6 +2817,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported FenceWidth".into())),
         },
+        fence_x_offset: match thing.field("FenceXOffset") {
+            None => 0.0,
+            Some(Value::Real(v)) => *v,
+            _ => return Err(Error("unsupported FenceXOffset".into())),
+        },
         experience: experience(thing)?,
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),
@@ -2744,6 +2857,7 @@ mod tests {
             ground_stiffness: 0.5,
             supply_box_value: 100,
             attack_uses_line_of_sight: true,
+            wall_height: 0.0,
             group: Default::default(),
             collide: Default::default(),
             ai_config: Default::default(),

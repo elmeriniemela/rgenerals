@@ -22,3 +22,57 @@ fn off_map_ground_queries_keep_the_edge_height() {
         assert_eq!(t.sample(-x, 0.0).unwrap().height, 10.0);
     }
 }
+
+/// Source-derived: unused negative WorldHeightMap boundaries do not affect the
+/// active extent or enlarge the maximum pathfinder extent.
+#[test]
+fn unused_negative_boundary_preserves_active_extent() {
+    let build =
+        |boundaries, active| Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], boundaries, active);
+    let valid = build(vec![[12, 12]], 0).unwrap();
+    let unused = build(vec![[12, 12], [-1, -1]], 0).unwrap();
+    assert_eq!(valid.info().extent, unused.info().extent);
+    assert_eq!(
+        valid.info().maximum_pathfind_extent,
+        unused.info().maximum_pathfind_extent
+    );
+    assert!(build(vec![[12, 12], [-1, -1]], 1).is_err());
+}
+
+/// Source-derived: classifyWallCells pinches the clear deck edge to CLIFF and
+/// TerrainLogic selects the absolute WallHeight only over clear wall cells.
+#[test]
+fn wall_layer_pinches_edges_and_uses_absolute_height() {
+    use rsage_sim::{
+        pathfinding::{CELL_CLEAR, CELL_CLIFF},
+        route::{LAYER_GROUND, LAYER_WALL},
+        terrain::WallPiece,
+    };
+    let mut t = Terrain::new(32, 32, 0, vec![64; 1024], vec![0; 128], vec![[32, 32]], 0).unwrap();
+    t.set_walls(
+        &[WallPiece {
+            position: [150.0, 150.0],
+            angle: 0.0,
+            major: 70.0,
+            minor: 70.0,
+            boxed: true,
+        }],
+        100.0,
+    );
+    let wall = t.wall().unwrap();
+    assert!(wall.cells.contains(&CELL_CLIFF));
+    assert!(wall.cells.contains(&CELL_CLEAR));
+    assert!(t.point_on_wall(150.0, 150.0));
+    assert!(!t.point_on_wall(82.0, 150.0));
+    assert_eq!(t.wall_height(), 100.0);
+    assert_eq!(t.layer_for_destination([150.0, 150.0, 100.0]), LAYER_WALL);
+    assert_eq!(t.layer_for_destination([150.0, 150.0, 40.0]), LAYER_GROUND);
+    assert_eq!(
+        t.highest_layer_for_destination([150.0, 150.0, 99.0]),
+        LAYER_GROUND
+    );
+    assert_eq!(
+        t.highest_layer_for_destination([150.0, 150.0, 101.0]),
+        LAYER_WALL
+    );
+}

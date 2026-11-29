@@ -51,6 +51,24 @@ impl World {
         self.apply_initial_health(index, percent);
         Ok(())
     }
+    /// BodyModule::setIndestructible (the map's objectIndestructible): only an
+    /// ActiveBody keeps the flag.
+    pub fn set_indestructible(&mut self, id: u32) {
+        if let Some(index) = self.index(id) {
+            let o = self.objects[index].as_mut().unwrap();
+            o.indestructible = o
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::ActiveBody { .. }));
+        }
+    }
+    /// Object::setScriptStatus from the map's objectEnabled, objectPowered,
+    /// objectUnsellable and objectTargetable (setDisabled follows the first two).
+    pub fn set_script_status(&mut self, id: u32, status: ScriptStatus) {
+        if let Some(index) = self.index(id) {
+            self.objects[index].as_mut().unwrap().script_status = status;
+        }
+    }
     /// `setInitialHealth` on a live object (an OCL creation's MinHealth/MaxHealth).
     pub(super) fn apply_initial_health(&mut self, index: usize, percent: i32) {
         let o = self.objects[index].as_ref().unwrap();

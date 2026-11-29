@@ -39,7 +39,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Aircraft | JetAIUpdate, ParkingPlaceBehavior, HelicopterSlowDeathUpdate, JetSlowDeathBehavior | sim/ai/jet | [AIRCRAFT](AIRCRAFT.md) |
 | Bomb delivery and bunker busting | DeliverPayloadAIUpdate, SmartBombTargetHomingUpdate, BunkerBusterBehavior | objects/payload, objects/contain, objects | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Spectre Gunship | SpectreGunshipDeploymentUpdate, SpectreGunshipUpdate, HelixContain | sim/objects/spectre, motion | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
-| Death, OCLs, debris | SlowDeathBehavior, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
+| Death, OCLs, debris | SlowDeathBehavior, StructureCollapseUpdate, StructureToppleUpdate, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, objects/structure_death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
 | Drones | SlavedUpdate, AIUpdate, TurretAI | sim/objects/slaved, scenario/factory | [UPGRADES](UPGRADES.md#drones) |
 | Upgrades, veterancy | Upgrade, UpgradeModule, MaxHealthUpgrade, ExperienceScalarUpgrade, ExperienceTracker | sim/upgrade, veterancy, objects/upgrade, objects/veterancy | [UPGRADES](UPGRADES.md) |
 | Skirmish start, players | PlayerTemplate, Player, GameLogic (`startNewGame`) | sim/players, objects/start, scenario/players | [OBJECTS](OBJECTS.md#skirmish-start) |

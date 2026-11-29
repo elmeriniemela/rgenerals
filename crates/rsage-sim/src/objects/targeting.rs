@@ -110,7 +110,14 @@ impl World {
         let enemies = self.hostile(source, victim);
         let allies = source.actor.player == victim.actor.player;
         let mine = victim_template.is_kind_of("MINE");
-        if !enemies && !forced && !(mine && !allies) && from_player {
+        // A player may still target a map object marked objectTargetable that is not
+        // an ally.
+        if !enemies
+            && !forced
+            && !(mine && !allies)
+            && from_player
+            && (!victim.script_status.targetable || self.allied(source, victim))
+        {
             return CanAttack::NotPossible;
         }
         self.able_to_use_weapon_against(source, victim)

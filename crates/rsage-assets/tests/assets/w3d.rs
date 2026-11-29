@@ -932,3 +932,39 @@ fn material_passes_retain_mappers_and_vertex_color_modulation() {
     assert_eq!(m.colors, [[128, 32, 64, 23]; 3]);
     assert_eq!(m.passes[0].colors, m.colors);
 }
+
+/// Source-derived MeshClass has no named hierarchy bones; pristine queries must
+/// accept a bare mesh while retaining rejection of hierarchy-only assets.
+#[test]
+fn pristine_bones_accept_bare_meshes_without_inventing_named_pivots() {
+    let temp = Temp(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/test-bare-mesh/{}",
+        std::process::id()
+    )));
+    let zh = temp.0.join("zh");
+    let generals = temp.0.join("generals");
+    fs::create_dir_all(zh.join("art/w3d")).unwrap();
+    fs::create_dir_all(&generals).unwrap();
+    let mut bare = model(0, 2);
+    let mesh_size = u32::from_le_bytes(bare[4..8].try_into().unwrap()) & 0x7fff_ffff;
+    bare.truncate(8 + mesh_size as usize);
+    fs::write(zh.join("art/w3d/bare.w3d"), bare).unwrap();
+    fs::write(
+        zh.join("art/w3d/tree.w3d"),
+        hierarchy(&pivot("root", u32::MAX, [0.0; 3]), 1),
+    )
+    .unwrap();
+    let vfs = VirtualFileSystem::mount(
+        &profile::audit(&generals, &zh, "synthetic bare mesh".into())
+            .unwrap()
+            .profile,
+    )
+    .unwrap();
+    assert!(
+        w3d::pristine_bone_transforms(&vfs, "art/w3d/bare.w3d")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(w3d::load(&vfs, "art/w3d/bare.w3d").unwrap().meshes.len(), 1);
+    assert!(w3d::pristine_bones(&vfs, "art/w3d/tree.w3d").is_err());
+}

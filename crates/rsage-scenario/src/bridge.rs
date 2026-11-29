@@ -369,6 +369,29 @@ pub fn logical(
     }
     Ok(out)
 }
+/// The KINDOF_WALK_ON_TOP_OF_WALL map objects as `Pathfinder::addWallPiece`
+/// records them, in map order.
+pub fn walls(
+    store: &crate::templates::Store,
+    objects: &[MapObject],
+) -> rsage_assets::Result<Vec<rsage_sim::terrain::WallPiece>> {
+    let flags = crate::map_objects::FLAG_BRIDGE_FLAGS | crate::map_objects::FLAG_ROAD_FLAGS;
+    let mut out = vec![];
+    for o in objects.iter().filter(|o| o.flags & flags == 0) {
+        if store.spawn_class(&o.name)?.is_some_and(|c| c.wall) {
+            let g = store.geometry(&o.name)?;
+            let sphere = g.shape == rsage_sim::partition::Shape::Sphere;
+            out.push(rsage_sim::terrain::WallPiece {
+                position: [o.position[0], o.position[1]],
+                angle: crate::map_objects::normalize_angle(o.angle),
+                major: g.major,
+                minor: if sphere { g.major } else { g.minor },
+                boxed: g.shape == rsage_sim::partition::Shape::Box,
+            });
+        }
+    }
+    Ok(out)
+}
 /// The landmark bridge map objects (IsBridge templates, not road/bridge points).
 pub fn landmarks<'a>(
     store: &crate::templates::Store,

@@ -23,6 +23,7 @@ const MAX_ZONES: usize = 24000;
 const LAYER_COUNT: usize = 16; // LAYER_INVALID..=LAYER_LAST
 pub const LAYER_INVALID: u8 = 0;
 pub const LAYER_GROUND: u8 = 1;
+pub const LAYER_WALL: u8 = 15;
 const NO_UNITS: u8 = 0;
 const UNIT_GOAL: u8 = 1;
 const UNIT_PRESENT_MOVING: u8 = 2;
@@ -1133,6 +1134,7 @@ pub struct Footprint {
     pub projectile: bool,
     pub bridge_tower: bool,
     pub fence_width: f32,
+    pub fence_x_offset: f32,
     pub walk_on_top_of_wall: bool,
     /// Body damage state BODY_RUBBLE (setTypeAsObstacle makes rubble).
     pub rubble: bool,
@@ -1212,7 +1214,29 @@ impl Pathfinder {
             .collect();
         let ground = cells.len();
         let terrain = grid.terrain().clone();
-        let layers = Self::classify_layers(&terrain, &mut cells, height, summary.bounds);
+        let mut layers = Self::classify_layers(&terrain, &mut cells, height, summary.bounds);
+        if let Some(wall) = terrain.wall() {
+            // classifyWallCells: the wall layer has no ground entry cells.
+            let base = cells.len();
+            cells.extend(wall.cells.iter().map(|&kind| Cell {
+                info: NONE,
+                zone: 0,
+                pinched: false,
+                kind,
+                flags: NO_UNITS,
+                layer: LAYER_WALL,
+                connect: LAYER_INVALID,
+            }));
+            layers.push(Layer {
+                layer: LAYER_WALL,
+                origin: wall.origin,
+                size: wall.size,
+                base,
+                zone: 0,
+                start: [-1, -1],
+                end: [-1, -1],
+            });
+        }
         let mut infos = vec![EMPTY_INFO; CELL_INFOS_TO_ALLOCATE];
         for (i, info) in infos.iter_mut().enumerate() {
             info.path_parent = if i + 1 < CELL_INFOS_TO_ALLOCATE {
@@ -1236,7 +1260,6 @@ impl Pathfinder {
             extent,
             ..Default::default()
         };
-        let mut layers = layers;
         zones.calculate(&mut cells, height, hi, &mut layers)?;
         let static_cells: Arc<[u8]> = cells[..ground]
             .iter()
@@ -1602,6 +1625,14 @@ impl Pathfinder {
     fn get_clipped_cell(&self, pos: [f32; 3]) -> usize {
         let (c, _) = self.world_to_cell(pos);
         self.get_cell(c[0], c[1]).unwrap()
+    }
+    /// Pathfinder::isPointOnWall.
+    pub fn point_on_wall(&self, x: f32, y: f32) -> bool {
+        self.terrain.point_on_wall(x, y)
+    }
+    /// Pathfinder::getWallHeight.
+    pub fn wall_height(&self) -> f32 {
+        self.terrain.wall_height()
     }
     /// TerrainLogic::getLayerForDestination.
     pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
@@ -2055,7 +2086,8 @@ impl Pathfinder {
             return Ok(());
         }
         if fp.fence_width > 0.0 {
-            return Err("pathfinder: fence footprints not ported");
+            self.classify_fence(fp, insert, frame);
+            return Ok(());
         }
         if !insert {
             if fp.blast_crater {
@@ -2073,6 +2105,73 @@ impl Pathfinder {
         }
         self.internal_classify_object_footprint(fp, insert, frame);
         Ok(())
+    }
+    /// Pathfinder::classifyFence: a FenceWidth-long, one-tenth-cell-thick strip from
+    /// FenceXOffset along the object's direction, stepped at half a cell, marks fence
+    /// obstacles; only a change refreshes the zones (no pinch pass).
+    fn classify_fence(&mut self, fp: &Footprint, insert: bool, frame: u32) {
+        let pos = fp.position;
+        let (halfx, halfy) = (fp.fence_width / 2.0, CELL_SIZE / 10.0);
+        let offset = fp.fence_x_offset;
+        let (c, s) = (
+            rsage_compat::numeric::cos(fp.angle),
+            rsage_compat::numeric::sin(fp.angle),
+        );
+        const STEP: f32 = CELL_SIZE * 0.5;
+        let (ydx, ydy, xdx, xdy) = (s * STEP, -c * STEP, c * STEP, s * STEP);
+        let steps_x = rsage_compat::numeric::real_to_int_ceil(2.0 * halfx / STEP);
+        let steps_y = rsage_compat::numeric::real_to_int_ceil(2.0 * halfy / STEP);
+        let mut tl_x = pos[0] - offset * c - halfy * s;
+        let mut tl_y = pos[1] + halfy * c - offset * s;
+        let start = [
+            floor_int((pos[0] + 0.5) / CELL_SIZE),
+            floor_int((pos[1] + 0.5) / CELL_SIZE),
+        ];
+        // The original leaves cellBounds.hi uninitialized; here it starts at lo.
+        let mut bounds = [start, start];
+        let hi = self.extent[1];
+        let mut changed = false;
+        for _ in 0..steps_y {
+            let (mut x, mut y) = (tl_x, tl_y);
+            for _ in 0..steps_x {
+                let cx = floor_int((x + 0.5) / CELL_SIZE);
+                let cy = floor_int((y + 0.5) / CELL_SIZE);
+                if cx >= 0 && cy >= 0 && cx < hi[0] && cy < hi[1] {
+                    let cell = cx as usize * self.height + cy as usize;
+                    let did = if insert {
+                        self.set_type_as_fence(cell, fp, [cx, cy])
+                    } else {
+                        self.remove_obstacle(cell, fp.id)
+                    };
+                    if did {
+                        changed = true;
+                        self.cells[cell].set_zone(0);
+                    }
+                    bounds[0][0] = bounds[0][0].min(cx);
+                    bounds[0][1] = bounds[0][1].min(cy);
+                    bounds[1][0] = bounds[1][0].max(cx);
+                    bounds[1][1] = bounds[1][1].max(cy);
+                }
+                x += xdx;
+                y += xdy;
+            }
+            tl_x += ydx;
+            tl_y += ydy;
+        }
+        if changed {
+            self.zones.mark_dirty(frame);
+            let height = self.height;
+            self.zones
+                .update_for_modify(&mut self.cells, height, bounds, self.extent[1]);
+        }
+    }
+    /// PathfindCell::setTypeAsObstacle(obj, isFence = true).
+    fn set_type_as_fence(&mut self, cell: usize, fp: &Footprint, pos: [i32; 2]) -> bool {
+        let done = self.set_type_as_obstacle(cell, fp, pos);
+        if done && self.has_info(cell) && !fp.rubble {
+            self.info_mut(cell).obstacle_fence = true;
+        }
+        done
     }
     fn internal_classify_object_footprint(&mut self, fp: &Footprint, insert: bool, frame: u32) {
         let pos = fp.position;
@@ -2673,7 +2772,10 @@ impl Pathfinder {
     }
     /// Pathfinder::updateLayer: a bridge layer only while the object is on it.
     pub fn update_layer(&self, mover: &Mover, pos: [f32; 3], layer: u8) -> u8 {
+        // objectInteractsWithBridgeLayer: an object already on the wall stays on it.
+        let on_wall = layer == LAYER_WALL && mover.layer == LAYER_WALL;
         if layer != LAYER_GROUND
+            && !on_wall
             && !self
                 .terrain
                 .interacts_with_bridge_layer(pos, mover.minor_radius, layer)

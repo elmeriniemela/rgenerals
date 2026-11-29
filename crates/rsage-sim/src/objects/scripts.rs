@@ -512,6 +512,26 @@ impl World {
             Condition::NamedNotDestroyed { unit } => this
                 .unit_named(unit)
                 .is_some_and(|o| !World::effectively_dead(o)),
+            // evaluateNamedUnitDestroyed: a destroyed unit's name stays known
+            // (didUnitExist); a name that never existed is not destroyed.
+            Condition::NamedDestroyed { unit } => match this.unit_named(unit) {
+                Some(o) => World::effectively_dead(o),
+                None => unit != THIS_OBJECT && this.named.iter().any(|(n, _)| n == unit),
+            },
+            Condition::PlayerHasUnitsInArea { player: side, area } => {
+                match (this.qualified_trigger_area(current, area), player(side)) {
+                    (Some(area), Some(p)) => this.objects().any(|o| {
+                        let t = &this.templates[o.template];
+                        o.actor.player == p
+                            && o.team_instance.is_some()
+                            && o.triggers.inside(area)
+                            && !(World::effectively_dead(o)
+                                || t.is_kind_of("INERT")
+                                || t.is_kind_of("PROJECTILE"))
+                    }),
+                    _ => false,
+                }
+            }
             Condition::PlayerLostObjectType {
                 player: side,
                 types,
@@ -627,6 +647,7 @@ impl World {
             Condition::BuiltByPlayer { types, player } => (player, None, Some(types), false),
             Condition::PlayerHasObjects { player, .. } => (player, None, None, false),
             Condition::UnitTypeInArea { player, area, .. } => (player, Some(area), None, true),
+            Condition::PlayerHasUnitsInArea { player, area } => (player, Some(area), None, true),
             Condition::ValueInArea { player, area, .. } => (player, Some(area), None, false),
             _ => return Counted::No,
         };
@@ -787,6 +808,40 @@ impl World {
                     let c = engine.counter(counter);
                     c.value = frames;
                     c.timer = true;
+                }
+                Action::NamedDamage { unit, amount } => {
+                    let Some(j) = self.unit_named(unit).and_then(|o| self.index(o.actor.id)) else {
+                        continue;
+                    };
+                    let damage_type = crate::damage_types::DamageType::Unresistable;
+                    if let Some(hit) = self.hit(j, *amount as f32, damage_type) {
+                        let mut events = vec![];
+                        self.finish_hit(0, j, hit, "NORMAL", &mut |e| events.push(e));
+                        self.deferred_events.extend(events);
+                    }
+                }
+                Action::NamedDelete { unit } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        self.queue_destroy(id);
+                    }
+                }
+                Action::NamedKill { unit } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        self.kill_object(id);
+                    }
+                }
+                Action::TeamSetOverrideRelationToTeam {
+                    team,
+                    other,
+                    relation,
+                } => {
+                    if let (Some(a), Some(b)) = (
+                        self.script_team(engine, team),
+                        self.script_team(engine, other),
+                    ) && let Some(t) = self.teams.as_mut()
+                    {
+                        t.instances[a as usize].relations.insert(b, *relation);
+                    }
                 }
                 Action::TeamSetAttitude { team, attitude } => {
                     self.team_set_attitude(engine, team, *attitude)

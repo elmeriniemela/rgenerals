@@ -91,6 +91,9 @@ pub struct Instance {
     /// m_isRecruitablitySet / m_isRecruitable: overrides the prototype's
     /// teamIsAIRecruitable.
     pub recruitable: Option<bool>,
+    /// Team::m_teamRelations: overrides of this team's view of other team instances.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub relations: std::collections::BTreeMap<u32, crate::players::Relationship>,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]

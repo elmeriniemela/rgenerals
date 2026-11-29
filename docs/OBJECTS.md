@@ -207,14 +207,17 @@ Scenarios with `"map_objects": true` (terrain required) spawn the map's ObjectsL
 before their own objects, following GameLogic::startNewGame for a new multiplayer game
 (trees on, removable fluff forced client-side): road/bridge-flagged pieces and entries
 without a ThingTemplate are skipped, `handleNameChange` renames apply, landmark
-bridges are created first on the neutral team ([TERRAIN](TERRAIN.md#bridges)),
-wall pieces are rejected as unported, optimized trees, PROP and CLEARED_BY_BUILD
+bridges and wall pieces are created first on the neutral team
+([TERRAIN](TERRAIN.md#bridges), [walls](TERRAIN.md#walls)); optimized trees, PROP and CLEARED_BY_BUILD
 fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` (setInitialHealth: that percentage of the body's InitialHealth),
-then `objectVeterancy` (setVeterancyLevel of a trainable object), `objectSelectable`
+then `objectVeterancy` (setVeterancyLevel of a trainable object),
+`objectIndestructible` (ActiveBody rejects damage and healing),
+`objectEnabled`/`objectPowered` (script disable bits),
+`objectUnsellable`/`objectTargetable` (selling and neutral targeting), `objectSelectable`
 (setSelectable: `m_isSelectable`, which otherwise is the template's SELECTABLE; group
 selection and the viewer's picking read `isSelectable`), negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
@@ -224,9 +227,11 @@ placed object's team. TeamFactory creates other singletons inactive: only the pl
 default teams (`setDefaultTeam`) start active, so scripts cannot name an unused one. Every created object goes through `addObjectToPathfindMap` in
 creation order, so immobile structures become Pathfinder obstacles
 ([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Map units
-move and occupy pathfinder cells like scenario units. The map sides list no allies/enemies, so map players
-are NEUTRAL to every other player (scenario players stay mutual enemies); a map that
-declares relationship strings is rejected.
+move and occupy pathfinder cells like scenario units. Unknown owner teams fall back to
+the neutral default team. Skirmish side relationships follow
+[SCRIPTS](SCRIPTS.md#players-and-teams); standalone map-object worlds require no
+allies/enemies strings and keep map players neutral to every other player.
+Source-derived synthetic evidence: `objects::map_script_disables_and_indestructible_body_survive_restore`.
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
 scenario Ranger (ID 143 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The G overlay paints footprint cells magenta.
@@ -490,6 +495,34 @@ Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ToppleLeftOrRightOnly`'s
 pathfind removal (a boundary; no stock tree sets it), `ReorientToppledRubble`, the FX,
 sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
 `NeutronMissileSlowDeathUpdate`, `TensileFormationUpdate`).
+
+## Collapsing and toppling structures
+
+`StructureCollapseUpdate` dispatches INITIAL FX/OCL at death, waits its randomized
+`MinCollapseDelay`/`MaxCollapseDelay`, then dispatches BURST and sinks the drawable.
+Each frame subtracts the collapse velocity from its height and subtracts gravity
+multiplied by `1 - CollapseDamping` from velocity. `MaxShudder` offsets the drawable;
+`MinBurstDelay`/`MaxBurstDelay` and `BigBurstFrequency` select DELAY or BURST effects.
+Once the pristine template height has sunk, FINAL runs, the offset resets and
+POST_COLLAPSE replaces RUBBLE. The dead object remains as rubble.
+
+`StructureToppleUpdate` falls away from the killer with a ±π/8 variation (random
+without a killer). INITIAL and DELAY OCLs, start/delay/angle/done FX and
+`DamageFXTypes` follow the original phase order. Angular velocity grows by
+`0.02 * sin(angle) * (1 - StructuralIntegrity)` each frame, with integrity multiplied
+by `StructuralDecay`. Within π/6 of the ground, `CrushingWeaponName` fires across
+the projected building width and length at 25-unit spacing, including the edges;
+FINAL OCLs occur at each damage line and at completion. The original lateral-coordinate
+quirk is retained. Completed rubble faces the fall direction and remains in place.
+Collapse offsets and falling matrices are authoritative saved state, supplied to the
+viewer independently of presentation timing.
+
+Source-derived synthetic `objects::structure_collapse_phases_keep_rubble_and_restore_in_flight`
+checks phase timing, retained rubble and restore during collapse. Local stock-data gameplay
+`combat::civilian_tv_station_collapses_to_retained_rubble` destroys AsianTVStation;
+`combat::civilian_tower_topples_and_crushes_units_in_its_path` destroys StanWatchTowerTall,
+killing a nearby Ranger while one outside its fall survives. Script-specified fall
+directions, BoneFX shutdown and body particle-system refresh are not ported.
 
 ## Damage states
 

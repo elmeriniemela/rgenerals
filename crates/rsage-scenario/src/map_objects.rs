@@ -42,6 +42,11 @@ pub struct Spawn {
     pub initial_health: Vec<Option<i32>>,
     /// Per setup: its objectVeterancy level (ExperienceTracker::setVeterancyLevel).
     pub veterancy: Vec<Option<i32>>,
+    /// Per setup: its objectIndestructible (BodyModule::setIndestructible).
+    pub indestructible: Vec<bool>,
+    /// Per setup: objectEnabled, objectPowered, objectUnsellable and objectTargetable
+    /// (Object::setScriptStatus).
+    pub script_status: Vec<rsage_sim::objects::ScriptStatus>,
     /// Per setup: its objectSelectable (Object::setSelectable).
     pub selectable: Vec<Option<bool>>,
     /// Per setup: its ambient sound customization (presentation only).
@@ -94,14 +99,6 @@ impl Teams {
                     .to_string()
             })
             .collect();
-        // World relationships treat map players as NEUTRAL to everyone.
-        if sides.sides.iter().any(|s| {
-            ["playerAllies", "playerEnemies"]
-                .iter()
-                .any(|k| s.properties.ascii(k).is_some_and(|v| !v.is_empty()))
-        }) {
-            return Err(Error("map side allies/enemies are not ported".into()));
-        }
         let neutral = names
             .iter()
             .position(String::is_empty)
@@ -126,11 +123,8 @@ impl Teams {
         Ok((Self { by_name, neutral }, players))
     }
     /// PlayerList::validateTeam.
-    fn validate(&self, owner: &str) -> (usize, bool) {
-        match self.by_name.get(owner) {
-            Some(&side) => (side, true),
-            None => (self.neutral, false),
-        }
+    fn validate(&self, owner: &str) -> usize {
+        self.by_name.get(owner).copied().unwrap_or(self.neutral)
     }
 }
 
@@ -173,15 +167,6 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     {
         return Err(Error("map objectMaxHPs is not ported".into()));
     }
-    if d.boolean("objectEnabled") == Some(false) || d.boolean("objectPowered") == Some(false) {
-        notes.push("map: script disabled/unpowered status not ported");
-    }
-    if d.boolean("objectIndestructible") == Some(true) {
-        notes.push("map: objectIndestructible not ported");
-    }
-    if d.boolean("objectUnsellable") == Some(true) || d.boolean("objectTargetable") == Some(true) {
-        notes.push("map: script unsellable/targetable status not ported");
-    }
     if d.get("objectVisualRange").is_some() || d.get("objectShroudClearingDistance").is_some() {
         notes.push("map: vision/shroud overrides not ported");
     }
@@ -217,6 +202,19 @@ pub fn spawn(
 ) -> Result<Spawn> {
     let (map, _) = map::decode(&vfs.read(path)?)?;
     let world = &map.world;
+    if registry.is_none()
+        && world.sides.as_ref().is_some_and(|sides| {
+            sides.sides.iter().any(|side| {
+                ["playerAllies", "playerEnemies"]
+                    .iter()
+                    .any(|key| side.properties.ascii(key).is_some_and(|v| !v.is_empty()))
+            })
+        })
+    {
+        return Err(Error(
+            "map side allies/enemies require skirmish players".into(),
+        ));
+    }
     let (teams, players) = Teams::new(world)?;
     let mut report = Report {
         map_objects: world.objects.len(),
@@ -225,25 +223,29 @@ pub fn spawn(
     };
     let flagged = |o: &MapObject| o.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS) != 0;
     // Landmark bridges and wall pieces are created first, on the neutral team.
+    let mut first = vec![];
     for o in world.objects.iter().filter(|o| !flagged(o)) {
-        if let Some(class) = store.spawn_class(&o.name)?
-            && class.wall
+        if store
+            .spawn_class(&o.name)?
+            .is_some_and(|c| c.bridge || c.wall)
         {
-            return Err(Error(format!("map wall piece {} is not ported", o.name)));
+            first.push(o);
         }
     }
-    let bridges = crate::bridge::landmarks(store, &world.objects)?;
-    let is_bridge = |o: &MapObject| bridges.iter().any(|b| std::ptr::eq(*b, o));
+    let is_first = |o: &MapObject| first.iter().any(|b| std::ptr::eq(*b, o));
     let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
     let (mut attitudes, mut initial_health, mut veterancy) = (vec![], vec![], vec![]);
     let mut selectable = vec![];
+    let mut indestructible = vec![];
+    let mut script_status = vec![];
     let mut ambients = vec![];
-    let order = bridges
+    let order = first
         .iter()
         .copied()
-        .chain(world.objects.iter().filter(|o| !is_bridge(o)));
+        .chain(world.objects.iter().filter(|o| !is_first(o)));
     for o in order {
-        let bridge = is_bridge(o);
+        let neutral = is_first(o);
+        let bridge = neutral && store.spawn_class(&o.name)?.is_some_and(|c| c.bridge);
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
             continue;
@@ -266,31 +268,27 @@ pub fn spawn(
             continue;
         }
         let owner = match o.properties.get("originalOwner") {
-            Some(Value::Ascii(s)) if !bridge => s.as_str(),
-            _ if bridge => "",
+            Some(Value::Ascii(s)) if !neutral => s.as_str(),
+            _ if neutral => "",
             _ => return Err(Error(format!("map object {name} has no original owner"))),
         };
-        // A skirmish validates against its own teams (the map's were replaced).
-        let (player, team, found) = match registry {
+        // A skirmish validates against its own teams (the map's were replaced); an
+        // unknown team falls back to the neutral default team (PlayerList::validateTeam).
+        let (player, team) = match registry {
             Some(r) => match r.team(owner) {
-                Some(t) => (r.teams[t].owner, Some(owner.to_string()), true),
+                Some(t) => (r.teams[t].owner, Some(owner.to_string())),
                 None => {
                     let neutral = &r.players[0];
                     let team = r.teams[neutral.default_team].name.clone();
-                    (neutral.id, Some(team), false)
+                    (neutral.id, Some(team))
                 }
             },
-            None => {
-                let (side, found) = teams.validate(owner);
-                (MAP_PLAYER_BASE + side as u32, None, found)
-            }
+            None => (MAP_PLAYER_BASE + teams.validate(owner) as u32, None),
         };
         let mut object_notes = vec![];
         if bridge {
             object_notes
                 .push("map: landmark bridge towers, damage and repair (BridgeBehavior) not ported");
-        } else if !found {
-            object_notes.push("map: unknown team falls back to the neutral default team");
         }
         properties(&o.properties, &mut object_notes)?;
         // onBuildComplete and team->setActive() run when the special power, supply,
@@ -321,6 +319,14 @@ pub fn spawn(
         attitudes.push(o.properties.int("objectAggressiveness"));
         initial_health.push(o.properties.int("objectInitialHealth"));
         veterancy.push(o.properties.int("objectVeterancy"));
+        indestructible.push(o.properties.boolean("objectIndestructible") == Some(true));
+        let flag = |key| o.properties.boolean(key);
+        script_status.push(rsage_sim::objects::ScriptStatus {
+            disabled: flag("objectEnabled") == Some(false),
+            unpowered: flag("objectPowered") == Some(false),
+            unsellable: flag("objectUnsellable") == Some(true),
+            targetable: flag("objectTargetable") == Some(true),
+        });
         selectable.push(o.properties.boolean("objectSelectable"));
         ambients.push(ambient(&o.properties));
     }
@@ -332,6 +338,8 @@ pub fn spawn(
         attitudes,
         initial_health,
         veterancy,
+        indestructible,
+        script_status,
         selectable,
         ambient: ambients,
         report,

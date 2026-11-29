@@ -98,6 +98,10 @@ impl World {
         let Some(o) = self.object(id) else {
             return Availability::Hidden;
         };
+        // A script-disabled or script-unpowered object offers nothing.
+        if o.script_status.disabled || o.script_status.unpowered {
+            return Availability::Hidden;
+        }
         let player = o.actor.player;
         let queue = self.production.as_ref().and_then(|p| p.queues.get(&id));
         let moving = o
@@ -196,6 +200,8 @@ impl World {
                 }
                 Availability::Ready
             }
+            "SELL" if o.script_status.unsellable => Availability::Hidden,
+            "SELL" if o.subdued => Availability::Restricted,
             "SELL"
             | "STOP"
             | "ATTACK_MOVE"

@@ -557,7 +557,23 @@ and `movement::humvee_crosses_a_landmark_bridge` (Killing Fields) drive across o
 the deck. Not ported: GenericBridge objects for road bridges (immortal, with
 towers compiled out, so they change no stock play), landmark bridge towers,
 damage, destruction and repair (`BridgeBehavior`, so no stock bridge can be
-destroyed), the wall layer and tread tracks on decks.
+destroyed), and tread tracks on decks.
+
+## Walls
+
+Map `WALK_ON_TOP_OF_WALL` pieces create the shared LAYER_WALL (15), using their box
+or round geometry. Four-corner classification makes fully covered cells clear and
+partial cells impassable; the outer edge is pinched to cliff. Unlike bridges, walls
+have no ground entry cells. `AIData WallHeight` supplies an absolute height;
+`getLayerForDestination` considers the wall when the destination is farther from
+the ground than half the wall height, then chooses the closest layer;
+`getHighestLayerForDestination` chooses it only above the wall. An object already
+on the wall keeps its layer. Waypoint placement preserves the wall height.
+Dynamic wall removal is an explicit pathfinder boundary.
+
+Source-derived synthetic `terrain::wall_layer_pinches_edges_and_uses_absolute_height`
+checks cell classification and height selection. Local integration
+`skirmish::map_backlogs` loads the fortress arches on Fallen Empire and Iron Dragon.
 
 ## Remaining scope
 
@@ -641,7 +657,10 @@ weapon-specific line-of-sight rules.
 Active extents use the selected boundary; maximum pathfind extents take the
 per-axis maximum across boundaries. Border-inclusive extents use sample counts
 and write XY only, preserving the original extra row/column convention. Empty
-boundary lists give a zero XY extent. Host validation bounds dimensions,
+boundary lists give a zero XY extent. Negative dimensions in unused saved boundaries
+are retained (Final Crusade and Sand Serpent); selecting one is rejected.
+Source-derived synthetic `terrain::unused_negative_boundary_preserves_active_extent`
+checks this distinction. Host validation bounds dimensions,
 boundaries and finite query coordinates; malformed-input runtime parity is not
 claimed.
 

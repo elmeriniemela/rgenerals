@@ -1524,13 +1524,13 @@ impl View {
     ) -> Option<crate::ghost::Snapshot> {
         let core = player.world.core();
         let transform = core
-            .object_transform(actor.id)
+            .structure_death_transform(actor.id)
+            .or_else(|| core.object_transform(actor.id))
             .unwrap_or(rsage_sim::matrix::IDENTITY);
         // Drawable::setInstanceMatrix: a local Z translation after the object transform.
         let lift = o.conditions.instance_z;
-        let p = actor
-            .position
-            .map(|p| std::array::from_fn(|i| p[i] + transform.0[i][2] * lift))?;
+        actor.position?;
+        let p = std::array::from_fn(|i| transform.0[i][3] + transform.0[i][2] * lift);
         let sink = self.construction_sink(player, actor.id, &model_key(player, o));
         let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)
@@ -2923,7 +2923,11 @@ impl View {
             } else {
                 0
             };
-            let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_set_flags);
+            let mut flags = self.flags(core, s.health, s.max_health, upgraded, weapon_set_flags);
+            if core.post_collapse(actor.id) {
+                flags.retain(|f| *f != "RUBBLE");
+                flags.push("POST_COLLAPSE");
+            }
             let bound = player.binding(&s.key).and_then(|binding| {
                 binding
                     .tracks
