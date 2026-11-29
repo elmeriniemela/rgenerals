@@ -71,6 +71,8 @@ impl World {
             wait: delay.unwrap_or(0),
             ..Default::default()
         });
+        // TransferAttackers (default Yes): attackers of the structure attack the hole.
+        self.transfer_attack(id, hole_id);
     }
     /// `RebuildHoleBehavior::getSpawnerID`: the hole that replaced this dead structure.
     pub(super) fn hole_of_spawner(&self, spawner: u32) -> Option<u32> {

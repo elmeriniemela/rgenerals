@@ -2371,6 +2371,9 @@ pub struct World {
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
+    /// Each player's TunnelTracker `m_curNemesisID` and `m_nemesisTimestamp`.
+    #[serde(default)]
+    tunnel_nemesis: BTreeMap<u32, (u32, u32)>,
     /// `Radar::m_radarForceOn`.
     radar_forced: bool,
     stub_updates: u64,
@@ -2796,6 +2799,51 @@ impl ai::World for View<'_> {
     fn held(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| o.held)
     }
+    fn unarmed(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            let t = &self.0.templates[o.template];
+            o.weapon_set
+                .and_then(|s| t.weapon_sets.get(s))
+                .is_none_or(|s| s.definitions.is_none() && s.unported.is_none())
+        })
+    }
+    fn contained(&self, id: u32) -> bool {
+        self.0.contained_by(id).is_some()
+    }
+    fn tunnels(&self, id: u32) -> Vec<(u32, [f32; 3])> {
+        let Some(o) = self.0.object(id) else {
+            return vec![];
+        };
+        self.0
+            .player_tunnels(o.actor.player)
+            .into_iter()
+            .map(|t| (t, self.0.object(t).unwrap().position))
+            .collect()
+    }
+    fn tunnel_nemesis(&self, id: u32) -> Option<(u32, u32)> {
+        let player = self.0.object(id)?.actor.player;
+        self.0.tunnel_nemesis.get(&player).copied()
+    }
+    fn nemesis_valid(&self, target: u32) -> bool {
+        self.0.nemesis_valid(target)
+    }
+    fn nemesis_kind(&self, target: u32) -> bool {
+        self.0.nemesis_kind(target)
+    }
+    fn goal_object_of(&self, id: u32) -> Option<u32> {
+        self.0.object(id)?.ai.as_ref()?.goal_object()
+    }
+    fn tunnel_attacker(&self, id: u32, tunnel: u32, frames: u32) -> Option<u32> {
+        let w = self.0;
+        let t = w.object(tunnel)?;
+        let source = t.last_damage_source?;
+        if t.last_damage_frame + frames <= w.tick {
+            return None;
+        }
+        let (me, attacker) = (w.object(id)?, w.object(source)?);
+        (w.hostile(me, attacker) && w.able_to_attack(me, attacker, false, false).possible())
+            .then_some(source)
+    }
     fn transport_wanters(&self, id: u32) -> bool {
         self.0.objects.iter().flatten().any(|o| {
             !World::effectively_dead(o) && o.ai.as_ref().and_then(Ai::enter_exit_target) == Some(id)
@@ -3219,6 +3267,7 @@ impl World {
             quiet_loads: false,
             victory: None,
             dead_players: Default::default(),
+            tunnel_nemesis: BTreeMap::new(),
             radar_forced: false,
             stub_updates: 0,
             deferred_events: vec![],
@@ -7598,9 +7647,9 @@ impl World {
                     transfer_health,
                     ..
                 } if mux.applicable(death, level, &status) => {
-                    self.create_ocl(&ocl, id);
-                    if transfer_health {
-                        self.boundary(id, "death: TransferPreviousHealth not ported");
+                    let created = self.create_ocl(&ocl, id);
+                    if transfer_health && let Some(new) = created {
+                        self.transfer_previous_health(index, new, clipped);
                     }
                 }
                 // RebuildHoleBehavior::onDie: the worker and the hole go.
@@ -8524,6 +8573,17 @@ impl World {
         if let Some(container) = effects.exit_via_door {
             self.exit_via_door(container, id);
         }
+        if let Some(nemesis) = effects.tunnel_nemesis
+            && let Some(player) = self.object(id).map(|o| o.actor.player)
+        {
+            match nemesis {
+                Some(n) => self.tunnel_nemesis.insert(player, n),
+                None => self.tunnel_nemesis.remove(&player),
+            };
+        }
+        if let Some(tunnel) = effects.exit_in_a_hurry {
+            self.tunnel_exit(tunnel, id);
+        }
         if let Some(source) = effects.evacuate {
             self.order_passengers_out(id, source);
         }
@@ -9171,8 +9231,13 @@ impl World {
             return Some(self.subdual_hit(j, damage, damage_type));
         }
         // DAMAGE_KILL_GARRISONED is alreadyHandled: no health change; `finish_hit`
-        // kills the riders with the raw amount.
-        if damage_type == crate::damage_types::DamageType::KillGarrisoned {
+        // kills the riders with the raw amount. DAMAGE_KILLPILOT returns before any
+        // damage whatever the armor; `finish_hit` takes the pilot.
+        if matches!(
+            damage_type,
+            crate::damage_types::DamageType::KillGarrisoned
+                | crate::damage_types::DamageType::KillPilot
+        ) {
             let health = victim.actor.health;
             return Some(Hit {
                 damage_type,
@@ -9281,7 +9346,92 @@ impl World {
             victim.last_damage_cleared.set(false);
         }
     }
+    /// CreateObjectDie's TransferPreviousHealth: the dying object's subdual damage,
+    /// then its missing health before the killing blow (`clipped` restores it) as
+    /// UNRESISTABLE damage from its last attacker, and every AI's attack moves over.
+    fn transfer_previous_health(&mut self, index: usize, new: u32, clipped: f32) {
+        use crate::damage_types::DamageType;
+        let o = self.objects[index].as_ref().unwrap();
+        let (old, subdual, source) = (o.actor.id, o.subdual_damage, o.last_damage_source);
+        let missing = o.max_health - (o.actor.health.max(0.0) + clipped);
+        let body = |o: &Object| {
+            o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::ActiveBody { .. }))
+        };
+        if body(o) && self.object(new).is_some_and(body) {
+            let j = self.index(new).unwrap();
+            if subdual > 0.0 {
+                self.subdual_hit(j, subdual, DamageType::SubdualUnresistable);
+            }
+            if missing > 0.0
+                && let Some(hit) = self.hit(j, missing, DamageType::Unresistable)
+            {
+                let mut events = vec![];
+                self.finish_hit(source.unwrap_or(0), j, hit, "NORMAL", &mut |e| {
+                    events.push(e)
+                });
+                self.deferred_events.extend(events);
+            }
+        }
+        self.transfer_attack(old, new);
+    }
+    /// Every AI's `transferAttack(old, new)`.
+    pub(super) fn transfer_attack(&mut self, old: u32, new: u32) {
+        let target = self.object(new).map(|_| new);
+        let now = self.tick;
+        for k in 0..self.objects.len() {
+            let Some(ai) = self.objects[k].as_mut().and_then(|o| o.ai.as_mut()) else {
+                continue;
+            };
+            let calls = ai.transfer_attack(old, new, target, now, &mut self.random.logic);
+            let o = self.objects[k].as_mut().unwrap();
+            o.actor.target = o.ai.as_ref().unwrap().victim();
+            for call in calls {
+                self.weapon_call(k, call);
+            }
+        }
+    }
     /// The event, ActiveBody's fear check and the death callbacks of one hit.
+    /// `ActiveBody::attemptDamage` DAMAGE_KILLPILOT: no damage, and nothing else of
+    /// the hit happens. A vehicle loses its pilot: a moving combat bike
+    /// (RiderChangeContain) is blown up, a stopped one drops its rider, who dies, so
+    /// it scuttles; any other vehicle goes unmanned to the neutral player.
+    /// recordVehicleSniped is not kept (docs/OBJECTS.md#war-school-advice).
+    fn kill_pilot(&mut self, source: u32, j: usize) {
+        let o = self.objects[j].as_ref().unwrap();
+        let id = o.actor.id;
+        if !self.templates[o.template].is_kind_of("VEHICLE") {
+            return;
+        }
+        let bike = self
+            .transport_data(j)
+            .is_some_and(|d| !d.rider_change.is_empty());
+        if !bike {
+            self.make_unmanned(id);
+            return;
+        }
+        let moving = o
+            .ai()
+            .and_then(|ai| ai.motion())
+            .is_some_and(|m| m.is_moving());
+        if moving {
+            self.score_the_kill(source, j);
+            self.kill_object(id);
+            return;
+        }
+        let Some(rider) = self.riders(id).first().copied() else {
+            return;
+        };
+        // aiEvacuateInstantly: removing the rider scuttles the bike.
+        for r in self.riders(id) {
+            self.remove_from_contain(id, r, false);
+        }
+        if let Some(k) = self.index(rider) {
+            self.score_the_kill(source, k);
+        }
+        self.kill_object(rider);
+    }
     fn finish_hit(
         &mut self,
         source: u32,
@@ -9290,6 +9440,10 @@ impl World {
         death: &str,
         emit: &mut impl FnMut(Event),
     ) {
+        if hit.damage_type == crate::damage_types::DamageType::KillPilot {
+            self.kill_pilot(source, j);
+            return;
+        }
         // MinefieldBehavior::onDamage runs before the death check and may keep a
         // regenerating mine alive.
         if hit.health < hit.before

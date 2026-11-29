@@ -1,22 +1,22 @@
-# Next: the skirmish AI's last script actions and the Hard AI
+# Next: replay a recorded stock skirmish command stream
 
 Milestone 7a ([PLAN](PLAN.md#milestones)): every faction's
-`skirmish::faction_tech_tree_backlogs` list is empty. Every faction and general plays
-the USA AI for 48,000 frames, and the USA, China and GLA mirrors and China against
-the GLA run 48,000 frames, all without boundaries, at the normal difficulty. China
-against the GLA passes the save-restore determinism check. Two actions in the stock
-skirmish scripts are still unported. They have not run yet only because their
-scripts are not reached: TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE (Bomb Truck
-disguise, Frenzy, and the Hard AI's GPS Scrambler) and TEAM_GUARD_IN_TUNNEL_NETWORK.
-Rewrite this file when the following task changes.
+`skirmish::faction_tech_tree_backlogs` list is empty, and every faction and general
+plays the USA AI for 48,000 frames without boundaries, as do the mirrors, China
+against the GLA and the Hard GLA, Stealth and Tank generals against the Hard USA AI.
+The remaining 7a criterion is "a recorded command stream replays to the same state in a
+fresh process". `saves_and_replays_continue_the_same_game`
+(`crates/rsage-viewer/src/playback.rs`) reads the replay but takes only `tick_limit`
+from it and reruns its in-memory synthetic fixture, so a deserialized command stream is
+never executed. Rewrite this file when the following task changes.
 
 ## Outcome
 
-- Port both actions from `ScriptActions.cpp` (`doTeamUseCommandButtonOnNearestObjectType`
-  and `doTeamGuardInTunnelNetwork`), with the AI guard-in-tunnel state they need.
-- Add Hard-difficulty matches (the slot's `"difficulty": "hard"`) for the GLA and a China
-  general against the USA AI, and port each boundary they reach until their
-  `allowed_boundaries` is empty.
+- One installed test: a stock skirmish (Tournament Desert, a human slot and an AI) with
+  player orders spread over time (selection, moves, attacks, production, a special
+  power), recorded in the replay format, serialized to JSON, read back and run in a
+  fresh world. The world checksums must agree every 500 frames.
+- Fix every message or save field the test finds missing, in the owning crate.
 - Fix new play-test reports first. Trace the original call sites before changing
   behavior (D32 in [DECISIONS](DECISIONS.md)).
 
@@ -24,11 +24,8 @@ Rewrite this file when the following task changes.
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7a) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [SCRIPTS](SCRIPTS.md), [TRANSPORT](TRANSPORT.md) and the original modules via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
+- [VIEWER](VIEWER.md) (replays and saves) and `crates/rsage-viewer/src/persist.rs`.
 
 ## Acceptance
 
-- Source-derived synthetic tests where the rules are arithmetic, plus a stock `play`
-  test for each ported action.
-- Verify headlessly with exact tests, formatting and Clippy.
+- The replay test runs headlessly with exact names, plus formatting and Clippy.

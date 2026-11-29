@@ -481,6 +481,40 @@ fn bomb_truck_disguise() {
     }));
 }
 
+/// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE with an object list, as the GLA
+/// "Bomb Truck Attack" subroutines use it on their "Tanks": the truck disguises as
+/// the list's nearest enemy vehicle (each type's closest, the nearer kept).
+#[test]
+fn script_disguises_a_bomb_truck_as_the_nearest_listed_vehicle() {
+    let script = json!({
+        "name": "GLA Bomb Truck Attack", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "add_object_type", "list": "Tanks", "object": "AmericaVehicleHumvee"},
+            {"type": "add_object_type", "list": "Tanks", "object": "AmericaTankCrusader"},
+            {"type": "team_use_command_button_on_nearest_type", "team": "teamplayer0",
+                "ability": "Command_DisguiseAsVehicle", "object_type": "Tanks"},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLAVehicleBombTruck", [1150.0, 800.0, 0.0]],
+            [901, 2, "AmericaVehicleHumvee", [1900.0, 700.0, 0.0]],
+            [902, 2, "AmericaTankCrusader", [1600.0, 800.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 300, "object": 900, "see": "The truck looks like the nearer Crusader", "disguised_as": "AmericaTankCrusader"},
+        ],
+    }));
+}
+
 /// A Ranger with the capture upgrade walks to an enemy power plant and takes it after
 /// about 23 seconds.
 #[test]
@@ -603,6 +637,71 @@ fn script_hunts_with_a_command_button() {
     }));
 }
 
+/// TEAM_HUNT_WITH_COMMAND_BUTTON with an enter button, as the Stealth general's
+/// "Hijacker Hunt": the idle Hijacker enters the nearest enemy vehicle
+/// canHijackVehicle accepts (huntEnter) and steals it; the farther one is left.
+#[test]
+fn script_hijacker_hunts_the_nearest_enemy_vehicle() {
+    let script = json!({
+        "name": "GLA Behavior: Hijacker Hunt", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_hunt_with_button", "team": "teamplayer0",
+            "ability": "Command_GLAInfantryHijack"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLAStealthGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Slth_GLAInfantryHijacker", [1250.0, 700.0, 0.0]],
+            [901, 2, "AmericaVehicleHumvee", [1450.0, 700.0, 0.0]],
+            [902, 2, "AmericaVehicleHumvee", [1250.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 300, "object": 901, "see": "The nearer Humvee was stolen", "player": 1},
+            {"tick": 300, "object": 900, "see": "The Hijacker rides inside it", "inside": 901},
+            {"tick": 300, "object": 902, "see": "The farther one is still the USA's", "player": 2},
+        ],
+    }));
+}
+
+/// TEAM_HUNT_WITH_COMMAND_BUTTON with a weapon button, as the GLA's "Jarmen Kell
+/// Hunt": Kell hunts (huntWeapon's aiHunt while idle) with his SECONDARY slot, the
+/// vehicle snipe, locked; the Humvee he finds loses its driver, undamaged.
+#[test]
+fn script_jarmen_kell_hunts_with_his_vehicle_snipe() {
+    let script = json!({
+        "name": "GLA Behavior: Jarmen Kell Hunt", "active": true, "one_shot": true,
+        "easy": true, "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_hunt_with_button", "team": "teamplayer0",
+            "ability": "Command_GLAInfantryJarmenKellSnipeVehicleAttack"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLAInfantryJarmenKell", [1250.0, 700.0, 0.0]],
+            [901, 2, "AmericaVehicleHumvee", [1450.0, 700.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 30, "object": 900, "see": "Kell hunts with the snipe slot locked", "slot": 1},
+            {"tick": 300, "object": 900, "see": "One shot", "shots": 1},
+            {"tick": 300, "object": 901, "see": "The Humvee lost its pilot (DAMAGE_KILLPILOT) and went neutral", "player": 1000, "health": 240.0},
+        ],
+    }));
+}
+
 /// The Scud Storm's SUPERWEAPON_ScudStorm Attack nugget locks its PRIMARY weapon and
 /// orders an attack on the target with NumberOfShots 9. The missiles rise from the
 /// raised launcher (the ATTACKING state's model at its first frame) and level the War
@@ -664,5 +763,86 @@ fn gla_rebel_ambush() {
             {"tick": 200, "object": 905, "see": "The Rebels live on good ground", "dead": false, "state": "AI_IDLE"},
         ],
         "allowed_boundaries": [],
+    }));
+}
+
+/// TEAM_GUARD_IN_TUNNEL_NETWORK, as the Hard GLA AI's tunnel defenders: the Rebel
+/// walks to the closest tunnel of its TunnelTracker and goes in (AITNGuardReturnState
+/// is an AIEnterState). A Humvee that shoots the tunnel becomes the tracker's nemesis
+/// (TunnelContain::update); the idle scan sends the Rebel out in a hurry by the tunnel
+/// nearest the nemesis, and it attacks.
+#[test]
+fn script_rebels_guard_in_the_tunnel_network() {
+    let script = json!({
+        "name": "GLA Behavior: Tunnel Guard", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_guard_in_tunnel_network", "team": "teamplayer0"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [899, 1, "GLATunnelNetwork", [1250.0, 1000.0, 0.0]],
+            [900, 1, "GLAInfantryRebel", [1250.0, 900.0, 0.0]],
+            [901, 2, "AmericaVehicleHumvee", [1250.0, 1300.0, 0.0]],
+        ],
+        "messages": [
+            [400, 2, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [401, 2, {"type": "do_attack_object", "target": 899}],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 300, "object": 900, "see": "The Rebel waits inside the tunnel", "inside": 899},
+            {"tick": 500, "object": 900, "see": "The shot tunnel's nemesis drew it out at the tunnel", "inside": 0, "near": [1250, 1000], "within": 5},
+            {"tick": 700, "object": 901, "see": "The defenders destroyed the Humvee", "removed": true},
+            {"tick": 700, "object": 900, "see": "The Rebel took return fire and fought on", "health": 20.0},
+        ],
+    }));
+}
+
+/// The GLA Sneak Attack: SuperweaponSneakAttack's OCL makes the start structure, which
+/// its LifetimeUpdate kills after 5 seconds. Its CreateObjectDie (TransferPreviousHealth)
+/// makes the tunnel, flattened into the pathfind map (the OCL's LIKE_EXISTING
+/// structure stamp), with the damage the start structure took, and the Humvee that was
+/// shooting it attacks the tunnel instead (transferAttack).
+#[test]
+fn sneak_attack_tunnel_keeps_its_damage_and_attackers() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLACommandCenter", [1250.0, 700.0, 40.0]],
+            [901, 2, "AmericaVehicleHumvee", [1600.0, 1250.0, 40.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [3, 1, {"type": "purchase_science", "science": "SCIENCE_SneakAttack"}],
+            [5, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": [1600.0, 1000.0, 40.0], "angle": 0.0, "source": 900}],
+            [6, 2, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [7, 2, {"type": "do_attack_object", "target": 906}],
+        ],
+        "expect": [
+            {"tick": 140, "object": 906, "see": "The Humvee damages the start structure", "health": 930.0},
+            {"tick": 160, "object": 906, "see": "Its lifetime ended", "removed": true},
+            {"tick": 160, "object": 907, "see": "The tunnel kept the missing health (and was shot again)", "unit": "GLASneakAttackTunnelNetwork", "health": 910.0},
+            {"tick": 160, "object": 901, "see": "The attack moved over to the tunnel", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 300, "object": 901, "see": "It keeps shooting the tunnel", "shots": 41},
+            {"tick": 300, "object": 907, "see": "The tunnel fights back and takes the fire", "health": 795.0},
+        ],
     }));
 }

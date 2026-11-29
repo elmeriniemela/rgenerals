@@ -67,7 +67,7 @@ impl World {
     }
     /// AIGroup::getCenter: members with an AI that are not riders, else all
     /// non-riders.
-    fn group_center(&self, group: &[u32]) -> Option<[f32; 3]> {
+    pub(super) fn group_center(&self, group: &[u32]) -> Option<[f32; 3]> {
         let average = |ids: Vec<&Object>| {
             let n = ids.len() as f32;
             (!ids.is_empty()).then(|| {
@@ -1015,6 +1015,24 @@ impl World {
             {
                 self.hunt_order(id, source);
             }
+        }
+    }
+    /// doTeamGuardInTunnelNetwork: every AI member's aiGuardTunnelNetwork.
+    pub(super) fn team_guard_in_tunnel_network(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_members(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let t = &self.templates[o.template];
+            let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
+            let source = CommandSource::Script;
+            self.command(id, source, |ai, view, rng, effects, _, ctx| {
+                ai.guard_tunnel_network(view, id, rng, effects, ctx, mobile, projectile, source)
+            });
         }
     }
     /// `privateHunt` for one object.

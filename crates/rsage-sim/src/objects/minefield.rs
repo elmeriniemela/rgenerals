@@ -627,17 +627,20 @@ impl World {
     }
     /// `placeMineAt`: no mine in water, on a cliff, or mostly under a structure. The
     /// mine belongs to the owner and is produced by the generator.
+    /// `TerrainLogic::isUnderwater`: the pathfind cell's WATER kind stands in for the
+    /// water test.
+    pub(super) fn underwater(&self, at: [f32; 3]) -> bool {
+        let cell =
+            |v: f32| rsage_compat::numeric::real_to_int_floor(v / crate::pathfinding::CELL_SIZE);
+        self.pathfinder
+            .as_ref()
+            .and_then(|p| p.cell_kind(cell(at[0]), cell(at[1])))
+            .is_some_and(|(kind, _)| kind & 0xf == crate::pathfinding::CELL_WATER)
+    }
     fn place_mine_at(&mut self, index: usize, at: [f32; 3], mine: usize, data: &GeneratorData) {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, origin) = (o.actor.id, o.actor.player, o.position);
-        // isUnderwater: the pathfind cell's WATER kind stands in for the water test.
-        let cell =
-            |v: f32| rsage_compat::numeric::real_to_int_floor(v / crate::pathfinding::CELL_SIZE);
-        let underwater = self
-            .pathfinder
-            .as_ref()
-            .and_then(|p| p.cell_kind(cell(at[0]), cell(at[1])))
-            .is_some_and(|(kind, _)| kind & 0xf == crate::pathfinding::CELL_WATER);
+        let underwater = self.underwater(at);
         let cliff = self
             .terrain
             .as_ref()

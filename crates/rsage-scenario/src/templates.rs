@@ -990,11 +990,17 @@ impl Store {
                             _ => None,
                         })
                         .unwrap_or_default(),
-                    weapon_slot: match fields.iter().rev().find(|e| e.token == "WeaponSlot") {
-                        Some(Entry {
-                            value: Value::Index(i),
-                            ..
-                        }) => *i as usize,
+                    // INI::parseLookupList over TheWeaponSlotTypeNamesLookupList.
+                    weapon_slot: match fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == "WeaponSlot")
+                        .map(|e| &e.value)
+                    {
+                        Some(Value::Str(v)) => slot_index(v),
+                        Some(Value::Tokens(v) | Value::Strings(v)) => {
+                            v.first().map_or(0, |v| slot_index(v))
+                        }
                         _ => 0,
                     },
                     max_shots: match fields.iter().rev().find(|e| e.token == "MaxShotsToFire") {
@@ -3166,6 +3172,14 @@ impl Store {
             self.templates.insert(name.to_owned(), template);
         }
         Ok(&self.templates[name])
+    }
+}
+/// TheWeaponSlotTypeNamesLookupList.
+fn slot_index(name: &str) -> usize {
+    match name {
+        "SECONDARY" => 1,
+        "TERTIARY" => 2,
+        _ => 0,
     }
 }
 fn token(value: &Value) -> Option<&str> {

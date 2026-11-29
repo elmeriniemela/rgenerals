@@ -459,7 +459,7 @@ impl World {
                     });
                 }
             }
-        } else if run.state == State::Departing && self.spectre_off_map(position) {
+        } else if run.state == State::Departing && self.off_map(position) {
             self.queue_destroy(id);
         }
         self.objects[index].as_mut().unwrap().spectre = Some(run);
@@ -500,16 +500,6 @@ impl World {
         }
     }
 
-    fn spectre_off_map(&self, p: [f32; 3]) -> bool {
-        let extent = self
-            .terrain
-            .as_ref()
-            .unwrap()
-            .info()
-            .extent_including_border;
-        (0..2).any(|i| p[i] < extent[0][i] || p[i] > extent[1][i])
-    }
-
     fn spectre_target(&self, id: u32, at: [f32; 3], radius: f32, orbit: f32) -> Option<u32> {
         let me = self.object(id)?;
         let distance = |other| {
@@ -529,7 +519,7 @@ impl World {
                 };
                 self.hostile(me, o)
                     && !Self::effectively_dead(o)
-                    && self.spectre_off_map(me.position) == self.spectre_off_map(o.position)
+                    && self.off_map(me.position) == self.off_map(o.position)
                     && !(o.stealthed && self.tick >= o.detected_until)
                     && self.clear_to(other, me.actor.player)
                     && self.able_to_attack(me, o, false, false).possible()

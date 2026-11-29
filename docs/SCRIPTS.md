@@ -265,11 +265,10 @@ chains the script behind its running sequence. After `updateTeamStates`, each st
 when the team group is idle, further steps run in the same frame while it stays idle
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
 SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL holds its step (m_dontAdvanceInstruction)
-until every team member with the button has its special power ready. Not ported:
-TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE (the GLA Bomb Truck's disguise, the
-China Frenzy and the Hard AI's GPS Scrambler, whose powers are ported) and
-TEAM_GUARD_IN_TUNNEL_NETWORK; the normal-difficulty matches never reach their
-scripts. Ported sequence actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
+until every team member with the button has its special power ready.
+TEAM_GUARD_IN_TUNNEL_NETWORK sends every mobile member into AI_GUARD_TUNNEL_NETWORK
+([TRANSPORT](TRANSPORT.md#tunnel-networks)); the Hard GLA AI uses it, and installed
+tests run it. Ported sequence actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
 sorts the members other than transports by TransportSlotCount and the transports by
 slot capacity, both largest first, and gives each member the first transport with room;
 riders already inside and whether the member may enter are not considered, so in a
@@ -344,7 +343,8 @@ USA AI run the same 48,000 frames (`skirmish::*_fights_*`, `*_plays_the_usa_ai`)
 the latter pin each standing Command Center's health, score and ACT_SUPERPOWER
 powers used (`AcademyStats::recordSpecialPowerUsed`). Most of them are decided by
 then, so late superweapons fire only in some: the China mirror's Nuclear Missile
-and the GLA's Scud Storm do.
+and the GLA's Scud Storm do. Hard matches (the slot's `"difficulty": "hard"`) put the
+GLA, Stealth and Tank generals against the Hard USA AI (`skirmish::hard_*`).
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
 war factory through player commands, then checks their completed replacements.
 `processBaseBuilding` detects the missing objects and applies its rebuild delay;
@@ -386,8 +386,8 @@ lost-object cache. SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE keeps its first answer
 (a non-allied KINDOF_TECH_BUILDING within the area's radius plus the distance, 2D from
 its center); in the stock opening it finds an oil derrick and the AI trains a capture team
 whose hunt uses the Ranger capture command button. SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS counts
-the neutral player's DISABLED_UNMANNED objects, always zero while pilot sniping is not
-ported.
+the neutral player's DISABLED_UNMANNED objects: vehicles whose pilot was sniped
+([ATTACK](ATTACK.md#damage-estimates-and-special-damage)) or killed by a neutron blast.
 
 ## Command buttons
 
@@ -415,9 +415,23 @@ findClosestEnemy (attack info priority, else ScanRange less the distance, less t
 distance over AttackPriorityDistanceModifier, at least 1) and uses the button at the
 best one through the player's readiness path; a disabled member does nothing. The
 original's check for own mines near charge targets never runs (it sits under the
-capture branch). Weapon and enter hunts record a boundary note; the stock USA scripts
-use only the laser-guided missiles, Burton's timed charge and Ranger capture. An
-installed test has a scripted Burton charge the nearer and then the farther plant.
+capture branch). A weapon hunt hunts (aiHunt) while idle with the button's weapon slot
+temporarily locked. An enter hunt (the Hijacker, car bombs, saboteurs) orders an AI
+enter into the closest live enemy in ScanRange with the same map status, not
+undetected stealth, that its own crate-collide module would take (a hijacker: enemy
+vehicles but not aircraft or drones; a car bomb also takes neutral targets). Installed
+tests have a scripted Burton charge the nearer and then the farther plant, a Hijacker
+steal the nearer Humvee and Jarmen Kell snipe a Humvee's driver.
+TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE
+(`doTeamUseCommandButtonOnNearestObjectType`) finds, for the team's group center, the
+closest object of the named type or list (any distance, `isOffMap` excluded) among the
+enemies and neutrals of the player, or the player's own objects for an ally-only button,
+that the button is valid on (`isValidToUseOn`, and for special powers
+`canDoSpecialPowerAtLocation`: shroud for damaging powers and paradrops, water for the
+rest). Every member whose command set holds the button then uses it at that object
+from the script; a button kind other than a special power at an object records a
+boundary note. Installed tests have a script disguise a Bomb Truck as the nearest
+listed vehicle and fire Frenzy at the nearest Battlemaster.
 WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
 ceil(cash / BaseValuePerSupplyBox) boxes. In the playable skirmish the power
 plant team presses Control Rods at tick 1023. The player command bar reuses the same

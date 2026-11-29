@@ -31,7 +31,6 @@ fn generated_types_roundtrip_and_non_health_body_paths_are_explicit() {
             d
         );
     }
-    for d in [D::Healing, D::KillPilot] {
-        assert!(!d.supported_health_damage());
-    }
+    assert!(!D::Healing.supported_health_damage());
+    assert!(D::KillPilot.supported_health_damage());
 }

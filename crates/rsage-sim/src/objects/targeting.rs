@@ -150,10 +150,18 @@ impl World {
                 Some((slot, _)) => slot..slot + 1,
                 None => 0..3,
             };
-            if slots
-                .rev()
-                .any(|slot| self.estimate_weapon_damage(source, victim, slot) > 0.0)
-            {
+            // "Surgical fix so Jarmen Kell doesn't get a targeting cursor on enemy
+            // vehicles unless he is in snipe mode": a hero's KILL_PILOT weapon counts
+            // only while it is not on PRIMARY.
+            let unsniping = source.weapon_lock.is_none()
+                && source_template.is_kind_of("HERO")
+                && source.current_slot() == 0;
+            if slots.rev().any(|slot| {
+                !(unsniping
+                    && self.slot_damage_type(source, slot)
+                        == Some(crate::damage_types::DamageType::KillPilot))
+                    && self.estimate_weapon_damage(source, victim, slot) > 0.0
+            }) {
                 return ok;
             }
         }
@@ -175,6 +183,18 @@ impl World {
                 matches!(m, ModuleData::ActiveBody { subdual: Some((cap, ..)), .. } if *cap > 0.0)
             }),
             clearable_garrison: self.clearable_garrison(victim.actor.id),
+        }
+    }
+    /// The damage type of weapon slot `slot`.
+    fn slot_damage_type(
+        &self,
+        source: &Object,
+        slot: usize,
+    ) -> Option<crate::damage_types::DamageType> {
+        let d = source.weapons(&self.templates)?;
+        match &d.weapon_slots {
+            Some(slots) => slots.get(slot)?.as_ref().map(|c| c.damage_type),
+            None => d.weapon(slot).map(|w| w.damage_type),
         }
     }
     /// `Weapon::estimateWeaponDamage` of weapon slot `slot` against `victim`.

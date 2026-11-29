@@ -170,6 +170,9 @@ pub struct Expectation {
     /// OBJECT_STATUS_STEALTHED, detected or not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stealthed: Option<bool>,
+    /// The template a disguised object shows other players (`""` undisguised).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disguised_as: Option<String>,
     /// [CommandButton name, `ControlBar::getCommandAvailability` for the object]:
     /// `Hidden`, `Restricted`, `Done`, `NotReady` or `Ready`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -218,8 +221,16 @@ impl Checker {
             let e = &o.expectation;
             let object = world.core().object(e.object);
             let Some(object) = object else {
-                o.passed = Some(e.removed == Some(true));
-                o.observed = "object missing".into();
+                let winners = world.core().victory_report().map(|v| v.winners);
+                o.passed = Some(
+                    e.removed == Some(true)
+                        && e.winner
+                            .is_none_or(|p| winners.as_ref().is_some_and(|w| w.contains(&p))),
+                );
+                o.observed = match winners.filter(|w| !w.is_empty()) {
+                    Some(w) => format!("object missing, winners {w:?}"),
+                    None => "object missing".into(),
+                };
                 continue;
             };
             let actor = &object.actor;
@@ -362,6 +373,9 @@ impl Checker {
                         .is_none_or(|b| *b == bonuses(world, e.object))
                     && e.stealthed
                         .is_none_or(|s| world.core().stealthed(e.object) == s)
+                    && e.disguised_as
+                        .as_ref()
+                        .is_none_or(|d| disguised_as(world, e.object) == d)
                     && {
                         let s = world.core().sounding(e.object).unwrap_or_default();
                         e.move_sounds.is_none_or(|m| s.move_sounds == m)
@@ -413,7 +427,6 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.flags.is_some()
                 || e.weapon_sets.is_some()
                 || e.dead.is_some()
-                || e.winner.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
                 || e.score.is_some()
@@ -432,6 +445,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.level.is_some()
                 || e.bonuses.is_some()
                 || e.stealthed.is_some()
+                || e.disguised_as.is_some()
                 || e.defeated.is_some()
                 || e.music.is_some()
                 || e.ending.is_some()
@@ -466,6 +480,12 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
         }
     }
     Ok(())
+}
+
+fn disguised_as(world: &World, id: u32) -> &str {
+    let core = world.core();
+    core.disguised_as(id)
+        .map_or("", |t| core.templates()[t].name.as_str())
 }
 
 fn powers_used(world: &World, player: u32) -> u32 {
@@ -556,6 +576,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if world.core().stealthed(id) {
         observed.push_str(" stealthed");
+    }
+    if world.core().disguised_as(id).is_some() {
+        observed.push_str(&format!(" disguised as {}", disguised_as(world, id)));
     }
     if let Some(track) = music(world) {
         observed.push_str(&format!(" music {track}"));

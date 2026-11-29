@@ -304,6 +304,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             as_team: int(2) != 0,
         },
         "TEAM_HUNT" => Action::TeamHunt { team: s(0) },
+        "TEAM_GUARD_IN_TUNNEL_NETWORK" => Action::TeamGuardInTunnelNetwork { team: s(0) },
         "TEAM_ENTER_NAMED" => Action::TeamEnterNamed {
             team: s(0),
             unit: s(1),
@@ -313,6 +314,13 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             ability: s(1),
         },
+        "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE" => {
+            Action::TeamUseCommandButtonOnNearestType {
+                team: s(0),
+                ability: s(1),
+                object_type: s(2),
+            }
+        }
         "WAREHOUSE_SET_VALUE" => Action::WarehouseSetValue {
             warehouse: s(0),
             cash: int(1),

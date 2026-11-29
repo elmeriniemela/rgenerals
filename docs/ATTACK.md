@@ -273,8 +273,14 @@ Comanche rocket pods). Not ported: the target-less MSG_DO_WEAPON, mine clearing
 
 Acceptance covers ordered defaults/overrides, negative coefficient clamping,
 armor bypass, different victim tables, unsupported special body paths, death/removal, replay and shared-client agreement.
-Healing, subdual, pilot/garrison kills and status damage require separate body
+Healing, subdual, garrison kills and status damage require separate body
 behavior and reject; turret/weapon-set swaps, projectiles and area damage remain open.
+DAMAGE_KILLPILOT (`ActiveBody::attemptDamage`) does no damage and nothing else of the
+hit happens: a vehicle that is not a combat bike goes DISABLED_UNMANNED to the neutral
+player, a moving bike (RiderChangeContain) is destroyed, and a stopped one drops its
+rider, who dies. The kill is scored. A hero's KILL_PILOT weapon only counts as able to
+attack while it is not on PRIMARY (WeaponSet's "surgical fix" for Jarmen Kell), and
+CommandButton `WeaponSlot` selects the slot. `recordVehicleSniped` is not kept.
 
 The generated `DamageType` bindings and ordered `ArmorTable` replace the scalar
 SMALL_ARMS projection. Damage is selected by the shooter's type and the victim's

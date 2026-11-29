@@ -43,6 +43,7 @@ pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
 pub const AI_GUARD_RETALIATE: u32 = 43;
+pub const AI_GUARD_TUNNEL_NETWORK: u32 = 21;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
 pub const AI_ATTACK_AREA: u32 = 28;
@@ -394,6 +395,40 @@ pub trait World {
     fn held(&self, _id: u32) -> bool {
         false
     }
+    /// The current weapon set names no weapons (chooseWeapon always fails).
+    fn unarmed(&self, _id: u32) -> bool {
+        false
+    }
+    /// `getContainedBy` is set.
+    fn contained(&self, _id: u32) -> bool {
+        false
+    }
+    /// The owner's TunnelTracker container list: (tunnel, position).
+    fn tunnels(&self, _id: u32) -> Vec<(u32, [f32; 3])> {
+        vec![]
+    }
+    /// The owner's TunnelTracker `m_curNemesisID` and `m_nemesisTimestamp`.
+    fn tunnel_nemesis(&self, _id: u32) -> Option<(u32, u32)> {
+        None
+    }
+    /// TunnelTracker::getCurNemesis's target checks: alive and not stealthed and
+    /// undetected unless disguised.
+    fn nemesis_valid(&self, _target: u32) -> bool {
+        false
+    }
+    /// TunnelTracker::updateNemesis's kinds: VEHICLE, STRUCTURE, INFANTRY or AIRCRAFT.
+    fn nemesis_kind(&self, _target: u32) -> bool {
+        false
+    }
+    /// The AI goal object of another object (a tunnel's victim).
+    fn goal_object_of(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// `lookForInnerTarget`'s tunnel body check: the source of damage `tunnel` took
+    /// less than `frames` ago, when an enemy of `id` that it can attack.
+    fn tunnel_attacker(&self, _id: u32, _tunnel: u32, _frames: u32) -> Option<u32> {
+        None
+    }
     /// AIExitState's container checks: `None` fails (no exit interface), else
     /// whether the exit is busy (wait) or a door can be reserved.
     fn exit_door(&self, _id: u32, _container: u32) -> Option<ExitDoor> {
@@ -630,6 +665,10 @@ pub struct Effects {
     pub force_contain: Option<u32>,
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
+    /// AITNGuardIdleState: `exitObjectInAHurry` from this tunnel.
+    pub exit_in_a_hurry: Option<u32>,
+    /// The owner's TunnelTracker nemesis and its timestamp, as last written.
+    pub tunnel_nemesis: Option<Option<(u32, u32)>>,
     pub evacuate: Option<CommandSource>,
     pub held: Option<bool>,
     pub preferred_height: Option<f32>,
@@ -1059,7 +1098,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         }
         self.ai.victim_player = self.world.player(victim);
         if !self.world.can_attack(self.id) {
-            if self.ai.position_attack {
+            if self.ai.position_attack || self.world.unarmed(self.id) {
                 return sm::FAILURE;
             }
             self.effects
@@ -1604,6 +1643,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
             AI_GUARD => self.guard_enter(),
             AI_GUARD_RETALIATE => self.retaliate_enter(),
+            AI_GUARD_TUNNEL_NETWORK => self.tunnel_guard_enter(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
             _ => sm::CONTINUE,
         }
@@ -1736,7 +1776,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
             AI_HUNT => self.hunt_update(),
             AI_ATTACK_AREA => self.attack_area_update(),
-            AI_GUARD | AI_GUARD_RETALIATE => self.guard_update(),
+            AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
             _ => sm::CONTINUE,
         }
@@ -1823,7 +1863,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         ) {
             self.attack_exit();
         }
-        if matches!(state, AI_GUARD | AI_GUARD_RETALIATE) {
+        if matches!(
+            state,
+            AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK
+        ) {
             self.guard_exit();
         }
         match state {
@@ -1890,6 +1933,7 @@ impl Ai {
                 state(AI_FACE_POSITION),
                 state(AI_BUSY),
                 state(AI_GUARD_RETALIATE),
+                state(AI_GUARD_TUNNEL_NETWORK),
             ])
             .unwrap(),
             s: AiState {
@@ -2047,6 +2091,30 @@ impl Ai {
             j.landing_pos = position;
         }
     }
+    /// `AIUpdateInterface::transferAttack`: the victim, the machine's goal object and
+    /// each turret's target move from `from` to `to` (`target` is `to` if it exists).
+    pub fn transfer_attack(
+        &mut self,
+        from: u32,
+        to: u32,
+        target: Option<u32>,
+        now: u32,
+        rng: &mut Random,
+    ) -> Vec<crate::turret::Fire> {
+        if self.s.current_victim == Some(from) {
+            self.s.current_victim = Some(to);
+        }
+        if self.s.goal_object == Some(from) {
+            self.s.goal_object = target;
+        }
+        let mut calls = vec![];
+        for turret in &mut self.turrets {
+            if turret.snapshot().target == Some(from) {
+                calls.push(turret.set_target(target, now, self.s.next_mood_check, rng));
+            }
+        }
+        calls
+    }
     /// `getCurrentVictim`.
     pub fn current_victim(&self) -> Option<u32> {
         self.s.current_victim
@@ -2155,19 +2223,18 @@ impl Ai {
                 nested(&self.s.attack_move.machine)
             }
             Some(AI_HUNT | AI_ATTACK_AREA) => nested(&self.s.hunt.machine),
-            Some(AI_GUARD | AI_GUARD_RETALIATE) => {
-                self.s
-                    .guard
-                    .machine
-                    .as_ref()
-                    .is_some_and(|m| match m.snapshot().current {
-                        None => true,
-                        Some(guard::INNER | guard::OUTER | guard::AGGRESSOR) => {
-                            self.s.guard.attack_live
-                        }
-                        Some(_) => false,
-                    })
-            }
+            Some(AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK) => self
+                .s
+                .guard
+                .machine
+                .as_ref()
+                .is_some_and(|m| match m.snapshot().current {
+                    None => true,
+                    Some(guard::INNER | guard::OUTER | guard::AGGRESSOR) => {
+                        self.s.guard.attack_live
+                    }
+                    Some(_) => false,
+                }),
             Some(_) => false,
         }
     }
@@ -3299,6 +3366,37 @@ impl Ai {
         self.command(world, id, rng, effects, ctx, source, AI_HUNT, |_| {});
         true
     }
+    /// privateGuardTunnelNetwork: mobile non-projectiles enter AI_GUARD_TUNNEL_NETWORK
+    /// with GUARDMODE_NORMAL.
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_tunnel_network<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        mobile: bool,
+        projectile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !mobile || projectile {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            AI_GUARD_TUNNEL_NETWORK,
+            |s| {
+                s.guard.mode = 0;
+            },
+        );
+        true
+    }
     /// privateAttackArea: mobile non-projectiles keep the area (m_areaToGuard) and
     /// enter AI_ATTACK_AREA.
     #[allow(clippy::too_many_arguments)]
@@ -3500,9 +3598,9 @@ impl Ai {
             .then_some(self.s.goal_object)
             .flatten()
     }
-    /// The AI_ENTER target (`getEnterTarget`).
+    /// The AI_ENTER or AI_GUARD_TUNNEL_NETWORK target (`getEnterTarget`).
     pub fn enter_target(&self) -> Option<u32> {
-        (self.state() == Some(AI_ENTER))
+        matches!(self.state(), Some(AI_ENTER | AI_GUARD_TUNNEL_NETWORK))
             .then_some(self.s.goal_object)
             .flatten()
     }

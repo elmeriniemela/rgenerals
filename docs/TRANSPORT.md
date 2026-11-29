@@ -281,5 +281,20 @@ weapon sets are unsupported.
 `TunnelContain` shares one `TunnelTracker` per player: riders are listed on the first living built
 tunnel, up to GameData `MaxTunnelCapacity`, and may leave by any tunnel, scattering around it. Each
 tunnel heals the riders over `TimeForFullHeal`. The last tunnel to die destroys them; otherwise they
-move to another tunnel, and selling the last one lets them out. Aircraft stay out. Not ported: the
-tunnel's nemesis tracking.
+move to another tunnel, and selling the last one lets them out. Aircraft stay out.
+
+The tracker keeps a nemesis (`updateNemesis`): the first vehicle, structure, infantry or
+aircraft reported while it has none, refreshed when reported again and forgotten 4
+seconds later or once dead or undetected stealth (`getCurNemesis`). A tunnel reports an
+enemy that damaged it in the last second (`TunnelContain::update`). AI_GUARD_TUNNEL_NETWORK
+(`AITNGuardMachine`, from TEAM_GUARD_IN_TUNNEL_NETWORK) walks to the player's closest
+tunnel and enters it (the return state is an AIEnterState, and `getEnterTarget` keeps
+the tunnel while guarding). Every GuardEnemyScanRate it looks for the team's common
+target, the nemesis, a tunnel's own victim or an enemy that damaged a tunnel within the
+scan rate (which becomes the team target and the nemesis). A rider then leaves in a hurry
+by the tunnel closest to its target; a unit outside attacks until GuardChaseUnitsDuration
+ends (`TunnelNetworkExitConditions`), scans once more around itself when its target is
+gone, and returns. A rider whose attack starts while inside waits there for the chase
+time. Its first idle-scan `m_scanForEnemy` is uninitialized in the original and is taken
+as set. Crates are not picked up, and the exit uses the tunnel's scatter, not ExitStart
+bones. Evidence `abilities::script_rebels_guard_in_the_tunnel_network`.

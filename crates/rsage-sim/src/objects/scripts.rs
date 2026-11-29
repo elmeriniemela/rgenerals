@@ -913,10 +913,20 @@ impl World {
                     as_team,
                 } => self.team_follow_approach_path(engine, current, team, path, *as_team),
                 Action::TeamHunt { team } => self.team_hunt(engine, team),
+                Action::TeamGuardInTunnelNetwork { team } => {
+                    self.team_guard_in_tunnel_network(engine, team)
+                }
                 Action::TeamEnterNamed { team, unit } => self.team_enter_named(engine, team, unit),
                 Action::TeamExitAll { team } => self.team_exit_all(engine, team),
                 Action::TeamUseCommandButton { team, ability } => {
                     self.team_use_command_button(engine, team, ability)
+                }
+                Action::TeamUseCommandButtonOnNearestType {
+                    team,
+                    ability,
+                    object_type,
+                } => {
+                    self.team_use_command_button_on_nearest_type(engine, team, ability, object_type)
                 }
                 Action::TeamHuntWithButton { team, ability } => {
                     self.team_hunt_with_button(engine, team, ability)

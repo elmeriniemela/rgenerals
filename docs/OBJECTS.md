@@ -342,9 +342,16 @@ live ActiveBody is the UNRESISTABLE health path.
 
 Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). FX and OCL choices draw as the original does; FX playback, sounds and particle systems
 are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
-may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
-boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
-stamp, PutInContainer other than a parachute, object collision
+may fall (`setAllowToFall`, cleared on its first landing); a `LIKE_EXISTING` structure
+(the Sneak Attack) flattens the terrain under it, drops to the flattened height and is
+added to the pathfind map. A `CreateObjectDie` with TransferPreviousHealth gives the
+first object its list created the dying body's subdual damage, then its missing health
+before the killing blow as UNRESISTABLE damage from its last attacker, and every AI's
+attack, goal and turret targets move to it (`transferAttack`, also run by
+RebuildHoleExposeDie for the hole; TransferAttackers is not parsed and keeps its default
+Yes). Evidence `abilities::sneak_attack_tunnel_keeps_its_damage_and_attackers`. Not
+ported (recorded as boundaries when reached): PutInContainer other than a parachute,
+object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed

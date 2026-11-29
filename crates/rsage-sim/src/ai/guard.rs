@@ -42,6 +42,8 @@ pub(super) const TARGET_AREA: u8 = 3;
 const OUTSIDE_RADIUS: u8 = 1;
 const EXPIRED_DURATION: u8 = 2;
 const NO_UNIT_FOUND: u8 = 4;
+/// `TunnelNetworkExitConditions`, which checks only the give-up frame.
+const TUNNEL_TIMER: u8 = 8;
 
 /// AIGuard.h `ExitConditions`: when the attack state should call itself done.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -57,6 +59,9 @@ pub(super) struct Exit {
 impl Exit {
     /// `ExitConditions::shouldExit`; `goal` is the machine goal object's position.
     pub(super) fn should_exit(&self, now: u32, goal: Option<[f32; 3]>, owner: [f32; 3]) -> bool {
+        if self.conditions == TUNNEL_TIMER {
+            return now >= self.give_up_frame;
+        }
         let Some(goal) = goal else {
             return self.conditions & NO_UNIT_FOUND != 0;
         };
@@ -110,6 +115,13 @@ pub(super) struct Guard {
     pub used: bool,
     /// The machine is AIGuardRetaliateMachine (state AI_GUARD_RETALIATE).
     pub retaliate: bool,
+    /// The machine is AITNGuardMachine (state AI_GUARD_TUNNEL_NETWORK).
+    #[serde(default)]
+    pub tunnel: bool,
+    /// AITNGuardInnerState::m_scanForEnemy: one scan per machine. The original never
+    /// initializes it; a fresh machine is taken to allow the scan.
+    #[serde(default)]
+    scan_for_enemy: bool,
 }
 impl Guard {
     pub(super) fn new() -> Self {
@@ -133,6 +145,8 @@ impl Guard {
             ret: MoveState::default(),
             used: false,
             retaliate: false,
+            tunnel: false,
+            scan_for_enemy: false,
         }
     }
     pub(super) fn set_target(&mut self, kind: u8) {
@@ -167,7 +181,7 @@ impl Guard {
             self.nemesis.unwrap_or(u32::MAX),
             u32::from(self.mode),
             u32::from(self.attack_live),
-            u32::from(self.retaliate),
+            u32::from(self.retaliate) | u32::from(self.tunnel) << 1,
             self.next_return_scan,
             self.next_enemy_scan,
             self.exit.give_up_frame,
@@ -231,6 +245,40 @@ fn retaliate_machine() -> Machine {
     .unwrap()
 }
 
+/// AITNGuardMachine's state graph (RETURN is the default state).
+fn tunnel_machine() -> Machine {
+    let attacked = || {
+        vec![Transition {
+            condition: ATTACKED,
+            destination: AGGRESSOR,
+        }]
+    };
+    let state = |id, success, failure, transitions| Definition {
+        id,
+        success,
+        failure,
+        transitions,
+    };
+    Machine::new(vec![
+        state(RETURN, IDLE, INNER, attacked()),
+        state(IDLE, INNER, RETURN, vec![]),
+        state(INNER, OUTER, OUTER, attacked()),
+        state(OUTER, GET_CRATE, GET_CRATE, vec![]),
+        state(GET_CRATE, RETURN, RETURN, vec![]),
+        state(AGGRESSOR, RETURN, RETURN, vec![]),
+    ])
+    .unwrap()
+}
+
+/// `TunnelNetworkExitConditions`: the attack ends only once the chase time is up.
+fn tunnel_exit(give_up_frame: u32) -> Exit {
+    Exit {
+        conditions: TUNNEL_TIMER,
+        give_up_frame,
+        ..Exit::default()
+    }
+}
+
 impl<W: World> Bound<'_, '_, W> {
     /// `AIGuardRetaliateState::onEnter`: guard the goal position against the goal
     /// object, starting in the default (aggressor) state.
@@ -277,6 +325,28 @@ impl<W: World> Bound<'_, '_, W> {
         }
         self.run_nest(Nest::Guard, |m, b| m.set(RETURN, now, b).unwrap())
     }
+    /// `AITunnelNetworkGuardState::onEnter`: as the guard state, with AITNGuardMachine.
+    pub(super) fn tunnel_guard_enter(&mut self) -> i32 {
+        let now = self.world.now();
+        let g = &mut self.ai.guard;
+        g.machine = Some(tunnel_machine());
+        g.retaliate = false;
+        g.tunnel = true;
+        g.scan_for_enemy = true;
+        g.nemesis = None;
+        g.goal = None;
+        g.position = g.location;
+        g.machine_area = None;
+        g.machine_object = None;
+        g.guardee = [0.0; 2];
+        g.attack_live = false;
+        g.used = true;
+        let status = self.run_nest(Nest::Guard, |m, b| m.initialize(now, b));
+        if status == sm::FAILURE {
+            return sm::FAILURE;
+        }
+        self.run_nest(Nest::Guard, |m, b| m.set(RETURN, now, b).unwrap())
+    }
     /// `AIGuardState::update`.
     pub(super) fn guard_update(&mut self) -> i32 {
         if self.ai.guard.machine.is_none() {
@@ -292,6 +362,7 @@ impl<W: World> Bound<'_, '_, W> {
             self.ai.guard.machine = None;
         }
         self.ai.guard.retaliate = false;
+        self.ai.guard.tunnel = false;
         self.ai.guard.clear_target();
     }
     /// `findTargetToGuardByID`'s position, else the machine's guard point.
@@ -367,6 +438,9 @@ impl<W: World> Bound<'_, '_, W> {
         }
     }
     pub(super) fn guard_state_enter(&mut self, state: u32) -> i32 {
+        if self.ai.guard.tunnel {
+            return self.tunnel_state_enter(state);
+        }
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
         let position = self.guard_center();
@@ -489,6 +563,9 @@ impl<W: World> Bound<'_, '_, W> {
         self.guard_attack_enter(nemesis, exit, false)
     }
     pub(super) fn guard_state_update(&mut self, state: u32) -> i32 {
+        if self.ai.guard.tunnel {
+            return self.tunnel_state_update(state);
+        }
         let now = self.world.now();
         let (inner, data) = (self.adjusted_vision_range(true), self.guard_data());
         match state {
@@ -573,9 +650,17 @@ impl<W: World> Bound<'_, '_, W> {
                     self.attack_exit();
                     self.ai.guard.attack_live = false;
                 }
-                // The inner and aggressor states clear the team's target.
-                if state != OUTER {
+                // The inner and aggressor states clear the team's target (the tunnel
+                // machine's aggressor state only).
+                if state == AGGRESSOR || (state == INNER && !self.ai.guard.tunnel) {
                     set_team_target_object(self.world, self.effects, self.id, None);
+                }
+            }
+            // AITNGuardReturnState is an AIEnterState.
+            RETURN if self.ai.guard.tunnel => {
+                if let Some(m) = self.motion.as_deref_mut() {
+                    self.ai.enter.on_exit(m);
+                    m.mover.ignored_obstacle = 0;
                 }
             }
             RETURN => {
@@ -586,6 +671,265 @@ impl<W: World> Bound<'_, '_, W> {
                 self.ai.guard.ret = st;
             }
             _ => {}
+        }
+    }
+    /// `findBestTunnel`: the owner's tunnel closest to `position` (2D), first wins ties.
+    fn best_tunnel(&self, position: [f32; 3]) -> Option<u32> {
+        let mut best: Option<(u32, f32)> = None;
+        for (tunnel, p) in self.world.tunnels(self.id) {
+            let (dx, dy) = (p[0] - position[0], p[1] - position[1]);
+            let d = dx * dx + dy * dy;
+            if best.is_none_or(|(_, b)| d < b) {
+                best = Some((tunnel, d));
+            }
+        }
+        best.map(|(t, _)| t)
+    }
+    /// `TunnelTracker::getCurNemesis`: a nemesis older than 4 seconds, dead or
+    /// stealthed is forgotten.
+    fn tunnel_nemesis(&mut self) -> Option<u32> {
+        let (nemesis, stamp) = self
+            .effects
+            .tunnel_nemesis
+            .unwrap_or_else(|| self.world.tunnel_nemesis(self.id))?;
+        if stamp + 4 * 30 < self.world.now() || !self.world.nemesis_valid(nemesis) {
+            self.effects.tunnel_nemesis = Some(None);
+            return None;
+        }
+        Some(nemesis)
+    }
+    /// `TunnelTracker::updateNemesis`.
+    fn update_tunnel_nemesis(&mut self, target: Option<u32>) {
+        let now = self.world.now();
+        match (self.tunnel_nemesis(), target) {
+            (None, Some(t)) if self.world.nemesis_kind(t) => {
+                self.effects.tunnel_nemesis = Some(Some((t, now)));
+            }
+            (Some(n), Some(t)) if n == t => self.effects.tunnel_nemesis = Some(Some((n, now))),
+            _ => {}
+        }
+    }
+    /// `AITNGuardMachine::lookForInnerTarget`.
+    fn look_for_tunnel_target(&mut self) -> bool {
+        if self.world.team_attacks_common_target(self.id)
+            && let Some(victim) = team_target_object(self.world, self.effects, self.id)
+        {
+            self.ai.guard.nemesis = Some(victim);
+            return true;
+        }
+        if let Some(nemesis) = self.tunnel_nemesis() {
+            self.ai.guard.nemesis = Some(nemesis);
+            return true;
+        }
+        let scan_rate = self.guard_data().scan_rate;
+        for (tunnel, _) in self.world.tunnels(self.id) {
+            if let Some(victim) = self.world.goal_object_of(tunnel)
+                && self.world.enemies(self.id, victim)
+            {
+                self.ai.guard.nemesis = Some(victim);
+                return true;
+            }
+            if let Some(attacker) = self.world.tunnel_attacker(self.id, tunnel, scan_rate) {
+                self.ai.guard.nemesis = Some(attacker);
+                set_team_target_object(self.world, self.effects, self.id, Some(attacker));
+                self.update_tunnel_nemesis(Some(attacker));
+                return true;
+            }
+        }
+        false
+    }
+    /// Restart the attack state against the machine's goal object.
+    fn tunnel_attack_restart(&mut self) -> i32 {
+        self.ai.guard.attack_live = true;
+        let exit = self.ai.guard.exit.clone();
+        self.attack_enter(Some(&exit), false)
+    }
+    /// The AITNGuard states' onEnter.
+    fn tunnel_state_enter(&mut self, state: u32) -> i32 {
+        let now = self.world.now();
+        let data = self.guard_data();
+        match state {
+            INNER | OUTER | AGGRESSOR => {
+                if state == OUTER && self.ai.guard.mode == WITHOUT_PURSUIT {
+                    return sm::SUCCESS;
+                }
+                if state == AGGRESSOR
+                    && let Some(source) = self.world.last_damage_source(self.id)
+                {
+                    self.ai.guard.nemesis = Some(source);
+                }
+                let Some(nemesis) = self.nemesis() else {
+                    return sm::SUCCESS; // unexpected NULL nemesis
+                };
+                if state == AGGRESSOR {
+                    self.update_tunnel_nemesis(Some(nemesis));
+                }
+                let exit = tunnel_exit(now.wrapping_add(data.chase_frames));
+                if self.world.contained(self.id) {
+                    // A rider (DISABLED_HELD) cannot act on the attack it starts; it
+                    // waits inside until the chase time is up or the victim is gone.
+                    self.ai.guard.exit = exit;
+                    self.ai.goal_object = Some(nemesis);
+                    self.ai.guard.attack_live = false;
+                    return sm::CONTINUE;
+                }
+                self.guard_attack_enter(nemesis, exit, state == AGGRESSOR)
+            }
+            RETURN => {
+                self.ai.guard.next_return_scan =
+                    now.wrapping_add(self.rng.int(0, data.return_scan_rate as i32) as u32);
+                if self.world.contained(self.id) {
+                    return sm::SUCCESS;
+                }
+                if let Some(victim) = team_target_object(self.world, self.effects, self.id) {
+                    self.ai.guard.nemesis = Some(victim);
+                    return sm::FAILURE; // fail to return goes to the inner attack state
+                }
+                let position = self.world.facts(self.id).map_or([0.0; 3], |f| f.position);
+                let Some(tunnel) = self.best_tunnel(position) else {
+                    return sm::FAILURE;
+                };
+                // The machine's goal, and friend_setGoalObject's outer goal.
+                self.ai.goal_object = Some(tunnel);
+                self.ai.guard.goal = Some(tunnel);
+                self.enter_container()
+            }
+            IDLE => {
+                self.ai.guard.next_enemy_scan =
+                    now.wrapping_add(self.rng.int(0, data.scan_rate as i32) as u32);
+                self.ai.guard.goal = None;
+                sm::CONTINUE
+            }
+            // AITNGuardPickUpCrateState::onEnter: no crate to pick up.
+            _ => sm::SUCCESS,
+        }
+    }
+    /// The AITNGuard states' update.
+    fn tunnel_state_update(&mut self, state: u32) -> i32 {
+        let now = self.world.now();
+        let data = self.guard_data();
+        if matches!(state, INNER | OUTER | AGGRESSOR)
+            && !self.ai.guard.attack_live
+            && self.world.contained(self.id)
+        {
+            let goal = self.ai.goal_object.filter(|&g| self.world.exists(g));
+            let expired = self.ai.guard.exit.should_exit(now, None, [0.0; 3]);
+            return if expired || goal.is_none_or(|g| self.world.effectively_dead(g)) {
+                sm::SUCCESS
+            } else {
+                sm::CONTINUE
+            };
+        }
+        match state {
+            INNER => {
+                let team_victim = team_target_object(self.world, self.effects, self.id);
+                match self.nemesis() {
+                    None => {
+                        let found = team_victim.or_else(|| self.tunnel_nemesis());
+                        if let Some(nemesis) = found {
+                            self.ai.guard.nemesis = Some(nemesis);
+                            self.ai.guard.exit.give_up_frame = now.wrapping_add(data.chase_frames);
+                            return sm::CONTINUE;
+                        }
+                        if self.ai.guard.scan_for_enemy {
+                            self.ai.guard.scan_for_enemy = false; // we just do 1 scan
+                            let range = self.adjusted_vision_range(true);
+                            let position =
+                                self.world.facts(self.id).map_or([0.0; 3], |f| f.position);
+                            if let Some(nemesis) = self
+                                .world
+                                .guard_target(self.id, position, range, false, None, false)
+                            {
+                                if self.ai.guard.attack_live {
+                                    self.attack_exit();
+                                }
+                                self.ai.goal_object = Some(nemesis);
+                                self.update_tunnel_nemesis(Some(nemesis));
+                                return self.tunnel_attack_restart();
+                            }
+                        }
+                    }
+                    Some(nemesis) => {
+                        if let Some(victim) = team_victim.filter(|&v| v != nemesis) {
+                            self.update_tunnel_nemesis(Some(nemesis));
+                            self.ai.guard.nemesis = Some(victim);
+                        }
+                    }
+                }
+                if !self.ai.guard.attack_live {
+                    return sm::SUCCESS;
+                }
+                let exit = self.ai.guard.exit.clone();
+                self.attack_update(Some(&exit))
+            }
+            OUTER => {
+                if !self.ai.guard.attack_live {
+                    return sm::SUCCESS;
+                }
+                let goal = self.ai.goal_object.filter(|&g| self.world.exists(g));
+                if goal.is_none() {
+                    let nemesis = self.nemesis();
+                    if nemesis.is_none() && self.world.team_attacks_common_target(self.id) {
+                        self.ai.goal_object = team_target_object(self.world, self.effects, self.id);
+                        return self.tunnel_attack_restart();
+                    }
+                }
+                let exit = self.ai.guard.exit.clone();
+                self.attack_update(Some(&exit))
+            }
+            AGGRESSOR => {
+                if !self.ai.guard.attack_live {
+                    return sm::SUCCESS;
+                }
+                if self.attack.snapshot().machine.current == Some(crate::attack::FIRE) {
+                    let nemesis = self.nemesis();
+                    self.update_tunnel_nemesis(nemesis);
+                }
+                let exit = self.ai.guard.exit.clone();
+                self.attack_update(Some(&exit))
+            }
+            RETURN => {
+                let found = team_target_object(self.world, self.effects, self.id)
+                    .or_else(|| self.tunnel_nemesis());
+                if let Some(nemesis) = found {
+                    self.ai.guard.nemesis = Some(nemesis);
+                    return sm::FAILURE; // fail to return goes to the inner attack state
+                }
+                match self.update_enter() {
+                    sm::CONTINUE => sm::CONTINUE,
+                    _ => sm::SUCCESS,
+                }
+            }
+            IDLE => {
+                if now < self.ai.guard.next_enemy_scan {
+                    return (self.ai.guard.next_enemy_scan - now) as i32;
+                }
+                self.ai.guard.next_enemy_scan = now.wrapping_add(data.scan_rate);
+                self.ai.guard.goal = None;
+                let sleep = (self.ai.guard.next_enemy_scan - now) as i32;
+                let contained = self.world.contained(self.id);
+                if self.look_for_tunnel_target() {
+                    let Some(nemesis) = self.nemesis() else {
+                        return sm::CONTINUE;
+                    };
+                    if contained {
+                        // Leave by the tunnel closest to the nemesis (never busy).
+                        let at = self.world.facts(nemesis).map_or([0.0; 3], |f| f.position);
+                        let Some(tunnel) = self.best_tunnel(at) else {
+                            return sm::FAILURE;
+                        };
+                        self.effects.exit_in_a_hurry = Some(tunnel);
+                        return sm::CONTINUE;
+                    }
+                    return sm::SUCCESS; // to the inner attack state
+                }
+                let position = self.world.facts(self.id).map_or([0.0; 3], |f| f.position);
+                if !contained && self.best_tunnel(position).is_some() {
+                    return sm::FAILURE; // return to a tunnel and enter it
+                }
+                sleep
+            }
+            _ => sm::SUCCESS,
         }
     }
     /// The guard machine's transition conditions.

@@ -207,8 +207,8 @@ fn usa_ai_fights_the_usa_ai() {
     }));
 }
 
-/// Two stock GLA AIs build up and raid each other for 48,000 frames: both Command
-/// Centers stand, damaged. The outcome moves with
+/// Two stock GLA AIs build up and raid each other for 48,000 frames: player 2 loses
+/// its Command Center and player 1's stands, damaged. The outcome moves with
 /// any change to combat; re-pin it from the current match when it does.
 #[test]
 fn gla_ai_fights_the_gla_ai() {
@@ -217,8 +217,8 @@ fn gla_ai_fights_the_gla_ai() {
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionGLA", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
         "expect": [
-            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 2517.7637, "score": 139319},
-            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "GLACommandCenter", "player": 2, "health": 2790.7734, "score": 127399},
+            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 4831.612, "score": 148318},
+            {"tick": 48000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
         ],
     }));
 }
@@ -266,6 +266,19 @@ fn faction_plays_the_usa_ai(
     usa: Option<(f32, i64, u32)>,
     winner: Option<u32>,
 ) {
+    faction_plays_the_usa_ai_at("medium", template, center, faction, usa, winner);
+}
+
+/// The same at a lobby difficulty for both AIs; the Hard scripts add the GLA's GPS
+/// Scrambler and Sneak Attack.
+fn faction_plays_the_usa_ai_at(
+    difficulty: &str,
+    template: &str,
+    center: &str,
+    faction: Option<(f32, i64, u32)>,
+    usa: Option<(f32, i64, u32)>,
+    winner: Option<u32>,
+) {
     let stands = |object: u32, player: u32, unit: &str, side: Option<(f32, i64, u32)>| {
         let mut e = match side {
             Some((health, score, powers)) => {
@@ -275,7 +288,7 @@ fn faction_plays_the_usa_ai(
                 json!({"tick": 48000, "object": object, "see": "This side lost its Command Center", "removed": true})
             }
         };
-        if let Some(w) = winner.filter(|_| side.is_some()) {
+        if let Some(w) = winner {
             e["winner"] = w.into();
         }
         e
@@ -283,12 +296,50 @@ fn faction_plays_the_usa_ai(
     play(json!({
         "map_objects": true,
         "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": template, "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": template, "start": 1, "ai": true, "difficulty": difficulty},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true, "difficulty": difficulty}]},
         "expect": [
             stands(147, 1, center, faction),
             stands(148, 2, "AmericaCommandCenter", usa),
         ],
     }));
+}
+
+#[test]
+fn hard_gla_plays_the_hard_usa_ai() {
+    faction_plays_the_usa_ai_at(
+        "hard",
+        "FactionGLA",
+        "GLACommandCenter",
+        Some((591.32764, 177798, 25)),
+        Some((5000.0, 200900, 36)),
+        None,
+    );
+}
+
+#[test]
+fn hard_china_tank_general_plays_the_hard_usa_ai() {
+    faction_plays_the_usa_ai_at(
+        "hard",
+        "FactionChinaTankGeneral",
+        "Tank_ChinaCommandCenter",
+        None,
+        None,
+        None,
+    );
+}
+
+#[test]
+fn hard_gla_stealth_general_plays_the_hard_usa_ai() {
+    faction_plays_the_usa_ai_at(
+        "hard",
+        "FactionGLAStealthGeneral",
+        "Slth_GLACommandCenter",
+        Some((3443.502, 135062, 16)),
+        Some((5000.0, 182025, 34)),
+        None,
+    );
 }
 
 #[test]
@@ -383,8 +434,8 @@ fn gla_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLA",
         "GLACommandCenter",
-        Some((1194.7759, 146475, 7)),
-        None,
+        Some((2564.0, 134957, 7)),
+        Some((5000.0, 143825, 33)),
         None,
     );
 }
@@ -394,7 +445,7 @@ fn gla_toxin_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLAToxinGeneral",
         "Chem_GLACommandCenter",
-        Some((5000.0, 150143, 2)),
+        Some((5000.0, 161724, 3)),
         None,
         Some(1),
     );
@@ -406,7 +457,7 @@ fn gla_demolition_general_plays_the_usa_ai() {
         "FactionGLADemolitionGeneral",
         "Demo_GLACommandCenter",
         None,
-        Some((1871.097, 147625, 35)),
+        Some((5000.0, 154975, 36)),
         None,
     );
 }

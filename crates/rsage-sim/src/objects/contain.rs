@@ -244,8 +244,55 @@ impl World {
         if !Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()) {
             return id;
         }
-        let player = o.actor.player;
-        self.objects()
+        self.player_tunnels(o.actor.player)
+            .first()
+            .copied()
+            .unwrap_or(id)
+    }
+    /// TunnelTracker::getCurNemesis's target checks: alive and not stealthed and
+    /// undetected unless disguised.
+    pub(super) fn nemesis_valid(&self, target: u32) -> bool {
+        self.object(target).is_some_and(|o| {
+            !(self.stealthed_undetected(target) && o.disguise.is_none())
+                && !Self::effectively_dead(o)
+        })
+    }
+    /// TunnelTracker::updateNemesis's target kinds.
+    pub(super) fn nemesis_kind(&self, target: u32) -> bool {
+        self.object(target).is_some_and(|o| {
+            let t = &self.templates[o.template];
+            ["VEHICLE", "STRUCTURE", "INFANTRY", "AIRCRAFT"]
+                .iter()
+                .any(|k| t.is_kind_of(k))
+        })
+    }
+    /// `TunnelTracker::getCurNemesis`: forgotten after 4 seconds, or once dead or
+    /// stealthed.
+    fn cur_tunnel_nemesis(&mut self, player: u32) -> Option<u32> {
+        let &(nemesis, stamp) = self.tunnel_nemesis.get(&player)?;
+        if stamp + 4 * 30 < self.tick || !self.nemesis_valid(nemesis) {
+            self.tunnel_nemesis.remove(&player);
+            return None;
+        }
+        Some(nemesis)
+    }
+    /// `TunnelTracker::updateNemesis`: a new nemesis when there is none, else the
+    /// current one's timestamp is refreshed.
+    pub(super) fn update_tunnel_nemesis(&mut self, player: u32, target: u32) {
+        match self.cur_tunnel_nemesis(player) {
+            None if self.nemesis_kind(target) => {
+                self.tunnel_nemesis.insert(player, (target, self.tick));
+            }
+            Some(n) if n == target => {
+                self.tunnel_nemesis.insert(player, (n, self.tick));
+            }
+            _ => {}
+        }
+    }
+    /// The player's TunnelTracker `m_tunnelIDs`: their living built tunnels, by ID.
+    pub(super) fn player_tunnels(&self, player: u32) -> Vec<u32> {
+        let mut tunnels: Vec<u32> = self
+            .objects()
             .filter(|t| {
                 t.actor.player == player
                     && Self::transport_data_of(t).is_some_and(|d| d.tunnel.is_some())
@@ -255,8 +302,9 @@ impl World {
                     && !self.pending_destroy.contains(&t.actor.id)
             })
             .map(|t| t.actor.id)
-            .min()
-            .unwrap_or(id)
+            .collect();
+        tunnels.sort_unstable();
+        tunnels
     }
     /// `TunnelContain::onDie` -> `TunnelTracker::onTunnelDestroyed`: the last tunnel takes
     /// its riders with it; otherwise they move to a remaining tunnel.
@@ -326,7 +374,7 @@ impl World {
         }
     }
     /// `TunnelContain::onRemoving` and `scatterToNearbyPosition`, leaving by `container`.
-    fn tunnel_exit(&mut self, container: u32, rider: u32) {
+    pub(super) fn tunnel_exit(&mut self, container: u32, rider: u32) {
         let Some(primary) = self.object(rider).and_then(|o| o.contained_by) else {
             return;
         };
@@ -912,6 +960,16 @@ impl World {
                     o.max_health / frames
                 };
                 self.heal_object(ri, amount, id);
+            }
+            // An enemy that hit this tunnel within the last second becomes the nemesis.
+            let o = self.objects[index].as_ref().unwrap();
+            if let Some(source) = o.last_damage_source
+                && o.last_damage_frame + 30 > now
+                && let Some(attacker) = self.object(source)
+                && self.hostile(o, attacker)
+            {
+                let player = o.actor.player;
+                self.update_tunnel_nemesis(player, source);
             }
             return SLEEP_NONE;
         }

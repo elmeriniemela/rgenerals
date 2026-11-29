@@ -6,7 +6,7 @@ use crate::scripts::Engine;
 use crate::special_power::Target;
 
 /// COMMAND_OPTION_NEED_OBJECT_TARGET.
-const NEED_OBJECT_TARGET: [&str; 3] = [
+pub(super) const NEED_OBJECT_TARGET: [&str; 3] = [
     "NEED_TARGET_ENEMY_OBJECT",
     "NEED_TARGET_NEUTRAL_OBJECT",
     "NEED_TARGET_ALLY_OBJECT",
@@ -150,16 +150,105 @@ impl World {
                 }
                 scan_frames
             }
+            // huntWeapon: hunt while idle, the button's slot locked till the weapon is
+            // empty or the attack done.
             "SWITCH_WEAPON" | "FIRE_WEAPON" => {
-                self.boundary(id, "command button hunt: weapon hunts not ported");
-                SLEEP_FOREVER
+                if idle {
+                    self.hunt_order(id, CommandSource::Ai);
+                }
+                self.set_weapon_lock(index, button.weapon_slot, false);
+                SLEEP_NONE
             }
+            // huntEnter: only while idle, enter the first valid victim (aiEnter).
             kind if ENTER.contains(&kind) => {
-                self.boundary(id, "command button hunt: enter hunts not ported");
-                SLEEP_FOREVER
+                if !idle {
+                    return scan_frames;
+                }
+                if let Some(victim) = self.scan_enter_target(index, kind, scan_range) {
+                    let o = self.object(id).unwrap();
+                    let mobile = self.is_mobile(o);
+                    if !o.disabled(self.tick) {
+                        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                            ai.enter_object(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                victim,
+                                mobile,
+                                CommandSource::Ai,
+                            )
+                        });
+                    }
+                }
+                scan_frames
             }
             _ => SLEEP_FOREVER,
         }
+    }
+    /// `CommandButtonHuntUpdate::scanClosestTarget` for an enter button: the nearest
+    /// live, not undetected-stealthed enemy (a neutral for a car bomb) within
+    /// ScanRange that canHijackVehicle, canSabotageBuilding or
+    /// canConvertObjectToCarBomb accepts. A computer player's action is never
+    /// shrouded (isObjectShroudedForAction); a human's hunting unit is not checked.
+    fn scan_enter_target(&self, index: usize, kind: &str, scan_range: f32) -> Option<u32> {
+        let me = self.objects[index].as_ref().unwrap();
+        let id = me.actor.id;
+        let partition = self.partition.as_ref()?;
+        let mut found = partition.in_range(me.position, scan_range, |other| {
+            let p = self.object(other)?.position;
+            Some((p[0] - me.position[0]).powi(2) + (p[1] - me.position[1]).powi(2))
+        });
+        found.retain(|&(other, _)| other != id);
+        found.reverse();
+        found.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let relationship = if kind == "CONVERT_TO_CARBOMB" {
+            crate::players::Relationship::Neutral
+        } else {
+            crate::players::Relationship::Enemies
+        };
+        found.into_iter().map(|(other, _)| other).find(|&other| {
+            let o = self.object(other).unwrap();
+            let t = &self.templates[o.template];
+            let enemies = self.hostile(me, o);
+            !Self::effectively_dead(o)
+                && self.off_map(o.position) == self.off_map(me.position)
+                && !self.stealthed_undetected(other)
+                && self.player_relationship(me.actor.player, o.actor.player) == relationship
+                && match kind {
+                    "HIJACK_VEHICLE" => {
+                        enemies
+                            && t.is_kind_of("VEHICLE")
+                            && !t.is_kind_of("AIRCRAFT")
+                            && !t.is_kind_of("DRONE")
+                            && self.would_like_to_collide_as(me, o, |k| {
+                                matches!(k, payload::CrateKind::Hijack)
+                            })
+                    }
+                    "SABOTAGE_BUILDING" => {
+                        enemies
+                            && self.would_like_to_collide_as(me, o, |k| {
+                                matches!(k, payload::CrateKind::Sabotage { .. })
+                            })
+                    }
+                    _ => self.would_like_to_collide_as(me, o, |k| {
+                        matches!(k, payload::CrateKind::CarBomb)
+                    }),
+                }
+        })
+    }
+    /// A collide module of the kind that would like to collide with `other`.
+    fn would_like_to_collide_as(
+        &self,
+        me: &Object,
+        other: &Object,
+        kind: impl Fn(&payload::CrateKind) -> bool,
+    ) -> bool {
+        me.modules.iter().any(|m| match m {
+            ModuleData::Crate { data, .. } => kind(&data.kind) && self.crate_valid(me, data, other),
+            _ => false,
+        })
     }
     /// `CommandButtonHuntUpdate::scanClosestTarget` for an object-target special power:
     /// live, not undetected-stealthed enemies (any owner but its own and allies' for a

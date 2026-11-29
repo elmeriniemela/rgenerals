@@ -495,12 +495,13 @@ impl World {
         // isPossibleToMakeUnit (the command set).
         let computer = self.ai_index(player).is_some();
         let checked = !rebuild && !computer;
+        // buildObjectNow's isPossibleToMakeUnit and construct's canMakeUnit return NULL
+        // quietly: a rebuild hole's plain GLA Worker cannot build a general's
+        // structures, so the AI's base building tries again later.
         if !rebuild && !c.specs[builder].allowed.iter().any(|n| n == unit) {
-            self.boundary(id, "construction: cannot make template");
             return None;
         }
         if checked && !spec.buildable {
-            self.boundary(id, "construction: cannot make template");
             return None;
         }
         if !self.templates[template].is_kind_of("STRUCTURE")

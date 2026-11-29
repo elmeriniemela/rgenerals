@@ -395,6 +395,38 @@ fn script_presses_a_battle_plan_button() {
     }));
 }
 
+/// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE, as the Tank general's "China
+/// Frenzy Fire" script uses it: the default team's Command Center, the Frenzy's
+/// source, fires it at the own Battlemaster nearest the team's center
+/// (doTeamUseCommandButtonOnNearestObjectType), forced past its science and
+/// readiness. The far Battlemaster is left out.
+#[test]
+fn script_fires_frenzy_at_the_nearest_battlemaster() {
+    let script = json!({
+        "name": "China Frenzy Fire", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_use_command_button_on_nearest_type", "team": "teamplayer0",
+            "ability": "Command_Frenzy", "object_type": "Tank_ChinaTankBattleMaster"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChinaTankGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "Tank_ChinaTankBattleMaster", [1100.0, 700.0, 0.0]],
+            [901, 1, "Tank_ChinaTankBattleMaster", [1900.0, 1100.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 150, "object": 900, "see": "The near Battlemaster is frenzied", "bonuses": ["VETERAN", "FRENZY_ONE"], "powers_used": 1},
+            {"tick": 150, "object": 901, "see": "The far one is not", "bonuses": ["VETERAN"]},
+        ],
+    }));
+}
+
 /// A Strategy Center adopts Hold the Line (double health after the 7 s transition), then
 /// switches through Bombardment and Search and Destroy before returning to Hold the Line.
 #[test]

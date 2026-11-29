@@ -390,6 +390,10 @@ pub enum Action {
     TeamHunt {
         team: String,
     },
+    /// TEAM_GUARD_IN_TUNNEL_NETWORK.
+    TeamGuardInTunnelNetwork {
+        team: String,
+    },
     /// TEAM_ENTER_NAMED: groupEnter into the named unit.
     TeamEnterNamed {
         team: String,
@@ -403,6 +407,13 @@ pub enum Action {
     TeamUseCommandButton {
         team: String,
         ability: String,
+    },
+    /// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE:
+    /// doTeamUseCommandButtonOnNearestObjectType.
+    TeamUseCommandButtonOnNearestType {
+        team: String,
+        ability: String,
+        object_type: String,
     },
     /// TEAM_HUNT_WITH_COMMAND_BUTTON: CommandButtonHuntUpdate's hunt with the button.
     TeamHuntWithButton {

@@ -5,6 +5,68 @@ use super::*;
 use crate::command::{Availability, Button};
 use crate::scripts::Engine;
 
+/// ScriptActions' REALLY_FAR (100000 * MAP_XY_FACTOR).
+const REALLY_FAR: f32 = 100_000.0 * 10.0;
+/// canDoSpecialPowerAtLocation's powers that may not land in water.
+const PARADROPS: &[&str] = &[
+    "SPECIAL_PARADROP_AMERICA",
+    "INFA_SPECIAL_PARADROP_AMERICA",
+    "SPECIAL_CRATE_DROP",
+    "SPECIAL_TANK_PARADROP",
+];
+/// canDoSpecialPowerAtLocation's "damaging" powers, kept out of shrouded areas.
+const DAMAGING: &[&str] = &[
+    "SPECIAL_DAISY_CUTTER",
+    "AIRF_SPECIAL_DAISY_CUTTER",
+    "SPECIAL_PARADROP_AMERICA",
+    "SPECIAL_TANK_PARADROP",
+    "INFA_SPECIAL_PARADROP_AMERICA",
+    "SPECIAL_CARPET_BOMB",
+    "SPECIAL_CHINA_CARPET_BOMB",
+    "SPECIAL_LEAFLET_DROP",
+    "EARLY_SPECIAL_LEAFLET_DROP",
+    "EARLY_SPECIAL_CHINA_CARPET_BOMB",
+    "AIRF_SPECIAL_CARPET_BOMB",
+    "SUPR_SPECIAL_CRUISE_MISSILE",
+    "SPECIAL_CLUSTER_MINES",
+    "NUKE_SPECIAL_CLUSTER_MINES",
+    "SPECIAL_EMP_PULSE",
+    "SPECIAL_CRATE_DROP",
+    "SPECIAL_NAPALM_STRIKE",
+    "SPECIAL_BLACK_MARKET_NUKE",
+    "SPECIAL_ANTHRAX_BOMB",
+    "SPECIAL_TERROR_CELL",
+    "SPECIAL_AMBUSH",
+    "SPECIAL_NEUTRON_MISSILE",
+    "NUKE_SPECIAL_NEUTRON_MISSILE",
+    "SUPW_SPECIAL_NEUTRON_MISSILE",
+    "SPECIAL_SCUD_STORM",
+    "SPECIAL_A10_THUNDERBOLT_STRIKE",
+    "AIRF_SPECIAL_A10_THUNDERBOLT_STRIKE",
+    "SPECIAL_SPECTRE_GUNSHIP",
+    "AIRF_SPECIAL_SPECTRE_GUNSHIP",
+    "SPECIAL_REPAIR_VEHICLES",
+    "EARLY_SPECIAL_REPAIR_VEHICLES",
+    "SPECIAL_GPS_SCRAMBLER",
+    "SLTH_SPECIAL_GPS_SCRAMBLER",
+    "SPECIAL_ARTILLERY_BARRAGE",
+    "SPECIAL_FRENZY",
+    "EARLY_SPECIAL_FRENZY",
+    "SPECIAL_PARTICLE_UPLINK_CANNON",
+    "SUPW_SPECIAL_PARTICLE_UPLINK_CANNON",
+    "LAZR_SPECIAL_PARTICLE_UPLINK_CANNON",
+    "SPECIAL_CLEANUP_AREA",
+    "SPECIAL_SNEAK_ATTACK",
+    "SPECIAL_BATTLESHIP_BOMBARDMENT",
+];
+/// canDoSpecialPowerAtLocation's powers usable anywhere on the map.
+const ANYWHERE: &[&str] = &[
+    "SPECIAL_SPY_SATELLITE",
+    "SPECIAL_RADAR_VAN_SCAN",
+    "SPECIAL_SPY_DRONE",
+    "SPECIAL_HELIX_NAPALM_BOMB",
+];
+
 impl World {
     /// Prepare the stock `CommandButton` definitions once, before simulation.
     pub fn enable_command_buttons(
@@ -367,6 +429,173 @@ impl World {
         };
         for id in self.team_group(instance) {
             self.do_command_button(id, &button);
+        }
+    }
+    /// doTeamUseCommandButtonOnNearestObjectType: the team's source of the button
+    /// picks the enemy, neutral or own object of the type (a template, else each type
+    /// of an object list) nearest the team's center that the button may target, and
+    /// every member presses the button at it.
+    pub(super) fn team_use_command_button_on_nearest_type(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+        object_type: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let group = self.team_group(instance);
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        // getSpecialPowerSourceObject, else getCommandButtonSourceObject.
+        let source = group
+            .iter()
+            .copied()
+            .find(|&id| match &button.special_power {
+                Some(power) => self
+                    .object(id)
+                    .is_some_and(|o| o.special_powers.iter().any(|t| &t.power == power)),
+                None => self.command_set_has_kind(id, &button.command),
+            });
+        let (Some(source), Some(center)) = (source, self.group_center(&group)) else {
+            return;
+        };
+        let player = self.object(source).unwrap().actor.player;
+        let template = self.templates.iter().any(|t| t.name == object_type);
+        let types = if template {
+            vec![object_type.to_owned()]
+        } else {
+            engine.types(object_type)
+        };
+        // Each type's closest object FROM_CENTER_2D within REALLY_FAR; a nearer type's
+        // replaces it.
+        let mut best: Option<(u32, f32)> = None;
+        for name in types {
+            if !self.templates.iter().any(|t| t.name == name) {
+                continue;
+            }
+            let Some(partition) = self.partition.as_ref() else {
+                return;
+            };
+            let distance = |id: u32| {
+                let p = self.object(id)?.position;
+                Some((p[0] - center[0]).powi(2) + (p[1] - center[1]).powi(2))
+            };
+            let found = partition.closest(0, center, REALLY_FAR, distance, |id| {
+                let (Some(o), Some(s)) = (self.object(id), self.object(source)) else {
+                    return false;
+                };
+                // PartitionFilterPlayerAffiliation(ALLOW_ENEMIES | ALLOW_NEUTRAL): any
+                // owner but an ally other than the player itself.
+                (o.actor.player == player
+                    || self.player_relationship(player, o.actor.player)
+                        != crate::players::Relationship::Allies)
+                    && self.templates[o.template].name == name
+                    && self.command_button_valid_on(source, &button, id)
+                    && self.off_map(o.position) == self.off_map(s.position)
+            });
+            if let Some(id) = found {
+                let d = distance(id).unwrap();
+                if best.is_none_or(|(_, b)| d < b) {
+                    best = Some((id, d));
+                }
+            }
+        }
+        // With no target the stock buttons' special powers do nothing (OCLSpecialPower
+        // and SpecialAbility::doSpecialPowerAtObject return on a null object).
+        let Some((target, _)) = best else { return };
+        for id in group {
+            self.do_command_button_at_object(id, &button, target);
+        }
+    }
+    /// Whether the object's command set holds a button of the command kind.
+    fn command_set_has_kind(&self, id: u32, command: &str) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let sets = &self.retained.command_sets;
+        match &o.command_set_override {
+            Some(set) => sets.named.get(set),
+            None => sets.templates.get(&self.templates[o.template].name),
+        }
+        .is_some_and(|set| {
+            set.iter().any(|b| {
+                self.retained
+                    .command_buttons
+                    .get(b)
+                    .is_some_and(|b| b.command == command)
+            })
+        })
+    }
+    /// `CommandButton::isValidToUseOn(source, target, NULL, CMD_FROM_SCRIPT)` for a
+    /// special power button: canDoSpecialPowerAtObject for an object-target button,
+    /// canDoSpecialPowerAtLocation at the target's position for a position one,
+    /// without the source requirements.
+    fn command_button_valid_on(&self, source: u32, button: &Button, target: u32) -> bool {
+        let Some(power) = &button.special_power else {
+            return false;
+        };
+        if button.upgrade.is_some() {
+            return false;
+        }
+        if button_hunt::NEED_OBJECT_TARGET
+            .iter()
+            .any(|o| button.has_option(o))
+        {
+            return self.can_do_ability_at(source, power, target);
+        }
+        if button.has_option("NEED_TARGET_POS") {
+            let at = self.object(target).unwrap().position;
+            return self.can_do_special_power_at_location(source, power, at);
+        }
+        false
+    }
+    /// `ActionManager::canDoSpecialPowerAtLocation` without the source requirements:
+    /// the source has the module, paradrops avoid water, damaging powers need an
+    /// unshrouded spot and the anywhere powers one on the map.
+    fn can_do_special_power_at_location(&self, source: u32, power: &str, at: [f32; 3]) -> bool {
+        if !self
+            .object(source)
+            .is_some_and(|o| o.special_powers.iter().any(|t| t.power == power))
+        {
+            return false;
+        }
+        let kind = self.power_kind(power);
+        if PARADROPS.contains(&kind) && self.underwater(at) {
+            return false;
+        }
+        let player = self.object(source).unwrap().actor.player;
+        if DAMAGING.contains(&kind) {
+            return self.shroud_status(player, [at[0], at[1]])
+                != Some(crate::shroud::Status::Shrouded);
+        }
+        if ANYWHERE.contains(&kind) {
+            return !self.off_map(at);
+        }
+        kind == "SPECIAL_LAUNCH_BAIKONUR_ROCKET"
+    }
+    /// `Object::doCommandButtonAtObject` with CMD_FROM_SCRIPT for a special power
+    /// button: doSpecialPowerAtObject, forced; members without the power do nothing.
+    fn do_command_button_at_object(&mut self, id: u32, button: &Button, target: u32) {
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        if o.disabled(self.tick) {
+            return;
+        }
+        match (button.command.as_str(), &button.special_power) {
+            ("SPECIAL_POWER", Some(power)) => {
+                let power = power.clone();
+                self.do_special_power(
+                    id,
+                    &power,
+                    crate::special_power::Target::Object(target),
+                    true,
+                );
+            }
+            _ => self.boundary(id, "command button at object: kind not ported"),
         }
     }
     /// `Object::doCommandButton` with CMD_FROM_SCRIPT for the button kinds that have no

@@ -71,8 +71,9 @@ impl World {
         Some(transform)
     }
     /// `ObjectCreationList::create(ocl, source, NULL)`.
-    pub(super) fn create_ocl(&mut self, name: &str, source: u32) {
-        self.create_nuggets(name, source, None, 0);
+    /// Returns the first object a nugget created (`theFirstObject`).
+    pub(super) fn create_ocl(&mut self, name: &str, source: u32) -> Option<u32> {
+        self.create_nuggets(name, source, None, 0)
     }
     /// `ObjectCreationList::create(ocl, source, source, lifetimeFrames)`: a nonzero
     /// lifetime overrides the created objects' LifetimeUpdate range.
@@ -97,14 +98,18 @@ impl World {
         source: u32,
         at: Option<([f32; 3], [f32; 3], f32)>,
         lifetime: u32,
-    ) {
+    ) -> Option<u32> {
         let Some(list) = self.retained.ocls.get(name).cloned() else {
             self.boundary(source, "ocl: list not prepared by the host");
-            return;
+            return None;
         };
+        let mut first = None;
         for nugget in &list.nuggets {
             match nugget {
-                Nugget::Generic(g) => self.create_generic(g, source, at.map(|a| a.0), lifetime),
+                Nugget::Generic(g) => {
+                    let created = self.create_generic(g, source, at.map(|a| a.0), lifetime);
+                    first = first.or(created);
+                }
                 Nugget::DeliverPayload(d) => {
                     let origin = self.object(source).map_or([0.0; 3], |o| o.position);
                     let (primary, secondary) = at.map_or((origin, origin), |a| (a.0, a.1));
@@ -149,6 +154,7 @@ impl World {
                 }
             }
         }
+        first
     }
     /// `AttackNugget::create`: an AI source locks the slot temporarily and attacks the
     /// position with at most `shots` shots.
@@ -163,10 +169,14 @@ impl World {
         self.attack_position_order(source, position, CommandSource::Ai);
         self.set_max_shots_for_group(&[source], shots);
     }
-    fn create_generic(&mut self, g: &Generic, source: u32, at: Option<[f32; 3]>, lifetime: u32) {
-        let Some((mut mtx, orientation)) = self.transform_of(source) else {
-            return;
-        };
+    fn create_generic(
+        &mut self,
+        g: &Generic,
+        source: u32,
+        at: Option<[f32; 3]>,
+        lifetime: u32,
+    ) -> Option<u32> {
+        let (mut mtx, orientation) = self.transform_of(source)?;
         let o = self.object(source).unwrap();
         let (player, mut position, template) = (o.actor.player, o.position, o.template);
         if let Some(at) = at {
@@ -180,14 +190,14 @@ impl World {
                 .as_ref()
                 .map_or(-1.0, |d| d.gravity);
             if position[2] - self.ground_height(position[0], position[1]) > -9.0 * gravity {
-                return;
+                return None;
             }
         }
         if g.names.is_empty() {
-            return;
+            return None;
         }
         if g.requires_live_player && self.dead_players.contains(&player) {
-            return; // no useful objects for dead players
+            return None; // no useful objects for dead players
         }
         // The container exists before its contents; only a ParachuteContain is ported.
         let container = g.put_in_container.as_ref().and_then(|name| {
@@ -204,6 +214,7 @@ impl World {
             self.objects[index].as_mut().unwrap().producer = source;
             Some(id)
         });
+        let mut first = container;
         for _ in 0..g.count {
             let pick = self.random.logic.int(0, g.names.len() as i32 - 1) as usize;
             let unit = if g.names_are_objects {
@@ -229,6 +240,7 @@ impl World {
                 self.boundary(source, "ocl: created template is not available");
                 continue;
             };
+            first = first.or(Some(id));
             self.register_spawned(id)
                 .expect("registration of an OCL object");
             // `ObjectCreationList`: a created slave serves its source.
@@ -301,6 +313,7 @@ impl World {
                 lifetime,
             );
         }
+        first
     }
     pub(super) fn lifetime_handle(&self, id: u32) -> Option<Handle> {
         let o = self.object(id)?;
@@ -394,11 +407,24 @@ impl World {
             if self
                 .object(id)
                 .is_some_and(|o| self.templates[o.template].is_kind_of("STRUCTURE"))
+                && let Some(entry) = self.partition.as_ref().and_then(|p| p.entry(id))
             {
-                self.boundary(
-                    source,
-                    "ocl: LIKE_EXISTING structure flattening and pathfind stamp not ported",
-                );
+                // The Sneak Attack bypasses DozerAI::build: flatten the terrain under it,
+                // drop it to the flattened height at `pos`, then add it to the pathfind map.
+                let (angle, geometry) = (entry.angle, entry.geometry);
+                let at = self.object(id).unwrap().position;
+                let terrain = Arc::make_mut(self.terrain.as_mut().unwrap());
+                terrain
+                    .flatten(at, angle, geometry)
+                    .expect("validated terrain flattening");
+                if let Some(finder) = self.pathfinder.as_mut() {
+                    finder.set_terrain(self.terrain.as_ref().unwrap().clone());
+                }
+                let z = self.ground_height(pos[0], pos[1]);
+                self.set_position(id, [at[0], at[1], z])
+                    .expect("bounded OCL position");
+                let index = self.index(id).unwrap();
+                self.classify_footprint(index, true);
             }
         }
         if g.disposition & data::ON_GROUND_ALIGNED != 0 {

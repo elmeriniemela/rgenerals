@@ -406,7 +406,9 @@ impl World {
                 Effect::ArmorSet => {
                     self.set_armor_set_flag(index, crate::armor::ARMORSET_PLAYER_UPGRADE, true)
                 }
-                Effect::ObjectCreation { ocl } => self.create_ocl(&ocl, id),
+                Effect::ObjectCreation { ocl } => {
+                    self.create_ocl(&ocl, id);
+                }
                 Effect::UnpausePower { power } => {
                     let now = self.tick;
                     let o = self.objects[index].as_mut().unwrap();
