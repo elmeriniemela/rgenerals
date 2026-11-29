@@ -266,9 +266,10 @@ when the team group is idle, further steps run in the same frame while it stays 
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
 SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL holds its step (m_dontAdvanceInstruction)
 until every team member with the button has its special power ready. Not ported:
-TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE, whose stock targets (Disguise, GPS
-Scrambler, Frenzy) are unported, and TEAM_GUARD_IN_TUNNEL_NETWORK, which needs
-TunnelContain. Ported sequence actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
+TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE (the GLA Bomb Truck's disguise, the
+China Frenzy and the Hard AI's GPS Scrambler, whose powers are ported) and
+TEAM_GUARD_IN_TUNNEL_NETWORK; the normal-difficulty matches never reach their
+scripts. Ported sequence actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
 sorts the members other than transports by TransportSlotCount and the transports by
 slot capacity, both largest first, and gives each member the first transport with room;
 riders already inside and whether the member may enter are not considered, so in a
@@ -335,10 +336,15 @@ assault complements the later recovery coverage below.
 
 `skirmish::usa_ai_fights_the_usa_ai` supplies local integration evidence under
 sustained opposition: a capture team takes an oil derrick, and the other AI loses
-its first Strategy Center site and starting dozer and trains another dozer. The
-match's winner is not pinned: on Tournament Desert with seed 1 it currently runs
-past 108,000 frames without a winner, and small numeric changes move the outcome. It
-rejects unsupported boundaries except the documented pathfinder undefined reads.
+its first Strategy Center site and starting dozer and trains another dozer, and
+player 2 wins by 48,000 frames. Small numeric changes move the outcome, so it is
+re-pinned from the current match. It rejects every unsupported boundary. The China
+and GLA mirrors, China against the GLA, and each faction and general against the
+USA AI run the same 48,000 frames (`skirmish::*_fights_*`, `*_plays_the_usa_ai`);
+the latter pin each standing Command Center's health, score and ACT_SUPERPOWER
+powers used (`AcademyStats::recordSpecialPowerUsed`). Most of them are decided by
+then, so late superweapons fire only in some: the China mirror's Nuclear Missile
+and the GLA's Scud Storm do.
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
 war factory through player commands, then checks their completed replacements.
 `processBaseBuilding` detects the missing objects and applies its rebuild delay;
@@ -442,6 +448,9 @@ The frame it happens `Player::killPlayer` empties the player's containers
 (`Team::evacuateTeam`, removeAllContained without scattering), kills every remaining
 object, empties the player's money, returns its tech buildings to the neutral player,
 and stops its object-creation lists from spawning useful objects (`RequiresLivePlayer`).
+It marks the player dead first, so any object later made for it joins the neutral
+player (`Object::setTeam`), and the GLA structures it kills leave no rebuild holes
+(`RebuildHoleExposeDie` requires `isPlayerActive`); a hole would count for victory.
 A garrisoned civilian building returns to its owner as it empties, so it survives
 while its occupants die outside. After the first frames the defeated player sees the
 whole map for good (`revealMapForPlayerPermanently`), and the local player's defeat

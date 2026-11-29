@@ -290,6 +290,32 @@ fn defeated_player_returns_tech_buildings_to_neutral() {
     }));
 }
 
+/// Player::killPlayer marks the player dead before it kills the teams, so the GLA
+/// Stinger Site it kills leaves no rebuild hole (RebuildHoleExposeDie requires
+/// isPlayerActive). A hole would count for victory and bring the player back.
+#[test]
+fn defeated_gla_structures_leave_no_rebuild_holes() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "victory": true,
+        "objects": [
+            [1, 1, "AmericaPowerPlant", [1000, 1000, 40]],
+            [2, 2, "AmericaPowerPlant", [1000, 1300, 40]],
+            [3, 2, "GLAStingerSite", [1300, 1300, 40]],
+        ],
+        "messages": [
+            [400, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [401, 2, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 399, "object": 3, "see": "The Stinger Site stands", "unit": "GLAStingerSite", "player": 2},
+            {"tick": 900, "object": 3, "see": "Defeat killed it", "removed": true},
+            {"tick": 900, "object": 7, "see": "It left no hole (the next free ID after its Stinger soldiers)", "removed": true},
+            {"tick": 900, "object": 1, "see": "Player 1 wins", "winner": 1},
+        ],
+    }));
+}
+
 /// Player::killPlayer empties the defeated player's containers first
 /// (Team::evacuateTeam): the Humvee's rider and the bunker's occupant die outside, and
 /// the emptied civilian bunker returns to neutral and survives. The defeated player

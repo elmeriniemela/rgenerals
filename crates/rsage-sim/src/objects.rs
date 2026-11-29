@@ -3260,6 +3260,19 @@ impl World {
     }
     /// ThingFactory::newObject -> Object::Object -> GameLogic::registerObject.
     fn new_object(&mut self, setup: &Setup) -> Result<u32, String> {
+        // Object::setTeam: "to prevent spawning useful units for a player after he
+        // dies", a dead player's new objects join the neutral player's default team.
+        let neutral;
+        let setup = if self.dead_players.contains(&setup.player) {
+            neutral = Setup {
+                player: MAP_PLAYER_BASE,
+                team: None,
+                ..setup.clone()
+            };
+            &neutral
+        } else {
+            setup
+        };
         if setup.player == 0
             || setup
                 .position

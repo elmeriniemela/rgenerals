@@ -110,6 +110,10 @@ pub struct Expectation {
     /// The object's player's `ScoreKeeper::calculateScore`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<i32>,
+    /// The object's player's ACT_SUPERPOWER powers used
+    /// (`AcademyStats::recordSpecialPowerUsed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub powers_used: Option<u32>,
     /// The object's player's `Energy::getProduction` (zero while sabotaged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<i32>,
@@ -249,6 +253,8 @@ impl Checker {
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
                     && e.score
                         .is_none_or(|s| world.core().calculate_score(actor.player) == s)
+                    && e.powers_used
+                        .is_none_or(|n| powers_used(world, actor.player) == n)
                     && e.radar
                         .is_none_or(|radar| world.core().has_radar(actor.player) == radar)
                     && e.team_active
@@ -411,6 +417,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.construction.is_some()
                 || e.money.is_some()
                 || e.score.is_some()
+                || e.powers_used.is_some()
                 || e.radar.is_some()
                 || e.power.is_some()
                 || e.hacked.is_some()
@@ -459,6 +466,13 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
         }
     }
     Ok(())
+}
+
+fn powers_used(world: &World, player: u32) -> u32 {
+    world
+        .core()
+        .academy(player)
+        .map_or(0, |a| a.special_powers_used)
 }
 
 fn ending(world: &World) -> &'static str {
@@ -614,10 +628,11 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(p) = player {
         observed.push_str(&format!(
-            " money {} power {} score {}",
+            " money {} power {} score {} powers used {}",
             p.money,
             p.production,
-            world.core().calculate_score(actor.player)
+            world.core().calculate_score(actor.player),
+            powers_used(world, actor.player)
         ));
     }
     if let Some(q) = queue {

@@ -223,31 +223,70 @@ fn gla_ai_fights_the_gla_ai() {
     }));
 }
 
-/// Each faction and general's stock AI plays the USA AI for 18,000 frames with no
-/// boundary; the outcome moves with any change to combat, so re-pin it from the
-/// current match when it does.
+/// Two stock China AIs build up and raid each other for 48,000 frames: both Command
+/// Centers stand, damaged. The outcome
+/// moves with any change to combat; re-pin it from the current match when it does.
+#[test]
+fn china_ai_fights_the_china_ai() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionChina", "start": 1, "ai": true}, {"player": 2, "template": "FactionChina", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "ChinaCommandCenter", "player": 1, "health": 4748.0, "score": 102925},
+            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "ChinaCommandCenter", "player": 2, "health": 4277.5, "score": 99225},
+        ],
+    }));
+}
+
+/// A stock China AI and a stock GLA AI fight for 48,000 frames: the GLA destroys
+/// China's Command Center and wins. The outcome moves with
+/// any change to combat; re-pin it from the current match when it does.
+#[test]
+fn china_ai_fights_the_gla_ai() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionChina", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 48000, "object": 147, "see": "China lost its Command Center", "removed": true},
+            {"tick": 48000, "object": 148, "see": "and the GLA won", "unit": "GLACommandCenter", "player": 2, "health": 5000.0, "score": 138534, "winner": 2},
+        ],
+    }));
+}
+
+/// Each faction and general's stock AI plays the USA AI for 48,000 frames with no
+/// boundary. Each Command Center that stands gives its health, score and
+/// ACT_SUPERPOWER powers used, else the other side won. The outcome moves with any
+/// change to combat, so re-pin it from the current match when it does.
 fn faction_plays_the_usa_ai(
     template: &str,
     center: &str,
-    health: f32,
-    score: i64,
-    usa: Option<(f32, i64)>,
+    faction: Option<(f32, i64, u32)>,
+    usa: Option<(f32, i64, u32)>,
+    winner: Option<u32>,
 ) {
-    let usa = match usa {
-        Some((health, score)) => {
-            json!({"tick": 18000, "object": 148, "see": "The USA AI's Command Center stands", "unit": "AmericaCommandCenter", "health": health, "score": score})
+    let stands = |object: u32, player: u32, unit: &str, side: Option<(f32, i64, u32)>| {
+        let mut e = match side {
+            Some((health, score, powers)) => {
+                json!({"tick": 48000, "object": object, "see": "This Command Center stands", "unit": unit, "player": player, "health": health, "score": score, "powers_used": powers})
+            }
+            None => {
+                json!({"tick": 48000, "object": object, "see": "This side lost its Command Center", "removed": true})
+            }
+        };
+        if let Some(w) = winner.filter(|_| side.is_some()) {
+            e["winner"] = w.into();
         }
-        None => {
-            json!({"tick": 18000, "object": 148, "see": "The USA AI lost its Command Center", "removed": true})
-        }
+        e
     };
     play(json!({
         "map_objects": true,
         "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": template, "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
-            {"tick": 18000, "object": 147, "see": "The faction's Command Center stands", "unit": center, "player": 1, "health": health, "score": score},
-            usa,
+            stands(147, 1, center, faction),
+            stands(148, 2, "AmericaCommandCenter", usa),
         ],
     }));
 }
@@ -257,9 +296,9 @@ fn america_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionAmerica",
         "AmericaCommandCenter",
-        5000.0,
-        56900,
-        Some((5000.0, 56600)),
+        None,
+        Some((5000.0, 179560, 35)),
+        Some(2),
     );
 }
 
@@ -268,9 +307,9 @@ fn america_superweapon_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionAmericaSuperWeaponGeneral",
         "SupW_AmericaCommandCenter",
-        5000.0,
-        43400,
-        Some((5000.0, 52200)),
+        None,
+        Some((4660.0, 166845, 32)),
+        Some(2),
     );
 }
 
@@ -279,9 +318,9 @@ fn america_laser_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionAmericaLaserGeneral",
         "Lazr_AmericaCommandCenter",
-        5000.0,
-        56600,
-        Some((5000.0, 49700)),
+        Some((5000.0, 173185, 36)),
+        None,
+        Some(1),
     );
 }
 
@@ -290,9 +329,9 @@ fn america_air_force_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionAmericaAirForceGeneral",
         "AirF_AmericaCommandCenter",
-        5000.0,
-        59500,
-        Some((5000.0, 56100)),
+        Some((5000.0, 150200, 25)),
+        None,
+        Some(1),
     );
 }
 #[test]
@@ -300,9 +339,9 @@ fn china_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionChina",
         "ChinaCommandCenter",
-        4160.0,
-        49100,
-        Some((5000.0, 58300)),
+        None,
+        Some((5000.0, 197410, 20)),
+        Some(2),
     );
 }
 
@@ -311,9 +350,9 @@ fn china_tank_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionChinaTankGeneral",
         "Tank_ChinaCommandCenter",
-        5000.0,
-        64425,
+        Some((5000.0, 142225, 1)),
         None,
+        Some(1),
     );
 }
 
@@ -322,9 +361,9 @@ fn china_infantry_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionChinaInfantryGeneral",
         "Infa_ChinaCommandCenter",
-        5000.0,
-        64000,
+        Some((5000.0, 142125, 0)),
         None,
+        Some(1),
     );
 }
 
@@ -333,9 +372,9 @@ fn china_nuke_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionChinaNukeGeneral",
         "Nuke_ChinaCommandCenter",
-        5000.0,
-        56700,
-        Some((5000.0, 57600)),
+        None,
+        Some((5000.0, 179540, 21)),
+        Some(2),
     );
 }
 
@@ -344,9 +383,9 @@ fn gla_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLA",
         "GLACommandCenter",
-        5000.0,
-        57993,
-        Some((5000.0, 53000)),
+        Some((1194.7759, 146475, 7)),
+        None,
+        None,
     );
 }
 
@@ -355,9 +394,9 @@ fn gla_toxin_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLAToxinGeneral",
         "Chem_GLACommandCenter",
-        5000.0,
-        62648,
-        Some((5000.0, 51400)),
+        Some((5000.0, 150143, 2)),
+        None,
+        Some(1),
     );
 }
 
@@ -366,9 +405,9 @@ fn gla_demolition_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLADemolitionGeneral",
         "Demo_GLACommandCenter",
-        5000.0,
-        59139,
-        Some((5000.0, 50100)),
+        None,
+        Some((1871.097, 147625, 35)),
+        None,
     );
 }
 #[test]
@@ -376,9 +415,9 @@ fn gla_stealth_general_plays_the_usa_ai() {
     faction_plays_the_usa_ai(
         "FactionGLAStealthGeneral",
         "Slth_GLACommandCenter",
-        5000.0,
-        58564,
-        Some((5000.0, 50500)),
+        None,
+        Some((5000.0, 133275, 18)),
+        Some(2),
     );
 }
 
@@ -466,21 +505,23 @@ FactionGLADemolitionGeneral
 FactionGLAStealthGeneral
 ";
 
-/// Determinism and saves: two USA AIs on Tournament Desert reach the same checksum
-/// every 500 frames whether the match runs fresh, again, or continues from a mid-match
-/// save loaded into a freshly built world, and the continued match ends in the same
-/// saved state. Simulation trig is portable (`rsage_compat::numeric`), so the same
-/// holds on every host; the checksum values themselves are not pinned, since gameplay
-/// changes move them.
-#[test]
-fn skirmish_is_deterministic_across_runs_and_saves() {
-    let Some(vfs) = vfs() else { return };
+/// Determinism and saves: two AIs on Tournament Desert reach the same checksum every
+/// 500 frames whether the match runs fresh, again, or continues from a mid-match save
+/// loaded into a freshly built world, and the continued match ends in the same saved
+/// state. Simulation trig is portable (`rsage_compat::numeric`), so the same holds on
+/// every host; the checksum values themselves are not pinned, since gameplay changes
+/// move them. Returns the scenario and the mid-match save.
+fn deterministic_across_runs_and_saves(
+    players: [&str; 2],
+    until: u32,
+) -> Option<(serde_json::Value, String)> {
+    let vfs = vfs()?;
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": 6000,
+        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": until,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": players[0], "start": 1, "ai": true}, {"player": 2, "template": players[1], "start": 2, "ai": true}]},
         "objects": [], "messages": [],
     });
     let run = |world: &mut rsage_scenario::World, until: u32| {
@@ -498,23 +539,45 @@ fn skirmish_is_deterministic_across_runs_and_saves() {
             .unwrap()
             .initial
     };
+    let half = until / 2;
     let mut first = fresh(&scenario);
-    let mut early = run(&mut first, 3000);
+    let mut early = run(&mut first, half);
     let saved = first.core().save();
-    early.extend(run(&mut first, 6000));
+    early.extend(run(&mut first, until));
     let mut again = fresh(&scenario);
-    assert_eq!(run(&mut again, 6000), early);
+    assert_eq!(run(&mut again, until), early);
     let mut loaded = fresh(&scenario).restore(&saved).unwrap();
-    assert_eq!(loaded.tick(), 3000);
-    assert_eq!(run(&mut loaded, 6000), early[6..]);
+    assert_eq!(loaded.tick(), half);
+    assert_eq!(run(&mut loaded, until), early[(half / 500) as usize..]);
     assert!(loaded.core().save() == first.core().save());
-    assert_eq!(early.len(), 12);
+    assert_eq!(early.len(), (until / 500) as usize);
     // The match moves: no two samples agree.
     assert!(early.windows(2).all(|w| w[0] != w[1]));
+    Some((scenario, saved))
+}
+
+/// Two USA AIs for 6,000 frames, saved at 3,000.
+#[test]
+fn skirmish_is_deterministic_across_runs_and_saves() {
+    let Some((scenario, saved)) =
+        deterministic_across_runs_and_saves(["FactionAmerica", "FactionAmerica"], 6000)
+    else {
+        return;
+    };
     // A save only loads into the setup it was made with.
-    let mut other = scenario.clone();
+    let mut other = scenario;
     other["skirmish"]["money"] = 5000.into();
-    assert!(fresh(&other).restore(&saved).is_err());
+    let vfs = vfs().unwrap();
+    let world = rsage_scenario::load_value(vfs, other).unwrap().initial;
+    assert!(world.restore(&saved).is_err());
+}
+
+/// China against the GLA for 18,000 frames, saved at 9,000: by then both sides' own
+/// modules (minefields, Horde and bonus timers, Angry Mob nexus links, Battle Bus
+/// second lives, demo traps, Overlord riders, salvage crates) hold state.
+#[test]
+fn china_against_gla_is_deterministic_across_runs_and_saves() {
+    deterministic_across_runs_and_saves(["FactionChina", "FactionGLA"], 18000);
 }
 
 /// Source-derived: the human takes PlyrCivilian's music scripts. Ten seconds in, the

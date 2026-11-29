@@ -32,12 +32,17 @@ impl World {
             self.objects[index].as_mut().unwrap().selectable = selectable;
         }
     }
-    /// `RebuildHoleExposeDie::onDie`.
+    /// `RebuildHoleExposeDie::onDie`: no hole for the neutral player, a dead player
+    /// (`isPlayerActive`; Player::killPlayer marks it dead before killing its teams)
+    /// or a structure under construction.
     pub(super) fn expose_rebuild_hole(&mut self, index: usize, hole: &str, max_health: f32) {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, position, angle, template) =
             (o.actor.id, o.actor.player, o.position, o.angle, o.template);
-        if player >= MAP_PLAYER_BASE || self.under_construction_site(id) {
+        if player >= MAP_PLAYER_BASE
+            || self.dead_players.contains(&player)
+            || self.under_construction_site(id)
+        {
             return;
         }
         let name = self.templates[template].name.clone();

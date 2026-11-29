@@ -220,7 +220,7 @@ Not ported: the AI_BUSY half of the busy-ally test and IGNORE_STEALTHED.
 ## GLA rebuild holes
 
 `RebuildHoleExposeDie` leaves the dead structure's hole (`HoleMaxHealth`, the structure's team) unless
-it was under construction or neutral. `RebuildHoleBehavior` regains `HoleHealthRegen%PerSecond`, waits
+it was under construction, neutral or its player is dead (`isPlayerActive`). `RebuildHoleBehavior` regains `HoleHealthRegen%PerSecond`, waits
 `WorkerRespawnDelay`, then makes an unselectable Worker that rebuilds the structure for free, skipping
 the location and `canMakeUnit` checks. A dead Worker or site starts the wait again; a finished
 structure removes the hole and the Worker, and a one-shot spawner on it does not spawn again. The
