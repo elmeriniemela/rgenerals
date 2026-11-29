@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
+mod bone_fx;
 mod hits;
 mod models;
 mod special;
@@ -581,6 +582,8 @@ pub struct Library {
     /// Per ThingTemplate index: its TransitionDamageFX slots in module, slot and
     /// FX-before-PSys order.
     pub transitions: Vec<Vec<Transition>>,
+    /// Per ThingTemplate index: its BoneFXUpdate slots (the first module's).
+    pub bone_fx_updates: Vec<bone_fx::Spec>,
     max_particles: usize,
 }
 impl Library {
@@ -892,30 +895,7 @@ impl Library {
                     .filter(|m| m.module.name == "TransitionDamageFX")
                     .enumerate()
                 {
-                    let mask = |name| {
-                        let mut mask = u64::MAX;
-                        for e in module.module.fields.iter().filter(|e| e.token == name) {
-                            mask = u64::MAX;
-                            for token in tokens(&e.value) {
-                                let remove = token.starts_with('-');
-                                let t = token.trim_start_matches(['+', '-']);
-                                if t.eq_ignore_ascii_case("ALL") {
-                                    mask = u64::MAX;
-                                } else if t.eq_ignore_ascii_case("NONE") {
-                                    mask = 0;
-                                } else if let Some(t) =
-                                    rsage_sim::damage_types::DamageType::from_name(t)
-                                {
-                                    if remove {
-                                        mask &= !(1 << t as usize);
-                                    } else {
-                                        mask |= 1 << t as usize;
-                                    }
-                                }
-                            }
-                        }
-                        mask
-                    };
+                    let mask = |name| type_mask(&module.module.fields, name);
                     let fx_types = mask("DamageFXTypes");
                     let particle_types = mask("DamageParticleTypes");
                     for e in &module.module.fields {
@@ -931,6 +911,49 @@ impl Library {
                 }
                 slots.sort_by_key(|(k, _)| *k);
                 slots.into_iter().map(|(_, t)| t).collect()
+            })
+            .collect();
+        lib.bone_fx_updates = templates
+            .iter()
+            .map(|t| {
+                let Some(module) =
+                    things
+                        .as_ref()
+                        .and_then(|th| th.get(&t.name))
+                        .and_then(|thing| {
+                            thing
+                                .behaviors
+                                .iter()
+                                .find(|m| m.module.name == "BoneFXUpdate")
+                        })
+                else {
+                    return Default::default();
+                };
+                // resolveBoneLocations at the first play in a state: the model of the
+                // ConditionState whose flags are that body damage state.
+                let mut bones = |state: usize| {
+                    let Some(d) = t.draw.as_ref() else {
+                        return vec![];
+                    };
+                    let flag = ["", "DAMAGED", "REALLYDAMAGED", "RUBBLE"][state];
+                    let model = d
+                        .condition_models
+                        .iter()
+                        .find(|c| {
+                            c.flags.iter().any(|f| {
+                                f.iter()
+                                    .filter(|f| *f != "NONE")
+                                    .eq(std::iter::once(&flag.to_owned()).filter(|f| !f.is_empty()))
+                            })
+                        })
+                        .map_or(&d.model, |c| &c.model);
+                    rsage_assets::w3d::pristine_bones(
+                        vfs,
+                        &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+                    )
+                    .unwrap_or_default()
+                };
+                bone_fx::Spec::parse(&module.module.fields, &mut bones)
             })
             .collect();
         lib.slots = templates
@@ -970,6 +993,30 @@ impl Library {
 fn keyframe(token: &str, prefix: &str) -> Option<usize> {
     let i: usize = token.strip_prefix(prefix)?.parse().ok()?;
     (1..=MAX_KEYFRAMES).contains(&i).then_some(i)
+}
+/// A TransitionDamageFX or BoneFXUpdate `DamageFXTypes`/`DamageParticleTypes` mask
+/// (every type by default; the last entry wins).
+pub(crate) fn type_mask(fields: &[Entry], name: &str) -> u64 {
+    let mut mask = u64::MAX;
+    for e in fields.iter().filter(|e| e.token == name) {
+        mask = u64::MAX;
+        for token in tokens(&e.value) {
+            let remove = token.starts_with('-');
+            let t = token.trim_start_matches(['+', '-']);
+            if t.eq_ignore_ascii_case("ALL") {
+                mask = u64::MAX;
+            } else if t.eq_ignore_ascii_case("NONE") {
+                mask = 0;
+            } else if let Some(t) = rsage_sim::damage_types::DamageType::from_name(t) {
+                if remove {
+                    mask &= !(1 << t as usize);
+                } else {
+                    mask |= 1 << t as usize;
+                }
+            }
+        }
+    }
+    mask
 }
 fn text(value: &Value) -> Option<&str> {
     match value {
@@ -1619,6 +1666,8 @@ pub struct Particles {
     damage: HashMap<u32, [Vec<u32>; 4]>,
     /// Per object and bone draw: the current condition state and its systems.
     bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
+    /// Per object: its BoneFXUpdate timers and systems.
+    bone_fx: HashMap<u32, bone_fx::State>,
     pub(crate) models: models::Models,
     special: special::State,
     traces: Vec<traces::Tracer>,
@@ -1644,6 +1693,7 @@ impl Particles {
             sounds: vec![],
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
+            bone_fx: HashMap::new(),
             models: Default::default(),
             special: Default::default(),
             traces: vec![],
@@ -1661,6 +1711,7 @@ impl Particles {
         self.sounds.clear();
         self.damage.clear();
         self.bone_systems.clear();
+        self.bone_fx.clear();
         self.vehicles.clear();
         self.models.poses.clear();
         self.models.previous.clear();
@@ -2026,6 +2077,7 @@ impl Particles {
         }
         self.hit_effects(scene);
         self.damage_transitions(scene);
+        self.bone_fx_frame(scene);
         if !self.models.active {
             self.bone_particles(scene);
         }
@@ -3510,6 +3562,78 @@ mod tests {
         assert!(tints.windows(2).all(|w| w[1] <= w[0]), "{tints:?}");
         assert!((tints[39] + 0.5).abs() <= 1.0 / 60.0 + 1e-4, "{tints:?}");
         assert_eq!(tints[35], tints[39]);
+    }
+
+    /// Local integration: the Dragon Tank's flame projectiles attach their six
+    /// PristineParticleSystem trails at the origin (bone:NULL), and a Mogadishu tower
+    /// resolves its rubble slots in its RUBBLE model.
+    #[test]
+    fn stock_bone_fx_trails_attach_to_dragon_tank_flames() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "ChinaTankDragon", 500.0),
+                object(2, 2, "AmericaInfantryRanger", 560.0),
+                object(3, 1000, "MogadishuTower04", 900.0)],
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [2, 1, {"type": "do_attack_object", "target": 2}]],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let tower = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "MogadishuTower04")
+            .unwrap();
+        let rubble = &lib.bone_fx_updates[tower].slots;
+        assert_eq!(rubble.len(), 2, "{rubble:?}");
+        assert!(
+            rubble
+                .iter()
+                .all(|s| s.state == 3 && s.once && s.delay == [90.0, 90.0])
+        );
+        // CBTower04_E, the RUBBLE model, has Smoke02 but no Fire02: the smoke trail
+        // stays at the origin as in the original.
+        assert_ne!(rubble[0].at, [0.0; 3]);
+        assert_eq!(rubble[1].at, [0.0; 3]);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut trails = vec![];
+        for _ in 0..120 {
+            player.single_step();
+            let ps = player.particles.as_ref().unwrap();
+            for s in &ps.systems {
+                let Some(o) = s.attached.and_then(|id| player.world.core().object(id)) else {
+                    continue;
+                };
+                if player.world.core().templates()[o.template].name == "DragonTankFlameProjectile" {
+                    trails.push(s.template.name.clone());
+                }
+            }
+        }
+        for name in [
+            "FlameThrowerTrail01",
+            "FlameThrowerTrail06",
+            "FlameThrowerSmoke01",
+        ] {
+            assert!(trails.iter().any(|t| t == name), "{name}: {trails:?}");
+        }
     }
 
     /// Local integration: a flashbang clears the bunker, then the projectile's

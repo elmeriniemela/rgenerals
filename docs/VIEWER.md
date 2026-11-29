@@ -758,9 +758,19 @@ Not reached: DRAWABLE and SMUDGE (heat haze) particles (no stock system has eith
 Type), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
 whose MinParticlePriority WEAPON_EXPLOSION skips nothing), script FX (no stock
 skirmish script creates any) and crate FX (Crate.ini comments out every ExecuteFX).
-BoneFX modules are not ported: only hazard cleanup streams, which a USA game never
-fires, and Mogadishu towers, absent from Tournament Desert, use them. Not ported:
-other factions' specialized draw modules, SuspendFXDelay (the stock toxin weapon),
+`BoneFXUpdate` with `BoneFXDamage` plays, for the current body damage state, its
+FXList and PSys slots at pristine bones of that state's condition model. A missing bone
+plays at the origin, as `bone:NULL` does. Each slot plays after its random delay, and
+again after a new one unless OnlyOnce. FX lists play at the bone's world position.
+Particle systems attach to the object, and a damage state change destroys them
+(`changeBodyDamageState`), as does the end of a topple or collapse (`stopAllBoneFX`).
+DamageFXTypes and DamageParticleTypes filter by the last damage type, an explosion
+when there is none. The Dragon Tank's flames and the toxin and cleanup streams draw
+their trails this way, and the Mogadishu towers their rubble smoke
+(`particles::tests::stock_bone_fx_trails_attach_to_dragon_tank_flames`). No stock
+BoneFXUpdate has an OCL slot, so the module runs on client randomness, and the
+scenario loader refuses OCL slots. Systems of a hidden drawable are not stopped.
+Not ported: other factions' specialized draw modules, SuspendFXDelay (the stock toxin weapon),
 and textures missing from the install. Visual equivalence still requires user
 play-testing; headless tests do not assess the rendered appearance.
 

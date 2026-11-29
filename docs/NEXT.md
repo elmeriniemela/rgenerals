@@ -1,28 +1,32 @@
-# Next: port BoneFX
+# Next: port the remaining W3D draw modules
 
-Milestone 7b ([PLAN](PLAN.md#milestones)) still lists other maps' BoneFX
-([VIEWER](VIEWER.md#particles)). `BoneFXUpdate` and `BoneFXDamage` load as
-client-only modules unless an update has OCLs. They are used by the Mogadishu towers,
-StanWatchTowerTall, GLAVictoryStatue_Topple and the toxin, cleanup and Dragon Tank
-flame stream projectiles. Milestone 7a still waits on the user's per-faction
-play-test sign-off. Fix new play-test reports first, tracing the original call sites
-(D32 in [DECISIONS](DECISIONS.md)).
+Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
+sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. The
+stock draw modules the viewer does not draw yet are:
+- `W3DProjectileStreamDraw`: the ProjectileStreamUpdate ribbons of the toxin,
+  cleanup and Dragon Tank flame streams.
+- `W3DTankTruckDraw`: the GLA Quad Cannon's treads and wheels.
+- `W3DRopeDraw`, `W3DTracerDraw` and `W3DDebrisDraw` for GenericRope, GenericTracer
+  and GenericDebris.
+
+Fix new play-test reports first, tracing the original call sites (D32 in
+[DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- `BoneFXUpdate` fires its FX lists, OCLs and particle systems at model bones on the
-  random per-damage-state delays of the original. `BoneFXDamage` switches its damage
-  state, and the update stops on death (`stopAllBoneFX`).
-- The viewer draws the bone particle systems; logic owns the OCLs.
+- Each of these draw modules draws as in the original. The logic supplies the state
+  it needs, such as the stream's projectile ids or the rope's length and speed.
+- [VIEWER](VIEWER.md#particles) and [MODELS](MODELS.md) drop "other factions'
+  specialized draw modules" from their boundaries.
 
 ## First reads
 
-- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7b) and
+- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [VIEWER](VIEWER.md#particles), [OBJECTS](OBJECTS.md) and the original
-  `BoneFXUpdate.cpp`/`BoneFXDamage.cpp` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [VIEWER](VIEWER.md), [MODELS](MODELS.md) and the original `W3D*Draw.cpp` files
+  via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- An exact-name stock-data gameplay test damages a Mogadishu tower and checks its
-  bone OCLs. Relevant unit tests, formatting and Clippy pass headlessly.
+- Exact-name stock-data viewer tests cover a Toxin Tractor stream and a Quad Cannon's
+  treads. Relevant unit tests, formatting and Clippy pass headlessly.

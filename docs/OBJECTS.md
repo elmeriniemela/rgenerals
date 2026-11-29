@@ -522,7 +522,8 @@ checks phase timing, retained rubble and restore during collapse. Local stock-da
 `combat::civilian_tv_station_collapses_to_retained_rubble` destroys AsianTVStation;
 `combat::civilian_tower_topples_and_crushes_units_in_its_path` destroys StanWatchTowerTall,
 killing a nearby Ranger while one outside its fall survives. Script-specified fall
-directions, BoneFX shutdown and body particle-system refresh are not ported.
+directions and body particle-system refresh are not ported; the finished topple or
+collapse stops BoneFX in the viewer ([VIEWER](VIEWER.md#particles)).
 
 ## Damage states
 

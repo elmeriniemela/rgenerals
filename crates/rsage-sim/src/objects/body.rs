@@ -144,6 +144,10 @@ impl World {
         self.landmark_state_changed(index, new);
         Some(new)
     }
+    /// The type of the last damage or healing the object took (`getLastDamageInfo`).
+    pub fn last_damage_type(&self, id: u32) -> Option<crate::damage_types::DamageType> {
+        self.object(id)?.last_damage_type
+    }
     /// The damage state changes of this frame.
     pub fn transitions(&self) -> &[Transition] {
         &self.transitions
