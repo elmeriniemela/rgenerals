@@ -375,7 +375,12 @@ setup, refusing a save from another configuration. A frame's client outputs (eff
 shots, notices) were consumed before the save; the reached boundary notes are
 diagnostics and start empty. `skirmish::skirmish_is_deterministic_across_runs_and_saves`
 loads a mid-match save into a fresh world and continues to the same checksums and the
-same final save.
+same final save; the China against GLA check does the same over 18,000 frames. A replay
+is the setup scenario with the world's recorded command list (`World::messages`, where
+`queue_message` puts live input). `skirmish::recorded_skirmish_orders_replay_in_a_fresh_world`
+queues a human player's orders live into a stock match against the USA AI, writes the
+recorded list into the scenario as JSON text, reads it back and runs it in a fresh
+world to the same checksum every 500 frames.
 
 The viewer keeps saves in `artifacts/Save/` as `findNextSaveFilename` names them (the
 lowest free `NNNNNNNN.sav`): three JSON lines, the SaveGameInfo (description, local

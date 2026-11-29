@@ -676,3 +676,115 @@ fn gla_stealth_general_starts_and_camo_nets_its_command_center() {
         ],
     }));
 }
+
+/// The 7a replay criterion: a human player's orders are queued live into a stock
+/// skirmish against the USA AI (selection, attack move, construction, production, a
+/// rally point, a move and a stop), as the viewer's input does. The command list the
+/// world recorded is written into the scenario as JSON text, read back and executed in
+/// a fresh world, which reaches the same checksum every 500 frames. Without the orders
+/// the match differs.
+#[test]
+fn recorded_skirmish_orders_replay_in_a_fresh_world() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let until = 6000;
+    let aim = json!({"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false});
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": until,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            {"id": 900, "player": 1, "unit": "AmericaTankCrusader", "position": [1100.0, 800.0, 0.0], "aim_inputs": aim, "module_tags": null},
+            {"id": 901, "player": 1, "unit": "AmericaTankCrusader", "position": [1140.0, 800.0, 0.0], "aim_inputs": aim, "module_tags": null},
+            {"id": 902, "player": 1, "unit": "AmericaTankCrusader", "position": [1180.0, 800.0, 0.0], "aim_inputs": aim, "module_tags": null},
+            {"id": 903, "player": 1, "unit": "AmericaVehicleDozer", "position": [1100.0, 700.0, 0.0], "aim_inputs": aim, "module_tags": null},
+            {"id": 904, "player": 1, "unit": "AmericaWarFactory", "position": [1350.0, 600.0, 0.0], "aim_inputs": aim, "module_tags": null},
+            {"id": 905, "player": 1, "unit": "AmericaVehicleHumvee", "position": [1200.0, 750.0, 0.0], "aim_inputs": aim, "module_tags": null},
+        ],
+        "messages": [],
+    });
+    let orders = [
+        (
+            1,
+            json!({"type": "create_selected_group", "new_group": true, "objects": [900, 901, 902]}),
+        ),
+        (
+            2,
+            json!({"type": "do_attack_move_to", "position": [1011.0, 2103.0, 0.0]}),
+        ),
+        (
+            5,
+            json!({"type": "create_selected_group", "new_group": true, "objects": [903]}),
+        ),
+        (
+            6,
+            json!({"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [1200.0, 450.0, 0.0], "angle": 0.0}),
+        ),
+        (
+            10,
+            json!({"type": "create_selected_group", "new_group": true, "objects": [904]}),
+        ),
+        (
+            11,
+            json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}),
+        ),
+        (
+            12,
+            json!({"type": "set_rally_point", "object": 904, "position": [1300.0, 900.0, 0.0]}),
+        ),
+        (
+            700,
+            json!({"type": "create_selected_group", "new_group": true, "objects": [905]}),
+        ),
+        (
+            701,
+            json!({"type": "do_move_to", "position": [1500.0, 1300.0, 0.0]}),
+        ),
+        (1200, json!({"type": "do_stop"})),
+        (
+            2500,
+            json!({"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 2}),
+        ),
+    ];
+    let fresh = |scenario: &serde_json::Value| {
+        rsage_scenario::load_value(vfs, scenario.clone())
+            .unwrap()
+            .initial
+    };
+    let run = |world: &mut rsage_scenario::World, live: bool| {
+        let mut sums = vec![];
+        while world.tick() < until {
+            for (tick, message) in &orders {
+                if live && *tick == world.tick() {
+                    let record = json!({"tick": tick, "player": 1, "message": message});
+                    let record = serde_json::from_value(record).unwrap();
+                    world.core_mut().queue_message(record).unwrap();
+                }
+            }
+            world.step(|_| {});
+            if world.tick().is_multiple_of(500) {
+                sums.push(world.checksum());
+            }
+        }
+        sums
+    };
+    let mut live = fresh(&scenario);
+    let played = run(&mut live, true);
+    assert_eq!(live.core().messages().len(), orders.len());
+    let mut recorded = scenario.clone();
+    recorded["messages"] = serde_json::to_value(live.core().messages()).unwrap();
+    let text = serde_json::to_string(&recorded).unwrap();
+    let mut replay = fresh(&serde_json::from_str(&text).unwrap());
+    assert_eq!(run(&mut replay, false), played);
+    assert_eq!(replay.core().messages(), live.core().messages());
+    assert!(
+        replay.core().boundaries().is_empty(),
+        "{:?}",
+        replay.core().boundaries()
+    );
+    let mut idle = fresh(&scenario);
+    assert_ne!(run(&mut idle, false).last(), played.last());
+}
