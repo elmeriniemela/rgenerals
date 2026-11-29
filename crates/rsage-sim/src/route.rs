@@ -1169,6 +1169,9 @@ pub struct Pathfinder {
     queue: Vec<u32>,
     queue_head: usize,
     queue_tail: usize,
+    /// The map's water tables (TerrainLogic's water handles).
+    #[serde(default)]
+    water: crate::pathfinding::Water,
 }
 const PATHFIND_QUEUE_LEN: usize = 512;
 /// PATHFIND_CELLS_PER_FRAME.
@@ -1194,6 +1197,10 @@ impl std::fmt::Debug for Pathfinder {
 }
 
 impl Pathfinder {
+    /// `TerrainLogic::isUnderwater`'s water Z: the highest water table here.
+    pub fn water_height(&self, x: f32, y: f32) -> Option<f32> {
+        self.water.height(x, y)
+    }
     /// `Pathfinder::newMap` over the classified grid, with no objects.
     pub fn new(grid: &GroundGrid) -> Result<Self, String> {
         let summary = grid.summary();
@@ -1296,6 +1303,7 @@ impl Pathfinder {
             aircraft_goals: Default::default(),
             ignore_obstacle: 0,
             static_cells,
+            water: grid.water().clone(),
             queue: vec![0; PATHFIND_QUEUE_LEN],
             queue_head: 0,
             queue_tail: 0,
@@ -2172,6 +2180,10 @@ impl Pathfinder {
             self.info_mut(cell).obstacle_fence = true;
         }
         done
+    }
+    /// `createAWallFromMyFootprint` / `removeWallFromMyFootprint`.
+    pub fn wall_from_footprint(&mut self, fp: &Footprint, insert: bool, frame: u32) {
+        self.internal_classify_object_footprint(fp, insert, frame);
     }
     fn internal_classify_object_footprint(&mut self, fp: &Footprint, insert: bool, frame: u32) {
         let pos = fp.position;

@@ -1483,3 +1483,25 @@ fn helix_gattling_cannon_rides_and_fires() {
         ],
     }));
 }
+
+/// FactionTriggered OCLUpdate: the Reinforcement Pad's timer starts once a playable
+/// side controls it, and when it runs out its controller's FactionOCL sends that
+/// side's cargo plane in from the nearest map edge to drop a tank on the pad.
+#[test]
+fn reinforcement_pad_delivers_its_controllers_faction_tank() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "TechReinforcementPad", [1000.0, 1000.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 3599, "object": 905, "see": "Two minutes after China took the pad nothing came yet", "removed": true},
+            {"tick": 3610, "object": 905, "see": "China's cargo plane comes in from the nearest edge", "unit": "ChinaJetCargoPlane", "near": [1000.0, -342.0], "within": 20},
+            {"tick": 3610, "object": 906, "see": "carrying China's reinforcement tank", "unit": "ChinaTankBattleMaster", "inside": 907},
+            {"tick": 4500, "object": 906, "see": "The Battlemaster landed on the pad", "near": [1000.0, 1004.0], "within": 10, "inside": 0},
+        ],
+    }));
+}

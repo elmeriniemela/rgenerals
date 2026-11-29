@@ -465,8 +465,16 @@ modules. A money crate plays MiscAudio CrateMoney on its picker and a heal crate
 CrateHeal, and each crate's ExecuteAnimation plays as an InGameUI world animation
 (`ingame::tests::stock_money_crate_pickup_plays_its_world_animation`; no stock crate
 sets ExecuteFX). `DeletionUpdate` destroys its object at the random wake. The Saboteur's modules are in
-[ATTACK](ATTACK.md#sabotage). Not ported: the other crate kinds and faction-triggered
-OCLUpdate.
+[ATTACK](ATTACK.md#sabotage). An OCLUpdate counts its timer one frame later for each
+frame its object is disabled. With FactionTriggered (the Reinforcement Pad) the timer
+starts only once a playable side controls the object, and restarts whenever control
+passes to another one. When it runs out, the controller's Side picks the
+`FactionOCL` list. In `aircraft::reinforcement_pad_delivers_its_controllers_faction_tank`,
+China's cargo plane comes in from the nearest edge and drops a Battlemaster on the pad.
+`FloatUpdate`: an enabled float (set by an OCL's FLOATING disposition, because every
+stock module says `Enabled = No`) sits on the highest water table under it, and the
+viewer rocks every floating drawable like a buoy by `sin(frame · 0.0291) · 0.05` yaw
+and `sin(frame · 0.0515) · 0.05` pitch. Not ported: the other crate kinds.
 
 ## Particle Cannon
 

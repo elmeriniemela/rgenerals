@@ -755,6 +755,9 @@ impl Binding {
                 if c.second_life {
                     flags.push("SECOND_LIFE");
                 }
+                if c.over_water {
+                    flags.push("OVER_WATER");
+                }
                 if c.back_crushed {
                     flags.push("BACKCRUSHED");
                 }

@@ -412,6 +412,27 @@ fn upgrade_pairs(fields: &[Entry]) -> Result<Vec<(String, i32)>> {
     }
     Ok(pairs)
 }
+/// OCLUpdate's `parseFactionObjectCreationList` entries: `Faction:<side> OCL:<list>`.
+fn faction_ocls(fields: &[Entry]) -> Vec<(String, String)> {
+    fields
+        .iter()
+        .filter(|e| e.token == "FactionOCL")
+        .filter_map(|e| match &e.value {
+            Value::Tokens(t) => {
+                let parts: Vec<&str> = t.iter().flat_map(|t| t.split(':')).collect();
+                match parts[..] {
+                    [f, side, o, ocl]
+                        if f.eq_ignore_ascii_case("Faction") && o.eq_ignore_ascii_case("OCL") =>
+                    {
+                        Some((side.to_owned(), ocl.to_owned()))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
 /// The last value of `token` as one name.
 fn field_text(fields: &[Entry], token: &str) -> Option<String> {
     match last(fields, token) {
@@ -701,6 +722,7 @@ fn constructor(
     Ok(match class {
         "AIUpdateInterface"
         | "PhysicsBehavior"
+        | "RailroadBehavior"
         | "GrantStealthBehavior"
         | "CountermeasuresBehavior"
         | "PropagandaTowerBehavior"
@@ -1197,7 +1219,32 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 mux: die_mux(fields)?,
             },
-            "PhysicsBehavior" => ModuleData::Physics { tag },
+            "PhysicsBehavior" => ModuleData::Physics {
+                tag,
+                bounce: field_text(fields, "BounceSound").is_some_and(|s| !s.is_empty()),
+            },
+            "RailroadBehavior" => ModuleData::Railroad {
+                tag,
+                data: rsage_sim::objects::railroad::Data {
+                    locomotive: boolean(fields, "IsLocomotive", false),
+                    carriages: fields
+                        .iter()
+                        .filter(|e| e.token == "CarriageTemplateName")
+                        .flat_map(|e| match &e.value {
+                            Value::Str(s) => vec![s.clone()],
+                            Value::Strings(t) | Value::Tokens(t) => t.clone(),
+                            _ => vec![],
+                        })
+                        .collect(),
+                    running_garrison_speed_max: real(fields, "RunningGarrisonSpeedMax", 1.0),
+                    kill_speed_min: real(fields, "KillSpeedMin", 1.0),
+                    speed_max: real(fields, "SpeedMax", 4.0),
+                    acceleration: real(fields, "Acceleration", 1.01),
+                    braking: real(fields, "Braking", 0.99),
+                    friction: real(fields, "Friction", 0.97),
+                    wait_at_station: uint(fields, "WaitAtStationTime", 150),
+                },
+            },
             "ParachuteContain" => ModuleData::Parachute {
                 tag,
                 free_fall_damage_percent: real(fields, "FreeFallDamagePercent", 0.5),
@@ -1250,6 +1297,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
+            "FloatUpdate" => ModuleData::Float {
+                tag,
+                enabled: boolean(fields, "Enabled", false),
+            },
             "LeafletDropBehavior" => ModuleData::LeafletDrop {
                 tag,
                 delay: uint(fields, "Delay", 1),
@@ -1636,7 +1687,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     max_weld: uint(fields, "RepairMaxWeldTime", 0),
                 },
             },
-            "OCLUpdate" if !boolean(fields, "FactionTriggered", false) => ModuleData::OclUpdate {
+            "OCLUpdate" => ModuleData::OclUpdate {
                 tag,
                 ocl: match last(fields, "OCL") {
                     Some(Value::Str(s)) => s.clone(),
@@ -1646,6 +1697,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 min_delay: uint(fields, "MinDelay", 0),
                 max_delay: uint(fields, "MaxDelay", 0),
                 at_edge: boolean(fields, "CreateAtEdge", false),
+                faction: boolean(fields, "FactionTriggered", false).then(|| faction_ocls(fields)),
             },
             "MoneyCrateCollide"
             | "SalvageCrateCollide"

@@ -211,7 +211,7 @@ impl World {
 /// `HUGE_DAMAGE_AMOUNT`.
 const HUGE_DAMAGE: f32 = 999_999.0;
 
-fn normalize_angle(mut a: f32) -> f32 {
+pub(super) fn normalize_angle(mut a: f32) -> f32 {
     while a > PI {
         a -= 2.0 * PI;
     }
@@ -221,7 +221,7 @@ fn normalize_angle(mut a: f32) -> f32 {
     a
 }
 /// `stdAngleDiff`.
-fn angle_diff(a: f32, b: f32) -> f32 {
+pub(super) fn angle_diff(a: f32, b: f32) -> f32 {
     normalize_angle(a - b)
 }
 /// `angleClosestTo`.

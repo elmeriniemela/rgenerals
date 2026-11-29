@@ -858,42 +858,33 @@ fn map_backlogs() {
 
 const MAP_BACKLOGS: &str = r"
 maps/alpine assault/alpine assault.map
-      5 RailroadBehavior
       2 BridgeBehavior
       1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/armored fury/armored fury.map
 maps/barrenbadlands/barrenbadlands.map
       1 FireWeaponWhenDamagedBehavior
 maps/bear town beatdown/bear town beatdown.map
-      1 FloatUpdate
 maps/bitter winter/bitter winter.map
 maps/bombardment beach/bombardment beach.map
-      1 OCLUpdate
 maps/cairo commandos/cairo commandos.map
-      1 OCLUpdate
 maps/dark mountain/dark mountain.map
 maps/dark night/dark night.map
 maps/death valley/death valley.map
-      1 OCLUpdate
 maps/defcon6/defcon6.map
 maps/desert fury/desert fury.map
       1 script: SET_CAVE_INDEX
 maps/destruction station/destruction station.map
-      1 OCLUpdate
 maps/dogsofwar/dogsofwar.map
-      1 OCLUpdate
 maps/dust devil/dust devil.map
 maps/eastern everglades/eastern everglades.map
       2 script: AUDIO_OVERRIDE_VOLUME_TYPE
       2 script: PLAY_SOUND_EFFECT
       1 script: CAMERA_FADE_ADD
 maps/el scorcho/el scorcho.map
-      1 OCLUpdate
       1 ObjectRepulsorHelper
 maps/fallen empire/fallen empire.map
 maps/final crusade/final crusade.map
 maps/flash effect/flash effect.map
-      1 FloatUpdate
 maps/flash fire/flash fire.map
 maps/floodedplains/floodedplains.map
 maps/forgottenforestzh/forgottenforestzh.map
@@ -906,60 +897,44 @@ maps/green pastures/green pastures.map
 maps/heartland shield/heartland shield.map
 maps/homeland alliance/homeland alliance.map
 maps/hostile dawn/hostile dawn.map
-      1 OCLUpdate
 maps/iron dragon/iron dragon.map
-      1 OCLUpdate
 maps/killing fields/killing fields.map
       1 BridgeBehavior
       1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/leipzig lowlands/leipzig lowlands.map
 maps/lights out/lights out.map
 maps/lone eagle/lone eagle.map
-      1 OCLUpdate
 maps/manic aggression/manic aggression.map
 maps/mountain guns/mountain guns.map
-      1 OCLUpdate
 maps/mountainfox/mountainfox.map
 maps/northamerica/northamerica.map
-      1 OCLUpdate
 maps/overland/overland.map
-      1 OCLUpdate
 maps/red rock/red rock.map
 maps/rocky rampage/rocky rampage.map
       2 script: AUDIO_OVERRIDE_VOLUME_TYPE
       2 script: PLAY_SOUND_EFFECT
-      1 OCLUpdate
       1 script: CAMERA_FADE_ADD
 maps/rogue agent/rogue agent.map
 maps/sand serpent/sand serpent.map
-      1 OCLUpdate
       1 ObjectRepulsorHelper
 maps/scorched earth/scorched earth.map
 maps/seaside mutiny/seaside mutiny.map
-      1 FloatUpdate
-      1 OCLUpdate
 maps/silent river/silent river.map
-      1 OCLUpdate
 maps/thefrontline/thefrontline.map
 maps/tournament city/tournament city.map
 maps/tournament continent/tournament continent.map
 maps/tournament desert/tournament desert.map
 maps/tournament island/tournament island.map
-      1 OCLUpdate
 maps/tournament lake/tournament lake.map
 maps/tournament plains/tournament plains.map
 maps/tournament tundra/tournament tundra.map
 maps/tournament urban/tournament urban.map
-      1 OCLUpdate
 maps/tournamenta/tournamenta.map
 maps/tournamentb/tournamentb.map
 maps/twilight flame/twilight flame.map
-      1 OCLUpdate
 maps/victory valley/victory valley.map
-      1 OCLUpdate
 maps/wasteland warlords/wasteland warlords.map
 maps/whiteout/whiteout.map
 maps/winding river/winding river.map
-      4 RailroadBehavior
 maps/winter wolf/winter wolf.map
 ";

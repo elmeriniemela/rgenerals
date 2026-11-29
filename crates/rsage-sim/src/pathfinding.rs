@@ -62,7 +62,7 @@ pub(crate) fn point_in_trigger(points: &[[i32; 3]], point: [i32; 2]) -> bool {
     }
     inside
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Water {
     polygons: Arc<[WaterPolygon]>,
 }
@@ -258,6 +258,9 @@ impl GroundGrid {
     }
     pub fn cells(&self) -> &[u8] {
         &self.cells
+    }
+    pub fn water(&self) -> &Water {
+        &self.water
     }
     pub fn water_sample(&self, x: f32, y: f32) -> Result<WaterSample, String> {
         self.water.sample(&self.terrain, x, y)

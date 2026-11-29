@@ -131,6 +131,63 @@ fn waypoint_links(ids: &[i32], both: &[bool], pairs: &[[i32; 2]]) -> Vec<Vec<usi
     }
     links
 }
+/// TerrainLogic's trigger areas and waypoints (with their links) of a decoded map.
+pub fn triggers_and_waypoints(
+    map: &map::HeightMap,
+) -> (
+    Vec<rsage_sim::triggers::TriggerArea>,
+    Vec<rsage_sim::triggers::Waypoint>,
+) {
+    let triggers = map
+        .polygons
+        .iter()
+        .flat_map(|p| p.triggers.iter().rev())
+        .map(|t| rsage_sim::triggers::TriggerArea {
+            name: t.name.clone(),
+            points: t.points.clone(),
+        })
+        .collect();
+    // MapUtil marks objects with an integer waypointID; addWaypoint prepends each.
+    let objects: Vec<_> = map
+        .world
+        .objects
+        .iter()
+        .rev()
+        .filter(|o| o.properties.int("waypointID").is_some())
+        .collect();
+    let mut waypoints: Vec<rsage_sim::triggers::Waypoint> = objects
+        .iter()
+        .map(|o| rsage_sim::triggers::Waypoint {
+            position: [o.position[0], o.position[1]],
+            name: o
+                .properties
+                .ascii("waypointName")
+                .unwrap_or_default()
+                .to_string(),
+            labels: [1, 2, 3].map(|i| {
+                let key = format!("waypointPathLabel{i}");
+                o.properties.ascii(&key).unwrap_or_default().to_string()
+            }),
+            links: vec![],
+        })
+        .collect();
+    let ids: Vec<i32> = objects
+        .iter()
+        .filter_map(|o| o.properties.int("waypointID"))
+        .collect();
+    let both: Vec<bool> = objects
+        .iter()
+        .map(|o| o.properties.boolean("waypointPathBiDirectional") == Some(true))
+        .collect();
+    for (w, links) in
+        waypoints
+            .iter_mut()
+            .zip(waypoint_links(&ids, &both, &map.world.waypoint_links))
+    {
+        w.links = links;
+    }
+    (triggers, waypoints)
+}
 fn has_scripts(list: &ScriptList) -> bool {
     !list.scripts.is_empty() || !list.groups.is_empty()
 }
@@ -142,6 +199,7 @@ pub fn skirmish(
     slots: &[Slot],
 ) -> Result<Skirmish> {
     let (map, _) = map::decode(&vfs.read(map_path)?)?;
+    let (triggers, map_waypoints) = triggers_and_waypoints(&map);
     let sides_list = map
         .world
         .sides
@@ -551,56 +609,13 @@ pub fn skirmish(
             data
         })
         .collect();
-    let triggers = map
-        .polygons
-        .iter()
-        .flat_map(|p| p.triggers.iter().rev())
-        .map(|t| rsage_sim::triggers::TriggerArea {
-            name: t.name.clone(),
-            points: t.points.clone(),
-        })
-        .collect();
-    // MapUtil marks objects with an integer waypointID; addWaypoint prepends each.
-    let objects: Vec<_> = map
-        .world
-        .objects
-        .iter()
-        .rev()
-        .filter(|o| o.properties.int("waypointID").is_some())
-        .collect();
-    let mut waypoints: Vec<rsage_sim::triggers::Waypoint> = objects
-        .iter()
-        .map(|o| rsage_sim::triggers::Waypoint {
-            position: [o.position[0], o.position[1]],
-            labels: [1, 2, 3].map(|i| {
-                let key = format!("waypointPathLabel{i}");
-                o.properties.ascii(&key).unwrap_or_default().to_string()
-            }),
-            links: vec![],
-        })
-        .collect();
-    let ids: Vec<i32> = objects
-        .iter()
-        .filter_map(|o| o.properties.int("waypointID"))
-        .collect();
-    let both: Vec<bool> = objects
-        .iter()
-        .map(|o| o.properties.boolean("waypointPathBiDirectional") == Some(true))
-        .collect();
-    for (w, links) in
-        waypoints
-            .iter_mut()
-            .zip(waypoint_links(&ids, &both, &map.world.waypoint_links))
-    {
-        w.links = links;
-    }
     Ok(Skirmish {
         registry,
         production,
         scripts: sources,
         lists,
         triggers,
-        waypoints,
+        waypoints: map_waypoints,
     })
 }
 

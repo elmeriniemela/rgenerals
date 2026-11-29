@@ -475,8 +475,35 @@ impl World {
                 .set_rates(yaw, roll, pitch);
         }
         if g.disposition & data::FLOATING != 0 {
-            self.boundary(source, "ocl: FLOATING disposition not ported");
+            let index = self.index(id).unwrap();
+            let o = self.objects[index].as_mut().unwrap();
+            if o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Float { .. }))
+            {
+                o.float_enabled = Some(true);
+            }
         }
+    }
+    /// FloatUpdate::update: an enabled float moves to the water surface below it.
+    pub(super) fn update_float(&mut self, index: usize) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let enabled = o.float_enabled.unwrap_or_else(|| {
+            o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Float { enabled: true, .. }))
+        });
+        let (id, p) = (o.actor.id, o.position);
+        // Off water the original reads an unset water Z; the object stays put.
+        let water = self
+            .pathfinder
+            .as_ref()
+            .and_then(|f| f.water_height(p[0], p[1]));
+        if let (true, Some(z)) = (enabled, water) {
+            self.set_position(id, [p[0], p[1], z])
+                .expect("bounded float position");
+        }
+        SLEEP_NONE
     }
     /// The SEND_IT_FLYING / SEND_IT_UP / RANDOM_FORCE branch for a physics object.
     fn fling(&mut self, id: u32, g: &Generic, orientation: &mut f32) {
@@ -633,6 +660,7 @@ mod tests {
             modules: vec![ModuleSpec {
                 data: ModuleData::Physics {
                     tag: "physics".into(),
+                    bounce: false,
                 },
                 interfaces: MODULEINTERFACE_UPDATE,
                 phase: Phase::Physics,

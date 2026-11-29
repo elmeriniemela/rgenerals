@@ -409,3 +409,27 @@ fn rangers_move_in_formation() {
         ],
     }));
 }
+
+/// RailroadBehavior: Alpine Assault's locomotive takes the waypoint loop nearest it,
+/// builds its CarriageTemplateName train behind it and accelerates to SpeedMax. Each
+/// carriage keeps two major radii behind its puller's hitch, and the engine kills a
+/// Ranger standing on the rails.
+#[test]
+fn alpine_train_runs_its_loop_and_kills_on_the_rails() {
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/alpine assault/alpine assault.map", "active_boundary": 0},
+        "objects": [
+            [9000, 1, "AmericaInfantryRanger", [2210.0, 1097.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 2, "object": 9001, "see": "The engine built its first coal car", "unit": "TrainCoal"},
+            {"tick": 2, "object": 9012, "see": "and the last of its twelve carriages", "unit": "TrainCabUngarrisonable"},
+            {"tick": 150, "object": 9, "see": "The engine runs the loop west of the start", "near": [-459.0, 1574.0], "within": 10},
+            {"tick": 450, "object": 9001, "see": "Its coal car follows a car length behind", "near": [298.0, 2328.0], "within": 10},
+            {"tick": 1510, "object": 9000, "see": "The Ranger on the rails was run over", "dead": true},
+            {"tick": 1200, "object": 9, "see": "The engine reached the east side", "near": [2648.0, 1937.0], "within": 10},
+            {"tick": 1200, "object": 9012, "see": "with its cab trailing behind", "near": [2406.0, 2562.0], "within": 10},
+        ],
+    }));
+}

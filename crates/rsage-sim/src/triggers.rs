@@ -41,6 +41,9 @@ impl TriggerArea {
 #[serde(deny_unknown_fields)]
 pub struct Waypoint {
     pub position: [f32; 2],
+    /// `waypointName`.
+    #[serde(default)]
+    pub name: String,
     pub labels: [String; 3],
     /// Linked waypoints (indices) in getLink order.
     #[serde(default)]

@@ -1522,6 +1522,10 @@ impl View {
         i: usize,
         o: &rsage_sim::objects::Object,
     ) -> Option<crate::ghost::Snapshot> {
+        // Drawable::setDrawableHidden.
+        if o.conditions.hidden {
+            return None;
+        }
         let core = player.world.core();
         let transform = core
             .structure_death_transform(actor.id)

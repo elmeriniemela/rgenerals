@@ -105,6 +105,9 @@ pub struct Snapshot {
     /// IS_IN_FREEFALL: disable the rider and animate freefall until ground contact.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_freefall: bool,
+    /// APPLY_FRICTION2D_WHEN_AIRBORNE as set by `setAllowAirborneFriction`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub airborne_friction: bool,
     /// `m_currentOverlap` and `m_previousOverlap`: the object being crushed, set by
     /// `addOverlap` during collisions and shifted each update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,6 +197,14 @@ impl Physics {
     /// `setRollRate`.
     pub fn set_roll_rate(&mut self, roll: f32) {
         self.state.rates[2] = roll;
+    }
+    /// `setYawRate`.
+    pub fn set_yaw_rate(&mut self, yaw: f32) {
+        self.state.rates[0] = yaw;
+    }
+    /// `setAllowAirborneFriction` (APPLY_FRICTION2D_WHEN_AIRBORNE).
+    pub fn set_airborne_friction(&mut self, allow: bool) {
+        self.state.airborne_friction = allow;
     }
     /// `setPitchRate`.
     pub fn set_pitch_rate(&mut self, pitch: f32) {
@@ -457,7 +468,7 @@ impl Physics {
             let mut mtx = object;
             self.state.acceleration[2] += self.definition.gravity;
             let significant = position[2] - initial_ground > -9.0 * self.definition.gravity;
-            if inputs.friction_when_airborne || !significant {
+            if inputs.friction_when_airborne || self.state.airborne_friction || !significant {
                 self.damp(1.0 - 0.15);
                 if self.state.velocity[0] != 0.0 || self.state.velocity[1] != 0.0 {
                     let v = self.state.velocity;

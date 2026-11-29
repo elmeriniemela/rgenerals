@@ -59,6 +59,7 @@ pub mod point_defense;
 mod poison;
 mod production;
 mod projectile;
+pub mod railroad;
 mod rappel;
 mod rebuild;
 pub mod retaliate;
@@ -337,6 +338,19 @@ pub enum ModuleData {
     Deletion {
         tag: String,
     },
+    /// RailroadBehavior: a train car on the waypoint track. It is a PhysicsBehavior
+    /// subclass, but `Object::m_physics` only takes modules named PhysicsBehavior,
+    /// so a train has no physics others can push.
+    Railroad {
+        tag: String,
+        data: railroad::Data,
+    },
+    /// FloatUpdate: with `Enabled` (or an OCL's FLOATING disposition) the object
+    /// sits on the water surface; the client sway is the viewer's.
+    Float {
+        tag: String,
+        enabled: bool,
+    },
     /// CommandButtonHuntUpdate: hunts with a script's command button.
     CommandButtonHunt {
         tag: String,
@@ -379,13 +393,16 @@ pub enum ModuleData {
         tag: String,
         data: slaved::Data,
     },
-    /// OCLUpdate: the list on a timer (`FactionTriggered` is not ported).
+    /// OCLUpdate: the list on a timer, or with `FactionTriggered` the controlling
+    /// playable side's FactionOCL (side name, list).
     OclUpdate {
         tag: String,
         ocl: String,
         min_delay: u32,
         max_delay: u32,
         at_edge: bool,
+        #[serde(default)]
+        faction: Option<Vec<(String, String)>>,
     },
     /// A crate's CrateCollide module.
     Crate {
@@ -681,6 +698,9 @@ pub enum ModuleData {
     /// PhysicsBehavior: forces and motion from the template's physics definition.
     Physics {
         tag: String,
+        /// The module names a BounceSound (`getBounceSound`).
+        #[serde(default)]
+        bounce: bool,
     },
     /// ProductionUpdate: the producer's queue, doors and exits.
     Production {
@@ -816,6 +836,8 @@ impl ModuleData {
             | Self::GrantUpgrade { tag, .. }
             | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
+            | Self::Float { tag, .. }
+            | Self::Railroad { tag, .. }
             | Self::LeafletDrop { tag, .. }
             | Self::HeightDie { tag, .. }
             | Self::SpectreDeployment { tag, .. }
@@ -844,7 +866,7 @@ impl ModuleData {
             | Self::Transport { tag, .. }
             | Self::Parachute { tag, .. }
             | Self::InstantDeath { tag, .. }
-            | Self::Physics { tag }
+            | Self::Physics { tag, .. }
             | Self::OneShotSpawn { tag, .. }
             | Self::Spawner { tag, .. }
             | Self::Production { tag }
@@ -1577,6 +1599,12 @@ pub struct Conditions {
     /// MODELCONDITION_SECOND_LIFE: the landed Battle Bus hulk.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_life: bool,
+    /// MODELCONDITION_OVER_WATER (RailroadBehavior's sunk carriage).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over_water: bool,
+    /// Drawable::setDrawableHidden (a train off its non-looping track).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -1820,6 +1848,16 @@ pub struct Object {
     unmanned: bool,
     /// OCLUpdate::m_nextCreationFrame.
     next_ocl: u32,
+    /// OCLUpdate::m_currentPlayerColor while not `m_isFactionNeutral` (the
+    /// controlling player stands in for its unique color).
+    #[serde(default)]
+    ocl_faction: Option<u32>,
+    /// FloatUpdate::m_enabled (None: the module data's).
+    #[serde(default)]
+    float_enabled: Option<bool>,
+    /// RailroadBehavior's state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rail: Option<Box<railroad::State>>,
     /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
     stealthed: bool,
     stealth_allowed: u32,
@@ -3616,6 +3654,10 @@ impl World {
             hijacked: false,
             hijack: None,
             mob: None,
+            rail: specs.iter().find_map(|m| match &m.data {
+                ModuleData::Railroad { data, .. } => Some(Box::new(railroad::State::new(data))),
+                _ => None,
+            }),
             demo_trap: Default::default(),
             cooldown_ocl: BTreeMap::new(),
             bus: None,
@@ -3694,6 +3736,8 @@ impl World {
             drone_spotting: false,
             unmanned: false,
             next_ocl: 0,
+            ocl_faction: None,
+            float_enabled: None,
             stealthed: false,
             stealth_allowed: 0,
             detected_until: 0,
@@ -4072,6 +4116,14 @@ impl World {
     /// `Drawable::calcPhysicsXform` inputs for a FOUR_WHEELS, TREADS, HOVER or WINGS
     /// current locomotor; None for other appearances and while DISABLED_HELD
     /// (`applyPhysicsXform`).
+    /// The object has a FloatUpdate, whose update rocks its drawable like a buoy.
+    pub fn floats(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| {
+            o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Float { .. }))
+        })
+    }
     pub fn client_physics(&self, id: u32) -> Option<crate::locomotor::ClientPhysics<'_>> {
         use crate::locomotor::{Appearance, Overlap};
         let locomotor = self.locomotors.get(&id)?;
@@ -7027,6 +7079,8 @@ impl World {
                         SLEEP_NONE
                     }
                 }
+                ModuleData::Float { .. } => self.update_float(index),
+                ModuleData::Railroad { .. } => self.update_railroad(index),
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -10191,6 +10245,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Dock { .. }
         | ModuleData::Lifetime { .. }
         | ModuleData::Deletion { .. }
+        | ModuleData::Float { .. }
+        | ModuleData::Railroad { .. }
         | ModuleData::CommandButtonHunt { .. }
         | ModuleData::FiringTracker { .. }
         | ModuleData::StatusDamageHelper { .. }

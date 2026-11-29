@@ -858,6 +858,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
     templates[0].modules.push(spec(
         ModuleData::Physics {
             tag: "physics".into(),
+            bounce: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Physics,
@@ -1772,6 +1773,7 @@ fn falling_bodies_take_falling_damage_on_landing() {
     templates[0].modules.push(spec(
         ModuleData::Physics {
             tag: "physics".into(),
+            bounce: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Physics,

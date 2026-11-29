@@ -1450,6 +1450,7 @@ mod tests {
         let mut w = world(vec![], &[]);
         let waypoint = |x: f32, label: &str| Waypoint {
             position: [x, 0.0],
+            name: String::new(),
             labels: [String::new(), label.into(), String::new()],
             links: vec![],
         };

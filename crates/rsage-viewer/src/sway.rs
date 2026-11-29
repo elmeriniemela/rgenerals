@@ -51,12 +51,15 @@ pub struct Sway {
     states: BTreeMap<u32, (LocoInfo, Option<Xform>)>,
     /// GameClientRandomValue, independent of the authoritative streams.
     random: u32,
+    /// FloatUpdate's instance matrix of each floating drawable: yaw and pitch.
+    floats: BTreeMap<u32, [f32; 2]>,
 }
 impl Default for Sway {
     fn default() -> Self {
         Self {
             states: BTreeMap::new(),
             random: SEED,
+            floats: BTreeMap::new(),
         }
     }
 }
@@ -65,12 +68,20 @@ impl Sway {
     pub fn reset(&mut self) {
         self.states.clear();
         self.random = SEED;
+        self.floats.clear();
     }
     /// One client frame after the logic frame.
     pub fn step(&mut self, core: &rsage_sim::objects::World) {
         self.states.retain(|&id, _| core.object(id).is_some());
+        self.floats.clear();
+        // FloatUpdate::update: the logic frame's sway, Rotate_Y(yaw) then Rotate_X(pitch).
+        let angle = core.tick() as f32;
+        let sway = [(angle * 0.0291).sin() * 0.05, (angle * 0.0515).sin() * 0.05];
         for o in core.objects() {
             let id = o.actor.id;
+            if core.floats(id) {
+                self.floats.insert(id, sway);
+            }
             let Some(input) = core.client_physics(id) else {
                 if let Some((_, xform)) = self.states.get_mut(&id) {
                     *xform = None;
@@ -93,6 +104,10 @@ impl Sway {
             m.rotate_y(x.pitch);
             m.rotate_x(-x.roll);
             m.rotate_z(x.yaw);
+        }
+        if let Some(&[yaw, pitch]) = self.floats.get(&id) {
+            m.rotate_y(yaw);
+            m.rotate_x(pitch);
         }
         m
     }

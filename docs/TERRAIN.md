@@ -559,6 +559,34 @@ towers compiled out, so they change no stock play), landmark bridge towers,
 damage, destruction and repair (`BridgeBehavior`, so no stock bridge can be
 destroyed), and tread tracks on decks.
 
+## Trains
+
+`RailroadBehavior` (RailroadGuideAIUpdate.cpp): on its first update a locomotive
+anchors on the waypoint nearest it and follows each waypoint's first link until the
+path ends or returns to the anchor (a loop). Waypoints whose names end in `Station`
+or `Disembark` brake the train to a stop for WaitAtStationTime (passengers leave at a
+Disembark point), and a `PingPong` point reverses it. While stopped the whole train is a
+pathfinding wall (`createAWallFromMyFootprint`) and whistles at a quarter of the wait.
+A `Tunnel` segment keeps the cars' height. Otherwise the cars snap to the ground. The
+locomotive accelerates by `+0.02` then `Acceleration` per frame up to SpeedMax, and
+brakes by `Braking` below 0.1. A carriage already within two major radii behind it
+starts a proximity chain. Otherwise it builds its CarriageTemplateName list on its team.
+Each carriage keeps two major radii behind its puller's hitch, turned about its rear,
+so the train bends through curves. A carriage left unpulled for three frames coasts
+with `Friction`, and on a non-looping track the cars hide off its ends and are destroyed
+at the far end. Collisions follow `onCollide`. The engine kills a stranded train, the
+power, factory, defense and technology structures and the demo traps it hits, and
+whatever has a PhysicsBehavior at SpeedMax ≥ KillSpeedMin. Below that speed it shoves
+and crushes them. Boarders pass while it waits. Carriages have no
+`Object::m_physics` (only modules named PhysicsBehavior take it), so the train never
+shoves its own cars. Map-object worlds load the map's waypoints and trigger areas
+even without a skirmish. Stock-data gameplay test
+`movement::alpine_train_runs_its_loop_and_kills_on_the_rails` checks the alpine loop,
+the twelve carriages and a Ranger run over. Winding River's carriages have no
+locomotive and stay put. Not ported: the script action that holds a train
+(`m_held`), the clickety-clack and impact sound volume scaling, and rebuilding the
+track after loading a save (the track is saved instead).
+
 ## Walls
 
 Map `WALK_ON_TOP_OF_WALL` pieces create the shared LAYER_WALL (15), using their box

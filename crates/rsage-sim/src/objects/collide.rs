@@ -154,6 +154,7 @@ impl World {
                 ModuleData::Transport { .. } => Some(3),
                 ModuleData::FireWeaponCollide { .. } => Some(4),
                 ModuleData::Minefield { .. } => Some(5),
+                ModuleData::Railroad { .. } => Some(6),
                 _ => None,
             })
             .collect();
@@ -176,7 +177,8 @@ impl World {
                 2 => self.topple_collide(id, other),
                 3 => self.contain_on_collide(id, other),
                 4 => self.fire_weapon_collide(id, other),
-                _ => self.mine_collide(id, other),
+                5 => self.mine_collide(id, other),
+                _ => self.railroad_on_collide(id, other),
             }
         }
     }

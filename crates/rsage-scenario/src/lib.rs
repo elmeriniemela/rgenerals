@@ -310,6 +310,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_selectable = spawn.selectable;
             map_ambients = spawn.ambient;
             map_count = spawn.setups.len() as u32;
+            // TerrainLogic loads every map's trigger areas and waypoints.
+            if triggers.is_none() {
+                let (map, _) = rsage_assets::map::decode(&vfs.read(&setup.map)?)?;
+                triggers = Some(players::triggers_and_waypoints(&map));
+            }
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
             source.objects.extend(own);
@@ -586,6 +591,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     rsage_sim::objects::ModuleData::EjectPilot { air, ground, .. } => {
                         air.iter().chain(ground).collect()
                     }
+                    rsage_sim::objects::ModuleData::Railroad { data, .. } => {
+                        wanted.extend(data.carriages.iter().filter(|n| store.contains(n)).cloned());
+                        vec![]
+                    }
                     rsage_sim::objects::ModuleData::CrateDie { crates, .. } => {
                         wanted.extend(
                             crates
@@ -595,7 +604,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         );
                         vec![]
                     }
-                    rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::OclUpdate { ocl, faction, .. } => {
+                        std::iter::once(ocl)
+                            .chain(faction.iter().flatten().map(|(_, l)| l))
+                            .filter(|l| !l.is_empty())
+                            .collect()
+                    }
                     rsage_sim::objects::ModuleData::CooldownOcl { data, .. } => {
                         data.ocl.iter().collect()
                     }
@@ -1339,6 +1353,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::TechBuilding { .. } => ("TechBuildingBehavior", true),
                 ModuleData::CrushDie { .. } => ("CrushDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
+                ModuleData::Float { .. } => ("FloatUpdate", true),
+                ModuleData::Railroad { .. } => ("RailroadBehavior", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
                 ModuleData::HeightDie { .. } => ("HeightDieUpdate", true),
                 ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),

@@ -948,32 +948,77 @@ impl World {
             min_delay,
             max_delay,
             at_edge,
+            faction,
             ..
         } = &o.modules[slot]
         else {
             return SLEEP_FOREVER;
         };
-        let (ocl, min_delay, max_delay, at_edge) = (ocl.clone(), *min_delay, *max_delay, *at_edge);
-        let (id, position, next) = (o.actor.id, o.position, o.next_ocl);
-        if o.underpowered || o.subdued || self.under_construction_site(id) {
+        let (ocl, delay, at_edge, faction) = (
+            ocl.clone(),
+            (*min_delay, *max_delay),
+            *at_edge,
+            faction.clone(),
+        );
+        let (id, position, player) = (o.actor.id, o.position, o.actor.player);
+        if o.disabled(now) {
+            self.objects[index].as_mut().unwrap().next_ocl += 1;
             return SLEEP_NONE;
         }
-        if now < next {
+        // A FactionTriggered pad waits for a playable controller and restarts its
+        // timer whenever control passes to another one.
+        let playable = player < MAP_PLAYER_BASE;
+        if faction.is_some() {
+            let current = o.ocl_faction;
+            let restart = playable && current != Some(player);
+            self.objects[index].as_mut().unwrap().ocl_faction = playable.then_some(player);
+            if restart {
+                self.next_ocl_frame(index, delay);
+            }
+            if !playable {
+                return SLEEP_NONE;
+            }
+        }
+        let next = self.objects[index].as_ref().unwrap().next_ocl;
+        if now < next || self.under_construction_site(id) {
             return SLEEP_NONE;
         }
-        let delay = self.random.logic.int(min_delay as i32, max_delay as i32) as u32;
-        self.objects[index].as_mut().unwrap().next_ocl = now + delay;
         // "You don't get to actually spread the first try, you start on a timer".
         if next == 0 {
+            self.next_ocl_frame(index, delay);
             return SLEEP_NONE;
         }
+        self.next_ocl_frame(index, delay);
         let creation = if at_edge {
             self.closest_edge_point(position)
         } else {
             position
         };
-        self.create_ocl_at(&ocl, id, creation, position, 0.0);
+        let list = match &faction {
+            None => Some(ocl),
+            Some(lists) => {
+                let side = self
+                    .players
+                    .as_ref()
+                    .and_then(|r| r.player(player))
+                    .map(|p| p.side.clone())
+                    .unwrap_or_default();
+                lists
+                    .iter()
+                    .find(|(s, _)| *s == side)
+                    .map(|(_, l)| l.clone())
+            }
+        };
+        if let Some(list) = list {
+            let angle = self.partition_angle(id);
+            self.create_ocl_at(&list, id, creation, position, angle);
+        }
         SLEEP_NONE
+    }
+    /// OCLUpdate::setNextCreationFrame.
+    fn next_ocl_frame(&mut self, index: usize, (min, max): (u32, u32)) {
+        let delay = self.random.logic.int(min as i32, max as i32) as u32;
+        self.objects[index].as_mut().unwrap().next_ocl = self.tick + delay;
     }
     /// `CrateCollide::onCollide` for crates on the ground and what touches them: each
     /// collide module valid for the first object in contact executes, and one that
@@ -2617,6 +2662,7 @@ mod tests {
                 module(
                     ModuleData::Physics {
                         tag: "physics".into(),
+                        bounce: false,
                     },
                     MODULEINTERFACE_UPDATE,
                     Phase::Physics,
