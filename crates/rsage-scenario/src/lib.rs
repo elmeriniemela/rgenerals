@@ -595,6 +595,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         wanted.extend(data.carriages.iter().filter(|n| store.contains(n)).cloned());
                         vec![]
                     }
+                    rsage_sim::objects::ModuleData::Bridge { data, .. } => {
+                        wanted.extend(data.towers.iter().filter(|n| store.contains(n)).cloned());
+                        data.die_ocl.iter().map(|o| &o.name).collect()
+                    }
                     rsage_sim::objects::ModuleData::CrateDie { crates, .. } => {
                         wanted.extend(
                             crates
@@ -814,6 +818,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     .map_err(Error)?;
             }
         }
+        // TerrainLogic::addLandmarkBridgeToLogic: each landmark bridge's towers.
+        initial.create_bridge_towers().map_err(Error)?;
         if let Some(setup) = &source.construction {
             let specs = templates
                 .iter()
@@ -1323,6 +1329,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::StructureTopple { .. } => ("StructureToppleUpdate", true),
                 ModuleData::Countermeasures { .. } => ("CountermeasuresBehavior", true),
                 ModuleData::TempWeaponBonus { .. } => ("TempWeaponBonusHelper", true),
+                ModuleData::RepulsorHelper { .. } => ("ObjectRepulsorHelper", true),
                 ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),
                 ModuleData::Horde { .. } => ("HordeUpdate", true),
                 ModuleData::Overcharge { .. } => ("OverchargeBehavior", true),
@@ -1355,6 +1362,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::Float { .. } => ("FloatUpdate", true),
                 ModuleData::Railroad { .. } => ("RailroadBehavior", true),
+                ModuleData::Bridge { .. } => ("BridgeBehavior", true),
+                ModuleData::BridgeTower { .. } => ("BridgeTowerBehavior", true),
+                ModuleData::FireWeaponWhenDamaged { .. } => ("FireWeaponWhenDamagedBehavior", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
                 ModuleData::HeightDie { .. } => ("HeightDieUpdate", true),
                 ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),

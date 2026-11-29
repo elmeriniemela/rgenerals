@@ -539,3 +539,23 @@ once the track has played its file length the given number of times: the scenari
 loader reads each named track's MP3 length from its header (Xing/VBRI frame count, else
 the CBR byte count), so the condition never waits on the audio device. `<Local Player>`
 is the human player, so PlyrCivilian's skirmish playlist and music events run for them.
+
+The stock maps' other script calls:
+- **PLAY_SOUND_EFFECT** queues a logical sound for the local player.
+- **AUDIO_OVERRIDE_VOLUME_TYPE and the two restore actions** queue
+  `setAudioEventVolumeOverride` calls. The viewer sets the volume of matching
+  playing events at once and of later ones as they are added. A restore removes
+  the override, and an empty name clears them all.
+- **CAMERA_FADE_ADD, SUBTRACT, SATURATE and MULTIPLY** keep the `ScriptEngine` fade
+  (`setFade`, then `updateFades` each update). The viewer blends a full-screen
+  quad with it over the world. Under the HUD it also hides the drawables' icon UI.
+- **TEAM_WANDER** gives each member with an AI SET_WANDER, then AI_WANDER from its
+  closest waypoint on the path ([MOVEMENT](MOVEMENT.md#civilian-repulsors)). A
+  member without one ends the action.
+- **NAMED_SET_REPULSOR and TEAM_SET_REPULSOR** set the REPULSOR flag.
+- **SET_CAVE_INDEX** does nothing on stock data, because no stock template has a
+  CaveContain.
+
+The tooltip hiding during a fade is not ported. Evidence:
+- source-derived `scripts::camera_fade_rises_holds_and_falls`
+- local integration `movement::team_wanders_along_a_waypoint_path`

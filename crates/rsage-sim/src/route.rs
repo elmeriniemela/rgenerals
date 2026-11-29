@@ -115,6 +115,9 @@ struct Layer {
     /// m_startCell / m_endCell: 0.7 cells past each end.
     start: [i32; 2],
     end: [i32; 2],
+    /// m_destroyed: the bridge is rubble.
+    #[serde(default)]
+    destroyed: bool,
 }
 
 fn water_ground(target: u8, source: u8) -> bool {
@@ -448,6 +451,9 @@ impl ZoneManager {
             for c in &mut cells[layer.base..layer.base + n] {
                 c.set_zone(zone as i32);
             }
+            if layer.destroyed {
+                continue;
+            }
             for at in [layer.start, layer.end] {
                 if let Some(b) = self.block(at[0], at[1]) {
                     self.blocks[b].interacts_with_bridge = true;
@@ -740,6 +746,10 @@ pub trait Units {
     /// moveAllies' test: an AI that is not moving, attacking, busy or using an ability.
     fn can_move_aside(&self, _id: u32) -> bool {
         false
+    }
+    /// The object's position (doPathfind reads the repulsors' positions).
+    fn position(&self, _id: u32) -> Option<[f32; 3]> {
+        None
     }
 }
 /// No other objects exist.
@@ -1242,6 +1252,7 @@ impl Pathfinder {
                 zone: 0,
                 start: [-1, -1],
                 end: [-1, -1],
+                destroyed: false,
             });
         }
         let mut infos = vec![EMPTY_INFO; CELL_INFOS_TO_ALLOCATE];
@@ -1383,6 +1394,7 @@ impl Pathfinder {
                     floor_int((info.to[0] + dir[0]) / CELL_SIZE),
                     floor_int((info.to[1] + dir[1]) / CELL_SIZE),
                 ],
+                destroyed: false,
             });
         }
         layers
@@ -2786,15 +2798,60 @@ impl Pathfinder {
     pub fn update_layer(&self, mover: &Mover, pos: [f32; 3], layer: u8) -> u8 {
         // objectInteractsWithBridgeLayer: an object already on the wall stays on it.
         let on_wall = layer == LAYER_WALL && mover.layer == LAYER_WALL;
+        // considerBridgeHealth: a rubble bridge carries nothing.
+        let rubble = self.layers.iter().any(|l| l.layer == layer && l.destroyed);
         if layer != LAYER_GROUND
             && !on_wall
-            && !self
-                .terrain
-                .interacts_with_bridge_layer(pos, mover.minor_radius, layer)
+            && (rubble
+                || !self
+                    .terrain
+                    .interacts_with_bridge_layer(pos, mover.minor_radius, layer))
         {
             return LAYER_GROUND;
         }
         layer
+    }
+    /// Pathfinder::changeBridgeState -> PathfindLayer::setDestroyed: the layer's
+    /// cells are classified again; a destroyed layer then disconnects the ground
+    /// cells that entered it and makes all of its cells BRIDGE_IMPASSABLE. The zones
+    /// are recalculated with the next zone update.
+    pub fn change_bridge_state(&mut self, layer: u8, repaired: bool, frame: u32) {
+        let Some(k) = self.layers.iter().position(|l| l.layer == layer) else {
+            return;
+        };
+        if self.layers[k].destroyed == !repaired {
+            return;
+        }
+        self.layers[k].destroyed = !repaired;
+        let terrain = self.terrain.clone();
+        let Some(bridge) = terrain.bridges().iter().find(|b| b.layer == layer) else {
+            return;
+        };
+        let l = self.layers[k].clone();
+        let height = self.height;
+        for i in 0..l.size[0] {
+            for j in 0..l.size[1] {
+                let c = l.base + (i * l.size[1] + j) as usize;
+                self.cells[c].connect = LAYER_INVALID;
+                self.cells[c].layer = layer;
+                let (x, y) = (i + l.origin[0], j + l.origin[1]);
+                Self::classify_layer_cell(&terrain, &mut self.cells, height, bridge, x, y, c);
+            }
+        }
+        if l.destroyed {
+            for i in 0..l.size[0] {
+                for j in 0..l.size[1] {
+                    let c = l.base + (i * l.size[1] + j) as usize;
+                    if self.cells[c].connect == LAYER_GROUND {
+                        let ground =
+                            (i + l.origin[0]) as usize * height + (j + l.origin[1]) as usize;
+                        self.cells[ground].connect = LAYER_INVALID;
+                    }
+                    self.cells[c].kind = CELL_BRIDGE_IMPASSABLE;
+                }
+            }
+        }
+        self.zones.mark_dirty(frame);
     }
     /// Pathfinder::removeGoal.
     pub fn remove_goal(&mut self, mover: &Mover) {
@@ -4159,6 +4216,79 @@ impl Pathfinder {
         self.clean_open_and_closed_lists();
         None
     }
+    /// Pathfinder::findSafePath: the nearest reachable cell farther than `radius`
+    /// from both repulsors (or the farthest one so far once the search passed 2000
+    /// cells, or the last one when the search space is exhausted).
+    pub fn find_safe_path(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        position: [f32; 3],
+        repulsors: [[f32; 3]; 2],
+        radius: f32,
+    ) -> Option<Path> {
+        const MAX_CELLS: i32 = 2000;
+        let ctx = Ctx {
+            mover,
+            units,
+            position,
+        };
+        let (cell_radius, center) = Self::radius_and_center(mover);
+        let repulsor_dist_sqr = radius * radius;
+        let mut cell_count = 0;
+        self.zones.set_all_passable(true);
+        let (start_ndx, _) = self.world_to_cell(position);
+        let mut parent = self.get_clipped_cell_on(mover.layer, position);
+        if !self.allocate_info(parent, start_ndx) {
+            return None;
+        }
+        self.start_pathfind_to(parent, None);
+        self.open = parent as u32;
+        self.closed = NONE;
+        let mut farthest = 0.0f32;
+        while self.open != NONE {
+            parent = self.open as usize;
+            self.open = self.remove_from_open_list(parent, self.open);
+            let (px, py) = (self.x_index(parent), self.y_index(parent));
+            let layer = self.cells[parent].layer;
+            let at = self.adjust_coord_to_cell(px, py, center, layer);
+            let squared = |r: [f32; 3]| {
+                let (dx, dy) = (at[0] - r[0], at[1] - r[1]);
+                dx * dx + dy * dy
+            };
+            let dist_sqr = squared(repulsors[0]).min(squared(repulsors[1]));
+            let mut ok = dist_sqr > repulsor_dist_sqr;
+            if self.open == NONE && cell_count > 0 {
+                ok = true; // Exhausted the search space: take the last cell.
+            }
+            if dist_sqr > farthest {
+                farthest = dist_sqr;
+                if cell_count > MAX_CELLS {
+                    ok = true; // Already a big search: take this one.
+                }
+            }
+            if ok && self.check_destination(&ctx, [px, py], layer, cell_radius, center) {
+                let path = self.build_actual_path(&ctx, position, parent, center, false);
+                self.release_info(parent);
+                self.clean_open_and_closed_lists();
+                return Some(path);
+            }
+            self.closed = self.put_on_closed_list(parent, self.closed);
+            self.check_change_layers(parent);
+            cell_count += self.examine_neighboring_cells(
+                &ctx,
+                parent,
+                None,
+                center,
+                cell_radius,
+                start_ndx,
+                0,
+            );
+        }
+        self.tunneling = false;
+        self.clean_open_and_closed_lists();
+        None
+    }
     /// findAttackPath's vehicle backoff from cells blocked near the attack spot.
     fn vehicle_attack_backoff(&self, ctx: &Ctx, found: usize, radius: i32, center: bool) -> usize {
         let mut last_blocked = None;
@@ -4842,6 +4972,9 @@ impl Pathfinder {
         while l < self.layers.len() {
             let layer = &self.layers[l];
             l += 1;
+            if layer.destroyed {
+                continue;
+            }
             let (mut ndx, mut to) = (layer.start, layer.end);
             if !in_block(ndx) {
                 (ndx, to) = (layer.end, layer.start);

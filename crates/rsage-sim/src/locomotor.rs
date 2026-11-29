@@ -83,6 +83,9 @@ pub struct Definition {
     pub braking: f32,
     pub wander_width: f32,
     pub wander_length: f32,
+    /// WanderAboutPointRadius (AI_WANDER_IN_PLACE).
+    #[serde(default)]
+    pub wander_about_point_radius: f32,
     pub downhill_only: bool,
     pub allow_airborne_motive: bool,
     pub stick_to_ground: bool,
@@ -328,6 +331,7 @@ impl Definition {
                 self.acceleration,
                 self.damaged_acceleration,
                 self.wander_width,
+                self.wander_about_point_radius,
                 // FreeFallLocomotor brakes at 0 (it never moves).
                 self.braking,
             ]

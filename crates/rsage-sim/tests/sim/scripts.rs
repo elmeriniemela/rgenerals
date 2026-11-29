@@ -274,3 +274,22 @@ fn named_damage_kill_delete_distinguish_destroyed_and_never_existing_names() {
         assert!(engine.unported.is_empty());
     }
 }
+
+/// ScriptEngine::setFade/updateFades: CAMERA_FADE_ADD from 0 to 1 over two frames,
+/// held one, then down over two (by thirds: the decrease divides by its frames plus
+/// one); FADE_NONE after.
+#[test]
+fn camera_fade_rises_holds_and_falls() {
+    use rsage_sim::scripts::{Fade, FadeKind};
+    let mut fade = Fade::new(FadeKind::Add, 0.0, 1.0, [2, 1, 2]).unwrap();
+    assert_eq!(fade.value, 0.0);
+    let mut values = vec![];
+    while fade.update() {
+        values.push(fade.value);
+    }
+    assert_eq!(values, [0.5, 1.0, 1.0, 1.0 - 1.0 / 3.0, 1.0 - 2.0 / 3.0]);
+    // Without increase frames the first update runs at once.
+    let fade = Fade::new(FadeKind::Multiply, 0.2, 0.8, [0, 3, 0]).unwrap();
+    assert_eq!(fade.value, 0.8);
+    assert!(Fade::new(FadeKind::Multiply, 0.2, 0.8, [0, 0, 0]).is_none());
+}

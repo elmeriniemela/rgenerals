@@ -81,6 +81,12 @@ impl World {
         if let Some(t) = ending.end_timer.as_mut().filter(|t| **t > 0) {
             *t -= 1;
         }
+        if let Some(f) = engine.fade.as_mut()
+            && !f.update()
+        {
+            engine.fade = None;
+        }
+        let ending = &mut engine.ending;
         if ending.end_timer.is_some() {
             self.scripts = Some(engine);
             return;
@@ -829,6 +835,32 @@ impl World {
                     if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
                         self.kill_object(id);
                     }
+                }
+                Action::CameraFade {
+                    kind,
+                    min,
+                    max,
+                    frames,
+                } => {
+                    engine.fade = crate::scripts::Fade::new(*kind, *min, *max, *frames);
+                }
+                Action::PlaySound { sound } => engine.sounds.push((self.tick, sound.clone())),
+                Action::TeamWander { team, path } => self.team_wander(engine, team, path),
+                Action::SetCaveIndex { .. } => {}
+                Action::AudioVolume { event, percent } => {
+                    engine
+                        .volume_overrides
+                        .push((event.clone(), percent / 100.0));
+                }
+                Action::NamedSetRepulsor { unit, on } => {
+                    let ids = self.unit_named(unit).map(|o| o.actor.id);
+                    self.script_set_repulsor(ids.into_iter().collect(), *on);
+                }
+                Action::TeamSetRepulsor { team, on } => {
+                    let ids = self
+                        .script_team(engine, team)
+                        .map_or_default(|t| self.team_members(t));
+                    self.script_set_repulsor(ids, *on);
                 }
                 Action::TeamSetOverrideRelationToTeam {
                     team,

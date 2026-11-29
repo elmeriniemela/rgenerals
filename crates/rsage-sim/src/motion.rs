@@ -121,6 +121,14 @@ pub struct Motion {
     is_attack_path: bool,
     requested_victim: u32,
     is_approach_path: bool,
+    /// m_isSafePath with m_repulsor1/m_repulsor2 and the repulsor radius
+    /// (`getVisionRange() + RepulsedDistance` when requested).
+    #[serde(default)]
+    is_safe_path: bool,
+    #[serde(default)]
+    repulsors: [u32; 2],
+    #[serde(default)]
+    safe_radius: f32,
     precise_air_movement: bool,
     /// The current locomotor's UltraAccurate alone (an opened parachute's landing).
     ultra_accurate: bool,
@@ -175,6 +183,9 @@ impl Motion {
             move_sounds: 0,
             requested_victim: 0,
             is_approach_path: false,
+            is_safe_path: false,
+            repulsors: [0; 2],
+            safe_radius: 0.0,
             precise_air_movement: false,
             ultra_accurate: false,
             no_slow_down: false,
@@ -405,6 +416,10 @@ impl Motion {
             ctx.move_away.extend(allies);
         }
     }
+    /// `setPathExtraDistance`.
+    pub fn set_path_extra_distance(&mut self, extra: f32) {
+        self.path_extra_distance = extra;
+    }
     pub fn waiting_for_path(&self) -> bool {
         self.waiting_for_path
     }
@@ -418,6 +433,7 @@ impl Motion {
     /// AIUpdateInterface::requestPath for a land-bound unit (no quick paths).
     fn request_path(&mut self, ctx: &mut Ctx, destination: [f32; 3], final_goal: bool) {
         self.is_approach_path = false;
+        self.is_safe_path = false;
         self.requested_destination = destination;
         self.final_goal = final_goal;
         self.is_attack_path = false;
@@ -446,6 +462,20 @@ impl Motion {
             return;
         }
         self.waiting_for_path = false;
+        if self.is_safe_path {
+            self.destroy_path();
+            let at = |id: u32| (id != 0).then(|| ctx.units.position(id)).flatten();
+            let first = at(self.repulsors[0]).unwrap_or([-1000.0, -1000.0, 0.0]);
+            let second = at(self.repulsors[1]).unwrap_or(first);
+            self.path = ctx.finder.find_safe_path(
+                &self.mover,
+                ctx.units,
+                ctx.position,
+                [first, second],
+                self.safe_radius,
+            );
+            return;
+        }
         if self.is_approach_path {
             self.destroy_path();
             self.path = ctx.finder.find_closest_path(
@@ -984,11 +1014,32 @@ impl Motion {
         self.requested_destination = position;
         self.requested_victim = victim;
         self.is_approach_path = false;
+        self.is_safe_path = false;
         self.is_attack_path = true;
         self.waiting_for_path = true;
         if self.path_timestamp > ctx.now.wrapping_sub(3) {
             self.set_queue_for_path_time(ctx, 2 * LOGICFRAMES_PER_SECOND);
             self.goal_type = GoalType::None;
+            return;
+        }
+        ctx.finder.queue_for_path(self.mover.id);
+    }
+    /// AIUpdateInterface::requestSafePath: a path away from `repulsor` and the one
+    /// before it.
+    fn request_safe_path(&mut self, ctx: &mut Ctx, repulsor: u32, radius: f32) {
+        if repulsor != self.repulsors[0] {
+            self.repulsors[1] = self.repulsors[0];
+        }
+        self.repulsors[0] = repulsor;
+        self.safe_radius = radius;
+        self.final_goal = false;
+        self.is_attack_path = false;
+        self.requested_victim = 0;
+        self.is_approach_path = false;
+        self.is_safe_path = true;
+        self.waiting_for_path = true;
+        if self.path_timestamp > ctx.now.wrapping_sub(3) {
+            self.set_queue_for_path_time(ctx, 2 * LOGICFRAMES_PER_SECOND);
             return;
         }
         ctx.finder.queue_for_path(self.mover.id);
@@ -1668,6 +1719,7 @@ impl Tighten {
         m.is_attack_path = false;
         m.requested_victim = 0;
         m.is_approach_path = true;
+        m.is_safe_path = false;
         m.waiting_for_path = true;
         if m.path_timestamp > ctx.now.wrapping_sub(3) {
             m.set_queue_for_path_time(ctx, 60);
@@ -1684,6 +1736,57 @@ impl Tighten {
         }
         self.st
             .update(m, ctx, &mut TightenRepath(&mut self.repaths))
+    }
+    pub fn exit(&mut self, m: &mut Motion) {
+        self.st.on_exit(m);
+    }
+}
+
+/// AIMoveAwayFromRepulsorsState: follow a safe path, never repathing.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct MoveAway {
+    st: MoveState,
+    repaths: i32,
+    check: bool,
+}
+struct MoveAwayRepath<'a>(&'a mut i32);
+impl Repath for MoveAwayRepath<'_> {
+    fn compute_path(&mut self, _st: &mut MoveState, _m: &mut Motion, _ctx: &mut Ctx) -> bool {
+        if *self.0 > 0 {
+            *self.0 -= 1;
+            return true;
+        }
+        false // Don't recompute the path, just stop moving.
+    }
+}
+impl MoveAway {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        self.st.hash_state(crc);
+        crc.update(&self.repaths.to_le_bytes());
+        crc.update(&[self.check as u8]);
+    }
+    /// AIMoveAwayFromRepulsorsState::onEnter after the locomotor set change:
+    /// removeGoal, requestSafePath, then the internal move state's onEnter.
+    pub fn enter(&mut self, m: &mut Motion, ctx: &mut Ctx, repulsor: u32, radius: f32) -> i32 {
+        self.st.adjusts_destination = false;
+        self.repaths = 1;
+        self.check = true;
+        ctx.finder.remove_goal(&m.mover);
+        m.request_safe_path(ctx, repulsor, radius);
+        self.st
+            .on_enter(m, ctx, &mut MoveAwayRepath(&mut self.repaths))
+    }
+    pub fn update(&mut self, m: &mut Motion, ctx: &mut Ctx) -> i32 {
+        if self.check
+            && let Some(path) = &m.path
+            && !m.waiting_for_path
+        {
+            self.st.goal = path.last().pos;
+            self.st.adjusts_destination = false;
+            self.check = false;
+        }
+        self.st
+            .update(m, ctx, &mut MoveAwayRepath(&mut self.repaths))
     }
     pub fn exit(&mut self, m: &mut Motion) {
         self.st.on_exit(m);

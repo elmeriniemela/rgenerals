@@ -106,6 +106,9 @@ struct App<'a> {
     confirm: Option<(scene::MessageBox, Action)>,
     /// The scripts' SPEECH_PLAY requests already played.
     speech: usize,
+    /// The scripts' PLAY_SOUND_EFFECT requests and volume overrides already applied.
+    script_sounds: usize,
+    volume_overrides: usize,
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
     groups: [Vec<u32>; 10],
@@ -299,6 +302,8 @@ impl App<'_> {
                 self.quit = false;
                 self.quit_closing = false;
                 self.speech = 0;
+                self.script_sounds = 0;
+                self.volume_overrides = 0;
                 player.restart();
                 player.paused = false;
                 self.audio.reset();
@@ -541,6 +546,17 @@ impl App<'_> {
                 self.audio.add(&mut event, core);
             }
             self.speech = engine.speech.len();
+            for (name, volume) in engine.volume_overrides.iter().skip(self.volume_overrides) {
+                self.audio.set_volume_override(name, *volume);
+            }
+            self.volume_overrides = engine.volume_overrides.len();
+            // PLAY_SOUND_EFFECT: a logical sound for the local player.
+            for (_, name) in engine.sounds.iter().skip(self.script_sounds) {
+                let mut event = audio::Event::new(name);
+                event.player = self.player.local;
+                self.audio.add(&mut event, core);
+            }
+            self.script_sounds = engine.sounds.len();
         }
         self.audio.music(core);
         let listener = self.listener();
@@ -2728,6 +2744,8 @@ impl<'a> Host<'a> {
             quit_closing: false,
             confirm: None,
             speech: 0,
+            script_sounds: 0,
+            volume_overrides: 0,
             volume_drag: None,
             groups: Default::default(),
             last_group: None,

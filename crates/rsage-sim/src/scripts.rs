@@ -264,6 +264,45 @@ pub enum Action {
     NamedKill {
         unit: String,
     },
+    /// CAMERA_FADE_ADD/SUBTRACT/SATURATE/MULTIPLY (ScriptEngine::setFade).
+    CameraFade {
+        kind: FadeKind,
+        min: f32,
+        max: f32,
+        /// Frames to increase, hold and decrease.
+        frames: [i32; 3],
+    },
+    /// TEAM_WANDER (doTeamWander): SET_WANDER, then aiWander from each member's
+    /// closest waypoint on the path.
+    TeamWander {
+        team: String,
+        path: String,
+    },
+    /// SET_CAVE_INDEX (doSetCaveIndex): no stock template has a CaveContain, so
+    /// `findCave` finds nothing and the action does nothing.
+    SetCaveIndex {
+        cave: String,
+        index: i32,
+    },
+    /// PLAY_SOUND_EFFECT (doPlaySoundEffect).
+    PlaySound {
+        sound: String,
+    },
+    /// AUDIO_OVERRIDE_VOLUME_TYPE / AUDIO_RESTORE_VOLUME_TYPE /
+    /// AUDIO_RESTORE_VOLUME_ALL_TYPE (doSoundOverrideVolume), volume in percent.
+    AudioVolume {
+        event: String,
+        percent: f32,
+    },
+    /// NAMED_SET_REPULSOR / TEAM_SET_REPULSOR: the REPULSOR status flag.
+    NamedSetRepulsor {
+        unit: String,
+        on: bool,
+    },
+    TeamSetRepulsor {
+        team: String,
+        on: bool,
+    },
     /// TEAM_SET_OVERRIDE_RELATION_TO_TEAM: Team::setOverrideTeamRelationship.
     TeamSetOverrideRelationToTeam {
         team: String,
@@ -638,6 +677,86 @@ pub struct Engine {
     /// SPEECH_PLAY requests: (frame, dialog event), for the client to play.
     pub speech: Vec<(u32, String)>,
     pub ending: Ending,
+    /// PLAY_SOUND_EFFECT requests: (frame, event), a logical sound for the local
+    /// player the client plays.
+    #[serde(default)]
+    pub sounds: Vec<(u32, String)>,
+    /// `setAudioEventVolumeOverride` calls in order: (event, volume 0-1; -1 restores
+    /// it; an empty event restores them all).
+    #[serde(default)]
+    pub volume_overrides: Vec<(String, f32)>,
+    /// The CAMERA_FADE_* screen fade (`m_fade`), while it lasts.
+    #[serde(default)]
+    pub fade: Option<Fade>,
+}
+/// `ScriptEngine::TFade`: how the fade blends with the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FadeKind {
+    /// Toward white.
+    Add,
+    /// Toward black.
+    Subtract,
+    /// Four times the screen times the fade.
+    Saturate,
+    /// The screen times the fade.
+    Multiply,
+}
+/// ScriptEngine's fade state (`setFade`, `updateFades`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fade {
+    pub kind: FadeKind,
+    /// m_curFadeValue.
+    pub value: f32,
+    frame: i32,
+    min: f32,
+    max: f32,
+    increase: i32,
+    hold: i32,
+    decrease: i32,
+}
+impl Fade {
+    /// `setFade`: a fade with no increase frames updates at once.
+    pub fn new(kind: FadeKind, min: f32, max: f32, frames: [i32; 3]) -> Option<Self> {
+        let [increase, hold, decrease] = frames;
+        let mut fade = Self {
+            kind,
+            value: min,
+            frame: 0,
+            min,
+            max,
+            increase,
+            hold,
+            decrease,
+        };
+        if increase == 0 && !fade.update() {
+            return None;
+        }
+        Some(fade)
+    }
+    /// `updateFades`: false once the time is up (FADE_NONE).
+    pub fn update(&mut self) -> bool {
+        self.frame += 1;
+        let mut fade = self.frame;
+        if fade <= self.increase {
+            let factor = self.frame as f32 / self.increase as f32;
+            self.value = self.min + factor * (self.max - self.min);
+            return true;
+        }
+        fade -= self.increase;
+        if fade <= self.hold {
+            self.value = self.max;
+            return true;
+        }
+        fade -= self.hold;
+        if fade <= self.decrease {
+            let divisor = (self.decrease + 1).max(1);
+            let factor = fade as f32 / divisor as f32;
+            self.value = self.max + factor * (self.min - self.max);
+            return true;
+        }
+        false
+    }
 }
 /// The message window the end-of-game scripts open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -445,7 +445,12 @@ pub fn draw(hud: &Hud) -> Canvas {
     let original = hud;
     let player = hud.player;
     let scheme = Scheme::of(player);
-    let mut c = Canvas::default();
+    let mut c = Canvas {
+        fade: (player.world.core().script_engine())
+            .and_then(|e| e.fade.as_ref())
+            .map(|f| (f.kind, f.value)),
+        ..Default::default()
+    };
     if let Some(view) = hud.view {
         world_markers(&mut c, hud, view);
         floating_text(&mut c, player, view);
@@ -2498,19 +2503,21 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         ids.push(id);
     }
     // Drawable::drawIconUI order: health bar, healing icon, ammo and container pips,
-    // then veterancy over them.
-    for &id in &ids {
-        health_bar(c, player, view, id);
+    // then veterancy over them; none while a script fade is on.
+    if c.fade.is_none() {
+        for &id in &ids {
+            health_bar(c, player, view, id);
+        }
+        construct_percents(c, hud, view);
+        healing_icons(c, hud, view);
+        bombed_icons(c, hud, view);
+        disabled_icons(c, hud, view);
+        for &id in &ids {
+            ammo_pips(c, hud, view, id);
+            container_pips(c, hud, view, id);
+        }
+        veterancy_icons(c, hud, view);
     }
-    construct_percents(c, hud, view);
-    healing_icons(c, hud, view);
-    bombed_icons(c, hud, view);
-    disabled_icons(c, hud, view);
-    for &id in &ids {
-        ammo_pips(c, hud, view, id);
-        container_pips(c, hud, view, id);
-    }
-    veterancy_icons(c, hud, view);
     // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
     for id in crate::input::selection(player) {
         if let Some(digit) = hud.groups.iter().position(|g| g.contains(&id)) {

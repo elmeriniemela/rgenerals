@@ -377,6 +377,7 @@ impl World {
         let o = self.objects[j].as_ref().unwrap();
         Hit {
             damage_type,
+            requested: damage,
             damage: 0.0,
             before: o.actor.health,
             health: o.actor.health,

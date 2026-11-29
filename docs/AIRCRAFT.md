@@ -243,7 +243,8 @@ also absent.
 
 `objects/payload.rs` ports the `DeliverPayload` nugget, `DeliverPayloadAIUpdate`,
 `ParachuteContain`, `HeightDieUpdate`, and weapons fired by name
-(`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, the `FireWeapon` nugget). Stock
+(`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`,
+the `FireWeapon` nugget). Stock
 Paradrop, Daisy Cutter/MOAB, A-10 missile and supply-crate runs deliver through them.
 The transport flies on its own locomotor and physics: it starts at its preferred height
 (StartAtPreferredHeight) and, with StartAtMaxSpeed, at full speed. Its state machine
@@ -281,6 +282,16 @@ damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (s
 DeliveryDecalRadius shows at the target from `deliverToPosition` until
 HeadOffMapState (`killDeliveryDecal`), only to the owner when
 OnlyVisibleToOwningPlayer (the Daisy Cutter case of the Spectre test below).
+
+`FireWeaponWhenDamagedBehavior` fires, at the object's own position, the weapon of its
+current body damage state: a reaction weapon when a hit of one of its DamageTypes
+lowers its health by at least DamageAmount, and a continuous weapon every frame it is
+ready. Each weapon keeps its own clip and between-shot delay, reloaded from the
+object's creation (`reloadAmmo`). Stock Chemical and Pharmaceutical factories leak
+poison fields once damaged; the Battleship's bogus target and avalanche chunks also use
+it. Evidence: `combat::damaged_chemical_factory_leaks_poison`. Not ported: an upgrade
+that activates the behavior after creation does not wake its continuous weapons, and
+temp weapons' FireFX (the poison cloud) are not drawn.
 
 `ParachuteContain::update` holds while the canopy is aboard. It fudges a start height
 less than two ParachuteOpenDist above the ground. It opens once the canopy has moved

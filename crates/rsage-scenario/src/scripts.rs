@@ -391,6 +391,52 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         },
         "NAMED_DELETE" => Action::NamedDelete { unit: s(0) },
         "NAMED_KILL" => Action::NamedKill { unit: s(0) },
+        "CAMERA_FADE_ADD"
+        | "CAMERA_FADE_SUBTRACT"
+        | "CAMERA_FADE_SATURATE"
+        | "CAMERA_FADE_MULTIPLY" => {
+            use rsage_sim::scripts::FadeKind;
+            Action::CameraFade {
+                kind: match ACTIONS[a.kind].value {
+                    "CAMERA_FADE_ADD" => FadeKind::Add,
+                    "CAMERA_FADE_SUBTRACT" => FadeKind::Subtract,
+                    "CAMERA_FADE_SATURATE" => FadeKind::Saturate,
+                    _ => FadeKind::Multiply,
+                },
+                min: a.parameters[0].real,
+                max: a.parameters[1].real,
+                frames: [int(2), int(3), int(4)],
+            }
+        }
+        "PLAY_SOUND_EFFECT" => Action::PlaySound { sound: s(0) },
+        "TEAM_WANDER" => Action::TeamWander {
+            team: s(0),
+            path: s(1),
+        },
+        "SET_CAVE_INDEX" => Action::SetCaveIndex {
+            cave: s(0),
+            index: int(1),
+        },
+        "AUDIO_OVERRIDE_VOLUME_TYPE" => Action::AudioVolume {
+            event: s(0),
+            percent: a.parameters[1].real,
+        },
+        "AUDIO_RESTORE_VOLUME_TYPE" => Action::AudioVolume {
+            event: s(0),
+            percent: -100.0,
+        },
+        "AUDIO_RESTORE_VOLUME_ALL_TYPE" => Action::AudioVolume {
+            event: String::new(),
+            percent: -100.0,
+        },
+        "NAMED_SET_REPULSOR" => Action::NamedSetRepulsor {
+            unit: s(0),
+            on: int(1) != 0,
+        },
+        "TEAM_SET_REPULSOR" => Action::TeamSetRepulsor {
+            team: s(0),
+            on: int(1) != 0,
+        },
         // Relationship: ENEMIES 0, NEUTRAL 1, ALLIES 2.
         "TEAM_SET_OVERRIDE_RELATION_TO_TEAM" => Action::TeamSetOverrideRelationToTeam {
             team: s(0),

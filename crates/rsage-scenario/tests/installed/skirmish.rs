@@ -858,11 +858,8 @@ fn map_backlogs() {
 
 const MAP_BACKLOGS: &str = r"
 maps/alpine assault/alpine assault.map
-      2 BridgeBehavior
-      1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/armored fury/armored fury.map
 maps/barrenbadlands/barrenbadlands.map
-      1 FireWeaponWhenDamagedBehavior
 maps/bear town beatdown/bear town beatdown.map
 maps/bitter winter/bitter winter.map
 maps/bombardment beach/bombardment beach.map
@@ -872,16 +869,11 @@ maps/dark night/dark night.map
 maps/death valley/death valley.map
 maps/defcon6/defcon6.map
 maps/desert fury/desert fury.map
-      1 script: SET_CAVE_INDEX
 maps/destruction station/destruction station.map
 maps/dogsofwar/dogsofwar.map
 maps/dust devil/dust devil.map
 maps/eastern everglades/eastern everglades.map
-      2 script: AUDIO_OVERRIDE_VOLUME_TYPE
-      2 script: PLAY_SOUND_EFFECT
-      1 script: CAMERA_FADE_ADD
 maps/el scorcho/el scorcho.map
-      1 ObjectRepulsorHelper
 maps/fallen empire/fallen empire.map
 maps/final crusade/final crusade.map
 maps/flash effect/flash effect.map
@@ -890,17 +882,13 @@ maps/floodedplains/floodedplains.map
 maps/forgottenforestzh/forgottenforestzh.map
 maps/fortress avalanche/fortress avalanche.map
 maps/free fire zone/free fire zone.map
-      1 FireWeaponWhenDamagedBehavior
 maps/golden oasis/golden oasis.map
-      1 script: TEAM_WANDER
 maps/green pastures/green pastures.map
 maps/heartland shield/heartland shield.map
 maps/homeland alliance/homeland alliance.map
 maps/hostile dawn/hostile dawn.map
 maps/iron dragon/iron dragon.map
 maps/killing fields/killing fields.map
-      1 BridgeBehavior
-      1 map: landmark bridge towers, damage and repair (BridgeBehavior) not ported
 maps/leipzig lowlands/leipzig lowlands.map
 maps/lights out/lights out.map
 maps/lone eagle/lone eagle.map
@@ -911,12 +899,8 @@ maps/northamerica/northamerica.map
 maps/overland/overland.map
 maps/red rock/red rock.map
 maps/rocky rampage/rocky rampage.map
-      2 script: AUDIO_OVERRIDE_VOLUME_TYPE
-      2 script: PLAY_SOUND_EFFECT
-      1 script: CAMERA_FADE_ADD
 maps/rogue agent/rogue agent.map
 maps/sand serpent/sand serpent.map
-      1 ObjectRepulsorHelper
 maps/scorched earth/scorched earth.map
 maps/seaside mutiny/seaside mutiny.map
 maps/silent river/silent river.map

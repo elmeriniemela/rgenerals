@@ -583,6 +583,44 @@ impl World {
             self.group_move_to_position(&group, goal, CommandSource::Script);
         }
     }
+    /// doTeamWander: each member with an AI takes SET_WANDER and wanders from its
+    /// closest waypoint on the path; a member without one ends the action.
+    pub(super) fn team_wander(&mut self, engine: &Engine, team: &str, path: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_members(instance) {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            let o = self.objects[index].as_ref().unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let Some(waypoint) = self.closest_waypoint_on_path(o.position, path) else {
+                return;
+            };
+            let mobile = self.is_mobile(o);
+            self.choose_set(index, mob::LOCOMOTORSET_WANDER)
+                .expect("validated locomotor set");
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.wander(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        waypoint,
+                        mobile,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
+    }
     /// doTeamFollowSkirmishApproachPath: the approach waypoint, then
     /// groupFollowWaypointPathAsTeam(CMD_FROM_SCRIPT) for every member with an AI.
     pub(super) fn team_follow_approach_path(

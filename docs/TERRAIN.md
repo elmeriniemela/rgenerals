@@ -547,17 +547,48 @@ which `updateLayer` keeps while the object stays on the deck
 ground at bridge ends. Physics, locomotors and height-above-terrain checks use the
 layer's height (`getLayerHeight`).
 
+A landmark bridge (`BridgeBehavior`) gets its Roads.ini `Bridge` entry's four
+towers once the map's systems exist (`Bridge::Bridge(Object*)`, `createTower`): on
+the bridge's team at the deck corners, pushed out across the deck by each tower's
+major radius, the "from" pair turned around, indestructible with the bridge
+(`setIndestructible` mirrors it). Damage and healing pass between the span and its
+towers as a share of each part's maximum (`onDamage`/`onHealing`); stock towers are
+ImmortalBody at 1 health, so their health never drops and they never pass anything
+on, nor die from the span's death. Bridges and towers heal even when dead
+(`attemptHealing`). Each damage state change of a bridge with a Roads.ini entry runs
+`TerrainLogic::updateBridgeDamageStates`: turning to rubble destroys the layer
+(`Pathfinder::changeBridgeState`: its cells are BRIDGE_IMPASSABLE, the ground entry
+cells no longer lead onto it, its zone links no blocks and the zones recalculate at
+the next zone update) and every object on the layer still touching the deck takes
+HUGE falling damage (DEATH_SPLATTED); leaving rubble restores the layer. A rubble
+layer carries nothing (`considerBridgeHealth`). On death the span kills its towers,
+drops what stands on the deck (on the layer, not above it, inside the deck polygon)
+to the ground layer to fall, or kills it without physics
+(`handleObjectsOnBridgeOnDie`), and then fires each BridgeDieFX/BridgeDieOCL once
+its Delay has passed (ParentObject OCLs are made by the bridge; others go to a
+random spot on the deck). Killing Fields' train bridge is unattackable but
+destructible by splash damage; Alpine Assault's is indestructible.
+
 Source-derived synthetic `bridge::tests::bridge_cells_and_heights_follow_terrain_logic`
 checks the cell tests and deck plane; `route::bridge_layer_carries_a_path_over_a_trench`
-routes across a trench only the bridge spans. Local integration
+routes across a trench only the bridge spans, then not once the layer is destroyed,
+and again once it is restored. `landmark::tests::point_inside_area_counts_crossings`
+checks the deck polygon test. Local integration
 `bridge::tests::kandahar_bridge_repeats_its_span_to_fill_the_length` and
 `winding_river_bridges_pair_their_points` check the stock layout and pairing.
 Stock-data gameplay tests `movement::humvee_crosses_a_road_bridge` (Winding River)
 and `movement::humvee_crosses_a_landmark_bridge` (Killing Fields) drive across on
-the deck. Not ported: GenericBridge objects for road bridges (immortal, with
-towers compiled out, so they change no stock play), landmark bridge towers,
-damage, destruction and repair (`BridgeBehavior`, so no stock bridge can be
-destroyed), and tread tracks on decks.
+the deck; `movement::landmark_bridge_towers_outlast_the_destroyed_span` places
+Killing Fields' towers and splashes its train bridge to rubble. Not ported:
+GenericBridge objects for road bridges (immortal, with towers compiled out, so they
+change no stock play); bridge repair and its scaffolds (`BridgeScaffoldBehavior`,
+`createScaffolding`), unreachable in Zero Hour because
+`ActionManager::canRepairObject` refuses bridges and towers; the Roads.ini damage and
+repair transition sounds, FX and OCLs (no stock landmark entry has any); BridgeDie
+bone positions (only the campaign's Tsing Ma bridge uses them; they play at the
+bridge's position); `getBridgeAttackPoints` for attacking an attackable span; the
+BRIDGE_BROKEN and BRIDGE_REPAIRED script conditions; broken-bridge checks for
+the AI (`connectsZones`); and tread tracks on decks.
 
 ## Trains
 

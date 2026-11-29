@@ -31,6 +31,8 @@ pub struct Canvas {
     pub vertices: Vec<Vertex>,
     /// Screen offset of everything drawn (the moved control bar's windows).
     pub offset: [f32; 2],
+    /// The scripts' camera fade and its value, drawn over the world under the HUD.
+    pub fade: Option<(rsage_sim::scripts::FadeKind, f32)>,
 }
 const WHITE_TEXEL: [f32; 2] = [
     0.5 / crate::ui_art::SIZE as f32,
@@ -253,6 +255,8 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    /// W3DStatusCircle's screen fade: add, subtract, saturate and multiply blends.
+    fades: [wgpu::RenderPipeline; 4],
     hud_images: wgpu::BindGroup,
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
@@ -399,8 +403,9 @@ impl Renderer {
             bind_group_layouts: &[Some(&hud_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("interface quads"),
+        let make = |label: &str, blend: wgpu::BlendState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -421,13 +426,34 @@ impl Renderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+        };
+        let pipeline = make("interface quads", wgpu::BlendState::ALPHA_BLENDING);
+        let fade = |src_factor, dst_factor, operation| wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor,
+                dst_factor,
+                operation,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        use wgpu::{BlendFactor as F, BlendOperation as O};
+        let fades = [
+            make("fade add", fade(F::One, F::One, O::Add)),
+            make("fade subtract", fade(F::One, F::One, O::ReverseSubtract)),
+            make("fade saturate", fade(F::Dst, F::Src, O::Add)),
+            make("fade multiply", fade(F::Zero, F::Src, O::Add)),
+        ];
         let timer = GpuTimer::new(&device, &queue);
         Self {
             laps: Default::default(),
@@ -438,6 +464,7 @@ impl Renderer {
             queue,
             config,
             pipeline,
+            fades,
             hud_images,
             hud_texture,
             timer,
@@ -603,6 +630,46 @@ impl Renderer {
                 models,
                 &mut self.laps,
             );
+        }
+        if let Some((kind, value)) = canvas.fade {
+            use rsage_sim::scripts::FadeKind;
+            // The fade's vertex color: 255 * value in each channel.
+            let v = (255.0 * value) as i32 as f32 / 255.0;
+            let mut quad = Canvas::default();
+            quad.fill([0.0, 0.0, WIDTH, HEIGHT], [v, v, v, 1.0]);
+            let vertices = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("screen fade"),
+                    contents: bytemuck::cast_slice(&quad.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            let (index, draws) = match kind {
+                FadeKind::Add => (0, 1),
+                FadeKind::Subtract => (1, 1),
+                // "4x multiply": the 2x blend drawn twice.
+                FadeKind::Saturate => (2, 2),
+                FadeKind::Multiply => (3, 1),
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("screen fade"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.fades[index]);
+            pass.set_bind_group(0, &self.hud_images, &[]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            for _ in 0..draws {
+                pass.draw(0..quad.vertices.len() as u32, 0..1);
+            }
         }
         if !canvas.vertices.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

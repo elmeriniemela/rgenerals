@@ -307,6 +307,33 @@ fn humvee_crosses_a_landmark_bridge() {
     }));
 }
 
+/// Bridge::Bridge(Object*) and BridgeBehavior: Killing Fields' train bridge gets its
+/// four Roads.ini towers at the deck corners. A Crusader's shell splashes the
+/// unattackable span to rubble: it dies and stays, while its ImmortalBody towers
+/// survive the kill it passes on.
+#[test]
+fn landmark_bridge_towers_outlast_the_destroyed_span() {
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/killing fields/killing fields.map", "active_boundary": 0},
+        "objects": [
+            [5000, 1, "AmericaTankCrusader", [470.0, 1560.0, 0.0]],
+        ],
+        "initial_health": [[1, 1]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [5000]}],
+            [1, 1, {"type": "do_force_attack_ground", "position": [600.0, 1775.0, 82.0]}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 5001, "see": "A tower stands outside the from-left corner", "unit": "BridgeTowerConcreteLeft01", "near": [512.7, 1669.2], "within": 1},
+            {"tick": 1, "object": 5004, "see": "and one outside the to-right corner", "unit": "BridgeTowerConcreteRight02", "near": [752.5, 1992.6], "within": 1},
+            {"tick": 1, "object": 1, "see": "The bridge stands", "dead": false},
+            {"tick": 400, "object": 1, "see": "The shell's splash destroyed the span", "dead": true, "removed": false},
+            {"tick": 400, "object": 5001, "see": "Its towers are immortal", "dead": false, "health": 1},
+        ],
+    }));
+}
+
 /// Waypoint mode (MSG_ADD_WAYPOINT, privateFollowPathAppend): the idle Ranger follows a
 /// one-point path to the first click, the later clicks join the path it is walking, and
 /// it visits each corner in turn.
@@ -423,13 +450,74 @@ fn alpine_train_runs_its_loop_and_kills_on_the_rails() {
             [9000, 1, "AmericaInfantryRanger", [2210.0, 1097.0, 0.0]],
         ],
         "expect": [
-            {"tick": 2, "object": 9001, "see": "The engine built its first coal car", "unit": "TrainCoal"},
-            {"tick": 2, "object": 9012, "see": "and the last of its twelve carriages", "unit": "TrainCabUngarrisonable"},
+            {"tick": 2, "object": 9005, "see": "The engine built its first coal car", "unit": "TrainCoal"},
+            {"tick": 2, "object": 9016, "see": "and the last of its twelve carriages", "unit": "TrainCabUngarrisonable"},
             {"tick": 150, "object": 9, "see": "The engine runs the loop west of the start", "near": [-459.0, 1574.0], "within": 10},
-            {"tick": 450, "object": 9001, "see": "Its coal car follows a car length behind", "near": [298.0, 2328.0], "within": 10},
+            {"tick": 450, "object": 9005, "see": "Its coal car follows a car length behind", "near": [298.0, 2328.0], "within": 10},
             {"tick": 1510, "object": 9000, "see": "The Ranger on the rails was run over", "dead": true},
             {"tick": 1200, "object": 9, "see": "The engine reached the east side", "near": [2648.0, 1937.0], "within": 10},
-            {"tick": 1200, "object": 9012, "see": "with its cab trailing behind", "near": [2406.0, 2562.0], "within": 10},
+            {"tick": 1200, "object": 9016, "see": "with its cab trailing behind", "near": [2406.0, 2562.0], "within": 10},
+        ],
+    }));
+}
+
+/// AIData.ini's EnableRepulsors on El Scorcho's civilians: ObjectRepulsorHelper,
+/// AI::findClosestRepulsor and AIMoveAwayFromRepulsorsState. An idle civilian runs
+/// from an enemy Ranger in its vision range on Pathfinder::findSafePath's path, then
+/// AIWanderInPlaceState keeps it milling about. A neutral civilian runs once its
+/// neighbour is shot (the damaged one turns REPULSOR); the victim itself stays.
+#[test]
+fn civilians_run_from_repulsors() {
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/el scorcho/el scorcho.map", "active_boundary": 0},
+        "objects": [
+            [5000, 2, "GenericMale01", [1600.0, 1850.0, 0.0]],
+            [5001, 1, "AmericaInfantryRanger", [1480.0, 1850.0, 0.0]],
+            [5002, 1000, "GenericMale01", [1600.0, 2150.0, 0.0]],
+            [5003, 1000, "GenericFemale01", [1640.0, 2150.0, 0.0]],
+            [5004, 1, "AmericaInfantryRanger", [1600.0, 2240.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [5004]}],
+            [1, 1, {"type": "do_force_attack_object", "target": 5002}],
+        ],
+        "expect": [
+            {"tick": 30, "object": 5000, "see": "The civilian runs from the enemy Ranger", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1626.0, 1847.0], "within": 3},
+            {"tick": 300, "object": 5000, "see": "Out of range it wanders in place", "state": "AI_WANDER_IN_PLACE", "near": [1785.0, 1875.0], "within": 3},
+            {"tick": 60, "object": 5003, "see": "Its neutral neighbour is not scared yet", "state": "AI_IDLE", "near": [1645.0, 2155.0], "within": 1},
+            {"tick": 60, "object": 5002, "see": "The shot civilian stays", "state": "AI_IDLE", "health": 20.0},
+            {"tick": 120, "object": 5003, "see": "The wounded civilian scares its neighbour away", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1647.0, 2187.0], "within": 3},
+        ],
+    }));
+}
+
+/// TEAM_WANDER (doTeamWander, AIWanderState), as Golden Oasis's CivieWander script
+/// uses it on MarketPath: a civilian on player 1's team takes SET_WANDER, joins the
+/// path at its closest waypoint and strolls along it, its random offset redrawn at
+/// each waypoint.
+#[test]
+fn team_wanders_along_a_waypoint_path() {
+    let script = json!({
+        "name": "Wander", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_wander", "team": "teamplayer0", "path": "MarketPath"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/golden oasis/golden oasis.map", "active_boundary": 0},
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [5000, 1, "GenericMale01", [1600.0, 1700.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 30, "object": 5000, "see": "The civilian sets off along the path", "state": "AI_WANDER", "near": [1601.0, 1708.0], "within": 3},
+            {"tick": 900, "object": 5000, "see": "It is still strolling the market path", "state": "AI_WANDER", "near": [1681.0, 1942.0], "within": 3},
         ],
     }));
 }

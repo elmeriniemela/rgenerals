@@ -245,7 +245,6 @@ pub fn spawn(
         .chain(world.objects.iter().filter(|o| !is_first(o)));
     for o in order {
         let neutral = is_first(o);
-        let bridge = neutral && store.spawn_class(&o.name)?.is_some_and(|c| c.bridge);
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
             continue;
@@ -286,10 +285,6 @@ pub fn spawn(
             None => (MAP_PLAYER_BASE + teams.validate(owner) as u32, None),
         };
         let mut object_notes = vec![];
-        if bridge {
-            object_notes
-                .push("map: landmark bridge towers, damage and repair (BridgeBehavior) not ported");
-        }
         properties(&o.properties, &mut object_notes)?;
         // onBuildComplete and team->setActive() run when the special power, supply,
         // upgrade and team systems are enabled (PreorderCreate is presentation only).

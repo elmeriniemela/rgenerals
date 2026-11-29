@@ -4,7 +4,7 @@
 //! see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries (recorded as diagnostics, never approximated):
-//! repulsors and crates remain boundaries. AI_MOVE_TO follows original ground paths when the world
+//! crates remain boundaries. AI_MOVE_TO follows original ground paths when the world
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
 pub mod chinook;
@@ -42,6 +42,9 @@ pub const AI_FACE_POSITION: u32 = 34;
 pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
+pub const AI_WANDER: u32 = 18;
+pub const AI_MOVE_AWAY_FROM_REPULSORS: u32 = 39;
+pub const AI_WANDER_IN_PLACE: u32 = 40;
 pub const AI_GUARD_RETALIATE: u32 = 43;
 pub const AI_GUARD_TUNNEL_NETWORK: u32 = 21;
 pub const AI_GUARD: u32 = 16;
@@ -168,6 +171,24 @@ fn claim_team_target<W: World>(world: &W, effects: &mut Effects, id: u32, victim
 /// What the AI needs to know about the world for one callback.
 pub trait World {
     fn now(&self) -> u32;
+    /// `AI::findClosestRepulsor(obj, obj->getVisionRange())` (None unless repulsors
+    /// are enabled and the object is CAN_BE_REPULSED).
+    fn closest_repulsor(&self, _id: u32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
+        None
+    }
+    /// `getVisionRange() + RepulsedDistance`.
+    fn repulsed_radius(&self, _id: u32) -> f32 {
+        0.0
+    }
+    /// The current locomotor's WanderWidthFactor.
+    fn wander_width(&self, _id: u32) -> f32 {
+        0.0
+    }
+    /// WanderAboutPointRadius of the locomotor chooseLocomotorSet(SET_WANDER) leaves
+    /// current.
+    fn wander_about_point_radius(&self, _id: u32) -> Option<f32> {
+        None
+    }
     /// `AI::findClosestEnemy` as `getNextMoodTarget` calls it.
     fn closest_enemy(
         &self,
@@ -710,6 +731,10 @@ pub struct Effects {
     pub reset_max_shots: Vec<usize>,
     /// AIAttackState::onExit's `clearLeechRangeModeForAllWeapons`.
     pub clear_leech: bool,
+    /// AIIdleState::update's `setState(AI_MOVE_AWAY_FROM_REPULSORS)`.
+    repulsed: bool,
+    /// `chooseLocomotorSet` from a state's onEnter (SET_PANIC, SET_WANDER).
+    pub locomotor_set: Option<u8>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -806,6 +831,28 @@ struct AiState {
     out_of_way: motion::MoveState,
     /// m_moveOutOfWay1 and m_moveOutOfWay2.
     move_out_of_way: [u32; 2],
+    /// AI_MOVE_AWAY_FROM_REPULSORS and AI_WANDER_IN_PLACE.
+    #[serde(default)]
+    move_away: motion::MoveAway,
+    #[serde(default)]
+    wander_in_place: WanderInPlace,
+    /// AI_WANDER: its AIFollowWaypointPathState and repulsor check timer.
+    #[serde(default)]
+    wander: Wander,
+}
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct Wander {
+    follow: waypoint::Follow,
+    wait_frames: i32,
+    timer: i32,
+}
+/// AIWanderInPlaceState: its own move state, origin and repulsor check timer.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct WanderInPlace {
+    st: motion::MoveState,
+    origin: [f32; 3],
+    wait_frames: i32,
+    timer: i32,
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -1464,6 +1511,84 @@ impl<'c, W: World> Bound<'_, 'c, W> {
 }
 
 impl<W: World> Bound<'_, '_, W> {
+    /// AIMoveAwayFromRepulsorsState::onEnter: SET_PANIC, then a safe path away from
+    /// the closest repulsor (PANICKING is presentation only).
+    fn move_away_enter(&mut self) -> i32 {
+        let Some(enemy) = self.world.closest_repulsor(self.id, self.ctx.as_deref()) else {
+            return sm::FAILURE;
+        };
+        self.effects.locomotor_set = Some(crate::objects::LOCOMOTORSET_PANIC);
+        let radius = self.world.repulsed_radius(self.id);
+        match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            (Some(m), Some(c)) => self.ai.move_away.enter(m, c, enemy, radius),
+            _ => sm::FAILURE,
+        }
+    }
+    /// AIWanderInPlaceState: a random cell offset of up to WanderAboutPointRadius
+    /// (3 cells without a locomotor) around the origin.
+    fn wander_in_place_goal(&mut self) -> [f32; 3] {
+        let cell = crate::pathfinding::CELL_SIZE;
+        let delta = self
+            .world
+            .wander_about_point_radius(self.id)
+            .map_or(3, |r| (r / cell + 0.5).floor() as i32);
+        let x = self.rng.int(-delta, delta) as f32 * cell;
+        let y = self.rng.int(-delta, delta) as f32 * cell;
+        let o = self.ai.wander_in_place.origin;
+        [o[0] + x, o[1] + y, o[2]]
+    }
+    /// AIWanderInPlaceState::onEnter: SET_WANDER around the current position.
+    fn wander_in_place_enter(&mut self) -> i32 {
+        let Some(position) = self.ctx.as_deref().map(|c| c.position) else {
+            return sm::FAILURE;
+        };
+        self.ai.wander_in_place.origin = position;
+        self.effects.locomotor_set = Some(crate::objects::mob::LOCOMOTORSET_WANDER);
+        let goal = self.wander_in_place_goal();
+        self.ai.wander_in_place.timer = 0;
+        self.ai.wander_in_place.wait_frames = 10 + (self.id & 7) as i32;
+        let mut st = std::mem::take(&mut self.ai.wander_in_place.st);
+        let ret = match self.moving() {
+            Some((m, c)) => m.enter_move_with(&mut st, c, goal, true),
+            None => sm::FAILURE,
+        };
+        self.ai.wander_in_place.st = st;
+        ret
+    }
+    /// AIWanderInPlaceState::update: it never ends on its own; a repulsor in range
+    /// (checked every 10-17 frames) fails it back to AI_MOVE_AWAY_FROM_REPULSORS.
+    fn wander_in_place_update(&mut self) -> i32 {
+        let mut st = std::mem::take(&mut self.ai.wander_in_place.st);
+        let status = match self.moving() {
+            Some((m, c)) => m.update_move_to(&mut st, c),
+            None => {
+                self.ai.wander_in_place.st = st;
+                return sm::FAILURE;
+            }
+        };
+        self.ai.wander_in_place.st = st;
+        let w = &mut self.ai.wander_in_place;
+        w.timer -= 1;
+        if w.timer < 0 {
+            w.timer = w.wait_frames;
+            if self
+                .world
+                .closest_repulsor(self.id, self.ctx.as_deref())
+                .is_some()
+            {
+                return sm::FAILURE;
+            }
+        }
+        if status != sm::CONTINUE {
+            let goal = self.wander_in_place_goal();
+            let mut st = std::mem::take(&mut self.ai.wander_in_place.st);
+            if let Some((m, c)) = self.moving() {
+                m.enter_move_with(&mut st, c, goal, true);
+            }
+            self.ai.wander_in_place.st = st;
+        }
+        sm::CONTINUE
+    }
     /// privateMoveToObject's goal object and its position, while it exists.
     fn move_goal_object(&self) -> Option<(u32, [f32; 3])> {
         let t = self.ai.goal_object.filter(|_| self.ai.move_to_object)?;
@@ -1530,6 +1655,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 sm::CONTINUE
             }
             AI_RAPPEL_INTO => self.rappel_enter(),
+            AI_MOVE_AWAY_FROM_REPULSORS => self.move_away_enter(),
+            AI_WANDER_IN_PLACE => self.wander_in_place_enter(),
+            AI_WANDER => self.wander_enter(),
             AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 // AIMoveOutOfTheWayState::onEnter: the existing path is required.
                 (Some(m), Some(c)) => match m.take_path() {
@@ -1690,6 +1818,16 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 if matches!(self.nest, Nest::AttackMove | Nest::Hunt) {
                     return time_to_sleep as i32;
                 }
+                // Repulsor logic: a repulsible idle object runs from the closest one.
+                if self.nest == Nest::None
+                    && self
+                        .world
+                        .closest_repulsor(self.id, self.ctx.as_deref())
+                        .is_some()
+                {
+                    self.effects.repulsed = true;
+                    return sm::CONTINUE;
+                }
                 // getNextMoodTarget(true, true): gates precede the timer/random draw.
                 if let Some(target) = self.next_mood_target(true, true) {
                     self.effects.mood_target = Some(target);
@@ -1718,6 +1856,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => self.ai.tighten.update(m, c),
                 _ => sm::FAILURE,
             },
+            AI_MOVE_AWAY_FROM_REPULSORS => {
+                match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => self.ai.move_away.update(m, c),
+                    _ => sm::FAILURE,
+                }
+            }
+            AI_WANDER_IN_PLACE => self.wander_in_place_update(),
+            AI_WANDER => self.wander_update(),
             AI_MOVE_TO => {
                 // MM_Action_Move: an alert or aggressive AI unit's move becomes an
                 // attack move (MAA_Action_To_AttackMove).
@@ -1837,6 +1983,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if state == AI_DOCK {
             dock::exit(self);
         }
+        if state == AI_WANDER {
+            self.wander_exit();
+        }
         if state == AI_ENTER
             && let Some(m) = self.motion.as_deref_mut()
         {
@@ -1855,6 +2004,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
             if state == AI_MOVE_AND_TIGHTEN {
                 self.ai.tighten.exit(m);
+            }
+            if state == AI_MOVE_AWAY_FROM_REPULSORS {
+                self.ai.move_away.exit(m);
+            }
+            if state == AI_WANDER_IN_PLACE {
+                self.ai.wander_in_place.st.on_exit(m);
             }
         }
         if matches!(
@@ -1934,6 +2089,24 @@ impl Ai {
                 state(AI_BUSY),
                 state(AI_GUARD_RETALIATE),
                 state(AI_GUARD_TUNNEL_NETWORK),
+                Definition {
+                    id: AI_WANDER,
+                    success: AI_IDLE,
+                    failure: AI_MOVE_AWAY_FROM_REPULSORS,
+                    transitions: vec![],
+                },
+                Definition {
+                    id: AI_MOVE_AWAY_FROM_REPULSORS,
+                    success: AI_WANDER_IN_PLACE,
+                    failure: AI_WANDER_IN_PLACE,
+                    transitions: vec![],
+                },
+                Definition {
+                    id: AI_WANDER_IN_PLACE,
+                    success: AI_MOVE_AWAY_FROM_REPULSORS,
+                    failure: AI_MOVE_AWAY_FROM_REPULSORS,
+                    transitions: vec![],
+                },
             ])
             .unwrap(),
             s: AiState {
@@ -1974,6 +2147,9 @@ impl Ai {
                 hunt: Default::default(),
                 temporary: None,
                 out_of_way: motion::MoveState::default(),
+                move_away: Default::default(),
+                wander_in_place: Default::default(),
+                wander: Default::default(),
                 move_out_of_way: [0; 2],
                 attack_move: AttackMove {
                     machine: Some(
@@ -2335,6 +2511,16 @@ impl Ai {
             if self.state() == Some(AI_ENTER) {
                 self.s.enter.hash_state(crc);
             }
+            if self.state() == Some(AI_MOVE_AWAY_FROM_REPULSORS) {
+                self.s.move_away.hash_state(crc);
+            }
+            if self.state() == Some(AI_WANDER_IN_PLACE) {
+                self.s.wander_in_place.st.hash_state(crc);
+            }
+            if self.s.wander.follow.used {
+                crc.update(b"wander");
+                self.s.wander.follow.hash_state(crc);
+            }
             if self.s.guard.used {
                 self.s.guard.hash_state(crc);
             }
@@ -2576,6 +2762,11 @@ impl Ai {
             }
             m.update(world.now(), b)
         });
+        if std::mem::take(&mut effects.repulsed) {
+            self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
+                m.set(AI_MOVE_AWAY_FROM_REPULSORS, world.now(), b).unwrap();
+            });
+        }
         let mut turret_sleep: Option<u32> = None;
         for i in 0..self.turrets.len() {
             let lost_opportunity = {
@@ -3343,6 +3534,27 @@ impl Ai {
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM
         };
         self.command(world, id, rng, effects, ctx, source, state, |s| {
+            s.goal_waypoint = Some(waypoint);
+        });
+        true
+    }
+    /// privateWander: AI_WANDER along the path from `waypoint`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wander<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        waypoint: usize,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !mobile {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_WANDER, |s| {
             s.goal_waypoint = Some(waypoint);
         });
         true

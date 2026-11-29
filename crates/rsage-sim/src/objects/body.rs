@@ -60,6 +60,7 @@ impl World {
                 .modules
                 .iter()
                 .any(|m| matches!(m, ModuleData::ActiveBody { .. }));
+            self.mirror_indestructible(index);
         }
     }
     /// Object::setScriptStatus from the map's objectEnabled, objectPowered,
@@ -140,6 +141,7 @@ impl World {
             new,
             transform,
         });
+        self.landmark_state_changed(index, new);
         Some(new)
     }
     /// The damage state changes of this frame.

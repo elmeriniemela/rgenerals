@@ -2055,6 +2055,7 @@ impl Store {
             braking: scalar("Braking", 99999.0)?,
             wander_width: scalar("WanderWidthFactor", 0.0)?,
             wander_length: scalar("WanderLengthFactor", 1.0)?,
+            wander_about_point_radius: scalar("WanderAboutPointRadius", 0.0)?,
             downhill_only: boolean("DownhillOnly"),
             allow_airborne_motive: boolean("AllowAirborneMotiveForce"),
             stick_to_ground: boolean("StickToGround"),

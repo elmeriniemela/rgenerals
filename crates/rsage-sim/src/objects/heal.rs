@@ -237,8 +237,11 @@ impl World {
             a.adjust_damage(crate::damage_types::DamageType::Healing, amount)
         });
         let now = self.tick;
+        // "Special case for bridges, cause the system now things they're dead."
+        let t = &self.templates[o.template];
+        let bridge = t.is_kind_of("BRIDGE") || t.is_kind_of("BRIDGE_TOWER");
         let o = self.objects[index].as_mut().unwrap();
-        if !Self::effectively_dead(o) && healing > 0.0 {
+        if (bridge || !Self::effectively_dead(o)) && healing > 0.0 {
             let before = o.actor.health;
             o.actor.health = (o.actor.health + healing).min(o.max_health);
             o.last_damage_source = Some(source);
@@ -251,6 +254,7 @@ impl World {
                 self.poison_on_healing(index);
                 // MinefieldBehavior::onHealing.
                 self.mine_on_damage(index, crate::damage_types::DamageType::Healing, source);
+                self.landmark_on_healing(index, source, amount);
             }
             self.body_state_changed(index, before, maximum);
         }

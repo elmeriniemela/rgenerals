@@ -123,12 +123,11 @@ fn bridge_layer_carries_a_path_over_a_trench() {
     };
     let units = Registry(vec![(1, 1, 1)]);
     let (from, to) = ([50.0, 150.0, 40.0], [260.0, 150.0, 40.0]);
-    let route = |terrain: Terrain| {
+    let finder = |terrain: Terrain| {
         let grid = GroundGrid::new(Arc::new(terrain), Water::new(vec![]).unwrap()).unwrap();
-        Pathfinder::new(&grid)
-            .unwrap()
-            .find_path(&mover, &units, from, to)
+        Pathfinder::new(&grid).unwrap()
     };
+    let route = |terrain: Terrain| finder(terrain).find_path(&mover, &units, from, to);
     assert!(
         route(terrain.clone()).is_none(),
         "the trench blocks the ground"
@@ -146,7 +145,7 @@ fn bridge_layer_carries_a_path_over_a_trench() {
     assert_eq!(bridged.bridges()[0].layer, 2);
     assert_eq!(bridged.layer_height(150.0, 150.0, 2), 40.25);
     assert_eq!(bridged.layer_height(150.0, 150.0, LAYER_GROUND), 0.0);
-    let path = route(bridged).expect("the bridge connects the plateaus");
+    let path = route(bridged.clone()).expect("the bridge connects the plateaus");
     let over: Vec<_> = path
         .nodes
         .iter()
@@ -158,6 +157,22 @@ fn bridge_layer_carries_a_path_over_a_trench() {
         "{over:?}"
     );
     assert_eq!(path.last().layer, LAYER_GROUND);
+    // Pathfinder::changeBridgeState: a rubble bridge's layer is BRIDGE_IMPASSABLE and
+    // its entry cells no longer lead onto it, once the zones are recalculated.
+    let mut finder = finder(bridged);
+    finder.change_bridge_state(2, false, 10);
+    assert_eq!(finder.next_zone_calculation(), 310);
+    assert!(finder.recalculate_zones_if_needed(310).unwrap());
+    assert!(
+        finder.find_path(&mover, &units, from, to).is_none(),
+        "the destroyed bridge carries no path"
+    );
+    finder.change_bridge_state(2, true, 400);
+    assert!(finder.recalculate_zones_if_needed(700).unwrap());
+    assert!(
+        finder.find_path(&mover, &units, from, to).is_some(),
+        "the repaired bridge carries the path again"
+    );
 }
 
 /// Source-derived Pathfinder::patchPath: a vehicle stuck behind an ally that parked on

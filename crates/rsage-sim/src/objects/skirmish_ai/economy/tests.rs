@@ -157,6 +157,7 @@ fn world() -> World {
             braking: 1.0,
             wander_width: 0.0,
             wander_length: 0.0,
+            wander_about_point_radius: 0.0,
             downhill_only: false,
             allow_airborne_motive: false,
             stick_to_ground: true,

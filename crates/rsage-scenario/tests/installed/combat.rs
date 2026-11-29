@@ -1715,3 +1715,24 @@ fn civilian_tower_topples_and_crushes_units_in_its_path() {
         ],
     }));
 }
+
+/// FireWeaponWhenDamagedBehavior: a really damaged Chemical Factory leaks its
+/// ContinuousWeaponReallyDamaged poison field at its own position every
+/// DelayBetweenShots, poisoning a Ranger standing beside it; a pristine one leaks
+/// nothing.
+#[test]
+fn damaged_chemical_factory_leaks_poison() {
+    play(json!({
+        "objects": [
+            [1, 1000, "ChemicalFactory", [1000.0, 650.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [1000.0, 725.0, 40.0]],
+            [3, 1000, "ChemicalFactory", [1400.0, 650.0, 40.0]],
+            [4, 1, "AmericaInfantryRanger", [1400.0, 725.0, 40.0]],
+        ],
+        "initial_health": [[1, 5]],
+        "expect": [
+            {"tick": 90, "object": 2, "see": "The leaking poison hurts the Ranger", "health": 92.5},
+            {"tick": 90, "object": 4, "see": "Beside the pristine factory nothing leaks", "health": 180.0},
+        ],
+    }));
+}

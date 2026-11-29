@@ -600,6 +600,8 @@ pub struct Audio<'a> {
     disallow_speech: bool,
     /// The scripts' last music request (its serial) that has been played.
     music_serial: Option<u32>,
+    /// `m_adjustedVolumes`: script volume overrides by event name, newest first.
+    adjusted_volumes: Vec<(String, f32)>,
 }
 
 impl<'a> Audio<'a> {
@@ -631,6 +633,7 @@ impl<'a> Audio<'a> {
             preferences,
             disallow_speech: false,
             music_serial: None,
+            adjusted_volumes: vec![],
             bank,
         }
     }
@@ -803,6 +806,9 @@ impl<'a> Audio<'a> {
         self.generate_filename(&mut e);
         event.playing_index = e.playing_index;
         self.generate_play_info(&mut e);
+        if let Some((_, v)) = self.adjusted_volumes.iter().find(|(n, _)| *n == e.name) {
+            e.volume = Some(*v);
+        }
         if !e.uninterruptable && !self.plays_locally(&e, world) {
             return AHSV_NOT_FOR_LOCAL;
         }
@@ -1486,6 +1492,33 @@ impl<'a> Audio<'a> {
             self.release(p);
         }
         self.music_serial = None;
+        self.adjusted_volumes.clear();
+    }
+    /// `AudioManager::setAudioEventVolumeOverride`: playing events of the name take
+    /// the volume at once and later ones on adding; -1 restores the definition's, an
+    /// empty name restores every event.
+    pub fn set_volume_override(&mut self, name: &str, volume: f32) {
+        if name.is_empty() {
+            self.adjusted_volumes.clear();
+            return;
+        }
+        if volume != -1.0 {
+            // adjustVolumeOfPlayingAudio: the gains follow next update.
+            let lists = [&mut self.sounds, &mut self.sounds_3d, &mut self.streams];
+            for p in lists.into_iter().flatten() {
+                if p.event.name == name {
+                    p.event.volume = Some(volume);
+                }
+            }
+        }
+        match self.adjusted_volumes.iter().position(|(n, _)| n == name) {
+            Some(i) if volume == -1.0 => {
+                self.adjusted_volumes.remove(i);
+            }
+            Some(i) => self.adjusted_volumes[i].1 = volume,
+            None if volume != -1.0 => self.adjusted_volumes.insert(0, (name.into(), volume)),
+            None => {}
+        }
     }
     /// The playing music track's name (`getMusicTrackName`).
     #[cfg(test)]

@@ -42,9 +42,11 @@ pub mod body;
 pub mod bonus;
 pub mod cleanup;
 pub mod countermeasures;
+pub mod damage_weapon;
 pub mod emp;
 pub mod firestorm;
 mod height_die;
+pub mod landmark;
 pub mod launcher;
 mod leaflet;
 pub mod minefield;
@@ -62,6 +64,7 @@ mod projectile;
 pub mod railroad;
 mod rappel;
 mod rebuild;
+mod repulsor;
 pub mod retaliate;
 mod science;
 pub mod score;
@@ -345,6 +348,20 @@ pub enum ModuleData {
         tag: String,
         data: railroad::Data,
     },
+    /// BridgeBehavior: a landmark bridge, its towers and its timed death effects.
+    Bridge {
+        tag: String,
+        data: Box<landmark::Data>,
+    },
+    /// BridgeTowerBehavior: shares damage and healing with its bridge.
+    BridgeTower {
+        tag: String,
+    },
+    /// FireWeaponWhenDamagedBehavior: reaction and continuous weapons by damage state.
+    FireWeaponWhenDamaged {
+        tag: String,
+        data: Box<damage_weapon::Data>,
+    },
     /// FloatUpdate: with `Enabled` (or an OCL's FLOATING disposition) the object
     /// sits on the water surface; the client sway is the viewer's.
     Float {
@@ -603,6 +620,12 @@ pub enum ModuleData {
     TempWeaponBonus {
         tag: String,
     },
+    /// ObjectRepulsorHelper: clears the REPULSOR status when it wakes. `vision` is
+    /// the template's VisionRange (the repulsor search range).
+    RepulsorHelper {
+        tag: String,
+        vision: f32,
+    },
     /// WeaponBonusUpdate.
     WeaponBonus {
         tag: String,
@@ -838,6 +861,9 @@ impl ModuleData {
             | Self::Deletion { tag }
             | Self::Float { tag, .. }
             | Self::Railroad { tag, .. }
+            | Self::Bridge { tag, .. }
+            | Self::BridgeTower { tag }
+            | Self::FireWeaponWhenDamaged { tag, .. }
             | Self::LeafletDrop { tag, .. }
             | Self::HeightDie { tag, .. }
             | Self::SpectreDeployment { tag, .. }
@@ -875,6 +901,7 @@ impl ModuleData {
             | Self::FiringTracker { tag }
             | Self::StatusDamageHelper { tag }
             | Self::TempWeaponBonus { tag }
+            | Self::RepulsorHelper { tag, .. }
             | Self::WeaponBonus { tag, .. }
             | Self::Horde { tag, .. }
             | Self::Overcharge { tag, .. }
@@ -1858,8 +1885,20 @@ pub struct Object {
     /// RailroadBehavior's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rail: Option<Box<railroad::State>>,
+    /// BridgeBehavior's towers and death frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bridge: Option<Box<landmark::State>>,
+    /// BridgeTowerBehavior::m_bridgeID (0 = none).
+    #[serde(default)]
+    tower_of: u32,
+    /// FireWeaponWhenDamagedBehavior weapons by module slot.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    damage_weapons: BTreeMap<usize, damage_weapon::Clocks>,
     /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
     stealthed: bool,
+    /// OBJECT_STATUS_REPULSOR.
+    #[serde(default)]
+    repulsor: bool,
     stealth_allowed: u32,
     detected_until: u32,
     /// OBJECT_STATUS_AIRBORNE_TARGET, refreshed by each AIUpdate's doLocomotor.
@@ -2484,12 +2523,20 @@ pub struct World {
     body_rules: body::BodyRules,
     #[serde(skip)]
     waypoints: Arc<[crate::triggers::Waypoint]>,
+    /// TerrainLogic's per-bridge damage states, in terrain bridge order.
+    #[serde(default)]
+    bridge_infos: Vec<landmark::Info>,
+    /// TerrainLogic::m_bridgeDamageStatesChanged.
+    #[serde(default)]
+    bridges_changed: bool,
 }
 
 /// One victim's health change from `hit`.
 #[derive(Debug, Clone, Copy)]
 struct Hit {
     damage_type: crate::damage_types::DamageType,
+    /// DamageInfo::in.m_amount, before armor.
+    requested: f32,
     damage: f32,
     before: f32,
     health: f32,
@@ -2668,6 +2715,9 @@ impl Units for UnitsView<'_> {
             .and_then(|o| o.ai.as_ref())
             .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
     }
+    fn position(&self, id: u32) -> Option<[f32; 3]> {
+        self.0.object(id).map(|o| o.position)
+    }
     fn can_move_aside(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| {
             o.ai.as_ref()
@@ -2690,6 +2740,24 @@ struct MotionOutcome {
 /// Read-only world view for AI callbacks.
 struct View<'a>(&'a World);
 impl ai::World for View<'_> {
+    fn closest_repulsor(&self, id: u32, ctx: Option<&motion::Ctx>) -> Option<u32> {
+        let position = ctx
+            .map(|c| c.position)
+            .or(self.0.object(id).map(|o| o.position))?;
+        self.0.closest_repulsor(id, position)
+    }
+    fn repulsed_radius(&self, id: u32) -> f32 {
+        self.0.repulsed_radius(id)
+    }
+    fn wander_about_point_radius(&self, id: u32) -> Option<f32> {
+        self.0.wander_about_point_radius(id)
+    }
+    fn wander_width(&self, id: u32) -> f32 {
+        self.0
+            .locomotors
+            .get(&id)
+            .map_or(0.0, |l| l.definition().wander_width)
+    }
     fn closest_enemy(
         &self,
         id: u32,
@@ -3377,6 +3445,8 @@ impl World {
             object_count_changed: 0,
             body_rules: Default::default(),
             waypoints: Arc::new([]),
+            bridge_infos: vec![],
+            bridges_changed: false,
         };
         for setup in &s.objects {
             world.new_object(setup)?;
@@ -3658,6 +3728,17 @@ impl World {
                 ModuleData::Railroad { data, .. } => Some(Box::new(railroad::State::new(data))),
                 _ => None,
             }),
+            bridge: specs
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::Bridge { .. }))
+                .then(Box::default),
+            tower_of: 0,
+            damage_weapons: specs
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| matches!(m.data, ModuleData::FireWeaponWhenDamaged { .. }))
+                .map(|(slot, _)| (slot, damage_weapon::Clocks::new(self.tick)))
+                .collect(),
             demo_trap: Default::default(),
             cooldown_ocl: BTreeMap::new(),
             bus: None,
@@ -3739,6 +3820,7 @@ impl World {
             ocl_faction: None,
             float_enabled: None,
             stealthed: false,
+            repulsor: false,
             stealth_allowed: 0,
             detected_until: 0,
             airborne_target: false,
@@ -7019,6 +7101,7 @@ impl World {
                     self.clear_temp_weapon_bonus(index);
                     SLEEP_FOREVER
                 }
+                ModuleData::RepulsorHelper { .. } => self.update_repulsor_helper(index),
                 ModuleData::WeaponBonus { ref data, .. } => {
                     let data = data.clone();
                     self.update_weapon_bonus(index, &data)
@@ -7081,6 +7164,8 @@ impl World {
                 }
                 ModuleData::Float { .. } => self.update_float(index),
                 ModuleData::Railroad { .. } => self.update_railroad(index),
+                ModuleData::Bridge { .. } => self.update_landmark(index),
+                ModuleData::FireWeaponWhenDamaged { .. } => self.update_damage_weapon(index, slot),
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -7169,7 +7254,8 @@ impl World {
                 | ModuleData::VeterancyGain { .. }
                 | ModuleData::UnportedDie { .. }
                 | ModuleData::PowerCompletionDie { .. }
-                | ModuleData::CrushDie { .. } => {
+                | ModuleData::CrushDie { .. }
+                | ModuleData::BridgeTower { .. } => {
                     unreachable!("non-update module")
                 }
             };
@@ -7718,6 +7804,9 @@ impl World {
                     ..
                 } => self.bust_the_bunker(id, upgrade, shockwave, occupant_weapon),
                 ModuleData::TechBuilding { .. } => self.tech_building_died(index),
+                ModuleData::Bridge { .. } | ModuleData::BridgeTower { .. } => {
+                    self.landmark_on_die(index)
+                }
                 ModuleData::PropagandaTower { .. } => self.remove_all_influence(index),
                 ModuleData::GenerateMinefield { data, .. } => self.minefield_on_die(index, &data),
                 // MinefieldBehavior::onDie.
@@ -8765,6 +8854,10 @@ impl World {
             // friend_enableAfterburners: the Afterburner loop.
             self.sound_loop(id, SoundSource::PerUnit("Afterburner"), on);
         }
+        if let Some(set) = effects.locomotor_set {
+            self.choose_set(index, set)
+                .expect("validated locomotor set");
+        }
         if let Some(allow) = effects.jet_air_loco {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
                 j.allow_air_loco = allow;
@@ -9357,6 +9450,7 @@ impl World {
             let health = victim.actor.health;
             return Some(Hit {
                 damage_type,
+                requested: raw_damage,
                 damage,
                 before: health,
                 health,
@@ -9378,6 +9472,7 @@ impl World {
             let health = victim.actor.health;
             return Some(Hit {
                 damage_type,
+                requested: raw_damage,
                 damage: raw_damage,
                 before: health,
                 health,
@@ -9440,6 +9535,7 @@ impl World {
         }
         Some(Hit {
             damage_type,
+            requested: raw_damage,
             damage,
             before,
             health,
@@ -9601,6 +9697,7 @@ impl World {
         }
         let Hit {
             damage_type,
+            requested,
             damage,
             before,
             health,
@@ -9660,6 +9757,10 @@ impl World {
         self.helix_damage_state_changed(j, before, maximum);
         // BodyModule onDamage reaches the damage modules (AutoHealBehavior).
         self.auto_heal_on_damage(j);
+        if health < before {
+            self.landmark_on_damage(j, source, requested, damage_type, death);
+            self.damage_weapon_on_damage(j, damage_type, damage);
+        }
         if health < before && damage_type == crate::damage_types::DamageType::Poison {
             self.poison_on_damage(j, damage, death);
         }
@@ -9688,6 +9789,10 @@ impl World {
         // UndeadBody::attemptDamage: startSecondLife after the damage is taken.
         if let Some(dealt) = self.objects[j].as_mut().unwrap().second_life_pending.take() {
             self.start_second_life(j, death, dealt);
+        }
+        // Damaged repulsible objects scare (repulse) others.
+        if damage > 0.0 || died {
+            self.repulsor_on_damage(j);
         }
         // Retaliate even when dead: nearby friends still get revenge.
         self.retaliate_on_damage(j, source);
@@ -10102,7 +10207,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. }
         | ModuleData::PowerCompletionDie { .. }
-        | ModuleData::CrushDie { .. } => !update,
+        | ModuleData::CrushDie { .. }
+        | ModuleData::BridgeTower { .. } => !update,
         ModuleData::ClientOnly { name, .. } => !name.is_empty(),
         ModuleData::EjectPilot { .. } => !update,
         ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,
@@ -10211,6 +10317,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 .all(|v| v.is_finite())
         }
         ModuleData::InactiveBody { .. } => !update,
+        ModuleData::RepulsorHelper { vision, .. } => update && vision.is_finite(),
         ModuleData::TempWeaponBonus { .. }
         | ModuleData::Horde { .. }
         | ModuleData::GenerateMinefield { .. } => update,
@@ -10247,6 +10354,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Deletion { .. }
         | ModuleData::Float { .. }
         | ModuleData::Railroad { .. }
+        | ModuleData::Bridge { .. }
+        | ModuleData::FireWeaponWhenDamaged { .. }
         | ModuleData::CommandButtonHunt { .. }
         | ModuleData::FiringTracker { .. }
         | ModuleData::StatusDamageHelper { .. }

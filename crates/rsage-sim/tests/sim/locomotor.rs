@@ -17,6 +17,7 @@ fn definition(width: f32) -> Definition {
         braking: 0.1,
         wander_width: width,
         wander_length: 1.0,
+        wander_about_point_radius: 0.0,
         downhill_only: false,
         allow_airborne_motive: false,
         stick_to_ground: false,

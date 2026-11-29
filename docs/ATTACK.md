@@ -209,7 +209,7 @@ machine for AI_IDLE. A human unit's AI-sourced attack chases its victim while re
 joins the fight, the attacker dies and it drives back to its spot; without the
 message it stays idle (`combat::friends_stay_idle_until_retaliation_mode_is_enabled`).
 Only worlds with a
-player registry have human players; repulsors and the guard crate state are not ported.
+player registry have human players; the guard crate state is not ported.
 
 Acquisition needs an attached partition; LOS geometry is supplied by movement.
 Evidence: source-derived partition radius tables, synthetic timing/RNG,

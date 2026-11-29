@@ -218,6 +218,33 @@ original directional bias. Source-derived and local integration evidence:
 `movement::flaming_infantry_wanders` checks that stock `FlamingInfantry` starts and
 continues moving before its timed death.
 
+## Civilian repulsors
+
+AIData.ini enables repulsors, so every `CAN_BE_REPULSED` civilian gets an
+`ObjectRepulsorHelper`. When damage hits one, it turns REPULSOR for two seconds,
+and the helper clears the flag. Each idle check (and every 10-17 frames while it
+wanders in place), `AI::findClosestRepulsor` searches the civilian's vision range. A
+REPULSOR object counts, and so does a living enemy that can attack (a structure
+only if it can attack, never INERT). Stealthed undetected objects do not count.
+On finding one, the civilian enters AI_MOVE_AWAY_FROM_REPULSORS:
+- It takes SET_PANIC and requests `Pathfinder::findSafePath` away from this
+  repulsor and the previous one.
+- The safe path ends at the nearest reachable cell farther than vision range plus
+  RepulsedDistance. Past 2000 searched cells it takes the farthest cell yet, and
+  with the space exhausted it takes the last one.
+- It never repaths. Then AI_WANDER_IN_PLACE takes SET_WANDER and walks to random
+  cell offsets within the locomotor's WanderAboutPointRadius of where it stopped.
+  It keeps doing so until a repulsor shows up again. The panic and wander sets
+  stay chosen afterwards, as in the original.
+
+TEAM_WANDER's AI_WANDER (AIWanderState) walks a waypoint path as an individual at
+full speed. At each waypoint it takes a random link and redraws a random offset of
+up to WanderWidthFactor cells. Like AI_WANDER_IN_PLACE, it fails over to
+AI_MOVE_AWAY_FROM_REPULSORS when a repulsor comes in range. AI_PANIC is not ported:
+no stock script reaches it. NAMED_SET_REPULSOR and TEAM_SET_REPULSOR set the flag from scripts. The PANICKING
+model condition is not drawn. Source-derived and local integration evidence:
+`movement::civilians_run_from_repulsors` on El Scorcho.
+
 ## USA dozer orders
 
 Dozer 143 backs west at 1 s, drives east around map structures at 5 s, stops at

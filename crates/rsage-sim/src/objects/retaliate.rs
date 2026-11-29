@@ -16,6 +16,9 @@ pub struct AiConfig {
     /// `AttackIgnoreInsignificantBuildings` (TAiData default false): automatic
     /// targeting skips PartitionFilterInsignificantBuildings' empty civilian buildings.
     pub ignore_insignificant_buildings: bool,
+    /// `RepulsedDistance` (TAiData default 0): how far past its vision range a
+    /// repulsed object runs.
+    pub repulsed_distance: f32,
 }
 impl Default for AiConfig {
     fn default() -> Self {
@@ -23,6 +26,7 @@ impl Default for AiConfig {
             max_distance: 210.0,
             friends_radius: 120.0,
             ignore_insignificant_buildings: false,
+            repulsed_distance: 0.0,
         }
     }
 }
@@ -30,9 +34,13 @@ impl Default for AiConfig {
 impl World {
     pub fn set_ai_config(&mut self, config: AiConfig) -> Result<(), String> {
         if self.tick != 0
-            || ![config.max_distance, config.friends_radius]
-                .iter()
-                .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+            || ![
+                config.max_distance,
+                config.friends_radius,
+                config.repulsed_distance,
+            ]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
         {
             return Err("AI config is set once, with finite values".into());
         }

@@ -433,6 +433,62 @@ fn faction_ocls(fields: &[Entry]) -> Vec<(String, String)> {
         })
         .collect()
 }
+/// BridgeBehaviorModuleData and the template's Roads.ini `Bridge` entry
+/// (`TheTerrainRoads->findBridge` by the template name).
+fn bridge_behavior(
+    catalog: &Catalog,
+    thing: &Thing,
+    fields: &[Entry],
+) -> rsage_sim::objects::landmark::Data {
+    let timed = |token: &str, label: &str| {
+        fields
+            .iter()
+            .filter(|e| e.token == token)
+            .filter_map(|e| match &e.value {
+                Value::Tokens(t) => {
+                    let parts: Vec<&str> = t
+                        .iter()
+                        .flat_map(|t| t.split(':'))
+                        .filter(|p| !p.is_empty())
+                        .collect();
+                    let value = |key: &str| {
+                        parts
+                            .iter()
+                            .position(|p| p.eq_ignore_ascii_case(key))
+                            .and_then(|k| parts.get(k + 1).copied())
+                    };
+                    Some(rsage_sim::objects::landmark::Timed {
+                        name: value(label)?.to_owned(),
+                        delay: rsage_compat::numeric::milliseconds_to_frames(
+                            value("Delay")?.parse().ok()?,
+                        ),
+                        bone: value("Bone").unwrap_or_default().to_owned(),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let roads = catalog.definitions("Bridge", &thing.name).pop();
+    let towers = roads.map_or(vec![], |b| {
+        [
+            "TowerObjectNameFromLeft",
+            "TowerObjectNameFromRight",
+            "TowerObjectNameToLeft",
+            "TowerObjectNameToRight",
+        ]
+        .iter()
+        .map(|t| field_text(&b.fields, t).unwrap_or_default())
+        .collect()
+    });
+    rsage_sim::objects::landmark::Data {
+        roads: roads.is_some(),
+        towers,
+        die_fx: timed("BridgeDieFX", "FX"),
+        die_ocl: timed("BridgeDieOCL", "OCL"),
+        effects_height: roads.map_or(0.0, |b| real(&b.fields, "TransitionEffectsHeight", 0.0)),
+    }
+}
 /// The last value of `token` as one name.
 fn field_text(fields: &[Entry], token: &str) -> Option<String> {
     match last(fields, token) {
@@ -693,6 +749,7 @@ impl Globals {
                     "AttackIgnoreInsignificantBuildings",
                     false,
                 ),
+                repulsed_distance: real(&ai, "RepulsedDistance", 0.0),
             },
         }
     }
@@ -860,6 +917,13 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
                 "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
                 "StatusDamageHelper" => ModuleData::StatusDamageHelper { tag: tag.into() },
                 "TempWeaponBonusHelper" => ModuleData::TempWeaponBonus { tag: tag.into() },
+                "ObjectRepulsorHelper" => ModuleData::RepulsorHelper {
+                    tag: tag.into(),
+                    vision: thing
+                        .field("VisionRange")
+                        .and_then(Value::real)
+                        .unwrap_or(0.0),
+                },
                 // Drawable model conditions only: adjustModelConditionForWeaponStatus
                 // and clearSpecialModelConditionStates (SPECIAL_CHEERING).
                 "ObjectWeaponStatusHelper" | "ObjectSMCHelper" => ModuleData::ClientOnly {
@@ -1297,6 +1361,38 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
+            "BridgeBehavior" => ModuleData::Bridge {
+                tag,
+                data: Box::new(bridge_behavior(catalog, thing, fields)),
+            },
+            "BridgeTowerBehavior" => ModuleData::BridgeTower { tag },
+            "FireWeaponWhenDamagedBehavior" => {
+                let weapon = |token: &str| {
+                    field_text(fields, token).filter(|w| !w.eq_ignore_ascii_case("NONE"))
+                };
+                let states = |kind: &str| {
+                    ["Pristine", "Damaged", "ReallyDamaged", "Rubble"]
+                        .map(|state| weapon(&format!("{kind}Weapon{state}")))
+                };
+                use rsage_sim::damage_types::DamageType;
+                let damage_types = death_flags(fields, "DamageTypes", &DamageType::NAMES)?
+                    .iter()
+                    .filter_map(|n| DamageType::from_name(n))
+                    .collect();
+                ModuleData::FireWeaponWhenDamaged {
+                    tag,
+                    data: Box::new(rsage_sim::objects::damage_weapon::Data {
+                        // Without an upgrade mux the behavior is always active.
+                        starts_active: last(fields, "TriggeredBy").is_none()
+                            || boolean(fields, "StartsActive", false),
+                        trigger: upgrade_trigger(fields),
+                        reaction: states("Reaction"),
+                        continuous: states("Continuous"),
+                        damage_types,
+                        damage_amount: real(fields, "DamageAmount", 0.0),
+                    }),
+                }
+            }
             "FloatUpdate" => ModuleData::Float {
                 tag,
                 enabled: boolean(fields, "Enabled", false),
