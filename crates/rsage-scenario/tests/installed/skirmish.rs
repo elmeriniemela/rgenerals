@@ -788,3 +788,194 @@ fn recorded_skirmish_orders_replay_in_a_fresh_world() {
     let mut idle = fresh(&scenario);
     assert_ne!(run(&mut idle, false).last(), played.last());
 }
+
+/// The official multiplayer maps of maps/MapCache.ini (`isMultiplayer` and
+/// `isOfficial`), by installed path.
+fn stock_skirmish_maps(vfs: &rsage_assets::vfs::VirtualFileSystem) -> Vec<String> {
+    let text = String::from_utf8_lossy(&vfs.read("maps/mapcache.ini").unwrap()).into_owned();
+    let mut maps = vec![];
+    let (mut name, mut multiplayer, mut official) = (String::new(), false, false);
+    for line in text.lines().map(str::trim) {
+        if let Some(n) = line.strip_prefix("MapCache ") {
+            (name, multiplayer, official) = (n.trim().to_ascii_lowercase(), false, false);
+        } else if let Some((key, value)) = line.split_once('=') {
+            let yes = value.trim().eq_ignore_ascii_case("yes");
+            match key.trim() {
+                "isMultiplayer" => multiplayer = yes,
+                "isOfficial" => official = yes,
+                _ => {}
+            }
+        } else if line.eq_ignore_ascii_case("END") && multiplayer && official {
+            // MapCache keys escape bytes as `_XX` hex.
+            let mut path = String::new();
+            let mut rest = name.as_str();
+            while let Some(at) = rest.find('_') {
+                path += &rest[..at];
+                let hex = rest
+                    .get(at + 1..at + 3)
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(b) => {
+                        path.push(b as char);
+                        rest = &rest[at + 3..];
+                    }
+                    None => {
+                        path.push('_');
+                        rest = &rest[at + 1..];
+                    }
+                }
+            }
+            path += rest;
+            maps.push(path.replace('\\', "/"));
+        }
+    }
+    maps.sort();
+    maps.dedup();
+    maps
+}
+
+/// Each stock skirmish map's backlog (`rsage_scenario::map_gaps`): what loading it
+/// with two USA AI players reaches that is not ported, its map objects' modules, the
+/// objects they create, its scripts' conditions and actions, or the reason it does not
+/// start, most-reached first with the number of templates or scripts reaching it. A
+/// map's gameplay is complete when its list is empty; porting a gap shrinks the lists,
+/// and this table is updated with them.
+#[test]
+fn map_backlogs() {
+    let Some(vfs) = vfs() else { return };
+    let mut actual = String::new();
+    for map in stock_skirmish_maps(vfs) {
+        let gaps = rsage_scenario::map_gaps(vfs, &map).unwrap();
+        let mut ranked: Vec<(&String, usize)> = gaps.iter().map(|(g, t)| (g, t.len())).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        actual += &format!("{map}\n");
+        for (gap, count) in ranked {
+            actual += &format!("    {count:>3} {gap}\n");
+        }
+    }
+    assert_eq!(actual, &MAP_BACKLOGS[1..], "\n{actual}");
+}
+
+const MAP_BACKLOGS: &str = r"
+maps/alpine assault/alpine assault.map
+      5 RailroadBehavior
+      2 BridgeBehavior
+maps/armored fury/armored fury.map
+maps/barrenbadlands/barrenbadlands.map
+      1 FireWeaponWhenDamagedBehavior
+maps/bear town beatdown/bear town beatdown.map
+      4 StructureCollapseUpdate
+      1 FloatUpdate
+maps/bitter winter/bitter winter.map
+maps/bombardment beach/bombardment beach.map
+      1 OCLUpdate
+maps/cairo commandos/cairo commandos.map
+      2 StructureToppleUpdate
+      1 OCLUpdate
+maps/dark mountain/dark mountain.map
+maps/dark night/dark night.map
+      2 StructureToppleUpdate
+maps/death valley/death valley.map
+      3 StructureToppleUpdate
+      1 OCLUpdate
+maps/defcon6/defcon6.map
+maps/desert fury/desert fury.map
+      1 script: SET_CAVE_INDEX
+maps/destruction station/destruction station.map
+      1 OCLUpdate
+maps/dogsofwar/dogsofwar.map
+      1 OCLUpdate
+maps/dust devil/dust devil.map
+maps/eastern everglades/eastern everglades.map
+      2 script: AUDIO_OVERRIDE_VOLUME_TYPE
+      2 script: PLAY_SOUND_EFFECT
+      1 StructureToppleUpdate
+      1 script: CAMERA_FADE_ADD
+maps/el scorcho/el scorcho.map
+      1 OCLUpdate
+      1 ObjectRepulsorHelper
+      1 StructureToppleUpdate
+maps/fallen empire/fallen empire.map
+      1 start: map wall piece FortressWallLargeArch is not ported
+maps/final crusade/final crusade.map
+      1 start: invalid logical terrain dimensions/data/boundary
+maps/flash effect/flash effect.map
+      1 FloatUpdate
+maps/flash fire/flash fire.map
+maps/floodedplains/floodedplains.map
+maps/forgottenforestzh/forgottenforestzh.map
+maps/fortress avalanche/fortress avalanche.map
+maps/free fire zone/free fire zone.map
+      2 StructureToppleUpdate
+      1 FireWeaponWhenDamagedBehavior
+maps/golden oasis/golden oasis.map
+      2 StructureToppleUpdate
+      1 StructureCollapseUpdate
+      1 script: TEAM_WANDER
+maps/green pastures/green pastures.map
+maps/heartland shield/heartland shield.map
+maps/homeland alliance/homeland alliance.map
+      2 StructureCollapseUpdate
+maps/hostile dawn/hostile dawn.map
+      1 OCLUpdate
+maps/iron dragon/iron dragon.map
+      1 start: map wall piece FortressWallSmallArch is not ported
+maps/killing fields/killing fields.map
+      1 BridgeBehavior
+maps/leipzig lowlands/leipzig lowlands.map
+maps/lights out/lights out.map
+maps/lone eagle/lone eagle.map
+      1 OCLUpdate
+maps/manic aggression/manic aggression.map
+maps/mountain guns/mountain guns.map
+      1 start: map side allies/enemies are not ported
+maps/mountainfox/mountainfox.map
+maps/northamerica/northamerica.map
+      1 OCLUpdate
+maps/overland/overland.map
+      1 OCLUpdate
+maps/red rock/red rock.map
+maps/rocky rampage/rocky rampage.map
+      3 StructureCollapseUpdate
+      2 script: AUDIO_OVERRIDE_VOLUME_TYPE
+      2 script: PLAY_SOUND_EFFECT
+      1 OCLUpdate
+      1 script: CAMERA_FADE_ADD
+maps/rogue agent/rogue agent.map
+maps/sand serpent/sand serpent.map
+      1 start: invalid logical terrain dimensions/data/boundary
+maps/scorched earth/scorched earth.map
+      2 StructureToppleUpdate
+maps/seaside mutiny/seaside mutiny.map
+      1 FloatUpdate
+      1 OCLUpdate
+maps/silent river/silent river.map
+      1 start: model requires exactly one HLOD
+maps/thefrontline/thefrontline.map
+maps/tournament city/tournament city.map
+      7 StructureCollapseUpdate
+maps/tournament continent/tournament continent.map
+maps/tournament desert/tournament desert.map
+maps/tournament island/tournament island.map
+      1 OCLUpdate
+maps/tournament lake/tournament lake.map
+maps/tournament plains/tournament plains.map
+      1 start: model requires exactly one HLOD
+maps/tournament tundra/tournament tundra.map
+maps/tournament urban/tournament urban.map
+      6 StructureCollapseUpdate
+      1 OCLUpdate
+maps/tournamenta/tournamenta.map
+maps/tournamentb/tournamentb.map
+maps/twilight flame/twilight flame.map
+      1 OCLUpdate
+maps/victory valley/victory valley.map
+      5 StructureCollapseUpdate
+      1 OCLUpdate
+maps/wasteland warlords/wasteland warlords.map
+      1 StructureToppleUpdate
+maps/whiteout/whiteout.map
+maps/winding river/winding river.map
+      4 RailroadBehavior
+maps/winter wolf/winter wolf.map
+";

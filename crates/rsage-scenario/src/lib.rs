@@ -1011,7 +1011,6 @@ pub fn tech_tree_gaps(
     vfs: &VirtualFileSystem,
     faction: &str,
 ) -> Result<BTreeMap<String, Vec<String>>> {
-    use rsage_sim::objects::ModuleData;
     let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut store = templates::Store::new(vfs)?;
     let (building, units, _) = store.player_template(faction)?;
@@ -1040,6 +1039,74 @@ pub fn tech_tree_gaps(
             return Ok(gaps);
         }
     };
+    world_gaps(&mut store, &world, &mut gaps)?;
+    Ok(gaps)
+}
+
+/// A stock skirmish map's backlog: what loading it with two USA AI players reaches
+/// that is not ported, keyed like [`tech_tree_gaps`], plus the unported conditions and
+/// actions in its scripts (keyed `script: NAME`, listing the scripts).
+pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, Vec<String>>> {
+    use rsage_sim::scripts::{Action, Condition};
+    let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut store = templates::Store::new(vfs)?;
+    let scenario = serde_json::json!({
+        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+        "seed": 1, "tick_limit": 1,
+        "terrain": {"map": map, "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "ai": true},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [], "messages": [],
+    });
+    let world = match load_value(vfs, scenario) {
+        Ok(prepared) => prepared.initial,
+        Err(e) => {
+            gaps.entry(format!("start: {}", e.0))
+                .or_default()
+                .push(map.into());
+            return Ok(gaps);
+        }
+    };
+    if let Some(engine) = world.core().script_engine() {
+        for list in &engine.lists {
+            let scripts = list
+                .scripts
+                .iter()
+                .chain(list.groups.iter().flat_map(|g| &g.scripts));
+            for script in scripts {
+                let mut names = std::collections::BTreeSet::new();
+                for c in script.conditions.iter().flatten() {
+                    if let Condition::Unported { name } = c {
+                        names.insert(name.clone());
+                    }
+                }
+                for a in script.actions.iter().chain(&script.false_actions) {
+                    if let Action::Unported { name } = a {
+                        names.insert(name.clone());
+                    }
+                }
+                for name in names {
+                    gaps.entry(format!("script: {name}"))
+                        .or_default()
+                        .push(script.name.clone());
+                }
+            }
+        }
+    }
+    world_gaps(&mut store, &world, &mut gaps)?;
+    Ok(gaps)
+}
+
+/// The unported modules, upgrade effects and powers of a loaded world's templates and
+/// of everything they create at run time.
+fn world_gaps(
+    store: &mut templates::Store,
+    world: &World,
+    gaps: &mut BTreeMap<String, Vec<String>>,
+) -> Result<()> {
+    use rsage_sim::objects::ModuleData;
     // What the original creates at run time from these objects: every name their INI
     // entries resolve as an Object, through the ObjectCreationLists and weapons they
     // name (special power, death and detonation lists, projectiles, spawns), whether or
@@ -1109,7 +1176,7 @@ pub fn tech_tree_gaps(
             gaps.entry(why).or_default().push(t.name.clone());
         }
     }
-    Ok(gaps)
+    Ok(())
 }
 
 pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryReport> {

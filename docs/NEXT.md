@@ -1,24 +1,23 @@
-# Next: measure the stock skirmish maps, then port bridges
+# Next: start every stock skirmish map, then collapse and topple its buildings
 
-Milestone 7a ([PLAN](PLAN.md#milestones)) has its evidence: every faction's
-`skirmish::faction_tech_tree_backlogs` list is empty, every faction and general plays
-the USA AI (and the Hard GLA, Stealth and Tank generals the Hard USA AI) for 48,000
-frames without boundaries, the mirror and China against GLA matches pass save-restore
-determinism, and `skirmish::recorded_skirmish_orders_replay_in_a_fresh_world` replays
-a recorded command stream. The user's play-test sign-off per faction is still open.
-Milestone 7b (maps) has no measurable "done": only Tournament Desert is play-tested
-([TERRAIN](TERRAIN.md#remaining-scope)). Rewrite this file when the following task
-changes.
+Milestone 7b ([PLAN](PLAN.md#milestones)) is measured by `skirmish::map_backlogs`
+([TERRAIN](TERRAIN.md#remaining-scope)): 64 official multiplayer maps, about half with
+an empty list. Six maps do not start: Fallen Empire and Iron Dragon (fortress wall
+arch pieces), Final Crusade and Sand Serpent (logical terrain dimensions), Silent River
+and Tournament Plains (a model without exactly one HLOD), and Mountain Guns (map side
+allies and enemies). The most-reached modules are the civilian buildings'
+`StructureCollapseUpdate` and `StructureToppleUpdate`, then `OCLUpdate`'s unported
+part, `FloatUpdate`, `RailroadBehavior` and `BridgeBehavior`. Milestone 7a still
+waits on the user's per-faction play-test sign-off. Rewrite this file when the
+following task changes.
 
 ## Outcome
 
-- `skirmish::map_backlogs`: for each stock skirmish map, the unported modules,
-  locomotors, script actions and conditions its map objects and map scripts reach,
-  most-reached first, in the style of `faction_tech_tree_backlogs`. A map is done when
-  its list is empty.
-- Then port the bridge family as one subsystem: `BridgeBehavior`, `BridgeTowerBehavior`,
-  `BridgeScaffoldBehavior`, destruction and repair, and the pathfinder's bridge layer,
-  with a stock play test on a map that has a bridge.
+- Each of the six maps starts. Port what the original does for each reason, and do not
+  skip the object or the data.
+- Port `StructureCollapseUpdate` and `StructureToppleUpdate` (their phases, OCLs, FX
+  timing and the damage the toppling structure deals), with stock play tests.
+- Update the `map_backlogs` table as the lists shrink.
 - Fix new play-test reports first. Trace the original call sites before changing
   behavior (D32 in [DECISIONS](DECISIONS.md)).
 
@@ -26,10 +25,10 @@ changes.
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7b) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [TERRAIN](TERRAIN.md), [PATHFINDING](PATHFINDING.md) and the original modules via
+- [TERRAIN](TERRAIN.md), [OBJECTS](OBJECTS.md) and the original modules via
   [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- The backlog test and the bridge play tests run headlessly with exact names, plus
-  formatting and Clippy.
+- `skirmish::map_backlogs` and the new play tests run headlessly with exact names,
+  plus formatting and Clippy.
