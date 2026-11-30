@@ -726,18 +726,25 @@ Low; the original decides this when a drawable is made, the viewer each frame. S
 water edges switch the standing water between the shoreline's soft destination-alpha
 blend and the plain alpha blend. Particle systems with a `SMUD` texture are the heat
 effects' screen smudges and never draw as quads; the smudge distortion itself is not
-ported, so heat effects change nothing. Saved only, with no effect: gamma (no display
-gamma ramp), anti-aliasing, dynamic LOD, the FPS limit, texture reduction and props;
-map loading keeps the multiplayer settings (trees on, removable fluff on the client)
-where an offline game's startNewGame would skip shrubbery with props off and, at High
-or a Custom level with shadow volumes, create the fluff as logic objects. Synthetic
+ported, so heat effects change nothing. The next shell map game takes props and the
+level's fluff ([OBJECTS](OBJECTS.md)): with props off its trees and shrubs are
+skipped, and at High, or at Custom with shadow volumes, its removable fluff is made as
+logic objects; a skirmish, being multiplayer, keeps trees and client fluff. Gamma
+changes nothing in a window, as in the original (`W3DDisplay::setGamma` returns when
+windowed, and the viewer always is). Anti-aliasing is only saved, as in the
+original (nothing reads `m_antiAliasBoxValue`), and saveOptions never reads the
+unlock-FPS box, so accepting keeps the FPS limit. Saved only, with no effect in the
+viewer: dynamic LOD (the viewer always draws at the VERY_HIGH dynamic level that
+turning it off forces) and texture reduction (`WW3D::Set_Texture_Reduction`; the
+viewer loads each texture once and never reloads it). Synthetic
 evidence: `scene::tests::video_panel_picks_the_detail_and_advanced_options`,
 `display::tests`, `tracks::tests::detail_sets_track_lengths_and_fade` and
 `particles::tests::volume_particles_draw_six_layers_toward_the_camera`; local
 integration: the stock presets load
 (`installed_team_preparation::quit_menu_diplomacy_and_waypoint_paths`) and the power
 plant's scaffold needs MEDIUM
-(`installed_team_preparation::control_rods_extend_after_the_upgrade`).
+(`installed_team_preparation::control_rods_extend_after_the_upgrade`), and the shell
+map's props (`installed_team_preparation::shell_map_props_follow_the_detail_level`).
 
 ## Audio
 

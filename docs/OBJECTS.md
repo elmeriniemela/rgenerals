@@ -204,12 +204,12 @@ shows commands, AI badges and reached boundaries; it claims no original UI parit
 ## Map objects
 
 Scenarios with `"map_objects": true` (terrain required) spawn the map's ObjectsList
-before their own objects, following GameLogic::startNewGame for a new multiplayer game
-(trees on, removable fluff forced client-side): road/bridge-flagged pieces and entries
-without a ThingTemplate are skipped, `handleNameChange` renames apply, landmark
-bridges and wall pieces are created first on the neutral team
-([TERRAIN](TERRAIN.md#bridges), [walls](TERRAIN.md#walls)); optimized trees, PROP and CLEARED_BY_BUILD
-fluff stay client-side, and every other entry is created in file order on
+before their own objects, following GameLogic::startNewGame for a new game:
+road/bridge-flagged pieces and entries without a ThingTemplate are skipped,
+`handleNameChange` renames apply, landmark bridges and wall pieces are created first on
+the neutral team ([TERRAIN](TERRAIN.md#bridges), [walls](TERRAIN.md#walls)); SHRUBBERY
+is skipped with trees off; optimized trees, PROP and, when forced to props,
+CLEARED_BY_BUILD fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
@@ -229,8 +229,12 @@ creation order, so immobile structures become Pathfinder obstacles
 ([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Map units
 move and occupy pathfinder cells like scenario units. Unknown owner teams fall back to
 the neutral default team. Skirmish side relationships follow
-[SCRIPTS](SCRIPTS.md#players-and-teams). A standalone map-object world without
-`map_sides` refuses allies/enemies strings and keeps map players neutral to every
+[SCRIPTS](SCRIPTS.md#players-and-teams). A multiplayer game keeps trees on and forces
+fluff to props; a `map_sides` game takes `"map_props": {"trees", "fluff_to_props"}`,
+which the viewer derives from the detail settings (props, and fluff as logic objects
+at High or at Custom with shadow volumes). Local integration:
+`installed_team_preparation::shell_map_props_follow_the_detail_level`. A standalone
+map-object world without `map_sides` refuses allies/enemies strings and keeps map players neutral to every
 other player.
 Source-derived synthetic evidence: `objects::map_script_disables_and_indestructible_body_survive_restore`.
 

@@ -341,7 +341,10 @@ impl Forest {
     /// and bridge pieces are not objects.
     pub fn load(
         catalog: &Catalog,
-        objects: &[rsage_assets::map::objects::MapObject],
+        (objects, props): (
+            &[rsage_assets::map::objects::MapObject],
+            rsage_scenario::map_objects::MapProps,
+        ),
         ground: &dyn Fn(f32, f32) -> f32,
         lights: [Light; 3],
         mesh: &mut dyn FnMut(&TreeDraw) -> Option<TypeData>,
@@ -363,6 +366,9 @@ impl Forest {
             let Some(thing) = things.get(&o.name) else {
                 continue;
             };
+            if props.skips(thing.is_kind_of("SHRUBBERY")) {
+                continue;
+            }
             let Some(module) = thing.draws.iter().find(|d| d.module.name == "W3DTreeDraw") else {
                 continue;
             };
@@ -819,7 +825,7 @@ mod tests {
             .1;
         let forest = Forest::load(
             &catalog,
-            &map.terrain.world.objects,
+            (&map.terrain.world.objects, Default::default()),
             &ground,
             lights,
             &mut |d| load_type(vfs, d),
@@ -979,7 +985,7 @@ mod tests {
             .1;
         let probe = Forest::load(
             &catalog,
-            &map.terrain.world.objects,
+            (&map.terrain.world.objects, Default::default()),
             &|_, _| 0.0,
             lights,
             &mut |d| load_type(vfs, d),
@@ -1014,7 +1020,7 @@ mod tests {
         };
         player.forest = Forest::load(
             &catalog,
-            &map.terrain.world.objects,
+            (&map.terrain.world.objects, Default::default()),
             &ground,
             lights,
             &mut |d| load_type(vfs, d),

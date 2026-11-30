@@ -23,7 +23,7 @@ impl Props {
     pub fn load(
         catalog: &Catalog,
         vfs: &VirtualFileSystem,
-        objects: &[MapObject],
+        (objects, props): (&[MapObject], rsage_scenario::map_objects::MapProps),
         ground: &dyn Fn(f32, f32) -> f32,
         night: bool,
     ) -> Self {
@@ -37,7 +37,10 @@ impl Props {
             let Some(t) = things.get(&o.name) else {
                 continue;
             };
-            let Some(name) = model_name(t, night) else {
+            if props.skips(t.is_kind_of("SHRUBBERY")) {
+                continue;
+            }
+            let Some(name) = model_name(t, night, props.fluff_to_props) else {
                 continue;
             };
             if out.objects.len() >= 4000 {
@@ -95,12 +98,13 @@ impl Props {
     }
 }
 
-/// startNewGame forces removable, non-fence fluff into the prop buffer in a
-/// multiplayer skirmish. W3DTerrainVisual selects its model for the time of day.
-fn model_name(t: &rsage_assets::data::ThingTemplate, night: bool) -> Option<String> {
+/// startNewGame puts props, and with `fluff` (forceFluffToProp) removable, non-fence
+/// fluff, into the prop buffer. W3DTerrainVisual selects its model for the time of day.
+fn model_name(t: &rsage_assets::data::ThingTemplate, night: bool, fluff: bool) -> Option<String> {
     if !t.is_kind_of("OPTIMIZED_TREE")
         && (t.is_kind_of("PROP")
-            || (t.is_kind_of("CLEARED_BY_BUILD")
+            || (fluff
+                && t.is_kind_of("CLEARED_BY_BUILD")
                 && t.field("FenceWidth")
                     .and_then(|v| crate::particles::reals(v).first().copied())
                     .unwrap_or(0.0)
@@ -188,7 +192,7 @@ mod tests {
             .filter(|o| {
                 things
                     .get(&o.name)
-                    .is_some_and(|t| super::model_name(t, false).is_some())
+                    .is_some_and(|t| super::model_name(t, false, true).is_some())
             })
             .count();
         assert_eq!(

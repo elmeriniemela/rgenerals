@@ -287,7 +287,7 @@ mod tests {
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let forest = crate::tree::Forest::load(
             &catalog,
-            &map.terrain.world.objects,
+            (&map.terrain.world.objects, Default::default()),
             &|_, _| 0.0,
             Default::default(),
             &mut |d| crate::tree::load_type(vfs, d),

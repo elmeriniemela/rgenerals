@@ -368,6 +368,7 @@ impl Store {
             optimized_tree: thing.is_kind_of("OPTIMIZED_TREE"),
             prop: thing.is_kind_of("PROP"),
             fluff: thing.is_kind_of("CLEARED_BY_BUILD") && fence == 0.0,
+            shrubbery: thing.is_kind_of("SHRUBBERY"),
         }))
     }
     pub fn contains(&self, name: &str) -> bool {
@@ -4065,6 +4066,7 @@ pub struct SpawnClass {
     pub optimized_tree: bool,
     pub prop: bool,
     pub fluff: bool,
+    pub shrubbery: bool,
 }
 
 /// The model, animation and START_FRAME_LAST flag of the W3DModelDraw condition state

@@ -51,6 +51,8 @@ pub struct Prepared {
     pub expect: Vec<expect::Expectation>,
     /// Objects spawned from the map's ObjectsList (they take the first object IDs).
     pub map_objects: u32,
+    /// startNewGame's trees and fluff settings.
+    pub map_props: map_objects::MapProps,
     pub control_bar: templates::ControlBar,
     /// Each skirmish slot's player and PlayerTemplate.
     pub player_templates: Vec<(u32, String)>,
@@ -175,6 +177,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
     if map_sides && skirmish.is_some() {
         return Err(Error("map_sides and skirmish are exclusive".into()));
     }
+    // A single player game's props settings (a multiplayer game's otherwise).
+    let map_props: map_objects::MapProps =
+        match header.as_object_mut().and_then(|o| o.remove("map_props")) {
+            Some(_) if !map_sides => {
+                return Err(Error("map_props need a map_sides game".into()));
+            }
+            Some(v) => serde_json::from_value(v)?,
+            None => Default::default(),
+        };
     let mut store = templates::Store::new(vfs)?;
     // GameLogic::startNewGame: the lobby's random sides, colors and start spots.
     let seats = match &skirmish {
@@ -327,8 +338,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .as_ref()
                 .ok_or_else(|| Error("map objects require terrain".into()))?;
             let logical = terrain::load(vfs, &setup.map, setup.active_boundary)?;
-            let spawn =
-                map_objects::spawn(vfs, &setup.map, &logical, &store, source.players.as_ref())?;
+            let spawn = map_objects::spawn(
+                vfs,
+                (&setup.map, map_props),
+                &logical,
+                &store,
+                source.players.as_ref(),
+            )?;
             map_notes = spawn.notes;
             map_names = spawn.names;
             map_attitudes = spawn.attitudes;
@@ -1025,6 +1041,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map: source.terrain.map(|t| t.map),
             expect: expectations,
             map_objects: map_count,
+            map_props,
             control_bar,
             player_templates,
             seats,

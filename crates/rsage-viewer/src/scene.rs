@@ -1483,6 +1483,9 @@ pub struct Options {
     pub in_game: bool,
     /// ComboBoxResolution's one mode: the window's size.
     pub resolution: [u32; 2],
+    /// GlobalData's `m_useFpsLimit`: saveOptions leaves the unlock-FPS box unread,
+    /// and setDefaults shows this again.
+    fps_limit: bool,
 }
 impl Options {
     /// `OptionsMenuInit` over the saved options.
@@ -1504,6 +1507,7 @@ impl Options {
             dropped: None,
             in_game,
             resolution,
+            fps_limit: display.settings(presets).fps_limit,
         }
     }
     /// `setDefaults`: the volumes and mouse options; outside a game also the
@@ -1527,7 +1531,10 @@ impl Options {
                 behind_building: self.advanced.behind_building,
                 ..self.display
             };
-            self.advanced = high.settings(presets);
+            self.advanced = crate::display::Settings {
+                fps_limit: self.fps_limit,
+                ..high.settings(presets)
+            };
         }
     }
     /// A slider's thumb position as a fraction of its track.
@@ -1668,7 +1675,11 @@ impl Options {
     /// advanced gadgets' values), gamma and anti-aliasing.
     pub fn accepted_display(&self) -> crate::display::Display {
         let mut display = self.display;
-        display.accept(self.detail, self.advanced);
+        let advanced = crate::display::Settings {
+            fps_limit: self.fps_limit,
+            ..self.advanced
+        };
+        display.accept(self.detail, advanced);
         display
     }
 }
@@ -4455,6 +4466,9 @@ mod tests {
         assert_eq!(saved.detail, Detail::Custom);
         assert_eq!(saved.settings(&presets).max_particles, 5000);
         assert!(!saved.settings(&presets).shadow_volumes);
+        // saveOptions never reads the unlock-FPS box.
+        values.toggle(10);
+        assert!(values.accepted_display().settings(&presets).fps_limit);
         assert_eq!(values.combo(&bar, 1).0, ["1024 x 768"]);
         // In a game only anti-aliasing drops.
         values.in_game = true;

@@ -2580,10 +2580,11 @@ fn present(
     present_value(vfs, scenario, &path.display().to_string())
 }
 /// GameData `ShellMapName` and its GAME_SHELL scenario: the map's own sides, teams,
-/// scripts and objects.
+/// scripts and objects, with the detail settings' trees and fluff (not multiplayer).
 fn shell_map(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     catalog: &rsage_assets::data::Catalog,
+    display: &display::Settings,
 ) -> Option<(String, serde_json::Value)> {
     let name = catalog
         .of_kind("GameData")
@@ -2600,6 +2601,8 @@ fn shell_map(
         "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1_000_000,
         "terrain": {"map": map, "active_boundary": 0},
         "objects": [], "messages": [], "map_objects": true, "map_sides": true,
+        "map_props": rsage_scenario::map_objects::MapProps::single_player(
+            display.trees, display.level, display.shadow_volumes),
     });
     Some((name, source))
 }
@@ -2644,7 +2647,7 @@ fn present_value(
         .unwrap_or_default();
     terrain.forest = tree::Forest::load(
         &catalog,
-        &terrain.map.terrain.world.objects,
+        (&terrain.map.terrain.world.objects, player.map_props),
         &ground,
         object_lights,
         &mut |d| tree::load_type(vfs, d),
@@ -2653,7 +2656,7 @@ fn present_value(
     terrain.props = prop::Props::load(
         &catalog,
         vfs,
-        &terrain.map.terrain.world.objects,
+        (&terrain.map.terrain.world.objects, player.map_props),
         &ground,
         terrain
             .map
@@ -2953,7 +2956,10 @@ impl<'a> Host<'a> {
     /// own sides, teams and scripts, the camera at its InitialCameraPosition.
     fn new_backdrop(&mut self) -> Result<Option<App<'a>>, Box<dyn Error>> {
         let catalog = rsage_assets::data::Catalog::load(self.vfs)?;
-        let Some((name, source)) = shell_map(self.vfs, &catalog) else {
+        let presets =
+            (self.shell.as_ref()).map_or_else(Default::default, |s| display::Presets::load(&s.bar));
+        let settings = self.display.settings(&presets);
+        let Some((name, source)) = shell_map(self.vfs, &catalog, &settings) else {
             return Ok(None);
         };
         let mut app = self.new_app(source, name, Recorder::None, true)?;
@@ -4195,6 +4201,47 @@ mod installed_team_preparation {
         let pose = anim.turrets[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
     }
+    /// Local integration: the shell map, a GAME_SHELL game, takes the detail settings'
+    /// props (startNewGame): at High its removable fluff becomes logic objects, at Low
+    /// client props, and with props off its trees and shrubs are skipped.
+    #[test]
+    fn shell_map_props_follow_the_detail_level() {
+        use rsage_scenario::map_objects::MapProps;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        let (_, source) = super::shell_map(vfs, &catalog, &Default::default()).unwrap();
+        assert_eq!(source["map_props"]["fluff_to_props"], false, "High");
+        let map = source["terrain"]["map"].as_str().unwrap().to_owned();
+        let load = |props: MapProps| {
+            let mut source = source.clone();
+            source["map_props"] = serde_json::to_value(props).unwrap();
+            rsage_scenario::load_value(vfs, source).unwrap().map_objects
+        };
+        let high = load(MapProps::single_player(true, 2, false));
+        let low = load(MapProps::single_player(true, 0, false));
+        let bare = load(MapProps::single_player(false, 0, false));
+        assert_eq!(high, load(MapProps::single_player(true, 3, true)));
+        assert_eq!(low, load(MapProps::single_player(true, 3, false)));
+        assert!(high > low && low > bare, "{high} {low} {bare}");
+        let (decoded, _) = rsage_assets::map::decode(&vfs.read(&map).unwrap()).unwrap();
+        let forest = |props| {
+            crate::tree::Forest::load(
+                &catalog,
+                (&decoded.world.objects, props),
+                &|_, _| 0.0,
+                Default::default(),
+                &mut |d| crate::tree::load_type(vfs, d),
+            )
+            .trees
+            .len()
+        };
+        let off = MapProps::single_player(false, 0, false);
+        assert!(forest(MapProps::default()) > 0 && forest(off) == 0);
+    }
     /// Local integration: the shell map's game starts at InitialCameraPosition and its
     /// opening MOVE_CAMERA_TO script moves the camera along its path.
     #[test]
@@ -4205,7 +4252,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
-        let (_, source) = super::shell_map(vfs, &catalog).unwrap();
+        let (_, source) = super::shell_map(vfs, &catalog, &Default::default()).unwrap();
         let (mut player, mut view) = super::prepare_value(vfs, source, "shell", false).unwrap();
         super::initial_camera(&player, &mut view);
         let start = view.camera.look_at();

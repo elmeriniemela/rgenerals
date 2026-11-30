@@ -1,4 +1,4 @@
-//! GameLogic::startNewGame's map-object pass for a new (not loaded) multiplayer game:
+//! GameLogic::startNewGame's map-object pass for a new (not loaded) game:
 //! which ObjectsList entries become logic objects, their teams, positions,
 //! orientations and the ported map properties. The world creates them in file order
 //! before the scenario's own objects.
@@ -15,6 +15,38 @@ pub use rsage_sim::objects::MAP_PLAYER_BASE;
 pub(crate) const FLAG_ROAD_FLAGS: i32 = 0x2 | 0x4;
 pub(crate) const FLAG_BRIDGE_FLAGS: i32 = 0x10 | 0x20;
 
+/// startNewGame's map props: `m_useTrees`, and forceFluffToProp (removable fluff
+/// as client props rather than logic objects). A multiplayer game (a skirmish) keeps
+/// both on; a single player or shell game takes the options' detail settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapProps {
+    pub trees: bool,
+    pub fluff_to_props: bool,
+}
+impl Default for MapProps {
+    fn default() -> Self {
+        MapProps {
+            trees: true,
+            fluff_to_props: true,
+        }
+    }
+}
+impl MapProps {
+    /// A single player game's settings: removable fluff becomes logic objects at the
+    /// High static level (3 is Custom), or at Custom with shadow volumes on.
+    pub fn single_player(trees: bool, level: u8, shadow_volumes: bool) -> Self {
+        MapProps {
+            trees,
+            fluff_to_props: level != 2 && !(level == 3 && shadow_volumes),
+        }
+    }
+    /// Whether the map object of `class` is skipped (no logic object and no drawable).
+    pub fn skips(&self, shrubbery: bool) -> bool {
+        shrubbery && !self.trees
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub map_objects: usize,
@@ -24,6 +56,8 @@ pub struct Report {
     pub optimized_trees: usize,
     pub client_props: usize,
     pub client_fluff: usize,
+    /// SHRUBBERY skipped with trees off.
+    pub skipped_shrubbery: usize,
     /// Players by side: (player id, side playerName).
     pub players: Vec<(u32, String)>,
     /// Unported original effects, with the number of spawned objects affected.
@@ -191,11 +225,10 @@ pub fn waypoints(vfs: &VirtualFileSystem, path: &str) -> Result<BTreeMap<String,
     Ok(found)
 }
 
-/// The ObjectsList pass of startNewGame (not loading a save, multiplayer settings:
-/// trees on and removable fluff forced to client-side props).
+/// The ObjectsList pass of startNewGame (not loading a save) with `props`.
 pub fn spawn(
     vfs: &VirtualFileSystem,
-    path: &str,
+    (path, props): (&str, MapProps),
     terrain: &Terrain,
     store: &Store,
     registry: Option<&Registry>,
@@ -254,6 +287,11 @@ pub fn spawn(
             report.no_template += 1;
             continue;
         };
+        // Bridges and walls were added earlier; then trees and shrubs with the option off.
+        if props.skips(class.shrubbery) {
+            report.skipped_shrubbery += 1;
+            continue;
+        }
         if class.optimized_tree {
             report.optimized_trees += 1; // client Drawable only
             continue;
@@ -262,7 +300,7 @@ pub fn spawn(
             report.client_props += 1; // TheTerrainVisual->addProp
             continue;
         }
-        if class.fluff {
+        if class.fluff && props.fluff_to_props {
             report.client_fluff += 1; // forceFluffToProp
             continue;
         }
