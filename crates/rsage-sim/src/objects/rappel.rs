@@ -14,6 +14,11 @@ impl World {
         {
             self.objects[index].as_mut().unwrap().conditions.rappelling = rappelling;
         }
+        if let Some(panicking) = effects.panicking
+            && let Some(index) = self.index(id)
+        {
+            self.objects[index].as_mut().unwrap().conditions.panicking = panicking;
+        }
         if let Some((_, physics)) = self.physics.get_mut(&id) {
             if effects.reset_physics {
                 physics.reset_dynamic_physics();

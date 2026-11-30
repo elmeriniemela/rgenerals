@@ -2741,8 +2741,11 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         ids.push(id);
     }
     // Drawable::drawIconUI order: health bar, healing icon, ammo and container pips,
-    // then veterancy over them; none while a script fade is on.
-    if c.fade.is_none() {
+    // then veterancy over them; none while a script fade is on or after
+    // OPTIONS_SET_DRAWICON_UI_MODE turned GameLogic's drawIconUI off.
+    let icons = (player.world.core().script_engine()).and_then(|e| e.presentation.draw_icon_ui)
+        != Some(false);
+    if c.fade.is_none() && icons {
         for &id in &ids {
             health_bar(c, player, view, id);
         }

@@ -516,6 +516,54 @@ impl World {
             self.do_command_button_at_object(id, &button, target);
         }
     }
+    /// doNamedUseCommandButtonAbilityAtWaypoint: each button of the unit's command
+    /// set with the name, pressed at the waypoint.
+    pub(super) fn named_use_command_button_at_waypoint(
+        &mut self,
+        unit: &str,
+        ability: &str,
+        waypoint: &str,
+    ) {
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        let Some(at) = self
+            .waypoint_named(waypoint)
+            .map(|w| self.waypoint_location(w))
+        else {
+            return;
+        };
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        let sets = &self.retained.command_sets;
+        let set = match &o.command_set_override {
+            Some(set) => sets.named.get(set),
+            None => sets.templates.get(&self.templates[o.template].name),
+        };
+        let count = set.map_or(0, |s| s.iter().filter(|b| *b == ability).count());
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        for _ in 0..count {
+            self.do_command_button_at_position(id, &button, at);
+        }
+    }
+    /// `Object::doCommandButtonAtPosition` with CMD_FROM_SCRIPT: a special power
+    /// button's doSpecialPowerAtLocation, forced. Disabled objects ignore it.
+    fn do_command_button_at_position(&mut self, id: u32, button: &Button, at: [f32; 3]) {
+        if self.object(id).is_none_or(|o| o.disabled(self.tick)) {
+            return;
+        }
+        match (button.command.as_str(), &button.special_power) {
+            ("SPECIAL_POWER", Some(power)) => {
+                let power = power.clone();
+                let target = crate::special_power::Target::At(at, 0.0);
+                self.do_special_power(id, &power, target, true);
+            }
+            _ => self.boundary(id, "command button at position: kind not ported"),
+        }
+    }
     /// Whether the object's command set holds a button of the command kind.
     fn command_set_has_kind(&self, id: u32, command: &str) -> bool {
         let Some(o) = self.object(id) else {

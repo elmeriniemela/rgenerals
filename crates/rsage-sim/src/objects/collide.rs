@@ -707,15 +707,22 @@ impl World {
         let (other_idle, other_busy) = (other_ai.is_idle(), other_ai.is_busy());
         let ai = self.object(id).unwrap().ai.as_ref().unwrap();
         let (moving, dead, idle, busy) = (ai.is_moving(), ai.is_dead(), ai.is_idle(), ai.is_busy());
+        let panicking = ai.state() == Some(ai::AI_PANIC);
         if !self.ground_movement(id) || !self.ground_movement(other) {
             return false;
         }
         let using_ability =
             |world: &World, id: u32| world.object(id).is_some_and(World::using_ability_status);
         if moving {
-            // AI_PANIC (bouncing infantry) is only entered by the unported TEAM_PANIC.
             if !self.blocked_by(id, other) {
                 return false;
+            }
+            // Panicking infantry just bounce off other humans.
+            let infantry = self
+                .object(id)
+                .is_some_and(|o| self.templates[o.template].is_kind_of("INFANTRY"));
+            if panicking && infantry {
+                return true;
             }
             let speed = self.calculate_max_blocked_speed(id, other);
             if other_moving && other_waiting {

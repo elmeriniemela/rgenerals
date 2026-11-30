@@ -1641,6 +1641,9 @@ pub struct Conditions {
     /// EXPLODED_BOUNCING once it touched the ground (true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exploded: Option<bool>,
+    /// MODELCONDITION_PANICKING: AIPanicState and AIMoveAwayFromRepulsorsState.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panicking: bool,
     /// MODELCONDITION_SECOND_LIFE: the landed Battle Bus hulk.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_life: bool,
@@ -1650,6 +1653,9 @@ pub struct Conditions {
     /// Drawable::setDrawableHidden (a train off its non-looping track).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+}
+fn rank_level_limit() -> i32 {
+    1000
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -2544,6 +2550,9 @@ pub struct World {
     ai_skills: BTreeMap<u32, (Option<usize>, Vec<Vec<String>>)>,
     /// `Player` rank and sciences by player.
     ranks: BTreeMap<u32, crate::science::PlayerRank>,
+    /// GameLogic m_rankLevelLimit (PLAYER_SET_RANKLEVELLIMIT; 1000 each game).
+    #[serde(default = "rank_level_limit")]
+    rank_level_limit: i32,
     /// ScriptEngine's triggered and completed special power notes, taken once read.
     powers_triggered: Vec<(u32, String)>,
     powers_completed: Vec<(u32, String)>,
@@ -3488,6 +3497,7 @@ impl World {
             battle_plans: BTreeMap::new(),
             ai_skills: BTreeMap::new(),
             ranks: BTreeMap::new(),
+            rank_level_limit: rank_level_limit(),
             powers_triggered: vec![],
             powers_completed: vec![],
             dying_from_crush: false,

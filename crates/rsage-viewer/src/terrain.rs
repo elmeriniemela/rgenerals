@@ -406,8 +406,11 @@ fn occlusion_role(
     look: [f32; 4],
 ) -> [u32; 4] {
     let core = player.world.core();
-    // A translucent object only enters the stencil (not ported) or is no occluder.
-    if look[0] > 0.0 || look[2] > 0.5 {
+    // A translucent object only enters the stencil (not ported) or is no occluder;
+    // OPTIONS_SET_OCCLUSION_MODE can turn GameLogic's markers off.
+    let markers =
+        (core.script_engine()).and_then(|e| e.presentation.behind_building_markers) != Some(false);
+    if !markers || look[0] > 0.0 || look[2] > 0.5 {
         return [0; 4];
     }
     let frame = core.tick().max(rsage_sim::objects::OCCLUSION_DELAY + 1);
@@ -1182,6 +1185,8 @@ pub struct Fog {
     /// World low corner and 1 / cell size.
     pub lo: [f32; 2],
     pub inv: f32,
+    /// W3DShroud's border level (`setBorderShroudLevel`).
+    border: u8,
     revision: u32,
     tick: u32,
 }
@@ -1197,6 +1202,7 @@ impl Default for Fog {
             counts: [1, 1],
             lo: [0.0, 0.0],
             inv: 0.0,
+            border: FOG_SHROUDED,
             revision: 0,
             tick: u32::MAX,
         }
@@ -1416,11 +1422,18 @@ impl View {
                 });
             }
         }
+        // DISABLE_BORDER_SHROUD: the border at GameData ClearAlpha.
+        let border = (core.script_engine()).and_then(|e| e.presentation.border_shroud);
         self.fog = Fog {
             pixels,
             counts: [counts[0] as u32, counts[1] as u32],
             lo,
             inv,
+            border: if border == Some(false) {
+                FOG_CLEAR
+            } else {
+                FOG_SHROUDED
+            },
             revision: self.fog.revision.wrapping_add(1),
             tick,
         };
@@ -3181,11 +3194,7 @@ impl View {
 /// spreads that level over the whole map border. Without a cell grid nothing darkens.
 fn padded_fog(fog: &Fog) -> Vec<u8> {
     let [w, h] = fog.counts.map(|c| c as usize);
-    let border = if fog.inv > 0.0 {
-        FOG_SHROUDED
-    } else {
-        FOG_CLEAR
-    };
+    let border = if fog.inv > 0.0 { fog.border } else { FOG_CLEAR };
     let mut out = vec![border; (w + 2) * (h + 2)];
     for y in 0..h {
         out[(y + 1) * (w + 2) + 1..][..w].copy_from_slice(&fog.pixels[y * w..][..w]);

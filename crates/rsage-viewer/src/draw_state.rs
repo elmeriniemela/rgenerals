@@ -727,6 +727,7 @@ impl Binding {
                 for (set, flag) in [
                     (c.loaded, "LOADED"),
                     (c.rappelling, "RAPPELLING"),
+                    (c.panicking, "PANICKING"),
                     (c.freefall, "FREEFALL"),
                     (c.parachuting, "PARACHUTING"),
                 ] {

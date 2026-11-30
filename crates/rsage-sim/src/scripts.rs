@@ -278,6 +278,29 @@ pub enum Action {
         team: String,
         path: String,
     },
+    /// A client setting from the scripts (see `Presentation`).
+    SetPresentation {
+        setting: Setting,
+    },
+    /// NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT
+    /// (doNamedUseCommandButtonAbilityAtWaypoint): the unit's command set button of
+    /// the name, at the waypoint.
+    NamedUseCommandButtonAtWaypoint {
+        unit: String,
+        ability: String,
+        waypoint: String,
+    },
+    /// PLAYER_SET_RANKLEVELLIMIT (doMapSetRankLevelLimit): GameLogic's rank level
+    /// limit, at least 1.
+    SetRankLevelLimit {
+        level: i32,
+    },
+    /// TEAM_PANIC (doTeamPanic): SET_PANIC, then aiPanic from each member's closest
+    /// waypoint on the path.
+    TeamPanic {
+        team: String,
+        path: String,
+    },
     /// SET_CAVE_INDEX (doSetCaveIndex): no stock template has a CaveContain, so
     /// `findCave` finds nothing and the action does nothing.
     SetCaveIndex {
@@ -766,6 +789,73 @@ pub struct Engine {
     /// TheTacticalView requests in order, for the client's camera: (frame, request).
     #[serde(default)]
     pub camera: Vec<(u32, CameraRequest)>,
+    /// The scripts' client settings (None: never set this game).
+    #[serde(default)]
+    pub presentation: Presentation,
+}
+/// The client settings scripts change: TheAudio's script volumes, TheEva,
+/// TheInGameUI, TheDisplay and GameLogic's display options.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Presentation {
+    /// SOUND_SET_VOLUME, SPEECH_SET_VOLUME and MUSIC_SET_VOLUME: the script sound
+    /// (2-D and 3-D), speech and music volumes, 0-1 (`AudioManager::setVolume`).
+    pub volumes: [Option<f32>; 3],
+    /// EVA_SET_ENABLED_DISABLED (`Eva::setEvaEnabled`).
+    pub eva: Option<bool>,
+    /// ENABLE/DISABLE_SPECIAL_POWER_DISPLAY (`setSuperweaponDisplayEnabledByScript`).
+    pub superweapon_display: Option<bool>,
+    /// ENABLE/DISABLE_BORDER_SHROUD: the border at ShroudAlpha, or ClearAlpha.
+    pub border_shroud: Option<bool>,
+    /// OPTIONS_SET_OCCLUSION_MODE (`setShowBehindBuildingMarkers`).
+    pub behind_building_markers: Option<bool>,
+    /// OPTIONS_SET_DRAWICON_UI_MODE (`setDrawIconUI`).
+    pub draw_icon_ui: Option<bool>,
+    /// OPTIONS_SET_PARTICLE_CAP_MODE (`setShowDynamicLOD`).
+    pub dynamic_lod: Option<bool>,
+}
+/// One `Presentation` change.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Setting {
+    /// Volume slot (sound, speech, music) and the action's percent.
+    Volume {
+        slot: usize,
+        percent: f32,
+    },
+    Eva {
+        on: bool,
+    },
+    SuperweaponDisplay {
+        on: bool,
+    },
+    BorderShroud {
+        on: bool,
+    },
+    BehindBuildingMarkers {
+        on: bool,
+    },
+    DrawIconUi {
+        on: bool,
+    },
+    DynamicLod {
+        on: bool,
+    },
+}
+impl Presentation {
+    pub fn apply(&mut self, setting: Setting) {
+        match setting {
+            // doAudioSetVolume: percent / 100, clamped to [0, 1].
+            Setting::Volume { slot, percent } => {
+                self.volumes[slot] = Some((percent / 100.0).clamp(0.0, 1.0));
+            }
+            Setting::Eva { on } => self.eva = Some(on),
+            Setting::SuperweaponDisplay { on } => self.superweapon_display = Some(on),
+            Setting::BorderShroud { on } => self.border_shroud = Some(on),
+            Setting::BehindBuildingMarkers { on } => self.behind_building_markers = Some(on),
+            Setting::DrawIconUi { on } => self.draw_icon_ui = Some(on),
+            Setting::DynamicLod { on } => self.dynamic_lod = Some(on),
+        }
+    }
 }
 /// A script's camera request (ScriptActions to TheTacticalView).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

@@ -626,6 +626,8 @@ impl Triggers {
                 .is_some_and(|p| p.production < p.consumption)
         });
         let local = local.zip(side.as_deref());
+        let enabled = world.script_engine().and_then(|e| e.presentation.eva);
+        self.eva.set_enabled(enabled != Some(false));
         self.eva.update(audio, world, local, low_power);
     }
     /// The relation word of the superweapon messages: the local player's own, an ally

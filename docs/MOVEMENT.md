@@ -69,8 +69,11 @@ An AI with an empty locomotor set (`Locomotor = SET_NORMAL None`, as on bombs) f
 move, attack-move or waypoint order, because `computePath` finds no path. Only a world
 without movement services records the "locomotor/pathfinder not ported" boundary.
 
-Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
-aircraft paths, source undefined reads described below, damaged locomotor speeds and climbing
+A waypoint path whose goal lies off the map (outside the maximum pathfind extent)
+lets the locomotor leave the map and appends the goal to the path once it comes
+back (`AIFollowWaypointPathState::computeGoal`, `Path::appendNode`).
+
+Recorded as diagnostics and never approximated: aircraft paths, source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
 
 ## Moving allies out of the way
@@ -128,8 +131,8 @@ when that fails it drops the path and retries in 30 frames. A plain move starts 
 clearing the stuck flag (`friend_startingMove`), so only attack approaches, tightening
 and queued paths patch. A unit in AI_BUSY (packing or unpacking a special ability) is
 not asked to move aside, does not spread out when idle, and counts as an object in the
-way of a construction site. AI_PANIC is entered only by the unported TEAM_PANIC script
-action. Evidence: `movement::stacked_units_spread_out` (idle case), the synthetic
+way of a construction site. Infantry in AI_PANIC bounce off the units blocking them
+instead of waiting. Evidence: `movement::stacked_units_spread_out` (idle case), the synthetic
 `stuck_mover_patches_around_a_parked_ally_onto_its_old_path`.
 
 ## Evidence
@@ -240,9 +243,11 @@ On finding one, the civilian enters AI_MOVE_AWAY_FROM_REPULSORS:
 TEAM_WANDER's AI_WANDER (AIWanderState) walks a waypoint path as an individual at
 full speed. At each waypoint it takes a random link and redraws a random offset of
 up to WanderWidthFactor cells. Like AI_WANDER_IN_PLACE, it fails over to
-AI_MOVE_AWAY_FROM_REPULSORS when a repulsor comes in range. AI_PANIC is not ported:
-no stock script reaches it. NAMED_SET_REPULSOR and TEAM_SET_REPULSOR set the flag from scripts. The PANICKING
-model condition is not drawn. Source-derived and local integration evidence:
+AI_MOVE_AWAY_FROM_REPULSORS when a repulsor comes in range. TEAM_PANIC's AI_PANIC
+(AIPanicState) follows the path the same way under SET_PANIC, but keeps its offset
+when the locomotor does not wander and moves on only after a successful move.
+AI_PANIC and AI_MOVE_AWAY_FROM_REPULSORS set the PANICKING model condition while
+they run. NAMED_SET_REPULSOR and TEAM_SET_REPULSOR set the flag from scripts. Source-derived and local integration evidence:
 `movement::civilians_run_from_repulsors` on El Scorcho.
 
 ## USA dozer orders

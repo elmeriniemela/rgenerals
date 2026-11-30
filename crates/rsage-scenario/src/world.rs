@@ -65,6 +65,7 @@ impl World {
                         rsage_sim::ai::AI_MOVE_AWAY_FROM_REPULSORS => "AI_MOVE_AWAY_FROM_REPULSORS",
                         rsage_sim::ai::AI_WANDER_IN_PLACE => "AI_WANDER_IN_PLACE",
                         rsage_sim::ai::AI_WANDER => "AI_WANDER",
+                        rsage_sim::ai::AI_PANIC => "AI_PANIC",
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
                         rsage_sim::ai::AI_FORCE_ATTACK_OBJECT => "AI_FORCE_ATTACK_OBJECT",
                         rsage_sim::ai::AI_ATTACK_POSITION => "AI_ATTACK_POSITION",

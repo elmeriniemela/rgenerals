@@ -997,6 +997,31 @@ impl Default for Path {
     }
 }
 impl Path {
+    /// `Path::appendNode`: a new tail, linked from the old one on an optimized path
+    /// (where a repeat of the tail's x and y is ignored).
+    pub fn append_node(&mut self, pos: [f32; 3], layer: u8) {
+        let tail = self.nodes.len().checked_sub(1);
+        if self.optimized
+            && let Some(t) = tail
+            && self.nodes[t].pos[..2] == pos[..2]
+        {
+            return;
+        }
+        self.nodes.push(PathNode {
+            pos,
+            layer,
+            can_optimize: false,
+            next_optimized: None,
+            next_optimized_dist: 0.0,
+            next_optimized_dir: [0.0; 2],
+        });
+        if self.optimized
+            && let Some(t) = tail
+        {
+            self.set_next_optimized(t, Some(t + 1));
+        }
+        self.recent_start = None;
+    }
     fn prepend(&mut self, pos: [f32; 3], layer: u8) {
         self.nodes.insert(
             0,

@@ -3,7 +3,9 @@
 //! and the conditions/actions the sim ports by their parameters; every other one
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
-use rsage_sim::scripts::{Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script};
+use rsage_sim::scripts::{
+    Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script, Setting,
+};
 
 /// Scripts.h THIS_TEAM.
 const THIS_TEAM: &str = "<This Team>";
@@ -252,6 +254,13 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
 fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
     let s = |i: usize| string(&a.parameters[i], qualify);
     let int = |i: usize| a.parameters[i].int;
+    let set = |setting| Action::SetPresentation { setting };
+    let volume = |slot| {
+        set(Setting::Volume {
+            slot,
+            percent: a.parameters[0].real,
+        })
+    };
     match ACTIONS[a.kind].value {
         "NO_OP" => Action::NoOp,
         "SET_FLAG" => Action::SetFlag {
@@ -457,6 +466,36 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         }
         "PLAY_SOUND_EFFECT" => Action::PlaySound { sound: s(0) },
         "TEAM_WANDER" => Action::TeamWander {
+            team: s(0),
+            path: s(1),
+        },
+        "SOUND_SET_VOLUME" => volume(0),
+        "SPEECH_SET_VOLUME" => volume(1),
+        "MUSIC_SET_VOLUME" => volume(2),
+        "EVA_SET_ENABLED_DISABLED" => set(Setting::Eva { on: int(0) != 0 }),
+        "ENABLE_SPECIAL_POWER_DISPLAY" => set(Setting::SuperweaponDisplay { on: true }),
+        "DISABLE_SPECIAL_POWER_DISPLAY" => set(Setting::SuperweaponDisplay { on: false }),
+        "ENABLE_BORDER_SHROUD" => set(Setting::BorderShroud { on: true }),
+        "DISABLE_BORDER_SHROUD" => set(Setting::BorderShroud { on: false }),
+        "OPTIONS_SET_OCCLUSION_MODE" => set(Setting::BehindBuildingMarkers { on: int(0) != 0 }),
+        "OPTIONS_SET_DRAWICON_UI_MODE" => set(Setting::DrawIconUi { on: int(0) != 0 }),
+        "OPTIONS_SET_PARTICLE_CAP_MODE" => set(Setting::DynamicLod { on: int(0) != 0 }),
+        // setAudioEventEnabled: a volume override of 0, or its restore.
+        "SOUND_DISABLE_TYPE" => Action::AudioVolume {
+            event: s(0),
+            percent: 0.0,
+        },
+        "SOUND_ENABLE_TYPE" => Action::AudioVolume {
+            event: s(0),
+            percent: -100.0,
+        },
+        "NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT" => Action::NamedUseCommandButtonAtWaypoint {
+            unit: s(0),
+            ability: s(1),
+            waypoint: s(2),
+        },
+        "PLAYER_SET_RANKLEVELLIMIT" => Action::SetRankLevelLimit { level: int(0) },
+        "TEAM_PANIC" => Action::TeamPanic {
             team: s(0),
             path: s(1),
         },

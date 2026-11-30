@@ -845,7 +845,15 @@ impl World {
                     engine.fade = crate::scripts::Fade::new(*kind, *min, *max, *frames);
                 }
                 Action::PlaySound { sound } => engine.sounds.push((self.tick, sound.clone())),
-                Action::TeamWander { team, path } => self.team_wander(engine, team, path),
+                Action::TeamWander { team, path } => self.team_wander(engine, team, path, false),
+                Action::SetPresentation { setting } => engine.presentation.apply(*setting),
+                Action::NamedUseCommandButtonAtWaypoint {
+                    unit,
+                    ability,
+                    waypoint,
+                } => self.named_use_command_button_at_waypoint(unit, ability, waypoint),
+                Action::SetRankLevelLimit { level } => self.rank_level_limit = (*level).max(1),
+                Action::TeamPanic { team, path } => self.team_wander(engine, team, path, true),
                 Action::SetCaveIndex { .. } => {}
                 Action::AudioVolume { event, percent } => {
                     engine
@@ -1120,7 +1128,7 @@ impl World {
                     let rules = self.retained.science.clone();
                     if let Some(p) = self.script_player(current, player)
                         && let Some(rank) = self.ranks.get_mut(&p)
-                        && !rank.set_rank_level(&rules, *level)
+                        && !rank.set_rank_level(&rules, *level, self.rank_level_limit)
                     {
                         self.script_boundary(engine, "action", "PLAYER_SET_RANKLEVEL lowering");
                     }

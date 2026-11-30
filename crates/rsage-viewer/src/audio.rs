@@ -597,6 +597,8 @@ pub struct Audio<'a> {
     local: Option<u32>,
     view: Option<[[f32; 4]; 5]>,
     preferences: [f32; 3],
+    /// The scripts' sound (2-D and 3-D), speech and music volumes (`m_script*Volume`).
+    script: [f32; 3],
     disallow_speech: bool,
     /// The scripts' last music request (its serial) that has been played.
     music_serial: Option<u32>,
@@ -631,6 +633,7 @@ impl<'a> Audio<'a> {
             local: None,
             view: None,
             preferences,
+            script: [1.0; 3],
             disallow_speech: false,
             music_serial: None,
             adjusted_volumes: vec![],
@@ -649,13 +652,27 @@ impl<'a> Audio<'a> {
                 0.0
             }
         });
+        self.apply_volumes();
+    }
+    /// `AudioManager::setVolume` without AudioAffect_SystemSetting: the scripts'
+    /// volumes (None: 1, as `AudioManager::reset` leaves them).
+    pub fn set_script_volumes(&mut self, volumes: [Option<f32>; 3]) {
+        let script = volumes.map(|v| v.unwrap_or(1.0));
+        if script != self.script {
+            self.script = script;
+            self.apply_volumes();
+        }
+    }
+    /// Each final volume is the system (preference) volume times the script's.
+    fn apply_volumes(&mut self) {
         let [sound, voice, music] = self.preferences;
+        let [script_sound, script_voice, script_music] = self.script;
         let relative = self.bank.settings.relative;
         self.volumes = [
-            sound * (1.0 + relative.min(0.0)),
-            sound * (1.0 - relative.max(0.0)),
-            voice,
-            music,
+            sound * (1.0 + relative.min(0.0)) * script_sound,
+            sound * (1.0 - relative.max(0.0)) * script_sound,
+            voice * script_voice,
+            music * script_music,
         ];
     }
     fn off_screen(&self, pos: [f32; 3]) -> bool {
@@ -1493,6 +1510,7 @@ impl<'a> Audio<'a> {
         }
         self.music_serial = None;
         self.adjusted_volumes.clear();
+        self.set_script_volumes([None; 3]);
     }
     /// `AudioManager::setAudioEventVolumeOverride`: playing events of the name take
     /// the volume at once and later ones on adding; -1 restores the definition's, an

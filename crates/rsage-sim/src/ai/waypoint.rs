@@ -21,6 +21,8 @@ const CELL: f32 = crate::pathfinding::CELL_SIZE;
 pub(super) const FOLLOW: usize = 0;
 pub(super) const ATTACK: usize = 1;
 const WANDER: usize = 2;
+/// AI_PANIC's own AIFollowWaypointPathState (AIPanicState).
+const PANIC: usize = 5;
 pub(super) const FOLLOW_ALONE: usize = 3;
 pub(super) const ATTACK_ALONE: usize = 4;
 /// AIFollowWaypointPathState's m_moveAsGroup.
@@ -130,6 +132,7 @@ impl<W: World> Bound<'_, '_, W> {
     fn follow(&mut self, slot: usize) -> &mut Follow {
         match slot {
             WANDER => &mut self.ai.wander.follow,
+            PANIC => &mut self.ai.panic.follow,
             FOLLOW_ALONE | ATTACK_ALONE => &mut self.ai.alone[slot - FOLLOW_ALONE],
             _ => &mut self.ai.waypoints[slot],
         }
@@ -137,6 +140,7 @@ impl<W: World> Bound<'_, '_, W> {
     fn follow_ref(&self, slot: usize) -> &Follow {
         match slot {
             WANDER => &self.ai.wander.follow,
+            PANIC => &self.ai.panic.follow,
             FOLLOW_ALONE | ATTACK_ALONE => &self.ai.alone[slot - FOLLOW_ALONE],
             _ => &self.ai.waypoints[slot],
         }
@@ -211,12 +215,13 @@ impl<W: World> Bound<'_, '_, W> {
             }
         }
         if !inside(goal) {
-            // Moving off the map: the goal is appended to the path.
+            // Moving off the map: the locomotor may leave it, and the goal is
+            // appended to the path once it comes back.
             adjusts = false;
             self.follow(slot).append_goal = true;
-            self.effects
-                .boundaries
-                .push("move: waypoint goal off the map not ported");
+            if let Some(m) = self.motion.as_deref_mut() {
+                m.set_precise_air_movement(true);
+            }
         }
         Some(Goal {
             position: goal,
@@ -308,6 +313,13 @@ impl<W: World> Bound<'_, '_, W> {
             self.effects.attack_follow = Some((current, group));
             return sm::CONTINUE;
         }
+        let goal = self.follow_ref(slot).st.goal;
+        if self.follow_ref(slot).append_goal
+            && let Some(m) = self.motion.as_deref_mut()
+            && m.append_goal(goal)
+        {
+            self.follow(slot).append_goal = false;
+        }
         if group && self.team_waypoint() != Some(current) {
             let team = self.team_waypoint();
             let f = self.follow(slot);
@@ -358,37 +370,47 @@ impl<W: World> Bound<'_, '_, W> {
         }
         self.follow(slot).st = st;
     }
-    /// AIWanderState's random group offset: up to WanderWidthFactor cells (at least
-    /// one) each way, when the current locomotor wanders.
-    fn wander_offset(&mut self) {
+    /// AIWanderState's (and AIPanicState's) random group offset: up to
+    /// WanderWidthFactor cells (at least one) each way, when the current locomotor
+    /// wanders.
+    fn wander_offset(&mut self, slot: usize) {
         let width = self.world.wander_width(self.id);
         if width > 0.0 {
             let delta = ((width + 0.5).floor() as i32).max(1);
             let x = self.rng.int(-delta, delta) as f32 * CELL;
             let y = self.rng.int(-delta, delta) as f32 * CELL;
-            self.follow(WANDER).offset = [x, y];
+            self.follow(slot).offset = [x, y];
         }
     }
     /// AIWanderState::onEnter: along the waypoint path as an individual, at full
-    /// speed, with a random group offset.
-    pub(super) fn wander_enter(&mut self) -> i32 {
+    /// speed, with a random group offset. AIPanicState::onEnter keeps its prior
+    /// waypoint and offset and sets MODELCONDITION_PANICKING.
+    pub(super) fn wander_enter(&mut self, panic: bool) -> i32 {
+        let slot = if panic { PANIC } else { WANDER };
         let goal_waypoint = self.ai.goal_waypoint;
-        let f = self.follow(WANDER);
+        let f = self.follow(slot);
         f.used = true;
         f.append_goal = false;
         f.current = goal_waypoint;
-        f.prior = None;
-        f.offset = [0.0; 2];
+        if !panic {
+            f.prior = None;
+            f.offset = [0.0; 2];
+        }
         if goal_waypoint.is_none() || self.motion.is_none() {
             return sm::FAILURE;
         }
-        self.wander_offset();
-        self.ai.wander.timer = 0;
-        self.ai.wander.wait_frames = 10 + (self.id & 7) as i32;
-        let Some(goal) = self.compute_waypoint_goal(WANDER) else {
+        self.wander_offset(slot);
+        let w = if panic {
+            &mut self.ai.panic
+        } else {
+            &mut self.ai.wander
+        };
+        w.timer = 0;
+        w.wait_frames = 10 + (self.id & 7) as i32;
+        let Some(goal) = self.compute_waypoint_goal(slot) else {
             return sm::FAILURE;
         };
-        let mut st = std::mem::take(&mut self.follow(WANDER).st);
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         let ret = match self.moving() {
             Some((m, c)) => {
                 let ret = m.enter_move_with(&mut st, c, goal.position, goal.adjusts);
@@ -397,20 +419,29 @@ impl<W: World> Bound<'_, '_, W> {
             }
             None => sm::FAILURE,
         };
-        self.follow(WANDER).st = st;
+        self.follow(slot).st = st;
+        if panic {
+            self.effects.panicking = Some(true);
+        }
         ret
     }
     /// AIWanderState::update: a repulsor in range (checked every 10-17 frames) fails
     /// it to AI_MOVE_AWAY_FROM_REPULSORS; each reached waypoint picks a random link
-    /// and a new offset until the path ends.
-    pub(super) fn wander_update(&mut self) -> i32 {
-        let mut st = std::mem::take(&mut self.follow(WANDER).st);
+    /// and a new offset until the path ends. AIPanicState only moves on after a
+    /// successful move; a failed one leaves it standing in the state.
+    pub(super) fn wander_update(&mut self, panic: bool) -> i32 {
+        let slot = if panic { PANIC } else { WANDER };
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         let status = match self.moving() {
             Some((m, c)) => m.update_move_to(&mut st, c),
             None => sm::FAILURE,
         };
-        self.follow(WANDER).st = st;
-        let w = &mut self.ai.wander;
+        self.follow(slot).st = st;
+        let w = if panic {
+            &mut self.ai.panic
+        } else {
+            &mut self.ai.wander
+        };
         w.timer -= 1;
         if w.timer < 0 {
             w.timer = w.wait_frames;
@@ -422,32 +453,38 @@ impl<W: World> Bound<'_, '_, W> {
                 return sm::FAILURE;
             }
         }
-        if status != sm::CONTINUE {
-            let next = self.next_waypoint(WANDER);
-            self.follow(WANDER).current = next;
+        let arrived = if panic {
+            status == sm::SUCCESS
+        } else {
+            status != sm::CONTINUE
+        };
+        if arrived {
+            let next = self.next_waypoint(slot);
+            self.follow(slot).current = next;
             if next.is_none() {
                 return sm::SUCCESS;
             }
-            self.wander_offset();
-            let Some(goal) = self.compute_waypoint_goal(WANDER) else {
+            self.wander_offset(slot);
+            let Some(goal) = self.compute_waypoint_goal(slot) else {
                 return sm::FAILURE;
             };
-            let mut st = std::mem::take(&mut self.follow(WANDER).st);
+            let mut st = std::mem::take(&mut self.follow(slot).st);
             if let Some((m, c)) = self.moving() {
                 m.repath_waypoint(&mut st, c, goal.position, goal.adjusts, goal.extra);
             }
-            self.follow(WANDER).st = st;
+            self.follow(slot).st = st;
         }
         sm::CONTINUE
     }
-    /// AIWanderState::onExit (AIFollowWaypointPathState's).
-    pub(super) fn wander_exit(&mut self) {
-        let mut st = std::mem::take(&mut self.follow(WANDER).st);
+    /// AIWanderState::onExit and AIPanicState::onExit (AIFollowWaypointPathState's).
+    pub(super) fn wander_exit(&mut self, panic: bool) {
+        let slot = if panic { PANIC } else { WANDER };
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         if let Some(m) = self.motion.as_deref_mut() {
             st.on_exit(m);
             self.effects.ultra_accurate = Some(false);
         }
-        self.follow(WANDER).st = st;
+        self.follow(slot).st = st;
     }
     /// `AIAttackFollowWaypointPathState::onEnter`.
     pub(super) fn attack_follow_enter(&mut self, slot: usize) -> i32 {

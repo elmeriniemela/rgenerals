@@ -585,7 +585,8 @@ impl World {
     }
     /// doTeamWander: each member with an AI takes SET_WANDER and wanders from its
     /// closest waypoint on the path; a member without one ends the action.
-    pub(super) fn team_wander(&mut self, engine: &Engine, team: &str, path: &str) {
+    /// doTeamPanic (`panic`) does the same with SET_PANIC and aiPanic.
+    pub(super) fn team_wander(&mut self, engine: &Engine, team: &str, path: &str, panic: bool) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
         };
@@ -601,22 +602,22 @@ impl World {
                 return;
             };
             let mobile = self.is_mobile(o);
-            self.choose_set(index, mob::LOCOMOTORSET_WANDER)
-                .expect("validated locomotor set");
+            if panic {
+                let _ = self.choose_set(index, LOCOMOTORSET_PANIC);
+            } else {
+                self.choose_set(index, mob::LOCOMOTORSET_WANDER)
+                    .expect("validated locomotor set");
+            }
             self.command(
                 id,
                 CommandSource::Script,
                 |ai, view, rng, effects, _, ctx| {
-                    ai.wander(
-                        view,
-                        id,
-                        rng,
-                        effects,
-                        ctx,
-                        waypoint,
-                        mobile,
-                        CommandSource::Script,
-                    )
+                    let source = CommandSource::Script;
+                    if panic {
+                        ai.panic(view, id, rng, effects, ctx, waypoint, mobile, source)
+                    } else {
+                        ai.wander(view, id, rng, effects, ctx, waypoint, mobile, source)
+                    }
                 },
             );
         }

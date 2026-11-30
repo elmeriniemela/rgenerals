@@ -114,7 +114,7 @@ impl World {
     pub(super) fn add_skill_points_for_kill(&mut self, player: u32, value: i32) {
         let rules = self.retained.science.clone();
         if let Some(rank) = self.ranks.get_mut(&player) {
-            rank.add_skill_points(&rules, value);
+            rank.add_skill_points(&rules, value, self.rank_level_limit);
         }
     }
     pub(super) fn hash_ranks(&self, words: &mut Vec<u32>) {

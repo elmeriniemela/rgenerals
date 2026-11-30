@@ -84,21 +84,23 @@ impl PlayerRank {
     pub fn has(&self, science: &str) -> bool {
         self.sciences.contains(science)
     }
-    /// `addSkillPoints` (modifier 1, level limit the store's count).
-    pub fn add_skill_points(&mut self, rules: &Rules, delta: i32) {
+    /// `addSkillPoints` (modifier 1): the points stop at the lowest point of the
+    /// capped level, GameLogic's RankLevelLimit or the store's count.
+    pub fn add_skill_points(&mut self, rules: &Rules, delta: i32, limit: i32) {
         if delta == 0 {
             return;
         }
-        let cap = rules.ranks.last().map_or(0, |r| r.needed);
+        let cap_level = limit.min(rules.ranks.len() as i32);
+        let cap = rules.rank(cap_level).map_or(0, |r| r.needed);
         self.skill_points = cap.min(self.skill_points + delta);
         while self.skill_points >= self.level_up {
             self.set_level(rules, self.level + 1);
         }
     }
-    /// `setRankLevel` clamped to the ranks (no RankLevelLimit is set). False: a lower
-    /// rank, whose `resetRank` is not ported.
-    pub fn set_rank_level(&mut self, rules: &Rules, level: i32) -> bool {
-        let level = level.clamp(1, rules.ranks.len() as i32);
+    /// `setRankLevel` clamped to the ranks and RankLevelLimit. False: a lower rank,
+    /// whose `resetRank` is not ported.
+    pub fn set_rank_level(&mut self, rules: &Rules, level: i32, limit: i32) -> bool {
+        let level = level.clamp(1, rules.ranks.len() as i32).min(limit);
         if level < self.level {
             return false;
         }
@@ -227,14 +229,23 @@ mod tests {
         assert!(p.purchase(&rules, "Tank"));
         assert!(!p.purchase(&rules, "Tank"));
         assert_eq!(p.purchase_points, 0);
-        p.add_skill_points(&rules, 99);
+        p.add_skill_points(&rules, 99, 1000);
         assert_eq!(p.level, 1);
-        p.add_skill_points(&rules, 1);
+        p.add_skill_points(&rules, 1, 1000);
         assert_eq!((p.level, p.purchase_points), (2, 1));
         assert!(p.purchase(&rules, "Better"));
         // One kill worth two ranks walks both, and the top rank caps the points.
-        p.add_skill_points(&rules, 10_000);
+        p.add_skill_points(&rules, 10_000, 1000);
         assert_eq!((p.level, p.skill_points, p.purchase_points), (3, 300, 3));
         assert_eq!(p.level_up, i32::MAX);
+        // PLAYER_SET_RANKLEVELLIMIT 1 holds a new player at rank 1, its points at the
+        // rank's lowest.
+        let mut q = PlayerRank::new(&rules, &["Faction".into()], 0);
+        q.add_skill_points(&rules, 10_000, 1);
+        assert_eq!(
+            (q.level, q.skill_points),
+            (1, rules.rank(1).unwrap().needed)
+        );
+        assert!(q.set_rank_level(&rules, 3, 1) && q.level == 1);
     }
 }

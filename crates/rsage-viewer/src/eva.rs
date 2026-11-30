@@ -98,6 +98,8 @@ pub struct Eva {
     checks: Vec<Check>,
     should_play: [bool; COUNT],
     speech: Event,
+    /// `m_enabled` (EVA_SET_ENABLED_DISABLED).
+    enabled: bool,
 }
 
 impl Eva {
@@ -147,6 +149,7 @@ impl Eva {
             infos,
             checks: vec![],
             should_play: [false; COUNT],
+            enabled: true,
             speech: Event::new(""),
         }
     }
@@ -165,6 +168,14 @@ impl Eva {
     pub fn reset(&mut self) {
         self.checks.clear();
         self.should_play = [false; COUNT];
+        self.enabled = true;
+    }
+    /// `setEvaEnabled` on a change: the waiting messages are dropped.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        if enabled != self.enabled {
+            self.should_play = [false; COUNT];
+            self.enabled = enabled;
+        }
     }
     /// `Eva::update` for the logic frame: start the requested checks, then play the
     /// most important waiting one when no EVA speech is playing.
@@ -176,7 +187,7 @@ impl Eva {
         low_power: bool,
     ) {
         let frame = world.tick();
-        if frame < 2 {
+        if !self.enabled || frame < 2 {
             return;
         }
         for m in 0..COUNT {

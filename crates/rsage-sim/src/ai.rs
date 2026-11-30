@@ -44,6 +44,7 @@ pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
 pub const AI_WANDER: u32 = 18;
+pub const AI_PANIC: u32 = 19;
 pub const AI_MOVE_AWAY_FROM_REPULSORS: u32 = 39;
 pub const AI_WANDER_IN_PLACE: u32 = 40;
 pub const AI_GUARD_RETALIATE: u32 = 43;
@@ -698,6 +699,8 @@ pub struct Effects {
     pub preferred_height: Option<f32>,
     pub reset_physics: bool,
     pub rappelling: Option<bool>,
+    /// MODELCONDITION_PANICKING set or cleared.
+    pub panicking: Option<bool>,
     pub rappel_velocity: Option<f32>,
     pub finish_rappel: Option<u32>,
     pub drop_riders: Vec<chinook::DropRider>,
@@ -846,6 +849,9 @@ struct AiState {
     /// AI_WANDER: its AIFollowWaypointPathState and repulsor check timer.
     #[serde(default)]
     wander: Wander,
+    /// AI_PANIC (AIPanicState): its own waypoint state and repulsor check timer.
+    #[serde(default)]
+    panic: Wander,
 }
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Wander {
@@ -1525,6 +1531,7 @@ impl<W: World> Bound<'_, '_, W> {
             return sm::FAILURE;
         };
         self.effects.locomotor_set = Some(crate::objects::LOCOMOTORSET_PANIC);
+        self.effects.panicking = Some(true);
         let radius = self.world.repulsed_radius(self.id);
         match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
             (Some(m), Some(c)) => self.ai.move_away.enter(m, c, enemy, radius),
@@ -1664,7 +1671,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_RAPPEL_INTO => self.rappel_enter(),
             AI_MOVE_AWAY_FROM_REPULSORS => self.move_away_enter(),
             AI_WANDER_IN_PLACE => self.wander_in_place_enter(),
-            AI_WANDER => self.wander_enter(),
+            AI_WANDER => self.wander_enter(false),
+            AI_PANIC => self.wander_enter(true),
             AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 // AIMoveOutOfTheWayState::onEnter: the existing path is required.
                 (Some(m), Some(c)) => match m.take_path() {
@@ -1874,7 +1882,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 }
             }
             AI_WANDER_IN_PLACE => self.wander_in_place_update(),
-            AI_WANDER => self.wander_update(),
+            AI_WANDER => self.wander_update(false),
+            AI_PANIC => self.wander_update(true),
             AI_MOVE_TO => {
                 // MM_Action_Move: an alert or aggressive AI unit's move becomes an
                 // attack move (MAA_Action_To_AttackMove).
@@ -1998,8 +2007,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if state == AI_DOCK {
             dock::exit(self);
         }
-        if state == AI_WANDER {
-            self.wander_exit();
+        if state == AI_WANDER || state == AI_PANIC {
+            self.wander_exit(state == AI_PANIC);
+        }
+        if state == AI_MOVE_AWAY_FROM_REPULSORS || state == AI_PANIC {
+            self.effects.panicking = Some(false);
         }
         if state == AI_ENTER
             && let Some(m) = self.motion.as_deref_mut()
@@ -2117,6 +2129,12 @@ impl Ai {
                     transitions: vec![],
                 },
                 Definition {
+                    id: AI_PANIC,
+                    success: AI_IDLE,
+                    failure: AI_MOVE_AWAY_FROM_REPULSORS,
+                    transitions: vec![],
+                },
+                Definition {
                     id: AI_MOVE_AWAY_FROM_REPULSORS,
                     success: AI_WANDER_IN_PLACE,
                     failure: AI_WANDER_IN_PLACE,
@@ -2172,6 +2190,7 @@ impl Ai {
                 move_away: Default::default(),
                 wander_in_place: Default::default(),
                 wander: Default::default(),
+                panic: Default::default(),
                 move_out_of_way: [0; 2],
                 attack_move: AttackMove {
                     machine: Some(
@@ -2550,6 +2569,10 @@ impl Ai {
             if self.s.wander.follow.used {
                 crc.update(b"wander");
                 self.s.wander.follow.hash_state(crc);
+            }
+            if self.s.panic.follow.used {
+                crc.update(b"panic");
+                self.s.panic.follow.hash_state(crc);
             }
             if self.s.guard.used {
                 self.s.guard.hash_state(crc);
@@ -3588,6 +3611,27 @@ impl Ai {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_WANDER, |s| {
+            s.goal_waypoint = Some(waypoint);
+        });
+        true
+    }
+    /// privatePanic: AI_PANIC along the path from `waypoint`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn panic<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        waypoint: usize,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !mobile {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_PANIC, |s| {
             s.goal_waypoint = Some(waypoint);
         });
         true

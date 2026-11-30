@@ -946,6 +946,8 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
             {"tick": 300, "object": 210, "see": "A Tomahawk guards where it stands", "state": "AI_GUARD", "near": [1385, 1259], "within": 5},
             {"tick": 300, "object": 287, "see": "A reinforcement rebel follows the GLA path", "team": "GLA_Infantry_One", "unit": "GLAInfantryRebel", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS"},
             {"tick": 300, "object": 307, "see": "A Ranger rides the created Chinook", "team": "CopterDrops", "inside": 306},
+            {"tick": 30, "object": 299, "see": "A Combat Cycle panics along its jump path", "team": "Combat_Cycles", "state": "AI_PANIC"},
+            {"tick": 30, "object": 283, "see": "A raider van panics along its path", "team": "SouthWest Attacks", "state": "AI_PANIC"},
         ],
     }));
 }

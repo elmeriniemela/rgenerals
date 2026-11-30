@@ -554,6 +554,7 @@ impl App<'_> {
         let core = self.player.world.core();
         // SPEECH_PLAY's dialog events.
         if let Some(engine) = core.script_engine() {
+            self.audio.set_script_volumes(engine.presentation.volumes);
             for (_, name) in engine.speech.iter().skip(self.speech) {
                 let mut event = audio::Event::new(name);
                 event.player = self.player.local;
@@ -1564,9 +1565,19 @@ impl ApplicationHandler for App<'_> {
                 let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
                 p.in_game
                     .superweapons(core, bar, |owner| presentation::house_of(bar, local, owner));
-                let backdrop = self
-                    .backdrop
-                    .then(|| self.overlay.take().unwrap_or_default());
+                // m_superweaponHiddenByScript hides the timers, which keep counting.
+                let presentation = core.script_engine().map(|e| &e.presentation);
+                if presentation.and_then(|p| p.superweapon_display) == Some(false) {
+                    p.in_game.shown.clear();
+                }
+                // The shell map's script fade draws over its world, under the windows.
+                let backdrop = self.backdrop.then(|| {
+                    let mut canvas = self.overlay.take().unwrap_or_default();
+                    canvas.fade = (self.player.world.core().script_engine())
+                        .and_then(|e| e.fade.as_ref())
+                        .map(|f| (f.kind, f.value));
+                    canvas
+                });
                 let canvas = backdrop.unwrap_or_else(|| {
                     scene::draw(&scene::Hud {
                         held: self.dragging[0].then_some(self.pressed[0]),

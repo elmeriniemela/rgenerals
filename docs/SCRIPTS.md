@@ -584,6 +584,21 @@ The stock maps' other script calls:
   unless a look-toward turns the path's later points to face its spot, and it
   advances 33 ms each logic frame. The stutter is ignored, as `moveCameraTo` sets
   the shutter to 1, and the ground height along the path is not ported.
+- **TEAM_PANIC** is TEAM_WANDER with SET_PANIC and AI_PANIC
+  ([MOVEMENT](MOVEMENT.md#civilian-repulsors)).
+- **PLAYER_SET_RANKLEVELLIMIT** sets GameLogic's rank level limit (at least 1;
+  1000 each game). Ranks and skill points stop at it.
+- **NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT** presses each button of that name
+  in the unit's command set at the waypoint. Special power buttons fire there,
+  forced; other button kinds are boundary notes.
+- **The client settings**: SOUND, SPEECH and MUSIC_SET_VOLUME set the script volumes
+  that multiply the options' volumes. SOUND_DISABLE_TYPE and SOUND_ENABLE_TYPE set
+  and restore an event's volume override of 0. EVA_SET_ENABLED_DISABLED switches
+  EVA. DISABLE and ENABLE_SPECIAL_POWER_DISPLAY hide and show the superweapon
+  timers. DISABLE and ENABLE_BORDER_SHROUD set the shroud outside the map to clear
+  or shrouded. OPTIONS_SET_OCCLUSION_MODE and OPTIONS_SET_DRAWICON_UI_MODE switch the
+  behind-building markers and the drawables' icons. OPTIONS_SET_PARTICLE_CAP_MODE is
+  kept but has no effect, because the viewer has no dynamic particle LOD.
 - **TEAM_WANDER** gives each member with an AI SET_WANDER, then AI_WANDER from its
   closest waypoint on the path ([MOVEMENT](MOVEMENT.md#civilian-repulsors)). A
   member without one ends the action.

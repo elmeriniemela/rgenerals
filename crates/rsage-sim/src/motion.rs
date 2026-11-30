@@ -208,6 +208,18 @@ impl Motion {
     pub fn path(&self) -> Option<&Path> {
         self.path.as_ref()
     }
+    /// AIFollowWaypointPathState's off-map goal: once the path has come back, the
+    /// goal is appended to it (`appendNode`, on the ground). Whether it was.
+    pub fn append_goal(&mut self, goal: [f32; 3]) -> bool {
+        if self.waiting_for_path {
+            return false;
+        }
+        let Some(path) = &mut self.path else {
+            return false;
+        };
+        path.append_node(goal, crate::route::LAYER_GROUND);
+        true
+    }
     /// processCollision's `m_isBlocked = TRUE` with `m_curMaxBlockedSpeed` lowered to
     /// `max_speed` (doLocomotor reads both next frame).
     pub fn set_blocked(&mut self, max_speed: f32) {
