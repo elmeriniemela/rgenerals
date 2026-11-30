@@ -1,5 +1,5 @@
 //! HUD text in the original's TrueType faces (`FontCharsClass`, `Render2DSentenceClass`).
-//! The original asks GDI for Arial and Times New Roman at 96 DPI and draws whole-pixel
+//! The original asks GDI for Arial, Times New Roman and Courier New at 96 DPI and draws whole-pixel
 //! advances without kerning; "Generals" is Arial squeezed to an average width of 40% of
 //! its height (`Create_GDI_Font`). The faces come read-only from the system's font
 //! folders, falling back to the metric-compatible Liberation faces, then DejaVu.
@@ -17,8 +17,9 @@ const SIZE: u32 = crate::ui_art::SIZE;
 const ARIAL_AVERAGE: f32 = 904.0 / 2048.0;
 
 struct Faces {
-    /// Sans (Arial) and serif (Times New Roman), regular and bold.
-    faces: [[Option<FontVec>; 2]; 2],
+    /// Sans (Arial), serif (Times New Roman) and monospace (Courier New), regular and
+    /// bold.
+    faces: [[Option<FontVec>; 2]; 3],
 }
 fn faces() -> &'static Faces {
     static FACES: OnceLock<Faces> = OnceLock::new();
@@ -52,6 +53,18 @@ fn faces() -> &'static Faces {
                         "timesbd.ttf",
                         "liberationserif-bold.ttf",
                         "dejavuserif-bold.ttf",
+                    ],
+                ),
+                face(
+                    &[
+                        "cour.ttf",
+                        "liberationmono-regular.ttf",
+                        "dejavusansmono.ttf",
+                    ],
+                    &[
+                        "courbd.ttf",
+                        "liberationmono-bold.ttf",
+                        "dejavusansmono-bold.ttf",
                     ],
                 ),
             ],
@@ -91,7 +104,8 @@ fn font_files() -> HashMap<String, PathBuf> {
 /// A face at one pixel size, as `FontCharsClass` holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
-    serif: bool,
+    /// 0 sans, 1 serif, 2 monospace.
+    family: u8,
     bold: bool,
     generals: bool,
     /// `-MulDiv(PointSize, 96, 72)`: the em height in pixels.
@@ -100,14 +114,20 @@ struct Key {
 impl Key {
     fn of(font: &Font) -> Self {
         Key {
-            serif: font.name.eq_ignore_ascii_case("Times New Roman"),
+            family: if font.name.eq_ignore_ascii_case("Times New Roman") {
+                1
+            } else if font.name.eq_ignore_ascii_case("Courier New") {
+                2
+            } else {
+                0
+            },
             bold: font.bold,
             generals: font.name == "Generals",
             em: (font.size * 96 + 36) / 72,
         }
     }
     fn face(self) -> Option<&'static FontVec> {
-        faces().faces[usize::from(self.serif)][usize::from(self.bold)].as_ref()
+        faces().faces[usize::from(self.family)][usize::from(self.bold)].as_ref()
     }
     fn scale(self, face: &FontVec) -> PxScale {
         let em = self.em as f32;
@@ -362,7 +382,7 @@ mod tests {
         set_screen([4000, 3000]);
         assert_eq!(adjust(&font, 0.7).size, 30);
         assert_eq!(Key::of(&font).em, 20);
-        assert!(Key::of(&font).generals && !Key::of(&font).serif);
+        assert!(Key::of(&font).generals && Key::of(&font).family == 0);
         // With an Arial face installed, "Generals" is Arial at 40% average width.
         set_screen([800, 600]);
         let arial = Font {

@@ -1,11 +1,14 @@
 //! InGameUI's text over the tactical view: the message lines (`addMessageText`,
 //! `update`'s fade, `postDraw`), the superweapon countdowns (`addSuperweapon`,
 //! `postDraw`) and floating text (`addFloatingText`, `updateFloatingText`,
-//! `drawFloatingText`). Presentation only; nothing feeds back into the world.
+//! `drawFloatingText`), the scripts' military subtitle (`militarySubtitle`), named
+//! timers (`addNamedTimer`) and popup message (`popupMessage`). Presentation only;
+//! nothing feeds back into the world but the popup's pause, which the host applies.
 use std::collections::BTreeSet;
 
 use rsage_scenario::templates::ControlBar;
 use rsage_sim::objects::{Notice, World};
+use rsage_sim::scripts::UiRequest;
 
 /// `InGameUI::MAX_UI_MESSAGES`.
 pub const MAX_UI_MESSAGES: usize = 6;
@@ -59,6 +62,44 @@ pub struct WorldAnimation {
     pub position: [f32; 3],
     pub rise: f32,
 }
+/// `MAX_SUBTITLE_LINES`.
+const MAX_SUBTITLE_LINES: usize = 4;
+/// `MilitarySubtitleData`: the label's text typed a letter at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Caption {
+    text: Vec<char>,
+    index: usize,
+    /// The display strings typed so far; the first is in the title font.
+    pub lines: Vec<String>,
+    /// The logic frame its fade starts after.
+    lifetime: u32,
+    /// The blinking block after the last letter.
+    pub block_drawn: bool,
+    block_begin: u32,
+    increment_on: u32,
+    pub color: [u8; 4],
+}
+/// One drawn named timer (`NamedTimerInfo`'s display string).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedLine {
+    pub counter: String,
+    pub text: String,
+    /// The ready font (a countdown at 0:00), else the normal one.
+    pub ready: bool,
+    pub color: [u8; 4],
+    /// `timestamp`: the seconds (or count) the text was formatted for; -1 when new.
+    timestamp: i32,
+}
+/// `PopupMessageData`: the translated message, its corner in percent of the screen,
+/// its width in pixels (at least 50) and whether it pauses the game.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Popup {
+    pub message: String,
+    pub at: [i32; 2],
+    pub width: i32,
+    pub color: [u8; 4],
+    pub pause: bool,
+}
 /// `FRAMES_BEFORE_EXPIRE_TO_FADE`.
 pub const FRAMES_BEFORE_EXPIRE_TO_FADE: u32 = 30;
 /// InGameUI's client-side text state.
@@ -83,6 +124,21 @@ pub struct InGameUi {
     pub sounds: Vec<&'static str>,
     /// GameClientRandomValue's state for the deposit jitter.
     seed: u32,
+    /// `m_militarySubtitle`.
+    pub caption: Option<Caption>,
+    /// The named timers `postDraw` draws, bottom first.
+    pub named: Vec<NamedLine>,
+    /// `!m_namedTimerUsedFlashColor` (which starts TRUE "so next one is false") and
+    /// `m_namedTimerLastFlashFrame`.
+    named_flash: (bool, u32),
+    /// `m_showNamedTimers` from the first frame.
+    pub named_shown: bool,
+    /// `m_popupMessageData`; the host clears it.
+    pub popup: Option<Popup>,
+    /// A pausing popup came up this frame (`setGamePaused(TRUE)`).
+    pub pause_request: bool,
+    /// The script engine's InGameUI requests already handled.
+    requests: usize,
 }
 
 /// One `UnicodeString::format` argument.
@@ -148,6 +204,144 @@ fn house(rgb: [f32; 3], alpha: u8) -> [u8; 4] {
 impl InGameUi {
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+    /// A loaded game's earlier script requests stay handled.
+    pub fn skip_requests(&mut self, core: &World) {
+        self.requests = core.script_engine().map_or(0, |e| e.ui.len());
+    }
+    /// `militarySubtitle`: replaces any caption; an empty text or a duration under one
+    /// millisecond shows nothing. The first letter waits MilitaryCaptionDelayMS.
+    pub fn military_subtitle(&mut self, bar: &ControlBar, label: &str, ms: i32, frame: u32) {
+        self.caption = None;
+        let title = text(bar, label);
+        if title.is_empty() || ms <= 0 {
+            return;
+        }
+        let ui = &bar.in_game_ui;
+        self.caption = Some(Caption {
+            text: title.chars().collect(),
+            index: 0,
+            lines: vec![String::new()],
+            lifetime: frame + (30.0 * ms as f32 / 1000.0) as u32,
+            block_drawn: true,
+            block_begin: frame,
+            increment_on: frame + (30.0 * ui.caption_delay_ms as f32 / 1000.0) as u32,
+            color: ui.caption_color,
+        });
+    }
+    /// `InGameUI::update`'s military subtitle pass: past its lifetime the alpha drops
+    /// by a tenth of the frames since; before it the block blinks every ten frames
+    /// and the next letter comes MilitaryCaptionSpeed frames after the last with the
+    /// MilitarySubtitlesTyping sound, a new line MilitaryCaptionDelayMS after a break.
+    fn update_caption(&mut self, bar: &ControlBar, frame: u32) {
+        let Some(c) = &mut self.caption else { return };
+        if c.lifetime < frame {
+            let amount = ((frame - c.lifetime) as f32 * 0.1) as i32;
+            let a = i32::from(c.color[3]) - amount;
+            if a < 0 {
+                self.caption = None;
+            } else {
+                c.color[3] = a as u8;
+            }
+            return;
+        }
+        if c.block_begin + 9 < frame {
+            c.block_begin = frame;
+            c.block_drawn = !c.block_drawn;
+        }
+        if c.increment_on >= frame {
+            return;
+        }
+        let ui = &bar.in_game_ui;
+        match c.text.get(c.index) {
+            Some('\n') if c.lines.len() < MAX_SUBTITLE_LINES => {
+                c.lines.push(String::new());
+                c.block_drawn = true;
+                c.increment_on = frame + (30.0 * ui.caption_delay_ms as f32 / 1000.0) as u32;
+            }
+            // Past the last line the rest is cut off.
+            Some('\n') => c.index = c.text.len(),
+            Some(&letter) => {
+                c.lines.last_mut().expect("a line").push(letter);
+                self.sounds.push("MilitarySubtitlesTyping");
+                c.increment_on = frame + ui.caption_speed.max(0) as u32;
+            }
+            None => {}
+        }
+        c.index += 1;
+        if c.index >= c.text.len() {
+            c.increment_on = c.lifetime + 1;
+        }
+    }
+    /// `postDraw`'s named timer pass: each timer by counter name, its text
+    /// reformatted when its seconds (a countdown) or count changes. A countdown at
+    /// 0:00 takes the ready font and flashes between NamedTimerCountdownNormalColor
+    /// and the flash color every NamedTimerCountdownFlashDuration; it goes back to
+    /// the normal font after 0:00. A counter shows its value.
+    pub fn named_timers(&mut self, core: &World, bar: &ControlBar) {
+        self.named_timers_of(core.script_engine(), core.tick(), bar);
+    }
+    fn named_timers_of(
+        &mut self,
+        engine: Option<&rsage_sim::scripts::Engine>,
+        frame: u32,
+        bar: &ControlBar,
+    ) {
+        let Some(engine) = engine else {
+            self.named.clear();
+            return;
+        };
+        let ui = &bar.in_game_ui;
+        self.named_shown = frame > 0 && !engine.named_timers_hidden;
+        if !self.named_shown {
+            return;
+        }
+        let old = std::mem::take(&mut self.named);
+        for timer in &engine.named_timers {
+            let mut line = old
+                .iter()
+                .find(|n| n.counter == timer.counter)
+                .cloned()
+                .unwrap_or(NamedLine {
+                    counter: timer.counter.clone(),
+                    text: String::new(),
+                    ready: false,
+                    color: ui.timer_normal_color,
+                    timestamp: -1,
+                });
+            let frames_left = engine.counter_value(&timer.counter);
+            let ready_secs = (frames_left.max(0) as f32 / 30.0) as i32;
+            let changed = if timer.countdown {
+                ready_secs != line.timestamp
+            } else {
+                frames_left != line.timestamp
+            };
+            if changed {
+                if ready_secs == 0 && timer.countdown {
+                    line.ready = true;
+                } else if line.timestamp == 0 || timer.countdown {
+                    line.ready = false;
+                }
+                // The timestamp keeps the seconds even for a counter.
+                line.timestamp = ready_secs;
+                let label = text(bar, &timer.text);
+                line.text = if timer.countdown {
+                    format!("{label} {}:{:02}", ready_secs / 60, ready_secs % 60)
+                } else {
+                    format!("{label} {frames_left}")
+                };
+            }
+            line.color = ui.timer_normal_color;
+            if ready_secs == 0 && timer.countdown && ui.timer_flash != 0.0 {
+                if frame >= self.named_flash.1 + ui.timer_flash as u32 {
+                    self.named_flash = (!self.named_flash.0, frame);
+                }
+                if self.named_flash.0 {
+                    line.color = ui.timer_flash_color;
+                }
+            }
+            self.named.push(line);
+        }
     }
     /// `InGameUI::message` of a label.
     pub fn message(&mut self, bar: &ControlBar, label: &str, frame: u32) {
@@ -248,6 +442,36 @@ impl InGameUi {
     ) {
         let frame = core.tick();
         self.update(bar, frame);
+        self.update_caption(bar, frame);
+        if let Some(engine) = core.script_engine() {
+            for (_, request) in engine.ui.iter().skip(self.requests) {
+                match request {
+                    UiRequest::Caption {
+                        label,
+                        milliseconds,
+                    } => self.military_subtitle(bar, label, *milliseconds, frame),
+                    UiRequest::Message { label } => self.message(bar, label, frame),
+                    // popupMessage: x and y clamped to percent, the width to 50.
+                    UiRequest::Popup {
+                        label,
+                        x,
+                        y,
+                        width,
+                        pause,
+                    } => {
+                        self.pause_request |= *pause;
+                        self.popup = Some(Popup {
+                            message: text(bar, label).to_owned(),
+                            at: [(*x).clamp(0, 100), (*y).clamp(0, 100)],
+                            width: (*width).max(50),
+                            color: bar.in_game_ui.popup_color,
+                            pause: *pause,
+                        })
+                    }
+                }
+            }
+            self.requests = engine.ui.len();
+        }
         for notice in core.notices() {
             match notice {
                 // ProductionUpdate: a locally controlled producer's upgrade with a
@@ -617,6 +841,112 @@ mod tests {
         }
         // 230 alpha needs sum(floor(k / 10)) >= 230 over k frames past 110: k = 72.
         assert_eq!(frame, 182);
+    }
+
+    /// Source-derived `militarySubtitle` and `update`: the first letter waits
+    /// MilitaryCaptionDelayMS (750 ms, 22 frames), each next one MilitaryCaptionSpeed
+    /// frames more with a typing sound, a line break starts a line after the delay
+    /// again, the block blinks every ten frames, and past the lifetime the alpha
+    /// falls by a tenth of the frames since until it is gone.
+    #[test]
+    fn military_subtitle_types_blinks_and_fades() {
+        let mut bar = bar();
+        bar.in_game_ui.caption_speed = 1;
+        bar.text.insert("script:brief".into(), "AB\nC".into());
+        let mut ui = InGameUi::default();
+        ui.military_subtitle(&bar, "SCRIPT:Brief", 3000, 100);
+        let lines = |ui: &InGameUi| ui.caption.as_ref().map(|c| c.lines.clone());
+        let mut frame = 100;
+        let mut typed = vec![];
+        let mut blinks = vec![];
+        while ui.caption.as_ref().is_some_and(|c| c.color[3] == 255) {
+            frame += 1;
+            let before = lines(&ui);
+            let block = ui.caption.as_ref().unwrap().block_drawn;
+            ui.update_caption(&bar, frame);
+            if lines(&ui) != before {
+                typed.push(frame);
+            }
+            if ui.caption.as_ref().unwrap().block_drawn != block {
+                blinks.push(frame);
+            }
+        }
+        // Letters at 123 and 125; the break at 127 waits the delay again for C.
+        assert_eq!(typed, [123, 125, 127, 150]);
+        assert_eq!(lines(&ui).unwrap(), ["AB", "C"]);
+        assert_eq!(&blinks[..3], [110, 120, 130]);
+        assert_eq!(ui.sounds, ["MilitarySubtitlesTyping"; 3]);
+        // 3000 ms is 90 frames: the fade starts after frame 190.
+        assert_eq!(frame, 200);
+        while ui.caption.is_some() {
+            frame += 1;
+            ui.update_caption(&bar, frame);
+        }
+        // 255 alpha needs sum(floor(k / 10)) > 255 over k frames past 190.
+        assert_eq!(frame, 190 + 76);
+        ui.military_subtitle(&bar, "SCRIPT:Missing", 0, frame);
+        assert!(ui.caption.is_none());
+    }
+
+    /// Source-derived `postDraw` named timers: a countdown shows minutes and seconds
+    /// of its counter's frames, a counter its value; at 0:00 a countdown takes the
+    /// ready font and flashes every NamedTimerCountdownFlashDuration frames, starting
+    /// in the flash color; the display switch hides them all.
+    #[test]
+    fn named_timers_count_down_and_flash() {
+        use rsage_sim::scripts::{Counter, Engine, NamedTimer};
+        let mut bar = bar();
+        bar.in_game_ui.timer_flash = 15.0;
+        bar.in_game_ui.timer_normal_color = [255, 255, 255, 255];
+        bar.in_game_ui.timer_flash_color = [1, 2, 3, 255];
+        bar.text.insert("script:left".into(), "Time left:".into());
+        bar.text.insert("script:kills".into(), "Kills:".into());
+        let mut engine = Engine {
+            named_timers: vec![
+                NamedTimer {
+                    counter: "kills".into(),
+                    text: "SCRIPT:Kills".into(),
+                    countdown: false,
+                },
+                NamedTimer {
+                    counter: "left".into(),
+                    text: "SCRIPT:Left".into(),
+                    countdown: true,
+                },
+            ],
+            ..Engine::default()
+        };
+        engine.counters = vec![
+            Counter {
+                name: "left".into(),
+                value: 30 * 75 + 29,
+                timer: true,
+            },
+            Counter {
+                name: "kills".into(),
+                value: 3,
+                timer: false,
+            },
+        ];
+        let mut ui = InGameUi::default();
+        ui.named_timers_of(Some(&engine), 0, &bar);
+        assert!(!ui.named_shown, "nothing on frame 0");
+        ui.named_timers_of(Some(&engine), 1, &bar);
+        let texts: Vec<_> = ui.named.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(texts, ["Kills: 3", "Time left: 1:15"]);
+        assert!(!ui.named[1].ready);
+        engine.counters[0].value = 0;
+        ui.named_timers_of(Some(&engine), 20, &bar);
+        assert_eq!(ui.named[1].text, "Time left: 0:00");
+        assert!(ui.named[1].ready);
+        assert_eq!(ui.named[1].color, [1, 2, 3, 255]);
+        ui.named_timers_of(Some(&engine), 30, &bar);
+        assert_eq!(ui.named[1].color, [1, 2, 3, 255], "held for the duration");
+        ui.named_timers_of(Some(&engine), 35, &bar);
+        assert_eq!(ui.named[1].color, [255; 4]);
+        engine.named_timers_hidden = true;
+        ui.named_timers_of(Some(&engine), 36, &bar);
+        assert!(!ui.named_shown);
     }
 
     #[test]

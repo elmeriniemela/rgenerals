@@ -138,7 +138,7 @@ pub struct ControlBar {
     pub language_fonts: BTreeMap<String, rsage_assets::wnd::Font>,
     /// Language.ini `ResolutionFontAdjustment` (`GlobalLanguage::adjustFontSize`).
     pub font_adjustment: f32,
-    /// Lowercased `generals.csf` label -> text, for the interface's fixed strings.
+    /// Lowercased `generals.csf` label -> text (`TheGameText`).
     pub text: BTreeMap<String, String>,
     /// Template name -> `RadarPriority` index (`RadarPriorityNames`; absent is
     /// RADAR_PRIORITY_INVALID).
@@ -198,6 +198,24 @@ pub struct InGameUi {
     pub floating_timeout: u32,
     pub floating_move_up: f32,
     pub floating_vanish: f32,
+    pub caption_color: [u8; 4],
+    /// MilitaryCaptionPosition, in 800x600 pixels.
+    pub caption_position: [i32; 2],
+    pub caption_title_font: rsage_assets::wnd::Font,
+    pub caption_font: rsage_assets::wnd::Font,
+    /// Language.ini MilitaryCaptionSpeed (frames a letter after the first) and
+    /// MilitaryCaptionDelayMS (before the first letter of a line).
+    pub caption_speed: i32,
+    pub caption_delay_ms: i32,
+    pub timer_position: [f32; 2],
+    /// NamedTimerCountdownFlashDuration, in logic frames.
+    pub timer_flash: f32,
+    pub timer_flash_color: [u8; 4],
+    pub timer_normal_font: rsage_assets::wnd::Font,
+    pub timer_ready_font: rsage_assets::wnd::Font,
+    pub timer_normal_color: [u8; 4],
+    pub timer_ready_color: [u8; 4],
+    pub popup_color: [u8; 4],
 }
 impl Default for InGameUi {
     fn default() -> Self {
@@ -219,79 +237,40 @@ impl Default for InGameUi {
             floating_timeout: 0,
             floating_move_up: 0.0,
             floating_vanish: 0.0,
+            caption_color: [200, 200, 30, 255],
+            caption_position: [10, 380],
+            caption_title_font: rsage_assets::wnd::Font {
+                name: "Courier".into(),
+                size: 12,
+                bold: true,
+            },
+            caption_font: rsage_assets::wnd::Font {
+                name: "Courier".into(),
+                size: 12,
+                bold: false,
+            },
+            caption_speed: 0,
+            caption_delay_ms: 750,
+            timer_position: [0.05, 0.7],
+            timer_flash: 1.0,
+            timer_flash_color: [0, 255, 255, 255],
+            timer_normal_font: arial(false),
+            timer_ready_font: arial(false),
+            timer_normal_color: [255, 255, 0, 255],
+            timer_ready_color: [255, 0, 255, 255],
+            popup_color: [255; 4],
         }
     }
 }
-/// Fixed interface strings the control bar formats (`TheGameText->fetch`).
-const INTERFACE_TEXT: [&str; 57] = [
-    "GUI:QuitPopupTitle",
-    "GUI:QuitPopupMessage",
-    "GUI:RestartConfirmationTitle",
-    "GUI:RestartConfirmation",
-    "GUI:PlayerAlive",
-    "GUI:PlayerDead",
-    "GUI:EasyAI",
-    "GUI:MediumAI",
-    "GUI:HardAI",
-    "Team:0",
-    "Team:AI",
-    "GUI:ControlBarMoneyDisplay",
-    "CONTROLBAR:UnderConstructionDesc",
-    "TOOLTIP:Cost",
-    "TOOLTIP:ScienceCost",
-    "TOOLTIP:SupplyWarehouse",
-    "GUI:Victory",
-    "GUI:Defeat",
-    "SCIENCE:Rank1",
-    "SCIENCE:Rank2",
-    "SCIENCE:Rank3",
-    "SCIENCE:Rank4",
-    "SCIENCE:Rank5",
-    // InGameUI messages.
-    "GUI:NotEnoughMoneyToBuild",
-    "GUI:ProductionQueueFull",
-    "GUI:ParkingPlacesFull",
-    "GUI:UnitMaxedOut",
-    "RADAR:HarvesterUnderAttack",
-    "RADAR:UnitUnderAttack",
-    "RADAR:StructureUnderAttack",
-    "RADAR:UnderAttack",
-    "RADAR:Infiltration",
-    "MESSAGE:StealthDiscovered",
-    "MESSAGE:StealthNeutralized",
-    "UPGRADE:UpgradeComplete",
-    "DOZER:ConstructionComplete",
-    "DOZER:RepairComplete",
-    "GUI:RallyPointSet",
-    "GUI:RallyPointNoPath",
-    "GUI:PlayerHasBeenDefeated",
-    "GUI:BookmarkXSet",
-    "GUI:AddCash",
-    // populateBuildTooltipLayout's warning and requirement lines.
-    "TOOLTIP:TooltipNotEnoughMoneyToBuild",
-    "TOOLTIP:TooltipCannotPurchaseBecauseQueueFull",
-    "TOOLTIP:TooltipCannotBuildUnitBecauseParkingFull",
-    "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber",
-    "TOOLTIP:TooltipCannotBuildUnitBecauseMaximumNumber",
-    "TOOLTIP:HasConflictingUpgradeDefault",
-    "TOOLTIP:AlreadyUpgradedDefault",
-    "CONTROLBAR:Requirements",
-    "CONTROLBAR:OrRequirement",
-    "CONTROLBAR:GeneralsPromotion",
-    "INI:MissingDisplayName",
-    "GUI:NewSaveGame",
-    "GUI:GameSaveComplete",
-    "GUI:Error",
-    "GUI:ErrorSavingGame",
-];
 /// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
 /// `ControlBarPopupDescription`), the options and quit menus and the diplomacy window.
 /// In game the quit menu's confirmation boxes (`QuitMessageBoxYesNo`,
 /// `MessageBoxYesNo`) and the end-of-game windows (`doVictory`, `doDefeat`,
-/// `doLocalDefeat`) load too, as do the quit menu's save/load popup and a replay's
-/// QuitNoSave.wnd.
-const LAYOUTS: [&str; 14] = [
+/// `doLocalDefeat`) load too, as do the quit menu's save/load popup, a replay's
+/// QuitNoSave.wnd and the scripts' InGamePopupMessage.wnd.
+const LAYOUTS: [&str; 15] = [
     "window/menus/quitmenu.wnd",
+    "window/ingamepopupmessage.wnd",
     "window/menus/quitnosave.wnd",
     "window/menus/popupsaveload.wnd",
     "window/diplomacy.wnd",
@@ -1283,19 +1262,11 @@ impl Store {
         }
         Ok(lists)
     }
-    /// The shell's interface data: the shell layouts instead of the control bar's,
-    /// no control bar schemes, and every generals.csf string (map names, colors,
-    /// sides and the menus' own labels).
+    /// The shell's interface data: the shell layouts instead of the control bar's and
+    /// no control bar schemes.
     pub fn shell_bar(&self, vfs: &VirtualFileSystem) -> ControlBar {
         let mut bar = self.control_bar_layouts(vfs, &[], &SHELL_LAYOUTS);
         bar.schemes.clear();
-        if let Some(strings) = vfs
-            .read("data/english/generals.csf")
-            .ok()
-            .and_then(|bytes| rsage_assets::csf::parse(&bytes).ok())
-        {
-            bar.text.extend(strings);
-        }
         bar
     }
     /// Host-only control bar data: each template's `CommandSet` slots and display names,
@@ -1334,15 +1305,10 @@ impl Store {
                 .or_default()
                 .extend(block.fields.iter().cloned());
         }
-        for label in INTERFACE_TEXT {
-            if let Some(value) = translate(label) {
-                bar.text.insert(label.to_ascii_lowercase(), value);
-            }
-        }
-        // AcademyStats::calculateAcademyAdvice's War School tips.
-        for (label, value) in strings.iter().filter(|(l, _)| l.starts_with("academy:")) {
-            bar.text.insert(label.clone(), value.clone());
-        }
+        // TheGameText: every generals.csf string (the interface's, the scripts'
+        // captions and messages).
+        bar.text
+            .extend(strings.iter().map(|(l, v)| (l.clone(), v.clone())));
         for b in self.catalog.of_kind("MultiplayerColor") {
             let rgb = b.fields.iter().rev().find_map(|e| match &e.value {
                 Value::Ints(v) if e.token == "RGBColor" && v.len() == 3 => Some([v[0], v[1], v[2]]),
@@ -1526,7 +1492,84 @@ impl Store {
                 ("FloatingTextTimeOut", Value::UInt(v)) => ui.floating_timeout = *v,
                 ("FloatingTextMoveUpSpeed", Value::Real(v)) => ui.floating_move_up = *v,
                 ("FloatingTextVanishRate", Value::Real(v)) => ui.floating_vanish = *v,
+                ("MilitaryCaptionColor", Value::Ints(c)) => {
+                    ui.caption_color = color(c).unwrap_or(ui.caption_color)
+                }
+                ("MilitaryCaptionPosition", Value::Ints(p)) if p.len() == 2 => {
+                    ui.caption_position = [p[0], p[1]]
+                }
+                ("MilitaryCaptionTitleFont", Value::Str(n)) => {
+                    ui.caption_title_font.name.clone_from(n)
+                }
+                ("MilitaryCaptionTitlePointSize", Value::Int(v)) => {
+                    ui.caption_title_font.size = (*v).max(0) as u32
+                }
+                ("MilitaryCaptionTitleBold", Value::Bool(v)) => ui.caption_title_font.bold = *v,
+                ("MilitaryCaptionFont", Value::Str(n)) => ui.caption_font.name.clone_from(n),
+                ("MilitaryCaptionPointSize", Value::Int(v)) => {
+                    ui.caption_font.size = (*v).max(0) as u32
+                }
+                ("MilitaryCaptionBold", Value::Bool(v)) => ui.caption_font.bold = *v,
+                ("NamedTimerCountdownPosition", Value::Reals(p)) if p.len() == 2 => {
+                    ui.timer_position = [p[0], p[1]]
+                }
+                ("NamedTimerCountdownFlashDuration", Value::Real(v)) => ui.timer_flash = *v,
+                ("NamedTimerCountdownFlashColor", Value::Ints(c)) => {
+                    ui.timer_flash_color = color(c).unwrap_or(ui.timer_flash_color)
+                }
+                ("NamedTimerCountdownNormalFont", Value::Str(n)) => {
+                    ui.timer_normal_font.name.clone_from(n)
+                }
+                ("NamedTimerCountdownNormalPointSize", Value::Int(v)) => {
+                    ui.timer_normal_font.size = (*v).max(0) as u32
+                }
+                ("NamedTimerCountdownNormalBold", Value::Bool(v)) => ui.timer_normal_font.bold = *v,
+                ("NamedTimerCountdownNormalColor", Value::Ints(c)) => {
+                    ui.timer_normal_color = color(c).unwrap_or(ui.timer_normal_color)
+                }
+                ("NamedTimerCountdownReadyFont", Value::Str(n)) => {
+                    ui.timer_ready_font.name.clone_from(n)
+                }
+                ("NamedTimerCountdownReadyPointSize", Value::Int(v)) => {
+                    ui.timer_ready_font.size = (*v).max(0) as u32
+                }
+                ("NamedTimerCountdownReadyBold", Value::Bool(v)) => ui.timer_ready_font.bold = *v,
+                ("NamedTimerCountdownReadyColor", Value::Ints(c)) => {
+                    ui.timer_ready_color = color(c).unwrap_or(ui.timer_ready_color)
+                }
+                ("PopupMessageColor", Value::Ints(c)) => {
+                    ui.popup_color = color(c).unwrap_or(ui.popup_color)
+                }
                 _ => {}
+            }
+        }
+        // InGameUI::init: Language.ini's fonts replace InGameUI.ini's.
+        for (key, font) in [
+            ("MessageFont", &mut ui.message_font),
+            ("MilitaryCaptionTitleFont", &mut ui.caption_title_font),
+            ("MilitaryCaptionFont", &mut ui.caption_font),
+            (
+                "SuperweaponCountdownNormalFont",
+                &mut ui.superweapon_normal_font,
+            ),
+            (
+                "SuperweaponCountdownReadyFont",
+                &mut ui.superweapon_ready_font,
+            ),
+            ("NamedTimerCountdownNormalFont", &mut ui.timer_normal_font),
+            ("NamedTimerCountdownReadyFont", &mut ui.timer_ready_font),
+        ] {
+            if let Some(language) = bar.language_fonts.get(key).filter(|f| !f.name.is_empty()) {
+                font.clone_from(language);
+            }
+        }
+        for block in self.catalog.of_kind("Language") {
+            for e in &block.fields {
+                match (e.token.as_str(), &e.value) {
+                    ("MilitaryCaptionSpeed", Value::Int(v)) => ui.caption_speed = *v,
+                    ("MilitaryCaptionDelayMS", Value::Int(v)) => ui.caption_delay_ms = *v,
+                    _ => {}
+                }
             }
         }
         for block in self.catalog.of_kind("HeaderTemplate") {
@@ -1540,11 +1583,6 @@ impl Store {
                 }
             }
             bar.header_fonts.insert(block.name().to_owned(), font);
-        }
-        for label in bar.windows.iter().filter_map(|w| w.text.as_deref()) {
-            if let Some(value) = translate(label) {
-                bar.text.insert(label.to_ascii_lowercase(), value);
-            }
         }
         let width = |fields: &[Entry]| match fields.iter().find(|e| e.token == "ScreenCreationRes")
         {

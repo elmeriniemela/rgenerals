@@ -570,6 +570,12 @@ is the human player, so PlyrCivilian's skirmish playlist and music events run fo
 
 The stock maps' other script calls:
 - **PLAY_SOUND_EFFECT** queues a logical sound for the local player.
+- **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
+  InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
+  **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and
+  ENABLE/DISABLE_COUNTDOWN_TIMER_DISPLAY** keep InGameUI's named timers in the
+  engine state by counter name, so saves keep them, as the original's InGameUI xfer
+  does.
 - **AUDIO_OVERRIDE_VOLUME_TYPE and the two restore actions** queue
   `setAudioEventVolumeOverride` calls. The viewer sets the volume of matching
   playing events at once and of later ones as they are added. A restore removes

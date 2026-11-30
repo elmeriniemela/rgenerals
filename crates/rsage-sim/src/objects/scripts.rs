@@ -1167,6 +1167,27 @@ impl World {
                 Action::SpeechPlay { dialog, .. } => {
                     engine.speech.push((self.tick, dialog.clone()));
                 }
+                Action::Ui { request } => engine.ui.push((self.tick, request.clone())),
+                Action::ShowNamedTimer {
+                    counter,
+                    text,
+                    countdown,
+                } => {
+                    let timer = crate::scripts::NamedTimer {
+                        counter: counter.clone(),
+                        text: text.clone(),
+                        countdown: *countdown,
+                    };
+                    let timers = &mut engine.named_timers;
+                    match timers.binary_search_by(|t| t.counter.as_str().cmp(counter)) {
+                        Ok(i) => timers[i] = timer,
+                        Err(i) => timers.insert(i, timer),
+                    }
+                }
+                Action::HideNamedTimer { counter } => {
+                    engine.named_timers.retain(|t| t.counter != *counter);
+                }
+                Action::NamedTimerDisplay { on } => engine.named_timers_hidden = !on,
                 Action::EndGame { outcome } => {
                     use crate::scripts::{FRAMES_TO_SHOW_WIN_LOSE_MESSAGE, Outcome};
                     let tick = self.tick;

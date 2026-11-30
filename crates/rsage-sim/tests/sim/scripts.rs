@@ -293,3 +293,65 @@ fn camera_fade_rises_holds_and_falls() {
     assert_eq!(fade.value, 0.8);
     assert!(Fade::new(FadeKind::Multiply, 0.2, 0.8, [0, 0, 0]).is_none());
 }
+
+/// Source-derived doMilitaryCaption, doDisplayCountdownTimer/doDisplayCounter,
+/// doHideCountdownTimer and doDisableCountdownTimerDisplay: the caption becomes a
+/// client request on its frame, the named timers stay in counter-name order (a
+/// std::map) with a re-display replacing its entry, and the display switch is kept.
+#[test]
+fn ui_actions_queue_captions_and_keep_named_timers() {
+    use rsage_sim::scripts::{NamedTimer, UiRequest};
+    let show = |counter: &str, text: &str, countdown| Action::ShowNamedTimer {
+        counter: counter.into(),
+        text: text.into(),
+        countdown,
+    };
+    let mut act = script(
+        "act",
+        vec![Condition::True],
+        vec![
+            Action::Ui {
+                request: UiRequest::Caption {
+                    label: "SCRIPT:Caption".into(),
+                    milliseconds: 5000,
+                },
+            },
+            show("zulu", "SCRIPT:Zulu", true),
+            show("alpha", "SCRIPT:Alpha", false),
+            show("mike", "SCRIPT:Mike", true),
+            show("alpha", "SCRIPT:Again", true),
+            Action::HideNamedTimer {
+                counter: "mike".into(),
+            },
+            Action::NamedTimerDisplay { on: false },
+        ],
+    );
+    act.one_shot = true;
+    let mut w = world();
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![act],
+        groups: vec![],
+    }])
+    .unwrap();
+    w.step(|_| {});
+    w.step(|_| {});
+    let engine = w.script_engine().unwrap();
+    assert!(engine.unported.is_empty());
+    assert_eq!(engine.ui.len(), 1);
+    assert!(matches!(
+        &engine.ui[0].1,
+        UiRequest::Caption { label, milliseconds: 5000 } if label == "SCRIPT:Caption"
+    ));
+    let timer = |counter: &str, text: &str| NamedTimer {
+        counter: counter.into(),
+        text: text.into(),
+        countdown: true,
+    };
+    assert_eq!(
+        engine.named_timers,
+        [timer("alpha", "SCRIPT:Again"), timer("zulu", "SCRIPT:Zulu")]
+    );
+    assert!(engine.named_timers_hidden);
+}

@@ -615,6 +615,16 @@ impl App<'_> {
         self.controls = controls;
         self.player.retaliation = Some(controls.retaliation);
     }
+    /// `clearPopupMessageData` (ButtonOk, or MSG_CLEAR_INGAME_POPUP_MESSAGE): a
+    /// pausing popup resumes the game.
+    fn close_popup(&mut self) {
+        self.ui("GUIClick");
+        if let Some(popup) = self.player.in_game.popup.take()
+            && popup.pause
+        {
+            self.player.paused = false;
+        }
+    }
     /// `InGameUI::message` of a label on the current frame.
     fn message(&mut self, label: &str) {
         let p = &mut self.player;
@@ -1153,6 +1163,18 @@ impl ApplicationHandler for App<'_> {
                     }
                     return;
                 }
+                if let Some(popup) = &self.player.in_game.popup {
+                    // InGamePopupMessage: Ok closes it; a pausing one is modal, and
+                    // the window keeps clicks on it.
+                    let (ok, on) = scene::popup_hit(&self.player.control_bar, popup, self.cursor);
+                    let modal = popup.pause;
+                    if button == MouseButton::Left && down && ok {
+                        self.close_popup();
+                    }
+                    if modal || on {
+                        return;
+                    }
+                }
                 if self.quit {
                     if button == MouseButton::Left && down {
                         // QuitMenu's Exit and Restart ask first (QuitMessageBoxYesNo,
@@ -1275,6 +1297,22 @@ impl ApplicationHandler for App<'_> {
                         self.confirm = None;
                     }
                     return;
+                }
+                // InGamePopupMessageInput: the focused popup closes on Enter or
+                // Escape's release.
+                if let Some(popup) = &self.player.in_game.popup {
+                    let code = event.physical_key;
+                    if code == PhysicalKey::Code(KeyCode::Enter)
+                        || code == PhysicalKey::Code(KeyCode::Escape)
+                    {
+                        if !down {
+                            self.close_popup();
+                        }
+                        return;
+                    }
+                    if popup.pause {
+                        return;
+                    }
                 }
                 if let Some(menu) = &mut self.save_load {
                     if down {
@@ -1591,6 +1629,7 @@ impl ApplicationHandler for App<'_> {
                 let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
                 p.in_game
                     .superweapons(core, bar, |owner| presentation::house_of(bar, local, owner));
+                p.in_game.named_timers(core, bar);
                 // m_superweaponHiddenByScript hides the timers, which keep counting.
                 let presentation = core.script_engine().map(|e| &e.presentation);
                 if presentation.and_then(|p| p.superweapon_display) == Some(false) {
@@ -1633,6 +1672,15 @@ impl ApplicationHandler for App<'_> {
                         held: self.dragging[0].then_some(self.pressed[0]),
                     };
                     menu.draw(&mut canvas, &skin, self.ui_frame, &|_| None);
+                }
+                if let Some(popup) = &self.player.in_game.popup {
+                    let skin = scene::Skin {
+                        bar: &self.player.control_bar,
+                        art: Some(&self.terrain.art),
+                        cursor: self.cursor,
+                        held: self.dragging[0].then_some(self.pressed[0]),
+                    };
+                    scene::popup(&mut canvas, &skin, popup);
                 }
                 if let Some((message, _)) = &self.confirm {
                     // gogoMessageBox's modal dimming under the box.
@@ -3669,12 +3717,14 @@ mod installed_team_preparation {
             ),
             Some(crate::scene::Answer::No)
         );
-        // The script engine's end-game windows load with the in-game layouts.
+        // The script engine's end-game and popup windows load with the in-game
+        // layouts.
         for prefix in [
             "Victorious.wnd:",
             "Defeat.wnd:",
             "LocalDefeat.wnd:",
             "ObserverQuit.wnd:",
+            "InGamePopupMessage.wnd:",
         ] {
             let windows = &player.control_bar.windows;
             assert!(

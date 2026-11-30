@@ -639,13 +639,36 @@ as `GUI:AddCash` in the player color. It shows only on clear cells and not for a
 undetected stealthed enemy center, rising and vanishing at the InGameUI FloatingText
 rates. World animations (`addWorldAnimation`, a crate's ExecuteAnimation) draw their
 Anim2D frame centered on a point rising ZRise a second, scaled by the zoom, only on
-clear cells, and fade over the last second before they expire. Synthetic evidence:
-`ingame::tests`.
+clear cells, and fade over the last second before they expire.
+
+The scripts' InGameUI calls ([SCRIPTS](SCRIPTS.md)) are source-derived:
+- **Military subtitle** (`militarySubtitle`): the caption's text types out from
+  MilitaryCaptionPosition (800x600 pixels) in MilitaryCaptionColor, the first line in
+  the title font and the rest in the caption font (Courier New, from Language.ini).
+  The first letter of a line waits MilitaryCaptionDelayMS, each next one
+  MilitaryCaptionSpeed frames more with MilitarySubtitlesTyping, and at most four
+  lines show. A block as tall as its line blinks every ten frames after the last
+  letter. Once its duration is over, the caption fades by a tenth of the frames since
+  each frame. A new caption replaces the old one.
+- **Named timers** (`addNamedTimer`): from frame 1 they stack upward from
+  NamedTimerCountdownPosition in counter-name order. They are right-aligned there
+  when it is right of the center. A countdown shows its counter's frames as `m:ss`
+  after its text label, and a counter shows its value. At 0:00 a countdown takes the
+  ready font and flashes between NamedTimerCountdownNormalColor and the flash color
+  every NamedTimerCountdownFlashDuration, and it goes back to the normal font after
+  0:00. The display switch hides them all.
+- **Popup message** (`popupMessage`): InGamePopupMessage.wnd sits at the popup's
+  corner in percent of the screen and its width (at least 50 pixels). The message
+  wraps at the width less 14 pixels in PopupMessageColor, with Ok at the bottom right
+  (`InGamePopupMessageInit`). A pausing popup stops the logic frames at once and is
+  modal. Ok, or releasing Enter or Escape, closes it and resumes the game.
+
+Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_around_its_text`.
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 beacon button only draws; script-disabled and script-hidden sciences; the mouse
-tooltip's garrison-owner and night colors; military subtitles, popup
-messages, named timers, observer windows, the video
+tooltip's garrison-owner and night colors; the military subtitle's
+tooltip suppression and the diplomacy briefing history; observer windows, the video
 options and chat are not ported ([Game shell](#game-shell) for the menus).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the

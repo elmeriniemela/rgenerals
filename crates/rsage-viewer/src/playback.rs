@@ -209,6 +209,7 @@ impl Playback {
         self.stealth.reset();
         self.flashes.clear();
         self.in_game.reset();
+        self.in_game.skip_requests(self.world.core());
         self.academy = Default::default();
         if let Some(particles) = &mut self.particles {
             particles.reset();
@@ -241,7 +242,7 @@ impl Playback {
         // a slower window drops the excess credit. Ticks are never skipped.
         let most = 2 * (numerator * rate).div_ceil(30 * denominator);
         let mut ran = 0;
-        while self.credit >= threshold && !self.finished() && ran < most {
+        while self.credit >= threshold && !self.finished() && !self.paused && ran < most {
             self.credit -= threshold;
             self.tick();
             ran += 1;
@@ -300,6 +301,10 @@ impl Playback {
             |owner| crate::presentation::house_of(bar, local, owner),
             |id| crate::scene::player_name(core, bar, id),
         );
+        // popupMessage's setGamePaused(TRUE) stops the frames at once.
+        if std::mem::take(&mut self.in_game.pause_request) {
+            self.paused = true;
+        }
         let tree_fx = self.forest.step(self.world.core(), self.local);
         self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);

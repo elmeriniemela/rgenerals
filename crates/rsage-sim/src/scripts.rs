@@ -675,6 +675,26 @@ pub enum Action {
     EndGame {
         outcome: Outcome,
     },
+    /// SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE: an InGameUI
+    /// request for the client.
+    Ui {
+        request: UiRequest,
+    },
+    /// DISPLAY_COUNTDOWN_TIMER / DISPLAY_COUNTER (`addNamedTimer`): the counter's
+    /// value under the text label, as minutes and seconds or a count.
+    ShowNamedTimer {
+        counter: String,
+        text: String,
+        countdown: bool,
+    },
+    /// HIDE_COUNTDOWN_TIMER / HIDE_COUNTER (`removeNamedTimer`).
+    HideNamedTimer {
+        counter: String,
+    },
+    /// ENABLE/DISABLE_COUNTDOWN_TIMER_DISPLAY (`showNamedTimerDisplay`).
+    NamedTimerDisplay {
+        on: bool,
+    },
     Unported {
         name: String,
     },
@@ -792,6 +812,15 @@ pub struct Engine {
     /// The scripts' client settings (None: never set this game).
     #[serde(default)]
     pub presentation: Presentation,
+    /// InGameUI requests in order, for the client: (frame, request).
+    #[serde(default)]
+    pub ui: Vec<(u32, UiRequest)>,
+    /// `m_namedTimers`, by counter name (a std::map).
+    #[serde(default)]
+    pub named_timers: Vec<NamedTimer>,
+    /// `!m_showNamedTimers`.
+    #[serde(default)]
+    pub named_timers_hidden: bool,
 }
 /// The client settings scripts change: TheAudio's script volumes, TheEva,
 /// TheInGameUI, TheDisplay and GameLogic's display options.
@@ -812,6 +841,32 @@ pub struct Presentation {
     pub draw_icon_ui: Option<bool>,
     /// OPTIONS_SET_PARTICLE_CAP_MODE (`setShowDynamicLOD`).
     pub dynamic_lod: Option<bool>,
+}
+/// A script's InGameUI request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum UiRequest {
+    /// SHOW_MILITARY_CAPTION (`militarySubtitle`): the label typed out for the
+    /// milliseconds.
+    Caption { label: String, milliseconds: i32 },
+    /// DISPLAY_TEXT (`InGameUI::message`).
+    Message { label: String },
+    /// INGAME_POPUP_MESSAGE (`popupMessage`): at percent of the screen, the width in
+    /// pixels; `pause` pauses the game until it closes.
+    Popup {
+        label: String,
+        x: i32,
+        y: i32,
+        width: i32,
+        pause: bool,
+    },
+}
+/// One InGameUI named timer (`NamedTimerInfo`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamedTimer {
+    pub counter: String,
+    pub text: String,
+    pub countdown: bool,
 }
 /// One `Presentation` change.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1011,6 +1066,13 @@ impl Engine {
             Some(chain) => chain.push(s),
             None => self.sequential.push(vec![s]),
         }
+    }
+    /// `getCounter(name)->value` without creating it (a missing counter reads 0).
+    pub fn counter_value(&self, name: &str) -> i32 {
+        self.counters
+            .iter()
+            .find(|c| c.name == name)
+            .map_or(0, |c| c.value)
     }
     pub fn counter(&mut self, name: &str) -> &mut Counter {
         let i = match self.counters.iter().position(|c| c.name == name) {

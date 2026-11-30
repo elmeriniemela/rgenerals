@@ -4,7 +4,7 @@
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
 use rsage_sim::scripts::{
-    Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script, Setting,
+    Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script, Setting, UiRequest,
 };
 
 /// Scripts.h THIS_TEAM.
@@ -627,6 +627,35 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             dialog: s(0),
             overlap: int(1) != 0,
         },
+        "SHOW_MILITARY_CAPTION" => Action::Ui {
+            request: UiRequest::Caption {
+                label: s(0),
+                milliseconds: int(1),
+            },
+        },
+        "DISPLAY_TEXT" => Action::Ui {
+            request: UiRequest::Message { label: s(0) },
+        },
+        "INGAME_POPUP_MESSAGE" => Action::Ui {
+            request: UiRequest::Popup {
+                label: s(0),
+                x: int(1),
+                y: int(2),
+                width: int(3),
+                pause: int(4) != 0,
+            },
+        },
+        "DISPLAY_COUNTDOWN_TIMER" | "DISPLAY_COUNTER" => Action::ShowNamedTimer {
+            counter: s(0),
+            text: s(1),
+            countdown: ACTIONS[a.kind].value == "DISPLAY_COUNTDOWN_TIMER",
+        },
+        "HIDE_COUNTDOWN_TIMER" | "HIDE_COUNTER" => Action::HideNamedTimer { counter: s(0) },
+        "ENABLE_COUNTDOWN_TIMER_DISPLAY" | "DISABLE_COUNTDOWN_TIMER_DISPLAY" => {
+            Action::NamedTimerDisplay {
+                on: ACTIONS[a.kind].value == "ENABLE_COUNTDOWN_TIMER_DISPLAY",
+            }
+        }
         "VICTORY" => Action::EndGame {
             outcome: Outcome::Victory,
         },

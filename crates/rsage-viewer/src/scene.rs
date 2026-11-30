@@ -586,6 +586,7 @@ pub fn draw(hud: &Hud) -> Canvas {
 pub const QUIT: &str = "QuitMenu.wnd:";
 pub const QUIT_NO_SAVE: &str = "QuitNoSave.wnd:";
 const DIPLOMACY: &str = "Diplomacy.wnd:";
+const POPUP_MESSAGE: &str = "InGamePopupMessage.wnd:";
 /// A layout's translated label.
 fn label<'a>(player: &'a Playback, label: &'a str) -> &'a str {
     bar_label(&player.control_bar, label)
@@ -818,6 +819,77 @@ impl MessageBox {
             .find(|(_, r, _)| inside(cursor, *r))
             .map(|(.., a)| a)
     }
+}
+/// InGamePopupMessage.wnd as `InGamePopupMessageInit` lays it out around a popup
+/// message: the parent at the popup's corner and width, the message wrapped at the
+/// width less 14 pixels in StaticTextMessage two pixels in, and ButtonOk under it at
+/// the right. Rectangles: parent, message, Ok.
+pub fn popup_rects(
+    bar: &rsage_scenario::templates::ControlBar,
+    popup: &crate::ingame::Popup,
+) -> Option<[[f32; 4]; 3]> {
+    let text = bar_window(bar, &format!("{POPUP_MESSAGE}StaticTextMessage"))?;
+    let ok = rect(bar_window(bar, &format!("{POPUP_MESSAGE}ButtonOk"))?);
+    let [px, py] = crate::text::pixel();
+    let font = bar_font(bar, text);
+    let width = popup.width as f32;
+    let lines = crate::text::wrap(&font, &popup.message, (width - 14.0) * px).len();
+    let height = (lines as f32 * crate::text::height(&font) / py).round();
+    let [ok_w, ok_h] = [(ok[2] / px).round(), (ok[3] / py).round()];
+    let [x, y] = [
+        (crate::render::WIDTH * popup.at[0] as f32 / 100.0 / px).trunc() * px,
+        (crate::render::HEIGHT * popup.at[1] as f32 / 100.0 / py).trunc() * py,
+    ];
+    Some([
+        [x, y, width * px, (height + 13.0 + ok_h) * py],
+        [
+            x + 2.0 * px,
+            y + 2.0 * py,
+            (width - 4.0) * px,
+            (height + 7.0) * py,
+        ],
+        [
+            x + (width - ok_w - 2.0) * px,
+            y + (height + 11.0) * py,
+            ok_w * px,
+            ok_h * py,
+        ],
+    ])
+}
+/// The popup message window with the popup's text color.
+pub fn popup(c: &mut Canvas, skin: &Skin, popup: &crate::ingame::Popup) {
+    let Some([parent, message, ok]) = popup_rects(skin.bar, popup) else {
+        return;
+    };
+    draw_layout(c, skin, POPUP_MESSAGE, |name, _| {
+        Some(match name {
+            "InGamePopupMessageParent" => Look {
+                rect: Some(parent),
+                ..Look::default()
+            },
+            "StaticTextMessage" => Look {
+                rect: Some(message),
+                text: Some(popup.message.clone()),
+                colors: Some([popup.color, [0; 4]]),
+                ..Look::default()
+            },
+            "ButtonOk" => Look {
+                rect: Some(ok),
+                ..Look::default()
+            },
+            _ => Look::default(),
+        })
+    });
+}
+/// Whether the cursor is on the popup's Ok button, and on the popup at all.
+pub fn popup_hit(
+    bar: &rsage_scenario::templates::ControlBar,
+    popup: &crate::ingame::Popup,
+    cursor: [f32; 2],
+) -> (bool, bool) {
+    popup_rects(bar, popup).map_or((false, false), |[parent, _, ok]| {
+        (inside(cursor, ok), inside(cursor, parent))
+    })
 }
 /// The window's default draw function for its type and `IMAGE` status.
 pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
@@ -2646,6 +2718,8 @@ fn world_animations(c: &mut Canvas, hud: &Hud, view: &View) {
 /// first, in the adjusted `MessageFont`; then from frame 1 the superweapon countdowns,
 /// each name right-aligned to `SuperweaponCountdownPosition` and its time left-aligned
 /// there, until a line would start below 82% of the view, where "..." stands instead.
+/// The military subtitle draws after the messages, the named timers after the
+/// superweapons.
 fn in_game_text(c: &mut Canvas, player: &Playback) {
     let bar = &player.control_bar;
     let ui = &bar.in_game_ui;
@@ -2658,6 +2732,9 @@ fn in_game_text(c: &mut Canvas, player: &Playback) {
         let colors = [rgba(line.color), rgba(crate::ingame::drop(line.color))];
         c.text_dropped(x, y, &font, &line.text, colors);
         y += crate::text::height(&font);
+    }
+    if let Some(caption) = &state.caption {
+        military_subtitle(c, bar, caption);
     }
     let normal = crate::text::adjust(&ui.superweapon_normal_font, bar.font_adjustment);
     let ready = crate::text::adjust(&ui.superweapon_ready_font, bar.font_adjustment);
@@ -2679,6 +2756,75 @@ fn in_game_text(c: &mut Canvas, player: &Playback) {
         c.text_dropped(x - name, y, font, &t.name, [color, black]);
         c.text_dropped(x, y, font, &t.time, [color, black]);
         y += crate::text::height(font);
+    }
+    if state.named_shown {
+        named_timers(c, bar, &state.named);
+    }
+}
+/// `postDraw`'s military subtitle: its lines down from MilitaryCaptionPosition (in
+/// 800x600 pixels), the first in the title font, with black drops at the text's
+/// alpha, and the blinking block after the last letter, as tall as its line's font
+/// and 0.8 of that wide.
+fn military_subtitle(
+    c: &mut Canvas,
+    bar: &rsage_scenario::templates::ControlBar,
+    caption: &crate::ingame::Caption,
+) {
+    let ui = &bar.in_game_ui;
+    let fonts = [
+        crate::text::adjust(&ui.caption_title_font, bar.font_adjustment),
+        crate::text::adjust(&ui.caption_font, bar.font_adjustment),
+    ];
+    let [x, mut y] = ui.caption_position.map(|v| v as f32);
+    let colors = [
+        rgba(caption.color),
+        rgba(crate::ingame::drop(caption.color)),
+    ];
+    let mut block = [x, y, 0.0];
+    for (i, line) in caption.lines.iter().enumerate() {
+        let font = &fonts[usize::from(i > 0)];
+        c.text_dropped(x, y, font, line, colors);
+        block = [
+            x + crate::text::width(font, line),
+            y,
+            crate::text::height(font),
+        ];
+        y += crate::text::height(font);
+    }
+    if caption.block_drawn {
+        let [px, py] = crate::text::pixel();
+        let [bx, by, height] = block;
+        let width = (height / py * 0.8).trunc() * px;
+        c.fill([bx, by, width, height], colors[0]);
+    }
+}
+/// `postDraw`'s named timers: from NamedTimerCountdownPosition upward, right-aligned
+/// there when it is right of center, over black drops.
+fn named_timers(
+    c: &mut Canvas,
+    bar: &rsage_scenario::templates::ControlBar,
+    named: &[crate::ingame::NamedLine],
+) {
+    let ui = &bar.in_game_ui;
+    let normal = crate::text::adjust(&ui.timer_normal_font, bar.font_adjustment);
+    let ready = crate::text::adjust(&ui.timer_ready_font, bar.font_adjustment);
+    let reverse = ui.timer_position[0] >= 0.5;
+    let [x, mut y] = [ui.timer_position[0] * WIDTH, ui.timer_position[1] * HEIGHT];
+    for line in named {
+        let font = if line.ready { &ready } else { &normal };
+        let left = if reverse {
+            x - crate::text::width(font, &line.text)
+        } else {
+            x
+        };
+        c.text_dropped(
+            left,
+            y,
+            font,
+            &line.text,
+            [rgba(line.color), [0.0, 0.0, 0.0, 1.0]],
+        );
+        y -= crate::text::height(font);
     }
 }
 /// `Mouse::m_highlightPos` in window pixels once the cursor has stood still for the
@@ -3763,6 +3909,67 @@ mod tests {
         assert!(!slide.shown);
         slide.update(true, true);
         assert_eq!(slide.offset, 760);
+    }
+    /// Source-derived OptionsMenu SliderScrollSpeed: the track maps to whole
+    /// percents 10 to 145 (its SLIDERDATA), the factor is the percent over 100, and
+    /// the stock default 0.5 sits at (50 - 10) / 135 of the track.
+    #[test]
+    fn scroll_speed_slider_maps_whole_percents() {
+        use super::*;
+        let mut options = Options {
+            volumes: [1.0; 3],
+            controls: Controls::default(),
+        };
+        assert!((options.slider(3) - 40.0 / 135.0).abs() < 1e-6);
+        options.set_slider(3, 0.0);
+        assert_eq!(options.controls.scroll_factor, 0.10);
+        options.set_slider(3, 1.0);
+        assert_eq!(options.controls.scroll_factor, 1.45);
+        options.set_slider(3, 0.5);
+        assert_eq!(options.controls.scroll_factor, 0.78);
+        assert_eq!(options.volumes, [1.0; 3]);
+        options.set_slider(1, 0.25);
+        assert_eq!(options.volumes, [1.0, 0.25, 1.0]);
+    }
+    /// Source-derived InGamePopupMessageInit: the parent at the popup's corner in
+    /// percent of the screen and its width, the message two pixels in and seven
+    /// taller than its wrapped text, Ok two pixels in from the right under it, and the
+    /// parent two pixels below Ok; only Ok closes it.
+    #[test]
+    fn popup_message_lays_out_around_its_text() {
+        use super::*;
+        let mut bar = rsage_scenario::templates::ControlBar::default();
+        for (name, rect) in [
+            ("InGamePopupMessageParent", [164, 124, 336, 280]),
+            ("StaticTextMessage", [168, 128, 332, 252]),
+            ("ButtonOk", [272, 256, 332, 276]),
+        ] {
+            bar.windows.push(Window {
+                name: format!("{POPUP_MESSAGE}{name}"),
+                rect,
+                ..Window::default()
+            });
+        }
+        let popup = crate::ingame::Popup {
+            message: "Hold the bridge".into(),
+            at: [50, 25],
+            width: 200,
+            color: [255; 4],
+            pause: true,
+        };
+        let [px, py] = crate::text::pixel();
+        let [parent, message, ok] = popup_rects(&bar, &popup).unwrap();
+        assert_eq!([parent[0], parent[1]], [400.0, 150.0]);
+        assert!((parent[2] - 200.0 * px).abs() < 1e-3);
+        assert!((message[0] - (parent[0] + 2.0 * px)).abs() < 1e-3);
+        assert!((message[2] - 196.0 * px).abs() < 1e-3);
+        assert!((ok[0] + ok[2] - (parent[0] + parent[2] - 2.0 * px)).abs() < 1e-3);
+        assert!((ok[1] - (message[1] + message[3] + 2.0 * py)).abs() < 1e-3);
+        assert!((parent[1] + parent[3] - (ok[1] + ok[3] + 2.0 * py)).abs() < 1e-3);
+        let center = |r: [f32; 4]| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
+        assert_eq!(popup_hit(&bar, &popup, center(ok)), (true, true));
+        assert_eq!(popup_hit(&bar, &popup, center(message)), (false, true));
+        assert_eq!(popup_hit(&bar, &popup, [10.0, 10.0]), (false, false));
     }
     /// Synthetic rectangles: slider dragging clamps at both ends and the modal
     /// consumes clicks outside its controls.
