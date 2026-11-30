@@ -140,7 +140,9 @@ impl World {
     /// the delay counts down.
     pub(super) fn update_spawner(&mut self, index: usize, slot: usize) -> u32 {
         let sleep = self.update_spawn_behavior(index, slot);
-        if let Some((id, queue)) = self.budding_exit(index, slot) {
+        if let Some((id, queue)) = self.budding_exit(index, slot)
+            && self.production.is_some()
+        {
             let q = self.exit_queue(id);
             if super::production::queue_free(q, queue) {
                 q.exit_delay = 0;
@@ -350,6 +352,10 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, center, angle, producer) =
             (o.actor.id, o.actor.player, o.position, o.angle, o.producer);
+        if self.production.is_none() {
+            self.boundary(id, "spawn: exit setup unavailable");
+            return false;
+        }
         if !super::production::queue_free(self.exit_queue(id), queue) {
             return false;
         }
