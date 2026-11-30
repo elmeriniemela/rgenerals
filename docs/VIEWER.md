@@ -481,9 +481,10 @@ height does not change with the stage.
 DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are
 shelf-packed tallest first into one bounded atlas uploaded once; overflow rejects
 explicitly. Selected and moused-over objects draw `Drawable::drawHealthBar`: a 3-pixel
-box 10 above the geometry, twice the summed radii wide (20–150 each, divided by zoom),
-outlined at half colour, green to red with the DAMAGED/REALLY_DAMAGED tint, blue to cyan
-while under construction or disabled. Every drawn, living object healed in the last three
+box 10 above the geometry (a mob nexus's 20 higher, over its members' mean position),
+twice the summed radii wide (20–150 each, divided by zoom), outlined at half colour,
+green to red with the DAMAGED/REALLY_DAMAGED tint, blue to cyan while under
+construction or disabled. Every drawn, living object healed in the last three
 seconds (`ActiveBody::attemptHealing`'s `m_lastHealingTimestamp`; not in the first three
 seconds of play, damaged objects only, never NO_HEAL_ICON or sold ones) draws
 `Drawable::drawHealing`: the StructureHeal or VehicleHeal wrench (else DefaultHeal's cross)

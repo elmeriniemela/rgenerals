@@ -90,6 +90,52 @@ pub fn selection(player: &Playback) -> Vec<u32> {
         .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
         .collect()
 }
+/// `InGameUI::evaluateSoloNexus`: the one MOB_NEXUS of a selection otherwise made of
+/// IGNORED_IN_GUI objects only (an Angry Mob with its members).
+pub fn solo_nexus(player: &Playback) -> Option<u32> {
+    let core = player.world.core();
+    let mut nexus = None;
+    for id in selection(player) {
+        let Some(o) = core.object(id) else { continue };
+        if kind(player, o, "MOB_NEXUS") {
+            if nexus.is_some() {
+                return None;
+            }
+            nexus = Some(id);
+        } else if !kind(player, o, "IGNORED_IN_GUI") {
+            return None;
+        }
+    }
+    nexus
+}
+/// The selection the control bar evaluates: a solo nexus stands for its whole mob
+/// (`getSoloNexusSelectedDrawableID`), and `populateMultiSelect` ignores
+/// IGNORED_IN_GUI objects.
+pub fn bar_selection(player: &Playback) -> Vec<u32> {
+    if let Some(nexus) = solo_nexus(player) {
+        return vec![nexus];
+    }
+    let core = player.world.core();
+    selection(player)
+        .into_iter()
+        .filter(|&id| {
+            core.object(id)
+                .is_some_and(|o| !kind(player, o, "IGNORED_IN_GUI"))
+        })
+        .collect()
+}
+/// MSG_MOUSEOVER_DRAWABLE_HINT's `m_mousedOverDrawableID`: the object under the
+/// cursor, except that a mob member stands for its nexus.
+pub fn moused_over(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<u32> {
+    let Some(Pick::Actor(id)) = pick(view, player, cursor) else {
+        return None;
+    };
+    let core = player.world.core();
+    if kind(player, core.object(id)?, "IGNORED_IN_GUI") {
+        return core.mob_slaver(id);
+    }
+    Some(id)
+}
 fn kind(player: &Playback, o: &Object, kind: &str) -> bool {
     player.templates[o.template].is_kind_of(kind)
 }
@@ -804,7 +850,7 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
 /// The command bar for the selection (`ControlBar::switchToContext`): a structure under
 /// construction offers only its cancel; a group shares OK_FOR_MULTI_SELECT buttons.
 pub fn command_slots(player: &Playback) -> Vec<Slot> {
-    let group = selection(player);
+    let group = bar_selection(player);
     let core = player.world.core();
     let Some(&first) = group.first() else {
         return vec![];
@@ -1335,6 +1381,57 @@ pub fn write_session(session: &serde_json::Value, output: &Path) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use rsage_sim::partition::Shape;
+    /// Source-derived SpawnBehavior::computeAggregateStates and InGameUI's
+    /// evaluateSoloNexus: selecting one Angry Mob member selects the whole mob and
+    /// its nexus, which the control bar then evaluates alone; the nexus's health box
+    /// sits 20 above its members' mean position.
+    #[test]
+    fn stock_angry_mob_selects_together_as_its_nexus() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{
+                "id": 1, "player": 1, "unit": "GLAInfantryAngryMobNexus", "position": [1000.0, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            }],
+            "messages": [{"tick": 60, "player": 1, "message":
+                {"type": "create_selected_group", "new_group": true, "objects": [3]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        while player.world.tick() < 62 {
+            player.single_step();
+        }
+        let mut selected = super::selection(&player);
+        selected.sort();
+        assert_eq!(selected, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(super::solo_nexus(&player), Some(1));
+        assert_eq!(super::bar_selection(&player), [1]);
+        let core = player.world.core();
+        let mut mean = [0.0f32; 3];
+        for id in 2..=6 {
+            let p = core.object(id).unwrap().position;
+            for i in 0..3 {
+                mean[i] += p[i] / 5.0;
+            }
+        }
+        let nexus = core.object(1).unwrap().position;
+        let offset = core.health_box_offset(1);
+        for i in 0..2 {
+            assert!((offset[i] - (mean[i] - nexus[i])).abs() < 1.0, "{offset:?}");
+        }
+        assert!(
+            (offset[2] - (mean[2] - nexus[2]) - 20.0).abs() < 1.0,
+            "{offset:?}"
+        );
+    }
     #[test]
     fn a_ray_enters_the_turned_footprint_box_low_on_its_near_side() {
         // View space (x, height, y): a 40 x 20 box turned 90 degrees spans 20 in x

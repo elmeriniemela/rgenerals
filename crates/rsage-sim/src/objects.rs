@@ -1778,6 +1778,9 @@ pub struct Object {
     hijack: Option<hijack::Hijack>,
     /// MobMemberSlavedUpdate's state.
     mob: Option<mob::Member>,
+    /// `m_healthBoxOffset`: a mob nexus's members' mean position from it.
+    #[serde(default)]
+    health_box_offset: [f32; 3],
     /// DemoTrapUpdate's state.
     demo_trap: demo_trap::DemoTrap,
     /// BattleBusSlowDeathBehavior's first-death and empty-hulk state.
@@ -3772,6 +3775,7 @@ impl World {
             hijacked: false,
             hijack: None,
             mob: None,
+            health_box_offset: [0.0; 3],
             rail: specs.iter().find_map(|m| match &m.data {
                 ModuleData::Railroad { data, .. } => Some(Box::new(railroad::State::new(data))),
                 _ => None,

@@ -290,15 +290,46 @@ impl World {
     }
     /// `SpawnBehavior::computeAggregateStates` (AggregateHealth, every frame): the
     /// nexus and its members share the highest veterancy level, and the nexus's
-    /// health is the members' share of SpawnNumber full-health members.
+    /// health is the members' share of SpawnNumber full-health members. When the
+    /// owner has any member selected, the rest of the mob and the nexus join its
+    /// selection (an added MSG_CREATE_SELECTED_GROUP). The health box sits at the
+    /// members' mean position.
     pub(super) fn aggregate_spawn_states(&mut self, index: usize, slot: usize, number: u32) {
         let o = self.objects[index].as_ref().unwrap();
+        let (id, player, center) = (o.actor.id, o.actor.player, o.position);
         let members: Vec<u32> = o
             .spawn_states
             .get(&slot)
             .map(|s| s.members().to_vec())
             .unwrap_or_default();
+        let selection = self.selection(player);
+        let living: Vec<u32> = members
+            .iter()
+            .copied()
+            .filter(|&m| self.object(m).is_some())
+            .collect();
+        if living.iter().any(|m| selection.contains(m)) {
+            let mut add: Vec<u32> = living
+                .iter()
+                .copied()
+                .filter(|m| !selection.contains(m))
+                .collect();
+            if !selection.contains(&id) {
+                add.push(id);
+            }
+            if !add.is_empty() {
+                self.dispatch(MessageRecord {
+                    tick: self.tick,
+                    player,
+                    message: Message::CreateSelectedGroup {
+                        new_group: false,
+                        objects: add,
+                    },
+                });
+            }
+        }
         let (mut count, mut health, mut max) = (0, 0.0, 0.0);
+        let mut sum = [0.0f32; 3];
         for member in members {
             let Some(mi) = self.index(member) else {
                 continue;
@@ -313,11 +344,18 @@ impl World {
                 self.set_veterancy_level(mi, level, false);
             }
             let m = self.objects[mi].as_ref().unwrap();
+            for (s, p) in sum.iter_mut().zip(m.position) {
+                *s += p;
+            }
             health += m.actor.health;
             max += m.max_health;
             count += 1;
         }
         let o = self.objects[index].as_mut().unwrap();
+        // With no member the mean is undefined; the nexus dies with its last one.
+        if count > 0 {
+            o.health_box_offset = std::array::from_fn(|i| sum[i] / count as f32 - center[i]);
+        }
         // setInitialHealth(percent) of the ImmortalBody's maximum.
         let percent = if count > 0 {
             let perfect = max / count as f32 * number as f32;
@@ -374,5 +412,24 @@ impl World {
                 },
             );
         }
+    }
+}
+
+impl World {
+    /// A mob member's nexus (`MobMemberSlavedUpdate::getSlaverID`).
+    pub fn mob_slaver(&self, id: u32) -> Option<u32> {
+        self.object(id)?.mob?.slaver
+    }
+    /// `Object::getHealthBoxPosition`'s offset: `m_healthBoxOffset`, plus 20 up for a
+    /// MOB_NEXUS ("dear God, I confess my kluge").
+    pub fn health_box_offset(&self, id: u32) -> [f32; 3] {
+        let Some(o) = self.object(id) else {
+            return [0.0; 3];
+        };
+        let mut offset = o.health_box_offset;
+        if self.templates[o.template].is_kind_of("MOB_NEXUS") {
+            offset[2] += 20.0;
+        }
+        offset
     }
 }

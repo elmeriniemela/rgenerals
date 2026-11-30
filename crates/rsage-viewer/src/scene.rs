@@ -208,7 +208,7 @@ enum Context {
     MultiSelect,
 }
 fn context(player: &Playback) -> Context {
-    let group = crate::input::selection(player);
+    let group = crate::input::bar_selection(player);
     match group.as_slice() {
         [] => Context::None,
         &[id] => {
@@ -1379,7 +1379,7 @@ fn build_description(player: &Playback, slot: &Slot) -> (String, String, Option<
         .get(&button.name)
         .cloned()
         .unwrap_or_default();
-    let selected = crate::input::selection(player).first().copied();
+    let selected = crate::input::bar_selection(player).first().copied();
     let local = player.local;
     let upgrades = local.and_then(|p| core.upgrades_of(p));
     let upgrade_buttons = matches!(button.command.as_str(), "PLAYER_UPGRADE" | "OBJECT_UPGRADE");
@@ -2412,14 +2412,22 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         return;
     }
-    let Some(crate::input::Pick::Actor(id)) = crate::input::pick(view, player, hud.cursor) else {
+    let Some(crate::input::Pick::Actor(picked)) = crate::input::pick(view, player, hud.cursor)
+    else {
         return;
     };
     let core = player.world.core();
-    let Some(o) = core.object(id) else { return };
-    if !crate::presentation::visible(player, view, o) {
+    if !core
+        .object(picked)
+        .is_some_and(|o| crate::presentation::visible(player, view, o))
+    {
         return;
     }
+    // A mob member's hint is its nexus's.
+    let Some(id) = crate::input::moused_over(view, player, hud.cursor) else {
+        return;
+    };
+    let Some(o) = core.object(id) else { return };
     let template = &player.templates[o.template].name;
     let Some(name) = player
         .control_bar
@@ -2497,7 +2505,7 @@ fn ending(c: &mut Canvas, hud: &Hud) {
 fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     let mut ids = crate::input::selection(player);
-    if let Some(crate::input::Pick::Actor(id)) = crate::input::pick(view, player, hud.cursor)
+    if let Some(id) = crate::input::moused_over(view, player, hud.cursor)
         && !ids.contains(&id)
     {
         ids.push(id);
@@ -2542,11 +2550,15 @@ fn health_region(player: &Playback, view: &View, id: u32) -> Option<([f32; 2], f
     if player.templates[o.template].is_kind_of("IGNORED_IN_GUI") {
         return None;
     }
-    // getHealthBoxPosition: 10 above the geometry's top.
+    // getHealthBoxPosition: 10 above the geometry's top, moved by the health box
+    // offset (a mob's members' mean position).
     let height = core.object_height(id).unwrap_or(0.0) + 10.0;
-    let center = view
-        .camera
-        .project([o.position[0], o.position[2] + height, o.position[1]])?;
+    let [dx, dy, dz] = core.health_box_offset(id);
+    let center = view.camera.project([
+        o.position[0] + dx,
+        o.position[2] + height + dz,
+        o.position[1] + dy,
+    ])?;
     // getHealthBoxDimensions adds the major and minor radii; widths scale by 1 / zoom.
     let minor = if g.shape == Shape::Box {
         g.minor

@@ -732,9 +732,15 @@ map-placed nexus is due at once (`m_replacementTimes` stores `runtimeProduced`),
 only the exit pacing spreads it out. `onSlaverDamage` makes members go prone only
 through a ProneUpdate, which no stock member has.
 
-Evidence `abilities::gla_angry_mob_follows_and_attacks` and
-`abilities::gla_angry_mob_buds_members_after_its_burst`. Not ported: the shared
-selection and the health box offset.
+The mob selects as one. When the owner has any member selected,
+`computeAggregateStates` adds the other members and the nexus to the selection. A
+pointed-at member's hint and health bar are its nexus's. A selection of one nexus and
+its IGNORED_IN_GUI members shows the nexus's command set (`evaluateSoloNexus`). Other
+multi-selections leave members out.
+
+Evidence `abilities::gla_angry_mob_follows_and_attacks`,
+`abilities::gla_angry_mob_buds_members_after_its_burst` and
+`input::tests::stock_angry_mob_selects_together_as_its_nexus`.
 
 ### Weapon cooldown OCLs
 
