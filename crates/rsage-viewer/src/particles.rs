@@ -325,6 +325,8 @@ pub struct WeaponFx {
     pub speed: f32,
     pub radius: f32,
     pub play_stealthed: bool,
+    /// SuspendFXDelay in frames.
+    pub suspend: u32,
 }
 
 /// One TransitionDamageFX slot (`FXDamageFXListInfo` or `FXDamageParticleSystemInfo`).
@@ -714,6 +716,12 @@ impl Library {
                     }
                     "PlayFXWhenStealthed" => {
                         fx.play_stealthed = matches!(e.value, Value::Bool(true))
+                    }
+                    "SuspendFXDelay" => {
+                        fx.suspend = match e.value {
+                            Value::UInt(v) => v,
+                            _ => 0,
+                        }
                     }
                     "WeaponSpeed" => fx.speed = reals(&e.value).first().copied().unwrap_or(0.0),
                     "AttackRange" => {
@@ -1998,86 +2006,19 @@ impl Particles {
             else {
                 continue;
             };
-            let Some(fx) = lib.weapons.get(weapon) else {
-                continue;
-            };
-            if !scene.reveal
-                && scene.local != Some(o.actor.player)
-                && core.stealthed_undetected(shot.source)
-                && core.disguised_as(shot.source).is_none()
-                && !core.templates()[o.template].is_kind_of("MINE")
-                && !fx.play_stealthed
-            {
-                continue;
+            if let Some(fx) = lib.weapons.get(weapon) {
+                self.fire_fx(scene, fx, shot.source, shot.slot, shot.barrel, shot.target);
             }
-            let level = core
-                .veterancy_of(shot.source)
-                .map_or(0, |(_, l)| usize::from(l).min(3));
-            let (Some(name), Some((m, at))) = (fx.fire[level].as_ref(), scene.object(shot.source))
-            else {
+        }
+        // Weapons fired by name (FireWeaponUpdate, death and damage weapons, the
+        // FireWeapon nugget) play theirs as PRIMARY, unless SuspendFXDelay since the
+        // weapon was made has not passed (`m_suspendFXFrame`).
+        for shot in core.temp_shots() {
+            let Some(fx) = lib.weapons.get(&shot.weapon) else {
                 continue;
             };
-            if let Some(bone) = self
-                .models
-                .fire
-                .get(&(shot.source, shot.slot, shot.barrel))
-                .or_else(|| self.models.fire.get(&(shot.source, shot.slot, 0)))
-            {
-                let m = Matrix::mul(&m, bone);
-                self.fx_context(
-                    name,
-                    m.translation(),
-                    &m,
-                    scene,
-                    None,
-                    FxContext {
-                        secondary: Some(shot.target),
-                        radius: fx.radius,
-                        ..Default::default()
-                    },
-                );
-                self.tracers(name, m.translation(), shot.target, fx.speed);
-            } else {
-                // The fired barrel's bone, carried by the turned turret.
-                let bone = (!self.models.active)
-                    .then(|| lib.fire_bones.get(o.template))
-                    .flatten()
-                    .and_then(|b| {
-                        let list = &b[shot.slot];
-                        list.get(shot.barrel as usize).or(list.first()).copied()
-                    });
-                let bone = bone.map(|p| match lib.turrets.get(o.template).copied().flatten() {
-                    Some(t) => {
-                        let ai = o.ai();
-                        let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
-                        let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
-                        t.apply(p, angle, pitch)
-                    }
-                    None => p,
-                });
-                let pos = match bone {
-                    Some(local) => {
-                        let r = m.rotate_vector(local);
-                        [at[0] + r[0], at[1] + r[1], at[2] + r[2]]
-                    }
-                    None if fx.contact => shot.target,
-                    None => at,
-                };
-                let mut m = m;
-                set_translation(&mut m, pos);
-                self.fx_context(
-                    name,
-                    pos,
-                    &m,
-                    scene,
-                    None,
-                    FxContext {
-                        secondary: Some(shot.target),
-                        radius: fx.radius,
-                        ..Default::default()
-                    },
-                );
-                self.tracers(name, pos, shot.target, fx.speed);
+            if core.tick() >= shot.created + fx.suspend {
+                self.fire_fx(scene, fx, shot.source, 0, 0, shot.target);
             }
         }
         for &(id, at) in core.detonations() {
@@ -2176,6 +2117,82 @@ impl Particles {
                 self.destroy(exhaust);
             }
         }
+    }
+    /// The FireFX part of `fireWeaponTemplate` for one shot of weapon slot `slot`.
+    fn fire_fx(
+        &mut self,
+        scene: &Scene,
+        fx: &WeaponFx,
+        source: u32,
+        slot: usize,
+        barrel: u32,
+        target: [f32; 3],
+    ) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        let Some(o) = core.object(source) else {
+            return;
+        };
+        if !scene.reveal
+            && scene.local != Some(o.actor.player)
+            && core.stealthed_undetected(source)
+            && core.disguised_as(source).is_none()
+            && !core.templates()[o.template].is_kind_of("MINE")
+            && !fx.play_stealthed
+        {
+            return;
+        }
+        let level = core
+            .veterancy_of(source)
+            .map_or(0, |(_, l)| usize::from(l).min(3));
+        let (Some(name), Some((m, at))) = (fx.fire[level].as_ref(), scene.object(source)) else {
+            return;
+        };
+        let context = FxContext {
+            secondary: Some(target),
+            radius: fx.radius,
+            ..Default::default()
+        };
+        if let Some(bone) = self
+            .models
+            .fire
+            .get(&(source, slot, barrel))
+            .or_else(|| self.models.fire.get(&(source, slot, 0)))
+        {
+            let m = Matrix::mul(&m, bone);
+            self.fx_context(name, m.translation(), &m, scene, None, context);
+            self.tracers(name, m.translation(), target, fx.speed);
+            return;
+        }
+        // The fired barrel's bone, carried by the turned turret.
+        let bone = (!self.models.active)
+            .then(|| lib.fire_bones.get(o.template))
+            .flatten()
+            .and_then(|b| {
+                let list = &b[slot];
+                list.get(barrel as usize).or(list.first()).copied()
+            });
+        let bone = bone.map(|p| match lib.turrets.get(o.template).copied().flatten() {
+            Some(t) => {
+                let ai = o.ai();
+                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
+                t.apply(p, angle, pitch)
+            }
+            None => p,
+        });
+        let pos = match bone {
+            Some(local) => {
+                let r = m.rotate_vector(local);
+                [at[0] + r[0], at[1] + r[1], at[2] + r[2]]
+            }
+            None if fx.contact => target,
+            None => at,
+        };
+        let mut m = m;
+        set_translation(&mut m, pos);
+        self.fx_context(name, pos, &m, scene, None, context);
+        self.tracers(name, pos, target, fx.speed);
     }
     /// `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step
     /// transitions: the old state's systems go, and a worse state plays its FX lists
@@ -3764,6 +3781,67 @@ mod tests {
             }
         }
         assert!(longest >= 3, "{longest}");
+    }
+
+    /// Local integration: weapons fired by name play their FireFX. A poison field's
+    /// FireWeaponUpdate shows its cloud at once; the nuke's radiation field holds
+    /// its FX for SuspendFXDelay (10 s) after it is made.
+    #[test]
+    fn stock_field_weapons_play_fire_fx_after_suspend_delay() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "PoisonFieldLarge", 500.0),
+                object(2, "NukeRadiationFieldWeapon", 900.0),
+                // The fields have no vision; FX under the shroud do not play.
+                object(3, "AmericaPatriotBattery", 560.0),
+                object(4, "AmericaPatriotBattery", 960.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        assert_eq!(lib.weapons["NukeRadiationFieldWeapon"].suspend, 300);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let radiation = |p: &crate::playback::Playback| {
+            let ps = p.particles.as_ref().unwrap();
+            ps.systems
+                .iter()
+                .any(|s| s.template.name == "RadiationFieldLarge")
+        };
+        let poison = |p: &crate::playback::Playback| {
+            let ps = p.particles.as_ref().unwrap();
+            ps.systems
+                .iter()
+                .any(|s| s.template.name.contains("Poison"))
+        };
+        let mut poisoned = false;
+        while player.world.tick() < 290 {
+            player.single_step();
+            poisoned |= poison(&player);
+            assert!(!radiation(&player), "tick {}", player.world.tick());
+        }
+        assert!(poisoned, "the poison cloud plays without a suspend delay");
+        let mut radiated = false;
+        while player.world.tick() < 360 {
+            player.single_step();
+            radiated |= radiation(&player);
+        }
+        assert!(radiated);
     }
 
     /// Local integration: a flashbang clears the bunker, then the projectile's

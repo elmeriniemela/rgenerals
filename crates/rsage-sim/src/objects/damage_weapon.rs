@@ -102,7 +102,8 @@ impl World {
         } else {
             clocks.ready[k] = tick + w.delay_frames;
         }
-        self.fire_temp_weapon(name, id, position);
+        let made = clocks.created;
+        self.fire_temp_weapon_made(name, id, position, made);
     }
     fn damage_weapons_active(&self, index: usize, data: &Data) -> bool {
         self.death_weapon_active(index, data.starts_active, &data.trigger)

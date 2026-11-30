@@ -794,8 +794,15 @@ Evidence: `particles::ropes::tests`. The lines are camera-facing ribbons, not
 Line3DClass boxes. W3DTracerDraw is the FXList Tracer above. W3DDebrisDraw draws its
 model; its OCL AnimationSet clips (riders thrown off bikes and Technicals) are not
 played, and neither is FXFinal.
-Not ported: SuspendFXDelay (the stock toxin weapon),
-and textures missing from the install. Visual equivalence still requires user
+Weapons fired by name also play their FireFX as PRIMARY, at a fire bone or the firing
+object. These are FireWeaponUpdate's poison and radiation fields, death and damage
+weapons, and the FireWeapon nugget. Each weapon skips its FireFX until SuspendFXDelay
+after the Weapon was made (`m_suspendFXFrame`). A module's own weapon is made with
+its object, and other weapons are made as they fire. The nuke's radiation field is
+the only stock weapon with SuspendFXDelay, so its cloud appears after ten seconds.
+Like every FX, these clouds do not play under the shroud
+(`particles::tests::stock_field_weapons_play_fire_fx_after_suspend_delay`).
+Textures missing from the install draw nothing. Visual equivalence still requires user
 play-testing; headless tests do not assess the rendered appearance.
 
 Evidence is source-derived and local integration. The synthetic tracer test checks

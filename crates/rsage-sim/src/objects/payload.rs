@@ -1438,9 +1438,25 @@ impl World {
     /// `WeaponStore::createAndFireTempWeapon`, run after the frame's updates: dying
     /// objects call it from callbacks that cannot deal damage themselves.
     pub(super) fn fire_temp_weapon(&mut self, weapon: &str, source: u32, position: [f32; 3]) {
+        self.fire_temp_weapon_made(weapon, source, position, self.tick);
+    }
+    /// `fire_temp_weapon` with a Weapon made at frame `made` (a module's own weapon).
+    pub(super) fn fire_temp_weapon_made(
+        &mut self,
+        weapon: &str,
+        source: u32,
+        position: [f32; 3],
+        made: u32,
+    ) {
         let Some(player) = self.object(source).map(|o| o.actor.player) else {
             return;
         };
+        self.temp_shots.push(TempShot {
+            weapon: weapon.to_owned(),
+            source,
+            target: position,
+            created: made,
+        });
         self.fire_ocl(weapon, source);
         self.pending_blasts.push(PendingBlast {
             weapon: weapon.to_owned(),
@@ -1458,6 +1474,12 @@ impl World {
         ) else {
             return;
         };
+        self.temp_shots.push(TempShot {
+            weapon: weapon.to_owned(),
+            source,
+            target: position,
+            created: self.tick,
+        });
         self.fire_ocl(weapon, source);
         self.pending_blasts.push(PendingBlast {
             weapon: weapon.to_owned(),
@@ -1542,7 +1564,9 @@ impl World {
         let Some(w) = self.retained.temp_weapons.get(weapon).cloned() else {
             return SLEEP_FOREVER;
         };
-        self.fire_temp_weapon(weapon, id, position);
+        // FireWeaponUpdate's Weapon is made with the module.
+        let made = self.objects[index].as_ref().unwrap().born;
+        self.fire_temp_weapon_made(weapon, id, position, made);
         if w.clip_size > 1 {
             w.delay_frames.max(1)
         } else {

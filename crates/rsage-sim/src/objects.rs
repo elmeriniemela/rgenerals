@@ -1692,6 +1692,9 @@ pub struct Object {
     /// ActiveBody `m_lastHealingTimestamp` (0xFFFFFFFF until healed): the frame of the
     /// last `attemptHealing` that added health, which the healing icon reads.
     last_healing_frame: u32,
+    /// The frame the object was made.
+    #[serde(default)]
+    born: u32,
     /// SpecialPowerCompletionDie::setCreator: set once (None: not yet set).
     #[serde(with = "crate::nested_option")]
     power_creator: Option<Option<u32>>,
@@ -2367,6 +2370,15 @@ pub struct Sounding {
     /// landing state's zSlop 0.25).
     pub landing: Option<bool>,
 }
+/// A weapon fired by name: which, by whom, at where, and when the Weapon was made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TempShot {
+    pub weapon: String,
+    pub source: u32,
+    pub target: [f32; 3],
+    /// The frame the Weapon was made (`m_suspendFXFrame` less SuspendFXDelay).
+    pub created: u32,
+}
 /// One `fireWeaponTemplate` call: who fired which slot at where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
@@ -2442,6 +2454,9 @@ pub struct World {
     /// This frame's weapon shots, for the client's FireFX.
     #[serde(skip)]
     shots: Vec<Shot>,
+    /// The weapons fired by name this frame, for their FireFX.
+    #[serde(skip)]
+    temp_shots: Vec<TempShot>,
     /// This frame's client feedback started by logic code (sounds, EVA).
     #[serde(skip)]
     notices: Vec<Notice>,
@@ -3406,6 +3421,7 @@ impl World {
             projectiles: None,
             effects: vec![],
             shots: vec![],
+            temp_shots: vec![],
             notices: vec![],
             transitions: vec![],
             veterancy: None,
@@ -3696,6 +3712,7 @@ impl World {
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
             last_healing_frame: u32::MAX,
+            born: self.tick,
             power_creator: None,
             sold: false,
             healer: None,
@@ -6958,6 +6975,7 @@ impl World {
         }
         self.effects.clear();
         self.shots.clear();
+        self.temp_shots.clear();
         self.notices.clear();
         self.transitions.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
@@ -8689,6 +8707,10 @@ impl World {
     /// The weapon shots fired this frame.
     pub fn shots(&self) -> &[Shot] {
         &self.shots
+    }
+    /// The weapons fired by name this frame.
+    pub fn temp_shots(&self) -> &[TempShot] {
+        &self.temp_shots
     }
     /// The client feedback the logic started this frame.
     pub fn notices(&self) -> &[Notice] {
