@@ -1142,6 +1142,9 @@ pub struct DrawTruck {
     pub rotation: f32,
     /// `PowerslideRotationAddition`.
     pub powerslide_rotation: f32,
+    /// W3DPoliceCarDraw: the flashing lights' clip and dynamic light.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub police: bool,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

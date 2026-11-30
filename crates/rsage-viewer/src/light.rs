@@ -61,6 +61,8 @@ pub struct Light {
     cur_increase: u32,
     decay: u32,
     cur_decay: u32,
+    /// The drawable whose module keeps this light (W3DPoliceCarDraw's `m_light`).
+    owner: Option<u32>,
 }
 impl Light {
     /// `W3DDynamicLight::On_Frame_Update`, with decay of both range and color.
@@ -111,6 +113,7 @@ impl Lights {
             cur_increase: pulse.increase,
             decay: pulse.decrease,
             cur_decay: pulse.decrease,
+            owner: None,
         };
         // getADynamicLight reuses the first disabled light, else adds one.
         match self.list.iter_mut().find(|l| !l.enabled) {
@@ -122,6 +125,53 @@ impl Lights {
                 };
             }
             None => self.list.insert(0, light),
+        }
+    }
+    /// A drawable's own light, made on first use (`getADynamicLight`) and set each
+    /// draw: position, color and far attenuation range, never decaying.
+    pub fn own(&mut self, owner: u32, at: [f32; 3], color: [f32; 3], range: [f32; 2]) {
+        let light = Light {
+            position: at,
+            color,
+            start: range[0],
+            end: range[1],
+            enabled: true,
+            prior_enabled: false,
+            target_color: color,
+            target_end: range[1],
+            increase: 0,
+            cur_increase: 0,
+            decay: 0,
+            cur_decay: 0,
+            owner: Some(owner),
+        };
+        if let Some(l) = self.list.iter_mut().find(|l| l.owner == Some(owner)) {
+            *l = Light {
+                prior_enabled: l.prior_enabled,
+                ..light
+            };
+            return;
+        }
+        match self.list.iter_mut().find(|l| !l.enabled) {
+            Some(slot) => {
+                let prior = slot.prior_enabled;
+                *slot = Light {
+                    prior_enabled: prior,
+                    ..light
+                };
+            }
+            None => self.list.insert(0, light),
+        }
+    }
+    /// The owning module went (`~W3DPoliceCarDraw`): its light fades over five
+    /// frames (`setFrameFade(0, 5)`, decaying range and color) and is free again.
+    pub fn release(&mut self, keep: impl Fn(u32) -> bool) {
+        for l in &mut self.list {
+            if l.owner.is_some_and(|o| !keep(o)) {
+                l.owner = None;
+                l.decay = 5;
+                l.cur_decay = 5;
+            }
         }
     }
     /// One client frame: every light's On_Frame_Update, then the terrain's selection

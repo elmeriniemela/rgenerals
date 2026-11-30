@@ -7076,6 +7076,77 @@ mod installed_team_preparation {
         aircraft_powers_deliver(player, center);
     }
 
+    /// Local integration with source-derived W3DPoliceCarDraw: the police car's
+    /// CVPoliceCar clip is held at m_curFrame, which advances a quarter frame per draw
+    /// and wraps. A dynamic light eight units above the car follows its colors over
+    /// a 3..20 far attenuation range and fades over five frames once the car is gone.
+    #[test]
+    fn stock_police_car_flashes_its_light() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "PoliceCar", "position": [500.0, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        let lib = std::sync::Arc::new(crate::particles::Library::load(
+            &catalog,
+            &prepared.templates,
+            vfs,
+        ));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(crate::particles::Particles::new(lib));
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/cvpolicecar.w3d").unwrap();
+        let plan = crate::model::prepare(&model);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: "PoliceCar".into(),
+            model,
+            plan,
+            anim: None,
+        });
+        super::attach_model_states(vfs, &mut player, &mut view);
+        let mut last: Option<f32> = None;
+        let mut wrapped = false;
+        for _ in 0..200 {
+            player.single_step();
+            let binding = player.binding("PoliceCar").unwrap();
+            let track = &binding.tracks[0];
+            let (frame, color) = track.police.unwrap();
+            assert_eq!(track.frame, frame);
+            assert_eq!(color, crate::draw_state::police_color(frame));
+            if let Some(l) = last {
+                if frame < l {
+                    wrapped = true;
+                    assert_eq!(frame, 0.0);
+                } else {
+                    assert!((frame - l - 0.25).abs() < 1e-5);
+                }
+            }
+            last = Some(frame);
+            let lights = &player.particles.as_ref().unwrap().lights.list;
+            let p = player.world.core().object(1).unwrap().position;
+            let light = lights
+                .iter()
+                .find(|l| l.position == [p[0], p[1], p[2] + 8.0])
+                .expect("the police light");
+            assert_eq!((light.start, light.end, light.color), (3.0, 20.0, color));
+        }
+        assert!(wrapped, "the clip wraps");
+        assert_eq!(crate::draw_state::police_color(10.0), [0.0, 0.0, 1.0]);
+        assert_eq!(crate::draw_state::police_color(4.0), [1.0, 0.0, 0.0]);
+    }
     /// Local integration with source-derived W3DModelDraw::adjustTransformMtx: the
     /// Technical's gunner module (AttachToBoneInAnotherModule = Dum_Turret) draws at
     /// the truck's pristine Dum_Turret bone, runs its own condition states (20Cal

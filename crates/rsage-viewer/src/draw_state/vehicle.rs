@@ -470,6 +470,7 @@ mod tests {
             ],
             rotation: 0.2,
             powerslide_rotation: 0.5,
+            police: false,
         }))
     }
     fn moving(speed: f32, turning: i32) -> Motion {

@@ -383,7 +383,15 @@ truck's tires and systems with drive-only tread scrolling:
 - every TREADS mesh is a middle tread;
 - its tires do not reverse when backing up;
 - its mid tires never spin;
-- tread debris is compiled out. The chassis pitch, roll and height are the
+- tread debris is compiled out.
+
+A civilian police car's W3DPoliceCarDraw holds its clip at `m_curFrame`. That frame
+starts at a client-random 0..10 and advances a quarter frame per draw, wrapping at
+the clip's end. An owned dynamic light eight above the car takes the frame's color
+over a 3..20 far attenuation range. When the car goes, the light fades over five
+frames. The original's ambient is half its diffuse; rsage's lights have one color
+(`installed_team_preparation::stock_police_car_flashes_its_light`, local
+integration). The chassis pitch, roll and height are the
 [client physics xform](VIEWER.md#playing). CabBone and TrailerBone (no USA truck has
 them) are not ported. Source-derived synthetic `draw_state::vehicle::tests` and
 `sounds::tests::truck_landing_and_powerslide_sounds`, and stock-data headless

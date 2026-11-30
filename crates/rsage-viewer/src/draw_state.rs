@@ -67,6 +67,8 @@ pub struct Track {
     matched: Option<(Vec<String>, Option<usize>)>,
     /// W3DDebrisDraw's state of an animated debris object.
     debris: Option<debris::State>,
+    /// W3DPoliceCarDraw's `m_curFrame` and its light color this frame.
+    pub police: Option<(f32, [f32; 3])>,
     /// The FXFinal this frame's landing plays.
     pub debris_fx: Option<String>,
 }
@@ -99,6 +101,7 @@ impl Track {
             matched: None,
             debris: None,
             debris_fx: None,
+            police: None,
         }
     }
     pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
@@ -832,6 +835,9 @@ impl Binding {
                 let model = self.state(&tracks[at]).map_or("", |s| s.model.as_str());
                 let treads = self.treads(model);
                 tracks[at].step_vehicle(data, vehicles.get(&actor.id), model, treads);
+                if matches!(data, rsage_sim::objects::DrawVehicle::Truck(t) if t.police) {
+                    self.step_police(&mut tracks[at]);
+                }
             }
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
@@ -841,6 +847,46 @@ impl Binding {
         // Mesh instance regions use actor order, even after a deletion or production.
         tracks.sort_by_key(|t| order.get(&t.id));
         self.tracks = tracks;
+    }
+}
+
+impl Binding {
+    /// `W3DPoliceCarDraw::doDrawModule`: the current clip's frame advances a quarter
+    /// frame per draw from a random start and wraps; the light's color follows it.
+    fn step_police(&self, track: &mut Track) {
+        let frames = self.metrics(track).map(|m| m.frames as f32);
+        let (mut frame, _) = track.police.unwrap_or_else(|| {
+            // GameClientRandomValueReal(0, 10).
+            (track.random() as f32 / u32::MAX as f32 * 10.0, [0.0; 3])
+        });
+        if let Some(frames) = frames {
+            frame += 0.25;
+            if frame > frames - 1.0 {
+                frame = 0.0;
+            }
+            // Set_Animation(anim, m_curFrame).
+            track.frame = frame;
+            track.mode = "MANUAL".into();
+        }
+        track.police = Some((frame, police_color(frame)));
+    }
+}
+/// The police light's diffuse color at a clip frame.
+pub fn police_color(f: f32) -> [f32; 3] {
+    if f < 3.0 {
+        [1.0, 0.5, 0.0]
+    } else if f < 6.0 {
+        [1.0, 0.0, 0.0]
+    } else if f < 7.0 {
+        [1.0, 0.5, 0.0]
+    } else if f < 9.0 {
+        [0.5 + (9.0 - f) / 4.0, 0.0, (f - 5.0) / 6.0]
+    } else if f < 12.0 {
+        [0.0, 0.0, 1.0]
+    } else if f <= 14.0 {
+        [(f - 11.0) / 3.0, (f - 11.0) / 3.0, (14.0 - f) / 2.0]
+    } else {
+        [0.0; 3]
     }
 }
 

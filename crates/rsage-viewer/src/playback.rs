@@ -329,6 +329,23 @@ impl Playback {
                 local: self.local,
                 reveal: false,
             };
+            // W3DPoliceCarDraw's light, eight above the drawable. The original's ambient
+            // is half its diffuse; the light model here has one color.
+            let mut police = std::collections::HashSet::new();
+            for (_, binding) in &self.model_states {
+                for t in &binding.tracks {
+                    let (Some((_, color)), Some(o)) = (t.police, self.world.core().object(t.id))
+                    else {
+                        continue;
+                    };
+                    let p = o.position;
+                    particles
+                        .lights
+                        .own(t.id, [p[0], p[1], p[2] + 8.0], color, [3.0, 20.0]);
+                    police.insert(t.id);
+                }
+            }
+            particles.lights.release(|id| police.contains(&id));
             // W3DDebrisDraw: FXFinal at the drawable as it enters FINAL.
             for (_, binding) in &self.model_states {
                 for t in binding.tracks.iter().filter(|t| t.debris_fx.is_some()) {

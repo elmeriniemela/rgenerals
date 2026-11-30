@@ -572,9 +572,15 @@ ReverseAtTransitionTime. From the start, every DelayBetweenDamageFrames it deals
 DamageAmount FLAME damage (BURNED deaths) to everything its current major radius
 reaches (FROM_BOUNDINGSPHERE_2D) that is not more than MaxHeightForDamage above it.
 The radius lives in the update's state, not in the object's partition geometry.
-Evidence `combat::inferno_cannon_volley_starts_a_firestorm`. Not ported: the particle
-systems and their emission radius, the FX list, the scorch mark, the Academy's
-firestorm count and VeterancyFireOCL.
+Evidence `combat::inferno_cannon_volley_starts_a_firestorm`.
+
+When InitialDelay ends, the firestorm starts its ParticleSystem1..16 on the
+ground, ParticleOffsetZ above it, and plays its FXList on the object. Each frame
+the systems' sphere or cylinder emission radius follows the current major
+radius. When the firestorm first turns back it leaves a ScorchSize scorch
+([TERRAIN](TERRAIN.md#trees-and-bushes) owns scorch drawing). Evidence:
+`particles::tests::stock_firestorm_starts_systems_tracks_radius_and_scorches`.
+Not ported: the Academy's firestorm count and VeterancyFireOCL.
 
 ## Special abilities
 

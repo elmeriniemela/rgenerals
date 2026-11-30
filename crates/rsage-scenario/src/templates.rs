@@ -3698,6 +3698,7 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
             ],
             rotation: real("TireRotationMultiplier", 0.0),
             powerslide_rotation: real("PowerslideRotationAddition", 0.0),
+            police: false,
         })
     };
     let tank = || {
@@ -3720,8 +3721,11 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
         }
     };
     match module {
-        "W3DTruckDraw" | "W3DOverlordTruckDraw" | "W3DPoliceCarDraw" => {
-            Some(DrawVehicle::Truck(truck()))
+        "W3DTruckDraw" | "W3DOverlordTruckDraw" => Some(DrawVehicle::Truck(truck())),
+        "W3DPoliceCarDraw" => {
+            let mut t = truck();
+            t.police = true;
+            Some(DrawVehicle::Truck(t))
         }
         "W3DTankDraw" | "W3DOverlordTankDraw" => Some(DrawVehicle::Tank(tank())),
         // MidLeftMidTireBone is not one of its fields.
