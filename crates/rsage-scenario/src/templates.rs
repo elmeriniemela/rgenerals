@@ -3572,7 +3572,19 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
             .and_then(|names| names.get(i))
             .is_some_and(|name| feedback.iter().any(|f| f == name))
     });
+    // parseStaticGameLODLevel's names in StaticGameLODLevel order.
+    let min_lod = fields
+        .iter()
+        .rfind(|f| f.token == "MinLODRequired")
+        .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+        .and_then(|s| {
+            ["LOW", "MEDIUM", "HIGH", "CUSTOM"]
+                .iter()
+                .position(|n| n.eq_ignore_ascii_case(s))
+        })
+        .unwrap_or(0) as u8;
     Ok(DrawData {
+        min_lod,
         projectile_feedback,
         turret: draw_turret(fields),
         animated_particles: crate::factory::boolean(
@@ -3769,6 +3781,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
     Ok(model.map(|model| DrawData {
+        min_lod: 0,
         animations_require_power,
         projectile_feedback,
         recoil,

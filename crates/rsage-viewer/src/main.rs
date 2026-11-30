@@ -1664,6 +1664,12 @@ impl ApplicationHandler for App<'_> {
                     particles.max_particles =
                         Some(self.display_settings.max_particles.max(0) as usize);
                 }
+                let d = self.display_settings;
+                (self.player.tracks).set_detail(
+                    d.track_edges,
+                    d.track_opaque_edges,
+                    d.track_fade_ms,
+                );
                 let p = &mut self.player;
                 let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
                 p.in_game
@@ -6712,6 +6718,12 @@ mod installed_team_preparation {
             .iter()
             .position(|d| d.model.eq_ignore_ascii_case("ABPWRPLANT_A1"))
             .expect("the rods module");
+        // The rods need no static LOD; the build-up scaffold MinLODRequired MEDIUM.
+        assert_eq!(
+            player.control_bar.additional_draws["AmericaPowerPlant"][k].min_lod,
+            0
+        );
+        assert_eq!(player.control_bar.scaffolds["AmericaPowerPlant"].min_lod, 1);
         let key = format!("AmericaPowerPlant:DRAW{k}");
         let state = |player: &crate::playback::Playback, id| {
             let binding = player.binding(&key).unwrap();

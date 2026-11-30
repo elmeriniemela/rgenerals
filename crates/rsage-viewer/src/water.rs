@@ -58,7 +58,8 @@ impl Water {
             feather,
             depth,
             opacity,
-            soft: boolean("GameData", "ShowSoftWaterEdge", true) && depth > 0.0 && opacity > 0.0,
+            // GameLOD's level overrides GameData's ShowSoftWaterEdge (the frame's).
+            soft: depth > 0.0 && opacity > 0.0,
             additive: boolean("WaterTransparency", "AdditiveBlending", false),
             ..Self::default()
         };
@@ -380,7 +381,8 @@ pub struct Gpu {
     river_color: [f32; 4],
     uniform: wgpu::Buffer,
     bind: wgpu::BindGroup,
-    surface: wgpu::RenderPipeline,
+    /// The hard and soft edged surfaces.
+    surface: [wgpu::RenderPipeline; 2],
     reset: wgpu::RenderPipeline,
     shore: wgpu::RenderPipeline,
     shore_vertices: wgpu::Buffer,
@@ -391,6 +393,8 @@ pub struct Gpu {
     color: [f32; 4],
     feather: u32,
     opacity: f32,
+    /// Whether the transparency allows a soft edge, and whether this frame draws it.
+    soft_allowed: bool,
     soft: bool,
 }
 impl Gpu {
@@ -496,16 +500,17 @@ impl Gpu {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let blend = wgpu::BlendState {
+        // W3DWater's soft edge blends by the shoreline's destination alpha.
+        let blend = |soft: bool| wgpu::BlendState {
             color: wgpu::BlendComponent {
-                src_factor: if water.soft {
+                src_factor: if soft {
                     wgpu::BlendFactor::DstAlpha
                 } else {
                     wgpu::BlendFactor::SrcAlpha
                 },
                 dst_factor: if water.additive {
                     wgpu::BlendFactor::One
-                } else if water.soft {
+                } else if soft {
                     wgpu::BlendFactor::OneMinusDstAlpha
                 } else {
                     wgpu::BlendFactor::OneMinusSrcAlpha
@@ -555,15 +560,17 @@ impl Gpu {
                 cache: None,
             })
         };
-        let surface = make(
-            "vs_water",
-            "fs_water",
-            12,
-            &wgpu::vertex_attr_array![0=>Float32x3],
-            Some(blend),
-            wgpu::ColorWrites::COLOR,
-            wgpu::CompareFunction::LessEqual,
-        );
+        let surface = [false, true].map(|soft| {
+            make(
+                "vs_water",
+                "fs_water",
+                12,
+                &wgpu::vertex_attr_array![0=>Float32x3],
+                Some(blend(soft)),
+                wgpu::ColorWrites::COLOR,
+                wgpu::CompareFunction::LessEqual,
+            )
+        });
         // setupJbaWaterShader: _PresetAlphaShader, or the additive preset with SRCALPHA.
         let river = make(
             "vs_river",
@@ -654,12 +661,21 @@ impl Gpu {
             color: water.color,
             feather: water.feather,
             opacity: water.opacity,
+            soft_allowed: water.soft,
             soft: water.soft,
         };
-        out.update(queue, 0, map, flips);
+        out.update(queue, (0, true), map, flips);
         out
     }
-    pub fn update(&mut self, queue: &wgpu::Queue, frame: u32, map: &HeightMap, flips: &[bool]) {
+    /// The frame and m_showSoftWaterEdge.
+    pub fn update(
+        &mut self,
+        queue: &wgpu::Queue,
+        (frame, soft): (u32, bool),
+        map: &HeightMap,
+        flips: &[bool],
+    ) {
+        self.soft = self.soft_allowed && soft;
         if self.count == 0 && self.river_count == 0 {
             return;
         }
@@ -692,7 +708,7 @@ impl Gpu {
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         pass.set_bind_group(1, &self.bind, &[]);
         if self.count != 0 {
-            pass.set_pipeline(&self.surface);
+            pass.set_pipeline(&self.surface[self.soft as usize]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.count, 0, 0..1);

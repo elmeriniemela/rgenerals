@@ -2806,7 +2806,9 @@ pub fn segmented_line(
 /// `W3DParticleSystemManager::doParticles`: each system's particles as camera-facing
 /// quads (PointGroupClass QUADS, rotated by the quantized angle; flat on the ground
 /// when IsGroundAligned) or a STREAK line through them (StreakLineClass, u across the
-/// width). DRAWABLE and SMUDGE systems are not drawn.
+/// width). DRAWABLE and SMUDGE systems are not drawn, nor the systems whose texture
+/// starts with "SMUD", which are the heat effects' screen smudges (W3DSmudgeManager,
+/// not ported, so `m_useHeatEffects` changes nothing).
 pub fn geometry(
     particles: &Particles,
     eye: [f32; 3],
@@ -2822,6 +2824,7 @@ pub fn geometry(
         if s.particles.is_empty()
             || t.shader == Shader::Invalid
             || !matches!(t.kind, Kind::Particle | Kind::Streak | Kind::VolumeParticle)
+            || t.texture.starts_with("SMUD")
         {
             continue;
         }
@@ -4313,6 +4316,15 @@ mod tests {
         assert!(
             (moved - 5.0 * size * 0.1 / 6.0).abs() < 1e-4,
             "{moved} {size}"
+        );
+        // doParticles takes a "SMUD" texture for a heat smudge, never a quad.
+        let mut smudge = ps.systems[0].template.as_ref().clone();
+        smudge.texture = "SMUDGE.tga".into();
+        ps.systems[0].template = Arc::new(smudge);
+        assert!(
+            geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0)
+                .0
+                .is_empty()
         );
     }
 

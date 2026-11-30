@@ -717,13 +717,27 @@ lists the window's size as its only mode, and the anti-aliasing box lists
 The viewer draws by these settings: MaxParticleCount caps new particles, the shadow
 volumes, shadow decals (DoShadow trees included), cloud and light map stages and tree
 sway turn off with theirs, and BuildingOcclusion turns the behind-building markers
-off. Saved only, with no effect yet: gamma (no display gamma ramp), anti-aliasing,
-smooth water edges, heat effects, dynamic LOD, the FPS limit, texture reduction, the
-tank track lengths, build-up scaffolds, and props, which in the original apply to the
-next game's map shrubbery and client-side fluff. Synthetic evidence:
-`scene::tests::video_panel_picks_the_detail_and_advanced_options`,
-`display::tests`; local integration: the stock presets load
-(`installed_team_preparation::quit_menu_diplomacy_and_waypoint_paths`).
+off. A new MaxTankTrackEdges, MaxTankTrackOpaqueEdges or MaxTankTrackFadeDelay clears
+the laid tank tracks and sets their length, opaque part and fade
+(`TerrainTracksRenderObjClassSystem::setDetail`). With extra animations off
+(`m_useDrawModuleLOD`), a building's draw modules whose MinLODRequired is above the
+static level (the stock MEDIUM build-up scaffolds and animated parts) are not drawn at
+Low; the original decides this when a drawable is made, the viewer each frame. Smooth
+water edges switch the standing water between the shoreline's soft destination-alpha
+blend and the plain alpha blend. Particle systems with a `SMUD` texture are the heat
+effects' screen smudges and never draw as quads; the smudge distortion itself is not
+ported, so heat effects change nothing. Saved only, with no effect: gamma (no display
+gamma ramp), anti-aliasing, dynamic LOD, the FPS limit, texture reduction and props;
+map loading keeps the multiplayer settings (trees on, removable fluff on the client)
+where an offline game's startNewGame would skip shrubbery with props off and, at High
+or a Custom level with shadow volumes, create the fluff as logic objects. Synthetic
+evidence: `scene::tests::video_panel_picks_the_detail_and_advanced_options`,
+`display::tests`, `tracks::tests::detail_sets_track_lengths_and_fade` and
+`particles::tests::volume_particles_draw_six_layers_toward_the_camera`; local
+integration: the stock presets load
+(`installed_team_preparation::quit_menu_diplomacy_and_waypoint_paths`) and the power
+plant's scaffold needs MEDIUM
+(`installed_team_preparation::control_rods_extend_after_the_upgrade`).
 
 ## Audio
 

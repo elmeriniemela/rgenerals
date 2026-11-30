@@ -19,6 +19,14 @@ pub enum Detail {
 }
 impl Detail {
     pub const ALL: [Detail; 4] = [Detail::High, Detail::Medium, Detail::Low, Detail::Custom];
+    /// The StaticGameLODLevel.
+    pub fn level(self) -> u8 {
+        [2, 1, 0, 3][self as usize]
+    }
+    /// Whether Drawable's constructor makes a draw module needing `min_lod`.
+    pub fn draws(min_lod: u8, settings: &Settings) -> bool {
+        !settings.draw_module_lod || min_lod <= settings.level
+    }
     /// The entry's `GUI:` label.
     pub fn label(self) -> &'static str {
         ["GUI:High", "GUI:Medium", "GUI:Low", "GUI:Custom"][self as usize]
@@ -135,15 +143,23 @@ pub struct Settings {
     pub texture_reduction: i32,
     /// `m_enableBehindBuildingMarkers`, outside the presets.
     pub behind_building: bool,
+    /// `getStaticLODLevel` (StaticGameLODLevel: LOW 0 .. CUSTOM 3).
+    pub level: u8,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings::from_preset(&Preset::default(), 0, true, true)
+        Settings::from_preset(&Preset::default(), 0, true, true, Detail::High)
     }
 }
 impl Settings {
     /// `applyStaticLODLevel`'s GlobalData writes.
-    fn from_preset(p: &Preset, texture_reduction: i32, trees: bool, behind: bool) -> Self {
+    fn from_preset(
+        p: &Preset,
+        texture_reduction: i32,
+        trees: bool,
+        behind: bool,
+        detail: Detail,
+    ) -> Self {
         Settings {
             max_particles: p.max_particles,
             shadow_volumes: p.shadow_volumes,
@@ -162,6 +178,7 @@ impl Settings {
             trees,
             texture_reduction,
             behind_building: behind,
+            level: detail.level(),
         }
     }
     /// `refreshCustomStaticLODLevel`: the settings as the Custom preset (tree sway
@@ -223,12 +240,13 @@ impl Display {
     /// when memory passed), or the Custom preset's.
     pub fn settings(&self, presets: &Presets) -> Settings {
         match presets.get(self.detail) {
-            Some(p) => Settings::from_preset(p, 0, true, self.behind_building),
+            Some(p) => Settings::from_preset(p, 0, true, self.behind_building, self.detail),
             None => Settings::from_preset(
                 &self.custom,
                 self.custom.texture_reduction,
                 self.custom.trees,
                 self.behind_building,
+                Detail::Custom,
             ),
         }
     }
@@ -273,6 +291,8 @@ mod tests {
         assert!(!s.shadow_volumes && !s.shadow_decals && !s.tree_sway);
         assert!(s.draw_module_lod);
         assert_eq!(s.texture_reduction, 0, "the recommended reduction");
+        // Drawable's constructor: Low drops the MEDIUM draw modules (scaffolds).
+        assert!(Detail::draws(0, &s) && !Detail::draws(1, &s));
         let advanced = Settings {
             max_particles: 1200,
             draw_module_lod: false,
@@ -287,5 +307,14 @@ mod tests {
         assert_eq!(s.max_particles, 1200);
         assert!(s.tree_sway, "borrowed from the extra animations");
         assert!(!s.behind_building);
+        assert!(
+            Detail::draws(1, &s) && Detail::draws(3, &s),
+            "Custom passes them"
+        );
+        let high = Display::default().settings(&Presets([low, low, low]));
+        assert!(
+            high.draw_module_lod && Detail::draws(1, &high),
+            "High passes MEDIUM"
+        );
     }
 }

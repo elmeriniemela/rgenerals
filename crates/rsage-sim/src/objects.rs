@@ -991,6 +991,9 @@ pub struct ModuleSpec {
     #[serde(default)]
     pub helper: bool,
 }
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawData {
@@ -1004,6 +1007,9 @@ pub struct DrawData {
     pub recoil: DrawRecoil,
     #[serde(default)]
     pub animated_particles: bool,
+    /// W3DModelDrawModuleData::m_minLODRequired (StaticGameLODLevel, LOW = 0).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub min_lod: u8,
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
@@ -1109,6 +1115,7 @@ impl Default for DrawData {
             projectile_feedback: [false; 3],
             recoil: DrawRecoil::default(),
             animated_particles: false,
+            min_lod: 0,
             model: String::new(),
             primary_animation: None,
             primary_mode: None,

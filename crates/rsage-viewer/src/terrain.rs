@@ -1993,6 +1993,7 @@ impl View {
             props: self.prop_instances(player),
             sky_box: self.sky_box_instance(player),
             water_frame: player.world.tick(),
+            soft_water: self.display.soft_water,
             tracks: &player.tracks,
             // m_useShadowDecals and m_useShadowVolumes.
             decals: if self.display.shadow_decals {
@@ -2750,6 +2751,10 @@ impl View {
             // The scaffold's own state machine selects geometry/poses independently
             // of the body's height offset; retain actor slots for inactive variants.
             for (module_key, binding) in player.variants(&s.key) {
+                // Drawable's constructor skips the draw modules above the static LOD.
+                if !crate::display::Detail::draws(binding.draw.min_lod, &self.display) {
+                    continue;
+                }
                 let Some(track) = binding.tracks.iter().find(|t| t.id == actor.id) else {
                     continue;
                 };
@@ -3122,6 +3127,8 @@ pub struct ModelFrame<'a> {
     /// The sky box around the camera while the scripts draw it.
     sky_box: Vec<Instance>,
     water_frame: u32,
+    /// m_showSoftWaterEdge.
+    soft_water: bool,
     tracks: &'a crate::tracks::Tracks,
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
@@ -4421,6 +4428,7 @@ impl Gpu {
             props,
             sky_box,
             water_frame,
+            soft_water,
             tracks,
             decals,
             volumes,
@@ -4505,7 +4513,8 @@ impl Gpu {
             write_fog(queue, &self.fog_texture, fog);
             self.fog_revision = fog.revision;
         }
-        self.water.update(queue, water_frame, heights, flips);
+        self.water
+            .update(queue, (water_frame, soft_water), heights, flips);
         for (m, instances) in self.props.iter_mut().zip(&props) {
             m.update_instances(queue, instances);
         }

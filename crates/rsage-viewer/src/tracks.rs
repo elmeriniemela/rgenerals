@@ -3,8 +3,9 @@
 use rsage_assets::data::{Catalog, Value};
 use std::collections::HashMap;
 
-/// GameData MaxTerrainTracks and the High StaticGameLOD's MaxTankTrackEdges,
-/// MaxTankTrackOpaqueEdges and MaxTankTrackFadeDelay (ms).
+/// GameData MaxTerrainTracks and the most MaxTankTrackEdges any StaticGameLOD sets (the
+/// draw buffers' size); the High level's MaxTankTrackOpaqueEdges and
+/// MaxTankTrackFadeDelay (ms) until the detail options set them.
 pub const MAX_TRACKS: usize = 100;
 pub const MAX_EDGES: usize = 100;
 const OPAQUE_EDGES: usize = 25;
@@ -48,9 +49,11 @@ pub struct Track {
     have_anchor: bool,
     have_cap: bool,
     airborne: bool,
+    /// The system's m_maxTankTrackEdges when it was bound (the edge ring's size).
+    max: usize,
 }
 impl Track {
-    fn new(texture: &str, width: f32, owner: u32) -> Self {
+    fn new(texture: &str, width: f32, owner: u32, max: usize) -> Self {
         Track {
             texture: texture.to_owned(),
             owner: Some(owner),
@@ -62,7 +65,7 @@ impl Track {
                     time: 0.0,
                     alpha: 0.0,
                 };
-                MAX_EDGES
+                max
             ],
             bottom: 0,
             top: 0,
@@ -72,17 +75,18 @@ impl Track {
             have_anchor: false,
             have_cap: true,
             airborne: false,
+            max,
         }
     }
     /// The shared tail of addEdgeToTrack and addCapEdgeToTrack: a new edge across
     /// the direction from the last anchor, at the terrain's normal, raised 2 units,
     /// with alternating V.
     fn push(&mut self, at: [f32; 3], normal: [f32; 3], time: f32, alpha: f32) {
-        if self.active >= MAX_EDGES {
-            self.bottom = (self.bottom + 1) % MAX_EDGES;
+        if self.active >= self.max {
+            self.bottom = (self.bottom + 1) % self.max;
             self.active -= 1;
         }
-        if self.top >= MAX_EDGES {
+        if self.top >= self.max {
             self.top = 0;
         }
         let mut dir = [at[0] - self.anchor[0], at[1] - self.anchor[1], 0.0];
@@ -154,7 +158,7 @@ impl Track {
         let d = [0, 1, 2].map(|k| at[k] - self.anchor[k]);
         if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < LENGTH * LENGTH {
             let last = if self.top == 0 {
-                MAX_EDGES - 1
+                self.max - 1
             } else {
                 self.top - 1
             };
@@ -176,6 +180,9 @@ pub struct Tracks {
     /// Each tracked object's last position and angle (reactToTransformChange).
     seen: HashMap<u32, ([f32; 3], f32)>,
     pub revision: u32,
+    /// `setDetail`'s MaxTankTrackEdges, MaxTankTrackOpaqueEdges and
+    /// MaxTankTrackFadeDelay (ms); None is the High level's.
+    detail: Option<(usize, usize, f32)>,
 }
 impl Tracks {
     /// TrackMarks per template, with `computeTrackSpacing`'s width: the distance
@@ -230,6 +237,24 @@ impl Tracks {
         self.seen.clear();
         self.revision = self.revision.wrapping_add(1);
     }
+    fn detail(&self) -> (usize, usize, f32) {
+        self.detail.unwrap_or((MAX_EDGES, OPAQUE_EDGES, FADE_DELAY))
+    }
+    /// `TerrainTracksRenderObjClassSystem::setDetail`: a changed detail clears every
+    /// track (`clearTracks`) before the new lengths apply. The edges stay within the
+    /// draw buffers and above the opaque edges.
+    pub fn set_detail(&mut self, edges: i32, opaque: i32, fade_ms: i32) {
+        let edges = (edges.max(2) as usize).min(MAX_EDGES);
+        let detail = (
+            edges,
+            (opaque.max(0) as usize).min(edges - 1),
+            fade_ms.max(1) as f32,
+        );
+        if self.detail() != detail {
+            self.reset();
+            self.detail = Some(detail);
+        }
+    }
     /// One frame (logic frames stand in for render frames; sync time is 1000/30 ms per
     /// frame): bind new tracked drawables (`bindTrack`, while a module is free),
     /// unbind destroyed ones, feed each moved one (`reactToTransformChange`: a cap
@@ -257,7 +282,8 @@ impl Tracks {
             let index = match self.tracks.iter().position(|t| t.owner == Some(id)) {
                 Some(i) => i,
                 None if self.tracks.len() < MAX_TRACKS && !self.seen.contains_key(&id) => {
-                    self.tracks.insert(0, Track::new(&texture, width, id));
+                    let max = self.detail().0;
+                    self.tracks.insert(0, Track::new(&texture, width, id, max));
                     0
                 }
                 None => {
@@ -294,22 +320,23 @@ impl Tracks {
     /// `TerrainTracksRenderObjClassSystem::update`, with its in-loop removal quirk:
     /// a fully faded edge drops the oldest edge while the walk continues.
     fn update(&mut self, time: f32) {
+        let fade_delay = self.detail().2;
         let mut i = 0;
         while i < self.tracks.len() {
             let t = &mut self.tracks[i];
             let (mut k, mut index) = (0, t.bottom);
             let mut released = false;
             while k < t.active {
-                if index >= MAX_EDGES {
+                if index >= t.max {
                     index = 0;
                 }
                 let e = &mut t.edges[index];
-                let fade = (1.0 - (time - e.time) / FADE_DELAY).max(0.0);
+                let fade = (1.0 - (time - e.time) / fade_delay).max(0.0);
                 if e.alpha > 0.0 {
                     e.alpha = fade;
                 }
                 if fade == 0.0 {
-                    t.bottom = (t.bottom + 1) % MAX_EDGES;
+                    t.bottom = (t.bottom + 1) % t.max;
                     t.active -= 1;
                 }
                 if t.active == 0 && t.owner.is_none() {
@@ -331,15 +358,16 @@ impl Tracks {
     /// (vertices: game position, uv, alpha) and per-track (texture, index range).
     pub fn mesh(&self) -> Mesh {
         let (mut v, mut idx, mut draws) = (vec![], vec![], vec![]);
-        let faded = (MAX_EDGES - OPAQUE_EDGES) as f32;
+        let (edges, opaque, _) = self.detail();
+        let faded = (edges - opaque) as f32;
         for t in self.tracks.iter().filter(|t| t.active >= 2) {
             let base = v.len() as u32;
             let start = idx.len() as u32;
             for k in 0..t.active {
-                let e = &t.edges[(t.bottom + k) % MAX_EDGES];
+                let e = &t.edges[(t.bottom + k) % t.max];
                 let mut fade = 1.0;
-                if t.active - 1 - k >= OPAQUE_EDGES {
-                    fade = 1.0 - ((t.active - k) - OPAQUE_EDGES) as f32 / faded;
+                if t.active - 1 - k >= opaque {
+                    fade = 1.0 - ((t.active - k) - opaque) as f32 / faded;
                 }
                 fade *= e.alpha;
                 let a = ((fade * 255.0) as i32) as f32 / 255.0;
@@ -367,7 +395,7 @@ mod tests {
     /// with alternating V; the first two are transparent restarts.
     #[test]
     fn track_edges_follow_the_path_every_cell_across_its_width() {
-        let mut t = Track::new("extnktrack.tga", 20.0, 1);
+        let mut t = Track::new("extnktrack.tga", 20.0, 1, MAX_EDGES);
         t.add_edge([0.0, 0.0, 5.0], UP, 0.0);
         assert_eq!(t.active, 0);
         t.add_edge([5.0, 0.0, 5.0], UP, 0.0);
@@ -393,7 +421,7 @@ mod tests {
     #[test]
     fn tracks_cap_fade_drop_and_release() {
         let mut tracks = Tracks::default();
-        let mut t = Track::new("extnktrack.tga", 20.0, 1);
+        let mut t = Track::new("extnktrack.tga", 20.0, 1, MAX_EDGES);
         for x in 0..=40 {
             t.add_edge([x as f32 * 10.0, 0.0, 0.0], UP, 0.0);
         }
@@ -420,6 +448,35 @@ mod tests {
             tracks.update(60000.0);
         }
         assert!(tracks.tracks.is_empty(), "released once faded and unbound");
+    }
+
+    /// Source-derived setDetail: a new detail clears the tracks; the Low level's 30
+    /// edges (15 opaque) keep a track to 30 edges, fading the oldest 15, and its
+    /// 5000 ms delay fades an edge in five seconds.
+    #[test]
+    fn detail_sets_track_lengths_and_fade() {
+        let mut tracks = Tracks::default();
+        tracks
+            .tracks
+            .push(Track::new("extnktrack.tga", 20.0, 1, MAX_EDGES));
+        tracks.set_detail(30, 15, 5000);
+        assert!(tracks.tracks.is_empty(), "clearTracks");
+        let revision = tracks.revision;
+        tracks.set_detail(30, 15, 5000);
+        assert_eq!(tracks.revision, revision, "an unchanged detail keeps them");
+        let max = tracks.detail().0;
+        let mut t = Track::new("extnktrack.tga", 20.0, 1, max);
+        for x in 0..=40 {
+            t.add_edge([x as f32 * 10.0, 0.0, 0.0], UP, 0.0);
+        }
+        assert_eq!(t.active, 30);
+        tracks.tracks.push(t);
+        let (v, ..) = tracks.mesh();
+        // The oldest edge lies 30 - 15 past the opaque ones: 1 - 15 / 15.
+        assert_eq!(v[0].2, 0.0);
+        assert_eq!(v[2 * 29].2, 1.0);
+        tracks.update(2500.0);
+        assert!((tracks.tracks[0].edges[5].alpha - 0.5).abs() < 1e-6);
     }
 
     /// Local integration on Tournament Desert: a Crusader driving east lays EXTnkTrack
