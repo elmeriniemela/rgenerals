@@ -111,6 +111,16 @@ for the active docker. A gatherer or warehouse with boxes is CARRYING
 the docks' animations (evidence `base::chinook_shows_its_cargo_net`). The Worker's
 MOVING clear during DOCKING_BEGINNING is not ported.
 
+A supply warehouse's `SupplyWarehouseCripplingBehavior` cripples its dock when the
+body enters BODY_REALLYDAMAGED (UnitReallyDamagedThreshold, 35% in stock GameData,
+not the 30% its INI comment says) and restores it on leaving. A crippled dock grants
+no entry. `SupplyWarehouseDockUpdate::setDockCrippled` kills the active docker if it
+is inside and not using an airborne locomotor, so a Chinook survives. A truck still
+between approach and enter goes idle and wants to dock again. Each hit holds off
+self-healing for SelfHealSupression (3 s); then it heals SelfHealAmount (5) every
+SelfHealDelay (0.5 s) until whole. Evidence:
+`base::crippled_supply_warehouse_kills_its_docker_and_heals`.
+
 Docks and trucks run in every terrain world ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
 (warehouse) join the existing fields. No gameplay test pins delivery times; the
@@ -125,10 +135,10 @@ Producing Chinooks, including the center's free one-shot spawn, is in
 PRODUCTION; AI gatherer assignment and replacements are in
 [SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: the floating cash text at the center
 (`SupplyCenterDockUpdate`'s `addFloatingText`), stealth grants, the depleted-supplies voice, drawable
-stock displays, dock crippling and sabotage, captured or destroyed centers (their
+stock displays, sabotage, captured or destroyed centers (their
 manager cleanup in the original is undefined), `findClosestByKindOf` order ties.
 Regroup orders use the AI's temporary move state when another task is running, and
-ignore dead trucks. `ImmortalBody` loads as the ported body; its damage floor is unported.
+ignore dead trucks. `ImmortalBody` keeps at least one hit point.
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Oil derrick income

@@ -361,6 +361,12 @@ impl Dock {
         }
         false
     }
+    /// `setDockCrippled`: the docker between enter and exit, with whether it is
+    /// inside, as SupplyWarehouseDockUpdate's override finds it.
+    pub fn set_crippled(&mut self, crippled: bool) -> Option<(u32, bool)> {
+        self.crippled = crippled;
+        (self.active != NONE).then_some((self.active, self.inside))
+    }
     /// DockUpdate::update: grant entry to the first approach that has arrived.
     pub fn update(&mut self) {
         if self.active == NONE && !self.crippled {

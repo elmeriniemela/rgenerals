@@ -948,3 +948,38 @@ fn nuke_silo_missile_destroys_the_target_base() {
         ],
     }));
 }
+
+/// Source-derived SupplyWarehouseCripplingBehavior and SupplyWarehouseDockUpdate: a
+/// shot that takes a supply warehouse below UnitReallyDamagedThreshold cripples its
+/// dock, killing the ground truck inside. It heals SelfHealAmount every SelfHealDelay
+/// once SelfHealSupression has passed since the hit, and above the threshold the dock
+/// lets the supply center's replacement truck in again.
+#[test]
+fn crippled_supply_warehouse_kills_its_docker_and_heals() {
+    play(json!({
+        "money": [[1, 0]],
+        "initial_health": [[2, 40]],
+        "objects": [
+            [1, 1, "ChinaSupplyCenter", [650.0, 800.0, 0.0]],
+            [2, 1000, "SupplyWarehouse", [1000.0, 500.0, 0.0]],
+            [3, 1, "ChinaVehicleSupplyTruck", [800.0, 600.0, 0.0]],
+            [4, 1, "AmericaTankCrusader", [1000.0, 660.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1, 1, {"type": "dock", "target": 2}],
+            [205, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [206, 1, {"type": "do_force_attack_object", "target": 2}],
+            [260, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 220, "object": 3, "see": "The truck is inside the dock", "flags": ["DOCKING", "DOCKING_ACTIVE"]},
+            {"tick": 230, "object": 2, "see": "One shell takes the warehouse to 34%", "health": 340.0},
+            {"tick": 230, "object": 3, "see": "Crippling kills the truck inside", "dead": true},
+            {"tick": 310, "object": 2, "see": "No self-heal within 3 s of the hit", "health": 340.0},
+            {"tick": 400, "object": 2, "see": "Then 5 every half second", "health": 370.0},
+            {"tick": 500, "object": 5, "see": "The healed dock admits the replacement truck", "state": "AI_DOCK", "flags": ["DOCKING", "DOCKING_ACTIVE", "CARRYING"]},
+            {"tick": 500, "object": 2, "see": "The warehouse keeps healing", "health": 405.0},
+        ],
+    }));
+}

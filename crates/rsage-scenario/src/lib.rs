@@ -1324,6 +1324,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Poisoned { .. } => ("PoisonedBehavior", true),
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),
                 ModuleData::AutoDeposit { .. } => ("AutoDepositUpdate", true),
+                ModuleData::WarehouseCrippling { .. } => ("SupplyWarehouseCripplingBehavior", true),
                 ModuleData::Topple { .. } => ("ToppleUpdate", true),
                 ModuleData::StructureCollapse { .. } => ("StructureCollapseUpdate", true),
                 ModuleData::StructureTopple { .. } => ("StructureToppleUpdate", true),

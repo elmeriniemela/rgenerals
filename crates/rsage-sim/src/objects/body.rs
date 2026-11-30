@@ -143,6 +143,7 @@ impl World {
         });
         self.landmark_state_changed(index, new);
         self.overlord_damage_state(index, new);
+        self.warehouse_crippling_state_changed(index, old, new);
         Some(new)
     }
     /// `OverlordContain::onBodyDamageStateChange`: short of rubble, a lone rider (the

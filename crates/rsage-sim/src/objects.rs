@@ -765,6 +765,14 @@ pub enum ModuleData {
     ParkingPlace {
         tag: String,
     },
+    /// SupplyWarehouseCripplingBehavior: `SelfHealSupression` and `SelfHealDelay`
+    /// frames and `SelfHealAmount`.
+    WarehouseCrippling {
+        tag: String,
+        suppression: u32,
+        delay: u32,
+        amount: f32,
+    },
     /// AutoDepositUpdate: `DepositTiming` frames, `DepositAmount`, `InitialCaptureBonus`,
     /// `ActualMoney` and the `UpgradedBoost` (upgrade, amount) pairs.
     AutoDeposit {
@@ -929,6 +937,7 @@ impl ModuleData {
             | Self::AutoFindHealing { tag, .. }
             | Self::SpyVision { tag, .. }
             | Self::AutoDeposit { tag, .. }
+            | Self::WarehouseCrippling { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
             | Self::TechBuilding { tag }
@@ -7304,6 +7313,9 @@ impl World {
                 }
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index, slot),
                 ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
+                ModuleData::WarehouseCrippling { .. } => {
+                    self.update_warehouse_crippling(index, slot)
+                }
                 ModuleData::AutoFindHealing { ref data, .. } => {
                     let data = data.clone();
                     self.update_auto_find_healing(index, &data)
@@ -9885,6 +9897,7 @@ impl World {
         self.helix_damage_state_changed(j, before, maximum);
         // BodyModule onDamage reaches the damage modules (AutoHealBehavior).
         self.auto_heal_on_damage(j);
+        self.warehouse_crippling_on_damage(j);
         if health < before {
             self.landmark_on_damage(j, source, requested, damage_type, death);
             self.damage_weapon_on_damage(j, damage_type, damage);
@@ -10412,6 +10425,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         } => update && free_fall_damage_percent.is_finite() && damage_percent.is_finite(),
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoDeposit { .. } => update,
+        ModuleData::WarehouseCrippling { amount, .. } => update && amount.is_finite(),
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0
         }

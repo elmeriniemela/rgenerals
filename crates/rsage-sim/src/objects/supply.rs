@@ -533,4 +533,99 @@ impl World {
         }
         None
     }
+    /// The SupplyWarehouseCripplingBehavior module slots of an object.
+    fn warehouse_crippling(&self, index: usize) -> Vec<(usize, u32)> {
+        self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, m)| match m {
+                ModuleData::WarehouseCrippling { suppression, .. } => Some((slot, *suppression)),
+                _ => None,
+            })
+            .collect()
+    }
+    /// `SupplyWarehouseCripplingBehavior::onDamage`: any hit holds off the self-heal
+    /// for SelfHealSupression, sleeping until then.
+    pub(super) fn warehouse_crippling_on_damage(&mut self, index: usize) {
+        for (slot, suppression) in self.warehouse_crippling(index) {
+            if let Some(h) = self.module_handle(index, slot) {
+                self.scheduler.set_wake_delay(h, self.tick, suppression);
+            }
+        }
+    }
+    /// `SupplyWarehouseCripplingBehavior::update`: heal SelfHealAmount, again every
+    /// SelfHealDelay until whole.
+    pub(super) fn update_warehouse_crippling(&mut self, index: usize, slot: usize) -> u32 {
+        let ModuleData::WarehouseCrippling { delay, amount, .. } =
+            self.objects[index].as_ref().unwrap().modules[slot]
+        else {
+            unreachable!()
+        };
+        self.heal(index, amount, 0);
+        let o = self.objects[index].as_ref().unwrap();
+        if o.actor.health == o.max_health {
+            return SLEEP_FOREVER;
+        }
+        delay.min(SLEEP_FOREVER)
+    }
+    /// `onBodyDamageStateChange`: entering BODY_REALLYDAMAGED cripples the dock
+    /// (`startCrippledEffects`), leaving it restores it. Crippling kills a docker
+    /// inside unless it uses an airborne locomotor; one still between approach and
+    /// enter goes idle and wants to dock again (SupplyWarehouseDockUpdate).
+    pub(super) fn warehouse_crippling_state_changed(
+        &mut self,
+        index: usize,
+        old: body::BodyDamage,
+        new: body::BodyDamage,
+    ) {
+        use body::BodyDamage::ReallyDamaged;
+        if self.warehouse_crippling(index).is_empty()
+            || (new != ReallyDamaged && old != ReallyDamaged)
+        {
+            return;
+        }
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let crippled = new == ReallyDamaged;
+        let victim = self
+            .hub
+            .borrow_mut()
+            .docks
+            .get_mut(&id)
+            .and_then(|d| d.set_crippled(crippled));
+        let Some((victim, inside)) = victim.filter(|_| crippled) else {
+            return;
+        };
+        let Some(v) = self.index(victim) else {
+            return;
+        };
+        if inside {
+            let airborne = self
+                .mover(v)
+                .is_some_and(|m| m.surfaces & crate::pathfinding::LOCOMOTORSURFACE_AIR != 0);
+            if !airborne {
+                self.kill_object(victim);
+            }
+        } else if self.objects[v]
+            .as_ref()
+            .unwrap()
+            .ai
+            .as_ref()
+            .and_then(Ai::truck)
+            .is_some()
+        {
+            self.idle_object(victim);
+            if let Some(truck) = self.objects[v]
+                .as_mut()
+                .unwrap()
+                .ai
+                .as_mut()
+                .and_then(Ai::truck_mut)
+            {
+                truck.force_wanting = true;
+            }
+        }
+    }
 }

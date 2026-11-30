@@ -2128,6 +2128,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     bounce_velocity: real(fields, "BounceVelocityPercent", 0.3),
                 },
             },
+            "SupplyWarehouseCripplingBehavior" => ModuleData::WarehouseCrippling {
+                tag,
+                suppression: uint(fields, "SelfHealSupression", 0),
+                delay: uint(fields, "SelfHealDelay", 0),
+                amount: real(fields, "SelfHealAmount", 0.0),
+            },
             "AutoDepositUpdate" => ModuleData::AutoDeposit {
                 tag,
                 frames: uint(fields, "DepositTiming", 0),
