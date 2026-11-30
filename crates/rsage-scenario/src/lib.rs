@@ -166,6 +166,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         Some(v) => Some(serde_json::from_value(v)?),
         None => None,
     };
+    // A game without a lobby (single player or the shell map): the players, teams and
+    // scripts of the map's SidesList.
+    let map_sides = header
+        .as_object_mut()
+        .and_then(|o| o.remove("map_sides"))
+        .is_some_and(|v| v == serde_json::Value::Bool(true));
+    if map_sides && skirmish.is_some() {
+        return Err(Error("map_sides and skirmish are exclusive".into()));
+    }
     let mut store = templates::Store::new(vfs)?;
     // GameLogic::startNewGame: the lobby's random sides, colors and start spots.
     let seats = match &skirmish {
@@ -285,6 +294,26 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     gatherers,
                     base_defense,
                 });
+            }
+            team_specs = game.production;
+            triggers = Some((game.triggers, game.waypoints));
+            source.players = Some(game.registry);
+            script_lists = game.lists;
+        } else if map_sides {
+            let map = &source
+                .terrain
+                .as_ref()
+                .ok_or_else(|| Error("map sides need terrain".into()))?
+                .map;
+            let game = players::skirmish(vfs, map, &store, &[])?;
+            if let Some(construction) = &mut source.construction {
+                for &(player, money) in &game.money {
+                    if !construction.players.iter().any(|p| p.player == player) {
+                        construction
+                            .players
+                            .push(rsage_sim::construction::PlayerSetup { player, money });
+                    }
+                }
             }
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));

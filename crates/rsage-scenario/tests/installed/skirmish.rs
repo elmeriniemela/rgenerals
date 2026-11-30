@@ -922,3 +922,20 @@ maps/whiteout/whiteout.map
 maps/winding river/winding river.map
 maps/winter wolf/winter wolf.map
 ";
+
+/// Source-derived GameLogic::startNewGame outside a skirmish (the shell map): no
+/// prepareForMP_or_Skirmish, so the map's sides keep their own teams and script lists,
+/// and each player starts with DefaultStartingCash for lack of a StartMoney.
+#[test]
+fn shell_map_keeps_its_sides_teams_and_scripts() {
+    play(json!({
+        "terrain": {"map": "maps/shellmapmd/shellmapmd.map", "active_boundary": 0},
+        "map_objects": true,
+        "map_sides": true,
+        "expect": [
+            {"tick": 1, "object": 1, "see": "A China tank stays on PlyrChina's team", "player": 1004, "team": "teamPlyrChina", "money": 10000},
+            {"tick": 1, "object": 60, "see": "A GLA rebel keeps its map team", "player": 1003, "team": "GLA_Infantry_Four", "money": 10000},
+            {"tick": 1, "object": 30, "see": "Scenery belongs to the civilian side", "player": 1001, "team": "teamPlyrCivilian"},
+        ],
+    }));
+}

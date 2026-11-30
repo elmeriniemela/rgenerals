@@ -64,6 +64,14 @@ Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `p
 references receive the start qualifier. Runtime objects keep both a
 prototype and a stable instance identity, including garrison ownership restoration.
 
+A scenario with `"map_sides": true` and no lobby is a game without one (single player
+or the shell map). It skips `prepareForMP_or_Skirmish`, so every map side keeps its
+own teams, TeamTemplateInfo data and script list (unqualified), and only the replay
+observer is added before `validateSides`. `PlayerList::newGame` makes the first human
+side the local player. Each player starts with its PlayerTemplate's StartMoney, else
+GameData DefaultStartingCash, plus the side's `playerStartMoney`. There is no
+skirmish victory rule. Evidence: `skirmish::shell_map_keeps_its_sides_teams_and_scripts`.
+
 Lobby slots accept `"team": N`: equal nonnegative teams are allied; omitted or
 negative teams are solo. GameLogic::startNewGame builds each slot's allies/enemies,
 and PlayerList::newGame resolves map-side `playerAllies`/`playerEnemies` by

@@ -1,7 +1,9 @@
-//! Players and teams of a skirmish game, in startNewGame's order:
+//! Players and teams of a game, in startNewGame's order. A skirmish runs
 //! SidesList::prepareForMP_or_Skirmish (keep the civilian side, load
-//! SkirmishScripts.scb when no skirmish side has scripts), one side and default team
-//! per lobby slot plus the replay observer, SidesList::validateSides,
+//! SkirmishScripts.scb when no skirmish side has scripts) and adds one side and default
+//! team per lobby slot; a game without lobby slots (single player or the shell map)
+//! keeps the map's sides, teams and scripts. Then the replay observer,
+//! SidesList::validateSides,
 //! PlayerList::newGame / Player::initFromDict (a skirmish AI takes its skirmish side's
 //! qualified name and teams) and TeamFactory::initFromSides.
 use crate::{Seat as Slot, templates::Store};
@@ -34,6 +36,10 @@ pub struct Skirmish {
     pub triggers: Vec<rsage_sim::triggers::TriggerArea>,
     /// The map's waypoints in TerrainLogic's list order.
     pub waypoints: Vec<rsage_sim::triggers::Waypoint>,
+    /// Without lobby slots, each map player's starting money (Player::initFromDict:
+    /// the PlayerTemplate's StartMoney, else DefaultStartingCash, plus the side's
+    /// playerStartMoney). A skirmish sets the money from its lobby instead.
+    pub money: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +53,7 @@ struct Side {
     list: Option<ScriptSource>,
     allies: String,
     enemies: String,
+    start_money: Option<i32>,
 }
 #[derive(Debug, Clone)]
 struct TeamInfo {
@@ -214,6 +221,7 @@ pub fn skirmish(
         list: (i < sides_list.scripts.len()).then_some(ScriptSource::Map(i)),
         allies: d.ascii("playerAllies").unwrap_or_default().into(),
         enemies: d.ascii("playerEnemies").unwrap_or_default().into(),
+        start_money: d.int("playerStartMoney"),
     };
     let map_list = |s: &Side| match &s.list {
         Some(ScriptSource::Map(i)) => sides_list.scripts.get(*i),
@@ -232,6 +240,7 @@ pub fn skirmish(
         .ok_or_else(|| Error("map SidesList has no neutral side".into()))?;
 
     // prepareForMP_or_Skirmish: every side is a skirmish side; only civilian sides stay.
+    let multiplayer = !slots.is_empty();
     let mut sides: Vec<Side> = sides_list
         .sides
         .iter()
@@ -239,8 +248,11 @@ pub fn skirmish(
         .map(|(i, s)| map_side(i, &s.properties))
         .collect();
     let mut skirmish_sides = sides.clone();
+    if !multiplayer {
+        skirmish_sides.clear();
+    }
     let mut i = 0;
-    while i < sides.len() {
+    while multiplayer && i < sides.len() {
         if sides[i].faction == "FactionCivilian" {
             i += 1;
             continue;
@@ -256,7 +268,7 @@ pub fn skirmish(
         .filter(|s| s.faction != "FactionCivilian")
         .any(|s| map_list(s).is_some_and(has_scripts));
     let mut skirmish_file = None;
-    if !got_scripts {
+    if multiplayer && !got_scripts {
         let file = scripts::decode(&vfs.read("data/scripts/skirmishscripts.scb")?)?;
         skirmish_teams = file
             .teams
@@ -276,8 +288,12 @@ pub fn skirmish(
     }
 
     // startNewGame: a side and singleton default team per occupied slot, then the
-    // replay observer. The map's own teams were cleared.
-    let mut teams: Vec<TeamInfo> = vec![];
+    // replay observer. A skirmish cleared the map's own teams.
+    let mut teams: Vec<TeamInfo> = if multiplayer {
+        vec![]
+    } else {
+        sides_list.teams.iter().map(team_info).collect()
+    };
     let add_team = |teams: &mut Vec<TeamInfo>, owner: &str| {
         teams.push(TeamInfo {
             name: format!("team{owner}"),
@@ -300,6 +316,7 @@ pub fn skirmish(
             list: None,
             allies: String::new(),
             enemies: String::new(),
+            start_money: None,
         });
         add_team(&mut teams, &name);
     }
@@ -314,6 +331,7 @@ pub fn skirmish(
         list: None,
         allies: String::new(),
         enemies: String::new(),
+        start_money: None,
     });
     add_team(&mut teams, "ReplayObserver");
 
@@ -330,6 +348,7 @@ pub fn skirmish(
             list: None,
             allies: String::new(),
             enemies: String::new(),
+            start_money: None,
         });
         add_team(&mut teams, "");
     }
@@ -418,7 +437,8 @@ pub fn skirmish(
             player.difficulty = Default::default();
             // A human player takes the civilian skirmish side's scripts (the first
             // human only: the skirmish side's list is consumed).
-            if let Some(k) = matching(&skirmish_sides, "Civilian")
+            if multiplayer
+                && let Some(k) = matching(&skirmish_sides, "Civilian")
                 && let Some(taken) = skirmish_sides[k].list.take()
             {
                 list = Some(taken);
@@ -609,7 +629,25 @@ pub fn skirmish(
             data
         })
         .collect();
+    let money = if multiplayer {
+        vec![]
+    } else {
+        sides
+            .iter()
+            .filter(|s| !s.name.is_empty())
+            .map(|s| {
+                let template = store.player_template(&s.faction).map_or(0, |(_, _, m)| m);
+                let base = if template == 0 {
+                    store.default_starting_cash()
+                } else {
+                    template
+                };
+                (s.id, base.saturating_add_signed(s.start_money.unwrap_or(0)))
+            })
+            .collect()
+    };
     Ok(Skirmish {
+        money,
         registry,
         production,
         scripts: sources,

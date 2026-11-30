@@ -229,8 +229,9 @@ creation order, so immobile structures become Pathfinder obstacles
 ([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Map units
 move and occupy pathfinder cells like scenario units. Unknown owner teams fall back to
 the neutral default team. Skirmish side relationships follow
-[SCRIPTS](SCRIPTS.md#players-and-teams); standalone map-object worlds require no
-allies/enemies strings and keep map players neutral to every other player.
+[SCRIPTS](SCRIPTS.md#players-and-teams). A standalone map-object world without
+`map_sides` refuses allies/enemies strings and keeps map players neutral to every
+other player.
 Source-derived synthetic evidence: `objects::map_script_disables_and_indestructible_body_survive_restore`.
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the

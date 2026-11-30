@@ -744,6 +744,22 @@ impl Store {
             .last()
             .is_none_or(|e| matches!(e.value, Value::Bool(true)))
     }
+    /// GameData DefaultStartingCash.
+    pub fn default_starting_cash(&self) -> u32 {
+        self.catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "DefaultStartingCash")
+            .last()
+            .and_then(|e| match &e.value {
+                Value::UInt(v) => Some(*v),
+                Value::Int(v) => u32::try_from(*v).ok(),
+                Value::Tokens(t) => t.first()?.parse().ok(),
+                Value::Str(t) => t.parse().ok(),
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
     pub fn unlook_persist(&self) -> u32 {
         self.catalog
             .of_kind("GameData")
