@@ -1,8 +1,8 @@
 //! Client chassis and body motion of locomotor-driven objects (presentation only):
 //! `Drawable::calcPhysicsXform` for the FOUR_WHEELS (`calcPhysicsXformWheels`),
 //! TREADS (`calcPhysicsXformTreads`), HOVER and WINGS
-//! (`calcPhysicsXformHoverOrWings`) appearances, and `applyPhysicsXform`. The
-//! MOTORCYCLE and THRUST appearances (GLA bikes, SCUD wobble) are not ported.
+//! (`calcPhysicsXformHoverOrWings`), MOTORCYCLE (`calcPhysicsXformMotorcycle`) and
+//! THRUST (`calcPhysicsXformThrust`) appearances, and `applyPhysicsXform`.
 use rsage_sim::locomotor::{Appearance, ClientPhysics, Sway as Params};
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
@@ -35,6 +35,9 @@ struct LocoInfo {
     yaw_modulator: f32,
     pitch_modulator: f32,
     wheels: WheelInfo,
+    /// THRUST's `m_yaw` and `m_wobble` (false: 1, rising; true: -1, falling).
+    yaw: f32,
+    wobble_down: bool,
 }
 /// `PhysicsXformInfo`: total pitch, roll, yaw and Z offset.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -119,6 +122,8 @@ fn calc(l: &mut LocoInfo, input: &ClientPhysics, random: &mut u32) -> Xform {
         Appearance::HoverOrWings => hover_or_wings(l, input, &mut x),
         Appearance::Treads => treads(l, input, &mut x, random),
         Appearance::Wheels(w) => wheels(l, input, w, &mut x, random),
+        Appearance::Motorcycle(w) => motorcycle(l, input, w, &mut x, random),
+        Appearance::Thrust => thrust(l, input.sway, &mut x),
     }
     for v in [&mut x.pitch, &mut x.roll, &mut x.yaw, &mut x.z] {
         if v.abs() < 1e-20 {
@@ -294,24 +299,7 @@ fn wheels(
         return;
     }
     let v = input.velocity;
-    let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    let max_speed = input.max_speed;
-    if speed > max_speed / 10.0 {
-        let factor = speed / max_speed;
-        let kick = w.bounce * factor;
-        if l.pitch_rate.abs() < factor * w.bounce / 4.0
-            && l.roll_rate.abs() < factor * w.bounce / 8.0
-        {
-            let (pitch, roll) = match random_int(random, 0, 3) {
-                0 => (-kick, -kick / 2.0),
-                1 => (kick, -kick / 2.0),
-                2 => (-kick, kick / 2.0),
-                _ => (kick, kick / 2.0),
-            };
-            l.pitch_rate += pitch;
-            l.roll_rate += roll;
-        }
-    }
+    bounce(l, input, w, random);
     chassis(l, input, ground, true, x);
     x.z = 0.0;
     let pitch_height = length * (x.pitch - ground.0).sin();
@@ -382,6 +370,187 @@ fn wheels(
     };
     x.z += pitch_height.abs() / divisor;
     x.z += roll_height.abs() / divisor;
+}
+/// The random BounceAmount kick above a tenth of the top speed, scaled by the
+/// speed fraction, while the chassis is nearly still.
+fn bounce(
+    l: &mut LocoInfo,
+    input: &ClientPhysics,
+    w: &rsage_sim::locomotor::Wheels,
+    random: &mut u32,
+) {
+    let v = input.velocity;
+    let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let max_speed = input.max_speed;
+    if speed > max_speed / 10.0 {
+        let factor = speed / max_speed;
+        let kick = w.bounce * factor;
+        if l.pitch_rate.abs() < factor * w.bounce / 4.0
+            && l.roll_rate.abs() < factor * w.bounce / 8.0
+        {
+            let (pitch, roll) = match random_int(random, 0, 3) {
+                0 => (-kick, -kick / 2.0),
+                1 => (kick, -kick / 2.0),
+                2 => (-kick, kick / 2.0),
+                _ => (kick, kick / 2.0),
+            };
+            l.pitch_rate += pitch;
+            l.roll_rate += roll;
+        }
+    }
+}
+/// `calcPhysicsXformMotorcycle`: the wheels xform for one front and one rear wheel.
+/// It differs from FOUR_WHEELS in these ways:
+/// - In the air the chassis keeps animating and levels out toward zero.
+/// - It never halves a rising pitch rate.
+/// - The tires follow the pitch only.
+/// - The airborne Z offset is reset before it is used, and the suspension block
+///   runs in the air too, overriding the rear wheel's extension.
+/// - The roll "clamp" (`> 0.5 && < -0.5`) can never pass, so the drawn roll is zero.
+fn motorcycle(
+    l: &mut LocoInfo,
+    input: &ClientPhysics,
+    w: &rsage_sim::locomotor::Wheels,
+    x: &mut Xform,
+    random: &mut u32,
+) {
+    const WHEEL_SMOOTHNESS: f32 = 10.0;
+    const SPRING_FACTOR: f32 = 0.9;
+    let s = input.sway;
+    let max_extension = w.max_extension;
+    let ground = ground_angles(input, input.normal);
+    let (length, width) = (input.major, input.minor);
+    let airborne = input.airborne;
+    if airborne && w.suspension {
+        // Wheels extend when airborne.
+        let wheel = &mut l.wheels;
+        wheel.frames_airborne = 0;
+        wheel.frames_airborne_counter += 1;
+        let target = if input.height > -max_extension {
+            max_extension
+        } else {
+            0.0
+        };
+        wheel.rear_left += (target - wheel.rear_left) / 2.0;
+        wheel.rear_right = wheel.rear_left;
+    }
+    if !airborne {
+        bounce(l, input, w, random);
+    }
+    // The ground pushes back only when touching it; in the air the chassis levels.
+    let (pitch_to, roll_to) = if airborne { (0.0, 0.0) } else { ground };
+    l.pitch_rate += -s.pitch_stiffness * (l.pitch - pitch_to) + -s.pitch_damping * l.pitch_rate;
+    l.roll_rate += -s.roll_stiffness * (l.roll - roll_to) + -s.roll_damping * l.roll_rate;
+    l.pitch += l.pitch_rate * s.uniform_axial_damping;
+    l.roll += l.roll_rate * s.uniform_axial_damping;
+    l.accel_pitch_rate +=
+        -s.pitch_stiffness * l.accel_pitch + -s.pitch_damping * l.accel_pitch_rate;
+    l.accel_pitch += l.accel_pitch_rate;
+    l.accel_roll_rate += -s.roll_stiffness * l.accel_roll + -s.roll_damping * l.accel_roll_rate;
+    l.accel_roll += l.accel_roll_rate;
+    x.pitch = l.pitch + l.accel_pitch;
+    let unclamped = l.roll + l.accel_roll;
+    #[allow(clippy::impossible_comparisons)]
+    let roll = if unclamped > 0.5 && unclamped < -0.5 {
+        unclamped
+    } else {
+        0.0
+    };
+    x.roll = roll;
+    if input.motive {
+        let ([dx, dy], a) = (input.direction, input.acceleration);
+        l.accel_pitch_rate += -(s.forward_accel * (dx * a[0] + dy * a[1]));
+        l.accel_roll_rate += -(s.lateral_accel * (-dy * a[0] + dx * a[1]));
+    }
+    l.accel_pitch = clamp_pitch(l.accel_pitch, s);
+    l.accel_roll = clamp_pitch(l.accel_roll, s);
+    x.z = 0.0;
+    let pitch_height = length * (x.pitch - ground.0).sin();
+    let roll_height = width * (x.roll - ground.1).sin();
+    if w.suspension {
+        let wheel = &mut l.wheels;
+        wheel.frames_airborne = wheel.frames_airborne_counter;
+        wheel.frames_airborne_counter = 0;
+        let mut angle = match input.turning {
+            -1 => -w.turn_angle,
+            1 => w.turn_angle,
+            _ => 0.0,
+        };
+        if forward_speed_2d(input.velocity, input.direction) < 0.0 {
+            angle = -angle;
+        }
+        wheel.angle += (angle - wheel.angle) / WHEEL_SMOOTHNESS;
+        let (front, rear) = if pitch_height < 0.0 {
+            // The front rises.
+            (
+                SPRING_FACTOR * (pitch_height / 3.0 + pitch_height / 2.0),
+                -pitch_height / 2.0 + pitch_height / 4.0,
+            )
+        } else {
+            // The back rises.
+            (
+                -pitch_height / 4.0 + pitch_height / 2.0,
+                SPRING_FACTOR * (-pitch_height / 2.0 + -pitch_height / 3.0),
+            )
+        };
+        for (left, right, new) in [
+            (&mut wheel.front_left, &mut wheel.front_right, front),
+            (&mut wheel.rear_left, &mut wheel.rear_right, rear),
+        ] {
+            // Going down is damped a bit; going up is immediate.
+            if new < *left {
+                *left += (new - *left) / 2.0;
+            } else {
+                *left = new;
+            }
+            if *left < max_extension {
+                *left = max_extension;
+            }
+            *right = *left;
+        }
+    }
+    let pitch = (x.pitch - ground.0).abs();
+    let divisor = if pitch > PI / 8.0 {
+        ((4.0 * PI / 8.0) + (pitch - PI / 8.0)) / pitch
+    } else {
+        4.0
+    };
+    if !airborne {
+        x.z += pitch_height.abs() / divisor;
+        x.z += roll_height.abs() / divisor;
+    }
+}
+/// `calcPhysicsXformThrust`: pitch and yaw wobble together between ThrustMinWobble
+/// and ThrustMaxWobble by ThrustWobbleRate (half steps near the ends), and the roll
+/// spins by ThrustRoll each frame (the SCUD Storm's missiles).
+fn thrust(l: &mut LocoInfo, s: &Params, x: &mut Xform) {
+    let rate = s.wobble_rate;
+    if rate != 0.0 {
+        let step = if !l.wobble_down {
+            if l.pitch < s.max_wobble - rate * 2.0 {
+                rate
+            } else {
+                rate / 2.0
+            }
+        } else if l.pitch >= s.min_wobble + rate * 2.0 {
+            -rate
+        } else {
+            -rate / 2.0
+        };
+        l.pitch += step;
+        l.yaw += step;
+        if !l.wobble_down && l.pitch >= s.max_wobble {
+            l.wobble_down = true;
+        } else if l.wobble_down && l.pitch <= s.min_wobble {
+            l.wobble_down = false;
+        }
+        x.pitch = l.pitch;
+        x.yaw = l.yaw;
+    }
+    if s.thrust_roll != 0.0 {
+        l.roll += s.thrust_roll;
+        x.roll = l.roll;
+    }
 }
 /// `PhysicsBehavior::getForwardSpeed2D`'s signed component-wise magnitude.
 pub fn forward_speed_2d(v: [f32; 3], dir: [f32; 2]) -> f32 {
@@ -586,6 +755,7 @@ mod tests {
             suspension: true,
             bounce: 0.0,
             max_extension: -2.3,
+            motorcycle: false,
         };
         let mut input = ClientPhysics {
             turning: 1,
@@ -630,6 +800,7 @@ mod tests {
             suspension: false,
             bounce: 0.03,
             max_extension: 0.0,
+            motorcycle: false,
         };
         let mut input = ClientPhysics {
             velocity: [2.0, 0.0, 0.0],
@@ -641,5 +812,83 @@ mod tests {
         input.velocity = [15.0, 0.0, 0.0];
         calc(&mut info, &input, &mut random);
         assert!(info.pitch != 0.0 || info.roll != 0.0);
+    }
+    /// Source-derived calcPhysicsXformMotorcycle: the drawn roll is always zero (the
+    /// impossible roll clamp), the tires follow the pitch only, and in the air the
+    /// chassis levels toward zero with no Z offset.
+    #[test]
+    fn motorcycle_never_rolls_and_levels_in_the_air() {
+        let sway = Params {
+            lateral_accel: 0.5,
+            accel_pitch_limit: 0.5,
+            decel_pitch_limit: 0.5,
+            ..Default::default()
+        };
+        let wheels = Wheels {
+            min_turn_speed: 0.0,
+            pivot: 0.0,
+            can_reverse: false,
+            bounding_radius: 11.0,
+            major_radius: 10.0,
+            turn_angle: 0.1,
+            suspension: true,
+            bounce: 0.0,
+            max_extension: -1.8,
+            motorcycle: true,
+        };
+        let mut input = ClientPhysics {
+            motive: true,
+            acceleration: [0.0, 1.0, 0.0],
+            ..input(&sway, Appearance::Motorcycle(&wheels))
+        };
+        let (mut info, mut random) = (LocoInfo::default(), SEED);
+        info.pitch = -0.2;
+        for _ in 0..3 {
+            let x = calc(&mut info, &input, &mut random);
+            assert_eq!(x.roll, 0.0);
+            assert!(x.z > 0.0);
+        }
+        assert!(info.accel_roll != 0.0, "the lateral reaction still runs");
+        let w = info.wheels;
+        assert!(w.front_left == w.front_right && w.rear_left == w.rear_right);
+        input.airborne = true;
+        input.height = 10.0;
+        let before = (info.pitch, info.wheels.rear_left);
+        let x = calc(&mut info, &input, &mut random);
+        assert_eq!(x.z, 0.0);
+        assert!(
+            info.pitch.abs() < before.0.abs(),
+            "{} {}",
+            info.pitch,
+            before.0
+        );
+        // The suspension block runs in the air too, overriding the extension.
+        assert!(info.wheels.rear_left >= -1.8 && info.wheels.rear_left != before.1);
+        // The airborne counter is read back into frames_airborne the same frame.
+        assert_eq!(info.wheels.frames_airborne, 1);
+        assert_eq!(info.wheels.frames_airborne_counter, 0);
+    }
+    /// Source-derived calcPhysicsXformThrust: ThrustRoll spins the roll every frame,
+    /// and pitch and yaw wobble between ThrustMinWobble and ThrustMaxWobble with half
+    /// steps near the ends.
+    #[test]
+    fn thrust_rolls_and_wobbles() {
+        let sway = Params {
+            thrust_roll: 0.06,
+            wobble_rate: 0.1,
+            min_wobble: -0.2,
+            max_wobble: 0.2,
+            ..Default::default()
+        };
+        let input = input(&sway, Appearance::Thrust);
+        let (mut info, mut random) = (LocoInfo::default(), SEED);
+        let mut pitches = vec![];
+        for frame in 1..=8 {
+            let x = calc(&mut info, &input, &mut random);
+            assert!((x.roll - 0.06 * frame as f32).abs() < 1e-5);
+            assert_eq!(x.pitch, x.yaw);
+            pitches.push((x.pitch * 100.0).round() as i32);
+        }
+        assert_eq!(pitches, [5, 10, 15, 20, 10, 0, -10, -15]);
     }
 }

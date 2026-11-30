@@ -265,8 +265,18 @@ Source-derived synthetic `sway::tests` cover the springs, crush ride-up and drop
 suspension, steering, airborne extension and bounce; local integration
 `humvee_suspension_crusader_chassis_and_state_turret` drives a stock Humvee and
 Crusader across Tournament Desert. The xform moves the model only; bone effects keep
-the logic transform. The MOTORCYCLE and THRUST xforms (GLA bikes and the SCUD Storm
-wobble; no USA locomotor sets ThrustRoll or wobble) are not ported.
+the logic transform.
+
+GLA Combat Bikes use the MOTORCYCLE xform. It is the wheel xform for one front and one
+rear tire, with these quirks of the original:
+- In the air the bike keeps animating and levels toward zero pitch.
+- It draws no airborne lift.
+- The suspension still runs in the air, overriding the rear wheel's extension.
+- The roll clamp can never pass, so a bike never draws a roll.
+
+THRUST locomotors spin by ThrustRoll every frame; only the SCUD Storm's missile sets
+it. Pitch and yaw wobble between ThrustMinWobble and ThrustMaxWobble, which no stock
+locomotor sets (`sway::tests`).
 
 Every further plain W3DModelDraw module
 with a default model draws with its object (building lights, dishes, the power plant's

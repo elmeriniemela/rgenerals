@@ -4242,12 +4242,17 @@ impl World {
         use crate::locomotor::{Appearance, Overlap};
         let locomotor = self.locomotors.get(&id)?;
         let d = locomotor.definition();
-        let appearance = if d.air.is_some() {
+        let appearance = if d.thrust.is_some() {
+            Appearance::Thrust
+        } else if d.air.is_some() {
             Appearance::HoverOrWings
         } else if d.treads {
             Appearance::Treads
         } else {
-            Appearance::Wheels(d.wheels.as_ref()?)
+            match d.wheels.as_ref()? {
+                w if w.motorcycle => Appearance::Motorcycle(w),
+                w => Appearance::Wheels(w),
+            }
         };
         let (_, physics) = self.physics.get(&id)?;
         let o = self.object(id)?;

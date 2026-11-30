@@ -166,6 +166,16 @@ pub struct Sway {
     pub rudder_rate: f32,
     pub elevator_degree: f32,
     pub elevator_rate: f32,
+    /// ThrustRoll, ThrustWobbleRate, ThrustMinWobble and ThrustMaxWobble (plain
+    /// reals per frame) for `calcPhysicsXformThrust`.
+    #[serde(default)]
+    pub thrust_roll: f32,
+    #[serde(default)]
+    pub wobble_rate: f32,
+    #[serde(default)]
+    pub min_wobble: f32,
+    #[serde(default)]
+    pub max_wobble: f32,
 }
 /// The LocomotorTemplate constructor's defaults.
 impl Default for Sway {
@@ -187,6 +197,10 @@ impl Default for Sway {
             rudder_rate: 0.0,
             elevator_degree: 0.0,
             elevator_rate: 0.0,
+            thrust_roll: 0.0,
+            wobble_rate: 0.0,
+            min_wobble: 0.0,
+            max_wobble: 0.0,
         }
     }
 }
@@ -195,7 +209,10 @@ impl Default for Sway {
 pub enum Appearance<'a> {
     HoverOrWings,
     Wheels(&'a Wheels),
+    /// LOCO_MOTORCYCLE: moves as FOUR_WHEELS, draws `calcPhysicsXformMotorcycle`.
+    Motorcycle(&'a Wheels),
     Treads,
+    Thrust,
 }
 /// The object a crusher currently overlaps (`PhysicsBehavior::getCurrentOverlap`),
 /// as `calcPhysicsXformTreads` reads it.
@@ -263,6 +280,9 @@ pub struct Wheels {
     pub bounce: f32,
     #[serde(default)]
     pub max_extension: f32,
+    /// Appearance MOTORCYCLE rather than FOUR_WHEELS.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub motorcycle: bool,
 }
 impl Definition {
     pub fn validate(&self) -> bool {

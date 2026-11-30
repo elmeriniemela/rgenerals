@@ -2030,6 +2030,7 @@ impl Store {
                     suspension: boolean("HasSuspension"),
                     bounce: scalar("BounceAmount", 0.0)?,
                     max_extension: scalar("MaximumWheelExtension", 0.0)?,
+                    motorcycle: appearance == "MOTORCYCLE",
                 })
             } else {
                 None
@@ -2112,6 +2113,10 @@ impl Store {
                     rudder_rate: scalar("RudderCorrectionRate", d.rudder_rate)?,
                     elevator_degree: scalar("ElevatorCorrectionDegree", d.elevator_degree)?,
                     elevator_rate: scalar("ElevatorCorrectionRate", d.elevator_rate)?,
+                    thrust_roll: scalar("ThrustRoll", d.thrust_roll)?,
+                    wobble_rate: scalar("ThrustWobbleRate", d.wobble_rate)?,
+                    min_wobble: scalar("ThrustMinWobble", d.min_wobble)?,
+                    max_wobble: scalar("ThrustMaxWobble", d.max_wobble)?,
                 }
             },
             thrust: if thrust {
