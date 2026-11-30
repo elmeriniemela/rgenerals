@@ -397,7 +397,10 @@ impl World {
                 Effect::ExperienceScalar { add } => {
                     self.objects[index].as_mut().unwrap().experience_scalar += add;
                 }
-                Effect::PowerPlant => self.add_power_bonus(index, 1),
+                Effect::PowerPlant => {
+                    self.add_power_bonus(index, 1);
+                    self.extend_rods(index, true);
+                }
                 Effect::WeaponSet => self.set_weapon_set_flag(
                     index,
                     crate::weapon_set::WEAPONSET_PLAYER_UPGRADE,

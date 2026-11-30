@@ -71,7 +71,7 @@ pub struct ControlBar {
     pub cursors: BTreeMap<String, Vec<Entry>>,
     /// Template name -> auxiliary scaffold draw's complete condition/transition states.
     pub scaffolds: BTreeMap<String, DrawData>,
-    /// Plain auxiliary draw modules other than scaffolds and control rods.
+    /// Plain auxiliary draw modules other than scaffolds.
     pub additional_draws: BTreeMap<String, Vec<DrawData>>,
     /// Template name -> translated `DisplayName`.
     pub names: BTreeMap<String, String>,
@@ -1591,14 +1591,7 @@ impl Store {
                     matches!(&e.value, Value::Block { args, .. }
                     if e.token == "ConditionState" && args.as_slice() == ["PARTIALLY_CONSTRUCTED"])
                 });
-                let rods = fields.iter().any(|e| {
-                    matches!(&e.value, Value::Block { args, .. }
-                    if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"])
-                });
-                if !scaffold
-                    && !rods
-                    && let Ok(draw) = condition_draw(fields)
-                {
+                if !scaffold && let Ok(draw) = condition_draw(fields) {
                     bar.additional_draws
                         .entry(t.name.clone())
                         .or_default()
@@ -3651,7 +3644,6 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
     }
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
-    let attachments = attachments(thing, module);
     Ok(model.map(|model| DrawData {
         animations_require_power,
         projectile_feedback,
@@ -3673,7 +3665,6 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         transitions,
         ignore_conditions,
         dying_animation: dying,
-        attachments,
         supply_bone_prefix,
         vehicle,
         attach_bone,
@@ -3741,86 +3732,6 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
         }
         _ => None,
     }
-}
-/// The other plain W3DModelDraw modules with a default model (not bone-attached ones).
-fn attachments(
-    thing: &rsage_assets::data::ThingTemplate,
-    first: &rsage_assets::data::objects::ModuleInfo,
-) -> Vec<rsage_sim::objects::Attachment> {
-    let model_of = |state: &[Entry], token_name: &str| {
-        state
-            .iter()
-            .filter(|f| f.token == token_name)
-            .find_map(|f| match &f.value {
-                Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-    };
-    // The catalog already applied parseDurationUnsignedInt (frames).
-    let extend = thing
-        .behaviors
-        .iter()
-        .find(|m| m.module.name == "PowerPlantUpdate")
-        .and_then(|m| {
-            m.module
-                .fields
-                .iter()
-                .rev()
-                .find(|f| f.token == "RodsExtendTime")
-        })
-        .and_then(|f| match &f.value {
-            Value::UInt(v) => Some(*v),
-            Value::Int(v) => u32::try_from(*v).ok(),
-            _ => None,
-        })
-        .unwrap_or(0);
-    let trigger = thing
-        .behaviors
-        .iter()
-        .find(|m| m.module.name == "PowerPlantUpgrade")
-        .and_then(|m| model_of(&m.module.fields, "TriggeredBy"));
-    let mut out = vec![];
-    for m in &thing.draws {
-        if std::ptr::eq(m, first)
-            || m.module.name != "W3DModelDraw"
-            || m.module
-                .fields
-                .iter()
-                .any(|f| f.token == "AttachToBoneInAnotherModule")
-        {
-            continue;
-        }
-        // Other plain modules now use complete condition tracks. Keep the existing
-        // specialized PowerPlantUpdate control-rod path until its inputs are ported.
-        if !m.module.fields.iter().any(|e| {
-            matches!(&e.value, Value::Block { args, .. }
-            if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"])
-        }) {
-            continue;
-        }
-        let (mut model, mut upgraded) = (None, None);
-        for e in &m.module.fields {
-            let Value::Block { args, fields } = &e.value else {
-                continue;
-            };
-            if e.token == "DefaultConditionState"
-                || (e.token == "ConditionState" && args.as_slice() == ["NONE"])
-            {
-                model = model_of(fields, "Model");
-            } else if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"] {
-                upgraded = model_of(fields, "Animation").zip(trigger.clone());
-            }
-        }
-        if let Some(model) = model.filter(|m| !m.eq_ignore_ascii_case("None")) {
-            out.push(rsage_sim::objects::Attachment {
-                extend: if upgraded.is_some() { extend } else { 0 },
-                model,
-                upgraded,
-            });
-        }
-    }
-    out
 }
 
 #[cfg(test)]

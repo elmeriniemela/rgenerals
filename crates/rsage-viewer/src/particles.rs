@@ -580,7 +580,6 @@ pub struct Library {
     /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
     pub ignition: Vec<Option<String>>,
     /// Per ThingTemplate index: the upgrade that sets POWER_PLANT_UPGRADED.
-    pub upgraded_by: Vec<Option<String>>,
     /// Per ThingTemplate index: its draw modules with ParticleSysBone systems.
     pub bone_draws: Vec<Vec<BoneDraw>>,
     /// Per ThingTemplate index: its TransitionDamageFX slots in module, slot and
@@ -785,15 +784,6 @@ impl Library {
                         })
                     })
                     .collect()
-            })
-            .collect();
-        lib.upgraded_by = templates
-            .iter()
-            .map(|t| {
-                t.draw
-                    .as_ref()
-                    .and_then(|d| d.attachments.iter().find_map(|a| a.upgraded.clone()))
-                    .map(|(_, upgrade)| upgrade)
             })
             .collect();
         lib.fire_bones = templates
@@ -2286,16 +2276,10 @@ impl Particles {
                 "AWAITING_CONSTRUCTION"
             });
         }
-        if let Some(upgrade) = self
-            .lib
-            .upgraded_by
-            .get(o.template)
-            .and_then(Option::as_ref)
-            && (core.object_has_upgrade(id, upgrade)
-                || core
-                    .upgrades_of(o.actor.player)
-                    .is_some_and(|u| u.completed.contains(upgrade)))
-        {
+        if o.conditions.power_plant_upgrading {
+            flags.push("POWER_PLANT_UPGRADING");
+        }
+        if o.conditions.power_plant_upgraded {
             flags.push("POWER_PLANT_UPGRADED");
         }
         flags

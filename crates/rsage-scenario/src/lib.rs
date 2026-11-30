@@ -1333,6 +1333,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::WeaponBonus { .. } => ("WeaponBonusUpdate", true),
                 ModuleData::Horde { .. } => ("HordeUpdate", true),
                 ModuleData::Overcharge { .. } => ("OverchargeBehavior", true),
+                ModuleData::PowerPlant { .. } => ("PowerPlantUpdate", true),
                 ModuleData::ProjectileStream { .. } => ("ProjectileStreamUpdate", true),
                 ModuleData::Emp { .. } => ("EMPUpdate", true),
                 ModuleData::MissileLauncher { .. } => ("MissileLauncherBuildingUpdate", true),

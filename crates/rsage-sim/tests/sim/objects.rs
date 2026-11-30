@@ -388,7 +388,6 @@ fn draw_data_does_not_change_simulation_identity() {
         primary_finish_between: false,
         moving_animation: None,
         dying_animation: None,
-        attachments: vec![],
         turret: None,
         ..Default::default()
     });

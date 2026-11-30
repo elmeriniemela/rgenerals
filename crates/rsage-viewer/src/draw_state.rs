@@ -643,14 +643,11 @@ impl Binding {
             if self.snow {
                 flags.push("SNOW");
             }
-            if self.draw.attachments.iter().any(|a| {
-                a.upgraded.as_ref().is_some_and(|(_, u)| {
-                    core.object_has_upgrade(actor.id, u)
-                        || core
-                            .upgrades_of(actor.player)
-                            .is_some_and(|p| p.completed.contains(u))
-                })
-            }) {
+            // PowerPlantUpdate::extendRods and update.
+            if object.conditions.power_plant_upgrading {
+                flags.push("POWER_PLANT_UPGRADING");
+            }
+            if object.conditions.power_plant_upgraded {
                 flags.push("POWER_PLANT_UPGRADED");
             }
 

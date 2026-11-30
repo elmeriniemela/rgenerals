@@ -900,17 +900,6 @@ pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPa
     nodes.push(natural);
     Some((points, nodes))
 }
-/// An object or player upgrade (PowerPlantUpgrade's TriggeredBy).
-fn has_upgrade(
-    core: &rsage_sim::objects::World,
-    o: &rsage_sim::objects::Object,
-    upgrade: &str,
-) -> bool {
-    core.object_has_upgrade(o.actor.id, upgrade)
-        || core
-            .upgrades_of(o.actor.player)
-            .is_some_and(|u| u.completed.contains(upgrade))
-}
 pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
     // Other players see a disguised object as its disguise.
     let template = player
@@ -1241,8 +1230,6 @@ pub struct View {
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
     pub reveal: bool,
-    /// The frame each object's drawable took POWER_PLANT_UPGRADING (extendRods).
-    pub rods: std::collections::HashMap<u32, u32>,
     pub static_models: Vec<StaticModel>,
     pub art: crate::ui_art::Art,
     /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
@@ -1315,7 +1302,6 @@ impl View {
             slot_casters: vec![],
             ghosts: Default::default(),
             reveal: false,
-            rods: Default::default(),
             static_models: vec![],
             art: Default::default(),
             radar: None,
@@ -1666,55 +1652,6 @@ impl View {
                 vertices,
             });
         }
-        // PowerPlantUpdate's specialized control-rod render objects.
-        if snapshot.health > 0.0 {
-            for (k, attachment) in core.templates()[o.template]
-                .draw
-                .as_ref()
-                .into_iter()
-                .flat_map(|d| d.attachments.iter())
-                .enumerate()
-            {
-                let upgraded = attachment
-                    .upgraded
-                    .as_ref()
-                    .is_some_and(|(_, u)| has_upgrade(core, o, u));
-                let elapsed = self
-                    .rods
-                    .get(&o.actor.id)
-                    .map_or(u32::MAX, |t| core.tick().saturating_sub(*t));
-                let suffix = match upgraded {
-                    false => String::new(),
-                    true if elapsed < attachment.extend => format!(":UP{elapsed}"),
-                    true => ":UP".into(),
-                };
-                let key = format!("{}:ATTACH{k}{suffix}", snapshot.key);
-                if let Some((slot, model)) = self
-                    .static_models
-                    .iter()
-                    .enumerate()
-                    .find(|(_, m)| m.unit == key)
-                {
-                    let p = snapshot.position;
-                    draws.push(FrozenDraw {
-                        slot: Some(slot),
-                        instance: Instance {
-                            position: [p[0], FOOT + p[2] - snapshot.sink, p[1]],
-                            rotation: view_rotation(snapshot.transform),
-                            color: snapshot.color,
-                            effect_visible: 0.0,
-                            house: snapshot.house,
-                            hidden: 0,
-                            params: [1.0, 0.0, 0.0, -1.0],
-                            environment: [[0.0; 4]; 13],
-                            look: [0.0; 4],
-                            occlusion: [0; 4],
-                        },
-                        vertices: model.plan.vertices.clone(),
-                    });
-                }
-            }
-        }
         draws
     }
     /// Keep live actor indices stable; append frozen regions before the placement pose.
@@ -1827,7 +1764,7 @@ impl View {
         core: &rsage_sim::objects::World,
         health: f32,
         max_health: f32,
-        upgraded: bool,
+        rods: [bool; 2],
         weapon_set_flags: u32,
     ) -> Vec<&'static str> {
         use rsage_sim::objects::body::BodyDamage;
@@ -1844,7 +1781,10 @@ impl View {
         if self.snow() {
             flags.push("SNOW");
         }
-        if upgraded {
+        if rods[0] {
+            flags.push("POWER_PLANT_UPGRADING");
+        }
+        if rods[1] {
             flags.push("POWER_PLANT_UPGRADED");
         }
         // Object::setWeaponSetFlag mirrors each flag into the drawable.
@@ -1868,29 +1808,6 @@ impl View {
     /// The next tick refreshes the fog even if the world is paused (F key, restart).
     pub fn invalidate_fog(&mut self) {
         self.fog.tick = u32::MAX;
-    }
-    /// PowerPlantUpgrade::upgradeImplementation's extendRods: remember when each
-    /// object first shows its upgrade (a restart or a lost upgrade forgets it).
-    fn update_rods(&mut self, player: &crate::playback::Playback) {
-        let core = player.world.core();
-        let now = player.world.tick();
-        let mut seen = std::collections::HashMap::new();
-        for o in core.objects() {
-            let Some(draw) = &player.templates[o.template].draw else {
-                continue;
-            };
-            let upgraded = draw.attachments.iter().any(|a| {
-                a.upgraded
-                    .as_ref()
-                    .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
-            });
-            if upgraded {
-                let id = o.actor.id;
-                let at = self.rods.get(&id).copied().filter(|&t| t <= now);
-                seen.insert(id, at.unwrap_or(now));
-            }
-        }
-        self.rods = seen;
     }
     /// Whether the terrain vertices equal a full resample of the core terrain.
     #[cfg(test)]
@@ -1929,8 +1846,6 @@ impl View {
             .resize(self.static_models.len(), self.pose_epoch);
         self.update_fog(player);
         self.laps.lap("fog");
-        self.update_rods(player);
-        self.laps.lap("rods");
         for vertices in self.frozen_vertices.values_mut() {
             vertices.clear();
         }
@@ -2918,20 +2833,21 @@ impl View {
                     .as_ref()
                     .is_none_or(|units| units.contains(&s.key));
             let draw = draw_of(player, &s.key);
-            let upgraded = ghost.is_none()
-                && draw.is_some_and(|d| {
-                    d.attachments.iter().any(|a| {
-                        a.upgraded
-                            .as_ref()
-                            .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
-                    })
-                });
+            // PowerPlantUpdate's conditions (a ghost keeps none).
+            let rods = if ghost.is_none() {
+                [
+                    o.conditions.power_plant_upgrading,
+                    o.conditions.power_plant_upgraded,
+                ]
+            } else {
+                [false; 2]
+            };
             let weapon_set_flags = if ghost.is_none() {
                 o.weapon_set_flags
             } else {
                 0
             };
-            let mut flags = self.flags(core, s.health, s.max_health, upgraded, weapon_set_flags);
+            let mut flags = self.flags(core, s.health, s.max_health, rods, weapon_set_flags);
             if core.post_collapse(actor.id) {
                 flags.retain(|f| *f != "RUBBLE");
                 flags.push("POST_COLLAPSE");
@@ -3090,37 +3006,6 @@ impl View {
                 &mut instance,
                 std::array::from_fn(|i| flash[i] + disabled[i]),
             );
-            // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
-            // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
-            if !hidden && s.health > 0.0 {
-                let attachments = player.templates[o.template]
-                    .draw
-                    .as_ref()
-                    .map_or(&[][..], |d| d.attachments.as_slice());
-                for (k, a) in attachments.iter().enumerate() {
-                    let upgraded = a
-                        .upgraded
-                        .as_ref()
-                        .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade));
-                    // PowerPlantUpdate: POWER_PLANT_UPGRADING plays the clip from its
-                    // first frame for RodsExtendTime, then POWER_PLANT_UPGRADED holds
-                    // the last frame.
-                    let elapsed = self
-                        .rods
-                        .get(&actor.id)
-                        .map_or(u32::MAX, |&t| player.world.tick().saturating_sub(t));
-                    let suffix = match upgraded {
-                        false => String::new(),
-                        true if elapsed < a.extend => format!(":UP{elapsed}"),
-                        true => ":UP".into(),
-                    };
-                    let key = format!("{}:ATTACH{k}{suffix}", s.key);
-                    if let Some(&slot) = index.get(key.as_str()) {
-                        extra[slot].push(instance);
-                        picks.push(PickSource::of(actor.id, Some(slot), &instance));
-                    }
-                }
-            }
             if primary_actor && !hidden && animated {
                 picks.push(PickSource::of(actor.id, None, &instance));
             }

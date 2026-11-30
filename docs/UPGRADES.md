@@ -118,8 +118,9 @@ and every frame the reactor takes HealthPercentToDrainPerSecond of its maximum h
 as PENALTY damage. Below NotAllowedWhenHealthBelowPercent it switches itself off.
 Stock data gives 0%, so a reactor left on burns down. Disabling the reactor takes the
 bonus away with its production (`onDisabledEdge`), and capture moves it to the new
-owner. Evidence `base::china_reactor_overcharge_adds_power_and_drains_health`. Not
-ported: the extended rods (PowerPlantUpdate), the exhausted message and its radar event.
+owner. Evidence `base::china_reactor_overcharge_adds_power_and_drains_health`. It also
+extends the rods ([MODELS](MODELS.md#condition-models)). Not ported: the exhausted
+message and its radar event.
 
 ## Generals' promotions
 

@@ -1034,15 +1034,13 @@ const DELEGATED: &[&str] = &[
 ];
 
 /// Modules whose original effects are drawable model conditions only:
-/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`), PREORDER (`PreorderCreate`) and
-/// POWER_PLANT_UPGRADING/UPGRADED (`PowerPlantUpdate`; PowerPlantUpgrade gives the power),
+/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`) and PREORDER (`PreorderCreate`),
 /// plus `RadiusDecalUpdate`, which only holds an OCL delivery's target decal, and
 /// `AnimationSteeringUpdate`'s CENTER_TO_LEFT/RIGHT turn conditions.
 const CLIENT_ONLY: &[&str] = &[
     "AnimationSteeringUpdate",
     "RadarUpdate",
     "PreorderCreate",
-    "PowerPlantUpdate",
     "RadiusDecalUpdate",
 ];
 
@@ -2466,6 +2464,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         Some(Value::Flags(v)) if v.iter().any(|f| f == "ALLIES")),
                     spare_own_buildings: boolean(fields, "DoesNotAffectMyOwnBuildings", false),
                 },
+            },
+            "PowerPlantUpdate" => ModuleData::PowerPlant {
+                tag,
+                extend: uint(fields, "RodsExtendTime", 0),
             },
             "OverchargeBehavior" => ModuleData::Overcharge {
                 tag,

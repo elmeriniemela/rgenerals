@@ -1940,41 +1940,6 @@ fn prepare_value(
             }
         }
     }
-    // Further W3DModelDraw modules, bind-posed, posed along their POWER_PLANT_UPGRADING
-    // clip and at its last frame (POWER_PLANT_UPGRADED).
-    for template in player.templates.iter() {
-        let Some(draw) = &template.draw else { continue };
-        for (k, a) in draw.attachments.iter().enumerate() {
-            let key = format!("{}:ATTACH{k}", template.name);
-            let path = format!("art/w3d/{}.w3d", a.model.to_ascii_lowercase());
-            let Ok(model) = rsage_assets::w3d::load(vfs, &path) else {
-                continue;
-            };
-            let plan = model::prepare(&model);
-            // The extend clip's frames (POWER_PLANT_UPGRADING), then its last frame.
-            if let Some((clip, _)) = &a.upgraded {
-                let frames = (0..a.extend).map(|f| (format!("{key}:UP{f}"), Some(f)));
-                for (unit, frame) in frames.chain([(format!("{key}:UP"), None)]) {
-                    if let Some(plan) = posed(vfs, &model, &plan, clip, frame)
-                        && let Ok(copy) = rsage_assets::w3d::load(vfs, &path)
-                    {
-                        view.static_models.push(terrain::StaticModel {
-                            unit,
-                            model: copy,
-                            plan,
-                            anim: None,
-                        });
-                    }
-                }
-            }
-            view.static_models.push(terrain::StaticModel {
-                unit: key,
-                model,
-                plan,
-                anim: None,
-            });
-        }
-    }
     if let Ok(model) = rsage_assets::w3d::load(vfs, "art/w3d/scmnode.w3d") {
         let plan = model::prepare(&model);
         view.static_models.push(terrain::StaticModel {
@@ -3201,7 +3166,6 @@ mod animated_tests {
             primary_finish_between: false,
             moving_animation: None,
             dying_animation: None,
-            attachments: vec![],
             turret: None,
             idle_animation: None,
             damaged_model: None,
@@ -6254,9 +6218,11 @@ mod installed_team_preparation {
         assert_ne!(turrets[0].unwrap().angle_pivot, up);
     }
 
-    /// Stock data: Advanced Control Rods extend the plant's ABPWRPLANT_A1 rods along
-    /// their clip for RodsExtendTime (PowerPlantUpdate's POWER_PLANT_UPGRADING), then
-    /// hold the clip's last frame (POWER_PLANT_UPGRADED).
+    /// Stock data with source-derived PowerPlantUpdate: Advanced Control Rods set
+    /// POWER_PLANT_UPGRADING, whose ABPWRPLANT_A1 clip plays once from its first frame
+    /// (START_FRAME_FIRST) for RodsExtendTime (18 frames); then POWER_PLANT_UPGRADED
+    /// holds the last frame (MANUAL, START_FRAME_LAST). A damaged plant's rods module
+    /// picks its own damaged model.
     #[test]
     fn control_rods_extend_after_the_upgrade() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -6266,12 +6232,16 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let path = root.join(format!("target/viewer-rods-{}.json", std::process::id()));
+        let plant = |id, x| {
+            serde_json::json!({"id":id,"player":1,"unit":"AmericaPowerPlant",
+            "position":[x,600.0,40.0],"module_tags":null,
+            "aim_inputs":{"relative_angle":0.0,"aim_delta":0.0,"preventing_aim":false}})
+        };
         let fixture = serde_json::json!({
             "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
             "seed":1,"tick_limit":1000,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
-            "objects":[{"id":1,"player":1,"unit":"AmericaPowerPlant","position":[600.0,600.0,40.0],
-                "module_tags":null,"aim_inputs":{"relative_angle":0.0,"aim_delta":0.0,"preventing_aim":false}}],
+            "objects":[plant(1, 600.0), plant(2, 800.0)],
             "messages":[
                 {"tick":0,"player":1,"message":{"type":"create_selected_group","new_group":true,"objects":[1]}},
                 {"tick":1,"player":1,"message":{"type":"queue_upgrade","upgrade":"Upgrade_AmericaAdvancedControlRods"}}],
@@ -6279,41 +6249,51 @@ mod installed_team_preparation {
             "expect":[]
         });
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
-        let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        let (mut player, _view) = super::prepare(vfs, &path, false).unwrap();
         std::fs::remove_file(path).unwrap();
-        let slot = |view: &crate::terrain::View, key: &str| {
-            view.static_models.iter().position(|m| m.unit == key)
+        player.world.core_mut().set_initial_health(2, 40).unwrap();
+        let k = player.control_bar.additional_draws["AmericaPowerPlant"]
+            .iter()
+            .position(|d| d.model.eq_ignore_ascii_case("ABPWRPLANT_A1"))
+            .expect("the rods module");
+        let key = format!("AmericaPowerPlant:DRAW{k}");
+        let state = |player: &crate::playback::Playback, id| {
+            let binding = player.binding(&key).unwrap();
+            let track = binding.tracks.iter().find(|t| t.id == id).unwrap();
+            let s = binding.state(track).unwrap();
+            (
+                s.flags[0].join(" "),
+                s.model.to_ascii_uppercase(),
+                track.frame,
+            )
         };
-        let rods = "AmericaPowerPlant:ATTACH0";
-        for key in [
-            rods.to_owned(),
-            format!("{rods}:UP0"),
-            format!("{rods}:UP17"),
-            format!("{rods}:UP"),
-        ] {
-            assert!(slot(&view, &key).is_some(), "{key} is loaded");
-        }
-        let shown = |player: &crate::playback::Playback, view: &crate::terrain::View| {
-            let (_, extra) = view.instances(player, None);
-            view.static_models
-                .iter()
-                .zip(&extra)
-                .find(|(m, i)| m.unit.starts_with(rods) && !i.is_empty())
-                .map(|(m, _)| m.unit.clone())
-        };
-        let mut seen = vec![];
+        let mut seen: Vec<(String, u32)> = vec![];
+        let mut last_frame = 0.0;
         for _ in 0..1000 {
             player.single_step();
-            view.update_actor_poses(&player).unwrap();
-            let key = shown(&player, &view).unwrap();
-            if seen.last() != Some(&key) {
-                seen.push(key);
+            let (flags, model, frame) = state(&player, 1);
+            assert_eq!(model, "ABPWRPLANT_A1");
+            match seen.last_mut() {
+                Some((f, n)) if *f == flags => *n += 1,
+                _ => seen.push((flags.clone(), 1)),
             }
+            if flags == "POWER_PLANT_UPGRADING" {
+                assert!(frame >= last_frame, "the clip plays forward");
+            }
+            last_frame = frame;
+            let (_, damaged, _) = state(&player, 2);
+            assert_eq!(damaged, "ABPWRPLANT_A1D");
         }
-        let frames: Vec<String> = (0..18).map(|f| format!("{rods}:UP{f}")).collect();
-        assert_eq!(seen[0], rods, "retracted before the upgrade");
-        assert_eq!(seen[1..19], frames[..], "the rods extend frame by frame");
-        assert_eq!(seen[19..], [format!("{rods}:UP")], "then stay extended");
+        let names: Vec<&str> = seen.iter().map(|(f, _)| f.as_str()).collect();
+        assert_eq!(
+            names,
+            ["", "POWER_PLANT_UPGRADING", "POWER_PLANT_UPGRADED"],
+            "{seen:?}"
+        );
+        assert_eq!(seen[1].1, 18, "RodsExtendTime");
+        let core = player.world.core();
+        let o = core.object(1).unwrap();
+        assert!(o.conditions.power_plant_upgraded && !o.conditions.power_plant_upgrading);
     }
 
     #[test]

@@ -47,7 +47,7 @@ Three variants stand for modules without their own port:
 - `ClientOnly`: the original effects are client FX, particles or drawable model
   conditions only (`KeepObjectDie`, `TransitionDamageFX` and
   `BoneFXUpdate`/`BoneFXDamage` without OCLs, `RadarUpdate`, `PreorderCreate`,
-  `ObjectWeaponStatusHelper`, `ObjectSMCHelper`, `PowerPlantUpdate`).
+  `ObjectWeaponStatusHelper`, `ObjectSMCHelper`).
 - `Stub`: every other module.
 
 A stub or delegated module is constructed and registered like the original. When

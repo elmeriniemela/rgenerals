@@ -705,6 +705,11 @@ pub enum ModuleData {
         tag: String,
         data: emp::EmpData,
     },
+    /// PowerPlantUpdate: RodsExtendTime in frames.
+    PowerPlant {
+        tag: String,
+        extend: u32,
+    },
     /// OverchargeBehavior.
     Overcharge {
         tag: String,
@@ -905,6 +910,7 @@ impl ModuleData {
             | Self::WeaponBonus { tag, .. }
             | Self::Horde { tag, .. }
             | Self::Overcharge { tag, .. }
+            | Self::PowerPlant { tag, .. }
             | Self::ProjectileStream { tag }
             | Self::Emp { tag, .. }
             | Self::MissileLauncher { tag, .. }
@@ -1023,9 +1029,6 @@ pub struct DrawData {
     /// IgnoreConditionStates: flags cleared before matching.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_conditions: Vec<String>,
-    /// Further W3DModelDraw modules drawn with the object at its transform.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub attachments: Vec<Attachment>,
     /// The default condition state's Turret and TurretPitch bones with
     /// TurretArtAngle and TurretArtPitch (radians).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1107,7 +1110,6 @@ impl Default for DrawData {
             condition_models: vec![],
             transitions: vec![],
             ignore_conditions: vec![],
-            attachments: vec![],
             turret: None,
             supply_bone_prefix: None,
             vehicle: None,
@@ -1276,22 +1278,6 @@ impl DrawTurret {
     pub fn is_none(&self) -> bool {
         self.angle_bone.is_none() && self.pitch_bone.is_none()
     }
-}
-/// A further W3DModelDraw module's default model, and the POWER_PLANT_UPGRADED clip
-/// with the upgrade that sets that condition (PowerPlantUpgrade's TriggeredBy).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Attachment {
-    pub model: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upgraded: Option<(String, String)>,
-    /// PowerPlantUpdate RodsExtendTime in frames: how long POWER_PLANT_UPGRADING plays
-    /// the clip from its first frame before POWER_PLANT_UPGRADED holds the last.
-    #[serde(default, skip_serializing_if = "no_frames")]
-    pub extend: u32,
-}
-fn no_frames(v: &u32) -> bool {
-    *v == 0
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -1588,6 +1574,11 @@ pub struct Conditions {
     #[serde(default)]
     pub dying: bool,
     pub constructing: bool,
+    /// PowerPlantUpdate's MODELCONDITION_POWER_PLANT_UPGRADING and UPGRADED.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub power_plant_upgrading: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub power_plant_upgraded: bool,
     /// MODELCONDITION_FRONTCRUSHED and BACKCRUSHED, set by CrushDie.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub front_crushed: bool,
@@ -1831,6 +1822,9 @@ pub struct Object {
     heal_stopped: bool,
     /// OverchargeBehavior `m_overchargeActive`.
     overcharge: bool,
+    /// PowerPlantUpdate `m_extended`.
+    #[serde(default)]
+    rods_extended: bool,
     /// Each weapon slot's `m_projectileStreamID`, and a stream object's own state.
     streams: [Option<u32>; 3],
     stream: Option<stream::Stream>,
@@ -3833,6 +3827,7 @@ impl World {
             minefield: Default::default(),
             heal_stopped: false,
             overcharge: false,
+            rods_extended: false,
             streams: [None; 3],
             stream: None,
             locomotor_upgrade: false,
@@ -7171,6 +7166,7 @@ impl World {
                     self.update_horde(index, &data)
                 }
                 ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
+                ModuleData::PowerPlant { .. } => self.update_power_plant(index),
                 ModuleData::ProjectileStream { .. } => self.update_projectile_stream(index),
                 ModuleData::Emp { data, .. } => self.update_emp(index, &data),
                 ModuleData::MissileLauncher { ref data, .. } => {
@@ -10334,7 +10330,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             course_correction, ..
         } => update && course_correction.is_finite(),
         ModuleData::DynamicShroud { data, .. } => update && data.final_vision.is_finite(),
-        ModuleData::BunkerBuster { .. } => update,
+        ModuleData::BunkerBuster { .. } | ModuleData::PowerPlant { .. } => update,
         ModuleData::CleanupHazard { data, .. } => {
             update && data.weapon_slot < 3 && data.scan_range.is_finite() && data.scan_range >= 0.0
         }

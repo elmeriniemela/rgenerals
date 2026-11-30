@@ -458,7 +458,12 @@ The first draw, plain auxiliary modules and scaffolds share the condition parser
 and sampler, with independent tracks and per-model actor regions. An invisible
 default still retains its conditions/transition keys so erection and teardown can
 run before changing geometry. Auxiliary production doors/cranes replace static
-attachments; control rods retain their existing specialized extension path.
+attachments. `PowerPlantUpdate::extendRods` sets POWER_PLANT_UPGRADING when
+PowerPlantUpgrade completes or Overcharge turns on. After RodsExtendTime its update
+swaps it for POWER_PLANT_UPGRADED, and turning Overcharge off clears both at once.
+The rods module plays its clip once from the first frame, then holds the last
+(local integration `control_rods_extend_after_the_upgrade`, including a damaged
+plant's own rods model).
 `BattlePlanUpdate` supplies the Strategy Center's three sets of door conditions and
 its pack/unpack duration to the auxiliary animations. `ParticleUplinkCannonUpdate`
 supplies UNPACKING, DEPLOYED and PACKING for the dish. `GarrisonContain` supplies
@@ -481,7 +486,7 @@ on primary and plain auxiliary draws, including replacement models. An explicit
 show does not undo animation-channel hiding. Independent pose regions apply
 visibility for every mesh, including indices above 31. `W3DGhostObject` snapshots
 retain the selected geometry, sampled animation frame and mesh visibility for
-primary and auxiliary draws, including control rods. Frozen vertex regions survive
+primary and auxiliary draws. Frozen vertex regions survive
 live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
 `W3DRenderObjectSnapshot`. Their lifetime follows the
 [fog memory rules](VIEWER.md#playing).
