@@ -217,7 +217,7 @@ player's view (`getShroudedStatus`): other players' objects draw and pick while 
 touch is clear. Everything outside the partition cells (the map border where nothing
 can be built) draws at the shrouded level, fading over the edge cell, as W3DShroud's
 one-texel border ring with clamped addressing does; it stays dark with the fog dropped
-or no local player. Not ported: the script `doSetBorderShroud` that clears it. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
+or no local player, unless DISABLE_BORDER_SHROUD cleared it (`doSetBorderShroud`). Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
 drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
 construction height, color and [frozen draw poses](MODELS.md#condition-models)),
 and after it is destroyed until its cells clear or shroud; an
@@ -304,9 +304,11 @@ WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over the shell 
 menus, with the map's own sides, teams and scripts, and the camera starting at its
 InitialCameraPosition waypoint. It has no HUD, input or cursor of its own, and the
 menu windows draw over its frame. Its scripts drive the camera
-([SCRIPTS](SCRIPTS.md)). It starts when the shell shows and ends when a game
-starts. Without a shell map, BlankWindow.wnd is the backdrop. The shell map's
-sounds, music and volume actions are not played. Evidence: local integration
+([SCRIPTS](SCRIPTS.md)). Its sounds, script music, speech and volumes play through
+the shell's audio, heard from its camera, so its scripts' music is the menu music.
+It starts when a menu other than the score screen shows (MainMenuInit). It ends,
+with its sounds, when a game starts. The score screen and a shell without a shell
+map show BlankWindow.wnd instead. Evidence: local integration
 `installed_team_preparation::stock_shell_map_scripts_move_the_camera`. Its options, career statistics and last lobby scenario live in `artifacts/`
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
@@ -362,8 +364,7 @@ Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
 
-Not ported: the ShellMapMD shell map behind the menus, campaigns, the Generals
-Challenge, online and network play, credits, tooltips, chat,
+Not ported: campaigns, the Generals Challenge, online and network play, credits, tooltips, chat,
 user maps and dragging a list's scroll thumb.
 
 ## Host/core boundary

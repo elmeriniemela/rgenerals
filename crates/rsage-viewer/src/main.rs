@@ -2843,11 +2843,16 @@ impl<'a> Host<'a> {
                 (source, path.clone(), None, Recorder::Playback(path))
             }
         };
+        // Shell::hideShellMap: the shell map's game ends (MSG_CLEAR_GAME_DATA), and
+        // its sounds with it.
+        if self.backdrop.take().is_some()
+            && let Some(audio) = &mut self.audio
+        {
+            audio.reset();
+        }
+        self.backdrop_tried = false;
         let name = path.display().to_string();
         let mut app = self.new_app(source, name, recorder, false)?;
-        // Shell::hideShellMap: the shell map's game ends.
-        self.backdrop = None;
-        self.backdrop_tried = false;
         if let Some(world) = saved {
             app.player.load(&world)?;
         }
@@ -3119,7 +3124,7 @@ impl<'a> Host<'a> {
     /// One shell frame: its 30 Hz updates, the map preview, the window draw and the
     /// interface sounds.
     fn shell_frame(&mut self, event_loop: &ActiveEventLoop) {
-        if self.renderer.is_some() {
+        if self.renderer.is_some() && self.shell.as_ref().is_some_and(|s| s.shows_shell_map()) {
             self.show_shell_map();
         }
         let now = Instant::now();
@@ -3142,7 +3147,10 @@ impl<'a> Host<'a> {
         if let (Some(window), Some(cursors)) = (&self.window, &mut self.cursors) {
             cursors.set(window, "Arrow");
         }
-        if let Some(audio) = &mut self.audio {
+        // With the shell map running, its frame updates the one audio manager.
+        if let Some(audio) = &mut self.audio
+            && self.backdrop.is_none()
+        {
             let listener = audio::Listener {
                 ground: [0.0; 3],
                 camera: [0.0; 3],
@@ -3153,11 +3161,19 @@ impl<'a> Host<'a> {
         }
         // The shell map's frame draws the world with the shell's windows over it.
         if let (Some(app), Some(window)) = (&mut self.backdrop, &self.window) {
+            // The shell map's game plays its sounds, music and speech through the
+            // shell's audio (the one AudioManager), heard from its camera.
             let id = window.id();
             app.window = self.window.take();
             app.renderer = self.renderer.take();
             app.overlay = Some(canvas);
+            if let Some(audio) = &mut self.audio {
+                std::mem::swap(audio, &mut app.audio);
+            }
             app.window_event(event_loop, id, WindowEvent::RedrawRequested);
+            if let Some(audio) = &mut self.audio {
+                std::mem::swap(audio, &mut app.audio);
+            }
             self.window = app.window.take();
             self.renderer = app.renderer.take();
             if let Some(error) = app.error.take() {

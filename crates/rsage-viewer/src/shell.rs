@@ -1943,6 +1943,11 @@ impl Shell {
 
     /// ScoreScreenInit's skirmish screen with the game's results; a lobby game first
     /// updates the career (the score screen's SkirmishBattleHonors update).
+    /// MainMenuInit's `showShellMap(TRUE)`: every screen but the score screen, which
+    /// shows over its own BlankWindow while the finished game is cleared.
+    pub fn shows_shell_map(&self) -> bool {
+        !matches!(self.screen, Screen::Score)
+    }
     pub fn show_score(&mut self, result: GameResult) {
         self.screen = Screen::Score;
         self.w = Windows::default();
