@@ -1597,9 +1597,6 @@ impl Store {
                 });
                 if !scaffold
                     && !rods
-                    && !fields
-                        .iter()
-                        .any(|f| f.token == "AttachToBoneInAnotherModule")
                     && let Ok(draw) = condition_draw(fields)
                 {
                     bar.additional_draws
@@ -3484,6 +3481,11 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
             .rfind(|f| f.token == "AttachToBoneInContainer")
             .and_then(|f| f.value.str().or_else(|| token(&f.value)))
             .map(str::to_owned),
+        attach_to_bone: fields
+            .iter()
+            .rfind(|f| f.token == "AttachToBoneInAnotherModule")
+            .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+            .map(str::to_ascii_lowercase),
         model,
         condition_models,
         transitions,
@@ -3675,6 +3677,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         supply_bone_prefix,
         vehicle,
         attach_bone,
+        attach_to_bone: None,
     }))
 }
 /// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.

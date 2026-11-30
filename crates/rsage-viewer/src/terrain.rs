@@ -3033,6 +3033,12 @@ impl View {
                     index.get(key.as_str()).copied()
                 });
                 let offset = self.construction_sink(player, actor.id, module_key);
+                // adjustTransformMtx: the attach bone's offset turned by the transform.
+                let at = binding.attach_offset.map_or(p, |a| {
+                    let r = s.transform.rotate_vector(a);
+                    [p[0] + r[0], p[1] + r[1], p[2] + r[2]]
+                });
+                let p = at;
                 for &other in variants(module_key) {
                     let model = &self.static_models[other];
                     let shown = !hidden && slot == Some(other);

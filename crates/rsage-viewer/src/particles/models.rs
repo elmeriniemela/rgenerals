@@ -198,10 +198,18 @@ impl Particles {
                         {
                             continue;
                         }
+                        // A bone-attached module's bones sit at its attach offset.
+                        let offset = binding.attach_offset.unwrap_or_default();
                         let bones = Arc::new(
                             (workspace.transforms.iter())
                                 .take(tree.pivots.len())
-                                .map(|m| Matrix(*m))
+                                .map(|m| {
+                                    let mut m = Matrix(*m);
+                                    for (row, d) in m.0.iter_mut().zip(offset) {
+                                        row[3] += d;
+                                    }
+                                    m
+                                })
                                 .collect::<Vec<_>>(),
                         );
                         self.models.sampled.insert(

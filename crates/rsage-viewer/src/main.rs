@@ -2263,7 +2263,12 @@ fn attach_model_states(
                 .find(|m| m.unit == unit)
                 .map_or(0, |m| draw_state::count_bones(&m.model, prefix))
         });
+        let attach_offset = draw
+            .attach_to_bone
+            .as_deref()
+            .map(|bone| attach_offset(vfs, player, parent, bone));
         let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
+        binding.attach_offset = attach_offset;
         binding.snow = view.snow();
         binding.supply_bones = supply_bones;
         binding.treads = treads.remove(&unit).unwrap_or_default();
@@ -2274,6 +2279,30 @@ fn attach_model_states(
         binding.step(&player.world, &inputs);
         player.bind(unit, binding);
     }
+}
+/// `W3DModelDrawModuleData::getAttachToDrawableBoneOffset`: `Drawable::
+/// getPristineBonePositions` over the drawable's modules in order (each default
+/// model's pristine bones), zero when none has the bone.
+fn attach_offset(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    player: &Playback,
+    unit: &str,
+    bone: &str,
+) -> [f32; 3] {
+    let first = player.template(unit).and_then(|t| t.draw.as_ref());
+    let further = player.control_bar.additional_draws.get(unit);
+    first
+        .into_iter()
+        .chain(further.into_iter().flatten())
+        .find_map(|d| {
+            let path = format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase());
+            rsage_assets::w3d::pristine_bones(vfs, &path)
+                .ok()?
+                .into_iter()
+                .find(|(name, _)| name == bone)
+                .map(|(_, at)| at)
+        })
+        .unwrap_or_default()
 }
 fn prepare_model_anim(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
@@ -7067,6 +7096,90 @@ mod installed_team_preparation {
         aircraft_powers_deliver(player, center);
     }
 
+    /// Local integration with source-derived W3DModelDraw::adjustTransformMtx: the
+    /// Technical's gunner module (AttachToBoneInAnotherModule = Dum_Turret) draws at
+    /// the truck's pristine Dum_Turret bone, runs its own condition states (20Cal
+    /// shown, FIRING_A while shooting) and its muzzle bone carries the offset.
+    #[test]
+    fn stock_technical_gunner_module_attaches_to_the_turret_bone() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({"id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+            "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAVehicleTechnicalChassisOne", 500.0),
+                object(2, 2, "AmericaInfantryRanger", 600.0)],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_attack_object", "target": 2}}],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        })).unwrap();
+        let unit = "GLAVehicleTechnicalChassisOne";
+        let gun = &prepared.control_bar.additional_draws[unit][0];
+        assert_eq!(gun.attach_to_bone.as_deref(), Some("dum_turret"));
+        assert!(gun.model.eq_ignore_ascii_case("UITech_SKN"));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let truck = rsage_assets::w3d::load(vfs, "art/w3d/uvtechtrck.w3d").unwrap();
+        let plan = crate::model::prepare(&truck);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: unit.into(),
+            model: truck,
+            plan,
+            anim: None,
+        });
+        super::load_auxiliary_models(vfs, &player, &mut view).unwrap();
+        super::attach_model_states(vfs, &mut player, &mut view);
+        let bone = rsage_assets::w3d::pristine_bones(vfs, "art/w3d/uvtechtrck.w3d")
+            .unwrap()
+            .into_iter()
+            .find(|(n, _)| n == "dum_turret")
+            .unwrap()
+            .1;
+        assert!(bone[2] > 0.0, "{bone:?}");
+        let key = format!("{unit}:DRAW0");
+        assert_eq!(player.binding(&key).unwrap().attach_offset, Some(bone));
+        let mut fired = false;
+        for _ in 0..300 {
+            player.single_step();
+            let binding = player.binding(&key).unwrap();
+            let track = binding.tracks.iter().find(|t| t.id == 1).unwrap();
+            let state = binding.state(track).unwrap();
+            assert!(state.model.eq_ignore_ascii_case("UITech_SKN"));
+            let model = &view
+                .static_models
+                .iter()
+                .find(|m| m.unit == key)
+                .unwrap()
+                .model;
+            let hidden = crate::terrain::hidden_meshes(model, track.visibility());
+            for (mesh, hidden) in model.meshes.iter().zip(&hidden) {
+                let name = mesh.name.to_ascii_uppercase();
+                if name.ends_with("50CAL") || name.ends_with("RPG") {
+                    assert!(*hidden, "{}", mesh.name);
+                } else if name.ends_with("20CAL") {
+                    assert!(!*hidden, "{}", mesh.name);
+                }
+            }
+            fired |= player.world.core().object(1).unwrap().actor.shots > 0
+                && state.flags.iter().flatten().any(|f| f == "FIRING_A");
+            if fired {
+                break;
+            }
+        }
+        assert!(fired, "the gunner's FIRING_A state plays while shooting");
+    }
     /// Local integration with source-derived W3DDebrisDraw: a dead Technical throws its
     /// gunner (OCL_TechnicalAirDeathStart), who plays one AnimationSet's INITIAL clip
     /// once, loops FLYING and plays FINAL with FX_TechnicalGunnerHitsGround once he has

@@ -1039,6 +1039,10 @@ pub struct DrawData {
     /// W3DDependencyModelDrawModuleData::m_attachToDrawableBoneInContainer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach_bone: Option<String>,
+    /// W3DModelDrawModuleData::m_attachToDrawableBone (lowercase): a further module
+    /// drawn offset by that bone's pristine translation in the drawable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_to_bone: Option<String>,
 }
 fn draw_requires_power() -> bool {
     true
@@ -1108,6 +1112,7 @@ impl Default for DrawData {
             supply_bone_prefix: None,
             vehicle: None,
             attach_bone: None,
+            attach_to_bone: None,
         }
     }
 }

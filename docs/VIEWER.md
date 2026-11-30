@@ -278,13 +278,13 @@ THRUST locomotors spin by ThrustRoll every frame; only the SCUD Storm's missile 
 it. Pitch and yaw wobble between ThrustMinWobble and ThrustMaxWobble, which no stock
 locomotor sets (`sway::tests`).
 
-Every further plain W3DModelDraw module
-with a default model draws with its object (building lights, dishes, the power plant's
-control rods), bind-posed. Once PowerPlantUpgrade's TriggeredBy upgrade is complete,
+The power plant's control rods (a further W3DModelDraw module with a
+POWER_PLANT_UPGRADED state) draw with their object, bind-posed. Once PowerPlantUpgrade's TriggeredBy upgrade is complete,
 `PowerPlantUpdate::extendRods` plays the POWER_PLANT_UPGRADING clip from its first
 frame for RodsExtendTime (18 frames), then POWER_PLANT_UPGRADED holds its last frame
-(local integration `control_rods_extend_after_the_upgrade`). Their condition models,
-damage states, idle clips and ghosts are not ported. Per-object firing, movement and death
+(local integration `control_rods_extend_after_the_upgrade`). The control rods'
+condition models, damage states and idle clips are not ported. Other further
+modules run their own [condition states](MODELS.md#condition-models). Per-object firing, movement and death
 clips follow the [condition state machine](MODELS.md#condition-models); weapon particles are under
 [Particles](#particles). The muzzle
 mesh appears on shots and health zero tints gray. A drawable disabled by anything but

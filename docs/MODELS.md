@@ -484,8 +484,18 @@ retain the selected geometry, sampled animation frame and mesh visibility for
 primary and auxiliary draws, including control rods. Frozen vertex regions survive
 live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
 `W3DRenderObjectSnapshot`. Their lifetime follows the
-[fog memory rules](VIEWER.md#playing). Bone-attached/specialized draw modules,
-condition-specific and alternate turret bones remain boundaries. Shared bindings
+[fog memory rules](VIEWER.md#playing).
+
+A plain module with AttachToBoneInAnotherModule is an auxiliary draw offset by
+`getAttachToDrawableBoneOffset`. That offset is the bone's pristine translation
+in the first of the drawable's default models that has it (zero if none),
+turned by the drawable's transform, physics xform included. The Technical's
+gunner and gun sit on the truck's Dum_Turret this way, and their muzzle bones
+carry the offset (local integration
+`stock_technical_gunner_module_attaches_to_the_turret_bone`). The original
+caches the offset once per module data from its public bones; rsage finds any
+bone by name. W3DDependencyModelDraw, condition-specific and alternate turret
+bones remain boundaries. Shared bindings
 also consume [transport/rappel](TRANSPORT.md#lifecycle) and
 [parachute](AIRCRAFT.md#payload-delivery) conditions. Cliff-climbing/rappelling
 and physical freefall after canopy destruction remain boundaries.

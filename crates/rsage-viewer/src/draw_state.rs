@@ -177,6 +177,9 @@ pub struct Binding {
     /// (`debris::draw` made the states).
     pub debris: Option<String>,
     pub debris_sets: Vec<[String; 3]>,
+    /// `getAttachToDrawableBoneOffset`: the AttachToBoneInAnotherModule bone's
+    /// pristine translation in the drawable, cached once per module.
+    pub attach_offset: Option<[f32; 3]>,
 }
 /// `getPristineBonePositionsForConditionState` counting: `<prefix>01`, `<prefix>02`, ...
 /// up to the first missing bone (99 at most).
@@ -219,6 +222,7 @@ impl Binding {
             treads: BTreeMap::new(),
             debris: None,
             debris_sets: vec![],
+            attach_offset: None,
         }
     }
     pub fn reset(&mut self) {

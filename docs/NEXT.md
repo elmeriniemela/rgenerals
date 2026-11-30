@@ -1,29 +1,30 @@
-# Next: condition states of further W3DModelDraw modules
+# Next: control rods through the condition state machine
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
-sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. A
-stock draw gap remains in [VIEWER](VIEWER.md#playing): every further plain
-W3DModelDraw module draws only its default model, bind-posed. Their condition
-models, damage states, idle clips and ghosts are not ported. Building lights,
-dishes and control rods therefore stay pristine on a damaged or rubbled
-structure. Fix new play-test reports first, tracing the original call sites (D32
-in [DECISIONS](DECISIONS.md)).
+sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. The
+last further W3DModelDraw modules on a specialized path are the power plant's
+control rods ([VIEWER](VIEWER.md#playing)). They draw bind-posed, with
+PowerPlantUpdate's extension clip, and ignore their own condition states, so
+damaged or rubbled plants keep pristine rods. Fix new play-test reports first,
+tracing the original call sites (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Each further W3DModelDraw module of a drawable runs its own condition state
-  machine from the drawable's flags: model, clip and hide/show per state. This
-  includes damage, rubble and night. A fogged structure's ghost keeps them.
+- The rods module runs the shared auxiliary condition track, the same path as
+  other further modules ([MODELS](MODELS.md#condition-models)). PowerPlantUpdate
+  supplies POWER_PLANT_UPGRADING and POWER_PLANT_UPGRADED with RodsExtendTime,
+  and the damage, rubble and night states pick their own models.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
 - [VIEWER](VIEWER.md#playing), [MODELS](MODELS.md#condition-models) and the
-  original `W3DModelDraw.cpp` and `Drawable.cpp` via
+  original `PowerPlantUpdate.cpp` and `W3DModelDraw.cpp` via
   [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- An exact-name stock-data viewer test covers a damaged structure's further draw
-  module changing model. Relevant unit tests, formatting and Clippy pass headlessly.
+- `control_rods_extend_after_the_upgrade` passes on the shared path, and a
+  damaged plant's rods change model. Relevant unit tests, formatting and Clippy
+  pass headlessly.
