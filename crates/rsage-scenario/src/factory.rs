@@ -1350,6 +1350,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     free_will: boolean(fields, "SlavesHaveFreeWill", false),
                     aggregate: boolean(fields, "AggregateHealth", false),
                     initial_burst: int(fields, "InitialBurst", 0).max(0) as u32,
+                    budding: boolean(fields, "ExitByBudding", false),
+                    // The spawner's own QueueProductionExitUpdate, which budding uses.
+                    queue: thing
+                        .behaviors
+                        .iter()
+                        .find(|b| b.module.name == "QueueProductionExitUpdate")
+                        .map(|b| rsage_sim::production::QueueExit {
+                            delay: uint(&b.module.fields, "ExitDelay", 0),
+                            initial_burst: uint(&b.module.fields, "InitialBurst", 0),
+                            airborne: boolean(&b.module.fields, "AllowAirborneCreation", false),
+                        }),
                 },
             },
             "SpawnBehavior" if one_shot_spawn(fields).is_some() => ModuleData::OneShotSpawn {

@@ -723,9 +723,18 @@ position and stop orders to the slaves of a spawner without SlavesHaveFreeWill
   nexus's last victim.
 - **No nexus left:** the member dies.
 
-Evidence `abilities::gla_angry_mob_follows_and_attacks`. Not ported: going prone when
-the nexus is damaged (`onSlaverDamage`), the shared selection, the health box offset and
-budding exits (members appear around the nexus).
+Members exit by budding (ExitByBudding), paced by the nexus's own
+QueueProductionExitUpdate: its InitialBurst exits at once, then one per ExitDelay. While
+SpawnBehavior's InitialBurst lasts, a nexus trained at a structure sends the member out
+of that structure's door. Otherwise the member appears on the member nearest the nexus
+(2D), or on the nexus without one, and moves off that spot. Every due spawn of a
+map-placed nexus is due at once (`m_replacementTimes` stores `runtimeProduced`), so
+only the exit pacing spreads it out. `onSlaverDamage` makes members go prone only
+through a ProneUpdate, which no stock member has.
+
+Evidence `abilities::gla_angry_mob_follows_and_attacks` and
+`abilities::gla_angry_mob_buds_members_after_its_burst`. Not ported: the shared
+selection and the health box offset.
 
 ### Weapon cooldown OCLs
 

@@ -450,7 +450,7 @@ impl World {
         }
         SLEEP_NONE
     }
-    fn queue_mut(&mut self, producer: u32) -> &mut Queue {
+    pub(super) fn queue_mut(&mut self, producer: u32) -> &mut Queue {
         self.production
             .as_mut()
             .unwrap()
@@ -1172,6 +1172,6 @@ impl World {
 }
 
 /// `QueueProductionExitUpdate::isFreeToExit`: still bursting, or the delay is over.
-fn queue_free(q: &Queue, queue: prod::QueueExit) -> bool {
+pub(super) fn queue_free(q: &Queue, queue: prod::QueueExit) -> bool {
     q.bursts_used < queue.initial_burst || q.exit_delay == 0
 }

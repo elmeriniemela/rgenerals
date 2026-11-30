@@ -211,7 +211,7 @@ fn gla_angry_mob_follows_and_attacks() {
         "expect": [
             {"tick": 99, "object": 3, "see": "A member stands by the nexus", "unit": "GLAInfantryAngryMobPistol01", "near": [1000, 1000], "within": 40},
             {"tick": 650, "object": 3, "see": "It followed the nexus", "near": [1250, 1000], "within": 60},
-            {"tick": 1000, "object": 1, "see": "The nexus's health fell with a lost member", "health": 87999.12},
+            {"tick": 1000, "object": 1, "see": "The nexus's health fell with a lost member", "health": 90999.09},
             {"tick": 1600, "object": 2, "see": "The mob killed the Ranger", "removed": true},
         ],
         "allowed_boundaries": [],
@@ -844,5 +844,26 @@ fn sneak_attack_tunnel_keeps_its_damage_and_attackers() {
             {"tick": 300, "object": 901, "see": "It keeps shooting the tunnel", "shots": 41},
             {"tick": 300, "object": 907, "see": "The tunnel fights back and takes the fire", "health": 795.0},
         ],
+    }));
+}
+
+/// SpawnBehavior's ExitByBudding: a map-placed Angry Mob nexus has no barracks to
+/// send its first members out of, so its QueueProductionExitUpdate buds its
+/// InitialBurst of five at once on the nexus, then one more every 5 s ExitDelay on the
+/// member nearest the nexus, each walking off the spot it budded on.
+#[test]
+fn gla_angry_mob_buds_members_after_its_burst() {
+    play(json!({
+        "objects": [
+            [1, 1, "GLAInfantryAngryMobNexus", [1000, 1000, 40.0]],
+        ],
+        "expect": [
+            {"tick": 20, "object": 6, "see": "The nexus's InitialBurst of five buds at once", "near": [1000, 1000], "within": 30},
+            {"tick": 150, "object": 7, "see": "The sixth waits out the 5 s ExitDelay", "removed": true},
+            {"tick": 165, "object": 7, "see": "It buds on the member nearest the nexus", "near": [1000, 1000], "within": 40},
+            {"tick": 290, "object": 8, "see": "The seventh waits another ExitDelay", "removed": true},
+            {"tick": 330, "object": 8, "see": "Then it buds too", "near": [1000, 1000], "within": 40},
+        ],
+        "allowed_boundaries": [],
     }));
 }

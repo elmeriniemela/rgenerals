@@ -14,6 +14,9 @@ pub(super) struct State {
     members: Vec<u32>,
     next_template: usize,
     one_shot_left: u32,
+    /// `m_initialBurstCountdown`: members still to leave by the producer's door.
+    #[serde(default)]
+    burst_left: u32,
 }
 
 impl State {
@@ -35,6 +38,12 @@ pub struct SpawnData {
     pub free_will: bool,
     pub aggregate: bool,
     pub initial_burst: u32,
+    /// ExitByBudding: members bud from the member nearest the spawner.
+    #[serde(default)]
+    pub budding: bool,
+    /// The spawner's QueueProductionExitUpdate.
+    #[serde(default)]
+    pub queue: Option<crate::production::QueueExit>,
 }
 
 impl World {
@@ -126,8 +135,40 @@ impl World {
 }
 
 impl World {
-    /// `SpawnBehavior::update`: every 15 frames, one spawn per due replacement time.
+    /// `SpawnBehavior::update`, then a budding spawner's own
+    /// `QueueProductionExitUpdate::update`: a free exit clears its delay, otherwise
+    /// the delay counts down.
     pub(super) fn update_spawner(&mut self, index: usize, slot: usize) -> u32 {
+        let sleep = self.update_spawn_behavior(index, slot);
+        if let Some((id, queue)) = self.budding_exit(index, slot) {
+            let q = self.exit_queue(id);
+            if super::production::queue_free(q, queue) {
+                q.exit_delay = 0;
+            } else {
+                q.exit_delay = q.exit_delay.saturating_sub(1);
+            }
+        }
+        sleep
+    }
+    /// A spawner's QueueProductionExitUpdate state, kept with the production queues.
+    fn exit_queue(&mut self, id: u32) -> &mut crate::production::Queue {
+        let system = self.production.as_mut().expect("production system");
+        system.queues.entry(id).or_default()
+    }
+    /// A budding spawner's QueueProductionExitUpdate.
+    fn budding_exit(
+        &self,
+        index: usize,
+        slot: usize,
+    ) -> Option<(u32, crate::production::QueueExit)> {
+        let o = self.objects.get(index)?.as_ref()?;
+        let ModuleData::Spawner { data, .. } = &o.modules[slot] else {
+            return None;
+        };
+        Some((o.actor.id, data.queue.filter(|_| data.budding)?))
+    }
+    /// `SpawnBehavior::update`: every 15 frames, one spawn per due replacement time.
+    fn update_spawn_behavior(&mut self, index: usize, slot: usize) -> u32 {
         let now = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         let ModuleData::Spawner { data, .. } = o.modules[slot].clone() else {
@@ -142,6 +183,7 @@ impl World {
         if !state.inited {
             state.inited = true;
             state.one_shot_left = data.number;
+            state.burst_left = data.initial_burst;
             state.replacements = (0..data.number)
                 .map(|i| {
                     if data.initial_burst > 0 {
@@ -219,6 +261,11 @@ impl World {
             .production
             .as_ref()
             .and_then(|p| p.specs[template].clone());
+        if data.budding
+            && let Some(queue) = data.queue
+        {
+            return self.create_budding_spawn(index, slot, data, unit, queue);
+        }
         let spawned = match spec {
             Some(crate::production::Spec {
                 exit: crate::production::Exit::SpawnPoint(points),
@@ -265,6 +312,13 @@ impl World {
         let Some(spawned) = spawned else {
             return false;
         };
+        self.adopt_spawn(index, slot, data, spawned);
+        true
+    }
+    /// createSpawn's bookkeeping: the producer, onEnslave, `m_spawnIDs`, the template
+    /// cursor and the one-shot countdown.
+    fn adopt_spawn(&mut self, index: usize, slot: usize, data: &SpawnData, spawned: u32) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
         if let Some(c) = self.index(spawned) {
             let child = self.objects[c].as_mut().unwrap();
             child.producer = id;
@@ -275,9 +329,79 @@ impl World {
         }
         let state = self.spawn_state(index, slot);
         state.members.push(spawned);
-        state.next_template = cursor + 1;
+        state.next_template += 1;
         if data.one_shot {
             state.one_shot_left = state.one_shot_left.saturating_sub(1);
+        }
+    }
+    /// createSpawn with ExitByBudding (the Angry Mob nexus): only while the nexus's
+    /// QueueProductionExitUpdate is free. During the InitialBurst a nexus produced
+    /// by a structure sends the member out of that structure's door; otherwise
+    /// `exitObjectByBudding` puts it on the member nearest the nexus (2D), or on the
+    /// nexus without one, has it move off that spot, and restarts the ExitDelay.
+    fn create_budding_spawn(
+        &mut self,
+        index: usize,
+        slot: usize,
+        data: &SpawnData,
+        unit: usize,
+        queue: crate::production::QueueExit,
+    ) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player, center, angle, producer) =
+            (o.actor.id, o.actor.player, o.position, o.angle, o.producer);
+        if !super::production::queue_free(self.exit_queue(id), queue) {
+            return false;
+        }
+        let burst_left = self.spawn_state(index, slot).burst_left;
+        let barracks = (burst_left > 0)
+            .then(|| self.object(producer))
+            .flatten()
+            .filter(|b| self.templates[b.template].is_kind_of("STRUCTURE"))
+            .map(|b| (b.actor.id, b.template))
+            .and_then(|(b, t)| Some((b, self.production.as_ref()?.specs[t].clone()?)))
+            .filter(|(_, spec)| {
+                !matches!(
+                    spec.exit,
+                    crate::production::Exit::None | crate::production::Exit::Parking(_)
+                )
+            });
+        if let Some((barracks, spec)) = barracks {
+            // The barracks exits him, but he thinks it was the nexus.
+            let Some(spawned) = self.exit_unit_notified(barracks, unit, &spec, 0, true) else {
+                return false;
+            };
+            self.adopt_spawn(index, slot, data, spawned);
+            self.spawn_state(index, slot).burst_left -= 1;
+            return true;
+        }
+        let members = self.spawn_state(index, slot).members.clone();
+        let host = members
+            .iter()
+            .filter_map(|&m| {
+                let p = self.object(m)?.position;
+                let d = (p[0] - center[0]).powi(2) + (p[1] - center[1]).powi(2);
+                Some((m, d))
+            })
+            .fold(None, |best: Option<(u32, f32)>, (m, d)| match best {
+                Some((_, b)) if b <= d => best,
+                _ if d < 999_999.9 => Some((m, d)),
+                _ => best,
+            })
+            .and_then(|(m, _)| self.object(m))
+            .map(|h| (h.position, h.angle));
+        let (at, yaw) = host.unwrap_or((center, angle));
+        let name = self.templates[unit].name.clone();
+        let Some(spawned) = self.new_payload_object(&name, player, at, yaw) else {
+            return false;
+        };
+        self.adopt_spawn(index, slot, data, spawned);
+        // "This causes the formation to break like billiard balls."
+        self.group_move_to_position(&[spawned], at, CommandSource::Ai);
+        let q = self.exit_queue(id);
+        q.exit_delay = queue.delay;
+        if q.bursts_used < queue.initial_burst {
+            q.bursts_used += 1;
         }
         true
     }
