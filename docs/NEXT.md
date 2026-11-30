@@ -1,23 +1,20 @@
-# Next: the shell map behind the menus
+# Next: the shell map's remaining scripts and sound
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The shell draws its menus over a black BlankWindow ([VIEWER](VIEWER.md#game-shell)).
-The original (`Shell::showShellMap(TRUE)`, GlobalData `ShellMapName`) runs
-`Maps\ShellMapMD\ShellMapMD.map` as a GAME_SHELL game behind them, with its own
-sides, teams and scripts. The scenario loader refuses that map: its sides have
-allies and enemies but no skirmish players. Its scripts use about 30 unported
-actions: camera moves and look-toward, team and unit waypoint following,
-reinforcement teams, held units, the volume settings and the shell options. Fix new
-play-test reports first, tracing the original call sites (D32 in
-[DECISIONS](DECISIONS.md)).
+The shell runs `Maps\ShellMapMD\ShellMapMD.map` behind its menus
+([VIEWER](VIEWER.md#game-shell)), and its scripts move the camera. The map's scripts
+still use a few unported actions: TEAM_PANIC, PLAYER_SET_RANKLEVELLIMIT, the speech,
+sound and music volume settings, SOUND_DISABLE_TYPE, the shell options, EVA and the
+special power display and border shroud switches. Its UnitCrateCollide and
+FireWeaponPower modules and off-map waypoint goals are not ported either, and the
+shell map plays no sound. Fix new play-test reports first, tracing the original call
+sites (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- A non-skirmish map loads with its SidesList players, their relationships, teams
-  and script lists, as `GameLogic::startNewGame` sets them up outside a skirmish.
-- The shell map's script actions run, and the shell shows the map behind the menus,
-  its camera driven by the scripts.
+- The shell map's remaining script actions and modules run, and its sounds and
+  music play behind the menus with the shell's.
 
 ## First reads
 

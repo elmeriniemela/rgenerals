@@ -299,8 +299,15 @@ a model draw too; trees and bushes use W3DTreeDraw ([TERRAIN](TERRAIN.md#trees-a
 Without a scenario the viewer opens the original shell; with one it starts the game at
 once, as `-file` does. Either way a finished or exited game shows the score screen,
 then the main menu. The shell runs its windows at 30 frames per second with
-WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over BlankWindow.wnd's
-backdrop. Its options, career statistics and last lobby scenario live in `artifacts/`
+WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over the shell map
+(`Shell::showShellMap`). That is GameData `ShellMapName` running as a game behind the
+menus, with the map's own sides, teams and scripts, and the camera starting at its
+InitialCameraPosition waypoint. It has no HUD, input or cursor of its own, and the
+menu windows draw over its frame. Its scripts drive the camera
+([SCRIPTS](SCRIPTS.md)). It starts when the shell shows and ends when a game
+starts. Without a shell map, BlankWindow.wnd is the backdrop. The shell map's
+sounds, music and volume actions are not played. Evidence: local integration
+`installed_team_preparation::stock_shell_map_scripts_move_the_camera`. Its options, career statistics and last lobby scenario live in `artifacts/`
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
 - **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits

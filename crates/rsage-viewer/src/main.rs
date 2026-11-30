@@ -112,6 +112,10 @@ struct App<'a> {
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
     script_camera: (usize, Option<script_camera::Path>, u32),
+    /// The shell map's game behind the menus: no HUD, input or cursor; the frame draws
+    /// `overlay` (the shell's windows) over the world.
+    backdrop: bool,
+    overlay: Option<render::Canvas>,
     volume_overrides: usize,
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
@@ -1542,7 +1546,9 @@ impl ApplicationHandler for App<'_> {
                         self.alt,
                     )
                 };
-                if let Some(window) = &self.window {
+                if let Some(window) = &self.window
+                    && !self.backdrop
+                {
                     self.cursors.set(window, cursor_name);
                 }
                 self.laps.lap("cursor");
@@ -1558,22 +1564,28 @@ impl ApplicationHandler for App<'_> {
                 let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
                 p.in_game
                     .superweapons(core, bar, |owner| presentation::house_of(bar, local, owner));
-                let canvas = scene::draw(&scene::Hud {
-                    held: self.dragging[0].then_some(self.pressed[0]),
-                    player: &self.player,
-                    view: Some(&self.terrain),
-                    cursor: self.cursor,
-                    still_ms: self.still_since.elapsed().as_millis().min(u32::MAX as u128) as u32,
-                    drag,
-                    generals: self.generals,
-                    options: self.options,
-                    groups: &self.groups,
-                    radar_events: &self.triggers.radar.events,
-                    quit: self.quit || self.quit_closing,
-                    quit_prefix: self.quit_prefix(),
-                    save_enabled: !self.input_disabled(),
-                    diplomacy: self.diplomacy,
-                    transitions: Some((&self.transitions, &self.windows)),
+                let backdrop = self
+                    .backdrop
+                    .then(|| self.overlay.take().unwrap_or_default());
+                let canvas = backdrop.unwrap_or_else(|| {
+                    scene::draw(&scene::Hud {
+                        held: self.dragging[0].then_some(self.pressed[0]),
+                        player: &self.player,
+                        view: Some(&self.terrain),
+                        cursor: self.cursor,
+                        still_ms: self.still_since.elapsed().as_millis().min(u32::MAX as u128)
+                            as u32,
+                        drag,
+                        generals: self.generals,
+                        options: self.options,
+                        groups: &self.groups,
+                        radar_events: &self.triggers.radar.events,
+                        quit: self.quit || self.quit_closing,
+                        quit_prefix: self.quit_prefix(),
+                        save_enabled: !self.input_disabled(),
+                        diplomacy: self.diplomacy,
+                        transitions: Some((&self.transitions, &self.windows)),
+                    })
                 });
                 let mut canvas = canvas;
                 if let Some(menu) = &self.save_load {
@@ -2435,6 +2447,38 @@ fn present(
     let scenario = serde_json::from_slice(&std::fs::read(path)?)?;
     present_value(vfs, scenario, &path.display().to_string())
 }
+/// GameData `ShellMapName` and its GAME_SHELL scenario: the map's own sides, teams,
+/// scripts and objects.
+fn shell_map(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    catalog: &rsage_assets::data::Catalog,
+) -> Option<(String, serde_json::Value)> {
+    let name = catalog
+        .of_kind("GameData")
+        .flat_map(|b| &b.fields)
+        .filter(|e| e.token == "ShellMapName")
+        .last()
+        .and_then(|e| match &e.value {
+            rsage_assets::data::Value::Str(name) => Some(name.clone()),
+            _ => None,
+        })?;
+    let map = name.replace('\\', "/").to_ascii_lowercase();
+    let source = serde_json::json!({
+        "schema_version": 2, "rules": rsage_sim::RULES,
+        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1_000_000,
+        "terrain": {"map": map, "active_boundary": 0},
+        "objects": [], "messages": [], "map_objects": true, "map_sides": true,
+    });
+    Some((name, source))
+}
+/// GameLogic::startNewGame outside a multiplayer game: the camera looks at the map's
+/// InitialCameraPosition waypoint.
+fn initial_camera(player: &Playback, view: &mut terrain::View) {
+    if let Some(at) = player.world.core().named_waypoint("InitialCameraPosition") {
+        view.reset_camera();
+        view.camera.set_look_at(at);
+    }
+}
 fn present_value(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     scenario: serde_json::Value,
@@ -2618,6 +2662,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         last: Instant::now(),
         next_redraw: Instant::now(),
         error: None,
+        backdrop: None,
+        backdrop_tried: false,
     };
     // The original's `-file` starts straight in the game; otherwise the shell.
     match args.scenario {
@@ -2688,6 +2734,9 @@ struct Host<'a> {
     last: Instant,
     next_redraw: Instant,
     error: Option<String>,
+    /// The shell map's game drawn behind the menus.
+    backdrop: Option<Box<App<'a>>>,
+    backdrop_tried: bool,
 }
 impl<'a> Host<'a> {
     fn new_audio(&self, catalog: &rsage_assets::data::Catalog) -> audio::Audio<'a> {
@@ -2717,17 +2766,57 @@ impl<'a> Host<'a> {
             }
             self.shell = Some(shell);
         }
-        if let (Some(renderer), Some(shell)) = (&mut self.renderer, &mut self.shell) {
-            renderer.clear_terrain();
+        if let Some(mut renderer) = self.renderer.take() {
+            self.upload_shell(&mut renderer);
+            self.renderer = Some(renderer);
+        }
+        Ok(())
+    }
+    /// The renderer's world (the shell map's, else none) and the shell's window art.
+    fn upload_shell(&mut self, renderer: &mut Renderer) {
+        match &mut self.backdrop {
+            Some(app) => {
+                renderer.set_terrain(&app.terrain);
+                app.terrain.camera.screen = renderer.size();
+            }
+            None => renderer.clear_terrain(),
+        }
+        if let Some(shell) = &mut self.shell {
             renderer.set_art(&shell.art);
             shell.art_dirty = false;
         }
-        Ok(())
+    }
+    /// Shell::showShellMap once the shell shows: the shell map's game starts (once per
+    /// visit) and its world goes to the renderer.
+    fn show_shell_map(&mut self) {
+        if self.backdrop.is_some() || self.backdrop_tried {
+            return;
+        }
+        self.backdrop_tried = true;
+        match self.new_backdrop() {
+            Ok(app) => self.backdrop = app.map(Box::new),
+            Err(error) => eprintln!("Shell map: {error}"),
+        }
+        if let Some(mut renderer) = self.renderer.take() {
+            self.upload_shell(&mut renderer);
+            self.renderer = Some(renderer);
+        }
+        self.last = Instant::now();
+    }
+    /// Shell::showShellMap: GameData `ShellMapName` as a GAME_SHELL game with the map's
+    /// own sides, teams and scripts, the camera at its InitialCameraPosition.
+    fn new_backdrop(&mut self) -> Result<Option<App<'a>>, Box<dyn Error>> {
+        let catalog = rsage_assets::data::Catalog::load(self.vfs)?;
+        let Some((name, source)) = shell_map(self.vfs, &catalog) else {
+            return Ok(None);
+        };
+        let mut app = self.new_app(source, name, Recorder::None, true)?;
+        initial_camera(&app.player, &mut app.terrain);
+        Ok(Some(app))
     }
     /// GameLogic::startNewGame of a scenario at the lobby's FPS limit, a loaded save
     /// or a replay's playback.
     fn start_game(&mut self, start: Start, fps: u32) -> Result<(), Box<dyn Error>> {
-        let vfs = self.vfs;
         let (source, path, saved, recorder) = match start {
             Start::Scenario(path) => {
                 let source: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
@@ -2744,27 +2833,57 @@ impl<'a> Host<'a> {
             }
         };
         let name = path.display().to_string();
-        let (mut player, terrain, catalog) = present_value(vfs, source.clone(), &name)?;
+        let mut app = self.new_app(source, name, recorder, false)?;
+        // Shell::hideShellMap: the shell map's game ends.
+        self.backdrop = None;
+        self.backdrop_tried = false;
         if let Some(world) = saved {
-            player.load(&world)?;
+            app.player.load(&world)?;
         }
-        player.paused = self.paused;
-        player.fps = fps;
+        app.player.paused = self.paused;
+        app.player.fps = fps;
+        app.save_session();
+        if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
+            // The shell's window already holds the cursor (Start was clicked in it), so
+            // no CursorEntered arrives for the game's edge scrolling.
+            if let Some(shell) = &self.shell {
+                app.cursor_inside = true;
+                app.cursor = shell.cursor;
+            }
+            app.attach(window, renderer);
+        }
+        self.app = Some(Box::new(app));
+        Ok(())
+    }
+    /// A game's App over its scenario, without devices; `backdrop` is the shell map's
+    /// game behind the menus (Shell::showShellMap), with no HUD, input or sound.
+    fn new_app(
+        &mut self,
+        source: serde_json::Value,
+        name: String,
+        recorder: Recorder,
+        backdrop: bool,
+    ) -> Result<App<'a>, Box<dyn Error>> {
+        let vfs = self.vfs;
+        let (mut player, terrain, catalog) = present_value(vfs, source.clone(), &name)?;
         // A replay sends nothing of its own.
-        if !matches!(recorder, Recorder::Playback(_)) {
+        if !backdrop && !matches!(recorder, Recorder::Playback(_)) {
             player.retaliation = Some(self.controls.retaliation);
         }
+        // The shell map's game is silent; its devices stay the shell's.
         let audio = match self.audio.take() {
+            _ if backdrop => audio::Audio::new(vfs, audio::Bank::load(&catalog), false),
             Some(audio) => audio,
             None => self.new_audio(&catalog),
         };
         let mut triggers = sounds::Triggers::load(&catalog, &player.templates);
         triggers.map_ambient = player.map_ambient.clone();
         let cursors = match self.cursors.take() {
+            _ if backdrop => Default::default(),
             Some(cursors) => cursors,
             None => cursor::Bank::load(&player.control_bar, vfs)?,
         };
-        let mut app = App {
+        let app = App {
             player,
             audio,
             triggers,
@@ -2816,27 +2935,26 @@ impl<'a> Host<'a> {
             save_load: None,
             ui_frame: 0,
             next: None,
-            log: log::Log::create(&self.export.with_file_name("viewer.log")),
-            perf: perf::Perf::create(&self.export.with_file_name("perf.log")),
+            log: if backdrop {
+                Default::default()
+            } else {
+                log::Log::create(&self.export.with_file_name("viewer.log"))
+            },
+            perf: if backdrop {
+                perf::Perf::none()
+            } else {
+                perf::Perf::create(&self.export.with_file_name("perf.log"))
+            },
             laps: Default::default(),
             event_start: None,
             wait_start: None,
             export: self.export.clone(),
             saved: 0,
             error: None,
+            backdrop,
+            overlay: None,
         };
-        app.save_session();
-        if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
-            // The shell's window already holds the cursor (Start was clicked in it), so
-            // no CursorEntered arrives for the game's edge scrolling.
-            if let Some(shell) = &self.shell {
-                app.cursor_inside = true;
-                app.cursor = shell.cursor;
-            }
-            app.attach(window, renderer);
-        }
-        self.app = Some(Box::new(app));
-        Ok(())
+        Ok(app)
     }
     /// The game is over: its devices go back to the host, and the score screen
     /// (ScoreScreen.wnd) shows its results before the main menu.
@@ -2990,12 +3108,16 @@ impl<'a> Host<'a> {
     /// One shell frame: its 30 Hz updates, the map preview, the window draw and the
     /// interface sounds.
     fn shell_frame(&mut self, event_loop: &ActiveEventLoop) {
+        if self.renderer.is_some() {
+            self.show_shell_map();
+        }
         let now = Instant::now();
         let elapsed = now.duration_since(self.last).as_secs_f32();
         self.last = now;
         let Some(shell) = &mut self.shell else {
             return;
         };
+        shell.shell_map = self.backdrop.is_some();
         shell.advance(elapsed);
         shell.load_preview(self.vfs);
         if let Some(renderer) = &mut self.renderer
@@ -3018,7 +3140,19 @@ impl<'a> Host<'a> {
             };
             audio.update_with(None, &listener);
         }
-        if let Some(renderer) = &mut self.renderer {
+        // The shell map's frame draws the world with the shell's windows over it.
+        if let (Some(app), Some(window)) = (&mut self.backdrop, &self.window) {
+            let id = window.id();
+            app.window = self.window.take();
+            app.renderer = self.renderer.take();
+            app.overlay = Some(canvas);
+            app.window_event(event_loop, id, WindowEvent::RedrawRequested);
+            self.window = app.window.take();
+            self.renderer = app.renderer.take();
+            if let Some(error) = app.error.take() {
+                self.fail(event_loop, error);
+            }
+        } else if let Some(renderer) = &mut self.renderer {
             match renderer.draw(&canvas, None) {
                 Ok(true) => {
                     if let Some(window) = &self.window {
@@ -3062,10 +3196,7 @@ impl ApplicationHandler for Host<'_> {
                 if let Some(app) = &mut self.app {
                     app.attach(window, renderer);
                 } else {
-                    if let Some(shell) = &mut self.shell {
-                        renderer.set_art(&shell.art);
-                        shell.art_dirty = false;
-                    }
+                    self.upload_shell(&mut renderer);
                     let _ = window.set_cursor_grab(CursorGrabMode::Confined);
                     self.window = Some(window);
                     self.renderer = Some(renderer);
@@ -3104,6 +3235,9 @@ impl ApplicationHandler for Host<'_> {
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
+                    if let Some(app) = &mut self.backdrop {
+                        app.terrain.camera.screen = renderer.size();
+                    }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -3833,6 +3967,34 @@ mod installed_team_preparation {
             super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
         let pose = anim.turrets[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
+    }
+    /// Local integration: the shell map's game starts at InitialCameraPosition and its
+    /// opening MOVE_CAMERA_TO script moves the camera along its path.
+    #[test]
+    fn stock_shell_map_scripts_move_the_camera() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        let (_, source) = super::shell_map(vfs, &catalog).unwrap();
+        let (mut player, mut view) = super::prepare_value(vfs, source, "shell", false).unwrap();
+        super::initial_camera(&player, &mut view);
+        let start = view.camera.look_at();
+        let initial = player.world.core().named_waypoint("InitialCameraPosition");
+        assert_eq!(Some(start), initial);
+        let mut camera = (0, None, 0);
+        let mut moved = 0;
+        for _ in 0..300 {
+            player.single_step();
+            let before = view.camera.look_at();
+            crate::script_camera::frame(&mut camera, player.world.core(), &mut view.camera);
+            moved += usize::from(view.camera.look_at() != before);
+        }
+        let engine = player.world.core().script_engine().unwrap();
+        assert!(!engine.camera.is_empty());
+        assert!(moved > 30, "{moved}");
     }
     /// Local integration: with UseBehindBuildingMarker, stock structures are potential
     /// occluders and SCORE units potential occludees once their safe occlusion frame

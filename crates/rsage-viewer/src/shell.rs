@@ -1,5 +1,5 @@
-//! The game shell without its shell map (`Shell::showShellMap(FALSE)`): the BlankWindow
-//! backdrop, MainMenu.wnd and its drop-down menus, the skirmish lobby
+//! The game shell over its shell map (`Shell::showShellMap`), or the BlankWindow
+//! backdrop without one: MainMenu.wnd and its drop-down menus, the skirmish lobby
 //! (SkirmishGameOptionsMenu with SkirmishMapSelectMenu over it), the skirmish score
 //! screen with its replay save popup, the load and replay menus, the options menu
 //! and the message boxes, driven by the window transitions at the shell's 30 frames
@@ -552,6 +552,8 @@ pub struct Shell {
     pub art: Art,
     /// The art changed (a new map preview) and needs uploading.
     pub art_dirty: bool,
+    /// The shell map's game runs behind the menus, so no BlankWindow backdrop.
+    pub shell_map: bool,
     handler: Handler,
     w: Windows,
     screen: Screen,
@@ -659,6 +661,7 @@ impl Shell {
             bar,
             art,
             art_dirty: true,
+            shell_map: false,
             handler,
             w: Windows::default(),
             screen: Screen::Main,
@@ -2159,7 +2162,9 @@ impl Shell {
             self.cursor
         };
         let skin = self.skin(cursor);
-        self.layout(&mut c, &skin, BLANK);
+        if !self.shell_map {
+            self.layout(&mut c, &skin, BLANK);
+        }
         match self.screen {
             Screen::Main => self.layout(&mut c, &skin, MAIN),
             Screen::Lobby => {

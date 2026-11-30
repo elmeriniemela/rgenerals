@@ -86,6 +86,10 @@ impl Perf {
             .ok();
         Self::to(out)
     }
+    /// No perf log.
+    pub fn none() -> Self {
+        Self::to(None)
+    }
     fn to(out: Option<Box<dyn Write>>) -> Self {
         Self {
             out,

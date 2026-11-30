@@ -1159,6 +1159,10 @@ impl World {
     pub(super) fn waypoint_named(&self, name: &str) -> Option<usize> {
         self.waypoints.iter().position(|w| w.name == name)
     }
+    /// A named waypoint's location (`findNamedWaypoint`), for the client's camera.
+    pub fn named_waypoint(&self, name: &str) -> Option<[f32; 2]> {
+        Some(self.waypoints[self.waypoint_named(name)?].position)
+    }
     /// A named script unit's object, AI-driven, after `leaveGroup` and
     /// `chooseLocomotorSet(LOCOMOTORSET_NORMAL)` (AI groups are per command here).
     fn script_unit_normal(&mut self, unit: &str) -> Option<u32> {
