@@ -1024,6 +1024,34 @@ impl World {
                 }
                 Action::TeamDelete { team } => self.team_delete(engine, team),
                 Action::NamedExitAll { unit } => self.named_exit_all(unit),
+                Action::MoveCameraTo {
+                    waypoint,
+                    seconds,
+                    stutter,
+                    ease_in,
+                    ease_out,
+                } => {
+                    // The first waypoint of the name, at its own location.
+                    if let Some(w) = self.waypoints.iter().find(|w| w.name == *waypoint) {
+                        let [x, y] = w.position;
+                        let destination = [x, y, self.ground_height(x, y)];
+                        let request = crate::scripts::CameraRequest::MoveTo {
+                            destination,
+                            milliseconds: seconds * 1000.0,
+                            shutter: stutter * 1000.0,
+                            ease_in: ease_in * 1000.0,
+                            ease_out: ease_out * 1000.0,
+                        };
+                        engine.camera.push((self.tick, request));
+                    }
+                }
+                Action::CameraLookToward { waypoint } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        let at = self.waypoint_location(w);
+                        let request = crate::scripts::CameraRequest::LookToward { at };
+                        engine.camera.push((self.tick, request));
+                    }
+                }
                 Action::MapRevealAllPermanently { player } => {
                     let named = (!player.is_empty())
                         .then(|| self.script_player(current, player))

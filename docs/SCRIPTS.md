@@ -577,6 +577,13 @@ The stock maps' other script calls:
 - **CAMERA_FADE_ADD, SUBTRACT, SATURATE and MULTIPLY** keep the `ScriptEngine` fade
   (`setFade`, then `updateFades` each update). The viewer blends a full-screen
   quad with it over the world. Under the HUD it also hides the drawables' icon UI.
+- **MOVE_CAMERA_TO and CAMERA_MOD_LOOK_TOWARD** queue TheTacticalView's
+  `moveCameraTo` (at the waypoint's ground, in milliseconds with the ease times) and
+  `cameraModLookToward`. The viewer ports W3DView's waypoint path: the move eases
+  along a line from the look-at point (ParabolicEase), keeping the camera angle
+  unless a look-toward turns the path's later points to face its spot, and it
+  advances 33 ms each logic frame. The stutter is ignored, as `moveCameraTo` sets
+  the shutter to 1, and the ground height along the path is not ported.
 - **TEAM_WANDER** gives each member with an AI SET_WANDER, then AI_WANDER from its
   closest waypoint on the path ([MOVEMENT](MOVEMENT.md#civilian-repulsors)). A
   member without one ends the action.
@@ -586,4 +593,5 @@ The stock maps' other script calls:
 
 The tooltip hiding during a fade is not ported. Evidence:
 - source-derived `scripts::camera_fade_rises_holds_and_falls`
+- source-derived `script_camera::tests` (viewer)
 - local integration `movement::team_wanders_along_a_waypoint_path`

@@ -50,6 +50,8 @@ pub struct Camera {
     pub screen: [f32; 2],
     /// The distance at zoom 1 (`m_cameraOffset`'s length).
     home: f32,
+    /// The yaw at W3DView angle 0 (the stock camera's).
+    base_yaw: f32,
 }
 impl Camera {
     /// The ground point the camera looks at (the audio microphone's ground end).
@@ -81,6 +83,7 @@ impl Camera {
             keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: span * 1.25,
+            base_yaw: 0.8,
         }
     }
     pub fn key(&mut self, code: KeyCode, down: bool) {
@@ -129,6 +132,18 @@ impl Camera {
     pub fn set_location(&mut self, (target, yaw, elevation, distance): Location) {
         (self.target, self.yaw, self.elevation, self.distance) = (target, yaw, elevation, distance);
     }
+    /// `View::getAngle`: the rotation from the stock camera direction.
+    pub fn angle(&self) -> f32 {
+        self.yaw - self.base_yaw
+    }
+    /// `View::setAngle`.
+    pub fn set_angle(&mut self, angle: f32) {
+        self.yaw = self.base_yaw + angle;
+    }
+    /// The ground point looked at, in game x and y.
+    pub fn look_at(&self) -> [f32; 2] {
+        [self.target[0], self.target[2]]
+    }
     pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
         self.target[0] = x;
         self.target[2] = y;
@@ -152,6 +167,7 @@ impl Camera {
             return;
         }
         self.yaw = y.atan2(x);
+        self.base_yaw = self.yaw;
         self.elevation = z.atan2(x.hypot(y));
         self.distance = (x * x + y * y + z * z).sqrt();
         self.home = self.distance;
@@ -5424,6 +5440,7 @@ mod tests {
             keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: 1.0,
+            base_yaw: 0.0,
         };
         let [eye, right, _, forward, _] = camera.vectors();
         let along = |d: f32, side: f32| {
@@ -5460,6 +5477,7 @@ mod tests {
                     keys: [false; 8],
                     screen: [WIDTH, HEIGHT],
                     home: 1.0,
+                    base_yaw: 0.0,
                 };
                 let point = camera.target;
                 let before = camera.project(point).unwrap();
@@ -5490,6 +5508,7 @@ mod tests {
             keys: [false; 8],
             screen: [WIDTH, HEIGHT],
             home: 1.0,
+            base_yaw: 0.0,
         };
         camera.stock([37.5, 0.0, 232.0]);
         assert!((camera.yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-6);

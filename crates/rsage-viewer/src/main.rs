@@ -23,6 +23,7 @@ mod road;
 mod saveload;
 mod scene;
 mod scorch;
+mod script_camera;
 mod shadow;
 mod shell;
 mod sounds;
@@ -108,6 +109,9 @@ struct App<'a> {
     speech: usize,
     /// The scripts' PLAY_SOUND_EFFECT requests and volume overrides already applied.
     script_sounds: usize,
+    /// The script camera requests handled, the move in progress and the logic tick it
+    /// last advanced on.
+    script_camera: (usize, Option<script_camera::Path>, u32),
     volume_overrides: usize,
     volume_drag: Option<usize>,
     /// Control groups (Ctrl+digit assigns, digit recalls).
@@ -305,6 +309,7 @@ impl App<'_> {
                 self.quit_closing = false;
                 self.speech = 0;
                 self.script_sounds = 0;
+                self.script_camera = (0, None, 0);
                 self.volume_overrides = 0;
                 player.restart();
                 player.paused = false;
@@ -1463,6 +1468,11 @@ impl ApplicationHandler for App<'_> {
                     particles.camera_shake(&mut t.camera);
                 }
                 t.camera.advance(elapsed.as_secs_f32());
+                script_camera::frame(
+                    &mut self.script_camera,
+                    self.player.world.core(),
+                    &mut t.camera,
+                );
                 // Pan when the cursor rests at the window edge.
                 if self.options.is_none()
                     && !self.quit
@@ -2779,6 +2789,7 @@ impl<'a> Host<'a> {
             confirm: None,
             speech: 0,
             script_sounds: 0,
+            script_camera: (0, None, 0),
             volume_overrides: 0,
             volume_drag: None,
             groups: Default::default(),

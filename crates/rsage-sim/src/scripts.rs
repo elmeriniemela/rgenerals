@@ -512,6 +512,18 @@ pub enum Action {
         team: String,
         waypoint: String,
     },
+    /// MOVE_CAMERA_TO (doMoveCameraTo): seconds, stutter, ease in and ease out.
+    MoveCameraTo {
+        waypoint: String,
+        seconds: f32,
+        stutter: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// CAMERA_MOD_LOOK_TOWARD (doModCameraLookToward).
+    CameraLookToward {
+        waypoint: String,
+    },
     /// MAP_REVEAL_ALL_PERM (doRevealMapEntirePermanently): for the named player, or
     /// with none for every human player.
     MapRevealAllPermanently {
@@ -751,6 +763,25 @@ pub struct Engine {
     /// The CAMERA_FADE_* screen fade (`m_fade`), while it lasts.
     #[serde(default)]
     pub fade: Option<Fade>,
+    /// TheTacticalView requests in order, for the client's camera: (frame, request).
+    #[serde(default)]
+    pub camera: Vec<(u32, CameraRequest)>,
+}
+/// A script's camera request (ScriptActions to TheTacticalView).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CameraRequest {
+    /// MOVE_CAMERA_TO: `moveCameraTo(destination, ms, shutter ms, orient, ease in ms,
+    /// ease out ms)`.
+    MoveTo {
+        destination: [f32; 3],
+        milliseconds: f32,
+        shutter: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// CAMERA_MOD_LOOK_TOWARD: `cameraModLookToward(at)`.
+    LookToward { at: [f32; 3] },
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

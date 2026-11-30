@@ -338,6 +338,14 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
         "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
         "MAP_REVEAL_ALL_PERM" => Action::MapRevealAllPermanently { player: s(0) },
+        "MOVE_CAMERA_TO" => Action::MoveCameraTo {
+            waypoint: s(0),
+            seconds: a.parameters[1].real,
+            stutter: a.parameters[2].real,
+            ease_in: a.parameters[3].real,
+            ease_out: a.parameters[4].real,
+        },
+        "CAMERA_MOD_LOOK_TOWARD" => Action::CameraLookToward { waypoint: s(0) },
         "CREATE_REINFORCEMENT_TEAM" => Action::CreateReinforcementTeam {
             team: s(0),
             waypoint: s(1),
