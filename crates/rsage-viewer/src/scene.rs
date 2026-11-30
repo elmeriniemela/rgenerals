@@ -25,6 +25,8 @@ const TIP_HIGHLIGHT: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 /// `Mouse.ini` TooltipDelayTime and TooltipFillTime, in milliseconds.
 const TIP_DELAY: u32 = 800;
 const TIP_FILL: u32 = 250;
+/// `Mouse.ini` TooltipWidth: the word wrap's share of the display width.
+const TIP_WIDTH: f32 = 0.20;
 /// `drawTooltip`'s HIGHLIGHT_WIDTH, in window pixels.
 const TIP_HIGHLIGHT_WIDTH: f32 = 15.0;
 const TIP_BACK: [f32; 4] = [20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, 1.0];
@@ -558,6 +560,25 @@ pub fn draw(hud: &Hud) -> Canvas {
     }
     if let Some(values) = &hud.options {
         options(&mut c, &hud.skin(), values);
+        let bar = &hud.player.control_bar;
+        let under = window_under(
+            bar,
+            OPTIONS,
+            |w| w.has("HIDDEN"),
+            |name, w| options_shown(name, w).then(|| rect(w)),
+            hud.cursor,
+        );
+        if let Some(label) = under.and_then(|i| bar.windows[i].tooltip.as_deref()) {
+            let tip = CursorTip::new(bar_label(bar, label));
+            draw_cursor_tooltip(
+                &mut c,
+                &tooltip_font(bar),
+                &tip,
+                hud.cursor,
+                hud.still_ms,
+                TIP_BACK,
+            );
+        }
     }
     c
 }
@@ -1269,7 +1290,7 @@ pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action>
 }
 /// OptionsMenu slider positions and labels come from the installed WND, in SFX,
 /// voice, music order, matching Audio's preferences.
-const OPTIONS: &str = "OptionsMenu.wnd:";
+pub const OPTIONS: &str = "OptionsMenu.wnd:";
 const SLIDERS: [&str; 3] = ["SliderSFXVolume", "SliderVoiceVolume", "SliderMusicVolume"];
 pub fn volume_at(
     bar: &rsage_scenario::templates::ControlBar,
@@ -1353,19 +1374,50 @@ pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f3
 /// OptionsMenu.wnd with its audio controls, the mouse mode check boxes and the
 /// common buttons: the video and network panels, the scroll speed slider, the other
 /// check boxes, combo boxes and the version label are not ported and stay hidden.
+/// The options menu's windows rsage shows: none of the video, network, version or
+/// scroll speed controls, combo boxes, radio buttons, entries or unported checkboxes.
+pub fn options_shown(name: &str, w: &Window) -> bool {
+    let check = CHECKS.iter().position(|c| *c == name);
+    !(matches!(
+        name,
+        "VideoParent" | "NetworkParent" | "LabelVersion" | "ScrollSpeedLabel" | "SliderScrollSpeed"
+    ) || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
+        || (w.kind == "CHECKBOX" && check.is_none()))
+}
+/// `GameWindowManager::winProcessMouseEvent`'s tooltip window: from the layout's top
+/// windows down, the topmost (last) shown child under `at` (`winPointInAnyChild`,
+/// enabled or not), each at the rect `place` gives it (None: not shown).
+pub fn window_under(
+    bar: &rsage_scenario::templates::ControlBar,
+    prefix: &str,
+    hidden: impl Fn(&Window) -> bool,
+    mut place: impl FnMut(&str, &Window) -> Option<[f32; 4]>,
+    at: [f32; 2],
+) -> Option<usize> {
+    let windows = &bar.windows;
+    let mut rects: Vec<Option<[f32; 4]>> = vec![None; windows.len()];
+    for (i, w) in windows.iter().enumerate() {
+        let Some(name) = w.name.strip_prefix(prefix) else {
+            continue;
+        };
+        if hidden(w) || w.parent.is_some_and(|p| rects[p].is_none()) {
+            continue;
+        }
+        rects[i] = place(name, w);
+    }
+    let mut under = None;
+    while let Some(i) = (0..windows.len())
+        .rev()
+        .find(|&i| windows[i].parent == under && rects[i].is_some_and(|r| inside(at, r)))
+    {
+        under = Some(i);
+    }
+    under
+}
 pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
     draw_layout(c, skin, OPTIONS, |name, w| {
         let check = CHECKS.iter().position(|c| *c == name);
-        if matches!(
-            name,
-            "VideoParent"
-                | "NetworkParent"
-                | "LabelVersion"
-                | "ScrollSpeedLabel"
-                | "SliderScrollSpeed"
-        ) || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
-            || (w.kind == "CHECKBOX" && check.is_none())
-        {
+        if !options_shown(name, w) {
             return None;
         }
         Some(Look {
@@ -1554,7 +1606,7 @@ fn build_description(player: &Playback, slot: &Slot) -> (String, String, Option<
     (slot.label.clone(), description, cost)
 }
 /// The `%d`/`%.0f`/`%%` subset of `UnicodeString::format` the interface strings use.
-fn printf(format: &str, args: &[f64]) -> String {
+pub fn printf(format: &str, args: &[f64]) -> String {
     let mut out = String::new();
     let mut args = args.iter();
     let mut chars = format.chars().peekable();
@@ -2596,14 +2648,101 @@ fn in_game_text(c: &mut Canvas, player: &Playback) {
         y += crate::text::height(font);
     }
 }
-/// `Mouse::m_highlightPos` in window pixels once the cursor has stood still for
-/// TooltipDelayTime: `width * (now - m_highlightUpdateStart) / TooltipFillTime`. It
-/// stops growing once past the width and the highlight band, where it no longer shows.
-/// None while still delayed.
-fn tooltip_sweep(still_ms: u32, width: f32) -> Option<f32> {
-    let shown = still_ms.checked_sub(TIP_DELAY)?.min(10 * TIP_FILL);
+/// `Mouse::m_highlightPos` in window pixels once the cursor has stood still for the
+/// delay: `width * (now - m_highlightUpdateStart) / TooltipFillTime`. It stops growing
+/// once past the width and the highlight band, where it no longer shows. None while
+/// still delayed.
+fn tooltip_sweep(still_ms: u32, delay: u32, width: f32) -> Option<f32> {
+    let shown = still_ms.checked_sub(delay)?.min(10 * TIP_FILL);
     Some((width * shown as f32 / TIP_FILL as f32).floor())
 }
+/// A `Mouse::setCursorTooltip` call: the text, its delay in milliseconds (the window's
+/// TOOLTIPDELAY, else TooltipDelayTime) and its width factor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CursorTip {
+    pub text: String,
+    pub delay: u32,
+    pub width: f32,
+}
+impl CursorTip {
+    /// The default delay and width.
+    pub fn new(text: impl Into<String>) -> Self {
+        CursorTip {
+            text: text.into(),
+            delay: TIP_DELAY,
+            width: 1.0,
+        }
+    }
+}
+/// `setCursorTooltip`'s word wrap in window pixels: TooltipWidth of the display width
+/// times the call's width, 120 when under 10 and at most the display width.
+fn tooltip_wrap(display: f32, width: f32) -> f32 {
+    let pixels = (display * TIP_WIDTH * width).trunc();
+    if pixels < 10.0 {
+        120.0
+    } else {
+        pixels.min(display)
+    }
+}
+/// `Mouse::drawTooltip` in window pixels: the text wrapped at `tooltip_wrap`, 20 right
+/// of the cursor (left of it near the right edge, above it near the bottom), in a box
+/// two pixels larger, once the cursor has stood still for the tip's delay. The text
+/// shows up to m_highlightPos, which sweeps across the width over TooltipFillTime from
+/// when the tooltip appeared, under a 15-pixel highlight band.
+pub fn draw_cursor_tooltip(
+    c: &mut Canvas,
+    font: &Font,
+    tip: &CursorTip,
+    cursor: [f32; 2],
+    still_ms: u32,
+    back: [f32; 4],
+) {
+    if tip.text.is_empty() || tooltip_sweep(still_ms, tip.delay, 0.0).is_none() {
+        return;
+    }
+    let [px, py] = crate::text::pixel();
+    let wrap = tooltip_wrap(crate::render::WIDTH / px, tip.width) * px;
+    let lines: Vec<String> = tip
+        .text
+        .lines()
+        .flat_map(|l| crate::text::wrap(font, l.trim(), wrap))
+        .collect();
+    let width = lines
+        .iter()
+        .map(|l| crate::text::width(font, l))
+        .fold(0.0, f32::max);
+    let line = crate::text::height(font);
+    let height = lines.len() as f32 * line;
+    let [mut x, mut y] = [cursor[0] + 20.0 * px, cursor[1]];
+    if x + width + 4.0 * px > crate::render::WIDTH {
+        x -= 20.0 * px + width;
+    }
+    if y + height + 4.0 * py > crate::render::HEIGHT {
+        y -= height;
+    }
+    let size = [width + 2.0 * px, height + 2.0 * py];
+    c.fill([x, y, size[0], size[1]], back);
+    box_and_border(
+        c,
+        [x, y, size[0], size[1]],
+        [0; 4],
+        TIP_BORDER.map(|v| (v * 255.0).round() as u8),
+    );
+    let sweep = tooltip_sweep(still_ms, tip.delay, width / px).unwrap_or(0.0) * px;
+    let left = x + 2.0 * px;
+    let band = [left + sweep - TIP_HIGHLIGHT_WIDTH * px, left + sweep];
+    for (row, l) in lines.iter().enumerate() {
+        let at = [left, y + py + row as f32 * line];
+        c.text_dropped_clipped(at, font, l, TIP_TEXT, [left, left + sweep]);
+        c.text_dropped_clipped(at, font, l, [TIP_HIGHLIGHT, TIP_TEXT[1]], band);
+    }
+}
+/// The shell's tooltip font (Language.ini TooltipFontName, grown with the resolution).
+pub fn tooltip_font(bar: &rsage_scenario::templates::ControlBar) -> Font {
+    bar_language_font(bar, "TooltipFontName", true)
+}
+/// TooltipBackgroundColor.
+pub const TOOLTIP_BACK: [f32; 4] = TIP_BACK;
 /// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
 /// (`TOOLTIP:SupplyWarehouse`) and, in a skirmish, a playable owner's name on a second
 /// line, drawn as `Mouse::drawTooltip` while its cell is clear and the cursor has
@@ -2611,7 +2750,7 @@ fn tooltip_sweep(still_ms: u32, width: f32) -> Option<f32> {
 fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     if hud.drag.is_some()
-        || tooltip_sweep(hud.still_ms, 0.0).is_none()
+        || tooltip_sweep(hud.still_ms, TIP_DELAY, 0.0).is_none()
         || hit_test(player, view.radar.as_ref(), hud.generals, hud.cursor).is_some()
     {
         return;
@@ -2657,27 +2796,7 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     if let Some(owner) = player_name(core, &player.control_bar, owner) {
         text = format!("{text}\n{owner}");
     }
-    // Mouse::drawTooltip in window pixels: the text wrapped at 120, 20 right of the
-    // cursor (left of it near the right edge), in a box two pixels larger.
     let font = language_font(player, "TooltipFontName", true);
-    let [px, py] = crate::text::pixel();
-    let lines: Vec<String> = text
-        .lines()
-        .flat_map(|l| crate::text::wrap(&font, l.trim(), 120.0 * px))
-        .collect();
-    let width = lines
-        .iter()
-        .map(|l| crate::text::width(&font, l))
-        .fold(0.0, f32::max);
-    let line = crate::text::height(&font);
-    let height = lines.len() as f32 * line;
-    let [mut x, mut y] = [hud.cursor[0] + 20.0 * px, hud.cursor[1]];
-    if x + width + 4.0 * px > crate::render::WIDTH {
-        x -= 20.0 * px + width;
-    }
-    if y + height + 4.0 * py > crate::render::HEIGHT {
-        y -= height;
-    }
     // UseTooltipAltBackColor with AdjustTooltipAltColor: half the owner's indicator
     // color, at TooltipBackgroundColor's alpha.
     let house = crate::presentation::house(player, owner);
@@ -2687,24 +2806,14 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
         let half = |v: f32| (v * 255.0 * 0.5).round() / 255.0;
         [half(house[0]), half(house[1]), half(house[2]), TIP_BACK[3]]
     };
-    let size = [width + 2.0 * px, height + 2.0 * py];
-    c.fill([x, y, size[0], size[1]], back);
-    box_and_border(
+    draw_cursor_tooltip(
         c,
-        [x, y, size[0], size[1]],
-        [0; 4],
-        TIP_BORDER.map(|v| (v * 255.0).round() as u8),
+        &font,
+        &CursorTip::new(text),
+        hud.cursor,
+        hud.still_ms,
+        back,
     );
-    // The text shows up to m_highlightPos, which sweeps across the width over
-    // TooltipFillTime from when the tooltip appeared, under a 15-pixel highlight band.
-    let sweep = tooltip_sweep(hud.still_ms, width / px).unwrap_or(0.0) * px;
-    let left = x + 2.0 * px;
-    let band = [left + sweep - TIP_HIGHLIGHT_WIDTH * px, left + sweep];
-    for (row, l) in lines.iter().enumerate() {
-        let at = [left, y + py + row as f32 * line];
-        c.text_dropped_clipped(at, &font, l, TIP_TEXT, [left, left + sweep]);
-        c.text_dropped_clipped(at, &font, l, [TIP_HIGHLIGHT, TIP_TEXT[1]], band);
-    }
 }
 
 /// `GUI:Victory` or `GUI:Defeat` once the local player's match is decided.
@@ -3513,11 +3622,66 @@ mod tests {
     /// width in 250 ms.
     #[test]
     fn tooltip_waits_then_sweeps_across_its_width() {
-        assert_eq!(super::tooltip_sweep(799, 100.0), None);
-        assert_eq!(super::tooltip_sweep(800, 100.0), Some(0.0));
-        assert_eq!(super::tooltip_sweep(925, 100.0), Some(50.0));
-        assert_eq!(super::tooltip_sweep(1050, 100.0), Some(100.0));
-        assert!(super::tooltip_sweep(u32::MAX, 100.0).unwrap() > 115.0);
+        let sweep = |ms| super::tooltip_sweep(ms, super::TIP_DELAY, 100.0);
+        assert_eq!(sweep(799), None);
+        assert_eq!(sweep(800), Some(0.0));
+        assert_eq!(sweep(925), Some(50.0));
+        assert_eq!(sweep(1050), Some(100.0));
+        assert!(sweep(u32::MAX).unwrap() > 115.0);
+        // A window's own delay (playerTemplateListBoxTooltip's 0) shows it at once.
+        assert_eq!(super::tooltip_sweep(0, 0, 100.0), Some(0.0));
+    }
+
+    /// Source-derived Mouse::setCursorTooltip: the word wrap is TooltipWidth (20%) of
+    /// the display width times the call's width, 120 when tiny, at most the display.
+    #[test]
+    fn tooltip_wraps_at_its_share_of_the_display() {
+        assert_eq!(super::tooltip_wrap(800.0, 1.0), 160.0);
+        assert_eq!(super::tooltip_wrap(1920.0, 1.5), 576.0);
+        assert_eq!(super::tooltip_wrap(40.0, 1.0), 120.0);
+        assert_eq!(super::tooltip_wrap(800.0, 10.0), 800.0);
+    }
+
+    /// Source-derived winPointInAnyChild: the deepest shown window under the point,
+    /// the later sibling on top, enabled or not; a hidden window hides its children.
+    #[test]
+    fn window_under_finds_the_deepest_shown_window() {
+        use rsage_assets::wnd::Window;
+        let window = |name: &str, rect: [i32; 4], parent: Option<usize>, hidden: bool| Window {
+            name: format!("T.wnd:{name}"),
+            rect,
+            creation: [800, 600],
+            parent,
+            status: if hidden {
+                vec!["HIDDEN".into()]
+            } else {
+                vec![]
+            },
+            ..Window::default()
+        };
+        let bar = rsage_scenario::templates::ControlBar {
+            windows: vec![
+                window("Parent", [0, 0, 800, 600], None, false),
+                window("A", [10, 10, 100, 100], Some(0), false),
+                window("B", [50, 50, 200, 200], Some(0), false),
+                window("Hidden", [300, 300, 400, 400], Some(0), true),
+                window("Child", [310, 310, 320, 320], Some(3), false),
+            ],
+            ..Default::default()
+        };
+        let under = |at| {
+            super::window_under(
+                &bar,
+                "T.wnd:",
+                |w| w.has("HIDDEN"),
+                |_, w| Some(super::rect(w)),
+                at,
+            )
+        };
+        assert_eq!(under([20.0, 20.0]), Some(1));
+        assert_eq!(under([60.0, 60.0]), Some(2));
+        assert_eq!(under([315.0, 315.0]), Some(0));
+        assert_eq!(under([900.0, 900.0]), None);
     }
     /// Source-derived ControlBar::getStarImage and its notices: the button flashes
     /// while points stay unspent, stops when they are spent, the panel opens or they

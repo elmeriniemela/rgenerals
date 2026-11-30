@@ -1,29 +1,28 @@
-# Next: the shell's window tooltips
+# Next: the options menu's scroll speed
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The shell's menus parse each window's `TOOLTIPTEXT` but show no tooltips
-([VIEWER](VIEWER.md#game-shell)). The original's `GameWindowManager` sets the hovered
-window's tooltip text (or its TOOLTIPCALLBACK) on the mouse after the window's
-TOOLTIPDELAY, and `Mouse::drawTooltip` draws it as the in-game mouse tooltip does.
-Fix new play-test reports first, tracing the original call sites (D32 in
-[DECISIONS](DECISIONS.md)).
+The options menu hides its scroll speed slider and label ([VIEWER](VIEWER.md)
+boundaries). The original's `OptionsMenu.cpp` sets `TheGlobalData->m_keyboardScrollFactor`
+from SliderScrollSpeed and saves it to Options.ini as `ScrollFactor`. The in-game
+camera's keyboard and edge scrolling multiply by it. Fix new play-test reports first,
+tracing the original call sites (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Hovering a shell button, combo box or slider with a TOOLTIPTEXT shows its
-  translated tooltip after the original delay, in the in-game tooltip's font, colors
-  and sweep, and hides it when the mouse leaves or presses.
+- The options menu shows the scroll speed slider with its label. It is saved with the
+  other options, and the in-game keyboard, edge and right-drag scrolling follow it as
+  the original's do.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
-- `crates/rsage-viewer/src/shell.rs` (`hit`, `mouse_move`), the in-game mouse tooltip
-  in `crates/rsage-viewer/src/ingame.rs`, and the original `GameWindowManager.cpp`
-  tooltip handling and `Mouse::setCursorTooltip` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- `crates/rsage-viewer/src/scene.rs` (`options`, `Options`), the camera scrolling in
+  `crates/rsage-viewer/src/terrain.rs`, and the original `OptionsMenu.cpp` and
+  `LookAtXlat.cpp` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Viewer unit tests cover the tooltip's delay and which windows show one. Relevant
-  unit tests, formatting and Clippy pass headlessly.
+- Viewer unit tests cover the slider's value mapping and the scroll distance per frame
+  at two speeds. Relevant unit tests, formatting and Clippy pass headlessly.

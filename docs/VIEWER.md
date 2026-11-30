@@ -367,16 +367,30 @@ instead. Evidence: local integration
   `GUI:OverwriteReplay` (Ok/Cancel) over an existing file. Saving Last Replay onto
   itself does nothing. "Replay Saved" then shows for a second and closes the popup. A
   replay or loaded save does not update the honors.
+- **Tooltips** (`GameWindowManager::winProcessMouseEvent`, `Mouse::setCursorTooltip`):
+  the deepest shown window under the cursor, enabled or not (so the disabled campaign
+  buttons have theirs), sets the mouse tooltip, drawn as the in-game one. Its tooltip
+  callback gives the text, else its TOOLTIPTEXT. Start buttons say `TOOLTIP:StartPosition`,
+  or `TOOLTIP:StartPositionN` with the taking slot's number. The lobby's map preview
+  names a tech building or supply dock marker (MapSelectorTooltip). The honors list
+  names the hovered honor, or says how to earn one not yet gained (BattleHonorTooltip,
+  wrapped half as wide again). The map list names the row's star (mapListTooltipFunc).
+  An open side list shows the hovered side's ArmyTooltip at once
+  (playerTemplateListBoxTooltip). The options menu's tooltips show in game too. Message
+  boxes have none.
 
-Evidence: local integration `shell::tests::installed_shell_reaches_a_skirmish_and_scores_it`
+Evidence: local integration `shell::tests::installed_shell_tooltips_and_credits` hovers
+the stock windows; `shell::tests::installed_shell_reaches_a_skirmish_and_scores_it`
 drives the stock shell from the first key to a prepared lobby scenario and a scored
 victory; `shell::tests::installed_load_replay_and_save_menus` drives Load, Replay,
 Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
 
-Not ported: campaigns, the Generals Challenge, online and network play, tooltips, chat,
-user maps and dragging a list's scroll thumb.
+Not ported: campaigns, the Generals Challenge, online and network play, chat,
+user maps and dragging a list's scroll thumb. Hovering a battle honor list's spacer
+row above the streak or wins honor reads its count as honor bits in the original;
+rsage shows `TOOLTIP:BattleHonors` there.
 
 ## Host/core boundary
 
@@ -495,7 +509,7 @@ height does not change with the stage.
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions. Each button's state follows its first science, and it hides without that science's root prerequisites (`playerHasRootPrereqsForScience`, roots from the sciences parsed before it). A hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
 | GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The bar slides in from a screen width to the right (`animateSpecialPowerShortcut`, ProcessAnimateWindowSlideFromRight: 40 pixels a client frame, slowing by 0.67 within 80 of rest) when it becomes valid or the control bar is shown again, and slides out once no shortcut power is left; `scene::tests::shortcut_bar_slides_in_and_out` checks the steps. The USA set has no SELECT_ALL_UNITS_OF_TYPE button | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
 | ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. It shows at once: the buttons' TOOLTIPDELAY is at most 100 ms, and `showBuildTooltipLayout`'s slide animation is compiled off (`useAnimation`). With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
-| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse`, and a playable owner's name on a second line in a skirmish. It appears after the cursor stands still for TooltipDelayTime (800 ms), on half the owner's house color (map players keep TooltipBackgroundColor). Neutrals and enemies see a disguise's name, owner and color, as they see its model and house color. Its text sweeps out over TooltipFillTime (250 ms) under a 15-pixel TooltipHighlightColor band | `InGameUI` mouse-over, `Mouse::createStreamMessages`, `Mouse::drawTooltip` |
+| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse`, and a playable owner's name on a second line in a skirmish. It appears after the cursor stands still for TooltipDelayTime (800 ms), wrapped at TooltipWidth (20%) of the display width, on half the owner's house color (map players keep TooltipBackgroundColor). Neutrals and enemies see a disguise's name, owner and color, as they see its model and house color. Its text sweeps out over TooltipFillTime (250 ms) under a 15-pixel TooltipHighlightColor band | `InGameUI` mouse-over, `Mouse::createStreamMessages`, `Mouse::drawTooltip` |
 
 `MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
 DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are

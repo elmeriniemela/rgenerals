@@ -544,6 +544,17 @@ struct MainMenu {
     /// showLogo's faction group.
     show_logo: Option<&'static str>,
 }
+/// One battle honor image in the lobby's ListboxInfo.
+#[derive(Debug, Clone, PartialEq)]
+struct HonorCell {
+    image: &'static str,
+    enabled: bool,
+    /// BattleHonorTooltip's label.
+    tip: String,
+    /// The list box cell and the image in it.
+    cell: [f32; 4],
+    image_rect: [f32; 4],
+}
 /// The open combo box list: its window and the first shown entry.
 #[derive(Debug, Clone, PartialEq)]
 struct Dropped {
@@ -611,6 +622,8 @@ pub struct Shell {
     /// The window under the mouse at the last move (GBM_MOUSE_ENTERING/LEAVING).
     hot: Option<String>,
     credit: f32,
+    /// Seconds since the mouse last moved (`Mouse::m_stillTime`).
+    still: f32,
     frame: u32,
     /// Where the options, statistics and written scenario live.
     dir: PathBuf,
@@ -723,6 +736,7 @@ impl Shell {
             held: None,
             hot: None,
             credit: 0.0,
+            still: 0.0,
             frame: 0,
             dir,
             credits_data,
@@ -2238,6 +2252,7 @@ impl Shell {
 
     /// Runs the shell's 30 Hz frames for `elapsed` seconds.
     pub fn advance(&mut self, elapsed: f32) {
+        self.still = (self.still + elapsed).min(60.0);
         self.credit = (self.credit + elapsed).min(0.25);
         while self.credit >= FRAME {
             self.credit -= FRAME;
@@ -2318,7 +2333,165 @@ impl Shell {
             );
             message.draw(&mut c, &skin);
         }
+        if let Some(tip) = self.tooltip() {
+            let font = scene::tooltip_font(&self.bar);
+            let still = (self.still * 1000.0) as u32;
+            scene::draw_cursor_tooltip(
+                &mut c,
+                &font,
+                &tip,
+                self.cursor,
+                still,
+                scene::TOOLTIP_BACK,
+            );
+        }
         c
+    }
+    /// The mouse tooltip GameWindowManager sets for the window under the cursor: its
+    /// tooltip callback's text, else its TOOLTIPTEXT. Message boxes have none; the
+    /// open player template list shows the hovered side's ArmyTooltip at once.
+    fn tooltip(&self) -> Option<scene::CursorTip> {
+        if self.message.is_some() {
+            return None;
+        }
+        let label = |l: &str| scene::bar_label(&self.bar, l).to_owned();
+        if let Some(d) = &self.dropped {
+            if !self.over_list(self.cursor) {
+                return None;
+            }
+            // playerTemplateListBoxTooltip, with no delay.
+            let short = d.window.rsplit(':').next().unwrap_or_default();
+            if !short.starts_with("ComboBoxPlayerTemplate") {
+                return None;
+            }
+            let (entries, _) = self.combo(short)?;
+            let row = self.combo_row(d)?;
+            let tip = self.army_tooltip(entries.get(row)?.2);
+            return Some(scene::CursorTip {
+                delay: 0,
+                ..scene::CursorTip::new(tip)
+            });
+        }
+        let hidden = |w: &Window| {
+            self.w
+                .hidden
+                .get(&w.name)
+                .copied()
+                .unwrap_or_else(|| w.has("HIDDEN"))
+        };
+        let prefixes: &[&'static str] = match self.screen {
+            _ if self.options.is_some() => &[scene::OPTIONS],
+            Screen::Main => &[MAIN],
+            Screen::Lobby if self.select => &[SELECT, LOBBY],
+            Screen::Lobby => &[LOBBY],
+            Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
+            Screen::Score => &[SCORE],
+            Screen::Replays => &[REPLAYS],
+            Screen::SaveLoad | Screen::Credits => &[],
+        };
+        for &prefix in prefixes {
+            let place = |short: &str, w: &Window| {
+                if prefix == scene::OPTIONS {
+                    return scene::options_shown(short, w).then(|| rect(w));
+                }
+                let look = self.look(prefix, short, w)?;
+                Some(look.rect.unwrap_or_else(|| rect(w)))
+            };
+            let Some(i) = scene::window_under(&self.bar, prefix, hidden, place, self.cursor) else {
+                continue;
+            };
+            let w = &self.bar.windows[i];
+            let short = w.name.strip_prefix(prefix).unwrap_or_default();
+            let text = match (prefix, short) {
+                (LOBBY | SELECT, s) if s.starts_with("ButtonMapStartPosition") => {
+                    // positionStartSpots: the taking slot's number, else any start.
+                    let i: i32 = s
+                        .trim_start_matches("ButtonMapStartPosition")
+                        .parse()
+                        .ok()?;
+                    match self.slots.iter().position(|s| s.start == i) {
+                        Some(j) => {
+                            scene::printf(&label("TOOLTIP:StartPositionN"), &[(j + 1) as f64])
+                        }
+                        None => label("TOOLTIP:StartPosition"),
+                    }
+                }
+                (LOBBY, "MapWindow") => label(self.marker_tooltip(rect(w))?),
+                (LOBBY, "ListboxInfo") => {
+                    // BattleHonorTooltip, wrapped half as wide again.
+                    let tip = self
+                        .honor_cells(w, rect(w))
+                        .into_iter()
+                        .find(|c| inside(self.cursor, c.cell))
+                        .map_or_else(|| "TOOLTIP:BattleHonors".to_owned(), |c| c.tip);
+                    return Some(scene::CursorTip {
+                        width: 1.5,
+                        ..scene::CursorTip::new(label(&tip))
+                    });
+                }
+                (SELECT, "ListboxMap") => {
+                    // mapListTooltipFunc: the row's star.
+                    let map = self.map_rows().get(self.map_list_row()?).copied()?;
+                    let tip = match self.map_star(map) {
+                        None => "TOOLTIP:MapNoSuccess",
+                        Some("Star-Bronze") => "TOOLTIP:MapEasySuccess",
+                        Some("Star-Silver") => "TOOLTIP:MapMediumSuccess",
+                        Some("Star-Gold") => "TOOLTIP:MapHardSuccess",
+                        Some(_) => "TOOLTIP:MapMaxBrutalSuccess",
+                    };
+                    label(tip)
+                }
+                _ => label(w.tooltip.as_deref()?),
+            };
+            return (!text.is_empty()).then(|| scene::CursorTip::new(text));
+        }
+        None
+    }
+    /// playerTemplateListBoxTooltip's ArmyTooltip, BioStrategyLong_Random for Random.
+    fn army_tooltip(&self, template: i32) -> String {
+        let label = match usize::try_from(template) {
+            Ok(i) => self.factions.get(i).map_or("", |f| f.tooltip.as_str()),
+            Err(_) => "TOOLTIP:BioStrategyLong_Random",
+        };
+        scene::bar_label(&self.bar, label).to_owned()
+    }
+    /// MapSelectorTooltip: a tech building's or supply dock's marker under the cursor
+    /// in the lobby's map preview.
+    fn marker_tooltip(&self, [x, y, w, h]: [f32; 4]) -> Option<&'static str> {
+        let map = self.select_map()?;
+        let ex = map.extent[2] - map.extent[0];
+        let ey = map.extent[3] - map.extent[1];
+        let [ul0, lr0] = draw_positions([0.0, 0.0, w, h], map.extent);
+        let (sw, sh) = (lr0[0] - ul0[0], lr0[1] - ul0[1]);
+        let over = |p: &[f32; 2]| {
+            let px = (p[0] - map.extent[0]) / ex;
+            let py = (p[1] - map.extent[1]) / ey;
+            let mx = x + ((px * sw) - (MARKER / 2.0).trunc() + ul0[0]).trunc();
+            let my = y + (((1.0 - py) * sh) - (MARKER / 2.0).trunc() + ul0[1]).trunc();
+            let [cx, cy] = self.cursor;
+            cx > mx && cx < mx + MARKER && cy > my && cy < my + MARKER
+        };
+        if map.techs.iter().any(over) {
+            Some("TOOLTIP:TechBuilding")
+        } else if map.supplies.iter().any(over) {
+            Some("TOOLTIP:SupplyDock")
+        } else {
+            None
+        }
+    }
+    /// The map list row under the cursor, outside the scroll bar.
+    fn map_list_row(&self) -> Option<usize> {
+        let name = format!("{SELECT}ListboxMap");
+        let w = bar_window(&self.bar, &name)?;
+        let at = rect(w);
+        if self.cursor[0] > at[0] + at[2] - scroll_width_bar(&self.bar, &self.art, w) {
+            return None;
+        }
+        let font = bar_font(&self.bar, w);
+        let line = crate::text::height(&font).max(11.0) + 1.0;
+        let n = ((self.cursor[1] - at[1] - 4.0) / line).floor();
+        let row = self.select_top + (n >= 0.0).then_some(n as usize)?;
+        (n < self.list_visible(&name) as f32 && row < self.map_rows().len()).then_some(row)
     }
     /// The screen's changes to one window (its text, enabled state and moves).
     fn look(&self, prefix: &str, short: &str, w: &Window) -> Option<Look> {
@@ -2639,6 +2812,20 @@ impl Shell {
     /// populateSkirmishBattleHonors in ListboxInfo's six columns.
     fn honors(&self, c: &mut Canvas, skin: &Skin, w: &Window, at: [f32; 4]) {
         scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
+        for cell in self.honor_cells(w, at) {
+            if let Some(r) = skin.art(cell.image) {
+                let color = if cell.enabled {
+                    [1.0; 4]
+                } else {
+                    rgba([80, 80, 80, 255])
+                };
+                c.image_rgba(cell.image_rect, r.uv, color);
+            }
+        }
+    }
+    /// populateSkirmishBattleHonors' two rows of InsertBattleHonor images, each with
+    /// its cell and BattleHonorTooltip's label (a `Disabled` one when not gained).
+    fn honor_cells(&self, w: &Window, at: [f32; 4]) -> Vec<HonorCell> {
         let s = &self.stats;
         let has = |bit: u32| s.honors & bit != 0;
         let official: Vec<&MapInfo> = self
@@ -2660,47 +2847,57 @@ impl Shell {
         } else {
             ("Endurance_B", false)
         };
-        let blitz = if has(HONOR_BLITZ5) {
-            ("HonorBlitz5", true)
+        let (blitz, blitz_tip) = if has(HONOR_BLITZ5) {
+            (("HonorBlitz5", true), "Blitz5")
+        } else if has(HONOR_BLITZ10) {
+            (("HonorBlitz10", true), "Blitz10")
         } else {
-            ("HonorBlitz10", has(HONOR_BLITZ10))
+            (("HonorBlitz10", false), "BlitzDisabled")
         };
-        let streak = match s.best_streak {
-            n if n >= 1000 => ("HonorStreak_1000", true),
-            n if n >= 500 => ("HonorStreak_500", true),
-            n if n >= 100 => ("HonorStreak_100", true),
-            n if n >= 25 => ("HonorStreak_G", true),
-            n if n >= 10 => ("HonorStreak_S", true),
-            n if n >= 3 => ("HonorStreak_B", true),
-            _ => ("HonorStreak_B", false),
+        let best = s.best_streak;
+        let (streak, streak_tip) = match best {
+            n if n >= 1000 => (("HonorStreak_1000", true), "Streak1000"),
+            n if n >= 500 => (("HonorStreak_500", true), "Streak500"),
+            n if n >= 100 => (("HonorStreak_100", true), "Streak100"),
+            n if n >= 25 => (("HonorStreak_G", true), "Streak25"),
+            n if n >= 10 => (("HonorStreak_S", true), "Streak10"),
+            n if n >= 3 => (("HonorStreak_B", true), "Streak3"),
+            _ => (("HonorStreak_B", false), "StreakDisabled"),
         };
-        let wins = match s.wins {
-            n if n >= 10000 => ("Domination_10000", true),
-            n if n >= 1000 => ("Domination_1000", true),
-            n if n >= 500 => ("Domination_500", true),
-            n if n >= 100 => ("Domination_100", true),
-            _ => ("Domination_100", false),
+        let (wins, wins_tip) = match s.wins {
+            n if n >= 10000 => (("Domination_10000", true), "Domination10000"),
+            n if n >= 1000 => (("Domination_1000", true), "Domination1000"),
+            n if n >= 500 => (("Domination_500", true), "Domination500"),
+            n if n >= 100 => (("Domination_100", true), "Domination100"),
+            _ => (("Domination_100", false), "DominationDisabled"),
         };
         let ultimate = official
             .iter()
             .all(|m| s.endurance(&m.key, 2) >= m.players as i32 - 1);
+        let gained = |(image, enabled): (&'static str, bool), tip: &str| {
+            let suffix = if enabled { "" } else { "Disabled" };
+            (image, enabled, format!("TOOLTIP:BattleHonor{tip}{suffix}"))
+        };
+        let fixed = |(image, enabled): (&'static str, bool), tip: &str| {
+            (image, enabled, format!("TOOLTIP:BattleHonor{tip}"))
+        };
         // Campaign and challenge honors are never won: their games are not ported.
-        let rows: [[(&str, bool); 6]; 2] = [
+        let rows: [[(&str, bool, String); 6]; 2] = [
             [
-                ("ChinaCampaign_B", false),
-                ("GLACampaign_B", false),
-                ("USACampaign_B", false),
-                ("Challenge_Bronz", false),
-                ("HonorAirWing", has(HONOR_AIR_WING)),
-                ("HonorBattleTank", has(HONOR_BATTLE_TANK)),
+                gained(("ChinaCampaign_B", false), "CampaignChina"),
+                gained(("GLACampaign_B", false), "CampaignGLA"),
+                gained(("USACampaign_B", false), "CampaignUSA"),
+                gained(("Challenge_Bronz", false), "CampaignChallenge"),
+                gained(("HonorAirWing", has(HONOR_AIR_WING)), "AirWing"),
+                gained(("HonorBattleTank", has(HONOR_BATTLE_TANK)), "BattleTank"),
             ],
             [
-                endurance,
-                ("Apocalypse", has(HONOR_APOCALYPSE)),
-                blitz,
-                streak,
-                wins,
-                ("Ultimate", ultimate),
+                gained(endurance, "Endurance"),
+                gained(("Apocalypse", has(HONOR_APOCALYPSE)), "Apocalypse"),
+                fixed(blitz, blitz_tip),
+                fixed(streak, streak_tip),
+                fixed(wins, wins_tip),
+                gained(("Ultimate", ultimate), "Ultimate"),
             ],
         ];
         // Rows 0 and 2 hold a 10 pixel spacer image (11 high with its pad).
@@ -2710,11 +2907,12 @@ impl Shell {
             .iter()
             .map(|&p| (at[2] * p as f32 / 100.0 / px).trunc() * px)
             .collect();
+        let mut cells = vec![];
         let mut row_y = at[1] + 4.0 * py + 12.0 * py;
         for row in rows {
             let height = HONOR[1] + 1.0;
             let mut column_x = at[0];
-            for (j, (image, enabled)) in row.into_iter().enumerate() {
+            for (j, (image, enabled, tip)) in row.into_iter().enumerate() {
                 let column = widths.get(j).copied().unwrap_or(at[2] / 6.0);
                 let mut width = HONOR[0];
                 if j == 0 {
@@ -2725,22 +2923,18 @@ impl Shell {
                 } else {
                     column_x
                 };
-                if let Some(r) = skin.art(image) {
-                    let color = if enabled {
-                        [1.0; 4]
-                    } else {
-                        rgba([80, 80, 80, 255])
-                    };
-                    c.image_rgba(
-                        [ox.max(at[0] + 1.0), row_y + 1.0, width, HONOR[1]],
-                        r.uv,
-                        color,
-                    );
-                }
+                cells.push(HonorCell {
+                    image,
+                    enabled,
+                    tip,
+                    cell: [column_x, row_y, column, height + 1.0],
+                    image_rect: [ox.max(at[0] + 1.0), row_y + 1.0, width, HONOR[1]],
+                });
                 column_x += column;
             }
             row_y += height + 1.0 + 12.0 * py;
         }
+        cells
     }
     /// ListboxMap: the star and map name rows with the selection's hilite bar.
     fn map_list(&self, c: &mut Canvas, skin: &Skin, w: &Window, at: [f32; 4], state: usize) {
@@ -2945,6 +3139,9 @@ impl Shell {
         None
     }
     pub fn mouse_move(&mut self, at: [f32; 2]) {
+        if at != self.cursor {
+            self.still = 0.0;
+        }
         self.cursor = at;
         if let Some(i) = self.volume_drag
             && let Some(value) = scene::volume_at(&self.bar, i, at)
@@ -3235,18 +3432,12 @@ impl Shell {
                     }
                     return;
                 }
-                let font = bar_font(&self.bar, w);
-                let line = crate::text::height(&font).max(11.0) + 1.0;
-                let n = ((self.cursor[1] - at[1] - 4.0) / line).floor();
-                if n >= 0.0 {
-                    let row = self.select_top + n as usize;
-                    if row < rows {
-                        // A double click on a row is OK.
-                        let again = row == self.select_row && self.double_click();
-                        self.select_row = row;
-                        if again {
-                            self.close_select(true);
-                        }
+                if let Some(row) = self.map_list_row() {
+                    // A double click on a row is OK.
+                    let again = row == self.select_row && self.double_click();
+                    self.select_row = row;
+                    if again {
+                        self.close_select(true);
                     }
                 }
             }
@@ -3822,6 +4013,95 @@ mod tests {
         shell.mouse_move([x + width / 2.0, y + height / 2.0]);
         shell.press(false);
         shell.release();
+    }
+
+    /// Local integration: the stock shell's tooltips. A disabled campaign button and
+    /// the lobby's starting cash show their TOOLTIPTEXT after TooltipDelayTime, the
+    /// honors and start buttons their callbacks' text, and an open side list the
+    /// hovered side's ArmyTooltip at once. Credits scroll and Escape leaves them.
+    #[test]
+    fn installed_shell_tooltips_and_credits() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-tooltip-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut shell = Shell::load(vfs, dir).unwrap();
+        let label = |shell: &Shell, l: &str| bar_label(&shell.bar, l).to_owned();
+        let hover = |shell: &mut Shell, name: &str| {
+            let [x, y, w, h] = rect(bar_window(&shell.bar, name).unwrap());
+            shell.mouse_move([x + w / 2.0, y + h / 2.0]);
+        };
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        hover(&mut shell, &format!("{MAIN}ButtonSinglePlayer"));
+        shell.press(false);
+        shell.release();
+        run(&mut shell, 3);
+        shell.mouse_move([0.0, 0.0]);
+        hover(&mut shell, &format!("{MAIN}ButtonUSA"));
+        let tip = shell.tooltip().unwrap();
+        assert_eq!(
+            (tip.text, tip.delay),
+            (label(&shell, "TOOLTIP:Campaign3"), 800)
+        );
+        assert!(shell.still < 0.8);
+        run(&mut shell, 1);
+        assert!(shell.still >= 0.8);
+        click(&mut shell, &format!("{MAIN}ButtonSkirmish"));
+        run(&mut shell, 3);
+        assert_eq!(shell.screen, Screen::Lobby);
+        hover(&mut shell, &format!("{LOBBY}ComboBoxStartingCash"));
+        assert_eq!(
+            shell.tooltip().unwrap().text,
+            label(&shell, "TOOLTIP:StartingMoney")
+        );
+        let info = bar_window(&shell.bar, &format!("{LOBBY}ListboxInfo")).unwrap();
+        let cells = shell.honor_cells(info, rect(info));
+        let [x, y, w, h] = cells[4].cell;
+        shell.mouse_move([x + w / 2.0, y + h / 2.0]);
+        let tip = shell.tooltip().unwrap();
+        assert_eq!(
+            (tip.text, tip.width),
+            (label(&shell, "TOOLTIP:BattleHonorAirWingDisabled"), 1.5)
+        );
+        let start = shell.slots[0].start;
+        if start >= 0 {
+            let rects = shell.start_rects("MapWindow");
+            let [x, y, w, h] = rects[start as usize].unwrap();
+            shell.mouse_move([x + w / 2.0, y + h / 2.0]);
+            assert!(shell.tooltip().unwrap().text.contains('1'));
+        }
+        click(&mut shell, &format!("{LOBBY}ComboBoxPlayerTemplate0"));
+        assert!(shell.dropped.is_some());
+        let w = bar_window(&shell.bar, &format!("{LOBBY}ComboBoxPlayerTemplate0")).unwrap();
+        let (list, _) = combo_rect(&shell.bar, w, 5);
+        let line = crate::text::height(&bar_font(&shell.bar, w)) + 2.0;
+        shell.mouse_move([list[0] + 20.0, list[1] + 2.0 + 0.5 * line]);
+        let tip = shell.tooltip().unwrap();
+        assert_eq!(
+            (tip.text, tip.delay),
+            (label(&shell, "TOOLTIP:BioStrategyLong_Random"), 0)
+        );
+        shell.key(true, false, false, None);
+        click(&mut shell, &format!("{LOBBY}ButtonBack"));
+        run(&mut shell, 3);
+        assert_eq!(shell.screen, Screen::Main);
+        click(&mut shell, &format!("{MAIN}ButtonCredits"));
+        run(&mut shell, 2);
+        assert_eq!(shell.screen, Screen::Credits);
+        assert!(!shell.shows_shell_map());
+        assert!(shell.requests.contains(&Request::Music("Credits".into())));
+        assert!(!shell.credits.as_ref().unwrap().shown.is_empty());
+        shell.key(true, false, false, None);
+        assert_eq!(shell.screen, Screen::Main);
+        assert!(shell.shows_shell_map());
     }
 
     /// Local integration: the stock shell reveals the main menu on a key, reaches the

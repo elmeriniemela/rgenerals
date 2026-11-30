@@ -20,6 +20,8 @@ pub struct Faction {
     pub side_icon: String,
     pub score_music: String,
     pub score_image: String,
+    /// `ArmyTooltip`, a generals.csf label.
+    pub tooltip: String,
     /// `ChallengeGenerals::getGeneralByTemplateName(...)->isStartingEnabled()`.
     pub locked: bool,
 }
@@ -89,6 +91,7 @@ impl Store {
                     side_icon: field(&blocks, "SideIconImage"),
                     score_music: field(&blocks, "ScoreScreenMusic"),
                     score_image: field(&blocks, "ScoreScreenImage"),
+                    tooltip: field(&blocks, "ArmyTooltip"),
                     locked: locked.iter().any(|l| l == name),
                 }
             })
@@ -317,6 +320,7 @@ mod tests {
             side_icon: String::new(),
             score_music: String::new(),
             score_image: String::new(),
+            tooltip: String::new(),
             locked,
         }
     }
