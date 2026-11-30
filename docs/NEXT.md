@@ -1,31 +1,29 @@
-# Next: the options menu's video panel
+# Next: the detail settings the viewer only saves
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The options menu hides its video panel, combo boxes and the remaining check boxes
-([VIEWER](VIEWER.md) boundaries). The original's `OptionsMenu.cpp` sets the
-resolution, the detail level (`TheGameLODManager`'s static and dynamic LOD presets),
-gamma, and the advanced display options (texture reduction, particle cap, shadows,
-building occlusion, props, extra animations, heat effects, smooth water), saving them
-to Options.ini. Fix new play-test reports first, tracing the original call sites (D32
-in [DECISIONS](DECISIONS.md)).
+The video panel saves several settings the viewer does not yet draw by
+([VIEWER](VIEWER.md#detail-options)): the display gamma ramp (`W3DDisplay::setGamma`),
+the tank track lengths and fade (MaxTankTrackEdges, MaxTankTrackOpaqueEdges,
+MaxTankTrackFadeDelay), build-up scaffolds (`m_useDrawModuleLOD`), smooth water edges
+(`setShoreLineDetail`), heat effects and props (the next game's shrubbery and
+client-side fluff, `GameLogic::startNewGame`). Fix new play-test reports first,
+tracing the original call sites (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- The options menu shows the video panel as the original lays it out. Its settings
-  are saved with the other options and change what the viewer draws, where the
-  viewer has the matching feature; settings without one stay listed as boundaries.
+- Each saved detail setting changes what the viewer draws as the original's does, or
+  stays listed as a boundary with the reason.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
-- `crates/rsage-viewer/src/scene.rs` (`options`, `Options`, `options_shown`), and the
-  original `OptionsMenu.cpp`, `GameLOD.cpp` and `GameLOD.ini` via
+- `crates/rsage-viewer/src/display.rs`, `tracks.rs` and `render.rs`, and the original
+  `GameLOD.cpp`, `W3DDisplay.cpp`, `TerrainTracks.cpp` and `GameLogic.cpp` via
   [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Viewer unit tests cover the combo box and check box mappings and the LOD presets'
-  effect on the drawn settings. Relevant unit tests, formatting and Clippy pass
-  headlessly.
+- Viewer unit tests cover each wired setting's effect. Relevant unit tests,
+  formatting and Clippy pass headlessly.

@@ -293,6 +293,15 @@ struct ModelInstance {
 @group(2) @binding(9) var primary_sampler: sampler;
 @group(2) @binding(10) var extra_sampler: sampler;
 @group(2) @binding(11) var fog_sampler: sampler;
+// The scrolling cloud stage (m_useCloudMap, cloud_offset.z) and the light map's noise
+// stage (m_useLightMap, cloud_offset.w); white when off.
+fn clouds(uv: vec2<f32>) -> vec3<f32> {
+    let cloud = textureSample(cloud_texture, cloud_sampler, uv + cloud_offset.xy).rgb;
+    return mix(vec3<f32>(1.0), cloud, cloud_offset.z);
+}
+fn light_map(uv: vec2<f32>) -> vec3<f32> {
+    return mix(vec3<f32>(1.0), textureSample(macro_texture, macro_sampler, uv).rgb, cloud_offset.w);
+}
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
     if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
@@ -300,9 +309,9 @@ struct ModelInstance {
     let blend=textureSample(terrain_texture,primary_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
     let fog=textureSample(fog_texture,fog_sampler,in.fog_uv).r;
-    let noise=textureSample(macro_texture,macro_sampler,in.macro_uv).rgb;
+    let noise=light_map(in.macro_uv);
     // updateNoise1 shares the world / 315 mapping and adds the scrolling offset.
-    let cloud=textureSample(cloud_texture,cloud_sampler,in.macro_uv+cloud_offset.xy).rgb;
+    let cloud=clouds(in.macro_uv);
     return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*cloud*noise*fog,1.0);
 }
 // ScorchTextureClass::Apply: texture times diffuse, texture alpha, no cloud or macro
@@ -318,7 +327,7 @@ struct ModelInstance {
     let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
     if texel.a < 96.0 / 255.0 { discard; }
     let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
-    let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
+    let cloud = clouds(in.macro_uv);
     return vec4<f32>(texel.rgb * in.color * cloud * fog, texel.a);
 }
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
@@ -326,8 +335,8 @@ struct ModelInstance {
     // light, with its own alpha and triangulation over the primary terrain.
     let texel = textureSample(terrain_texture, extra_sampler, in.uv);
     let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
-    let noise = textureSample(macro_texture, macro_sampler, in.macro_uv).rgb;
-    let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
+    let noise = light_map(in.macro_uv);
+    let cloud = clouds(in.macro_uv);
     return vec4<f32>(texel.rgb * in.color * cloud * noise * fog, texel.a * in.blend_alpha);
 }
 // renderStenciledPlayerColor: a screen triangle in the occluded player's color.

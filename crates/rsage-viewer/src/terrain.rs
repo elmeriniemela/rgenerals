@@ -1017,6 +1017,8 @@ pub struct View {
     pub art: crate::ui_art::Art,
     /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
     pub stock_camera: Option<[f32; 3]>,
+    /// The detail options' GlobalData settings the drawing follows.
+    pub display: crate::display::Settings,
     pub house_colors: Vec<[f32; 3]>,
     /// Each model's behind-building role by unit key (its template's kinds).
     pub occlusion: std::collections::HashMap<String, u32>,
@@ -1089,6 +1091,7 @@ impl View {
             art: Default::default(),
             radar: None,
             stock_camera: None,
+            display: Default::default(),
             house_colors: vec![],
             occlusion: Default::default(),
             primary_units: None,
@@ -1958,7 +1961,12 @@ impl View {
         extra: &'a [Vec<Instance>],
     ) -> ModelFrame<'a> {
         ModelFrame {
-            cloud_offset: player.clouds.offset,
+            // FlatHeightMap's cloud and light map stages, each only when enabled.
+            cloud_offset: {
+                let [x, y, ..] = player.clouds.offset;
+                let on = |b: bool| f32::from(u8::from(b));
+                [x, y, on(self.display.cloud_map), on(self.display.light_map)]
+            },
             pulses: player
                 .particles
                 .as_ref()
@@ -1975,10 +1983,9 @@ impl View {
                 .terrain_texture
                 .as_ref()
                 .map_or(&[][..], |a| &a.cell_flips),
-            sway: self
-                .forest
-                .sway
-                .as_ref()
+            sway: (self.display.tree_sway)
+                .then_some(())
+                .and(self.forest.sway.as_ref())
                 .map_or([[0.0; 4]; crate::tree::SWAY_TYPES + 1], |s| {
                     s.uniform(player.world.tick())
                 }),
@@ -1987,8 +1994,17 @@ impl View {
             sky_box: self.sky_box_instance(player),
             water_frame: player.world.tick(),
             tracks: &player.tracks,
-            decals: self.decal_shadows(player),
-            volumes: self.shadow_volumes(player),
+            // m_useShadowDecals and m_useShadowVolumes.
+            decals: if self.display.shadow_decals {
+                self.decal_shadows(player)
+            } else {
+                Default::default()
+            },
+            volumes: if self.display.shadow_volumes {
+                self.shadow_volumes(player)
+            } else {
+                vec![]
+            },
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -2725,7 +2741,8 @@ impl View {
             } else {
                 [0.0; 4]
             };
-            let occlusion = if hidden || ghost.is_some() {
+            // m_enableBehindBuildingMarkers.
+            let occlusion = if hidden || ghost.is_some() || !self.display.behind_building {
                 [0; 4]
             } else {
                 occlusion_role(player, o, look)
@@ -4916,13 +4933,15 @@ mod tests {
                 f32::from(u16::from(pair[0]) + u16::from(pair[1])) * HEIGHT_SCALE * 0.5
             );
         }
-        let view = View::new(map, None);
+        let mut view = View::new(map, None);
         let mut player = crate::playback::tests::playback();
         player.single_step();
-        assert_eq!(
-            view.frame(&player, &[], &[]).cloud_offset,
-            player.clouds.offset
-        );
+        let [x, y, ..] = player.clouds.offset;
+        assert_eq!(view.frame(&player, &[], &[]).cloud_offset, [x, y, 1.0, 1.0]);
+        // The detail options turn the cloud and light map stages off.
+        view.display.cloud_map = false;
+        view.display.light_map = false;
+        assert_eq!(view.frame(&player, &[], &[]).cloud_offset, [x, y, 0.0, 0.0]);
     }
 
     /// Local integration: stock GameData enables AdjustCliffTextures, so Tournament

@@ -69,6 +69,15 @@ pub enum Action {
     Volume(usize, f32),
     /// An options menu check box, by position in `CHECKS`.
     Check(usize),
+    /// An options combo box (by position in `COMBOS`) opens or closes its list.
+    Combo(usize),
+    /// A row of the open combo box's list.
+    Pick(usize, usize),
+    /// A click off the open list closes it.
+    CloseCombo,
+    /// The advanced display options' ButtonAdvanceAccept and ButtonAdvanceBack.
+    AdvancedAccept,
+    AdvancedBack,
     AcceptOptions,
     CancelOptions,
     DefaultOptions,
@@ -564,8 +573,8 @@ pub fn draw(hud: &Hud) -> Canvas {
         let under = window_under(
             bar,
             OPTIONS,
-            |w| w.has("HIDDEN"),
-            |name, w| options_shown(name, w).then(|| rect(w)),
+            |w| w.has("HIDDEN") && !w.name.ends_with(ADVANCED),
+            |name, w| options_shown(name, w, values).then(|| rect(w)),
             hud.cursor,
         );
         if let Some(label) = under.and_then(|i| bar.windows[i].tooltip.as_deref()) {
@@ -1364,11 +1373,25 @@ pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action>
 /// voice, music order, matching Audio's preferences.
 pub const OPTIONS: &str = "OptionsMenu.wnd:";
 /// The volume sliders, then the scroll speed's.
-const SLIDERS: [&str; 4] = [
+const SLIDERS: [&str; 7] = [
     "SliderSFXVolume",
     "SliderVoiceVolume",
     "SliderMusicVolume",
     "SliderScrollSpeed",
+    "SliderGamma",
+    "LowResSlider",
+    "ParticleCapSlider",
+];
+/// The first advanced display options slider and check box.
+const ADVANCED_SLIDERS: usize = 5;
+const ADVANCED_CHECKS: usize = 3;
+/// OptionsMenu.wnd's WinAdvancedDisplayOptions (`showAdvancedOptions`).
+const ADVANCED: &str = "WinAdvancedDisplayOptions";
+/// The video panel's combo boxes.
+const COMBOS: [&str; 3] = [
+    "ComboBoxDetail",
+    "ComboBoxResolution",
+    "ComboBoxAntiAliasing",
 ];
 /// SliderScrollSpeed's SLIDERDATA MINVALUE and MAXVALUE: the scroll factor in percent.
 const SCROLL_RANGE: [f32; 2] = [10.0, 145.0];
@@ -1381,11 +1404,23 @@ pub fn volume_at(
     let [x, _, width, _] = rect(w);
     Some(((cursor[0] - x) / width).clamp(0.0, 1.0))
 }
-/// The ScrollParent check boxes the viewer applies, in `Controls` order.
-const CHECKS: [&str; 3] = [
+/// The ScrollParent check boxes the viewer applies, in `Controls` order, then the
+/// advanced display options'.
+const CHECKS: [&str; 14] = [
     "CheckAlternateMouse",
     "Retaliation",
     "CheckDoubleClickAttackMove",
+    "Check3DShadows",
+    "Check2DShadows",
+    "CheckCloudShadows",
+    "CheckGroundLighting",
+    "CheckSmoothWater",
+    "CheckExtraAnimations",
+    "CheckNoDynamicLOD",
+    "CheckUnlockFPS",
+    "CheckHeatEffects",
+    "CheckBehindBuilding",
+    "CheckShowProps",
 ];
 /// `OptionsMenu`'s mouse mode check boxes (`saveOptions`): the alternate mouse setup,
 /// retaliation and double click guard, with `setDefaults`' values.
@@ -1426,45 +1461,282 @@ impl Controls {
         *flag = !*flag;
     }
 }
-/// The options menu's values while it is open: SFX, voice and music volume and the
-/// check boxes.
+/// The options menu's values while it is open: SFX, voice and music volume, the
+/// mouse check boxes and scroll speed, and the video panel with its advanced display
+/// options.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Options {
     pub volumes: [f32; 3],
     pub controls: Controls,
+    /// The saved display options; gamma and anti-aliasing change here directly.
+    pub display: crate::display::Display,
+    /// ComboBoxDetail's entry.
+    pub detail: crate::display::Detail,
+    /// The advanced display options' gadgets (`OptionsMenuInit` fills them from
+    /// GlobalData).
+    pub advanced: crate::display::Settings,
+    pub advanced_shown: bool,
+    /// The open combo box, by position in `COMBOS`.
+    pub dropped: Option<usize>,
+    /// In a game rather than the shell, the detail and resolution combo boxes are
+    /// disabled (`OptionsMenuInit`).
+    pub in_game: bool,
+    /// ComboBoxResolution's one mode: the window's size.
+    pub resolution: [u32; 2],
 }
 impl Options {
+    /// `OptionsMenuInit` over the saved options.
+    pub fn new(
+        volumes: [f32; 3],
+        controls: Controls,
+        display: crate::display::Display,
+        presets: &crate::display::Presets,
+        in_game: bool,
+        resolution: [u32; 2],
+    ) -> Self {
+        Options {
+            volumes,
+            controls,
+            display,
+            detail: display.detail,
+            advanced: display.settings(presets),
+            advanced_shown: false,
+            dropped: None,
+            in_game,
+            resolution,
+        }
+    }
+    /// `setDefaults`: the volumes and mouse options; outside a game also the
+    /// recommended detail level (High) and its settings; gamma to the middle.
+    pub fn defaults(
+        &mut self,
+        volumes: [f32; 3],
+        scroll_factor: f32,
+        presets: &crate::display::Presets,
+    ) {
+        self.volumes = volumes;
+        self.controls = Controls {
+            scroll_factor,
+            ..Controls::default()
+        };
+        self.display.gamma = (crate::display::GAMMA_RANGE[0] + crate::display::GAMMA_RANGE[1]) / 2;
+        if !self.in_game {
+            self.detail = crate::display::Detail::High;
+            let high = crate::display::Display {
+                detail: crate::display::Detail::High,
+                behind_building: self.advanced.behind_building,
+                ..self.display
+            };
+            self.advanced = high.settings(presets);
+        }
+    }
     /// A slider's thumb position as a fraction of its track.
     pub fn slider(&self, index: usize) -> f32 {
-        match self.volumes.get(index) {
-            Some(&v) => v,
-            None => {
+        let fraction =
+            |v: i32, [lo, hi]: [i32; 2]| ((v - lo) as f32 / (hi - lo) as f32).clamp(0.0, 1.0);
+        match index {
+            0..3 => self.volumes[index],
+            3 => {
                 let percent = (self.controls.scroll_factor * 100.0).trunc();
                 ((percent - SCROLL_RANGE[0]) / (SCROLL_RANGE[1] - SCROLL_RANGE[0])).clamp(0.0, 1.0)
             }
+            4 => fraction(self.display.gamma, crate::display::GAMMA_RANGE),
+            5 => fraction(
+                2 - self.advanced.texture_reduction,
+                crate::display::TEXTURE_RANGE,
+            ),
+            _ => fraction(self.advanced.max_particles, crate::display::PARTICLE_RANGE),
         }
     }
-    /// A slider dragged to a fraction of its track: a volume, or the scroll speed's
-    /// whole position in percent (`saveOptions`' `val / 100`).
+    /// A slider dragged to a fraction of its track: a volume, or a whole position
+    /// (the scroll speed in percent, `saveOptions`' `val / 100`; gamma; the texture
+    /// resolution, `2 - val` reduction; the particle cap).
     pub fn set_slider(&mut self, index: usize, value: f32) {
-        match self.volumes.get_mut(index) {
-            Some(v) => *v = value,
-            None => {
+        let position = |[lo, hi]: [i32; 2]| lo + (value * (hi - lo) as f32).round() as i32;
+        match index {
+            0..3 => self.volumes[index] = value,
+            3 => {
                 let [lo, hi] = SCROLL_RANGE;
                 self.controls.scroll_factor = (lo + value * (hi - lo)).round() / 100.0;
             }
+            4 => self.display.gamma = position(crate::display::GAMMA_RANGE),
+            5 => self.advanced.texture_reduction = 2 - position(crate::display::TEXTURE_RANGE),
+            _ => self.advanced.max_particles = position(crate::display::PARTICLE_RANGE),
         }
     }
+    /// A check box's state, by position in `CHECKS`.
+    pub fn checked(&self, index: usize) -> bool {
+        let a = &self.advanced;
+        match index {
+            0..ADVANCED_CHECKS => self.controls.get(index),
+            3 => a.shadow_volumes,
+            4 => a.shadow_decals,
+            5 => a.cloud_map,
+            6 => a.light_map,
+            7 => a.soft_water,
+            8 => !a.draw_module_lod,
+            9 => !a.dynamic_lod,
+            10 => !a.fps_limit,
+            11 => a.heat_effects,
+            12 => a.behind_building,
+            _ => a.trees,
+        }
+    }
+    pub fn toggle(&mut self, index: usize) {
+        let a = &mut self.advanced;
+        let flag = match index {
+            0..ADVANCED_CHECKS => return self.controls.toggle(index),
+            3 => &mut a.shadow_volumes,
+            4 => &mut a.shadow_decals,
+            5 => &mut a.cloud_map,
+            6 => &mut a.light_map,
+            7 => &mut a.soft_water,
+            8 => &mut a.draw_module_lod,
+            9 => &mut a.dynamic_lod,
+            10 => &mut a.fps_limit,
+            11 => &mut a.heat_effects,
+            12 => &mut a.behind_building,
+            _ => &mut a.trees,
+        };
+        *flag = !*flag;
+    }
+    /// A combo box's entries (label or text) and selected row.
+    pub fn combo(
+        &self,
+        bar: &rsage_scenario::templates::ControlBar,
+        index: usize,
+    ) -> (Vec<String>, usize) {
+        match index {
+            0 => (
+                crate::display::Detail::ALL
+                    .iter()
+                    .map(|d| bar_label(bar, d.label()).to_owned())
+                    .collect(),
+                self.detail as usize,
+            ),
+            1 => (
+                vec![format!("{} x {}", self.resolution[0], self.resolution[1])],
+                0,
+            ),
+            _ => (
+                (0..crate::display::ALIASING_MODES)
+                    .map(|i| bar_label(bar, &format!("GUI:AntiAliasing{i}")).to_owned())
+                    .collect(),
+                self.display.anti_aliasing.max(0) as usize,
+            ),
+        }
+    }
+    /// Whether a combo box takes clicks (`winEnable`).
+    fn combo_enabled(&self, index: usize) -> bool {
+        index == 2 || !self.in_game
+    }
+    /// The options menu's own actions: sliders, check boxes, combo boxes and the
+    /// advanced window's buttons. Whether it was one.
+    pub fn act(&mut self, action: Action) -> bool {
+        match action {
+            Action::Volume(index, value) => self.set_slider(index, value),
+            Action::Check(index) => self.toggle(index),
+            Action::Combo(index) => {
+                self.dropped = (self.dropped != Some(index)).then_some(index);
+            }
+            Action::CloseCombo => self.dropped = None,
+            // GCM_SELECTED: choosing Custom shows the advanced display options.
+            Action::Pick(index, row) => {
+                self.dropped = None;
+                match index {
+                    0 => {
+                        self.detail = crate::display::Detail::ALL[row.min(3)];
+                        if self.detail == crate::display::Detail::Custom {
+                            self.advanced_shown = true;
+                        }
+                    }
+                    2 => self.display.anti_aliasing = row as i32,
+                    _ => {}
+                }
+            }
+            Action::AdvancedAccept => self.advanced_shown = false,
+            // cancelAdvancedOptions: the detail goes back to the current level.
+            Action::AdvancedBack => {
+                self.detail = self.display.detail;
+                self.advanced_shown = false;
+            }
+            _ => return false,
+        }
+        true
+    }
+    /// `saveOptions`' display part: the detail level (a Custom one keeping the
+    /// advanced gadgets' values), gamma and anti-aliasing.
+    pub fn accepted_display(&self) -> crate::display::Display {
+        let mut display = self.display;
+        display.accept(self.detail, self.advanced);
+        display
+    }
 }
-pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f32; 2]) -> Action {
-    for (i, name) in SLIDERS.iter().enumerate() {
-        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+/// The open combo box's list: its rectangle, row height and rows.
+fn combo_list_rect(
+    bar: &rsage_scenario::templates::ControlBar,
+    w: &Window,
+    rows: usize,
+) -> ([f32; 4], f32) {
+    let at = rect(w);
+    let line = crate::text::height(&bar_font(bar, w)) + 2.0;
+    (
+        [at[0], at[1] + at[3], at[2], line * rows as f32 + 4.0],
+        line,
+    )
+}
+pub fn options_hit_test(
+    bar: &rsage_scenario::templates::ControlBar,
+    values: &Options,
+    cursor: [f32; 2],
+) -> Action {
+    let at = |name: &str| bar_window(bar, &format!("{OPTIONS}{name}"));
+    let hit = |name: &str| at(name).is_some_and(|w| inside(cursor, rect(w)));
+    // A dropped list takes the next click: a row picks, anything else closes it.
+    if let Some(i) = values.dropped {
+        if let Some(w) = at(COMBOS[i]) {
+            let rows = values.combo(bar, i).0.len();
+            let (list, line) = combo_list_rect(bar, w, rows);
+            if inside(cursor, list) {
+                let row = ((cursor[1] - list[1] - 2.0) / line).floor().max(0.0) as usize;
+                return Action::Pick(i, row.min(rows.saturating_sub(1)));
+            }
+        }
+        return Action::CloseCombo;
+    }
+    // The advanced window is on top of the menu while it shows.
+    let (sliders, checks) = if values.advanced_shown {
+        for (name, action) in [
+            ("ButtonAdvanceAccept", Action::AdvancedAccept),
+            ("ButtonAdvanceBack", Action::AdvancedBack),
+        ] {
+            if hit(name) {
+                return action;
+            }
+        }
+        (
+            ADVANCED_SLIDERS..SLIDERS.len(),
+            ADVANCED_CHECKS..CHECKS.len(),
+        )
+    } else {
+        (0..ADVANCED_SLIDERS, 0..ADVANCED_CHECKS)
+    };
+    for i in sliders {
+        if hit(SLIDERS[i]) {
             return Action::Volume(i, volume_at(bar, i, cursor).unwrap_or(0.0));
         }
     }
-    for (i, name) in CHECKS.iter().enumerate() {
-        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+    for i in checks {
+        if hit(CHECKS[i]) {
             return Action::Check(i);
+        }
+    }
+    if values.advanced_shown {
+        return Action::Panel;
+    }
+    for (i, name) in COMBOS.iter().enumerate() {
+        if values.combo_enabled(i) && hit(name) {
+            return Action::Combo(i);
         }
     }
     for (name, action) in [
@@ -1472,21 +1744,21 @@ pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f3
         ("ButtonBack", Action::CancelOptions),
         ("ButtonDefaults", Action::DefaultOptions),
     ] {
-        if bar_window(bar, &format!("{OPTIONS}{name}")).is_some_and(|w| inside(cursor, rect(w))) {
+        if hit(name) {
             return action;
         }
     }
     Action::Panel
 }
-/// OptionsMenu.wnd with its audio controls, the mouse mode check boxes and the
-/// common buttons: the video and network panels, the scroll speed slider, the other
-/// check boxes, combo boxes and the version label are not ported and stay hidden.
-/// The options menu's windows rsage shows: none of the video, network, version or
-/// scroll speed controls, combo boxes, radio buttons, entries or unported checkboxes.
-pub fn options_shown(name: &str, w: &Window) -> bool {
+/// The options menu's windows rsage shows: none of the network panel, version label,
+/// radio buttons, entries or unported check boxes; the advanced display options only
+/// while shown.
+pub fn options_shown(name: &str, w: &Window, values: &Options) -> bool {
     let check = CHECKS.iter().position(|c| *c == name);
-    !(matches!(name, "VideoParent" | "NetworkParent" | "LabelVersion")
-        || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
+    !(matches!(name, "NetworkParent" | "LabelVersion")
+        || (name == ADVANCED && !values.advanced_shown)
+        || matches!(w.kind.as_str(), "RADIOBUTTON" | "ENTRYFIELD")
+        || (w.kind == "COMBOBOX" && !COMBOS.contains(&name))
         || (w.kind == "CHECKBOX" && check.is_none()))
 }
 /// `GameWindowManager::winProcessMouseEvent`'s tooltip window: from the layout's top
@@ -1520,20 +1792,119 @@ pub fn window_under(
     under
 }
 pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
-    draw_layout(c, skin, OPTIONS, |name, w| {
-        let check = CHECKS.iter().position(|c| *c == name);
-        if !options_shown(name, w) {
-            return None;
+    draw_layout_with(
+        c,
+        skin.bar,
+        OPTIONS,
+        |w| w.has("HIDDEN") && !w.name.ends_with(ADVANCED),
+        |c, name, w| {
+            if !options_shown(name, w, values) {
+                return None;
+            }
+            if let Some(i) = COMBOS.iter().position(|n| *n == name) {
+                let (entries, selected) = values.combo(skin.bar, i);
+                let state = if !values.combo_enabled(i) {
+                    1
+                } else if skin.hot(rect(w)) {
+                    2
+                } else {
+                    0
+                };
+                let entry = entries.get(selected).map(|t| (t.clone(), [255; 4], 0));
+                crate::shell::combo_closed(
+                    c,
+                    skin,
+                    w,
+                    rect(w),
+                    state,
+                    entry.as_ref(),
+                    values.dropped == Some(i),
+                );
+                return Some(());
+            }
+            let look = Look {
+                value: SLIDERS
+                    .iter()
+                    .position(|s| *s == name)
+                    .map_or(0.0, |i| values.slider(i)),
+                checked: CHECKS
+                    .iter()
+                    .position(|c| *c == name)
+                    .is_some_and(|i| values.checked(i)),
+                disabled: values.advanced_shown && !is_advanced(skin.bar, w),
+                ..Look::default()
+            };
+            if !w.has("SEE_THRU") {
+                draw_window(c, skin, w, &look);
+            }
+            Some(())
+        },
+    );
+    if let Some(i) = values.dropped
+        && let Some(w) = bar_window(skin.bar, &format!("{OPTIONS}{}", COMBOS[i]))
+    {
+        options_combo_list(c, skin, w, values, i);
+    }
+}
+/// Whether a window is the advanced display options window or inside it.
+fn is_advanced(bar: &rsage_scenario::templates::ControlBar, w: &Window) -> bool {
+    let mut at = Some(w);
+    while let Some(w) = at {
+        if w.name.ends_with(ADVANCED) {
+            return true;
         }
-        Some(Look {
-            value: SLIDERS
-                .iter()
-                .position(|s| *s == name)
-                .map_or(0.0, |i| values.slider(i)),
-            checked: check.is_some_and(|i| values.controls.get(i)),
-            ..Look::default()
-        })
-    });
+        at = w.parent.and_then(|p| bar.windows.get(p));
+    }
+    false
+}
+/// The open combo box's drop-down list box: its rows in the window font over the list
+/// box's fill and image, the selected row (or the one under the cursor) highlighted.
+fn options_combo_list(c: &mut Canvas, skin: &Skin, w: &Window, values: &Options, index: usize) {
+    let (entries, selected) = values.combo(skin.bar, index);
+    let (list, line) = combo_list_rect(skin.bar, w, entries.len());
+    let data = w.draw_data("COMBOBOXLISTBOXENABLED");
+    if let Some(d) = data.first() {
+        c.fill(list, rgba(d.color));
+        c.open_rect(list, rgba(d.border));
+    }
+    if let Some(r) = data
+        .first()
+        .and_then(|d| d.image.as_deref())
+        .and_then(|n| skin.art(n))
+    {
+        c.image(list, r.uv, [1.0; 3]);
+    }
+    let font = bar_font(skin.bar, w);
+    let hot = inside(skin.cursor, list)
+        .then(|| ((skin.cursor[1] - list[1] - 2.0) / line).floor() as usize);
+    for (n, text) in entries.iter().enumerate() {
+        let y = list[1] + 2.0 + n as f32 * line;
+        let row = [list[0] + 1.0, y, list[2] - 2.0, line];
+        let highlight = if hot == Some(n) {
+            Some(w.draw_data("COMBOBOXLISTBOXHILITE"))
+        } else if n == selected && hot.is_none() {
+            Some(w.draw_data("COMBOBOXLISTBOXENABLED"))
+        } else {
+            None
+        };
+        if let Some(data) = highlight {
+            let piece = |i: usize| {
+                data.get(i)
+                    .and_then(|d| d.image.as_deref())
+                    .and_then(|n| skin.art(n))
+            };
+            if let (Some(l), Some(r), Some(m)) = (piece(1), piece(2), piece(3)) {
+                three_piece(c, row, [l, m, r]);
+            }
+        }
+        c.text_dropped(
+            row[0] + 2.0,
+            y + 1.0,
+            &font,
+            text,
+            [[1.0; 4], [0.0, 0.0, 0.0, 1.0]],
+        );
+    }
 }
 
 /// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
@@ -3918,7 +4289,7 @@ mod tests {
         use super::*;
         let mut options = Options {
             volumes: [1.0; 3],
-            controls: Controls::default(),
+            ..Options::default()
         };
         assert!((options.slider(3) - 40.0 / 135.0).abs() < 1e-6);
         options.set_slider(3, 0.0);
@@ -3992,20 +4363,103 @@ mod tests {
         });
         for i in 0..3 {
             assert_eq!(
-                options_hit_test(&player.control_bar, [200.0, i as f32 * 40.0 + 10.0]),
+                options_hit_test(
+                    &player.control_bar,
+                    &Options::default(),
+                    [200.0, i as f32 * 40.0 + 10.0]
+                ),
                 Action::Volume(i, 0.5)
             );
             assert_eq!(volume_at(&player.control_bar, i, [0.0; 2]), Some(0.0));
             assert_eq!(volume_at(&player.control_bar, i, [400.0; 2]), Some(1.0));
         }
         assert_eq!(
-            options_hit_test(&player.control_bar, [150.0, 210.0]),
+            options_hit_test(&player.control_bar, &Options::default(), [150.0, 210.0]),
             Action::AcceptOptions
         );
         assert_eq!(
-            options_hit_test(&player.control_bar, [700.0, 500.0]),
+            options_hit_test(&player.control_bar, &Options::default(), [700.0, 500.0]),
             Action::Panel
         );
+    }
+    /// Source-derived OptionsMenu video panel: the detail combo box drops its four
+    /// levels and choosing Custom shows the advanced display options over the menu,
+    /// whose check boxes and sliders edit the GlobalData settings; Back returns the
+    /// detail to the saved level, while Accept keeps Custom for the menu's Accept to
+    /// save. In a game the detail and resolution combo boxes are disabled.
+    #[test]
+    fn video_panel_picks_the_detail_and_advanced_options() {
+        use super::*;
+        use crate::display::{Detail, Presets};
+        let mut bar = rsage_scenario::templates::ControlBar::default();
+        for (name, rect) in [
+            ("ComboBoxDetail", [100, 100, 300, 120]),
+            ("ComboBoxResolution", [100, 140, 300, 160]),
+            ("ComboBoxAntiAliasing", [100, 180, 300, 200]),
+            ("Check3DShadows", [400, 100, 420, 120]),
+            ("ParticleCapSlider", [400, 140, 600, 160]),
+            ("ButtonAdvanceAccept", [400, 300, 450, 320]),
+            ("ButtonAdvanceBack", [500, 300, 550, 320]),
+            ("ButtonAccept", [100, 500, 150, 520]),
+        ] {
+            bar.windows.push(Window {
+                name: format!("{OPTIONS}{name}"),
+                rect,
+                ..Window::default()
+            });
+        }
+        let presets = Presets::default();
+        let mut values = Options::new(
+            [1.0; 3],
+            Controls::default(),
+            crate::display::Display::default(),
+            &presets,
+            false,
+            [1024, 768],
+        );
+        let click = |values: &mut Options, at: [f32; 2]| {
+            let action = options_hit_test(&bar, values, at);
+            values.act(action);
+            action
+        };
+        // The advanced gadgets take no clicks until shown.
+        assert_eq!(click(&mut values, [410.0, 110.0]), Action::Panel);
+        assert_eq!(click(&mut values, [200.0, 110.0]), Action::Combo(0));
+        assert_eq!(values.dropped, Some(0));
+        let (entries, selected) = values.combo(&bar, 0);
+        assert_eq!(entries, ["GUI:High", "GUI:Medium", "GUI:Low", "GUI:Custom"]);
+        assert_eq!(selected, 0);
+        // The list drops under the box; the fourth row is Custom.
+        let (list, line) = combo_list_rect(
+            &bar,
+            bar_window(&bar, &format!("{OPTIONS}ComboBoxDetail")).unwrap(),
+            4,
+        );
+        let row = [200.0, list[1] + 2.0 + 3.5 * line];
+        assert_eq!(click(&mut values, row), Action::Pick(0, 3));
+        assert_eq!(values.detail, Detail::Custom);
+        assert!(values.advanced_shown && values.dropped.is_none());
+        // Over the advanced window the menu's own controls are out of reach.
+        assert_eq!(click(&mut values, [125.0, 510.0]), Action::Panel);
+        assert_eq!(click(&mut values, [410.0, 110.0]), Action::Check(3));
+        assert!(!values.advanced.shadow_volumes);
+        assert_eq!(click(&mut values, [600.0, 150.0]), Action::Volume(6, 1.0));
+        assert_eq!(values.advanced.max_particles, 5000);
+        assert_eq!(click(&mut values, [525.0, 310.0]), Action::AdvancedBack);
+        assert_eq!(values.detail, Detail::High);
+        assert!(!values.advanced_shown);
+        click(&mut values, [200.0, 110.0]);
+        click(&mut values, row);
+        assert_eq!(click(&mut values, [425.0, 310.0]), Action::AdvancedAccept);
+        let saved = values.accepted_display();
+        assert_eq!(saved.detail, Detail::Custom);
+        assert_eq!(saved.settings(&presets).max_particles, 5000);
+        assert!(!saved.settings(&presets).shadow_volumes);
+        assert_eq!(values.combo(&bar, 1).0, ["1024 x 768"]);
+        // In a game only anti-aliasing drops.
+        values.in_game = true;
+        assert_eq!(click(&mut values, [200.0, 110.0]), Action::Panel);
+        assert_eq!(click(&mut values, [200.0, 190.0]), Action::Combo(2));
     }
     #[test]
     fn interface_strings_format_like_the_original() {

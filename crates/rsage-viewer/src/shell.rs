@@ -2373,6 +2373,9 @@ impl Shell {
             });
         }
         let hidden = |w: &Window| {
+            if self.options.is_some() && w.name.starts_with(scene::OPTIONS) {
+                return w.has("HIDDEN") && !w.name.ends_with("WinAdvancedDisplayOptions");
+            }
             self.w
                 .hidden
                 .get(&w.name)
@@ -2392,7 +2395,8 @@ impl Shell {
         for &prefix in prefixes {
             let place = |short: &str, w: &Window| {
                 if prefix == scene::OPTIONS {
-                    return scene::options_shown(short, w).then(|| rect(w));
+                    let values = self.options.as_ref()?;
+                    return scene::options_shown(short, w, values).then(|| rect(w));
                 }
                 let look = self.look(prefix, short, w)?;
                 Some(look.rect.unwrap_or_else(|| rect(w)))
@@ -3241,7 +3245,10 @@ impl Shell {
         }
         if self.options.is_some() {
             if !right {
-                let action = scene::options_hit_test(&self.bar, self.cursor);
+                let action = match &self.options {
+                    Some(values) => scene::options_hit_test(&self.bar, values, self.cursor),
+                    None => scene::Action::Panel,
+                };
                 self.options_action(action);
             }
             return;
@@ -3452,18 +3459,21 @@ impl Shell {
     }
     fn options_action(&mut self, action: scene::Action) {
         use scene::Action;
+        if let Action::Volume(index, _) = action {
+            self.volume_drag = Some(index);
+        }
+        if matches!(
+            action,
+            Action::Combo(_) | Action::Pick(..) | Action::AdvancedAccept | Action::AdvancedBack
+        ) {
+            self.sound("GUIClick");
+        }
+        if let Some(values) = &mut self.options
+            && values.act(action)
+        {
+            return;
+        }
         match action {
-            Action::Volume(index, value) => {
-                if let Some(values) = &mut self.options {
-                    values.set_slider(index, value);
-                }
-                self.volume_drag = Some(index);
-            }
-            Action::Check(index) => {
-                if let Some(values) = &mut self.options {
-                    values.controls.toggle(index);
-                }
-            }
             Action::AcceptOptions => {
                 self.sound("GUIClick");
                 if let Some(values) = self.options.take() {
@@ -3478,12 +3488,10 @@ impl Shell {
             }
             Action::DefaultOptions => {
                 self.sound("GUIClick");
+                let presets = crate::display::Presets::load(&self.bar);
                 if let Some(values) = &mut self.options {
-                    values.volumes = self.option_defaults;
-                    values.controls = scene::Controls {
-                        scroll_factor: self.bar.camera_control.default_scroll,
-                        ..Default::default()
-                    };
+                    let scroll = self.bar.camera_control.default_scroll;
+                    values.defaults(self.option_defaults, scroll, &presets);
                 }
             }
             _ => {}
@@ -3693,7 +3701,7 @@ pub(crate) fn text_entry(
     c.text_dropped(at[0] + 4.0, y, &font, text, colors.map(rgba));
 }
 /// A closed combo box: the edit box with the selected entry and the drop button.
-fn combo_closed(
+pub(crate) fn combo_closed(
     c: &mut Canvas,
     skin: &Skin,
     w: &Window,

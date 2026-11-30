@@ -1682,6 +1682,9 @@ pub struct FxSound {
 /// `ParticleSystemManager` plus the projectile hooks.
 pub struct Particles {
     pub lib: Arc<Library>,
+    /// GlobalData m_maxParticleCount (the detail level's MaxParticleCount); None keeps
+    /// the High preset's.
+    pub max_particles: Option<usize>,
     pub systems: Vec<Emitter>,
     rng: Random,
     next_id: u32,
@@ -1723,6 +1726,7 @@ impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
         Particles {
             lib,
+            max_particles: None,
             systems: vec![],
             rng: Random(0x9E37_79B9_7F4A_7C15),
             next_id: 0,
@@ -2436,7 +2440,7 @@ impl Particles {
         }
         let mut emitted: Vec<(Info, Option<Info>)> = vec![];
         let total: usize = self.systems.iter().map(|s| s.particles.len()).sum();
-        let max = self.lib.max_particles;
+        let max = self.max_particles.unwrap_or(self.lib.max_particles);
         let rng = &mut self.rng;
         let s = &mut self.systems[i];
         let has_slave = s.slave.is_some();

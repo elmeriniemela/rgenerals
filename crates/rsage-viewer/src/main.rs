@@ -3,6 +3,7 @@ mod camera;
 mod credits;
 mod cursor;
 mod decal;
+mod display;
 mod draw_state;
 mod eva;
 mod ghost;
@@ -94,6 +95,9 @@ struct App<'a> {
     options: Option<scene::Options>,
     /// The applied mouse mode check boxes (`TheGlobalData`'s options).
     controls: scene::Controls,
+    /// The saved display options and the GlobalData settings they give.
+    display: display::Display,
+    display_settings: display::Settings,
     /// QuitMenu.wnd is up (the skirmish game pauses under it).
     quit: bool,
     /// Diplomacy.wnd is up.
@@ -489,15 +493,35 @@ impl App<'_> {
             }
             Action::Options => {
                 self.ui("GUIClick");
-                self.options = Some(scene::Options {
-                    volumes: self.audio.preferences(),
-                    controls: self.controls,
-                });
+                let presets = display::Presets::load(&self.player.control_bar);
+                let size = self
+                    .renderer
+                    .as_ref()
+                    .map_or([800, 600], |r| r.size().map(|v| v as u32));
+                self.options = Some(scene::Options::new(
+                    self.audio.preferences(),
+                    self.controls,
+                    self.display,
+                    &presets,
+                    true,
+                    size,
+                ));
                 self.terrain.camera.clear_keys();
                 self.dragging = [false; 3];
                 self.shift = false;
                 self.ctrl = false;
                 self.alt = false;
+            }
+            Action::Combo(_) | Action::Pick(..) | Action::AdvancedAccept | Action::AdvancedBack => {
+                self.ui("GUIClick");
+                if let Some(values) = &mut self.options {
+                    values.act(action);
+                }
+            }
+            Action::CloseCombo => {
+                if let Some(values) = &mut self.options {
+                    values.act(action);
+                }
             }
             Action::Volume(index, value) => {
                 if let Some(values) = &mut self.options {
@@ -507,7 +531,7 @@ impl App<'_> {
             }
             Action::Check(index) => {
                 if let Some(values) = &mut self.options {
-                    values.controls.toggle(index);
+                    values.toggle(index);
                 }
             }
             Action::AcceptOptions => {
@@ -520,6 +544,12 @@ impl App<'_> {
                     if let Err(error) = save_controls(values.controls) {
                         eprintln!("Mouse options: {error}");
                     }
+                    self.display = values.accepted_display();
+                    let presets = display::Presets::load(&self.player.control_bar);
+                    self.display_settings = self.display.settings(&presets);
+                    if let Err(error) = save_display(&self.display) {
+                        eprintln!("Display options: {error}");
+                    }
                 }
                 self.volume_drag = None;
                 self.ui("GUIClick");
@@ -530,13 +560,11 @@ impl App<'_> {
                 self.ui("GUIClick");
             }
             Action::DefaultOptions => {
-                self.options = Some(scene::Options {
-                    volumes: self.audio.bank.settings.defaults,
-                    controls: scene::Controls {
-                        scroll_factor: self.terrain.camera.control.default_scroll,
-                        ..Default::default()
-                    },
-                });
+                let presets = display::Presets::load(&self.player.control_bar);
+                let scroll = self.terrain.camera.control.default_scroll;
+                if let Some(values) = &mut self.options {
+                    values.defaults(self.audio.bank.settings.defaults, scroll, &presets);
+                }
                 self.ui("GUIClick");
             }
             Action::Panel => {}
@@ -1116,10 +1144,15 @@ impl ApplicationHandler for App<'_> {
                 if self.options.is_some() {
                     if button == MouseButton::Left {
                         if down {
-                            self.action(scene::options_hit_test(
-                                &self.player.control_bar,
-                                self.cursor,
-                            ));
+                            let action = match &self.options {
+                                Some(values) => scene::options_hit_test(
+                                    &self.player.control_bar,
+                                    values,
+                                    self.cursor,
+                                ),
+                                None => Action::Panel,
+                            };
+                            self.action(action);
                         } else {
                             self.volume_drag = None;
                         }
@@ -1625,6 +1658,12 @@ impl ApplicationHandler for App<'_> {
                         >= 4.0)
                     .then_some(self.pressed[0]);
                 text::begin_frame();
+                // The detail options' GlobalData settings.
+                self.terrain.display = self.display_settings;
+                if let Some(particles) = &mut self.player.particles {
+                    particles.max_particles =
+                        Some(self.display_settings.max_particles.max(0) as usize);
+                }
                 let p = &mut self.player;
                 let (core, bar, local) = (p.world.core(), &p.control_bar, p.local);
                 p.in_game
@@ -2700,6 +2739,29 @@ fn save_screenshot((width, height, rgb): (u32, u32, Vec<u8>)) -> std::io::Result
 /// The mouse mode check boxes persist beside the audio options (`Options.ini`'s
 /// UseAlternateMouse, Retaliation and UseDoubleClickAttackMove stay read-only).
 const CONTROLS: &str = "artifacts/mouse-options.json";
+/// The detail level, advanced display options, gamma and anti-aliasing persist beside
+/// them (`Options.ini`'s StaticGameLOD and display keys stay read-only).
+const DISPLAY: &str = "artifacts/display-options.json";
+/// A saved options file, else the defaults.
+fn load_options<T: serde::de::DeserializeOwned + Default>(path: &str, what: &str) -> T {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            eprintln!("{what}: {error}");
+            T::default()
+        }),
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("{what}: {error}");
+            }
+            T::default()
+        }
+    }
+}
+fn save_display(display: &display::Display) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all("artifacts")?;
+    std::fs::write(DISPLAY, serde_json::to_vec_pretty(display)?)?;
+    Ok(())
+}
 /// The double click interval for selecting the same type and the guard click.
 const DOUBLE_CLICK_MS: u64 = 400;
 fn save_controls(controls: scene::Controls) -> Result<(), Box<dyn Error>> {
@@ -2723,18 +2785,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         .or_else(rsage_assets::profile::local)
         .ok_or("no content profile; create artifacts/stock.json")?;
     let vfs = session.mount(&profile)?;
-    let controls = match std::fs::read(CONTROLS) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            eprintln!("Mouse options: {error}");
-            scene::Controls::default()
-        }),
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("Mouse options: {error}");
-            }
-            scene::Controls::default()
-        }
-    };
+    let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {
         vfs,
         export: args.export.clone(),
@@ -2746,6 +2797,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         audio: None,
         cursors: None,
         controls,
+        display: load_options(DISPLAY, "Display options"),
         last: Instant::now(),
         next_redraw: Instant::now(),
         error: None,
@@ -2818,6 +2870,7 @@ struct Host<'a> {
     audio: Option<audio::Audio<'a>>,
     cursors: Option<cursor::Bank>,
     controls: scene::Controls,
+    display: display::Display,
     last: Instant,
     next_redraw: Instant,
     error: Option<String>,
@@ -2988,6 +3041,8 @@ impl<'a> Host<'a> {
             generals: false,
             options: None,
             controls: self.controls,
+            display: self.display,
+            display_settings: Default::default(),
             quit: false,
             diplomacy: false,
             exit: false,
@@ -3047,6 +3102,10 @@ impl<'a> Host<'a> {
             backdrop,
             overlay: None,
         };
+        let mut app = app;
+        app.display_settings = app
+            .display
+            .settings(&display::Presets::load(&app.player.control_bar));
         Ok(app)
     }
     /// The game is over: its devices go back to the host, and the score screen
@@ -3114,12 +3173,14 @@ impl<'a> Host<'a> {
             window,
             renderer,
             controls,
+            display,
             ..
         } = *app;
         audio.reset();
         self.audio = Some(audio);
         self.cursors = Some(cursors);
         self.controls = controls;
+        self.display = display;
         self.window = window;
         self.renderer = renderer;
         if let Some(window) = &self.window {
@@ -3177,10 +3238,19 @@ impl<'a> Host<'a> {
                 }
                 shell::Request::Options => {
                     if let (Some(audio), Some(shell)) = (&self.audio, &mut self.shell) {
-                        shell.options = Some(scene::Options {
-                            volumes: audio.preferences(),
-                            controls: self.controls,
-                        });
+                        let presets = display::Presets::load(&shell.bar);
+                        let size = self
+                            .renderer
+                            .as_ref()
+                            .map_or([800, 600], |r| r.size().map(|v| v as u32));
+                        shell.options = Some(scene::Options::new(
+                            audio.preferences(),
+                            self.controls,
+                            self.display,
+                            &presets,
+                            false,
+                            size,
+                        ));
                     }
                 }
                 shell::Request::ApplyOptions(values) => {
@@ -3193,6 +3263,10 @@ impl<'a> Host<'a> {
                     self.controls = values.controls;
                     if let Err(error) = save_controls(values.controls) {
                         eprintln!("Mouse options: {error}");
+                    }
+                    self.display = values.accepted_display();
+                    if let Err(error) = save_display(&self.display) {
+                        eprintln!("Display options: {error}");
                     }
                 }
             }
@@ -3717,6 +3791,32 @@ mod installed_team_preparation {
             ),
             Some(crate::scene::Answer::No)
         );
+        // GameLOD.ini's presets: Low drops shadows and the particles to 500, High keeps
+        // 3000 with volumetric shadows; the video panel's windows load.
+        let presets = crate::display::Presets::load(&player.control_bar);
+        let [low, medium, high] = presets.0;
+        assert_eq!(
+            [low.max_particles, medium.max_particles, high.max_particles],
+            [500, 1500, 3000]
+        );
+        assert!(!low.shadow_volumes && !medium.shadow_volumes && high.shadow_volumes);
+        assert!(!low.cloud_map && medium.cloud_map && !low.buildup_scaffolds);
+        for name in [
+            "ComboBoxDetail",
+            "ComboBoxResolution",
+            "ComboBoxAntiAliasing",
+            "SliderGamma",
+            "WinAdvancedDisplayOptions",
+            "LowResSlider",
+            "ParticleCapSlider",
+            "CheckShowProps",
+        ] {
+            let name = format!("OptionsMenu.wnd:{name}");
+            assert!(
+                player.control_bar.windows.iter().any(|w| w.name == name),
+                "{name}"
+            );
+        }
         // The script engine's end-game and popup windows load with the in-game
         // layouts.
         for prefix in [

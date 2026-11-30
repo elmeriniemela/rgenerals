@@ -668,8 +668,9 @@ Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_aroun
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 beacon button only draws; script-disabled and script-hidden sciences; the mouse
 tooltip's garrison-owner and night colors; the military subtitle's
-tooltip suppression and the diplomacy briefing history; observer windows, the video
-options and chat are not ported ([Game shell](#game-shell) for the menus).
+tooltip suppression and the diplomacy briefing history; observer windows and chat
+are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
+for the video panel's).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
 healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
@@ -696,6 +697,34 @@ look and stock radar priorities, scheme and portrait art, border types,
 descriptions and supply cash, and that HUD preparation leaves the authoritative checksum
 unchanged.
 
+### Detail options
+
+Source-derived from `OptionsMenu` and `GameLODManager`. The video panel's
+ComboBoxDetail drops High, Medium, Low and Custom; outside a game the level starts at
+High (`findStaticLODLevel` on hardware past every benchmark). A preset level applies
+GameLOD.ini's StaticGameLOD values (`applyStaticLODLevel`), with no texture reduction
+and trees on, as on hardware that passes High. Choosing Custom shows
+WinAdvancedDisplayOptions over the menu with GlobalData's current values in its check
+boxes, LowResSlider (0-2, two less the reduction) and ParticleCapSlider (100-5000).
+ButtonAdvanceAccept hides it, and ButtonAdvanceBack also puts the detail back to the
+saved level. The menu's Accept saves Custom's values as its preset
+(`refreshCustomStaticLODLevel`, tree sway following the extra animations) along with
+BuildingOcclusion. Defaults outside a game picks High and its values and centers gamma.
+In a game the detail and resolution combo boxes are disabled. The resolution box
+lists the window's size as its only mode, and the anti-aliasing box lists
+`GUI:AntiAliasing0`-`2`.
+
+The viewer draws by these settings: MaxParticleCount caps new particles, the shadow
+volumes, shadow decals (DoShadow trees included), cloud and light map stages and tree
+sway turn off with theirs, and BuildingOcclusion turns the behind-building markers
+off. Saved only, with no effect yet: gamma (no display gamma ramp), anti-aliasing,
+smooth water edges, heat effects, dynamic LOD, the FPS limit, texture reduction, the
+tank track lengths, build-up scaffolds, and props, which in the original apply to the
+next game's map shrubbery and client-side fluff. Synthetic evidence:
+`scene::tests::video_panel_picks_the_detail_and_advanced_options`,
+`display::tests`; local integration: the stock presets load
+(`installed_team_preparation::quit_menu_diplomacy_and_waypoint_paths`).
+
 ## Audio
 
 The viewer plays the stock sounds, speech and music through the default output device
@@ -715,7 +744,7 @@ sites.
 | Playing | `MilesAudioManager::processRequestList` (Delay), `playAudioEvent`, `killLowestPrioritySoundImmediately`, `processPlayingList` (3-D volume, dead owners stop, MinSampleVolume cull), `notifyOfAudioCompletion` (loops, Attack/Sound/Decay, music streams loop), `stopAudioEvent` (a stopped loop finishes its clip and decay), `processFadingList` over TimeToFadeAudio | `Audio::update` |
 | 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
 | Muffling | `MilesAudioManager::initFilters3D`: LowPassCutoff on an off-screen 3-D sample at start, retained across its queued clips | `Audio::off_screen`, `Mixer::set_low_pass` |
-| Options | `OptionsMenu` SFX, voice, music and scroll speed sliders and the Alternate Mouse, Retaliation and double-click guard checkboxes (`W3DGadgetCheckBoxImageDraw`); Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings and the `setDefaults` checkboxes (off, on, off); Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
+| Options | `OptionsMenu` SFX, voice, music and scroll speed sliders, the video panel ([Detail options](#detail-options)) and the Alternate Mouse, Retaliation and double-click guard checkboxes (`W3DGadgetCheckBoxImageDraw`); Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings and the `setDefaults` checkboxes (off, on, off); Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 | Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, ActiveBody's damage-state change and fear roll, finished research, `onStructureConstructionComplete` with its dozer, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT, OpenContain's add and remove); the client decides from its local player | `World::notices`, `Triggers::notice` |
@@ -728,11 +757,13 @@ sites.
 | Feedback | RallyPointSet/UnableToSetRallyPoint; ResearchSound and the upgrade's UnitSpecificSound; InitiateSound and InitiateAtLocationSound; MiscAudio money deposit/withdraw, UnitPromoted, Building/Vehicle Disabled/Reenabled for power, EMP, subdual and hacking | `Triggers::notice`, `Triggers::observe` |
 | Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
-The Options button opens the audio and scroll speed controls from OptionsMenu.wnd; its
-video and network panels, check boxes, combo boxes and version label are not ported and
-stay hidden. Accepted volumes
-persist in `artifacts/audio-options.json` and the checkboxes in
-`artifacts/mouse-options.json`; the installed game's preferences stay read-only.
+The Options button opens the audio, scroll speed and video controls from
+OptionsMenu.wnd ([Detail options](#detail-options)); its network panel, language filter,
+replay camera and anchor check boxes, keyboard options button and version label are
+not ported and stay hidden. Accepted volumes persist in `artifacts/audio-options.json`,
+the checkboxes in `artifacts/mouse-options.json` and the display options in
+`artifacts/display-options.json`; the installed game's preferences stay read-only.
+
 Stock Raptor data leaves DeathLoopSound commented out, so it has no extra falling loop.
 
 Approximations: LowPassCutoff uses a software one-pole filter in place of Miles'

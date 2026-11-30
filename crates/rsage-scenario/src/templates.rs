@@ -181,6 +181,8 @@ pub struct ControlBar {
     pub container_pip_offsets: ([f32; 3], [f32; 2]),
     /// InGameUI.ini's message, superweapon countdown and floating text fields.
     pub in_game_ui: InGameUi,
+    /// GameLOD.ini's StaticGameLOD blocks by level name.
+    pub static_lods: BTreeMap<String, Vec<Entry>>,
 }
 /// The InGameUI fields the HUD's text uses, with the constructor's defaults. Colors are
 /// RGBA, positions display pixels or fractions, times and speeds per logic frame.
@@ -1299,6 +1301,12 @@ impl Store {
                 .and_then(|e| text(&e.value))
         };
         let mut bar = ControlBar::default();
+        for block in self.catalog.of_kind("StaticGameLOD") {
+            bar.static_lods
+                .entry(block.name().to_owned())
+                .or_default()
+                .extend(block.fields.iter().cloned());
+        }
         for block in self.catalog.of_kind("MouseCursor") {
             bar.cursors
                 .entry(block.name().to_owned())
