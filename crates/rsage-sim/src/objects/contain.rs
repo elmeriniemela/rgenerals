@@ -416,6 +416,10 @@ impl World {
             return;
         };
         self.remove_from_contain(primary, rider, false);
+        // TunnelContain::onRemoving: the tunnel it leaves plays the unload sounds.
+        if let Some(Notice::Removed { container: c, .. }) = self.notices.last_mut() {
+            *c = container;
+        }
         let Some(c) = self.object(container) else {
             return;
         };

@@ -692,9 +692,14 @@ and DISABLE_OBJECT_SOUND (`doEnableObjectSound`) set the named object's script f
 and Drawable::update restarts only enabled loops
 (`sounds::tests::scripts_toggle_object_ambient_sounds`).
 
-Not ported: EVA's beacon, theft and sabotage messages (network beacons and other
-factions' units); defector sounds (script defection); JetAIUpdate's LockonTickSound
-(no USA jet sets Lockon fields) and cheers (network games only); the MinVolume override; train and bridge sounds; tunnel and cave unload sounds. TimeBetweenDrawableSounds is parsed but unused by the original.
+A tunnel network's rider leaves with the unload sounds of the tunnel it exits
+(`TunnelContain::onRemoving`, `sounds::tests::stock_tunnel_unload_sounds_at_the_exit_tunnel`).
+
+Not ported: EVA's beacon message (network beacons); defector sounds (script
+defection); JetAIUpdate's LockonTickSound (no stock jet sets Lockon fields) and
+cheers (network games only); the MinVolume override; Roads.ini bridge
+transition sounds (only immortal road bridges name them); cave unload sounds
+(campaign). TimeBetweenDrawableSounds is parsed but unused by the original.
 
 Evidence is source-derived at the call sites above, with synthetic `audio::tests`
 (limits, priorities, rolloff, loops, volume gains and off-screen filter admission),

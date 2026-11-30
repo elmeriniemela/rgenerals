@@ -2201,6 +2201,61 @@ End
     /// unpacks, raises the flag for the preparation time and packs with its task
     /// complete voice, and the plant flashes in the capturer's color with the defector
     /// tick while its owner is warned.
+    /// Local integration of TunnelContain::onRemoving: a Rebel that entered one GLA
+    /// tunnel and is evacuated from the other leaves with that tunnel's unload
+    /// notice, so its GarrisonExit plays there and not at the network's primary.
+    #[test]
+    fn stock_tunnel_unload_sounds_at_the_exit_tunnel() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x: f32, y: f32| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, y, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [
+                object(1, "GLATunnelNetwork", 800.0, 1000.0),
+                object(2, "GLATunnelNetwork", 1500.0, 1000.0),
+                object(3, "GLAInfantryRebel", 800.0, 900.0),
+            ],
+            "messages": [
+                message(5, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [3]})),
+                message(6, serde_json::json!({"type": "enter", "target": 1})),
+                message(300, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [2]})),
+                message(301, serde_json::json!({"type": "evacuate"})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut removed = vec![];
+        while player.world.tick() < 400 {
+            player.single_step();
+            removed.extend(
+                player
+                    .world
+                    .core()
+                    .notices()
+                    .iter()
+                    .filter_map(|n| match n {
+                        Notice::Removed { container, rider } => Some((*container, *rider)),
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(removed, [(2, 3)]);
+    }
+
     #[test]
     fn stock_capture_conditions_sounds_and_flash() {
         let Some(profile) = rsage_assets::profile::local() else {

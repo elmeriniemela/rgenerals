@@ -240,7 +240,9 @@ for the shooter, and the emptied structure reverts to its owner. So the Microwav
 clears a garrison one rider per shot with `MicrowaveTankBuildingClearer` and subdues
 other structures with `MicrowaveTankBuildingDisabler` until the body heals the subdual
 damage. Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
-Not ported: the microwave stream laser and its looping sound, academy statistics.
+Its MicrowaveDisableStream laser draws with every shot
+([VIEWER](VIEWER.md#particles)), and FireSoundLoopTime loops its fire sound.
+Not ported: academy statistics.
 Projectile garrison hit kills (the flash-bang) are described in [PROJECTILE](PROJECTILE.md).
 
 ### Weapon locks
