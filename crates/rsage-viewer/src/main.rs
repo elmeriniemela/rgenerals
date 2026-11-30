@@ -7076,6 +7076,51 @@ mod installed_team_preparation {
         aircraft_powers_deliver(player, center);
     }
 
+    /// Local integration with source-derived W3DScienceModelDraw: the SalvageCrate
+    /// draws only for an active local player with SCIENCE_GLA (the GLA's intrinsic
+    /// science). An American player does not see it, even one owning it.
+    #[test]
+    fn stock_salvage_crates_show_only_to_gla_players() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 30, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionGLA", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [{"id": 900, "player": 2, "unit": "SalvageCrate", "position": [1300.0, 700.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+        });
+        let (mut player, view) = super::prepare_value(vfs, scenario, "salvage", false).unwrap();
+        player.single_step();
+        let template = player.world.core().object(900).unwrap().template;
+        assert_eq!(
+            player.templates[template]
+                .draw
+                .as_ref()
+                .and_then(|d| d.required_science.as_deref()),
+            Some("SCIENCE_GLA")
+        );
+        let core = player.world.core();
+        assert!(core.has_science(1, "SCIENCE_GLA") && !core.has_science(2, "SCIENCE_GLA"));
+        player.local = Some(2);
+        let o = player.world.core().object(900).unwrap();
+        assert!(!crate::presentation::visible(&player, &view, o));
+        player.local = None;
+        let o = player.world.core().object(900).unwrap();
+        assert!(
+            crate::presentation::visible(&player, &view, o),
+            "no local player"
+        );
+    }
+
     /// Local integration with source-derived W3DPoliceCarDraw: the police car's
     /// CVPoliceCar clip is held at m_curFrame, which advances a quarter frame per draw
     /// and wraps. A dynamic light eight units above the car follows its colors over

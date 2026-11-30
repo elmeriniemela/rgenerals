@@ -34,7 +34,19 @@ pub fn visible(
     let Some(local) = player.local else {
         return true;
     };
-    if view.reveal || o.actor.player == local {
+    if view.reveal {
+        return true;
+    }
+    // W3DScienceModelDraw hides itself from an active player without the science
+    // (the GLA's salvage crates); observers see it.
+    if let Some(science) =
+        (player.templates[o.template].draw.as_ref()).and_then(|d| d.required_science.as_deref())
+        && !core.has_science(local, science)
+        && !core.player_defeated(local)
+    {
+        return false;
+    }
+    if o.actor.player == local {
         return true;
     }
     // STEALTHLOOK_INVISIBLE hides it; a disguised stealther shows as its disguise.

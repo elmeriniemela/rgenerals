@@ -400,7 +400,9 @@ on LevelChance and pays MinMoney to MaxMoney otherwise, playing CrateSalvage or
 CrateMoney. A PickupScience crate needs the picker's player to own the science. The
 original `checkForCrateToPickup` clears its crate-created flag before looking the crate
 up, so its notifyCrate never runs, and that is kept. Evidence
-`abilities::gla_salvage_crates`.
+`abilities::gla_salvage_crates`. The crate's W3DScienceModelDraw hides it from an active
+local player without RequiredScience (SCIENCE_GLA), whoever owns it; observers see it
+(`installed_team_preparation::stock_salvage_crates_show_only_to_gla_players`).
 
 ### Pilots
 

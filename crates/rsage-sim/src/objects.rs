@@ -1046,6 +1046,9 @@ pub struct DrawData {
     /// drawn offset by that bone's pristine translation in the drawable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach_to_bone: Option<String>,
+    /// W3DScienceModelDrawModuleData::m_requiredScience.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_science: Option<String>,
 }
 fn draw_requires_power() -> bool {
     true
@@ -1115,6 +1118,7 @@ impl Default for DrawData {
             vehicle: None,
             attach_bone: None,
             attach_to_bone: None,
+            required_science: None,
         }
     }
 }

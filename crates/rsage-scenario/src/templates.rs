@@ -3669,6 +3669,18 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
         vehicle,
         attach_bone,
         attach_to_bone: None,
+        // W3DScienceModelDraw: drawn only for players with RequiredScience.
+        required_science: (module.module.name == "W3DScienceModelDraw")
+            .then(|| {
+                module
+                    .module
+                    .fields
+                    .iter()
+                    .rfind(|f| f.token == "RequiredScience")
+                    .and_then(|f| f.value.str().or_else(|| token(&f.value)))
+                    .map(str::to_owned)
+            })
+            .flatten(),
     }))
 }
 /// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.
