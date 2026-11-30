@@ -1586,6 +1586,10 @@ pub struct Conditions {
     pub power_plant_upgrading: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub power_plant_upgraded: bool,
+    /// MODELCONDITION_BURNED: a neutron scorch blast reached it, or a burned tree's
+    /// stump.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub burned: bool,
     /// MODELCONDITION_FRONTCRUSHED and BACKCRUSHED, set by CrushDie.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub front_crushed: bool,
@@ -4150,6 +4154,25 @@ impl World {
     }
     fn effectively_dead(o: &Object) -> bool {
         o.has_body && o.actor.health <= 0.0
+    }
+    /// The model conditions this object's modules set beyond the damage state, weapon
+    /// set and the viewer's own: PowerPlantUpdate's rods, FlammableUpdate's AFLAME and
+    /// SMOLDERING (set with OBJECT_STATUS_BURNED, never cleared) and BURNED.
+    pub fn module_flags(&self, id: u32) -> Vec<&'static str> {
+        let Some(o) = self.object(id) else {
+            return vec![];
+        };
+        let c = &o.conditions;
+        [
+            (c.power_plant_upgrading, "POWER_PLANT_UPGRADING"),
+            (c.power_plant_upgraded, "POWER_PLANT_UPGRADED"),
+            (o.flame.aflame, "AFLAME"),
+            (o.flame.burned, "SMOLDERING"),
+            (c.burned, "BURNED"),
+        ]
+        .into_iter()
+        .filter_map(|(on, flag)| on.then_some(flag))
+        .collect()
     }
     /// `Weapon::createLaser`'s end point: a victim object's position, raised 10 unless
     /// it is a projectile or an airborne target so the beam misses its feet, else the

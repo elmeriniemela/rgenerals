@@ -227,8 +227,12 @@ modules place a SCORCH_1 through `Notice::Scorch`:
 - A neutron missile's slow death places one ScorchMarkSize mark at its first blast
   that damages anything. This mark is source-derived only.
 
-Not ported: the scorch blasts' MODELCONDITION_BURNED and the tree shadows they turn
-off.
+Each neutron blast's ScorchDelay after activation also sets MODELCONDITION_BURNED on
+everything within its outer radius (2D, `doScorchBlast`), and a toppled burned tree's
+stump is burned too (`ToppleUpdate`). Local integration
+`stock_neutron_blasts_burn_what_they_reach` checks the blast timing and radii and the
+tree's burned model. The blasts also turn off shrubbery shadows, but `Drawable::draw`
+turns a living drawable's shadows back on each frame, so that has no visible effect.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
 flip bit and custom edges; Tournament Desert has 4,105 flipped cells (including

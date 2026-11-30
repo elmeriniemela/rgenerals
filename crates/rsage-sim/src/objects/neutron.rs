@@ -412,13 +412,16 @@ pub struct NeutronWaves {
     /// `m_scorchPlaced`.
     #[serde(default)]
     pub scorched: bool,
+    /// `m_completedScorchBlasts`, a bit per blast.
+    #[serde(default)]
+    pub scorch_done: u16,
 }
 
 impl World {
     /// `NeutronMissileSlowDeathBehavior::update` after the base slow death: each
     /// enabled wave whose delay has passed since activation topples and damages
-    /// everything within its outer radius (2D) once. Scorch waves only set BURNED
-    /// and hide tree shadows, which is presentation.
+    /// everything within its outer radius (2D) once, and after its ScorchDelay sets
+    /// MODELCONDITION_BURNED on everything there (`doScorchBlast`).
     pub(super) fn neutron_waves(&mut self, index: usize, waves: &[NeutronWave], scorch: f32) {
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
@@ -427,29 +430,53 @@ impl World {
             activation: now,
             done: 0,
             scorched: false,
+            scorch_done: 0,
         });
-        let (activation, mut done) = (progress.activation, progress.done);
+        let (activation, mut done, mut scorch_done) =
+            (progress.activation, progress.done, progress.scorch_done);
         for (i, wave) in waves.iter().enumerate() {
-            if done & (1 << i) != 0 || (now - activation) as f32 <= wave.delay {
-                continue;
-            }
-            done |= 1 << i;
-            if self.neutron_wave(id, position, wave) {
+            let age = (now - activation) as f32;
+            if done & (1 << i) == 0 && age > wave.delay {
+                done |= 1 << i;
                 // The first damaging blast places ScorchMarkSize's SCORCH_1 once.
-                let o = self.objects[index].as_mut().unwrap();
-                let w = o.neutron_waves.as_mut().unwrap();
-                if !w.scorched {
-                    w.scorched = true;
-                    self.notices.push(Notice::Scorch {
-                        position,
-                        radius: scorch,
-                        kind: 0,
-                    });
+                if self.neutron_wave(id, position, wave) {
+                    let o = self.objects[index].as_mut().unwrap();
+                    let w = o.neutron_waves.as_mut().unwrap();
+                    if !w.scorched {
+                        w.scorched = true;
+                        self.notices.push(Notice::Scorch {
+                            position,
+                            radius: scorch,
+                            kind: 0,
+                        });
+                    }
                 }
+            }
+            if scorch_done & (1 << i) == 0 && age > wave.scorch_delay {
+                scorch_done |= 1 << i;
+                self.neutron_scorch_blast(position, wave.outer);
             }
         }
         if let Some(o) = self.objects[index].as_mut() {
-            o.neutron_waves.as_mut().unwrap().done = done;
+            let w = o.neutron_waves.as_mut().unwrap();
+            (w.done, w.scorch_done) = (done, scorch_done);
+        }
+    }
+    /// `doScorchBlast`: everything within the outer radius (2D) looks burned. Its
+    /// ignition is commented out in the original.
+    fn neutron_scorch_blast(&mut self, position: [f32; 3], outer: f32) {
+        let Some(partition) = self.partition.as_ref().filter(|_| outer != 0.0) else {
+            return;
+        };
+        let others = partition.in_range(position, outer, |other| {
+            let o = self.object(other)?;
+            let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);
+            Some(dx * dx + dy * dy)
+        });
+        for (other, _) in others {
+            if let Some(j) = self.index(other) {
+                self.objects[j].as_mut().unwrap().conditions.burned = true;
+            }
         }
     }
     /// `doBlast`: EXPLOSION damage with EXPLODED deaths, full inside the inner radius

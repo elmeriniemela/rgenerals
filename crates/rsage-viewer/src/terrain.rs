@@ -1756,15 +1756,15 @@ impl View {
         )
     }
     /// The model condition flags this viewer derives for a drawn object: the body damage
-    /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting,
-    /// POWER_PLANT_UPGRADED once the upgrade completes and the weapon set flags' model
+    /// state (`Drawable::setBodyDamageState`), NIGHT and SNOW for the map, the
+    /// modules' conditions (`World::model_flags`) and the weapon set flags' model
     /// conditions.
     fn flags(
         &self,
         core: &rsage_sim::objects::World,
         health: f32,
         max_health: f32,
-        rods: [bool; 2],
+        modules: &[&'static str],
         weapon_set_flags: u32,
     ) -> Vec<&'static str> {
         use rsage_sim::objects::body::BodyDamage;
@@ -1781,12 +1781,7 @@ impl View {
         if self.snow() {
             flags.push("SNOW");
         }
-        if rods[0] {
-            flags.push("POWER_PLANT_UPGRADING");
-        }
-        if rods[1] {
-            flags.push("POWER_PLANT_UPGRADED");
-        }
+        flags.extend(modules);
         // Object::setWeaponSetFlag mirrors each flag into the drawable.
         flags.extend(rsage_sim::weapon_set::model_conditions(weapon_set_flags));
         flags
@@ -2833,21 +2828,18 @@ impl View {
                     .as_ref()
                     .is_none_or(|units| units.contains(&s.key));
             let draw = draw_of(player, &s.key);
-            // PowerPlantUpdate's conditions (a ghost keeps none).
-            let rods = if ghost.is_none() {
-                [
-                    o.conditions.power_plant_upgrading,
-                    o.conditions.power_plant_upgraded,
-                ]
+            // The modules' conditions (a ghost keeps none).
+            let modules = if ghost.is_none() {
+                core.module_flags(actor.id)
             } else {
-                [false; 2]
+                vec![]
             };
             let weapon_set_flags = if ghost.is_none() {
                 o.weapon_set_flags
             } else {
                 0
             };
-            let mut flags = self.flags(core, s.health, s.max_health, rods, weapon_set_flags);
+            let mut flags = self.flags(core, s.health, s.max_health, &modules, weapon_set_flags);
             if core.post_collapse(actor.id) {
                 flags.retain(|f| *f != "RUBBLE");
                 flags.push("POST_COLLAPSE");

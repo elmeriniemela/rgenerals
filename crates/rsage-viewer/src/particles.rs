@@ -2268,7 +2268,7 @@ impl Particles {
         self.damage.retain(|id, _| core.object(*id).is_some());
     }
     /// The object's model condition flags the viewer knows: body damage, construction
-    /// and POWER_PLANT_UPGRADED.
+    /// and the modules' conditions.
     fn conditions(
         &self,
         core: &rsage_sim::objects::World,
@@ -2295,12 +2295,7 @@ impl Particles {
                 "AWAITING_CONSTRUCTION"
             });
         }
-        if o.conditions.power_plant_upgrading {
-            flags.push("POWER_PLANT_UPGRADING");
-        }
-        if o.conditions.power_plant_upgraded {
-            flags.push("POWER_PLANT_UPGRADED");
-        }
+        flags.extend(core.module_flags(id));
         flags
     }
     /// `W3DModelDraw::recalcBonesForClientParticleSystems` on each condition state

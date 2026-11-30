@@ -7355,6 +7355,66 @@ mod installed_team_preparation {
         // FXFinal plays on the frame FINAL starts, after INITIAL and FLYING.
         assert_eq!(fx, [("FX_TechnicalGunnerHitsGround".to_string(), 2)]);
     }
+
+    /// Local integration of NeutronMissileSlowDeathBehavior::doScorchBlast: each
+    /// blast's ScorchDelay after activation sets BURNED on everything within its outer
+    /// radius, so the tree 40 away turns to its burned PTDogwod01_B model with the
+    /// first (60) blast, the Crusader 100 away with the third (120), and the one 300
+    /// away, beyond the widest (210), stays unburned.
+    #[test]
+    fn stock_neutron_blasts_burn_what_they_reach() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({"id": id, "player": 2, "unit": unit, "position": [x, 600.0, 0.0],
+            "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 60,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "BaikonurRocketDetonation", 600.0),
+                object(2, "GenericTree", 640.0),
+                object(3, "AmericaTankCrusader", 700.0),
+                object(4, "AmericaTankCrusader", 900.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/ptdogwod01.w3d").unwrap();
+        let plan = crate::model::prepare(&model);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: "GenericTree".into(),
+            model,
+            plan,
+            anim: None,
+        });
+        super::attach_model_states(vfs, &mut player, &mut view);
+        let mut burned = [None; 5];
+        for _ in 0..60 {
+            player.single_step();
+            let core = player.world.core();
+            for (id, at) in burned.iter_mut().enumerate().skip(2) {
+                if at.is_none() && core.module_flags(id as u32).contains(&"BURNED") {
+                    *at = Some(core.tick());
+                }
+            }
+        }
+        let [_, _, Some(tree), Some(crusader), None] = burned else {
+            panic!("{burned:?}");
+        };
+        // ScorchDelays 100 and 260 ms: past 3 and 7.8 frames.
+        assert_eq!(crusader - tree, 4, "{burned:?}");
+        let binding = player.binding("GenericTree").unwrap();
+        let track = binding.tracks.iter().find(|t| t.id == 2).unwrap();
+        assert_eq!(binding.state(track).unwrap().model, "PTDogwod01_B");
+    }
 }
 
 /// `plan` posed at `clip`'s logic `frame` (ANIM_MODE_ONCE at the clip's own rate,

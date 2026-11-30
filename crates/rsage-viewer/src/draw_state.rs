@@ -646,13 +646,7 @@ impl Binding {
             if self.snow {
                 flags.push("SNOW");
             }
-            // PowerPlantUpdate::extendRods and update.
-            if object.conditions.power_plant_upgrading {
-                flags.push("POWER_PLANT_UPGRADING");
-            }
-            if object.conditions.power_plant_upgraded {
-                flags.push("POWER_PLANT_UPGRADED");
-            }
+            flags.extend(core.module_flags(actor.id));
 
             for flag in rsage_sim::weapon_set::model_conditions(object.weapon_set_flags) {
                 flags.push(flag);

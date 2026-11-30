@@ -120,6 +120,12 @@ impl World {
             let angle = self.partition_angle(id);
             self.new_payload_object(name, MAP_PLAYER_BASE, position, angle)
         });
+        // A burned tree burns its stump.
+        if let Some(j) = stump.and_then(|s| self.index(s))
+            && self.objects[index].as_ref().unwrap().conditions.burned
+        {
+            self.objects[j].as_mut().unwrap().conditions.burned = true;
+        }
         let transform = Matrix::from_yaw(position, current);
         self.objects[index].as_mut().unwrap().topple = Some(Topple {
             direction,

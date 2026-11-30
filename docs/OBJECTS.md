@@ -590,14 +590,16 @@ the viewer does not yet present (`movement::crusader_crushes_a_car`).
 
 `FlammableUpdate`: flame and particle beam damage past FlameDamageLimit (reset after
 FlameDamageExpiration) sets the object aflame for AflameDuration, dealing AflameDamageAmount every
-AflameDamageDelay as flame damage; BurnedDelay marks it burned so it never lights again. The viewer
-tints burning objects. `FireSpreadUpdate` sleeps until its object lights, then every
+AflameDamageDelay as flame damage; BurnedDelay marks it burned so it never lights again. The
+drawable takes MODELCONDITION_AFLAME while it burns and SMOLDERING once burned (never cleared),
+so a burning tree shows its flame bones and then its charred model. The viewer tints burning
+objects. `FireSpreadUpdate` sleeps until its object lights, then every
 MinSpreadDelay to MaxSpreadDelay frames while aflame creates OCLEmbers and sets the closest
 unburned, uncontained flammable object within SpreadTryRange (center distance) alight.
 `FireWeaponCollide` fires its weapon at whatever touches the object, each contact frame, when it
 has no RequiredStatus or is aflame; other status filters and FireOnce are not mapped. Evidence:
 `aircraft::particle_beam_lights_trees` (no stock test walks a unit into a burning tree, since
-pathing goes around it). Not ported: particle systems, burned infantry panic.
+pathing goes around it). Not ported: burned infantry panic.
 
 `BaseRegenerateUpdate` heals a structure GameData's BaseRegenHealthPercentPerSecond, three frames
 at a time, once BaseRegenDelay has passed since its last damage.
