@@ -3147,7 +3147,7 @@ impl Shell {
             && let Some(value) = scene::volume_at(&self.bar, i, at)
             && let Some(values) = &mut self.options
         {
-            values.volumes[i] = value;
+            values.set_slider(i, value);
         }
         if self.screen == Screen::Main && self.main.not_shown {
             let first = *self.main.first_mouse.get_or_insert(at);
@@ -3455,7 +3455,7 @@ impl Shell {
         match action {
             Action::Volume(index, value) => {
                 if let Some(values) = &mut self.options {
-                    values.volumes[index] = value;
+                    values.set_slider(index, value);
                 }
                 self.volume_drag = Some(index);
             }
@@ -3480,7 +3480,10 @@ impl Shell {
                 self.sound("GUIClick");
                 if let Some(values) = &mut self.options {
                     values.volumes = self.option_defaults;
-                    values.controls = scene::Controls::default();
+                    values.controls = scene::Controls {
+                        scroll_factor: self.bar.camera_control.default_scroll,
+                        ..Default::default()
+                    };
                 }
             }
             _ => {}

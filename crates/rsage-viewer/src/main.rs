@@ -1,4 +1,5 @@
 mod audio;
+mod camera;
 mod credits;
 mod cursor;
 mod decal;
@@ -9,6 +10,7 @@ mod ingame;
 mod input;
 mod light;
 mod log;
+mod look_at;
 mod mixer;
 mod model;
 mod particles;
@@ -85,6 +87,8 @@ struct App<'a> {
     cursors: cursor::Bank,
     /// Buttons held over the world (left, right, middle).
     dragging: [bool; 3],
+    /// LookAtTranslator's scrolling and middle button rotation.
+    look_at: look_at::LookAt,
     mode: input::Mode,
     generals: bool,
     options: Option<scene::Options>,
@@ -242,6 +246,7 @@ impl App<'_> {
         self.focused = focused;
         if !focused {
             self.dragging = [false; 3];
+            self.look_at.release();
             self.volume_drag = None;
             self.terrain.camera.clear_keys();
             self.shift = false;
@@ -283,6 +288,19 @@ impl App<'_> {
         } else {
             scene::QUIT
         }
+    }
+    /// A logical canvas point in window pixels.
+    fn window_pixels(&self, at: [f32; 2]) -> [f32; 2] {
+        let [w, h] = self.terrain.camera.screen;
+        [at[0] * w / render::WIDTH, at[1] * h / render::HEIGHT]
+    }
+    /// LookAtTranslator's `getInputEnabled`, with the viewer's menus and focus.
+    fn scroll_input(&self) -> bool {
+        !self.input_disabled()
+            && self.options.is_none()
+            && !self.quit
+            && self.focused
+            && self.cursor_inside
     }
     fn input_disabled(&self) -> bool {
         (self.player.world.core().script_engine()).is_some_and(|e| e.ending.input_disabled)
@@ -483,7 +501,7 @@ impl App<'_> {
             }
             Action::Volume(index, value) => {
                 if let Some(values) = &mut self.options {
-                    values.volumes[index] = value;
+                    values.set_slider(index, value);
                 }
                 self.volume_drag = Some(index);
             }
@@ -514,7 +532,10 @@ impl App<'_> {
             Action::DefaultOptions => {
                 self.options = Some(scene::Options {
                     volumes: self.audio.bank.settings.defaults,
-                    controls: scene::Controls::default(),
+                    controls: scene::Controls {
+                        scroll_factor: self.terrain.camera.control.default_scroll,
+                        ..Default::default()
+                    },
                 });
                 self.ui("GUIClick");
             }
@@ -1031,20 +1052,13 @@ impl ApplicationHandler for App<'_> {
                             && let Some(value) = scene::volume_at(&self.player.control_bar, i, next)
                             && let Some(values) = &mut self.options
                         {
-                            values.volumes[i] = value;
+                            values.set_slider(i, value);
                         }
                         return;
                     }
-                    let dx = next[0] - self.cursor[0];
-                    let dy = next[1] - self.cursor[1];
-                    if self.dragging[2] {
-                        self.terrain.camera.orbit(dx, dy);
-                    }
-                    if self.dragging[1] {
-                        self.terrain
-                            .camera
-                            .pan(dx / render::WIDTH, dy / render::HEIGHT);
-                    }
+                    let input = self.scroll_input();
+                    let pixels = self.window_pixels(next);
+                    self.look_at.mouse(pixels, &mut self.terrain.camera, input);
                     if next != self.cursor {
                         self.still_since = Instant::now();
                     }
@@ -1079,7 +1093,13 @@ impl ApplicationHandler for App<'_> {
                     menu.wheel(&self.player.control_bar, amount > 0.0);
                     return;
                 }
-                self.terrain.camera.zoom(amount);
+                // A notch is one spin (WHEEL_DELTA).
+                let spin = if amount.abs() < 1.0 {
+                    amount.signum() as i32
+                } else {
+                    amount.round() as i32
+                };
+                self.look_at.wheel(spin, &mut self.terrain.camera);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
@@ -1206,17 +1226,32 @@ impl ApplicationHandler for App<'_> {
                     }
                     self.pressed[index] = self.cursor;
                     self.dragging[index] = true;
-                    if index == 0 {
-                        self.left_press();
+                    let pixels = self.window_pixels(self.cursor);
+                    match index {
+                        0 => self.left_press(),
+                        1 => {
+                            let input = self.scroll_input();
+                            self.look_at.right_down(pixels, self.dragging[0], input);
+                        }
+                        _ => self.look_at.middle_down(pixels),
                     }
                     return;
                 }
                 if self.dragging[index] {
                     self.dragging[index] = false;
-                    if index == 0 {
-                        self.left_release(moved);
-                    } else if index == 1 && moved < 4.0 {
-                        self.right_click();
+                    match index {
+                        0 => self.left_release(moved),
+                        1 => {
+                            self.look_at.right_up();
+                            if moved < 4.0 {
+                                self.right_click();
+                            }
+                        }
+                        _ => {
+                            if self.look_at.middle_up() {
+                                self.terrain.reset_camera_angle();
+                            }
+                        }
                     }
                 }
             }
@@ -1283,7 +1318,11 @@ impl ApplicationHandler for App<'_> {
                     }
                     // Ctrl+arrows cycle the selection instead of scrolling.
                     if !(down && self.ctrl) {
-                        self.terrain.camera.key(code, down);
+                        let input = self.scroll_input();
+                        let selecting = self.dragging[0];
+                        if !self.look_at.key(code, down, selecting, input) {
+                            self.terrain.camera.key(code, down);
+                        }
                     }
                 }
                 if !down || event.repeat {
@@ -1473,29 +1512,20 @@ impl ApplicationHandler for App<'_> {
                 if let Some(particles) = &mut self.player.particles {
                     particles.camera_shake(&mut t.camera);
                 }
-                t.camera.advance(elapsed.as_secs_f32());
-                script_camera::frame(
+                // The client frames since the last draw: one a rendered frame at
+                // most the FPS limit a second.
+                let seconds = elapsed.as_secs_f32().min(0.1);
+                let frames = seconds * self.player.fps.clamp(1, 60) as f32;
+                let factor = self.controls.scroll_factor;
+                let frames = self.look_at.frame(frames, &mut t.camera, factor);
+                t.camera.advance(seconds, frames);
+                let scripted = script_camera::frame(
                     &mut self.script_camera,
                     self.player.world.core(),
                     &mut t.camera,
                 );
-                // Pan when the cursor rests at the window edge.
-                if self.options.is_none()
-                    && !self.quit
-                    && self.focused
-                    && self.cursor_inside
-                    && !self.dragging[1]
-                    && !self.dragging[2]
-                {
-                    let dt = elapsed.as_secs_f32().min(0.1);
-                    let [x, y] = self.cursor;
-                    let edge = |low: bool, high: bool| {
-                        (f32::from(u8::from(low)) - f32::from(u8::from(high))) * dt * 0.6
-                    };
-                    t.camera.pan(
-                        edge(x < 6.0, x > render::WIDTH - 6.0),
-                        edge(y < 6.0, y > render::HEIGHT - 6.0),
-                    );
+                if !self.player.paused {
+                    t.camera.settle(frames, scripted);
                 }
                 // GameClient::update: a tracking camera looks at the first selected
                 // object, and stops once the selection is empty.
@@ -1511,14 +1541,9 @@ impl ApplicationHandler for App<'_> {
                     return;
                 }
                 self.laps.lap_parts("poses", &mut t.laps);
-                let scrolling = if self.options.is_none()
-                    && !self.quit
-                    && self.focused
-                    && self.cursor_inside
-                    && !self.dragging[1]
-                    && !self.dragging[2]
-                {
-                    cursor::scroll(self.cursor)
+                // InGameUI::setScrolling's SCROLL cursor, turned to the scroll.
+                let scrolling = if self.look_at.scroll.is_some() {
+                    Some(cursor::scroll(self.look_at.amount))
                 } else {
                     None
                 };
@@ -2089,6 +2114,8 @@ fn prepare_value(
         view.show_obstacles(cells);
     }
     view.update_actor_poses(&player)?;
+    view.camera.control = player.control_bar.camera_control;
+    view.camera.set_terrain(player.world.core().terrain_arc());
     view.focus_positions(&focus);
     view.occlusion = occlusion_roles(&player, &view);
     Ok((player, view))
@@ -2908,6 +2935,7 @@ impl<'a> Host<'a> {
             cursors,
             name,
             dragging: [false; 3],
+            look_at: look_at::LookAt::default(),
             mode: input::Mode::Normal,
             generals: false,
             options: None,
@@ -7156,7 +7184,8 @@ mod installed_team_preparation {
         }
         view.camera.set_look_at([spot[0], spot[1]]);
         // Look south at it, so the Command Center south of the site is behind it.
-        view.camera.orbit(std::f32::consts::PI / 0.006, 0.0);
+        view.camera
+            .set_angle(view.camera.angle() + std::f32::consts::PI);
         view.update_fog(&player);
         let height = player.world.core().object_height(site).unwrap();
         let geometry = player

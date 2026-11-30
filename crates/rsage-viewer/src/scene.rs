@@ -1291,7 +1291,15 @@ pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action>
 /// OptionsMenu slider positions and labels come from the installed WND, in SFX,
 /// voice, music order, matching Audio's preferences.
 pub const OPTIONS: &str = "OptionsMenu.wnd:";
-const SLIDERS: [&str; 3] = ["SliderSFXVolume", "SliderVoiceVolume", "SliderMusicVolume"];
+/// The volume sliders, then the scroll speed's.
+const SLIDERS: [&str; 4] = [
+    "SliderSFXVolume",
+    "SliderVoiceVolume",
+    "SliderMusicVolume",
+    "SliderScrollSpeed",
+];
+/// SliderScrollSpeed's SLIDERDATA MINVALUE and MAXVALUE: the scroll factor in percent.
+const SCROLL_RANGE: [f32; 2] = [10.0, 145.0];
 pub fn volume_at(
     bar: &rsage_scenario::templates::ControlBar,
     index: usize,
@@ -1315,6 +1323,9 @@ pub struct Controls {
     pub alternate_mouse: bool,
     pub retaliation: bool,
     pub double_click_guard: bool,
+    /// `m_keyboardScrollFactor` (Options.ini ScrollFactor), from SliderScrollSpeed's
+    /// position in percent; GlobalData's KeyboardDefaultScrollSpeedFactor by default.
+    pub scroll_factor: f32,
 }
 impl Default for Controls {
     fn default() -> Self {
@@ -1322,6 +1333,7 @@ impl Default for Controls {
             alternate_mouse: false,
             retaliation: true,
             double_click_guard: false,
+            scroll_factor: 0.5,
         }
     }
 }
@@ -1348,6 +1360,29 @@ impl Controls {
 pub struct Options {
     pub volumes: [f32; 3],
     pub controls: Controls,
+}
+impl Options {
+    /// A slider's thumb position as a fraction of its track.
+    pub fn slider(&self, index: usize) -> f32 {
+        match self.volumes.get(index) {
+            Some(&v) => v,
+            None => {
+                let percent = (self.controls.scroll_factor * 100.0).trunc();
+                ((percent - SCROLL_RANGE[0]) / (SCROLL_RANGE[1] - SCROLL_RANGE[0])).clamp(0.0, 1.0)
+            }
+        }
+    }
+    /// A slider dragged to a fraction of its track: a volume, or the scroll speed's
+    /// whole position in percent (`saveOptions`' `val / 100`).
+    pub fn set_slider(&mut self, index: usize, value: f32) {
+        match self.volumes.get_mut(index) {
+            Some(v) => *v = value,
+            None => {
+                let [lo, hi] = SCROLL_RANGE;
+                self.controls.scroll_factor = (lo + value * (hi - lo)).round() / 100.0;
+            }
+        }
+    }
 }
 pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f32; 2]) -> Action {
     for (i, name) in SLIDERS.iter().enumerate() {
@@ -1378,10 +1413,8 @@ pub fn options_hit_test(bar: &rsage_scenario::templates::ControlBar, cursor: [f3
 /// scroll speed controls, combo boxes, radio buttons, entries or unported checkboxes.
 pub fn options_shown(name: &str, w: &Window) -> bool {
     let check = CHECKS.iter().position(|c| *c == name);
-    !(matches!(
-        name,
-        "VideoParent" | "NetworkParent" | "LabelVersion" | "ScrollSpeedLabel" | "SliderScrollSpeed"
-    ) || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
+    !(matches!(name, "VideoParent" | "NetworkParent" | "LabelVersion")
+        || matches!(w.kind.as_str(), "COMBOBOX" | "RADIOBUTTON" | "ENTRYFIELD")
         || (w.kind == "CHECKBOX" && check.is_none()))
 }
 /// `GameWindowManager::winProcessMouseEvent`'s tooltip window: from the layout's top
@@ -1424,7 +1457,7 @@ pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
             value: SLIDERS
                 .iter()
                 .position(|s| *s == name)
-                .map_or(0.0, |i| values.volumes[i]),
+                .map_or(0.0, |i| values.slider(i)),
             checked: check.is_some_and(|i| values.controls.get(i)),
             ..Look::default()
         })

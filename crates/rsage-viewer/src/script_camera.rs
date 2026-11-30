@@ -249,9 +249,9 @@ pub fn frame(
     (handled, path, tick): &mut (usize, Option<Path>, u32),
     core: &rsage_sim::objects::World,
     camera: &mut crate::terrain::Camera,
-) {
+) -> bool {
     let Some(engine) = core.script_engine() else {
-        return;
+        return false;
     };
     let now = core.tick();
     let frames = now.saturating_sub(*tick);
@@ -294,6 +294,8 @@ pub fn frame(
             *path = None;
         }
     }
+    // W3DView::update's didScriptedMovement.
+    path.is_some()
 }
 /// One `moveAlongWaypointPath` step onto the camera; whether the move finished.
 fn apply(path: &mut Path, ms: f32, camera: &mut crate::terrain::Camera) -> bool {

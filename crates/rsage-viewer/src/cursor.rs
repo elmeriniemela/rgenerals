@@ -223,21 +223,17 @@ pub fn name<'a>(
 }
 
 /// Win32 directional resources start right and continue clockwise.
-pub fn scroll(point: [f32; 2]) -> Option<&'static str> {
-    use crate::render::{HEIGHT, WIDTH};
-    let x = i32::from(point[0] > WIDTH - 6.0) - i32::from(point[0] < 6.0);
-    let y = i32::from(point[1] > HEIGHT - 6.0) - i32::from(point[1] < 6.0);
-    Some(match (x, y) {
-        (1, 0) => "Scroll",
-        (1, 1) => "Scroll1",
-        (0, 1) => "Scroll2",
-        (-1, 1) => "Scroll3",
-        (-1, 0) => "Scroll4",
-        (-1, -1) => "Scroll5",
-        (0, -1) => "Scroll6",
-        (1, -1) => "Scroll7",
-        _ => return None,
-    })
+pub fn scroll(amount: [f32; 2]) -> &'static str {
+    // W3DMouse::setCursorDirection: frame 0 points right, then clockwise.
+    const FRAMES: [&str; 8] = [
+        "Scroll", "Scroll1", "Scroll2", "Scroll3", "Scroll4", "Scroll5", "Scroll6", "Scroll7",
+    ];
+    if amount == [0.0; 2] {
+        return FRAMES[0];
+    }
+    let theta = amount[1].atan2(amount[0]).rem_euclid(std::f32::consts::TAU);
+    let frame = (theta / (std::f32::consts::TAU / 8.0) + 0.5) as usize;
+    FRAMES[frame % 8]
 }
 
 #[cfg(test)]
@@ -277,8 +273,9 @@ mod tests {
             name(&p, &input::Mode::Normal, ground, true, false),
             "ForceAttackGround"
         );
-        assert_eq!(scroll([0.0, 0.0]), Some("Scroll5"));
-        assert_eq!(scroll([100.0, 100.0]), None);
+        assert_eq!(scroll([1.0, 0.0]), "Scroll");
+        assert_eq!(scroll([0.0, 1.0]), "Scroll2");
+        assert_eq!(scroll([-1.0, -1.0]), "Scroll5");
     }
     #[test]
     fn installed_ani_pixels_hotspots_sequence_and_bounds() {

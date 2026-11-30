@@ -1,9 +1,7 @@
 //! Presentation-only mesh and camera; original samples/scales come from assets.
-use crate::render::{HEIGHT, WIDTH};
 use rsage_assets::map::{HEIGHT_SCALE, HeightMap, LoadedMap, XY_SCALE};
 use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
-use winit::keyboard::KeyCode;
 
 /// Drawn height of a model's origin above its terrain point. The original draws the
 /// origin on the ground (the dozer's tires sink into it), so only a z-fight guard.
@@ -19,248 +17,11 @@ struct Vertex {
     classification: f32,
 }
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32];
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 fn normalized(a: [f32; 3]) -> [f32; 3] {
     let len = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     [a[0] / len, a[1] / len, a[2] / len]
 }
-/// A camera bookmark: look-at point, yaw, elevation and distance.
-pub type Location = ([f32; 3], f32, f32, f32);
-#[derive(Clone)]
-pub struct Camera {
-    pub shake_intensity: f32,
-    pub shake_direction: [f32; 2],
-    shake_offset: [f32; 2],
-    target: [f32; 3],
-    distance: f32,
-    yaw: f32,
-    elevation: f32,
-    span: f32,
-    keys: [bool; 8],
-    /// The window size in pixels.
-    pub screen: [f32; 2],
-    /// The distance at zoom 1 (`m_cameraOffset`'s length).
-    home: f32,
-    /// The yaw at W3DView angle 0 (the stock camera's).
-    base_yaw: f32,
-}
-impl Camera {
-    /// The ground point the camera looks at (the audio microphone's ground end).
-    pub fn target(&self) -> [f32; 3] {
-        self.target
-    }
-    /// The camera position, in view space like the target.
-    pub fn eye(&self) -> [f32; 3] {
-        let v = self.vectors()[0];
-        [v[0], v[1], v[2]]
-    }
-    pub fn new(map: &HeightMap) -> Self {
-        let span = map.width.max(map.height) as f32 * XY_SCALE;
-        let min = *map.samples.iter().min().unwrap() as f32 * HEIGHT_SCALE;
-        let max = *map.samples.iter().max().unwrap() as f32 * HEIGHT_SCALE;
-        Self {
-            shake_intensity: 0.0,
-            shake_direction: [0.0; 2],
-            shake_offset: [0.0; 2],
-            target: [
-                ((map.width - 1) as f32 / 2.0 - map.border as f32) * XY_SCALE,
-                (min + max) / 2.0,
-                ((map.height - 1) as f32 / 2.0 - map.border as f32) * XY_SCALE,
-            ],
-            distance: span * 1.25,
-            yaw: 0.8,
-            elevation: 0.85,
-            span,
-            keys: [false; 8],
-            screen: [WIDTH, HEIGHT],
-            home: span * 1.25,
-            base_yaw: 0.8,
-        }
-    }
-    pub fn key(&mut self, code: KeyCode, down: bool) {
-        // LookAtXlat's arrow-key scrolling and the keypad camera keys of CommandMap.ini
-        // (KP4/KP6 rotate, KP8/KP2 zoom in/out).
-        let index = match code {
-            KeyCode::ArrowLeft => 0,
-            KeyCode::ArrowRight => 1,
-            KeyCode::ArrowUp => 2,
-            KeyCode::ArrowDown => 3,
-            KeyCode::Numpad4 => 4,
-            KeyCode::Numpad6 => 5,
-            KeyCode::Numpad8 => 6,
-            KeyCode::Numpad2 => 7,
-            _ => return,
-        };
-        self.keys[index] = down;
-    }
-    pub fn clear_keys(&mut self) {
-        self.keys = [false; 8];
-    }
-    pub fn advance(&mut self, seconds: f32) {
-        if self.shake_intensity > 0.01 {
-            self.shake_offset = self.shake_direction.map(|x| x * self.shake_intensity);
-            self.shake_intensity *= 0.75;
-            self.shake_direction = self.shake_direction.map(|x| -x);
-        } else {
-            self.shake_intensity = 0.0;
-            self.shake_offset = [0.0; 2];
-        }
-        let dt = seconds.min(0.1);
-        let x = i32::from(self.keys[0]) - i32::from(self.keys[1]);
-        let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
-        self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
-        self.yaw += (i32::from(self.keys[4]) - i32::from(self.keys[5])) as f32 * dt;
-        let zoom = i32::from(self.keys[6]) - i32::from(self.keys[7]);
-        if zoom != 0 {
-            self.zoom(zoom as f32 * dt * 4.0);
-        }
-    }
-    /// `View::getLocation`: the look-at point, angle, pitch and zoom (a bookmark).
-    pub fn location(&self) -> Location {
-        (self.target, self.yaw, self.elevation, self.distance)
-    }
-    /// `View::setLocation`.
-    pub fn set_location(&mut self, (target, yaw, elevation, distance): Location) {
-        (self.target, self.yaw, self.elevation, self.distance) = (target, yaw, elevation, distance);
-    }
-    /// `View::getAngle`: the rotation from the stock camera direction.
-    pub fn angle(&self) -> f32 {
-        self.yaw - self.base_yaw
-    }
-    /// `View::setAngle`.
-    pub fn set_angle(&mut self, angle: f32) {
-        self.yaw = self.base_yaw + angle;
-    }
-    /// The ground point looked at, in game x and y.
-    pub fn look_at(&self) -> [f32; 2] {
-        [self.target[0], self.target[2]]
-    }
-    pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
-        self.target[0] = x;
-        self.target[2] = y;
-    }
-    pub fn orbit(&mut self, dx: f32, dy: f32) {
-        self.yaw += dx * 0.006;
-        self.elevation = (self.elevation + dy * 0.006).clamp(0.15, 1.5);
-    }
-    pub fn pan(&mut self, x: f32, y: f32) {
-        let (sin, cos) = self.yaw.sin_cos();
-        self.target[0] += (sin * x - cos * y) * self.distance;
-        self.target[2] += (-cos * x - sin * y) * self.distance;
-    }
-    /// `W3DView::init`'s camera offset from GameData `CameraPitch`, `CameraYaw` (degrees)
-    /// and `CameraHeight` at angle 0: behind the target toward -y, looking toward +y.
-    fn stock(&mut self, [pitch, yaw, height]: [f32; 3]) {
-        let z = height;
-        let y = -(z / pitch.to_radians().tan());
-        let x = -(y * yaw.to_radians().tan());
-        if !(z > 0.0 && y.is_finite() && x.is_finite()) {
-            return;
-        }
-        self.yaw = y.atan2(x);
-        self.base_yaw = self.yaw;
-        self.elevation = z.atan2(x.hypot(y));
-        self.distance = (x * x + y * y + z * z).sqrt();
-        self.home = self.distance;
-    }
-    /// `View::getZoom`: the camera distance relative to GameData `CameraHeight`'s.
-    pub fn zoom_ratio(&self) -> f32 {
-        self.distance / self.home
-    }
-    pub fn zoom(&mut self, delta: f32) {
-        self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
-    }
-    /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
-    pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
-        let [eye, right, up, forward, projection] = self.vectors();
-        let delta = sub(point, [eye[0], eye[1], eye[2]]);
-        let dot = |a: [f32; 4]| delta[0] * a[0] + delta[1] * a[1] + delta[2] * a[2];
-        let z = dot(forward);
-        if z <= projection[2] {
-            return None;
-        }
-        let (x, y) = (dot(right) * projection[0] / z, dot(up) * projection[1] / z);
-        Some([(x + 1.0) * 0.5 * WIDTH, (1.0 - y) * 0.5 * HEIGHT])
-    }
-    /// Whether a view-space sphere reaches inside the view frustum.
-    pub fn sees(&self, center: [f32; 3], radius: f32) -> bool {
-        let [eye, right, up, forward, projection] = self.vectors();
-        let delta = sub(center, [eye[0], eye[1], eye[2]]);
-        let dot = |a: [f32; 4]| delta[0] * a[0] + delta[1] * a[1] + delta[2] * a[2];
-        let z = dot(forward);
-        if z + radius < projection[2] || z - radius > projection[3] {
-            return false;
-        }
-        // Each side plane's distance: (focal * lateral - z) / |(focal, -1)|.
-        let outside = |lateral: f32, focal: f32| {
-            (focal * lateral.abs() - z) / (focal * focal + 1.0).sqrt() > radius
-        };
-        !outside(dot(right), projection[0]) && !outside(dot(up), projection[1])
-    }
-    /// The view-space ray (eye, direction) through a logical canvas pixel.
-    pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
-        let [eye, right, up, forward, projection] = self.vectors();
-        let x = cursor[0] / WIDTH * 2.0 - 1.0;
-        let y = 1.0 - cursor[1] / HEIGHT * 2.0;
-        let direction = std::array::from_fn(|i| {
-            forward[i] + right[i] * x / projection[0] + up[i] * y / projection[1]
-        });
-        ([eye[0], eye[1], eye[2]], direction)
-    }
-    /// The camera vectors followed by the scene lights (`lights`).
-    pub fn uniform(&self, lights: &Lights) -> [[f32; 4]; 19] {
-        let mut out = [[0.0; 4]; 19];
-        out[..5].copy_from_slice(&self.vectors());
-        out[5..].copy_from_slice(lights);
-        out
-    }
-    /// The eye, right and up vectors in view space (particle billboards).
-    pub fn basis(&self) -> [[f32; 3]; 3] {
-        let v = self.vectors();
-        [0, 1, 2].map(|i| [v[i][0], v[i][1], v[i][2]])
-    }
-    pub fn vectors(&self) -> [[f32; 4]; 5] {
-        let target = [
-            self.target[0] + self.shake_offset[0],
-            self.target[1],
-            self.target[2] + self.shake_offset[1],
-        ];
-        let eye = [
-            target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
-            target[1] + self.distance * self.elevation.sin(),
-            target[2] + self.distance * self.yaw.sin() * self.elevation.cos(),
-        ];
-        let forward = normalized(sub(target, eye));
-        // View space is game (x, z, y), a left-handed frame: this keeps game +x on the
-        // right when looking toward +y, as in the game and on the radar.
-        let right = normalized(cross([0.0, 1.0, 0.0], forward));
-        let up = cross(forward, right);
-        let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
-        // W3DView's 50-degree horizontal field of view; the vertical follows the aspect.
-        let focal = 1.0 / 25f32.to_radians().tan();
-        [
-            v(eye),
-            v(right),
-            v(up),
-            v(forward),
-            [
-                focal,
-                focal * self.screen[0] / self.screen[1],
-                (self.distance * 0.001).min(self.span * 0.001),
-                self.span * 20.0,
-            ],
-        ]
-    }
-}
+pub use crate::camera::{Camera, Location};
 /// The height of an off-screen placeholder instance, which keeps an actor's pose region
 /// in a model it does not currently draw.
 pub const PARKED: f32 = -100_000.0;
@@ -2137,45 +1898,54 @@ impl View {
         self.laps.lap("frozen poses");
         Ok(())
     }
-    /// `InGameUI::resetCamera` (KP5): the default angle, pitch and zoom, looking at the
-    /// same spot.
+    /// `InGameUI::resetCamera` (KP5) and the middle-button click: the default angle
+    /// and zoom, looking at the same spot.
     pub fn reset_camera_angle(&mut self) {
-        let (target, keys) = (self.camera.target, self.camera.keys);
-        self.reset_camera();
-        self.camera.target = target;
-        self.camera.keys = keys;
+        self.camera.angle_to_default();
+        self.camera.zoom_to_default();
     }
+    /// A fresh camera with GameData's offset, keeping the window, terrain and settings.
     pub fn reset_camera(&mut self) {
-        let screen = self.camera.screen;
-        self.camera = Camera::new(&self.map.terrain);
-        self.camera.screen = screen;
-        self.camera.distance = 150.0;
-        self.camera.elevation = 0.65;
-        self.camera.yaw = 1.45;
-        self.camera.home = self.camera.distance;
+        let old = &self.camera;
+        let mut camera = Camera::new(&self.map.terrain);
+        camera.screen = old.screen;
+        camera.control = old.control;
+        camera.set_terrain(old.terrain_arc());
+        self.camera = camera;
         if let Some(stock) = self.stock_camera {
             self.camera.stock(stock);
         }
     }
-    /// Look at the first presented unit with GameData's camera, else frame the first and
-    /// last presented units (scripted input replays depend on it).
+    /// GameLogic::startNewGame's camera: look at the first presented unit (the
+    /// player's start), `initHeightForMap`, the default angle and zoom. Without
+    /// GameData's camera, frame the first and last presented units (scripted input
+    /// replays depend on it).
     pub fn focus_positions(&mut self, positions: &[[f32; 3]]) {
         self.reset_camera();
-        // The game starts looking at the player's start, where its first object stands.
         if let (Some(_), Some(first)) = (self.stock_camera, positions.first()) {
-            self.camera.target = [first[0], first[2], first[1]];
+            self.camera.set_look_at([first[0], first[1]]);
+            self.camera.init_height_for_map();
+            self.camera.angle_to_default();
+            self.camera.zoom_to_default();
             return;
         }
         if let (true, Some(first), Some(last)) =
             (self.model.is_some(), positions.first(), positions.last())
         {
-            self.camera.target = [
-                (first[0] + last[0]) * 0.5,
-                FOOT + (first[2] + last[2]) * 0.5 + 7.0,
-                (first[1] + last[1]) * 0.5,
-            ];
             let spread = (last[0] - first[0]).hypot(last[1] - first[1]);
-            self.camera.distance = (spread + 50.0).max(100.0) * 1.4;
+            let mut camera = Camera::looking_at(
+                [
+                    (first[0] + last[0]) * 0.5,
+                    FOOT + (first[2] + last[2]) * 0.5 + 7.0,
+                    (first[1] + last[1]) * 0.5,
+                ],
+                1.45,
+                0.65,
+                (spread + 50.0).max(100.0) * 1.4,
+            );
+            camera.screen = self.camera.screen;
+            camera.control = self.camera.control;
+            self.camera = camera;
         }
     }
     pub fn set_primary_units(&mut self, units: Vec<String>) {
@@ -5434,105 +5204,6 @@ mod tests {
                 }
             }
         }
-    }
-    #[test]
-    fn frustum_culling_keeps_spheres_reaching_the_view() {
-        let camera = Camera {
-            shake_intensity: 0.0,
-            shake_direction: [0.0; 2],
-            shake_offset: [0.0; 2],
-            target: [0.0; 3],
-            distance: 150.0,
-            yaw: 0.8,
-            elevation: 0.65,
-            span: 1000.0,
-            keys: [false; 8],
-            screen: [WIDTH, HEIGHT],
-            home: 1.0,
-            base_yaw: 0.0,
-        };
-        let [eye, right, _, forward, _] = camera.vectors();
-        let along = |d: f32, side: f32| {
-            std::array::from_fn(|i| camera.target[i] + forward[i] * d + right[i] * side)
-        };
-        assert!(camera.sees(camera.target, 1.0));
-        // Behind the eye, past the far plane, and far off to the side.
-        assert!(!camera.sees(std::array::from_fn(|i| eye[i] - forward[i] * 50.0), 10.0));
-        assert!(!camera.sees(along(30_000.0, 0.0), 10.0));
-        assert!(!camera.sees(along(0.0, 900.0), 10.0));
-        // A sphere just past the right edge reaches in with enough radius.
-        let edge = 150.0 * 25f32.to_radians().tan();
-        assert!(!camera.sees(along(0.0, edge + 40.0), 20.0));
-        assert!(camera.sees(along(0.0, edge + 40.0), 60.0));
-        // Every point the camera projects onto the canvas is seen.
-        for side in [-edge * 0.9, 0.0, edge * 0.9] {
-            let p = along(0.0, side);
-            assert!(camera.project(p).is_some() && camera.sees(p, 0.0));
-        }
-    }
-    #[test]
-    fn camera_arrows_pan_left_right_at_any_yaw() {
-        for yaw in [0.0, 0.8, 1.45, 3.0, -1.5] {
-            for (key, expected_sign) in [(KeyCode::ArrowLeft, 1.0), (KeyCode::ArrowRight, -1.0)] {
-                let mut camera = Camera {
-                    shake_intensity: 0.0,
-                    shake_direction: [0.0; 2],
-                    shake_offset: [0.0; 2],
-                    target: [0.0; 3],
-                    distance: 150.0,
-                    yaw,
-                    elevation: 0.65,
-                    span: 1000.0,
-                    keys: [false; 8],
-                    screen: [WIDTH, HEIGHT],
-                    home: 1.0,
-                    base_yaw: 0.0,
-                };
-                let point = camera.target;
-                let before = camera.project(point).unwrap();
-                camera.key(key, true);
-                camera.advance(0.1);
-                let after = camera.project(point).unwrap();
-                // Panning left moves a stationary world point right on screen.
-                assert!((after[0] - before[0]) * expected_sign > 0.0);
-                assert!((after[1] - before[1]).abs() < 0.001);
-                camera.key(key, false);
-                let stopped = camera.target;
-                camera.advance(0.1);
-                assert_eq!(camera.target, stopped);
-            }
-        }
-    }
-    #[test]
-    fn the_stock_camera_looks_north_with_east_on_the_right() {
-        let mut camera = Camera {
-            shake_intensity: 0.0,
-            shake_direction: [0.0; 2],
-            shake_offset: [0.0; 2],
-            target: [500.0, 0.0, 500.0],
-            distance: 1.0,
-            yaw: 0.0,
-            elevation: 0.0,
-            span: 1000.0,
-            keys: [false; 8],
-            screen: [WIDTH, HEIGHT],
-            home: 1.0,
-            base_yaw: 0.0,
-        };
-        camera.stock([37.5, 0.0, 232.0]);
-        assert!((camera.yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-        assert!((camera.elevation - 37.5f32.to_radians()).abs() < 1e-6);
-        // View space is game (x, z, y): game +x is screen right and game +y screen up.
-        let center = camera.project([500.0, 0.0, 500.0]).unwrap();
-        let east = camera.project([550.0, 0.0, 500.0]).unwrap();
-        let north = camera.project([500.0, 0.0, 550.0]).unwrap();
-        assert!(east[0] > center[0] + 1.0 && (east[1] - center[1]).abs() < 1.0);
-        assert!(north[1] < center[1] - 1.0 && (north[0] - center[0]).abs() < 1.0);
-        // The pick ray through a projected point heads back to it.
-        let (eye, dir) = camera.ray(east);
-        let t = -eye[1] / dir[1];
-        assert!((eye[0] + dir[0] * t - 550.0).abs() < 0.5);
-        assert!((eye[2] + dir[2] * t - 500.0).abs() < 0.5);
     }
     /// Source-derived findBestInfo over AmericaPowerPlant's states: DAMAGED picks _D,
     /// REALLYDAMAGED and RUBBLE both match the one REALLYDAMAGED RUBBLE state, NIGHT

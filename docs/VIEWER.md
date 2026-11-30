@@ -89,8 +89,8 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | F1-F8, Ctrl+F1-F8 | Recall, save a camera bookmark |
 | F9 | Hide/show the control bar and power shortcuts |
 | Radar click | With nothing selected, or the default scheme's right / alternate scheme's left button: look there. Otherwise fire an armed position power there, attack-move with Attack Move armed, else move (`LeftHUDInput`) |
-| Mouse at the window edge, arrows, right drag | Pan |
-| Keypad 4/6, 8/2, 5; middle drag / wheel | Rotate, zoom, reset the camera angle; orbit / zoom |
+| Mouse at the window edge, arrows, right drag | Scroll at the options' scroll speed (`LookAtTranslator`) |
+| Keypad 4/6, 8/2, 5; middle drag / click; wheel | Rotate, zoom, reset the camera angle and zoom; rotate / reset; zoom |
 | Ctrl+Shift+F | Viewer: spectate, dropping the fog (no gameplay effect) |
 | Ctrl+Shift+G | Viewer: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
 | P or Pause | Viewer: pause/resume |
@@ -173,6 +173,26 @@ panning. If the desktop cannot confine the cursor, the viewer logs the error and
 continues. Desktop confinement passed user review (local integration); headless
 tests do not exercise the window system.
 
+### Camera controls
+
+Source-derived from `W3DView` and `LookAtTranslator`. The camera keeps a chosen height
+above the ground: GameData CameraHeight at the start, ten units lower or higher a wheel
+notch or keypad 8/2 frame, within MinCameraHeight and MaxCameraHeight. Each client
+frame its zoom eases toward that height above the highest ground around the look-at
+point by CameraAdjustSpeed, except while scrolling fast (more than 10 units a frame)
+and while scripts move it or the game is paused. Keypad 4/6 turn it by
+KeyboardCameraRotateSpeed a frame, a middle drag 0.01 radians a pixel, and a middle
+click (under 5 frames, within 5 pixels) or keypad 5 resets angle and zoom. One scroll
+runs at a time: arrows, the 3-pixel window edge, or the right button held, whose speed
+grows with the cursor's distance from the press (the anchor trailing within half a
+screen). Each client frame moves the view Horizontal/VerticalScrollSpeedFactor times
+100 times the options' scroll factor screen units (`scrollBy`), within the map's
+`calcCameraConstraints` extent; a wheel notch stops the scroll. The options' scroll
+speed slider (SLIDERDATA 10–145) sets the factor to its position in percent; Defaults
+restores KeyboardDefaultScrollSpeedFactor. The scroll cursor turns to the nearest of
+its eight directions. The field of view and the edge constraint's exact frustum are
+approximations of W3D's. `camera::tests`, `look_at::tests`, `scene::tests`.
+
 ## Playing
 
 ```bash
@@ -184,7 +204,8 @@ as `W3DView::init` sets it from GameData `CameraPitch`, `CameraYaw` and `CameraH
 at angle 0, looking toward +y (north, as on the radar) at your first object, the Command
 Center at your start. Game +x stays on the screen's right at that angle (view space is
 game x, z, y). The field of view is `W3DView::setWidth`'s 50 degrees horizontally, with the vertical
-following the window aspect; the orbit and zoom range are the viewer's own. The command grid
+following the window aspect. The camera follows `W3DView` and `LookAtTranslator`
+([Camera controls](#camera-controls)). The command grid
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
@@ -624,7 +645,7 @@ clear cells, and fade over the last second before they expire. Synthetic evidenc
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 beacon button only draws; script-disabled and script-hidden sciences; the mouse
 tooltip's garrison-owner and night colors; military subtitles, popup
-messages, named timers, observer windows, the scroll-speed and video
+messages, named timers, observer windows, the video
 options and chat are not ported ([Game shell](#game-shell) for the menus).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
@@ -671,7 +692,7 @@ sites.
 | Playing | `MilesAudioManager::processRequestList` (Delay), `playAudioEvent`, `killLowestPrioritySoundImmediately`, `processPlayingList` (3-D volume, dead owners stop, MinSampleVolume cull), `notifyOfAudioCompletion` (loops, Attack/Sound/Decay, music streams loop), `stopAudioEvent` (a stopped loop finishes its clip and decay), `processFadingList` over TimeToFadeAudio | `Audio::update` |
 | 3-D volume | The microphone between the look-at point and the camera (MicrophoneDesiredHeightAboveTerrain, MicrophoneMaxPercentageBetweenGroundAndCamera); the zoom volume (ZoomMin/MaxDistance, ZoomSoundVolumePercentageAmount); MinRange / distance rolloff, silent at MaxRange, GlobalMin/MaxRange for GLOBAL; pan from the listener's facing | `Audio::listen`, `Audio::gains` |
 | Muffling | `MilesAudioManager::initFilters3D`: LowPassCutoff on an off-screen 3-D sample at start, retained across its queued clips | `Audio::off_screen`, `Mixer::set_low_pass` |
-| Options | `OptionsMenu` SFX, voice and music sliders and the Alternate Mouse, Retaliation and double-click guard checkboxes (`W3DGadgetCheckBoxImageDraw`); Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings and the `setDefaults` checkboxes (off, on, off); Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
+| Options | `OptionsMenu` SFX, voice, music and scroll speed sliders and the Alternate Mouse, Retaliation and double-click guard checkboxes (`W3DGadgetCheckBoxImageDraw`); Accept applies Relative2DVolume to SFX and saves local preferences, Back/Escape cancels, Defaults restores AudioSettings and the `setDefaults` checkboxes (off, on, off); Enter accepts | `scene::options`, `App::action`, `Audio::set_preferences` |
 | Music | ScriptActions `doMusicTrackChange`: stop the track (fading when asked), stream the new one from MusicFolder | `Audio::music` |
 | Triggers | `FiringTracker::shotFired` FireSound with FireSoundLoopTime; `SoundFXNugget` of every played FXList (doFXObj gives the object's player); ProductionUpdate VoiceCreated and the first object's VoiceCreate; `pickAndPlayUnitVoiceResponse` VoiceSelect, VoiceMove, VoiceGuard, VoiceAttack, VoiceSupply, VoiceUnload, VoiceRepair, VoiceBuildResponse and VoiceEnter | `sounds::Triggers`, `App::voice` |
 | Logic notices | The sim records each frame's `Notice`s at the original call sites (production exits, `attemptDamage`/`onDie`, ActiveBody's damage-state change and fear roll, finished research, `onStructureConstructionComplete` with its dozer, `aboutToDoSpecialPower`, MSG_SET_RALLY_POINT, OpenContain's add and remove); the client decides from its local player | `World::notices`, `Triggers::notice` |
@@ -684,8 +705,8 @@ sites.
 | Feedback | RallyPointSet/UnableToSetRallyPoint; ResearchSound and the upgrade's UnitSpecificSound; InitiateSound and InitiateAtLocationSound; MiscAudio money deposit/withdraw, UnitPromoted, Building/Vehicle Disabled/Reenabled for power, EMP, subdual and hacking | `Triggers::notice`, `Triggers::observe` |
 | Interface | GadgetPushButton GUICommandBarClick for command, queue and promotion buttons, GUIClick for the generals button, GUIClickDisabled for a disabled one; the CommandButton's UnitSpecificSound; a refused placement's VoiceNoBuild and NoCanDoSound, which keeps placement mode and drops the anchor | `App::action`, `App::left_release` |
 
-The Options button opens the audio controls from OptionsMenu.wnd; its video, network
-and scrolling panels, check boxes, combo boxes and version label are not ported and
+The Options button opens the audio and scroll speed controls from OptionsMenu.wnd; its
+video and network panels, check boxes, combo boxes and version label are not ported and
 stay hidden. Accepted volumes
 persist in `artifacts/audio-options.json` and the checkboxes in
 `artifacts/mouse-options.json`; the installed game's preferences stay read-only.

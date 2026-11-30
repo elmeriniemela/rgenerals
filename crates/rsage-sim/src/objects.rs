@@ -4227,6 +4227,10 @@ impl World {
     pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
         self.terrain.as_deref()
     }
+    /// The shared terrain, for a client's camera to follow its heights.
+    pub fn terrain_arc(&self) -> Option<Arc<crate::terrain::Terrain>> {
+        self.terrain.clone()
+    }
     /// Host projects original geometry and GameData cell size; core owns all
     /// registration, transforms, deferred coverage and destruction thereafter.
     pub fn enable_partition(

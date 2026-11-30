@@ -41,6 +41,31 @@ pub fn radius_decal_field(fields: &[Entry], token: &str) -> RadiusCursor {
 
 /// Stock definitions loaded once through the original INI tables, plus the
 /// simulation templates built from them on demand by the object factory.
+/// GlobalData's camera controls: MinCameraHeight and MaxCameraHeight, CameraAdjustSpeed,
+/// EnforceMaxCameraHeight, KeyboardCameraRotateSpeed, Horizontal and
+/// VerticalScrollSpeedFactor and KeyboardDefaultScrollSpeedFactor, with GlobalData's
+/// defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraControl {
+    pub heights: [f32; 2],
+    pub adjust_speed: f32,
+    pub enforce_max: bool,
+    pub rotate_speed: f32,
+    pub scroll_speed: [f32; 2],
+    pub default_scroll: f32,
+}
+impl Default for CameraControl {
+    fn default() -> Self {
+        Self {
+            heights: [100.0, 300.0],
+            adjust_speed: 0.1,
+            enforce_max: true,
+            rotate_speed: 0.1,
+            scroll_speed: [1.0, 1.0],
+            default_scroll: 0.5,
+        }
+    }
+}
 /// Presentation data of the original control bar; never enters the simulation.
 #[derive(Debug, Clone, Default)]
 pub struct ControlBar {
@@ -123,6 +148,8 @@ pub struct ControlBar {
     /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
     /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
     pub camera: [f32; 3],
+    /// GameData's camera height range, speeds and scroll factors.
+    pub camera_control: CameraControl,
     /// GlobalData infantry directional light scales, morning through night.
     pub infantry_light: [f32; 4],
     /// W3DModelDraw modules opting out of dynamic object lighting.
@@ -1344,6 +1371,33 @@ impl Store {
                 .and_then(|e| e.value.real())
                 .unwrap_or(0.0)
         });
+        let data = |key: &str| {
+            self.catalog
+                .of_kind("GameData")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .map(|e| e.value.clone())
+        };
+        let real = |key: &str, default: f32| data(key).and_then(|v| v.real()).unwrap_or(default);
+        let defaults = CameraControl::default();
+        bar.camera_control = CameraControl {
+            heights: [
+                real("MinCameraHeight", defaults.heights[0]),
+                real("MaxCameraHeight", defaults.heights[1]),
+            ],
+            adjust_speed: real("CameraAdjustSpeed", defaults.adjust_speed),
+            enforce_max: match data("EnforceMaxCameraHeight") {
+                Some(Value::Bool(b)) => b,
+                _ => defaults.enforce_max,
+            },
+            rotate_speed: real("KeyboardCameraRotateSpeed", defaults.rotate_speed),
+            scroll_speed: [
+                real("HorizontalScrollSpeedFactor", defaults.scroll_speed[0]),
+                real("VerticalScrollSpeedFactor", defaults.scroll_speed[1]),
+            ],
+            default_scroll: real("KeyboardDefaultScrollSpeedFactor", defaults.default_scroll),
+        };
         bar.infantry_light = ["Morning", "Afternoon", "Evening", "Night"].map(|time| {
             let key = format!("InfantryLight{time}Scale");
             self.catalog
