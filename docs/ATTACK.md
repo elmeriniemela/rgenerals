@@ -371,7 +371,8 @@ PointDefenseLaserUpdate (Paladin, Avenger) scans every `ScanRate` frames within
 `SecondaryTargetTypes`, preferring targets within the weapon's attack range; an
 anti-air-only laser skips targets that are not airborne, and a stealthed undetected
 target is skipped unless disguised. Between scans it fires its own weapon at the tracked
-target once per `DelayBetweenShots`. A target that leaves range, or dies, is dropped and
+target once per `DelayBetweenShots`, as a fresh weapon whose FireFX, sound and laser
+play. A target that leaves range, or dies, is dropped and
 the next scan comes within three frames (a random draw, at once on 0); until then the
 original keeps firing at a target that left range. `PredictTargetVelocityFactor` changes
 nothing, as in the original. A Paladin's laser (100 LASER a second) leaves a passing

@@ -1455,6 +1455,7 @@ impl World {
             weapon: weapon.to_owned(),
             source,
             target: position,
+            victim: None,
             created: made,
         });
         self.fire_ocl(weapon, source);
@@ -1478,6 +1479,7 @@ impl World {
             weapon: weapon.to_owned(),
             source,
             target: position,
+            victim: Some(victim),
             created: self.tick,
         });
         self.fire_ocl(weapon, source);

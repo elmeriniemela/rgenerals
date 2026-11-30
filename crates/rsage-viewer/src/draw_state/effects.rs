@@ -177,6 +177,7 @@ mod tests {
             slot: 1,
             barrel: 2,
             target: [0.0; 3],
+            victim: None,
         };
         track.step_recoil(&[shot], 1, data);
         let r = track.recoils[1][2];

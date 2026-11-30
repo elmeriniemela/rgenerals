@@ -95,6 +95,15 @@ impl World {
         };
         let id = self.objects[index].as_ref().unwrap().actor.id;
         if !self.object(t).is_some_and(Self::effectively_dead) {
+            // A fresh TERTIARY Weapon fires at the target: its FireFX and laser.
+            let target = self.object(t).unwrap().position;
+            self.temp_shots.push(super::TempShot {
+                weapon: data.weapon.clone(),
+                source: id,
+                target,
+                victim: Some(t),
+                created: self.tick,
+            });
             // A laser weapon without radius damages its victim at once.
             self.damage_from(t, id, weapon.damage, weapon.damage_type, &weapon.death_type);
             s.next_shot = weapon.delay_frames;

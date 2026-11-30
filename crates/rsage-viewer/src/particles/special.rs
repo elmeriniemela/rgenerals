@@ -46,8 +46,10 @@ struct Laser {
     segments: u32,
     arc: f32,
     overlap: f32,
-    /// DeletionUpdate MinLifetime and MaxLifetime in frames.
+    /// DeletionUpdate or LifetimeUpdate MinLifetime and MaxLifetime in frames.
     lifetime: [u32; 2],
+    /// LaserUpdate's MuzzleParticleSystem and TargetParticleSystem.
+    systems: [String; 2],
 }
 #[derive(Default, Debug)]
 pub struct Library {
@@ -55,6 +57,11 @@ pub struct Library {
     lasers: HashMap<String, Laser>,
     /// AssistedTargetingUpdate LaserToTarget per template.
     assist: Vec<String>,
+    /// Per Weapon with a LaserName: the laser and its lowercase LaserBoneName.
+    weapons: HashMap<String, (String, String)>,
+    /// Per ThingTemplate index: the pristine position of each LaserBoneName its
+    /// weapons use, in the default model.
+    bones: Vec<HashMap<String, [f32; 3]>>,
 }
 impl Library {
     pub fn load(
@@ -124,9 +131,39 @@ impl Library {
                     .unwrap_or_default()
             })
             .collect();
+        let weapons: HashMap<String, (String, String)> = catalog
+            .of_kind("Weapon")
+            .filter_map(|b| {
+                let laser = name(&b.fields, "LaserName");
+                let bone = name(&b.fields, "LaserBoneName").to_ascii_lowercase();
+                (!laser.is_empty()).then(|| (b.name().to_owned(), (laser, bone)))
+            })
+            .collect();
+        let bones = templates
+            .iter()
+            .map(|t| {
+                let used: Vec<&str> = (t.weapon_sets.iter())
+                    .filter_map(|s| s.definitions.as_ref())
+                    .flat_map(|d| (0..3).filter_map(|k| d.slot(k)))
+                    .filter_map(|w| weapons.get(&w.weapon))
+                    .map(|(_, bone)| bone.as_str())
+                    .filter(|b| !b.is_empty())
+                    .collect();
+                let Some(d) = t.draw.as_ref().filter(|_| !used.is_empty()) else {
+                    return HashMap::new();
+                };
+                let path = format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase());
+                (rsage_assets::w3d::pristine_bones(vfs, &path).unwrap_or_default())
+                    .into_iter()
+                    .filter(|(b, _)| used.contains(&b.as_str()))
+                    .collect()
+            })
+            .collect();
         let mut out = Self {
             cannons,
             assist,
+            weapons,
+            bones,
             ..Default::default()
         };
         let names: std::collections::HashSet<_> = out
@@ -135,6 +172,7 @@ impl Library {
             .flatten()
             .flat_map(|c| c.connectors.iter().chain(std::iter::once(&c.beam)))
             .chain(out.assist.iter().filter(|n| !n.is_empty()))
+            .chain(out.weapons.values().map(|(laser, _)| laser))
             .collect();
         for n in names {
             let Some(t) = things.get(n) else {
@@ -151,7 +189,13 @@ impl Library {
             let deletion = t
                 .behaviors
                 .iter()
-                .find(|m| m.module.name == "DeletionUpdate")
+                .find(|m| matches!(m.module.name.as_str(), "DeletionUpdate" | "LifetimeUpdate"))
+                .map(|m| m.module.fields.as_slice())
+                .unwrap_or_default();
+            let update = t
+                .client_updates
+                .iter()
+                .find(|m| m.module.name == "LaserUpdate")
                 .map(|m| m.module.fields.as_slice())
                 .unwrap_or_default();
             // The parse table already converts the durations to frames.
@@ -177,6 +221,8 @@ impl Library {
                     arc: number(f, "ArcHeight", 0.0),
                     overlap: number(f, "SegmentOverlapRatio", 0.0),
                     lifetime: [frames("MinLifetime"), frames("MaxLifetime")],
+                    systems: ["MuzzleParticleSystem", "TargetParticleSystem"]
+                        .map(|n| name(update, n)),
                 },
             );
         }
@@ -203,19 +249,22 @@ struct Line {
     points: [[f32; 3]; 2],
     fraction: f32,
 }
-/// A feedback laser drawable: its LaserUpdate parent, fixed end and deletion frame.
-struct Assist {
+/// A laser drawable of `Weapon::createLaser` or `makeFeedbackLaser`: its LaserUpdate
+/// parent and parent bone, fixed end, muzzle and target systems and deletion frame.
+struct LaserObject {
     name: String,
     parent: u32,
+    bone: String,
     start: [f32; 3],
     end: [f32; 3],
+    systems: Vec<u32>,
     death: u32,
 }
 #[derive(Default)]
 pub struct State {
     cannons: HashMap<u32, CannonState>,
     lines: Vec<Line>,
-    assists: Vec<Assist>,
+    lasers: Vec<LaserObject>,
 }
 impl Particles {
     pub(super) fn special_frame(&mut self, scene: &Scene) {
@@ -376,7 +425,7 @@ impl Particles {
             }
             self.special.cannons.insert(id, state);
         }
-        self.assist_lasers(scene, &lib);
+        self.laser_frame(scene, &lib);
         let gone: Vec<_> = self
             .special
             .cannons
@@ -394,39 +443,131 @@ impl Particles {
     }
 }
 impl Particles {
-    /// `makeFeedbackLaser` and LaserUpdate::clientUpdate: the stream starts at its
-    /// parent (the helper) while it lives, ends where the victim was, and is deleted
-    /// by its DeletionUpdate.
-    fn assist_lasers(&mut self, scene: &Scene, lib: &super::Library) {
-        let now = scene.core.tick();
-        for notice in scene.core.notices() {
+    /// `LaserUpdate::updateStartPos`: the parent's current client bone, else (no bone
+    /// name, or a model without it) the parent's position. Without sampled models the
+    /// pristine bone turns with the drawn turret.
+    fn laser_start(
+        &self,
+        scene: &Scene,
+        lib: &super::Library,
+        parent: u32,
+        bone: &str,
+    ) -> Option<[f32; 3]> {
+        let (m, at) = scene.object(parent)?;
+        if bone.is_empty() {
+            return Some(at);
+        }
+        if self.models.active {
+            let pose = self.models.poses.get(&parent).and_then(|p| p.get(bone));
+            return Some(pose.map_or(at, |b| Matrix::mul(&m, b).translation()));
+        }
+        let o = scene.core.object(parent)?;
+        let Some(&local) = lib.special.bones.get(o.template).and_then(|b| b.get(bone)) else {
+            return Some(at);
+        };
+        let local = match lib.turrets.get(o.template).copied().flatten() {
+            Some(t) => {
+                let ai = o.ai();
+                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
+                t.apply(local, angle, pitch)
+            }
+            None => local,
+        };
+        Some(add(at, m.rotate_vector(local)))
+    }
+    /// `LaserUpdate::initLaser` without a size delta: the muzzle and target systems
+    /// start at the two ends when the parent is not fogged for the local player, and
+    /// the drawable lives for its LifetimeUpdate or DeletionUpdate lifetime.
+    fn init_laser(
+        &mut self,
+        scene: &Scene,
+        lib: &super::Library,
+        name: &str,
+        parent: u32,
+        bone: &str,
+        end: [f32; 3],
+    ) {
+        let Some(l) = lib.special.lasers.get(name) else {
+            return;
+        };
+        let (Some((_, at)), Some(start)) = (
+            scene.object(parent),
+            self.laser_start(scene, lib, parent, bone),
+        ) else {
+            return;
+        };
+        let mut systems = vec![];
+        if !scene.object_fogged(at) {
+            for (system, p) in l.systems.iter().zip([start, end]) {
+                if let Some(s) = self.create(system, true) {
+                    let i = self.index(s).unwrap();
+                    self.systems[i].set_position(p);
+                    systems.push(s);
+                }
+            }
+        }
+        let life = self.rng.int(
+            l.lifetime[0] as i32,
+            l.lifetime[1].max(l.lifetime[0]) as i32,
+        );
+        self.special.lasers.push(LaserObject {
+            name: name.to_owned(),
+            parent,
+            bone: bone.to_owned(),
+            start,
+            end,
+            systems,
+            death: scene.core.tick() + life as u32,
+        });
+    }
+    /// The frame's new lasers (`makeFeedbackLaser`, and `Weapon::createLaser` for each
+    /// LaserName weapon shot, from its LaserBoneName to where the shot went), then
+    /// LaserUpdate::clientUpdate: each start follows its living parent while the end
+    /// stays put, until the drawable is deleted with its systems.
+    fn laser_frame(&mut self, scene: &Scene, lib: &super::Library) {
+        let core = scene.core;
+        let now = core.tick();
+        for notice in core.notices() {
             let Notice::AssistLaser { helper, target, .. } = notice else {
                 continue;
             };
-            let Some(o) = scene.core.object(*helper) else {
+            let Some(o) = core.object(*helper) else {
                 continue;
             };
             let name = &lib.special.assist[o.template];
-            let Some(l) = lib.special.lasers.get(name) else {
-                continue;
-            };
-            let life = self.rng.int(
-                l.lifetime[0] as i32,
-                l.lifetime[1].max(l.lifetime[0]) as i32,
-            );
-            self.special.assists.push(Assist {
-                name: name.clone(),
-                parent: *helper,
-                start: o.position,
-                end: *target,
-                death: now + life as u32,
-            });
+            self.init_laser(scene, lib, name, *helper, "", *target);
         }
-        self.special.assists.retain(|a| now < a.death);
-        for a in &mut self.special.assists {
-            if let Some((_, at)) = scene.object(a.parent) {
-                a.start = at;
+        let shots = core.shots().iter().filter_map(|shot| {
+            let o = core.object(shot.source)?;
+            let weapon = lib.slots.get(o.template)?.get(o.weapon_set?)?[shot.slot].as_ref()?;
+            Some((weapon, shot.source, shot.victim, shot.target))
+        });
+        let temp = (core.temp_shots().iter()).map(|s| (&s.weapon, s.source, s.victim, s.target));
+        for (weapon, source, victim, target) in shots.chain(temp) {
+            if let Some((laser, bone)) = lib.special.weapons.get(weapon) {
+                self.init_laser(
+                    scene,
+                    lib,
+                    laser,
+                    source,
+                    bone,
+                    core.laser_end(victim, target),
+                );
             }
+        }
+        let (live, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.special.lasers)
+            .into_iter()
+            .partition(|a| now < a.death);
+        for s in gone.into_iter().flat_map(|a| a.systems) {
+            self.destroy(s);
+        }
+        self.special.lasers = live;
+        for k in 0..self.special.lasers.len() {
+            let a = &self.special.lasers[k];
+            let start = self.laser_start(scene, lib, a.parent, &a.bone);
+            let a = &mut self.special.lasers[k];
+            a.start = start.unwrap_or(a.start);
             if scene.object_fogged(a.start) {
                 continue;
             }
@@ -604,7 +745,7 @@ mod tests {
             let p = player.particles.as_ref().unwrap();
             if birth.is_none() && assisted {
                 birth = Some(core.tick());
-                assert_eq!(p.special.assists.len(), 1);
+                assert_eq!(p.special.lasers.len(), 1);
                 assert_eq!(p.special.lines.len(), 20);
                 let first = p.special.lines[0].points[0];
                 let last = p.special.lines[19].points[1];
@@ -617,15 +758,91 @@ mod tests {
             if let Some(b) = birth {
                 let tick = core.tick();
                 if tick == b + 17 {
-                    assert!(!p.special.assists.is_empty());
+                    assert!(!p.special.lasers.is_empty());
                 }
                 if tick == b + 18 {
-                    assert!(p.special.assists.iter().all(|a| a.death > b + 18));
+                    assert!(p.special.lasers.iter().all(|a| a.death > b + 18));
                     return;
                 }
             }
         }
         panic!("no assistance");
+    }
+
+    /// Local integration of Weapon::createLaser: each (powered) Laser General Crusader shot
+    /// draws Lazr_CrusaderLaserBeam from its TurretMS01 bone to 10 above the tank it
+    /// hit, starts the muzzle and target flares, and is gone with them after its
+    /// 205 ms (7-frame) LifetimeUpdate.
+    #[test]
+    fn stock_laser_crusader_shot_draws_its_beam() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, y, 0.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "Lazr_AmericaTankCrusader", 600.0, 450.0),
+                object(2, 2, "ChinaTankBattleMaster", 700.0, 450.0),
+                object(3, 1, "AmericaPowerPlant", 450.0, 750.0)],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_attack_object", "target": 2}}],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(super::super::Library::load(
+            &catalog,
+            &prepared.templates,
+            vfs,
+        ));
+        assert_eq!(
+            lib.special.weapons["Lazr_CrusaderTankGun"],
+            ("Lazr_CrusaderLaserBeam".into(), "turretms01".into())
+        );
+        let beam = &lib.special.lasers["Lazr_CrusaderLaserBeam"];
+        assert_eq!(beam.lifetime, [7, 7]);
+        assert_eq!(beam.systems[0], "PaladinPointDefenseLaserFlare");
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut birth = None;
+        for _ in 0..300 {
+            player.single_step();
+            let core = player.world.core();
+            let tick = core.tick();
+            let p = player.particles.as_ref().unwrap();
+            let shot = core.shots().iter().any(|s| s.source == 1);
+            if birth.is_none() && shot {
+                birth = Some(tick);
+                let tank = core.object(2).unwrap().position;
+                let crusader = core.object(1).unwrap().position;
+                assert_eq!(p.special.lasers.len(), 1);
+                let l = &p.special.lasers[0];
+                assert_eq!(l.name, "Lazr_CrusaderLaserBeam");
+                assert_eq!(l.end, [tank[0], tank[1], tank[2] + 10.0]);
+                assert!(l.start[2] > crusader[2] + 1.0, "{:?}", l.start);
+                assert_eq!(l.systems.len(), 2);
+                assert_eq!(p.special.lines.len(), 1);
+            }
+            if let Some(b) = birth {
+                if tick == b + 6 {
+                    assert_eq!(p.special.lasers.len(), 1, "a 7-frame life");
+                }
+                if tick == b + 7 {
+                    assert!(p.special.lasers.iter().all(|l| l.death > b + 7));
+                    return;
+                }
+            }
+        }
+        panic!("the Crusader never fired");
     }
 
     /// Local integration of ParticleUplinkCannonUpdate's full stock cycle,

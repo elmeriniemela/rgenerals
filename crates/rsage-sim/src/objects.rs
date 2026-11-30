@@ -2396,6 +2396,8 @@ pub struct TempShot {
     pub weapon: String,
     pub source: u32,
     pub target: [f32; 3],
+    /// The victim of a shot at an object.
+    pub victim: Option<u32>,
     /// The frame the Weapon was made (`m_suspendFXFrame` less SuspendFXDelay).
     pub created: u32,
 }
@@ -2407,6 +2409,8 @@ pub struct Shot {
     /// `m_curBarrel`, the barrel fired.
     pub barrel: u32,
     pub target: [f32; 3],
+    /// The victim of a shot at an object rather than a position.
+    pub victim: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct World {
@@ -4146,6 +4150,20 @@ impl World {
     }
     fn effectively_dead(o: &Object) -> bool {
         o.has_body && o.actor.health <= 0.0
+    }
+    /// `Weapon::createLaser`'s end point: a victim object's position, raised 10 unless
+    /// it is a projectile or an airborne target so the beam misses its feet, else the
+    /// shot's destination.
+    pub fn laser_end(&self, victim: Option<u32>, destination: [f32; 3]) -> [f32; 3] {
+        let Some(o) = victim.and_then(|v| self.object(v)) else {
+            return destination;
+        };
+        let [x, y, z] = o.position;
+        if self.templates[o.template].is_kind_of("PROJECTILE") || o.airborne_target {
+            [x, y, z]
+        } else {
+            [x, y, z + 10.0]
+        }
     }
     /// `Object::isAboveTerrain`.
     pub fn above_terrain(&self, id: u32) -> bool {
@@ -9255,6 +9273,7 @@ impl World {
                 slot,
                 barrel,
                 target: at,
+                victim: j.filter(|_| aim.is_none()).map(|_| target),
             });
         }
         // A projectile weapon deals no damage until its shell detonates; an instant
