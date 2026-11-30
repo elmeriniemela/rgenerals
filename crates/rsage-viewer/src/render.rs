@@ -150,6 +150,39 @@ impl Canvas {
         }
     }
 }
+impl Canvas {
+    /// `text_dropped` under `DisplayString::setClipRegion`'s horizontal extent: only
+    /// the parts of the glyphs between `x0` and `x1`.
+    pub fn text_dropped_clipped(
+        &mut self,
+        [x, y]: [f32; 2],
+        font: &crate::text::Font,
+        text: &str,
+        [color, drop]: [[f32; 4]; 2],
+        [x0, x1]: [f32; 2],
+    ) {
+        let pixel = crate::text::pixel();
+        for (offset, color) in [(pixel, drop), ([0.0; 2], color)] {
+            if color[3] <= 0.0 {
+                continue;
+            }
+            let at = [x + offset[0], y + offset[1]];
+            for ([rx, ry, rw, rh], [u0, v0, u1, v1]) in crate::text::quads(font, text, at) {
+                let (left, right) = (rx.max(x0), (rx + rw).min(x1));
+                if right <= left || rw <= 0.0 {
+                    continue;
+                }
+                let u = |px: f32| u0 + (px - rx) / rw * (u1 - u0);
+                self.quad(
+                    [left, ry, right - left, rh],
+                    [u(left), v0, u(right), v1],
+                    color,
+                    false,
+                );
+            }
+        }
+    }
+}
 /// Times whole frames on the GPU with two encoder timestamps. A frame is timed only
 /// while the previous reading is not in flight, and each draw reports the latest
 /// completed reading, so `gpu time` lags a frame or two (host timing only).
@@ -820,4 +853,32 @@ fn upload_art(
         ],
     });
     (texture, group)
+}
+
+#[cfg(test)]
+mod tests {
+    /// Synthetic: clipped text keeps only the glyph parts inside the extent, with
+    /// their texture coordinates cut to match.
+    #[test]
+    fn clipped_text_cuts_glyphs_at_the_extent() {
+        let font = crate::text::Font {
+            name: "Arial".into(),
+            size: 12,
+            bold: false,
+        };
+        let quads = crate::text::quads(&font, "Hi", [0.0, 0.0]);
+        // Only with an Arial face installed.
+        let Some(&([rx, _, rw, _], _)) = quads.first() else {
+            return;
+        };
+        let mut c = super::Canvas::default();
+        let cut = rx + rw / 2.0;
+        c.text_dropped_clipped([0.0, 0.0], &font, "Hi", [[1.0; 4], [0.0; 4]], [rx, cut]);
+        let xs: Vec<f32> = c.vertices.iter().map(|v| v.position()[0]).collect();
+        assert!(!xs.is_empty());
+        assert!(
+            xs.iter().all(|&x| x >= rx - 1e-3 && x <= cut + 1e-3),
+            "{xs:?}"
+        );
+    }
 }

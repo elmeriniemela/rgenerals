@@ -128,6 +128,8 @@ struct App<'a> {
     last: Instant,
     next_redraw: Instant,
     cursor: [f32; 2],
+    /// `Mouse::m_stillTime`: when the cursor last moved.
+    still_since: Instant,
     /// Cursor at the last button press (left, right): a release nearby is a click.
     pressed: [[f32; 2]; 3],
     shift: bool,
@@ -1032,6 +1034,9 @@ impl ApplicationHandler for App<'_> {
                             .camera
                             .pan(dx / render::WIDTH, dy / render::HEIGHT);
                     }
+                    if next != self.cursor {
+                        self.still_since = Instant::now();
+                    }
                     self.cursor = next;
                     // Dragging an anchored placement rotates the structure.
                     if self.dragging[0]
@@ -1548,6 +1553,7 @@ impl ApplicationHandler for App<'_> {
                     player: &self.player,
                     view: Some(&self.terrain),
                     cursor: self.cursor,
+                    still_ms: self.still_since.elapsed().as_millis().min(u32::MAX as u128) as u32,
                     drag,
                     generals: self.generals,
                     options: self.options,
@@ -2787,6 +2793,7 @@ impl<'a> Host<'a> {
             last: Instant::now(),
             next_redraw: Instant::now(),
             cursor: [0.0; 2],
+            still_since: Instant::now(),
             pressed: [[0.0; 2]; 3],
             shift: false,
             ctrl: false,

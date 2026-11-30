@@ -21,6 +21,12 @@ const TIP_TEXT: [[f32; 4]; 2] = [
     [220.0 / 255.0, 220.0 / 255.0, 220.0 / 255.0, 1.0],
     [0.0, 0.0, 0.0, 1.0],
 ];
+const TIP_HIGHLIGHT: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
+/// `Mouse.ini` TooltipDelayTime and TooltipFillTime, in milliseconds.
+const TIP_DELAY: u32 = 800;
+const TIP_FILL: u32 = 250;
+/// `drawTooltip`'s HIGHLIGHT_WIDTH, in window pixels.
+const TIP_HIGHLIGHT_WIDTH: f32 = 15.0;
 const TIP_BACK: [f32; 4] = [20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, 1.0];
 const TIP_BORDER: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 155.0 / 255.0, 1.0];
 /// `WIN_STATUS_ALWAYS_COLOR` disabled buttons: color multiplier 0xff909090.
@@ -356,6 +362,8 @@ pub struct Hud<'a> {
     pub player: &'a Playback,
     pub view: Option<&'a View>,
     pub cursor: [f32; 2],
+    /// Milliseconds the cursor has stood still (`now - Mouse::m_stillTime`).
+    pub still_ms: u32,
     /// Box-select drag start.
     pub drag: Option<[f32; 2]>,
     /// Where the held left button went down.
@@ -388,6 +396,7 @@ impl<'a> Hud<'a> {
             player,
             view: None,
             cursor: [0.0; 2],
+            still_ms: u32::MAX,
             drag: None,
             held: None,
             generals: false,
@@ -2466,11 +2475,22 @@ fn in_game_text(c: &mut Canvas, player: &Playback) {
         y += crate::text::height(font);
     }
 }
+/// `Mouse::m_highlightPos` in window pixels once the cursor has stood still for
+/// TooltipDelayTime: `width * (now - m_highlightUpdateStart) / TooltipFillTime`. It
+/// stops growing once past the width and the highlight band, where it no longer shows.
+/// None while still delayed.
+fn tooltip_sweep(still_ms: u32, width: f32) -> Option<f32> {
+    let shown = still_ms.checked_sub(TIP_DELAY)?.min(10 * TIP_FILL);
+    Some((width * shown as f32 / TIP_FILL as f32).floor())
+}
 /// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
-/// (`TOOLTIP:SupplyWarehouse`), drawn as `Mouse::drawTooltip` while its cell is clear.
+/// (`TOOLTIP:SupplyWarehouse`) and, in a skirmish, a playable owner's name on a second
+/// line, drawn as `Mouse::drawTooltip` while its cell is clear and the cursor has
+/// stood still for TooltipDelayTime.
 fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     if hud.drag.is_some()
+        || tooltip_sweep(hud.still_ms, 0.0).is_none()
         || hit_test(player, view.radar.as_ref(), hud.generals, hud.cursor).is_some()
     {
         return;
@@ -2506,6 +2526,10 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         text += &printf(format, &[cash as f64]);
     }
+    let core = player.world.core();
+    if let Some(owner) = player_name(core, &player.control_bar, o.actor.player) {
+        text = format!("{text}\n{owner}");
+    }
     // Mouse::drawTooltip in window pixels: the text wrapped at 120, 20 right of the
     // cursor (left of it near the right edge), in a box two pixels larger.
     let font = language_font(player, "TooltipFontName", true);
@@ -2527,16 +2551,32 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     if y + height + 4.0 * py > crate::render::HEIGHT {
         y -= height;
     }
+    // UseTooltipAltBackColor with AdjustTooltipAltColor: half the owner's indicator
+    // color, at TooltipBackgroundColor's alpha.
+    let house = crate::presentation::house(player, o.actor.player);
+    let back = if house == crate::ghost::NO_HOUSE {
+        TIP_BACK
+    } else {
+        let half = |v: f32| (v * 255.0 * 0.5).round() / 255.0;
+        [half(house[0]), half(house[1]), half(house[2]), TIP_BACK[3]]
+    };
     let size = [width + 2.0 * px, height + 2.0 * py];
-    c.fill([x, y, size[0], size[1]], TIP_BACK);
+    c.fill([x, y, size[0], size[1]], back);
     box_and_border(
         c,
         [x, y, size[0], size[1]],
         [0; 4],
         TIP_BORDER.map(|v| (v * 255.0).round() as u8),
     );
+    // The text shows up to m_highlightPos, which sweeps across the width over
+    // TooltipFillTime from when the tooltip appeared, under a 15-pixel highlight band.
+    let sweep = tooltip_sweep(hud.still_ms, width / px).unwrap_or(0.0) * px;
+    let left = x + 2.0 * px;
+    let band = [left + sweep - TIP_HIGHLIGHT_WIDTH * px, left + sweep];
     for (row, l) in lines.iter().enumerate() {
-        c.text_dropped(x + 2.0 * px, y + py + row as f32 * line, &font, l, TIP_TEXT);
+        let at = [left, y + py + row as f32 * line];
+        c.text_dropped_clipped(at, &font, l, TIP_TEXT, [left, left + sweep]);
+        c.text_dropped_clipped(at, &font, l, [TIP_HIGHLIGHT, TIP_TEXT[1]], band);
     }
 }
 
@@ -3336,6 +3376,17 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived Mouse::createStreamMessages and drawTooltip with the stock
+    /// Mouse.ini: nothing for 800 ms of stillness, then the text sweeps out over its
+    /// width in 250 ms.
+    #[test]
+    fn tooltip_waits_then_sweeps_across_its_width() {
+        assert_eq!(super::tooltip_sweep(799, 100.0), None);
+        assert_eq!(super::tooltip_sweep(800, 100.0), Some(0.0));
+        assert_eq!(super::tooltip_sweep(925, 100.0), Some(50.0));
+        assert_eq!(super::tooltip_sweep(1050, 100.0), Some(100.0));
+        assert!(super::tooltip_sweep(u32::MAX, 100.0).unwrap() > 115.0);
+    }
     /// Source-derived ControlBar::getStarImage and its notices: the button flashes
     /// while points stay unspent, stops when they are spent, the panel opens or they
     /// fall, and a rise asks for the arrow.

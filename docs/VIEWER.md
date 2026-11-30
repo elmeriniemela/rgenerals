@@ -475,7 +475,7 @@ height does not change with the stage.
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions. Each button's state follows its first science, and it hides without that science's root prerequisites (`playerHasRootPrereqsForScience`, roots from the sciences parsed before it). A hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
 | GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The bar slides in from a screen width to the right (`animateSpecialPowerShortcut`, ProcessAnimateWindowSlideFromRight: 40 pixels a client frame, slowing by 0.67 within 80 of rest) when it becomes valid or the control bar is shown again, and slides out once no shortcut power is left; `scene::tests::shortcut_bar_slides_in_and_out` checks the steps. The USA set has no SELECT_ALL_UNITS_OF_TYPE button | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
 | ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
-| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse` | `InGameUI` mouse-over, `Mouse::drawTooltip` |
+| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse`, and a playable owner's name on a second line in a skirmish. It appears after the cursor stands still for TooltipDelayTime (800 ms), on half the owner's house color (map players keep TooltipBackgroundColor). Its text sweeps out over TooltipFillTime (250 ms) under a 15-pixel TooltipHighlightColor band | `InGameUI` mouse-over, `Mouse::createStreamMessages`, `Mouse::drawTooltip` |
 
 `MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
 DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are
@@ -587,11 +587,12 @@ Anim2D frame centered on a point rising ZRise a second, scaled by the zoom, only
 clear cells, and fade over the last second before they expire. Synthetic evidence:
 `ingame::tests`.
 
-Boundaries: glyphs are unhinted rather than GDI's hinted ones; no tooltip delay,
-tooltip highlight sweep or window animation; the beacon button only draws;
-script-disabled and script-hidden sciences; military subtitles, popup messages, named
-timers, observer and OCL-timer windows, the scroll-speed and video options and chat are
-not ported ([Game shell](#game-shell) for the menus). `Drawable::drawIconUI` draws,
+Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
+beacon button only draws; script-disabled and script-hidden sciences; the mouse
+tooltip's disguise, garrison-owner and night colors; military subtitles, popup
+messages, named timers, observer and OCL-timer windows, the scroll-speed and video
+options and chat are not ported ([Game shell](#game-shell) for the menus).
+`Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
 healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
 the local player's ammo and container pips (`getContainerPipsToShow`: green for
