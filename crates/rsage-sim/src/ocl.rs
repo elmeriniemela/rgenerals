@@ -13,6 +13,12 @@ pub const FLOATING: u32 = 1 << 6;
 pub const INHERIT_VELOCITY: u32 = 1 << 7;
 pub const WHIRLING: u32 = 1 << 8;
 
+/// The AnimationSet a debris object was given (`setAnimNames`), with FXFinal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DebrisAnim {
+    pub clips: [String; 3],
+    pub fx_final: Option<String>,
+}
 /// One `GenericObjectCreationNugget`. Rates default to -1 ("derive from intensity").
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,8 +59,13 @@ pub struct Generic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub put_in_container: Option<String>,
     pub skip_if_airborne: bool,
-    /// `AnimationSet` lines (each is a logic draw for debris).
-    pub anim_sets: u32,
+    /// `AnimationSet` lines: debris INITIAL, FLYING and FINAL clips (FINAL may be
+    /// `STOP`), one picked per creation with the logic random stream.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anim_sets: Vec<[String; 3]>,
+    /// `FXFinal`: played as the debris starts its FINAL clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_final: Option<String>,
     /// `SpreadFormation` with MinDistanceAFormation, MinDistanceBFormation and
     /// MaxDistanceFormation: each creation is placed by findPositionAround.
     #[serde(default, skip_serializing_if = "Option::is_none")]

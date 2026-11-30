@@ -83,7 +83,19 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         invulnerable_frames: uint(fields, "InvulnerableTime", 0),
         put_in_container: text(fields, "PutInContainer"),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
-        anim_sets: fields.iter().filter(|e| e.token == "AnimationSet").count() as u32,
+        anim_sets: fields
+            .iter()
+            .filter(|e| e.token == "AnimationSet")
+            .filter_map(|e| {
+                let t: Vec<String> = match &e.value {
+                    Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                    Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
+                    _ => vec![],
+                };
+                Some([t.first()?.clone(), t.get(1)?.clone(), t.get(2)?.clone()])
+            })
+            .collect(),
+        fx_final: text(fields, "FXFinal").filter(|s| !s.eq_ignore_ascii_case("NONE")),
         spread_formation: boolean(fields, "SpreadFormation", false).then(|| {
             [
                 real(fields, "MinDistanceAFormation", 0.0),

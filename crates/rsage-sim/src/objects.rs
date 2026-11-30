@@ -1682,6 +1682,9 @@ pub struct Object {
     max_health: f32,
     /// W3DDebrisDraw model name of an OCL debris object.
     debris_model: Option<String>,
+    /// W3DDebrisDraw's AnimationSet, when the creating nugget had any.
+    #[serde(default)]
+    debris_anim: Option<Box<crate::ocl::DebrisAnim>>,
     /// ActiveBody `m_lastDamageInfo` source and `m_lastDamageTimestamp`
     /// (0xFFFFFFFF until damaged); `m_lastDamageCleared` is cleared by AI callbacks
     /// that only see a read-only world.
@@ -2158,6 +2161,10 @@ impl Object {
     /// The model a debris object (OCL `CreateDebris`) draws.
     pub fn debris_model(&self) -> Option<&str> {
         self.debris_model.as_deref()
+    }
+    /// The debris's AnimationSet clips and FXFinal.
+    pub fn debris_anim(&self) -> Option<&crate::ocl::DebrisAnim> {
+        self.debris_anim.as_deref()
     }
 }
 /// An FXList the logic plays this frame; the client draws its particles.
@@ -3707,6 +3714,7 @@ impl World {
                 })
                 .then_some(self.tick),
             debris_model: None,
+            debris_anim: None,
             last_damage_source: None,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
@@ -4124,6 +4132,11 @@ impl World {
     }
     fn effectively_dead(o: &Object) -> bool {
         o.has_body && o.actor.health <= 0.0
+    }
+    /// `Object::isAboveTerrain`.
+    pub fn above_terrain(&self, id: u32) -> bool {
+        self.object(id)
+            .is_some_and(|o| self.height_above_terrain(o) > 0.0)
     }
     pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
         self.terrain.as_deref()

@@ -791,9 +791,20 @@ Evidence: `particles::streams::tests` and
   30 × gravity, up to RopeDropSpeed, and goes after five seconds.
 
 Evidence: `particles::ropes::tests`. The lines are camera-facing ribbons, not
-Line3DClass boxes. W3DTracerDraw is the FXList Tracer above. W3DDebrisDraw draws its
-model; its OCL AnimationSet clips (riders thrown off bikes and Technicals) are not
-played, and neither is FXFinal.
+Line3DClass boxes. W3DTracerDraw is the FXList Tracer above.
+
+`W3DDebrisDraw` draws a debris object's model. A CreateDebris nugget with
+AnimationSets gives each piece one random set (riders thrown off bikes and
+Technicals, terrorists):
+- INITIAL plays once, then FLYING loops.
+- After more than three frames, once the piece is not above the terrain, FINAL plays
+  once together with FXFinal. A FINAL of `STOP` holds FLYING's clip instead.
+- A missing clip keeps the previous one and plays no FX. An empty INITIAL waits for
+  the landing.
+
+Each animated model gets one binding with a synthetic state per set and phase
+(`draw_state::debris`). Evidence:
+`installed_team_preparation::stock_technical_gunner_debris_plays_its_animation_set`.
 Weapons fired by name also play their FireFX as PRIMARY, at a fire bone or the firing
 object. These are FireWeaponUpdate's poison and radiation fields, death and damage
 weapons, and the FireWeapon nugget. Each weapon skips its FireFX until SuspendFXDelay

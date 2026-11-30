@@ -2170,15 +2170,27 @@ fn attach_model_states(
                 })
             })
     };
+    // W3DDebrisDraw's AnimationSets, one synthetic draw per animated model.
+    let debris: std::collections::BTreeMap<String, _> = (player.world.core())
+        .debris_anim_sets()
+        .into_iter()
+        .filter(|(_, sets)| !sets.is_empty())
+        .map(|(model, sets)| {
+            let draw = draw_state::debris::draw(&model, &sets);
+            (format!("GenericDebris:{model}"), (model, sets, draw))
+        })
+        .collect();
     let mut treads: std::collections::BTreeMap<String, _> = Default::default();
     for m in &mut view.static_models {
         let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
-        let draw = auxiliary_draw(&player.control_bar, unit).or_else(|| {
-            templates
-                .iter()
-                .find(|t| t.name == unit)
-                .and_then(|t| t.draw.as_ref())
-        });
+        let draw = auxiliary_draw(&player.control_bar, unit)
+            .or_else(|| debris.get(unit).map(|(_, _, d)| d))
+            .or_else(|| {
+                templates
+                    .iter()
+                    .find(|t| t.name == unit)
+                    .and_then(|t| t.draw.as_ref())
+            });
         let Some(draw) = draw else { continue };
         // W3DTankDraw::updateTreadObjects stops the treads' own scrolling.
         if let Some(
@@ -2240,8 +2252,10 @@ fn attach_model_states(
         let indices: Vec<_> = (0..templates.len())
             .filter(|&t| templates[t].name == parent)
             .collect();
+        let animated = debris.get(&unit);
         let draw = auxiliary_draw(&player.control_bar, &unit)
             .cloned()
+            .or_else(|| animated.map(|(_, _, d)| d.clone()))
             .unwrap_or_else(|| templates[indices[0]].draw.clone().unwrap());
         let supply_bones = draw.supply_bone_prefix.as_ref().map_or(0, |prefix| {
             view.static_models
@@ -2253,6 +2267,10 @@ fn attach_model_states(
         binding.snow = view.snow();
         binding.supply_bones = supply_bones;
         binding.treads = treads.remove(&unit).unwrap_or_default();
+        if let Some((model, sets, _)) = animated {
+            binding.debris = Some(model.clone());
+            binding.debris_sets = sets.clone();
+        }
         binding.step(&player.world, &inputs);
         player.bind(unit, binding);
     }
@@ -7047,6 +7065,86 @@ mod installed_team_preparation {
         );
         assert!(side.percent.is_some_and(|p| p < 1.0), "{:?}", side.percent);
         aircraft_powers_deliver(player, center);
+    }
+
+    /// Local integration with source-derived W3DDebrisDraw: a dead Technical throws its
+    /// gunner (OCL_TechnicalAirDeathStart), who plays one AnimationSet's INITIAL clip
+    /// once, loops FLYING and plays FINAL with FX_TechnicalGunnerHitsGround once he has
+    /// landed.
+    #[test]
+    fn stock_technical_gunner_debris_plays_its_animation_set() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({"id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+            "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 600,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAVehicleTechnicalChassisOne", 500.0),
+                object(2, 2, "AmericaTankCrusader", 620.0)],
+            "messages": [
+                {"tick": 0, "player": 2, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
+                {"tick": 1, "player": 2, "message": {"type": "do_attack_object", "target": 1}}],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.world.core_mut().set_initial_health(1, 1).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let unit = "GenericDebris:UITech_Man_SKN";
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/uitech_man_skn.w3d").unwrap();
+        let plan = crate::model::prepare(&model);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: unit.into(),
+            model,
+            plan,
+            anim: None,
+        });
+        super::attach_model_states(vfs, &mut player, &mut view);
+        assert!(view.static_models[0].anim.is_some(), "the clips load");
+        let mut gunner = None;
+        let mut clips: Vec<String> = vec![];
+        let mut fx = vec![];
+        for _ in 0..600 {
+            player.single_step();
+            let binding = player.binding(unit).unwrap();
+            assert!(binding.debris.is_some());
+            let Some(track) = binding
+                .tracks
+                .iter()
+                .find(|t| gunner.is_none_or(|g| g == t.id))
+            else {
+                continue;
+            };
+            gunner = Some(track.id);
+            if let Some(f) = &track.debris_fx {
+                assert!(!player.world.core().above_terrain(track.id));
+                fx.push((f.clone(), clips.len()));
+            }
+            let clip = binding.state(track).unwrap().animations[0].name.clone();
+            if clips.last() != Some(&clip) {
+                clips.push(clip);
+            }
+            if player.world.core().object(track.id).is_none() {
+                break;
+            }
+        }
+        assert!(gunner.is_some(), "the Technical died and threw its gunner");
+        assert_eq!(clips.len(), 3, "{clips:?}");
+        let set = &clips[0][..clips[0].len() - 1];
+        for (k, clip) in clips.iter().enumerate() {
+            assert_eq!(*clip, format!("{set}{}", k + 1), "{clips:?}");
+        }
+        // FXFinal plays on the frame FINAL starts, after INITIAL and FLYING.
+        assert_eq!(fx, [("FX_TechnicalGunnerHitsGround".to_string(), 2)]);
     }
 }
 

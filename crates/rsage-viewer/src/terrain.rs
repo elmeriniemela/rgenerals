@@ -1022,6 +1022,10 @@ fn draw_of<'a>(
     player: &'a crate::playback::Playback,
     key: &str,
 ) -> Option<&'a rsage_sim::objects::DrawData> {
+    // GenericDebris has no model draw; its animated models have debris bindings.
+    if let Some(b) = player.binding(key).filter(|b| b.debris.is_some()) {
+        return Some(&b.draw);
+    }
     player.template(key.split(':').next()?)?.draw.as_ref()
 }
 /// The static model key of a template key's condition model.

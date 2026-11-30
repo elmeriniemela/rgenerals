@@ -1630,7 +1630,7 @@ pub struct Scene<'a> {
     pub reveal: bool,
 }
 impl Scene<'_> {
-    fn object(&self, id: u32) -> Option<(Matrix, [f32; 3])> {
+    pub fn object(&self, id: u32) -> Option<(Matrix, [f32; 3])> {
         let o = self.core.object(id)?;
         let mut m = self.core.object_transform(id).unwrap_or(IDENTITY);
         set_translation(&mut m, o.position);

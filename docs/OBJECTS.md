@@ -360,8 +360,8 @@ object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
-times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks are drawn
-as static yaw-only models: the pitch/roll tumble is simulated but not presented.
+times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks draw
+with their full tumbling transform; [VIEWER](VIEWER.md#particles) owns debris clips.
 
 `ApplyRandomForce` kicks the primary object's PhysicsBehavior with `calcRandomForce`,
 then replaces its yaw, roll and pitch rates with draws within ±SpinRate. The force

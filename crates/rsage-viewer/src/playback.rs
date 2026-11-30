@@ -329,6 +329,21 @@ impl Playback {
                 local: self.local,
                 reveal: false,
             };
+            // W3DDebrisDraw: FXFinal at the drawable as it enters FINAL.
+            for (_, binding) in &self.model_states {
+                for t in binding.tracks.iter().filter(|t| t.debris_fx.is_some()) {
+                    let Some((m, _)) = scene.object(t.id) else {
+                        continue;
+                    };
+                    particles.fx_at(
+                        t.debris_fx.as_ref().unwrap(),
+                        m.translation(),
+                        &m,
+                        &scene,
+                        None,
+                    );
+                }
+            }
             for (fx, at) in &tree_fx {
                 let mut m = rsage_sim::matrix::IDENTITY;
                 crate::particles::set_translation(&mut m, *at);

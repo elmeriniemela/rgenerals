@@ -1,6 +1,7 @@
 //! Client-only W3DModelDraw condition selection and animation state transitions.
 use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
+pub mod debris;
 mod doors;
 pub mod effects;
 pub mod vehicle;
@@ -64,6 +65,10 @@ pub struct Track {
     /// The last condition flags and the state they matched, reused while the
     /// flags repeat (presentation cost only).
     matched: Option<(Vec<String>, Option<usize>)>,
+    /// W3DDebrisDraw's state of an animated debris object.
+    debris: Option<debris::State>,
+    /// The FXFinal this frame's landing plays.
+    pub debris_fx: Option<String>,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -92,6 +97,8 @@ impl Track {
             fx_frame: 0,
             vehicle: Default::default(),
             matched: None,
+            debris: None,
+            debris_fx: None,
         }
     }
     pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
@@ -166,6 +173,10 @@ pub struct Binding {
     pub treads: BTreeMap<String, Vec<vehicle::Tread>>,
     /// Each state's weapon barrels on the first model asked for, found once.
     barrels: Vec<std::sync::OnceLock<(String, Barrels)>>,
+    /// The GenericDebris model this binding animates and its AnimationSets
+    /// (`debris::draw` made the states).
+    pub debris: Option<String>,
+    pub debris_sets: Vec<[String; 3]>,
 }
 /// `getPristineBonePositionsForConditionState` counting: `<prefix>01`, `<prefix>02`, ...
 /// up to the first missing bone (99 at most).
@@ -206,6 +217,8 @@ impl Binding {
             snow: false,
             supply_bones: 0,
             treads: BTreeMap::new(),
+            debris: None,
+            debris_sets: vec![],
         }
     }
     pub fn reset(&mut self) {
@@ -552,6 +565,9 @@ impl Binding {
         }
     }
     pub fn step(&mut self, world: &rsage_scenario::World, inputs: &Inputs) {
+        if let Some(model) = self.debris.clone() {
+            return self.step_debris(world, &model);
+        }
         let core = world.core();
         let Inputs {
             conditions,

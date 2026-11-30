@@ -34,6 +34,26 @@ impl World {
             .flatten()
             .collect()
     }
+    /// Each debris model's AnimationSets across the prepared lists, in list order.
+    pub fn debris_anim_sets(&self) -> std::collections::BTreeMap<String, Vec<[String; 3]>> {
+        let mut sets = std::collections::BTreeMap::<String, Vec<[String; 3]>>::new();
+        for n in self.retained.ocls.values().flat_map(|list| &list.nuggets) {
+            let Nugget::Generic(g) = n else { continue };
+            if g.names_are_objects {
+                continue;
+            }
+            for name in &g.names {
+                let list = sets.entry(name.clone()).or_default();
+                for set in &g.anim_sets {
+                    if !list.contains(set) {
+                        list.push(set.clone());
+                    }
+                }
+            }
+        }
+        sets.retain(|_, s| !s.is_empty());
+        sets
+    }
     /// The object's `Thing::m_transform`: its tumbling rotation or plain yaw.
     fn transform_of(&self, id: u32) -> Option<(Matrix, f32)> {
         let o = self.object(id)?;
@@ -354,10 +374,16 @@ impl World {
         }
         if let Some(model) = model {
             let index = self.index(id).unwrap();
-            self.objects[index].as_mut().unwrap().debris_model = Some(model);
-            if g.anim_sets > 0 {
-                self.random.logic.int(0, g.anim_sets as i32 - 1);
-            }
+            let anim = (!g.anim_sets.is_empty()).then(|| {
+                let which = self.random.logic.int(0, g.anim_sets.len() as i32 - 1) as usize;
+                Box::new(crate::ocl::DebrisAnim {
+                    clips: g.anim_sets[which].clone(),
+                    fx_final: g.fx_final.clone(),
+                })
+            });
+            let o = self.objects[index].as_mut().unwrap();
+            o.debris_model = Some(model);
+            o.debris_anim = anim;
         }
         let offset = mtx.rotate_vector(g.offset);
         let mut chunk = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
