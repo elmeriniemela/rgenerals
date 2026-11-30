@@ -1000,6 +1000,30 @@ impl World {
                     as_team,
                 } => self.team_follow_approach_path(engine, current, team, path, *as_team),
                 Action::TeamHunt { team } => self.team_hunt(engine, team),
+                Action::TeamFollowWaypoints {
+                    team,
+                    path,
+                    as_team,
+                } => self.team_follow_waypoints(engine, team, path, *as_team),
+                Action::NamedFollowWaypoints { unit, path } => {
+                    self.named_follow_waypoints(unit, path)
+                }
+                Action::NamedMoveTo { unit, waypoint } => self.named_move_to(unit, waypoint),
+                Action::NamedAttackNamed { unit, victim } => self.named_attack(unit, victim),
+                Action::NamedSetHeld { unit, held } => {
+                    if let Some(index) = self.unit_named(unit).and_then(|o| self.index(o.actor.id))
+                    {
+                        self.objects[index].as_mut().unwrap().held = *held;
+                    }
+                }
+                Action::TeamGuard { team } => self.team_guard(engine, team, None),
+                Action::TeamGuardPosition { team, waypoint } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        self.team_guard(engine, team, Some(self.waypoint_location(w)));
+                    }
+                }
+                Action::TeamDelete { team } => self.team_delete(engine, team),
+                Action::NamedExitAll { unit } => self.named_exit_all(unit),
                 Action::TeamGuardInTunnelNetwork { team } => {
                     self.team_guard_in_tunnel_network(engine, team)
                 }

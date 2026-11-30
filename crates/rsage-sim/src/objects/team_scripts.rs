@@ -667,6 +667,7 @@ impl World {
                         ctx,
                         waypoint,
                         false,
+                        true,
                         mobile,
                         CommandSource::Script,
                     )
@@ -1153,6 +1154,231 @@ impl World {
                 );
             }
         }
+    }
+    /// TerrainLogic::getWaypointByName.
+    pub(super) fn waypoint_named(&self, name: &str) -> Option<usize> {
+        self.waypoints.iter().position(|w| w.name == name)
+    }
+    /// A named script unit's object, AI-driven, after `leaveGroup` and
+    /// `chooseLocomotorSet(LOCOMOTORSET_NORMAL)` (AI groups are per command here).
+    fn script_unit_normal(&mut self, unit: &str) -> Option<u32> {
+        let id = self.unit_named(unit)?.actor.id;
+        let index = self.index(id)?;
+        self.objects[index].as_ref().unwrap().ai.as_ref()?;
+        if self.mover(index).is_some() {
+            let _ = self.choose_set(index, LOCOMOTORSET_NORMAL);
+        }
+        Some(id)
+    }
+    /// One member's aiFollowWaypointPath(AsTeam)(CMD_FROM_SCRIPT).
+    fn follow_path_order(&mut self, id: u32, waypoint: usize, group: bool) {
+        let o = self.object(id).unwrap();
+        let mobile = self.is_mobile(o);
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.follow_waypoint_path(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    waypoint,
+                    false,
+                    group,
+                    mobile,
+                    CommandSource::Script,
+                )
+            },
+        );
+    }
+    /// doTeamFollowWaypoints: the path's waypoint closest to the members' mean
+    /// position, followed by every AI member.
+    pub(super) fn team_follow_waypoints(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        path: &str,
+        as_team: bool,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let members = self.team_members(instance);
+        if members.is_empty() {
+            return;
+        }
+        let mut center = [0.0f32; 3];
+        for &id in &members {
+            let p = self.object(id).unwrap().position;
+            for k in 0..3 {
+                center[k] += p[k];
+            }
+        }
+        let n = members.len() as f32;
+        let center = center.map(|v| v / n);
+        let Some(waypoint) = self.closest_waypoint_on_path(center, path) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            if self.object(id).is_some_and(|o| o.ai.is_some()) {
+                self.follow_path_order(id, waypoint, as_team);
+            }
+        }
+    }
+    /// doNamedFollowWaypoints: from the path's waypoint closest to the unit.
+    pub(super) fn named_follow_waypoints(&mut self, unit: &str, path: &str) {
+        let Some(position) = self.unit_named(unit).map(|o| o.position) else {
+            return;
+        };
+        if self.unit_named(unit).is_some_and(|o| o.ai.is_none()) {
+            return;
+        }
+        let Some(waypoint) = self.closest_waypoint_on_path(position, path) else {
+            return;
+        };
+        if let Some(id) = self.script_unit_normal(unit) {
+            self.follow_path_order(id, waypoint, false);
+        }
+    }
+    /// doNamedMoveToWaypoint: aiMoveToPosition(CMD_FROM_SCRIPT) to the waypoint.
+    pub(super) fn named_move_to(&mut self, unit: &str, waypoint: &str) {
+        if self.unit_named(unit).is_none() {
+            return;
+        }
+        let Some(w) = self.waypoint_named(waypoint) else {
+            return;
+        };
+        let goal = self.waypoint_location(w);
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        let mobile = self.is_mobile(self.object(id).unwrap());
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.move_to_position(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    goal,
+                    mobile,
+                    false,
+                    CommandSource::Script,
+                )
+            },
+        );
+    }
+    /// doNamedAttack: aiForceAttackObject(NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT).
+    pub(super) fn named_attack(&mut self, unit: &str, victim: &str) {
+        let Some(target) = self.unit_named(victim).map(|o| o.actor.id) else {
+            return;
+        };
+        if self.unit_named(unit).is_none() {
+            return;
+        }
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.attack_object(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    target,
+                    true,
+                    false,
+                    CommandSource::Script,
+                )
+            },
+        );
+    }
+    /// doTeamGuard (each AI member at its own position) and doTeamGuardPosition
+    /// (groupGuardPosition at the waypoint), GUARDMODE_NORMAL from a script.
+    pub(super) fn team_guard(&mut self, engine: &Engine, team: &str, at: Option<[f32; 3]>) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let members = if at.is_some() {
+            self.team_group(instance)
+        } else {
+            self.team_members(instance)
+        };
+        for id in members {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let (position, mobile) = (at.unwrap_or(o.position), self.is_mobile(o));
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.guard_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        position,
+                        // GUARDMODE_NORMAL.
+                        0,
+                        mobile,
+                        false,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
+    }
+    /// Team::deleteTeam(FALSE): a player's default team first empties its containers
+    /// (removeAllContained), then every member is destroyed.
+    pub(super) fn team_delete(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let members = self.team_members(instance);
+        let default = self.teams.as_ref().and_then(|system| {
+            let prototype = system.instances.get(instance as usize)?.prototype;
+            let registry = self.players.as_ref()?;
+            let owner = registry.teams.get(prototype)?.owner;
+            Some(registry.player(owner)?.default_team == prototype)
+        });
+        if default == Some(true) {
+            for &id in &members {
+                for rider in self.riders(id) {
+                    self.remove_from_contain(id, rider, false);
+                }
+            }
+        }
+        for id in self.team_members(instance) {
+            self.queue_destroy(id);
+        }
+    }
+    /// doNamedExitAll: aiEvacuate(FALSE, CMD_FROM_SCRIPT).
+    pub(super) fn named_exit_all(&mut self, unit: &str) {
+        if self.unit_named(unit).is_none() {
+            return;
+        }
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.evacuate(view, id, rng, effects, ctx, CommandSource::Script)
+            },
+        );
     }
 }
 

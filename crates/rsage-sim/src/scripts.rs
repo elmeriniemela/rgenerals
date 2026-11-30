@@ -458,6 +458,50 @@ pub enum Action {
     TeamHunt {
         team: String,
     },
+    /// TEAM_FOLLOW_WAYPOINTS (doTeamFollowWaypoints): from the waypoint of the path
+    /// closest to the team's center, as a team or as individuals.
+    TeamFollowWaypoints {
+        team: String,
+        path: String,
+        as_team: bool,
+    },
+    /// NAMED_FOLLOW_WAYPOINTS (doNamedFollowWaypoints).
+    NamedFollowWaypoints {
+        unit: String,
+        path: String,
+    },
+    /// MOVE_NAMED_UNIT_TO (doNamedMoveToWaypoint).
+    NamedMoveTo {
+        unit: String,
+        waypoint: String,
+    },
+    /// NAMED_ATTACK_NAMED (doNamedAttack): a forced attack without a shot limit.
+    NamedAttackNamed {
+        unit: String,
+        victim: String,
+    },
+    /// NAMED_SET_HELD (doNamedSetHeld): DISABLED_HELD forever, or cleared.
+    NamedSetHeld {
+        unit: String,
+        held: bool,
+    },
+    /// TEAM_GUARD (doTeamGuard): each AI member guards where it stands.
+    TeamGuard {
+        team: String,
+    },
+    /// TEAM_GUARD_POSITION (doTeamGuardPosition).
+    TeamGuardPosition {
+        team: String,
+        waypoint: String,
+    },
+    /// TEAM_DELETE (Team::deleteTeam without ignoring the dead).
+    TeamDelete {
+        team: String,
+    },
+    /// NAMED_EXIT_ALL (doNamedExitAll): aiEvacuate.
+    NamedExitAll {
+        unit: String,
+    },
     /// TEAM_GUARD_IN_TUNNEL_NETWORK.
     TeamGuardInTunnelNetwork {
         team: String,

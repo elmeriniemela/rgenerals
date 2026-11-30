@@ -925,7 +925,9 @@ maps/winter wolf/winter wolf.map
 
 /// Source-derived GameLogic::startNewGame outside a skirmish (the shell map): no
 /// prepareForMP_or_Skirmish, so the map's sides keep their own teams and script lists,
-/// and each player starts with DefaultStartingCash for lack of a StartMoney.
+/// and each player starts with DefaultStartingCash for lack of a StartMoney. Its
+/// scripts set GLA infantry and USA aircraft along waypoint paths as individuals
+/// (NAMED_FOLLOW_WAYPOINTS, TEAM_FOLLOW_WAYPOINTS) and Tomahawks guarding (TEAM_GUARD).
 #[test]
 fn shell_map_keeps_its_sides_teams_and_scripts() {
     play(json!({
@@ -936,6 +938,10 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
             {"tick": 1, "object": 1, "see": "A China tank stays on PlyrChina's team", "player": 1004, "team": "teamPlyrChina", "money": 10000},
             {"tick": 1, "object": 60, "see": "A GLA rebel keeps its map team", "player": 1003, "team": "GLA_Infantry_Four", "money": 10000},
             {"tick": 1, "object": 30, "see": "Scenery belongs to the civilian side", "player": 1001, "team": "teamPlyrCivilian"},
+            {"tick": 30, "object": 50, "see": "A terrorist sets off along its path", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1114, 621], "within": 5},
+            {"tick": 300, "object": 50, "see": "and is further along it", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1289, 547], "within": 5},
+            {"tick": 300, "object": 91, "see": "A Chinook flies its path", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1460, 226], "within": 5},
+            {"tick": 300, "object": 210, "see": "A Tomahawk guards where it stands", "state": "AI_GUARD", "near": [1385, 1259], "within": 5},
         ],
     }));
 }

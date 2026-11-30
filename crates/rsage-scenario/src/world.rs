@@ -79,6 +79,12 @@ impl World {
                         rsage_sim::ai::AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => {
                             "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
                         }
+                        rsage_sim::ai::AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                            "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS"
+                        }
+                        rsage_sim::ai::AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                            "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS"
+                        }
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         rsage_sim::ai::AI_DOCK => "AI_DOCK",
                         rsage_sim::ai::AI_RAPPEL_INTO => "AI_RAPPEL_INTO",

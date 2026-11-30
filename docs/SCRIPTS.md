@@ -292,11 +292,23 @@ aggressive AI unit's plain AI_MOVE_TO becomes an attack move and its waypoint fo
 an attack-follow (getMoodMatrixActionAdjustment), so the aggressive replacement-dozer
 team attack-moves to its build sites.
 
+Map scripts also order named units and teams. TEAM_FOLLOW_WAYPOINTS starts from the
+path waypoint closest to the members' mean position, as a team or as individuals.
+NAMED_FOLLOW_WAYPOINTS starts from the waypoint closest to the unit, as an individual.
+MOVE_NAMED_UNIT_TO moves to a named waypoint. NAMED_ATTACK_NAMED force-attacks
+without a shot limit. NAMED_SET_HELD sets or clears DISABLED_HELD. TEAM_GUARD guards
+each member's own spot, and TEAM_GUARD_POSITION a waypoint, both GUARDMODE_NORMAL.
+TEAM_DELETE destroys the members; a player's default team first empties its
+containers. NAMED_EXIT_ALL evacuates. The named-unit orders choose
+LOCOMOTORSET_NORMAL first, and all of them come from CMD_FROM_SCRIPT. Local
+integration: `skirmish::shell_map_keeps_its_sides_teams_and_scripts` (ShellMapMD).
+
 `ai/waypoint.rs` ports AIFollowWaypointPathState and AIAttackFollowWaypointPathState
-as a team over the map's linked waypoints (addWaypointLink, bidirectional paths):
+as a team or as individuals over the map's linked waypoints (addWaypointLink, bidirectional paths):
 members keep their offset from the team group's center at the group's speed, the
 team's current waypoint keeps them on one segment, a random link other than the way
-back is chosen next, and a skirmish team arrives when its center is within count ×
+back is chosen next (individuals skip the team's current waypoint and group speed,
+and an alert one converts to the individual attack-follow), and a skirmish team arrives when its center is within count ×
 SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
 closest attackable enemy at any range and succeeds when none is left. Members of a
 `teamAttackCommonTarget` team share a victim (Team::get/setTeamTargetObject, computer

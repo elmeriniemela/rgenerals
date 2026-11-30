@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
 pub const AI_FOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 2;
+pub const AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: u32 = 3;
 pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
@@ -51,6 +52,7 @@ pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
 pub const AI_ATTACK_AREA: u32 = 28;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
+pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: u32 = 31;
 pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 32;
 /// AttitudeType (TeamTemplateInfo m_initialTeamAttitude, `teamAggressiveness`).
 pub const AI_SLEEP: i8 = -2;
@@ -661,8 +663,9 @@ pub struct Effects {
     mood_target: Option<u32>,
     /// AIMoveToState::update's mood conversion: aiAttackMoveToPosition(CMD_FROM_AI).
     attack_move: Option<[f32; 3]>,
-    /// AIFollowWaypointPathState::update's: aiAttackFollowWaypointPathAsTeam.
-    attack_follow: Option<usize>,
+    /// AIFollowWaypointPathState::update's: aiAttackFollowWaypointPathAsTeam (true) or
+    /// aiAttackFollowWaypointPath.
+    attack_follow: Option<(usize, bool)>,
     /// Team::setCurrentWaypoint on the object's team.
     pub team_waypoint: Option<Option<usize>>,
     /// Team::setTeamTargetObject on the object's team.
@@ -823,6 +826,10 @@ struct AiState {
     /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM and AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
     /// state instances.
     waypoints: [waypoint::Follow; 2],
+    /// The AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS and
+    /// AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS state instances.
+    #[serde(default)]
+    alone: [waypoint::Follow; 2],
     /// The AI_HUNT state instance, also AI_ATTACK_AREA's (only one is ever current).
     hunt: waypoint::Hunt,
     /// AIStateMachine's temporary state and its last frame (m_temporaryStateFramEnd).
@@ -1766,8 +1773,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION => {
                 self.attack_enter(None, false)
             }
-            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
-            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(waypoint::FOLLOW),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_enter(waypoint::FOLLOW_ALONE),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(waypoint::ATTACK),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                self.attack_follow_enter(waypoint::ATTACK_ALONE)
+            }
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
             AI_GUARD => self.guard_enter(),
             AI_GUARD_RETALIATE => self.retaliate_enter(),
@@ -1918,8 +1929,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION => {
                 self.attack_update(None)
             }
-            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(false),
-            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(waypoint::FOLLOW),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_update(waypoint::FOLLOW_ALONE),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(waypoint::ATTACK),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                self.attack_follow_update(waypoint::ATTACK_ALONE)
+            }
             AI_HUNT => self.hunt_update(),
             AI_ATTACK_AREA => self.attack_area_update(),
             AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK => self.guard_update(),
@@ -2025,8 +2040,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             self.guard_exit();
         }
         match state {
-            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_exit(false),
-            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_exit(),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_exit(waypoint::FOLLOW),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_exit(waypoint::FOLLOW_ALONE),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_exit(waypoint::ATTACK),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
+                self.attack_follow_exit(waypoint::ATTACK_ALONE)
+            }
             AI_HUNT | AI_ATTACK_AREA => self.hunt_exit(),
             _ => {}
         }
@@ -2074,6 +2093,8 @@ impl Ai {
                 state(AI_GUARD),
                 state(AI_FOLLOW_WAYPOINT_PATH_AS_TEAM),
                 state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM),
+                state(AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS),
+                state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS),
                 state(AI_HUNT),
                 state(AI_ATTACK_AREA),
                 state(AI_ATTACK_OBJECT),
@@ -2144,6 +2165,7 @@ impl Ai {
                 rappel: Default::default(),
                 goal_waypoint: None,
                 waypoints: Default::default(),
+                alone: Default::default(),
                 hunt: Default::default(),
                 temporary: None,
                 out_of_way: motion::MoveState::default(),
@@ -2401,9 +2423,11 @@ impl Ai {
         };
         match self.state() {
             None | Some(AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION) => true,
-            Some(AI_ATTACK_MOVE_TO | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM) => {
-                nested(&self.s.attack_move.machine)
-            }
+            Some(
+                AI_ATTACK_MOVE_TO
+                | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
+                | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS,
+            ) => nested(&self.s.attack_move.machine),
             Some(AI_HUNT | AI_ATTACK_AREA) => nested(&self.s.hunt.machine),
             Some(AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK) => self
                 .s
@@ -2544,7 +2568,7 @@ impl Ai {
                     crc.update(&v.to_le_bytes());
                 }
             }
-            for (i, f) in self.s.waypoints.iter().enumerate() {
+            for (i, f) in self.s.waypoints.iter().chain(&self.s.alone).enumerate() {
                 if f.used {
                     crc.update(&[b'w', i as u8]);
                     f.hash_state(crc);
@@ -2858,7 +2882,7 @@ impl Ai {
                 CommandSource::Ai,
             );
         }
-        if let Some(waypoint) = effects.attack_follow.take() {
+        if let Some((waypoint, group)) = effects.attack_follow.take() {
             self.follow_waypoint_path(
                 world,
                 id,
@@ -2867,6 +2891,7 @@ impl Ai {
                 ctx.as_deref_mut(),
                 waypoint,
                 true,
+                group,
                 !world.held(id),
                 CommandSource::Ai,
             );
@@ -3516,8 +3541,8 @@ impl Ai {
         effects.reset_max_shots.push(world.current_slot(id));
         true
     }
-    /// privateFollowWaypointPathAsTeam, or privateAttackFollowWaypointPath as a team
-    /// (no shot limit).
+    /// privateFollowWaypointPath(AsTeam), or privateAttackFollowWaypointPath(AsTeam)
+    /// with no shot limit.
     #[allow(clippy::too_many_arguments)]
     pub fn follow_waypoint_path<W: World>(
         &mut self,
@@ -3528,16 +3553,18 @@ impl Ai {
         ctx: Option<&mut motion::Ctx>,
         waypoint: usize,
         attack: bool,
+        group: bool,
         mobile: bool,
         source: CommandSource,
     ) -> bool {
         if !self.allowed(world, id, false, source) || !mobile {
             return false;
         }
-        let state = if attack {
-            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
-        } else {
-            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM
+        let state = match (attack, group) {
+            (true, true) => AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM,
+            (true, false) => AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS,
+            (false, true) => AI_FOLLOW_WAYPOINT_PATH_AS_TEAM,
+            (false, false) => AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS,
         };
         self.command(world, id, rng, effects, ctx, source, state, |s| {
             s.goal_waypoint = Some(waypoint);

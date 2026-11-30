@@ -309,6 +309,34 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             as_team: int(2) != 0,
         },
         "TEAM_HUNT" => Action::TeamHunt { team: s(0) },
+        "TEAM_FOLLOW_WAYPOINTS" => Action::TeamFollowWaypoints {
+            team: s(0),
+            path: s(1),
+            as_team: int(2) != 0,
+        },
+        "NAMED_FOLLOW_WAYPOINTS" => Action::NamedFollowWaypoints {
+            unit: s(0),
+            path: s(1),
+        },
+        "MOVE_NAMED_UNIT_TO" => Action::NamedMoveTo {
+            unit: s(0),
+            waypoint: s(1),
+        },
+        "NAMED_ATTACK_NAMED" => Action::NamedAttackNamed {
+            unit: s(0),
+            victim: s(1),
+        },
+        "NAMED_SET_HELD" => Action::NamedSetHeld {
+            unit: s(0),
+            held: int(1) != 0,
+        },
+        "TEAM_GUARD" => Action::TeamGuard { team: s(0) },
+        "TEAM_GUARD_POSITION" => Action::TeamGuardPosition {
+            team: s(0),
+            waypoint: s(1),
+        },
+        "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
+        "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
         "TEAM_GUARD_IN_TUNNEL_NETWORK" => Action::TeamGuardInTunnelNetwork { team: s(0) },
         "TEAM_ENTER_NAMED" => Action::TeamEnterNamed {
             team: s(0),

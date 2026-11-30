@@ -1,5 +1,5 @@
-//! AIFollowWaypointPathState and AIAttackFollowWaypointPathState as a team, and
-//! AIHuntState with its AIAttackThenIdleStateMachine (AIStates.cpp). Original source
+//! AIFollowWaypointPathState and AIAttackFollowWaypointPathState as a team or as
+//! individuals, and AIHuntState with its AIAttackThenIdleStateMachine (AIStates.cpp). Original source
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! A team member follows linked map waypoints with its offset from the team group's
@@ -16,8 +16,20 @@ use crate::motion::{FAST_AS_POSSIBLE, MoveState};
 use crate::state_machine::{self as sm, Definition, Machine};
 
 const CELL: f32 = crate::pathfinding::CELL_SIZE;
-/// The AI_WANDER state's waypoint slot.
+/// The waypoint state slots: follow and attack-follow as a team, AI_WANDER, and
+/// follow and attack-follow as individuals.
+pub(super) const FOLLOW: usize = 0;
+pub(super) const ATTACK: usize = 1;
 const WANDER: usize = 2;
+pub(super) const FOLLOW_ALONE: usize = 3;
+pub(super) const ATTACK_ALONE: usize = 4;
+/// AIFollowWaypointPathState's m_moveAsGroup.
+fn as_group(slot: usize) -> bool {
+    slot <= ATTACK
+}
+fn attacks(slot: usize) -> bool {
+    slot == ATTACK || slot == ATTACK_ALONE
+}
 /// AIHuntState ENEMY_SCAN_RATE = LOGICFRAMES_PER_SECOND.
 const ENEMY_SCAN_RATE: u32 = 30;
 /// calcExtraPathDistance's look-ahead limit (circular paths).
@@ -114,16 +126,18 @@ struct Goal {
 }
 
 impl<W: World> Bound<'_, '_, W> {
-    /// The waypoint state of `slot`: follow (0), attack-follow (1) or wander (2).
+    /// The waypoint state of `slot`.
     fn follow(&mut self, slot: usize) -> &mut Follow {
         match slot {
             WANDER => &mut self.ai.wander.follow,
+            FOLLOW_ALONE | ATTACK_ALONE => &mut self.ai.alone[slot - FOLLOW_ALONE],
             _ => &mut self.ai.waypoints[slot],
         }
     }
     fn follow_ref(&self, slot: usize) -> &Follow {
         match slot {
             WANDER => &self.ai.wander.follow,
+            FOLLOW_ALONE | ATTACK_ALONE => &self.ai.alone[slot - FOLLOW_ALONE],
             _ => &self.ai.waypoints[slot],
         }
     }
@@ -211,10 +225,11 @@ impl<W: World> Bound<'_, '_, W> {
             extra,
         })
     }
-    /// `AIFollowWaypointPathState::onEnter` as a team.
-    pub(super) fn waypoint_enter(&mut self, attack: bool) -> i32 {
+    /// `AIFollowWaypointPathState::onEnter`.
+    pub(super) fn waypoint_enter(&mut self, slot: usize) -> i32 {
+        let group = as_group(slot);
         let goal_waypoint = self.ai.goal_waypoint;
-        let f = self.follow(usize::from(attack));
+        let f = self.follow(slot);
         f.used = true;
         f.append_goal = false;
         f.prior = None;
@@ -224,16 +239,17 @@ impl<W: World> Bound<'_, '_, W> {
             return sm::FAILURE;
         };
         self.ai.goal_position = location;
-        self.effects.team_waypoint = Some(goal_waypoint);
         let mut speed = FAST_AS_POSSIBLE;
-        if let Some((group_speed, center)) = self.world.team_group_motion(self.id)
-            && let Some(position) = self.ctx.as_deref().map(|c| c.position)
-        {
-            speed = group_speed;
-            self.follow(usize::from(attack)).offset =
-                [position[0] - center[0], position[1] - center[1]];
+        if group {
+            self.effects.team_waypoint = Some(goal_waypoint);
+            if let Some((group_speed, center)) = self.world.team_group_motion(self.id)
+                && let Some(position) = self.ctx.as_deref().map(|c| c.position)
+            {
+                speed = group_speed;
+                self.follow(slot).offset = [position[0] - center[0], position[1] - center[1]];
+            }
         }
-        let Some(goal) = self.compute_waypoint_goal(usize::from(attack)) else {
+        let Some(goal) = self.compute_waypoint_goal(slot) else {
             if self.ctx.is_some() && self.motion.is_none() {
                 return sm::FAILURE;
             }
@@ -242,7 +258,7 @@ impl<W: World> Bound<'_, '_, W> {
                 .push("move: locomotor/pathfinder not ported");
             return sm::FAILURE;
         };
-        let mut st = std::mem::take(&mut self.follow(usize::from(attack)).st);
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         let ret = match self.moving() {
             Some((m, c)) => m.enter_waypoint(
                 &mut st,
@@ -255,7 +271,7 @@ impl<W: World> Bound<'_, '_, W> {
             ),
             None => sm::FAILURE,
         };
-        self.follow(usize::from(attack)).st = st;
+        self.follow(slot).st = st;
         ret
     }
     /// Move to the new current waypoint (`computeGoal`, adjust, `computePath`).
@@ -273,10 +289,11 @@ impl<W: World> Bound<'_, '_, W> {
         self.follow(slot).st = st;
         ok
     }
-    /// `AIFollowWaypointPathState::update` as a team; `attack` is the attack-follow
-    /// variant, which never converts.
-    pub(super) fn waypoint_update(&mut self, attack: bool) -> i32 {
-        let Some(current) = self.follow_ref(usize::from(attack)).current else {
+    /// `AIFollowWaypointPathState::update`; the attack-follow variant never converts,
+    /// and only a team follows its team's current waypoint and arrives together.
+    pub(super) fn waypoint_update(&mut self, slot: usize) -> i32 {
+        let (group, attack) = (as_group(slot), attacks(slot));
+        let Some(current) = self.follow_ref(slot).current else {
             return sm::FAILURE;
         };
         if let Some((location, _)) = self.world.waypoint(current) {
@@ -288,42 +305,44 @@ impl<W: World> Bound<'_, '_, W> {
             && matches!(self.ai.attitude, AI_ALERT | AI_AGGRESSIVE)
             && self.world.mood_adjusts(self.id)
         {
-            self.effects.attack_follow = Some(current);
+            self.effects.attack_follow = Some((current, group));
             return sm::CONTINUE;
         }
-        if self.team_waypoint() != Some(current) {
+        if group && self.team_waypoint() != Some(current) {
             let team = self.team_waypoint();
-            let f = self.follow(usize::from(attack));
+            let f = self.follow(slot);
             f.prior = Some(current);
             f.current = team;
             if team.is_none() {
                 return sm::SUCCESS;
             }
-            if !self.retarget_waypoint(usize::from(attack)) {
+            if !self.retarget_waypoint(slot) {
                 return sm::FAILURE;
             }
         }
-        let mut st = std::mem::take(&mut self.follow(usize::from(attack)).st);
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         let mut status = match self.moving() {
             Some((m, c)) => m.update_move_to(&mut st, c),
             None => sm::FAILURE,
         };
         let goal = st.goal;
-        self.follow(usize::from(attack)).st = st;
-        if let Some((center, radius)) = self.world.skirmish_team_arrival(self.id) {
+        self.follow(slot).st = st;
+        if group && let Some((center, radius)) = self.world.skirmish_team_arrival(self.id) {
             let (dx, dy) = (center[0] - goal[0], center[1] - goal[1]);
             if (dx * dx + dy * dy).sqrt() <= radius {
                 status = sm::SUCCESS;
             }
         }
         if status != sm::CONTINUE {
-            let next = self.next_waypoint(usize::from(attack));
-            self.follow(usize::from(attack)).current = next;
+            let next = self.next_waypoint(slot);
+            self.follow(slot).current = next;
             if next.is_none() {
                 return sm::SUCCESS;
             }
-            self.effects.team_waypoint = Some(next);
-            if !self.retarget_waypoint(usize::from(attack)) {
+            if group {
+                self.effects.team_waypoint = Some(next);
+            }
+            if !self.retarget_waypoint(slot) {
                 return sm::FAILURE;
             }
             return sm::CONTINUE;
@@ -331,13 +350,13 @@ impl<W: World> Bound<'_, '_, W> {
         status
     }
     /// `AIFollowWaypointPathState::onExit`.
-    pub(super) fn waypoint_exit(&mut self, attack: bool) {
-        let mut st = std::mem::take(&mut self.follow(usize::from(attack)).st);
+    pub(super) fn waypoint_exit(&mut self, slot: usize) {
+        let mut st = std::mem::take(&mut self.follow(slot).st);
         if let Some(m) = self.motion.as_deref_mut() {
             st.on_exit(m);
             self.effects.ultra_accurate = Some(false);
         }
-        self.follow(usize::from(attack)).st = st;
+        self.follow(slot).st = st;
     }
     /// AIWanderState's random group offset: up to WanderWidthFactor cells (at least
     /// one) each way, when the current locomotor wanders.
@@ -431,17 +450,17 @@ impl<W: World> Bound<'_, '_, W> {
         self.follow(WANDER).st = st;
     }
     /// `AIAttackFollowWaypointPathState::onEnter`.
-    pub(super) fn attack_follow_enter(&mut self) -> i32 {
+    pub(super) fn attack_follow_enter(&mut self, slot: usize) -> i32 {
         let now = self.world.now();
         self.ai.attack_move.used = true;
         self.nested_run(|m, b| {
             m.clear(b);
             m.set(AI_IDLE, now, b).unwrap();
         });
-        self.waypoint_enter(true)
+        self.waypoint_enter(slot)
     }
     /// `AIAttackFollowWaypointPathState::update` (crates are not ported).
-    pub(super) fn attack_follow_update(&mut self) -> i32 {
+    pub(super) fn attack_follow_update(&mut self, slot: usize) -> i32 {
         let now = self.world.now();
         let mut force_retarget = false;
         let mut repath = false;
@@ -462,20 +481,20 @@ impl<W: World> Bound<'_, '_, W> {
             self.nested_run(|m, b| m.set(AI_ATTACK_OBJECT, now, b).unwrap());
             return sm::CONTINUE; // no update until next frame
         }
-        if repath && let Some(goal) = self.compute_waypoint_goal(1) {
-            let mut st = std::mem::take(&mut self.follow(1).st);
+        if repath && let Some(goal) = self.compute_waypoint_goal(slot) {
+            let mut st = std::mem::take(&mut self.follow(slot).st);
             if let Some((m, c)) = self.moving() {
                 m.repath_waypoint(&mut st, c, goal.position, goal.adjusts, goal.extra);
             }
-            self.follow(1).st = st;
+            self.follow(slot).st = st;
         }
-        self.waypoint_update(true)
+        self.waypoint_update(slot)
     }
     /// `AIAttackFollowWaypointPathState::onExit`.
-    pub(super) fn attack_follow_exit(&mut self) {
+    pub(super) fn attack_follow_exit(&mut self, slot: usize) {
         let now = self.world.now();
         self.nested_run(|m, b| m.set(AI_IDLE, now, b).unwrap());
-        self.waypoint_exit(true);
+        self.waypoint_exit(slot);
     }
     /// `AIHuntState::onEnter`.
     pub(super) fn hunt_enter(&mut self) -> i32 {
