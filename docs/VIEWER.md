@@ -306,9 +306,10 @@ InitialCameraPosition waypoint. It has no HUD, input or cursor of its own, and t
 menu windows draw over its frame. Its scripts drive the camera
 ([SCRIPTS](SCRIPTS.md)). Its sounds, script music, speech and volumes play through
 the shell's audio, heard from its camera, so its scripts' music is the menu music.
-It starts when a menu other than the score screen shows (MainMenuInit). It ends,
-with its sounds, when a game starts. The score screen and a shell without a shell
-map show BlankWindow.wnd instead. Evidence: local integration
+It starts when a menu other than the score screen or the credits shows
+(MainMenuInit). It ends, with its sounds, when a game starts or the credits open. The
+score screen, the credits and a shell without a shell map show BlankWindow.wnd
+instead. Evidence: local integration
 `installed_team_preparation::stock_shell_map_scripts_move_the_camera`. Its options, career statistics and last lobby scenario live in `artifacts/`
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
@@ -317,8 +318,18 @@ map show BlankWindow.wnd instead. Evidence: local integration
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
   opens the options menu and Exit asks with QuitMessageBox.wnd. Load and Replay push
   their menus once the drop-down has gone (`MainMenuLoadReplayMenuBackTransition`).
-  Campaign USA/GLA/China, Challenge, Online, Network and Credits draw and slide but
-  are disabled.
+  Campaign USA/GLA/China, Challenge, Online and Network draw and slide but are
+  disabled.
+- **Credits** (CreditsMenu.wnd, `CreditsMenuInit`): pushed once the main drop-down has
+  gone. It plays the Credits music over the CreditsScreen image and scrolls
+  Credits.ini (`CreditsManager`) up the screen in display pixels: ScrollRate pixels
+  every ScrollRateEveryFrames frames, each line entering at the bottom once the last
+  has risen its height plus 2 pixels, in its style's Language.ini font (CreditsTitle,
+  CreditsMinorTitle, CreditsNormal) and Credits.ini color, faded over the screen's top
+  and bottom thirds with a black drop shadow. COLUMN texts pair on the screen's
+  thirds; Blank lines are the normal font's height. The list's end or Escape returns
+  to the main menu and its shell map. Evidence: source-derived `credits::tests`, local
+  integration `credits::tests::stock_credits_ini_parses`.
 - **Load** (SaveLoad.wnd, `SaveLoadMenuFullScreenInit`, SLLT_LOAD_ONLY) and **Replay**
   (ReplayMenu.wnd, `ReplayMenuInit`) fade in two frames after entering
   (`SaveLoadMenuFade`, `ReplayMenuFade`) and fade out on Back or Escape. Load loads
@@ -364,7 +375,7 @@ Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
 
-Not ported: campaigns, the Generals Challenge, online and network play, credits, tooltips, chat,
+Not ported: campaigns, the Generals Challenge, online and network play, tooltips, chat,
 user maps and dragging a list's scroll thumb.
 
 ## Host/core boundary

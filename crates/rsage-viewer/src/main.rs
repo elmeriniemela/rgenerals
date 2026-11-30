@@ -1,4 +1,5 @@
 mod audio;
+mod credits;
 mod cursor;
 mod decal;
 mod draw_state;
@@ -3188,6 +3189,21 @@ impl<'a> Host<'a> {
                 }
                 Ok(false) => {}
                 Err(error) => self.fail(event_loop, error),
+            }
+        }
+        // Shell::hideShellMap (the credits): the shell map's game and its sounds end
+        // before the screen's own music starts; showing the shell map again starts a
+        // new one.
+        if self.shell.as_ref().is_some_and(|s| !s.shows_shell_map())
+            && self.backdrop.take().is_some()
+        {
+            if let Some(audio) = &mut self.audio {
+                audio.reset();
+            }
+            self.backdrop_tried = false;
+            if let Some(mut renderer) = self.renderer.take() {
+                self.upload_shell(&mut renderer);
+                self.renderer = Some(renderer);
             }
         }
         self.shell_requests(event_loop);

@@ -1,9 +1,10 @@
 //! The game shell over its shell map (`Shell::showShellMap`), or the BlankWindow
 //! backdrop without one: MainMenu.wnd and its drop-down menus, the skirmish lobby
 //! (SkirmishGameOptionsMenu with SkirmishMapSelectMenu over it), the skirmish score
-//! screen with its replay save popup, the load and replay menus, the options menu
-//! and the message boxes, driven by the window transitions at the shell's 30 frames
+//! screen with its replay save popup, the load and replay menus, the credits, the
+//! options menu and the message boxes, driven by the window transitions at the shell's 30 frames
 //! a second. See docs/VIEWER.md#game-shell.
+use crate::credits::{Credits, Style as CreditStyle};
 use crate::persist;
 use crate::render::Canvas;
 use crate::saveload;
@@ -31,6 +32,7 @@ const SCORE: &str = "ScoreScreen.wnd:";
 const SAVE_LOAD: &str = "SaveLoad.wnd:";
 const REPLAYS: &str = "ReplayMenu.wnd:";
 const POPUP_REPLAY: &str = "PopupReplay.wnd:";
+const CREDITS: &str = "CreditsMenu.wnd:";
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
 /// viewer's other local preferences.
 const PREFS: &str = "skirmish-options.json";
@@ -48,14 +50,13 @@ const HONOR: [f32; 2] = [40.0, 41.0];
 /// The combo box drop button's width (`GadgetComboBox` creation).
 const DROP: f32 = 21.0;
 /// The main menu buttons rsage does not port: they draw disabled.
-const UNPORTED: [&str; 7] = [
+const UNPORTED: [&str; 6] = [
     "ButtonUSA",
     "ButtonGLA",
     "ButtonChina",
     "ButtonChallenge",
     "ButtonOnline",
     "ButtonNetwork",
-    "ButtonCredits",
 ];
 
 /// What the shell asks of the host.
@@ -490,6 +491,8 @@ enum Screen {
     SaveLoad,
     /// ReplayMenu.wnd.
     Replays,
+    /// CreditsMenu.wnd.
+    Credits,
 }
 /// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -498,6 +501,7 @@ enum Next {
     Main,
     SaveLoad,
     Replays,
+    Credits,
 }
 /// What a message box's Yes or Ok does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -610,6 +614,9 @@ pub struct Shell {
     frame: u32,
     /// Where the options, statistics and written scenario live.
     dir: PathBuf,
+    /// Credits.ini as loaded, and the running CreditsManager.
+    credits_data: Credits,
+    credits: Option<Credits>,
 }
 
 impl Shell {
@@ -655,6 +662,18 @@ impl Shell {
             &extra,
             &[(PREVIEW, PREVIEW_SIZE, PREVIEW_SIZE, &blank)],
         )?;
+        let mut credits_catalog = rsage_assets::data::Catalog::empty();
+        if let Ok(bytes) = vfs.read("data/ini/credits.ini")
+            && let Err(error) = credits_catalog.load_file(&bytes, "data/ini/credits.ini")
+        {
+            eprintln!("Credits.ini: {error}");
+        }
+        let credits_data = Credits::parse(
+            credits_catalog
+                .of_kind("Credits")
+                .map(|b| b.fields.as_slice()),
+            |label| scene::bar_label(&bar, label).to_owned(),
+        );
         let prefs: Prefs = read_json(&dir.join(PREFS));
         let stats: Stats = read_json(&dir.join(STATS));
         let mut shell = Self {
@@ -706,6 +725,8 @@ impl Shell {
             credit: 0.0,
             frame: 0,
             dir,
+            credits_data,
+            credits: None,
         };
         shell.apply_prefs(&prefs);
         shell.enter_main(true);
@@ -843,6 +864,7 @@ impl Shell {
                 Some(Next::Lobby) => self.enter_lobby(),
                 Some(Next::SaveLoad) => self.enter_save_load(),
                 Some(Next::Replays) => self.enter_replays(),
+                Some(Next::Credits) => self.enter_credits(),
                 _ => return,
             }
             self.leaving = None;
@@ -962,6 +984,17 @@ impl Shell {
                 self.remove("MainMenuFactionSkirmish");
                 self.reverse("MainMenuSinglePlayerMenuBackSkirmish");
                 self.leaving = Some(Next::Lobby);
+            }
+            "ButtonCredits" => {
+                // TheShell->push of CreditsMenu.wnd once the main drop-down has gone.
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.main.button_pushed = true;
+                self.hide(&border(""), false);
+                self.reverse("MainMenuDefaultMenu");
+                self.leaving = Some(Next::Credits);
             }
             "ButtonOptions" => {
                 if self.main.dont_allow {
@@ -1601,6 +1634,81 @@ impl Shell {
             self.enter_main(false);
         }
     }
+    /// CreditsMenuInit: Shell::showShellMap(FALSE), a fresh CreditsManager and the
+    /// Credits music.
+    fn enter_credits(&mut self) {
+        self.screen = Screen::Credits;
+        self.w = Windows::default();
+        self.credits = Some(self.credits_data.clone());
+        self.requests.push(Request::Music("Credits".into()));
+    }
+    /// CreditsMenuUpdate: the credits scroll in display pixels; the list's end pops
+    /// back to the main menu.
+    fn credits_update(&mut self) {
+        let Some(credits) = &mut self.credits else {
+            return self.leave_credits();
+        };
+        let [px, py] = crate::text::pixel();
+        let pixels = |w: f32, h: f32| [(w / px).round() as i32, (h / py).round() as i32];
+        let fonts = credit_fonts(&self.bar);
+        let size = |style: CreditStyle, text: &str| {
+            let font = &fonts[credit_font(style)];
+            pixels(crate::text::width(font, text), crate::text::height(font))
+        };
+        let blank = pixels(0.0, crate::text::height(&fonts[2]))[1];
+        let display = pixels(crate::render::WIDTH, crate::render::HEIGHT);
+        credits.update(display, size, blank);
+        if credits.finished {
+            self.leave_credits();
+        }
+    }
+    /// TheShell->pop of the credits: CreditsMenuShutdown's showShellMap(TRUE) and
+    /// MainMenuInit, without the credits music.
+    fn leave_credits(&mut self) {
+        self.credits = None;
+        self.requests.push(Request::Silence);
+        self.enter_main(false);
+    }
+    /// W3DCreditsMenuDraw: each shown line in its style's font, faded at the screen's
+    /// top and bottom thirds over a black drop shadow; COLUMN's two texts centered on
+    /// the screen's thirds.
+    fn credits_draw(&self, c: &mut Canvas) {
+        let Some(credits) = &self.credits else {
+            return;
+        };
+        let [px, py] = crate::text::pixel();
+        let fonts = credit_fonts(&self.bar);
+        let [width, height] = [
+            (crate::render::WIDTH / px).round() as i32,
+            (crate::render::HEIGHT / py).round() as i32,
+        ];
+        for s in &credits.shown {
+            let line = &credits.lines[s.line];
+            let font = &fonts[credit_font(line.style)];
+            let perc = Credits::fade(s.y, height);
+            let a = (f32::from(s.color[3]) * perc) as u8;
+            let color = scene::rgba([s.color[0], s.color[1], s.color[2], a]);
+            let drop = scene::rgba([0, 0, 0, a]);
+            let y = s.y as f32 * py;
+            let mut draw = |x: i32, text: &str| {
+                c.text_dropped(x as f32 * px, y, font, text, [color, drop]);
+            };
+            match line.style {
+                CreditStyle::Blank => {}
+                CreditStyle::Column => {
+                    let chunk = width / 3;
+                    for (k, text) in [(1, &line.text), (2, &line.second)] {
+                        if !text.is_empty() {
+                            let w = (crate::text::width(font, text) / px).round() as i32;
+                            draw(k * chunk - w / 2, text);
+                        }
+                    }
+                }
+                _ if !line.text.is_empty() => draw(s.x, &line.text),
+                _ => {}
+            }
+        }
+    }
     /// TheShell->pop: the menu's shutdown reverses its fade.
     fn leave_menu(&mut self) {
         if self.leaving.is_some() {
@@ -1946,7 +2054,7 @@ impl Shell {
     /// MainMenuInit's `showShellMap(TRUE)`: every screen but the score screen, which
     /// shows over its own BlankWindow while the finished game is cleared.
     pub fn shows_shell_map(&self) -> bool {
-        !matches!(self.screen, Screen::Score)
+        !matches!(self.screen, Screen::Score | Screen::Credits)
     }
     pub fn show_score(&mut self, result: GameResult) {
         self.screen = Screen::Score;
@@ -2143,6 +2251,7 @@ impl Shell {
             Screen::Main => self.main_update(),
             Screen::Lobby => self.lobby_update(),
             Screen::SaveLoad | Screen::Replays => self.menu_update(),
+            Screen::Credits => self.credits_update(),
             Screen::Score => {
                 // PopupReplayUpdate: "Replay Saved" closes the popup after a second.
                 if let Some(at) = self.replay_popup.as_ref().and_then(|p| p.saved_at)
@@ -2194,6 +2303,7 @@ impl Shell {
                 }
             }
             Screen::Replays => self.layout(&mut c, &skin, REPLAYS),
+            Screen::Credits => self.layout(&mut c, &skin, CREDITS),
         }
         self.handler.draw(&mut c, &skin);
         let skin = self.skin(self.cursor);
@@ -2411,6 +2521,10 @@ impl Shell {
                         );
                     }
                 }
+                true
+            }
+            (CREDITS, "WinTextDraw") => {
+                self.credits_draw(c);
                 true
             }
             (SELECT, "ListboxMap") => {
@@ -2790,7 +2904,7 @@ impl Shell {
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
-            Screen::SaveLoad => &[],
+            Screen::SaveLoad | Screen::Credits => &[],
         };
         for &prefix in prefixes {
             for (i, w) in self.bar.windows.iter().enumerate().rev() {
@@ -3262,11 +3376,30 @@ impl Shell {
             Screen::Lobby => self.leave_lobby(),
             Screen::Score => self.leave_score(),
             Screen::Replays => self.leave_menu(),
+            // CreditsMenuInput's KEY_ESC.
+            Screen::Credits => self.leave_credits(),
             Screen::Main | Screen::SaveLoad => {}
         }
     }
 }
 
+/// Language.ini's CreditsTitleFont, CreditsMinorTitleFont and CreditsNormalFont, grown
+/// with the resolution (`adjustFontSize`).
+fn credit_fonts(bar: &ControlBar) -> [crate::text::Font; 3] {
+    [
+        "CreditsTitleFont",
+        "CreditsMinorTitleFont",
+        "CreditsNormalFont",
+    ]
+    .map(|key| scene::bar_language_font(bar, key, true))
+}
+fn credit_font(style: CreditStyle) -> usize {
+    match style {
+        CreditStyle::Title => 0,
+        CreditStyle::Position => 1,
+        _ => 2,
+    }
+}
 /// `findDrawPositions`: the extent letterboxed into the window, upper left and lower
 /// right.
 fn draw_positions([x, y, w, h]: [f32; 4], extent: [f32; 4]) -> [[f32; 2]; 2] {
