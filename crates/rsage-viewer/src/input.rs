@@ -990,12 +990,25 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
             };
             let rank = [1, 3, 8].get(set).copied().unwrap_or(8);
             let window = format!("GeneralsExpPoints.wnd:ButtonRank{rank}Number{}", slot - 1);
-            let next = button.sciences.iter().find(|s| !core.has_science(local, s));
-            let availability = match next {
-                None => Availability::Done,
+            // The button's state follows its first science; it hides without that
+            // science's root prerequisites.
+            let first = button.sciences.first();
+            if first.is_none_or(|s| !core.has_root_prerequisites(local, s)) {
+                continue;
+            }
+            let availability = match first {
+                Some(s) if core.has_science(local, s) => Availability::Done,
                 Some(s) if core.can_purchase_science(local, s) => Availability::Ready,
-                Some(_) => Availability::Restricted,
+                _ => Availability::Restricted,
             };
+            // The tooltip's TOOLTIP:ScienceCost: of the first science it lacks (else
+            // its last).
+            let shown = button
+                .sciences
+                .iter()
+                .find(|s| !core.has_science(local, s))
+                .or(button.sciences.last());
+            let cost = shown.map(|s| core.science_cost(s));
             let (label, hotkey) =
                 split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
             out.push((
@@ -1006,7 +1019,7 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
                     label,
                     hotkey,
                     availability,
-                    cost: None,
+                    cost,
                     rider: None,
                 },
             ));

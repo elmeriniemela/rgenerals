@@ -509,6 +509,13 @@ pub fn draw(hud: &Hud) -> Canvas {
     if hud.generals {
         promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
     }
+    // The window manager draws the transitions (the ControlBarArrow) over its windows;
+    // the quit menu draws them over itself.
+    if !hud.quit
+        && let Some((handler, _)) = hud.transitions
+    {
+        handler.draw(&mut c, &hud.skin());
+    }
     if let Some(tip) = tooltip {
         build_tooltip(&mut c, hud, &tip);
     } else if let Some(view) = hud.view {
@@ -1323,7 +1330,7 @@ pub fn options(c: &mut Canvas, skin: &Skin, values: &Options) {
 /// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
 pub(crate) struct Tooltip {
     pub name: String,
-    cost: Option<String>,
+    pub cost: Option<String>,
     pub description: String,
 }
 pub(crate) fn slot_tooltip(player: &Playback, slot: &Slot, science: bool) -> Tooltip {
@@ -2002,6 +2009,57 @@ fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         }
     }
 }
+/// `ControlBar`'s general button flash: `m_genStarFlash` and
+/// `m_lastFlashedAtPointValue` (`getStarImage`, `onPlayerRankChanged`,
+/// `onPlayerSciencePurchasePointsChanged`, `showPurchaseScience`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GeneralStar {
+    pub flash: bool,
+    last: i32,
+    /// The local rank level and purchase points seen last client frame.
+    seen: Option<(i32, i32)>,
+}
+impl Default for GeneralStar {
+    fn default() -> Self {
+        Self {
+            flash: true,
+            last: -1,
+            seen: None,
+        }
+    }
+}
+impl GeneralStar {
+    /// One client frame. A rank or point change since the last frame sets the flash
+    /// and asks for the ControlBarArrow transition unless the points fell below the
+    /// last flashed value. Then `getStarImage` stops the flash once the points are
+    /// spent or fell, else remembers them.
+    pub fn update(&mut self, level: i32, points: i32) -> bool {
+        let mut arrow = false;
+        if self.seen.is_some_and(|seen| seen != (level, points)) {
+            arrow = self.last <= points;
+            self.flash = true;
+        }
+        self.seen = Some((level, points));
+        if self.last > points || points <= 0 {
+            self.flash = false;
+        } else {
+            self.last = points;
+        }
+        arrow
+    }
+    /// `showPurchaseScience`.
+    pub fn opened(&mut self) {
+        self.flash = false;
+    }
+    /// The button shows its highlight image over the second half of each logic second.
+    pub fn lit(&self, tick: u32) -> bool {
+        self.flash && tick % 30 > 15
+    }
+}
+/// The local scheme's GenArrow (`ControlBarScheme::init`'s `setArrowImage`).
+pub fn arrow_image(player: &Playback) -> Option<String> {
+    Scheme::of(player)?.image("GenArrow").map(str::to_owned)
+}
 fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     let Some(s) = scheme else { return };
     let player = hud.player;
@@ -2010,8 +2068,13 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
             .generals
             .then(|| s.image("GeneralButtonPushed"))
             .flatten();
+        let enabled = if player.general_star.lit(player.world.tick()) {
+            "GeneralButtonHightlited"
+        } else {
+            "GeneralButtonEnable"
+        };
         let images = [
-            pushed.or(s.image("GeneralButtonEnable")),
+            pushed.or(s.image(enabled)),
             pushed.or(s.image("GeneralButtonHightlited")),
             s.image("GeneralButtonDisabled"),
         ];
@@ -3273,6 +3336,24 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived ControlBar::getStarImage and its notices: the button flashes
+    /// while points stay unspent, stops when they are spent, the panel opens or they
+    /// fall, and a rise asks for the arrow.
+    #[test]
+    fn general_star_flashes_while_points_wait() {
+        let mut star = super::GeneralStar::default();
+        assert!(!star.update(1, 1) && star.flash);
+        assert!(star.lit(16) && !star.lit(15) && !star.lit(30));
+        // Spending the point: a change, but below the last flashed value.
+        assert!(!star.update(1, 0) && !star.flash);
+        // A promotion with new points flashes and asks for the arrow.
+        assert!(star.update(2, 1) && star.flash);
+        star.opened();
+        assert!(!star.lit(16));
+        assert!(!star.update(2, 1) && !star.flash);
+        assert!(star.update(3, 4) && star.flash);
+        assert!(!star.update(3, 3) && !star.flash);
+    }
     /// Source-derived: ProcessAnimateWindowSlideFromRight's entry from a screen width
     /// away (40 a frame, slowing near rest) and its reversed exit, which hides the bar.
     #[test]

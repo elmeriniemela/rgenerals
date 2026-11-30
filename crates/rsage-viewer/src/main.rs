@@ -375,6 +375,9 @@ impl App<'_> {
             Action::Generals => {
                 self.ui("GUIClick");
                 self.generals = !self.generals;
+                if self.generals {
+                    self.player.general_star.opened();
+                }
             }
             Action::Purchase(index) => {
                 let slots = input::purchase_slots(&self.player);
@@ -1415,6 +1418,18 @@ impl ApplicationHandler for App<'_> {
                     self.transition_credit -= 1.0 / 30.0;
                     self.transitions.update(&mut self.windows);
                     self.ui_frame += 1;
+                    // ControlBar::update's getStarImage, after the rank and point
+                    // notices; a rise plays the ControlBarArrow pointing at the button.
+                    let core = self.player.world.core();
+                    if let Some(rank) = self.player.local.and_then(|p| core.rank_of(p)) {
+                        let (level, points) = (rank.level, rank.purchase_points);
+                        if self.player.general_star.update(level, points) && !self.input_disabled()
+                        {
+                            self.windows.arrow = scene::arrow_image(&self.player);
+                            let (bar, w) = (&self.player.control_bar, &mut self.windows);
+                            self.transitions.set_group("ControlBarArrow", false, bar, w);
+                        }
+                    }
                     // ControlBar::update: the shortcut bar slides while any shortcut
                     // power is owned (hasAnyShortcutSpecialPower).
                     let valid = !input::shortcut_slots(&self.player).is_empty();
@@ -3805,6 +3820,46 @@ mod installed_team_preparation {
     /// occluders and SCORE units potential occludees once their safe occlusion frame
     /// (creation plus the 3 s DefaultOcclusionDelay) has come; each player with one
     /// gets a marker color, its player color at half value and half alpha.
+    #[test]
+    fn stock_promotion_buttons_price_and_hide_by_their_first_science() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 10, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [], "messages": [],
+        });
+        let (mut player, _) = super::prepare_value(vfs, scenario, "promotions", false).unwrap();
+        player.single_step();
+        let slots = crate::input::purchase_slots(&player);
+        let core = player.world.core();
+        let paladin = slots
+            .iter()
+            .map(|(_, s)| s)
+            .find(|s| s.button.name == "Command_PurchaseSciencePaladinTank")
+            .unwrap();
+        assert_eq!(paladin.cost, Some(core.science_cost("SCIENCE_PaladinTank")));
+        assert!(paladin.cost.unwrap() > 0);
+        assert_eq!(
+            paladin.availability == rsage_sim::command::Availability::Ready,
+            core.can_purchase_science(1, "SCIENCE_PaladinTank")
+        );
+        // Every shown button's first science has its roots.
+        assert!(
+            slots
+                .iter()
+                .all(|(_, s)| core.has_root_prerequisites(1, &s.button.sciences[0]))
+        );
+        let tip = crate::scene::slot_tooltip(&player, paladin, true);
+        assert!(tip.cost.is_some(), "{}", tip.name);
+    }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
         let Some(profile) = rsage_assets::profile::local() else {

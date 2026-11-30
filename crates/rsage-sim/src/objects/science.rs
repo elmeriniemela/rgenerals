@@ -43,6 +43,22 @@ impl World {
             .get(&player)
             .is_some_and(|r| r.can_purchase(&self.retained.science, science))
     }
+    /// `ScienceStore::playerHasRootPrereqsForScience`: an unknown science has none.
+    pub fn has_root_prerequisites(&self, player: u32, science: &str) -> bool {
+        self.retained
+            .science
+            .sciences
+            .get(science)
+            .is_some_and(|s| s.roots.iter().all(|r| self.has_science(player, r)))
+    }
+    /// `ScienceStore::getSciencePurchaseCost` (zero for an unknown science).
+    pub fn science_cost(&self, science: &str) -> i32 {
+        self.retained
+            .science
+            .sciences
+            .get(science)
+            .map_or(0, |s| s.cost)
+    }
     /// The skirmish AI's AISideInfo SkillSets.
     pub fn set_ai_skill_sets(&mut self, player: u32, sets: Vec<Vec<String>>) {
         self.ai_skills.insert(player, (None, sets));

@@ -1132,7 +1132,7 @@ impl Store {
         };
         let mut rules = rsage_sim::science::Rules::default();
         for block in self.catalog.of_kind("Science") {
-            let prerequisites = block
+            let prerequisites: Vec<String> = block
                 .fields
                 .iter()
                 .rev()
@@ -1141,11 +1141,14 @@ impl Store {
                 .into_iter()
                 .filter(|s: &String| !s.eq_ignore_ascii_case("None"))
                 .collect();
+            let name = block.name().to_owned();
+            let roots = rsage_sim::science::root_sciences(&rules, &name, &prerequisites);
             rules.sciences.insert(
-                block.name().to_owned(),
+                name,
                 rsage_sim::science::Science {
                     prerequisites,
                     cost: int(&block.fields, "SciencePurchasePointCost"),
+                    roots,
                 },
             );
         }

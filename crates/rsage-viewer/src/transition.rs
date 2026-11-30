@@ -15,6 +15,8 @@ pub struct Windows {
     pub hidden: HashMap<String, bool>,
     pub text: HashMap<String, String>,
     pub sounds: Vec<String>,
+    /// `ControlBar::getArrowImage`: the local scheme's GenArrow, for CONTROLBARARROW.
+    pub arrow: Option<String>,
 }
 impl Windows {
     /// `winIsHidden`: the window's own flag (an override, else its WND status).
@@ -45,8 +47,9 @@ enum Style {
     FullFade,
     TextOnFrame,
     CountUp,
-    /// MAINMENUSCALEUP, TYPETEXT, MAINMENUSMALLSCALEDOWN and CONTROLBARARROW: only the
-    /// campaign difficulty menus and the control bar arrow use them; they finish at once.
+    ControlBarArrow,
+    /// MAINMENUSCALEUP, TYPETEXT and MAINMENUSMALLSCALEDOWN: only the campaign
+    /// difficulty menus use them; they finish at once.
     Unported,
 }
 impl Style {
@@ -63,6 +66,7 @@ impl Style {
             "FULLFADE" => Style::FullFade,
             "TEXTONFRAME" => Style::TextOnFrame,
             "COUNTUP" => Style::CountUp,
+            "CONTROLBARARROW" => Style::ControlBarArrow,
             _ => Style::Unported,
         }
     }
@@ -78,10 +82,14 @@ impl Style {
             Style::ScreenFade | Style::CountUp => 30,
             Style::FullFade => 10,
             Style::TextOnFrame => 1,
+            Style::ControlBarArrow => ARROW_END,
             Style::Unported => 0,
         }
     }
 }
+/// CONTROLBARARROWTRANSITION_BEGIN_FADE and _END.
+const ARROW_BEGIN_FADE: i32 = 16;
+const ARROW_END: i32 = 22;
 /// ButtonFlash's frames past its END (`BUTTONFLASHTRANSITION_*`).
 const BF_BACKGROUND_4: i32 = 7;
 const BF_GRADE_IN_1: i32 = 11;
@@ -102,6 +110,9 @@ struct Transition {
     rect: [f32; 4],
     /// MAINMENUMEDIUMSCALEUP's `<name>Medium` window and its rectangle.
     grow: Option<(String, [f32; 4])>,
+    /// CONTROLBARARROW: the arrow image, the general button's rectangle and the y
+    /// step (`m_incrementPos`) in canvas units.
+    arrow: Option<(String, [f32; 4], f32)>,
     /// COUNTUP: the full text, its value, the step and the shown value.
     full_text: String,
     value: i32,
@@ -120,6 +131,7 @@ impl Transition {
             draw_state: -1,
             rect: [0.0; 4],
             grow: None,
+            arrow: None,
             full_text: String::new(),
             value: 0,
             step: 1,
@@ -181,6 +193,25 @@ impl Transition {
             Style::CountUp => {
                 let name = self.window.clone().unwrap_or_default();
                 self.full_text = w.text.get(&name).cloned().unwrap_or_default();
+            }
+            Style::ControlBarArrow => {
+                self.forward = false;
+                self.update(0, w);
+                self.finished = false;
+                self.forward = true;
+                // Down from just above the screen to the general button's top over
+                // BEGIN_FADE frames, centered on the button.
+                let button = crate::scene::bar_window(bar, "ControlBar.wnd:ButtonGeneral");
+                let (Some(button), Some(image)) = (button, w.arrow.clone()) else {
+                    self.finished = true;
+                    return;
+                };
+                let py = crate::text::pixel()[1];
+                let button = rect(button);
+                // m_incrementPos.y is an integer: screenPos.y * (1 / BEGIN_FADE).
+                let step = (button[1] / py / ARROW_BEGIN_FADE as f32).trunc() * py;
+                self.arrow = Some((image, button, step));
+                return;
             }
             _ => {}
         }
@@ -465,6 +496,16 @@ impl Transition {
                     self.finished = true;
                 }
             }
+            Style::ControlBarArrow => {
+                self.draw_state = -1;
+                if !(0..=end).contains(&frame) {
+                    return;
+                }
+                if frame == 0 || frame == end {
+                    self.finished = true;
+                }
+                self.draw_state = frame;
+            }
             Style::Unported => {}
         }
     }
@@ -606,6 +647,33 @@ impl Transition {
                     [0.0, 0.0, crate::render::WIDTH, crate::render::HEIGHT],
                     [0.0, 0.0, 0.0, alpha as f32 / 255.0],
                 );
+            }
+            Style::ControlBarArrow => {
+                let Some((image, [bx, _, bw, _], step)) = &self.arrow else {
+                    return;
+                };
+                if self.draw_state < 0 {
+                    return;
+                }
+                let Some(region) = skin.art(image) else {
+                    return;
+                };
+                // m_pos: centered on the button, its bottom 20 pixels below the top.
+                let [iw, ih] = region.size;
+                let [px, py] = crate::text::pixel();
+                let x = ((bx + bw / 2.0) / px - (iw / 2.0).trunc()).trunc() * px;
+                let y = (20.0 - ih) * py;
+                let s = self.draw_state;
+                let at = |frame: i32| [x, y + step * frame as f32, iw * px, ih * py];
+                if s < ARROW_BEGIN_FADE {
+                    c.image(at(s), region.uv, [1.0; 3]);
+                } else {
+                    let fade = 1.0 / (ARROW_END - ARROW_BEGIN_FADE) as f32;
+                    let alpha = (((1.0 - fade * (s - ARROW_BEGIN_FADE) as f32) * 255.0) as i32)
+                        .min(255) as f32
+                        / 255.0;
+                    c.image_rgba(at(ARROW_BEGIN_FADE - 1), region.uv, [1.0, 1.0, 1.0, alpha]);
+                }
             }
             Style::FullFade => {
                 if self.draw_state < 0 {
@@ -913,6 +981,40 @@ mod tests {
         assert!(shown[6..].iter().all(|&s| s));
         assert_eq!(w.sounds, ["GUIBoarderFadeIn"]);
         assert!(h.finished() && h.current.is_none());
+    }
+
+    /// Source-derived ControlBarArrowTransition: with an arrow image and the general
+    /// button it plays its 22 frames once, stepping down a sixteenth of the button's
+    /// height above the screen each frame before fading.
+    #[test]
+    fn control_bar_arrow_steps_toward_the_general_button_and_finishes() {
+        let ini = "WindowTransition ControlBarArrow\n  Window\n    Style = CONTROLBARARROW\n    FrameDelay = 0\n  END\n  FireOnce = YES\nEND\n";
+        let wnd = "WINDOW\n  WINDOWTYPE = PUSHBUTTON;\n  SCREENRECT = UPPERLEFT: 300 480, BOTTOMRIGHT: 340 520, CREATIONRESOLUTION: 800 600;\n  NAME = \"ControlBar.wnd:ButtonGeneral\";\n  STATUS = ENABLED+IMAGE;\nEND\n";
+        let bar = ControlBar {
+            windows: rsage_assets::wnd::parse(wnd).unwrap(),
+            ..ControlBar::default()
+        };
+        let mut w = Windows::default();
+        let mut h = Handler::parse(ini);
+        // Without an arrow image it finishes at once.
+        h.set_group("ControlBarArrow", false, &bar, &mut w);
+        assert!(h.finished());
+        h.update(&mut w);
+        assert!(h.current.is_none());
+        w.arrow = Some("USLevelUP".into());
+        h.set_group("ControlBarArrow", false, &bar, &mut w);
+        let t = &h.groups[h.current.unwrap()].windows[0];
+        let (_, button, step) = t.arrow.clone().unwrap();
+        let py = crate::text::pixel()[1];
+        assert_eq!(step, (button[1] / py / 16.0).trunc() * py);
+        let mut frames = 0;
+        while !h.finished() {
+            h.update(&mut w);
+            frames += 1;
+        }
+        assert_eq!(frames, 22);
+        h.update(&mut w);
+        assert!(h.current.is_none());
     }
 
     /// Synthetic: setting a group while a non-fire-once one plays reverses it and

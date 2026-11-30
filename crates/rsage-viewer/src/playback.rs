@@ -33,6 +33,8 @@ pub struct Playback {
     pub bar_hidden: bool,
     /// The special power shortcut bar's slide-in (presentation only).
     pub shortcut_slide: crate::scene::Slide,
+    /// The general button's flash (presentation only).
+    pub general_star: crate::scene::GeneralStar,
     /// Drawable color tints (the disabled dark gray; presentation only).
     pub tints: crate::presentation::Tints,
     /// Stealth looks, pulses and heat vision (presentation only).
@@ -94,6 +96,7 @@ impl Playback {
             bar_low: false,
             bar_hidden: false,
             shortcut_slide: Default::default(),
+            general_star: Default::default(),
             tints: Default::default(),
             stealth: Default::default(),
             world: prepared.initial.clone(),

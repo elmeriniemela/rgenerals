@@ -11,6 +11,31 @@ pub struct Science {
     pub prerequisites: Vec<String>,
     /// `SciencePurchasePointCost`; zero means not purchasable.
     pub cost: i32,
+    /// `m_rootSciences`: the prerequisite-free sciences its prerequisites lead to.
+    #[serde(default)]
+    pub roots: Vec<String>,
+}
+
+/// `ScienceInfo::addRootSciences` at parse time: a science without prerequisites is
+/// its own root, else the roots of its prerequisites. Only sciences parsed before it
+/// are found (`findScienceInfo`), so a later-defined prerequisite adds no roots.
+pub fn root_sciences(rules: &Rules, name: &str, prerequisites: &[String]) -> Vec<String> {
+    fn add(rules: &Rules, name: &str, prerequisites: &[String], roots: &mut Vec<String>) {
+        if prerequisites.is_empty() {
+            if !roots.iter().any(|r| r == name) {
+                roots.push(name.to_owned());
+            }
+            return;
+        }
+        for p in prerequisites {
+            if let Some(s) = rules.sciences.get(p) {
+                add(rules, p, &s.prerequisites, roots);
+            }
+        }
+    }
+    let mut roots = vec![];
+    add(rules, name, prerequisites, &mut roots);
+    roots
 }
 /// One `Rank` definition (1-based by position).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -137,6 +162,7 @@ mod tests {
                     Science {
                         prerequisites: vec!["Rank1".into()],
                         cost: 1,
+                        roots: vec![],
                     },
                 ),
                 (
@@ -144,6 +170,7 @@ mod tests {
                     Science {
                         prerequisites: vec!["Tank".into(), "Rank2".into()],
                         cost: 1,
+                        roots: vec![],
                     },
                 ),
                 (
@@ -151,6 +178,7 @@ mod tests {
                     Science {
                         prerequisites: vec![],
                         cost: 0,
+                        roots: vec![],
                     },
                 ),
             ]
@@ -161,6 +189,32 @@ mod tests {
                 rank(300, "Rank3", 3),
             ],
         }
+    }
+    /// Source-derived ScienceInfo::addRootSciences: roots come from the prerequisites
+    /// already parsed, so a later-defined prerequisite contributes none.
+    #[test]
+    fn root_sciences_follow_the_already_parsed_prerequisites() {
+        let mut rules = Rules::default();
+        let add = |rules: &mut Rules, name: &str, prereqs: &[&str]| {
+            let prerequisites: Vec<String> = prereqs.iter().map(|p| p.to_string()).collect();
+            let roots = root_sciences(rules, name, &prerequisites);
+            rules.sciences.insert(
+                name.into(),
+                Science {
+                    prerequisites,
+                    cost: 1,
+                    roots,
+                },
+            );
+        };
+        add(&mut rules, "America", &[]);
+        add(&mut rules, "Rank1", &[]);
+        add(&mut rules, "Tank", &["America", "Rank1"]);
+        add(&mut rules, "Better", &["Tank", "Later"]);
+        add(&mut rules, "Later", &[]);
+        assert_eq!(rules.sciences["America"].roots, ["America"]);
+        assert_eq!(rules.sciences["Tank"].roots, ["America", "Rank1"]);
+        assert_eq!(rules.sciences["Better"].roots, ["America", "Rank1"]);
     }
     #[test]
     fn kills_promote_grant_points_and_purchases_follow_prerequisites() {
