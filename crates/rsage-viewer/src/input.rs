@@ -847,6 +847,26 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
         rider: None,
     })
 }
+/// `evaluateContextUI`'s CB_CONTEXT_OCL_TIMER: an unsold, finished object with an
+/// OCLUpdate, unless it is a garrison without a command set (STRUCTURE_INVENTORY).
+pub fn ocl_timer_context(player: &Playback, id: u32) -> bool {
+    let core = player.world.core();
+    let Some(o) = core.object(id) else {
+        return false;
+    };
+    let command_set = match core.command_set_override(id) {
+        Some(set) => player.control_bar.named_sets.get(set),
+        None => player
+            .control_bar
+            .command_sets
+            .get(&player.templates[o.template].name),
+    }
+    .is_some_and(|set| !set.is_empty());
+    core.ocl_timer(id).is_some()
+        && !o.sold()
+        && !under_construction(player, id)
+        && !(core.garrisonable(id) && !command_set)
+}
 /// The command bar for the selection (`ControlBar::switchToContext`): a structure under
 /// construction offers only its cancel; a group shares OK_FOR_MULTI_SELECT buttons.
 pub fn command_slots(player: &Playback) -> Vec<Slot> {
@@ -855,6 +875,22 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
     let Some(&first) = group.first() else {
         return vec![];
     };
+    // populateOCLTimer: Command_Sell, or Command_SetRallyPoint on an AUTO_RALLYPOINT
+    // tech building; another tech building has no button.
+    if group.len() == 1 && ocl_timer_context(player, first) {
+        let Some(o) = core.object(first) else {
+            return vec![];
+        };
+        let t = &player.templates[o.template];
+        let name = if !t.is_kind_of("TECH_BUILDING") {
+            "Command_Sell"
+        } else if t.is_kind_of("AUTO_RALLYPOINT") {
+            "Command_SetRallyPoint"
+        } else {
+            return vec![];
+        };
+        return slot_of(player, first, 1, name).into_iter().collect();
+    }
     if group.len() == 1 && under_construction(player, first) {
         return vec![Slot {
             slot: 1,

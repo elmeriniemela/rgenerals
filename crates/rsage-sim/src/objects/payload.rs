@@ -1019,7 +1019,21 @@ impl World {
     /// OCLUpdate::setNextCreationFrame.
     fn next_ocl_frame(&mut self, index: usize, (min, max): (u32, u32)) {
         let delay = self.random.logic.int(min as i32, max as i32) as u32;
-        self.objects[index].as_mut().unwrap().next_ocl = self.tick + delay;
+        let o = self.objects[index].as_mut().unwrap();
+        o.ocl_started = self.tick;
+        o.next_ocl = self.tick + delay;
+    }
+    /// The control bar's OCL timer for an object with an OCLUpdate:
+    /// `getRemainingFrames` and `getCountdownPercent` (unsigned frame arithmetic).
+    pub fn ocl_timer(&self, id: u32) -> Option<(u32, f32)> {
+        let o = self.object(id)?;
+        o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::OclUpdate { .. }))
+            .then_some(())?;
+        let remaining = o.next_ocl.wrapping_sub(self.tick);
+        let total = o.next_ocl.wrapping_sub(o.ocl_started);
+        Some((remaining, 1.0 - remaining as f32 / total as f32))
     }
     /// `CrateCollide::onCollide` for crates on the ground and what touches them: each
     /// collide module valid for the first object in contact executes, and one that

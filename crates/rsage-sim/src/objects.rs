@@ -1899,6 +1899,9 @@ pub struct Object {
     unmanned: bool,
     /// OCLUpdate::m_nextCreationFrame.
     next_ocl: u32,
+    /// OCLUpdate::m_timerStartedFrame.
+    #[serde(default)]
+    ocl_started: u32,
     /// OCLUpdate::m_currentPlayerColor while not `m_isFactionNeutral` (the
     /// controlling player stands in for its unique color).
     #[serde(default)]
@@ -3874,6 +3877,7 @@ impl World {
             drone_spotting: false,
             unmanned: false,
             next_ocl: 0,
+            ocl_started: 0,
             ocl_faction: None,
             float_enabled: None,
             stealthed: false,

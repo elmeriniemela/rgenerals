@@ -211,6 +211,8 @@ enum Context {
         queue: bool,
     },
     UnderConstruction(u32),
+    /// CB_CONTEXT_OCL_TIMER: a structure with an OCLUpdate.
+    OclTimer(u32),
     MultiSelect,
 }
 fn context(player: &Playback) -> Context {
@@ -225,6 +227,14 @@ fn context(player: &Playback) -> Context {
                 .is_some_and(|s| s.under_construction)
             {
                 return Context::UnderConstruction(id);
+            }
+            // evaluateContextUI: a sold object shows nothing; a garrison without a
+            // command set keeps its inventory; an OCLUpdate shows its timer.
+            if core.object(id).is_some_and(|o| o.sold()) {
+                return Context::None;
+            }
+            if crate::input::ocl_timer_context(player, id) {
+                return Context::OclTimer(id);
             }
             let queue = !crate::input::queue_rows(player).is_empty();
             Context::Command { id, queue }
@@ -306,6 +316,14 @@ pub fn hit_test(
         Context::UnderConstruction(_) => {
             if window(player, &format!("{BAR}ButtonCancelConstruction"))
                 .is_some_and(|w| inside(cursor, rect(w)))
+            {
+                return Some(Action::Slot(1));
+            }
+        }
+        Context::OclTimer(_) => {
+            if !crate::input::command_slots(player).is_empty()
+                && window(player, &format!("{BAR}OCLTimerSellButton"))
+                    .is_some_and(|w| inside(cursor, rect(w)))
             {
                 return Some(Action::Slot(1));
             }
@@ -488,6 +506,7 @@ pub fn draw(hud: &Hud) -> Canvas {
         match context {
             Context::None => {}
             Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
+            Context::OclTimer(id) => ocl_timer(&mut c, hud, id, &mut tooltip),
             Context::Command { .. } | Context::MultiSelect => {
                 commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
             }
@@ -811,6 +830,30 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
         return;
     }
     match w.kind.as_str() {
+        // W3DGadgetProgressBarDraw: the background box, then GadgetProgressBarSetProgress's
+        // whole percent of the width in the bar colors, lit white along its top and
+        // light gray down its left.
+        "PROGRESSBAR" if !w.has("IMAGE") => {
+            let (back, bar) = (entry(0), entry(4));
+            box_and_border(c, at, back.color, back.border);
+            let progress = (look.value * 100.0) as i32;
+            let [px, py] = crate::text::pixel();
+            let [x, y, width, height] = at;
+            let length = ((width / px).round() as i32 * progress / 100) as f32;
+            if progress != 0 && bar.border[3] > 0 && length > 1.0 {
+                box_and_border(c, [x, y, length * px, height], [0; 4], bar.border);
+            }
+            let fill = length - 2.0;
+            if progress != 0 && bar.color[3] > 0 && fill > 1.0 {
+                let inner = [x + px, y + py, fill * px, height - 2.0 * py];
+                c.fill(inner, rgba(bar.color));
+                c.fill([inner[0], inner[1], inner[2], py], [1.0; 4]);
+                c.fill(
+                    [inner[0], inner[1], px, inner[3]],
+                    rgba([200, 200, 200, 255]),
+                );
+            }
+        }
         "PUSHBUTTON" => {
             let pair = match state {
                 State::Enabled => 0,
@@ -1811,6 +1854,82 @@ fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut O
     }
 }
 
+/// OCLTimerWindow (`populateOCLTimer`, `updateContextOCLTimer`): the sell button (a
+/// rally point button on an AUTO_RALLYPOINT tech building, none on another tech
+/// building) and the minutes and seconds to the next creation over a progress bar.
+/// Both change only when the whole seconds do, so the bar steps once a second.
+fn ocl_timer(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) {
+    let player = hud.player;
+    let core = player.world.core();
+    if let (Some(w), Some(slot)) = (
+        window(player, &format!("{BAR}OCLTimerSellButton")),
+        crate::input::command_slots(player).into_iter().next(),
+    ) {
+        let at = rect(w);
+        cameo(
+            c,
+            hud,
+            at,
+            button_image(player, &slot),
+            slot.availability,
+            border_color(Scheme::of(player).as_ref(), player, &slot.button.name),
+            None,
+        );
+        if hud.hot(at) {
+            *tooltip = Some(slot_tooltip(player, &slot, false));
+        }
+    }
+    let Some((frames, _)) = core.ocl_timer(id) else {
+        return;
+    };
+    let seconds = frames / 30;
+    let (_, percent) = ocl_timer_shown(core, id);
+    if let Some(w) = window(player, &format!("{BAR}OCLTimerProgressBar")) {
+        let look = Look {
+            value: percent,
+            ..Look::default()
+        };
+        draw_window(c, &hud.skin(), w, &look);
+    }
+    if let Some(w) = window(player, &format!("{BAR}OCLTimerStaticText")) {
+        let key = if seconds % 60 < 10 {
+            "controlbar:ocltimerdescwithpadding"
+        } else {
+            "controlbar:ocltimerdesc"
+        };
+        let format = player
+            .control_bar
+            .text
+            .get(key)
+            .map_or("%d:%d", String::as_str);
+        let minutes = seconds / 60;
+        let text = printf(
+            format,
+            &[f64::from(minutes), f64::from(seconds - minutes * 60)],
+        );
+        let look = Look {
+            text: Some(text),
+            ..Look::default()
+        };
+        draw_window(c, &hud.skin(), w, &look);
+    }
+}
+/// The OCL timer's shown seconds and percent: `updateOCLTimerTextDisplay` runs only
+/// when the whole seconds change, so the percent is the one from the frame they
+/// changed (the first with that many, a counting-down timer's `seconds * 30 + 29`).
+fn ocl_timer_shown(core: &rsage_sim::objects::World, id: u32) -> (u32, f32) {
+    let Some((frames, percent)) = core.ocl_timer(id) else {
+        return (0, 0.0);
+    };
+    let seconds = frames / 30;
+    let first = seconds * 30 + 29;
+    if frames >= first || percent >= 1.0 {
+        return (seconds, percent);
+    }
+    // percent = 1 - frames / total, so total = frames / (1 - percent).
+    let total = frames as f32 / (1.0 - percent);
+    (seconds, 1.0 - first as f32 / total)
+}
 /// UnderConstructionWindow: the cancel button and `CONTROLBAR:UnderConstructionDesc`.
 fn under_construction(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) {
     let player = hud.player;
@@ -1865,7 +1984,9 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
     let player = hud.player;
     let core = player.world.core();
     let portrait = match context {
-        Context::Command { id, queue: false } | Context::UnderConstruction(id) => Some(id),
+        Context::Command { id, queue: false }
+        | Context::UnderConstruction(id)
+        | Context::OclTimer(id) => Some(id),
         _ => None,
     };
     let Some(id) = portrait else {
@@ -3497,5 +3618,70 @@ mod tests {
         super::remaining_clock(&mut c, [0.0, 0.0, 50.0, 44.0], 50.0, [0.0; 4]);
         assert_eq!(c.vertices.len(), 4 * 3, "half built: the left half remains");
         assert_eq!(c.vertices[1].position().map(f32::round), [25.0, 44.0]);
+    }
+    /// Source-derived evaluateContextUI, populateOCLTimer and updateContextOCLTimer
+    /// with stock data: a selected Supply Drop Zone shows its OCL timer with a sell
+    /// button, counting down its 120 s MinDelay with a bar that steps once a second; a
+    /// Reinforcement Pad (TECH_BUILDING, AUTO_RALLYPOINT) offers its rally point.
+    #[test]
+    fn stock_ocl_structures_show_their_timer_and_button() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, unit: &str, x: f32| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let select = |tick: u32, id: u32| {
+            serde_json::json!({"tick": tick, "player": 1, "message":
+            {"type": "create_selected_group", "new_group": true, "objects": [id]}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaSupplyDropZone", 1000.0),
+                object(2, "TechReinforcementPad", 1300.0)],
+            "messages": [select(2, 1), select(100, 2)],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let names = |player: &crate::playback::Playback| -> Vec<String> {
+            crate::input::command_slots(player)
+                .into_iter()
+                .map(|s| s.button.name)
+                .collect()
+        };
+        let mut seen = vec![];
+        while player.world.tick() < 95 {
+            player.single_step();
+            if player.world.tick() >= 3 {
+                assert_eq!(super::context(&player), super::Context::OclTimer(1));
+                let (frames, percent) = player.world.core().ocl_timer(1).unwrap();
+                seen.push((
+                    frames,
+                    super::ocl_timer_shown(player.world.core(), 1),
+                    percent,
+                ));
+            }
+        }
+        assert_eq!(names(&player), ["Command_Sell"]);
+        let (frames, (seconds, shown), percent) = *seen.last().unwrap();
+        assert_eq!(seconds, frames / 30);
+        assert!(shown <= percent && shown > 0.0, "{seen:?}");
+        // The shown percent holds within a second and steps when it changes.
+        let steps: Vec<_> = seen.windows(2).filter(|w| w[0].1 != w[1].1).collect();
+        assert!(steps.iter().all(|w| w[0].1.0 != w[1].1.0), "{steps:?}");
+        assert!(!steps.is_empty() && steps.len() <= 4, "{steps:?}");
+        while player.world.tick() < 102 {
+            player.single_step();
+        }
+        assert_eq!(super::context(&player), super::Context::OclTimer(2));
+        assert_eq!(names(&player), ["Command_SetRallyPoint"]);
     }
 }
