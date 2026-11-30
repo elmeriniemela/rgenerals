@@ -79,6 +79,12 @@ pub struct SlowDeath {
     /// NeutronMissileSlowDeathBehavior's enabled blast waves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub neutron: Vec<super::neutron::NeutronWave>,
+    /// NeutronMissileSlowDeathBehavior's ScorchMarkSize.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub neutron_scorch: f32,
+}
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 /// `JetSlowDeathBehaviorModuleData` (delays in frames, `RollRateDelta` and
 /// `FallHowFast` as fractions). FX lists and the death loop sound are client side.

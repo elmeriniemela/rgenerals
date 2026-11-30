@@ -220,9 +220,18 @@ The local-integration
 `stock_patriot_and_crusader_fire_explode_damage_and_kill` finds the Crusader's death
 scorch and the stock texture. The Particle Cannon's beam adds TotalScorchMarks marks over its life, each of
 the beam's current radius times ScorchMarkScalar and a random SCORCH_1..4
-(`ParticleUplinkCannonUpdate::update`, drawn by `particles::special`). Scorches from other
-factions' logic modules (`FirestormDynamicGeometryInfoUpdate`,
-`NeutronMissileSlowDeathUpdate`) are not ported.
+(`ParticleUplinkCannonUpdate::update`, drawn by `particles::special`). Two logic
+modules place a SCORCH_1 through `Notice::Scorch`:
+- A firestorm places one ScorchSize mark when it first turns back.
+- A neutron missile's slow death places one ScorchMarkSize mark at its first blast
+  that damages anything.
+
+The firestorm also starts its ParticleSystem1..16 on the ground, ParticleOffsetZ
+above it, and plays its FXList when InitialDelay ends. Each frame its systems'
+emission radius follows the major radius
+(`particles::tests::stock_firestorm_starts_systems_tracks_radius_and_scorches`;
+the neutron mark is source-derived only). Not ported: the scorch blasts'
+MODELCONDITION_BURNED and the tree shadows they turn off.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
 flip bit and custom edges; Tournament Desert has 4,105 flipped cells (including

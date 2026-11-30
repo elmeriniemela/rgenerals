@@ -192,6 +192,12 @@ impl Particles {
                         },
                     );
                 }
+                // TheGameClient->addScorch.
+                Notice::Scorch {
+                    position,
+                    radius,
+                    kind,
+                } => self.scorches.add(*position, *radius, *kind),
                 Notice::HelicopterCrash { object } => {
                     let Some(o) = scene.core.object(*object) else {
                         continue;

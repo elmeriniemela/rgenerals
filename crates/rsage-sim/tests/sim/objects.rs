@@ -1393,6 +1393,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         heli: None,
         jet: None,
         neutron: vec![],
+        neutron_scorch: 0.0,
         bus: None,
     }
 }

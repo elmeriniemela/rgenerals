@@ -4,7 +4,7 @@
 use super::*;
 
 /// `FirestormDynamicGeometryInfoUpdateModuleData` (frames). The particle systems,
-/// FX list, scorch mark and ParticleOffsetZ are client side.
+/// FX list and ParticleOffsetZ are client side.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirestormData {
@@ -17,6 +17,9 @@ pub struct FirestormData {
     pub damage_delay: f32,
     pub damage: f32,
     pub max_height: f32,
+    /// ScorchSize.
+    #[serde(default)]
+    pub scorch: f32,
 }
 
 /// The update's instance state.
@@ -32,6 +35,11 @@ pub struct Firestorm {
     /// The current geometry (height, major, minor).
     pub geometry: [f32; 3],
     pub last_damage: u32,
+    /// `m_switchedDirections` and `m_scorchPlaced`.
+    #[serde(default)]
+    pub switched: bool,
+    #[serde(default)]
+    pub scorched: bool,
 }
 
 impl Firestorm {
@@ -46,6 +54,8 @@ impl Firestorm {
             to: data.last,
             geometry: [0.0; 3],
             last_damage: 0,
+            switched: false,
+            scorched: false,
         }
     }
     /// `DynamicGeometryInfoUpdate::update`: after InitialDelay the geometry moves
@@ -69,6 +79,7 @@ impl Firestorm {
             if self.reverse {
                 self.active = 0;
                 self.reverse = false;
+                self.switched = true;
                 (self.from, self.to) = (data.last, data.initial);
             } else {
                 self.finished = true;
@@ -78,6 +89,10 @@ impl Firestorm {
 }
 
 impl World {
+    /// The firestorm state of an object with FirestormDynamicGeometryInfoUpdate.
+    pub fn firestorm(&self, id: u32) -> Option<&Firestorm> {
+        self.object(id)?.firestorm.as_ref()
+    }
     /// `FirestormDynamicGeometryInfoUpdate::update`: once started, every
     /// DelayBetweenDamageFrames it deals DamageAmount FLAME damage (BURNED deaths) to
     /// everything within its current bounding circle (FROM_BOUNDINGSPHERE_2D) that is
@@ -91,6 +106,16 @@ impl World {
         state.step(data, &mut geometry);
         state.geometry = geometry;
         let started = state.countdown == 0;
+        // When it first runs backward, TheGameClient->addScorch(SCORCH_1).
+        let scorch = started && state.switched && !state.scorched;
+        if scorch {
+            state.scorched = true;
+            self.notices.push(Notice::Scorch {
+                position,
+                radius: data.scorch,
+                kind: 0,
+            });
+        }
         let scan = started && (now - state.last_damage) as f32 >= data.damage_delay;
         if scan {
             state.last_damage = now;

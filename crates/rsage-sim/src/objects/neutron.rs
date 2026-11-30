@@ -409,6 +409,9 @@ pub struct NeutronWave {
 pub struct NeutronWaves {
     pub activation: u32,
     pub done: u16,
+    /// `m_scorchPlaced`.
+    #[serde(default)]
+    pub scorched: bool,
 }
 
 impl World {
@@ -416,13 +419,14 @@ impl World {
     /// enabled wave whose delay has passed since activation topples and damages
     /// everything within its outer radius (2D) once. Scorch waves only set BURNED
     /// and hide tree shadows, which is presentation.
-    pub(super) fn neutron_waves(&mut self, index: usize, waves: &[NeutronWave]) {
+    pub(super) fn neutron_waves(&mut self, index: usize, waves: &[NeutronWave], scorch: f32) {
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
         let (id, position) = (o.actor.id, o.position);
         let progress = o.neutron_waves.get_or_insert(NeutronWaves {
             activation: now,
             done: 0,
+            scorched: false,
         });
         let (activation, mut done) = (progress.activation, progress.done);
         for (i, wave) in waves.iter().enumerate() {
@@ -430,7 +434,19 @@ impl World {
                 continue;
             }
             done |= 1 << i;
-            self.neutron_wave(id, position, wave);
+            if self.neutron_wave(id, position, wave) {
+                // The first damaging blast places ScorchMarkSize's SCORCH_1 once.
+                let o = self.objects[index].as_mut().unwrap();
+                let w = o.neutron_waves.as_mut().unwrap();
+                if !w.scorched {
+                    w.scorched = true;
+                    self.notices.push(Notice::Scorch {
+                        position,
+                        radius: scorch,
+                        kind: 0,
+                    });
+                }
+            }
         }
         if let Some(o) = self.objects[index].as_mut() {
             o.neutron_waves.as_mut().unwrap().done = done;
@@ -438,13 +454,15 @@ impl World {
     }
     /// `doBlast`: EXPLOSION damage with EXPLODED deaths, full inside the inner radius
     /// and falling off linearly (3D distance) to the outer, never below the minimum.
-    fn neutron_wave(&mut self, id: u32, position: [f32; 3], wave: &NeutronWave) {
+    /// Whether it damaged anything.
+    fn neutron_wave(&mut self, id: u32, position: [f32; 3], wave: &NeutronWave) -> bool {
         if wave.outer == 0.0 {
-            return;
+            return false;
         }
         let Some(partition) = self.partition.as_ref() else {
-            return;
+            return false;
         };
+        let mut damaged = false;
         let others = partition.in_range(position, wave.outer, |other| {
             let o = self.object(other)?;
             let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);
@@ -475,7 +493,9 @@ impl World {
                     crate::damage_types::DamageType::Explosion,
                     "EXPLODED",
                 );
+                damaged = true;
             }
         }
+        damaged
     }
 }

@@ -636,6 +636,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         }),
         heli: None,
         neutron: vec![],
+        neutron_scorch: 0.0,
         bus: None,
     })
 }
@@ -2756,6 +2757,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             }
                         })
                         .collect();
+                    data.neutron_scorch = real(fields, "ScorchMarkSize", 0.0);
                     data
                 },
             },
@@ -2786,6 +2788,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     damage_delay: real(fields, "DelayBetweenDamageFrames", 0.0),
                     damage: real(fields, "DamageAmount", 0.0),
                     max_height: real(fields, "MaxHeightForDamage", 20.0),
+                    scorch: real(fields, "ScorchSize", 0.0),
                 },
             },
             "NeutronMissileUpdate" => ModuleData::NeutronMissile {

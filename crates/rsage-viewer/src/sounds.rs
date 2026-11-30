@@ -696,6 +696,7 @@ impl Triggers {
         let frame = world.tick();
         match notice {
             Notice::HelicopterCrash { .. }
+            | Notice::Scorch { .. }
             | Notice::SpectreStrafe { .. }
             | Notice::ClearScenery { .. }
             | Notice::CaptureFlash { .. }

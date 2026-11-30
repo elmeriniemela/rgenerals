@@ -11,6 +11,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 mod bone_fx;
+mod firestorm;
 mod hits;
 mod models;
 mod ropes;
@@ -589,6 +590,8 @@ pub struct Library {
     pub bone_fx_updates: Vec<bone_fx::Spec>,
     /// Per ThingTemplate index: its W3DProjectileStreamDraw.
     pub stream_draws: Vec<Option<streams::StreamDraw>>,
+    /// Per ThingTemplate index: its FirestormDynamicGeometryInfoUpdate effects.
+    pub firestorms: Vec<Option<firestorm::Spec>>,
     max_particles: usize,
 }
 impl Library {
@@ -956,6 +959,17 @@ impl Library {
                     .unwrap_or_default()
                 };
                 bone_fx::Spec::parse(&module.module.fields, &mut bones)
+            })
+            .collect();
+        lib.firestorms = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let m = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "FirestormDynamicGeometryInfoUpdate")?;
+                Some(firestorm::Spec::parse(&m.module.fields))
             })
             .collect();
         lib.stream_draws = templates
@@ -1689,6 +1703,8 @@ pub struct Particles {
     bone_fx: HashMap<u32, bone_fx::State>,
     /// Per stream object: the frame each of its lines was made.
     stream_starts: HashMap<u32, Vec<u32>>,
+    /// Per firestorm object: its running particle systems (`m_myParticleSystemID`).
+    firestorms: HashMap<u32, Vec<u32>>,
     /// Combat drop ropes by Chinook and rope index.
     ropes: Vec<((u32, usize), ropes::Rope)>,
     /// This frame's projectile stream and rope lines.
@@ -1720,6 +1736,7 @@ impl Particles {
             bone_systems: HashMap::new(),
             bone_fx: HashMap::new(),
             stream_starts: HashMap::new(),
+            firestorms: HashMap::new(),
             ropes: vec![],
             lines: vec![],
             models: Default::default(),
@@ -1741,6 +1758,7 @@ impl Particles {
         self.bone_systems.clear();
         self.bone_fx.clear();
         self.stream_starts.clear();
+        self.firestorms.clear();
         self.ropes.clear();
         self.lines.clear();
         self.vehicles.clear();
@@ -2045,6 +2063,7 @@ impl Particles {
         self.lines.clear();
         self.stream_frame(scene);
         self.rope_frame(scene);
+        self.firestorm_frame(scene);
         if !self.models.active {
             self.bone_particles(scene);
         }
@@ -3765,6 +3784,62 @@ mod tests {
             }
         }
         assert!(longest >= 3, "{longest}");
+    }
+    /// Stock data with source-derived FirestormDynamicGeometryInfoUpdate: after
+    /// InitialDelay (24 frames) FirestormSmall starts FireStormMain and its ring on
+    /// the ground. Their cylinder radius follows the firestorm's growing major
+    /// radius, and when it first turns back (ReverseAtTransitionTime) the logic
+    /// places one ScorchSize (100) SCORCH_1 mark at it.
+    #[test]
+    fn stock_firestorm_starts_systems_tracks_radius_and_scorches() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "FirestormSmall", "position": [500.0, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut started = None;
+        let mut radii = vec![];
+        for _ in 0..170 {
+            player.single_step();
+            let core = player.world.core();
+            let ps = player.particles.as_ref().unwrap();
+            let Some(systems) = ps.firestorms.get(&1) else {
+                assert!(core.firestorm(1).is_none_or(|f| !f.started));
+                continue;
+            };
+            started.get_or_insert(core.tick());
+            assert_eq!(systems.len(), 2);
+            let f = core.firestorm(1).unwrap();
+            for &id in systems {
+                let s = &ps.systems[ps.index(id).unwrap()];
+                assert!(["FireStormMain", "FireStormMainRing"].contains(&s.template.name.as_str()));
+                assert_eq!(s.volume[0], f.geometry[1]);
+            }
+            radii.push(f.geometry[1]);
+        }
+        // The update first runs the frame after creation, then counts 24 frames.
+        assert_eq!(started, Some(25), "InitialDelay 800 ms");
+        let peak = radii.iter().copied().fold(0.0, f32::max);
+        assert!((peak - 90.0).abs() < 1.0, "FinalMajorRadius: {peak}");
+        assert!(radii.last().unwrap() < &peak, "then it shrinks");
+        let marks = &player.particles.as_ref().unwrap().scorches.marks;
+        let firestorm: Vec<_> = marks.iter().filter(|m| m.radius == 100.0).collect();
+        assert_eq!(firestorm.len(), 1, "{marks:?}");
+        assert_eq!(firestorm[0].kind, 0);
     }
 
     /// Local integration: weapons fired by name play their FireFX. A poison field's

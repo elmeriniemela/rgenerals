@@ -2201,6 +2201,13 @@ pub enum Notice {
     },
     /// HelicopterSlowDeathBehavior::beginSlowDeath attaches its crash trail.
     HelicopterCrash { object: u32 },
+    /// `TheGameClient->addScorch` from a logic module (the firestorm turning back,
+    /// the neutron missile's first damaging blast): SCORCH_1..4 as 0..3.
+    Scorch {
+        position: [f32; 3],
+        radius: f32,
+        kind: i32,
+    },
     /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
     SpectreStrafe { object: u32, position: [f32; 3] },
     /// ProductionUpdate brought a unit out; `first` is the first object of its queue
@@ -8826,7 +8833,7 @@ impl World {
             return self.update_jet_death(index, jet);
         }
         if !data.neutron.is_empty() {
-            self.neutron_waves(index, &data.neutron);
+            self.neutron_waves(index, &data.neutron, data.neutron_scorch);
         }
         destroy
     }
