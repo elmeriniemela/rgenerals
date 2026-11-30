@@ -474,8 +474,8 @@ height does not change with the stage.
 | GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window. While purchase points wait unspent since the last rank or point change (and the window has not opened), the button shows its highlight over the second half of each logic second. A change that does not lower the points plays the ControlBarArrow transition: the scheme's GenArrow drops toward the button over 16 frames and fades over 6 | `W3DCommandBarGenExpDraw`, `ControlBar::getStarImage`, `onPlayerSciencePurchasePointsChanged`, `ControlBarArrowTransition` |
 | GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions. Each button's state follows its first science, and it hides without that science's root prerequisites (`playerHasRootPrereqsForScience`, roots from the sciences parsed before it). A hovered button's tooltip shows the first science it lacks (else its last) by its Science `DisplayName`, `Description` and `TOOLTIP:ScienceCost` | `populatePurchaseScience`, `populateBuildTooltipLayout`, `ScienceStore::getNameAndDescription` |
 | GenPowersShortcutBar | While the player owns a ShortcutPower module: `SpecialPowerShortcutCommandSet`'s first `SpecialPowerShortcutButtonCount` buttons whose upgrade, source object and RequiredScience the player has, filling ButtonCommand1 upward on their SATraySmall trays; the most ready source fires it (a disabled one last), recharging ones show the inverse clock and more than one ready source its count; the image and text come from the purchase button of the last owned science in its `Science` list. The bar slides in from a screen width to the right (`animateSpecialPowerShortcut`, ProcessAnimateWindowSlideFromRight: 40 pixels a client frame, slowing by 0.67 within 80 of rest) when it becomes valid or the control bar is shown again, and slides out once no shortcut power is left; `scene::tests::shortcut_bar_slides_in_and_out` checks the steps. The USA set has no SELECT_ALL_UNITS_OF_TYPE button | `populateSpecialPowerShortcut`, `updateSpecialPowerShortcut`, `findMostReadyShortcutSpecialPowerOfType` |
-| ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
-| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse`, and a playable owner's name on a second line in a skirmish. It appears after the cursor stands still for TooltipDelayTime (800 ms), on half the owner's house color (map players keep TooltipBackgroundColor). Its text sweeps out over TooltipFillTime (250 ms) under a 15-pixel TooltipHighlightColor band | `InGameUI` mouse-over, `Mouse::createStreamMessages`, `Mouse::drawTooltip` |
+| ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels. It shows at once: the buttons' TOOLTIPDELAY is at most 100 ms, and `showBuildTooltipLayout`'s slide animation is compiled off (`useAnimation`). With a selection and a description, `canMakeUnit` refusals add the TOOLTIP no-money, queue-full, parking-full or maxed line; an upgrade not in production adds queue full or no money. Unit and structure buttons add `CONTROLBAR:Requirements` naming each missing prerequisite (an `Object` OR chain by its last two names, a missing science as the General's Promotion); upgrade buttons show PurchasedLabel or ConflictingLabel instead of their description, without cost | `populateBuildTooltipLayout` |
+| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse`, and a playable owner's name on a second line in a skirmish. It appears after the cursor stands still for TooltipDelayTime (800 ms), on half the owner's house color (map players keep TooltipBackgroundColor). Neutrals and enemies see a disguise's name, owner and color, as they see its model and house color Its text sweeps out over TooltipFillTime (250 ms) under a 15-pixel TooltipHighlightColor band | `InGameUI` mouse-over, `Mouse::createStreamMessages`, `Mouse::drawTooltip` |
 
 `MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
 DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are
@@ -535,11 +535,11 @@ inside LeftHUD's one-pixel frame, with black bars and gray separators
 
 Clicks follow `localPixelToRadar`. Radar boundaries:
 
-- Blips take the owner's house color; map players stay gray.
+- Blips take the owner's house color, or for neutrals and enemies a disguise's player's;
+  map players stay gray.
 - `Radar::forceOn` shows the radar without a radar building after the local player's
   defeat, for an observer, and after RADAR_FORCE_ENABLE until RADAR_REVERT_TO_NORMAL.
-  Bridges, beacon pulses, radar hiding scripts and the disguise color are not
-  ported. Radar events come from the sound triggers' call sites ([Audio](#audio)),
+  Bridges, beacon pulses and radar hiding scripts are not ported. Radar events come from the sound triggers' call sites ([Audio](#audio)),
   including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
   BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color
   less three quarters (`createPlayerEvent`). Not reached in a USA skirmish: beacon
@@ -589,7 +589,7 @@ clear cells, and fade over the last second before they expire. Synthetic evidenc
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 beacon button only draws; script-disabled and script-hidden sciences; the mouse
-tooltip's disguise, garrison-owner and night colors; military subtitles, popup
+tooltip's garrison-owner and night colors; military subtitles, popup
 messages, named timers, observer and OCL-timer windows, the scroll-speed and video
 options and chat are not ported ([Game shell](#game-shell) for the menus).
 `Drawable::drawIconUI` draws,

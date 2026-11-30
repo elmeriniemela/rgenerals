@@ -499,8 +499,9 @@ change sets it to 1 for the detected looks and 0 otherwise, and it fades ×0.8 a
 until it drops to 0 at 0.001. An enemy sees a detected unit only as that pass, without
 its shadow, until the pass fades out (local integration
 `stock_detected_pathfinder_pulses_for_its_owner_and_glows_for_the_enemy`). A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
-takes the vehicle's template (or its disguise) and stealths; other players see that model instead
-of nothing. Coming within RevealDistanceFromTarget of its victim, or any detection or
+takes the vehicle's template and player (or its disguise's) and stealths; neutrals and
+enemies see that model in that player's color instead of nothing (local integration
+`stock_disguised_bomb_truck_passes_for_the_copied_players_humvee`). Coming within RevealDistanceFromTarget of its victim, or any detection or
 markAsDetected, drops the disguise and its stealth. A STEALTHED unit (detected or not)
 without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
 container whose passengers may fire (`getNextMoodTarget`;

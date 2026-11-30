@@ -137,14 +137,24 @@ impl World {
     pub fn disguised_as(&self, id: u32) -> Option<usize> {
         self.object(id)?.disguise
     }
-    /// `disguiseAsObject`: the target's template (or its own disguise), stealth on.
+    /// The player a disguised object passes for (`getDisguisedPlayerIndex`).
+    pub fn disguised_player(&self, id: u32) -> Option<u32> {
+        let o = self.object(id)?;
+        o.disguise.and(o.disguise_player)
+    }
+    /// `disguiseAsObject`: the target's template and player (or its own disguise's),
+    /// stealth on.
     pub(super) fn disguise_as(&mut self, index: usize, target: u32) {
         let Some(t) = self.object(target) else {
             return;
         };
-        let template = t.disguise.unwrap_or(t.template);
+        let (template, owner) = match t.disguise {
+            Some(d) => (d, t.disguise_player.unwrap_or(t.actor.player)),
+            None => (t.template, t.actor.player),
+        };
         let o = self.objects[index].as_mut().unwrap();
         o.disguise = Some(template);
+        o.disguise_player = Some(owner);
         o.disguise_enabled = true;
         self.enable_stealth(index);
     }
@@ -153,6 +163,7 @@ impl World {
     pub(super) fn reveal_disguise(&mut self, index: usize) {
         let o = self.objects[index].as_mut().unwrap();
         if o.disguise.take().is_some() {
+            o.disguise_player = None;
             o.disguise_enabled = false;
             o.stealthed = false;
         }

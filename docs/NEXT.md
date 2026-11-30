@@ -1,26 +1,26 @@
-# Next: the build tooltip's wait and animation
+# Next: the control bar's OCL timer
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
-sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. The
-control bar's build tooltip (ControlBarPopupDescription, [VIEWER](VIEWER.md)) appears
-as soon as a button is hovered. The original waits for the button's tooltip delay
-(`showBuildTooltipLayout`) and animates the layout in and out with its
-AnimateWindowManager. Fix new play-test reports first, tracing the original call sites
-(D32 in [DECISIONS](DECISIONS.md)).
+sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
+Selecting a structure with an OCLUpdate (the USA Supply Drop Zone, the Reinforcement
+Pad tech building) shows its command set in the viewer ([VIEWER](VIEWER.md)). The
+original switches to CB_CONTEXT_OCL_TIMER instead. That shows the time to the next
+drop as text and a progress bar, with a sell button (a rally point button on an
+AUTO_RALLYPOINT tech building). Fix new play-test reports first, tracing the original
+call sites (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Hovering command, queue, promotion and shortcut buttons shows and hides the build
-  tooltip with the original's timing and animation.
+- A selected Supply Drop Zone or Reinforcement Pad shows the original's OCL timer
+  window, counting down to its next delivery.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
-- The ControlBarPopupDescription row and the boundaries in [VIEWER](VIEWER.md),
-  `build_tooltip` in `crates/rsage-viewer/src/scene.rs`, and the original
-  `ControlBarPopupDescription.cpp` (`showBuildTooltipLayout`,
-  `ControlBarPopupDescriptionUpdateFunc`) and `AnimateWindowManager.cpp` via
+- The control bar contexts in [VIEWER](VIEWER.md), `context` in
+  `crates/rsage-viewer/src/scene.rs`, the sim's OCLUpdate, and the original
+  `ControlBarOCLTimer.cpp`, `ControlBar::evaluateContextUI` and `OCLUpdate.cpp` via
   [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance

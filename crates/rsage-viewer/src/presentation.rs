@@ -462,6 +462,24 @@ pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
     let factor = player.control_bar.selection_flash_saturation;
     house.map(|c| (c * factor - factor * 0.5) * scale)
 }
+/// Whether the local player sees `o`'s disguise: neutrals and enemies of its owner
+/// while still active (`changeVisualDisguise`, InGameUI's mouse-over).
+pub fn sees_disguise(player: &Playback, o: &rsage_sim::objects::Object) -> bool {
+    let core = player.world.core();
+    core.disguised_as(o.actor.id).is_some()
+        && player.local.is_some_and(|l| {
+            !core.player_defeated(l)
+                && core.player_relationship(o.actor.player, l)
+                    != rsage_sim::players::Relationship::Allies
+        })
+}
+/// The player whose color and name `o` shows the local player: a seen disguise's.
+pub fn apparent_owner(player: &Playback, o: &rsage_sim::objects::Object) -> u32 {
+    sees_disguise(player, o)
+        .then(|| player.world.core().disguised_player(o.actor.id))
+        .flatten()
+        .unwrap_or(o.actor.player)
+}
 /// The owner's resolved lobby color, falling back to local blue/opposed red for
 /// scenarios without a lobby; map players keep their materials.
 pub fn house(player: &Playback, owner: u32) -> [f32; 3] {
@@ -646,6 +664,52 @@ mod tint_tests {
                 .all(|l| l[0] == 0.0 && l[1] > 0.03 && l[2] == 1.0),
             "{late:?}"
         );
+    }
+    /// Local integration of StealthUpdate::disguiseAsObject and changeVisualDisguise: a
+    /// Bomb Truck disguised as player 2's Humvee shows player 2 the Humvee in player 2's
+    /// color; its owner keeps seeing the truck in its own color.
+    #[test]
+    fn stock_disguised_bomb_truck_passes_for_the_copied_players_humvee() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 800.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAVehicleBombTruck", 1150.0),
+                object(2, 2, "AmericaVehicleHumvee", 1400.0)],
+            "messages": [
+                message(1, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [1]})),
+                message(2, serde_json::json!({"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        while player.world.tick() < 150 {
+            player.single_step();
+        }
+        let truck = player.world.core().object(1).unwrap().clone();
+        assert_eq!(player.world.core().disguised_player(1), Some(2));
+        player.local = Some(2);
+        assert!(sees_disguise(&player, &truck));
+        assert_eq!(apparent_owner(&player, &truck), 2);
+        assert!(crate::terrain::model_key(&player, &truck).starts_with("AmericaVehicleHumvee"));
+        player.local = Some(1);
+        assert!(!sees_disguise(&player, &truck));
+        assert_eq!(apparent_owner(&player, &truck), 1);
+        assert!(crate::terrain::model_key(&player, &truck).starts_with("GLAVehicleBombTruck"));
     }
     /// Synthetic: a translucent object and a heat-only one gain copies and skip their
     /// own draw; an opaque one with a heat pass keeps it.

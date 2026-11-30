@@ -901,12 +901,12 @@ pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPa
     Some((points, nodes))
 }
 pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
-    // Other players see a disguised object as its disguise.
+    // Neutrals and enemies see a disguised object as its disguise.
     let template = player
         .world
         .core()
         .disguised_as(o.actor.id)
-        .filter(|_| player.local.is_some_and(|l| l != o.actor.player))
+        .filter(|_| crate::presentation::sees_disguise(player, o))
         .unwrap_or(o.template);
     let name = &player.templates[template].name;
     match o.debris_model() {
@@ -1432,7 +1432,10 @@ impl View {
                     max_health: 1.0,
                     sink: 0.0,
                     color: [1.0; 3],
-                    house: crate::presentation::house(player, o.actor.player),
+                    house: crate::presentation::house(
+                        player,
+                        crate::presentation::apparent_owner(player, o),
+                    ),
                 });
             snapshot.draws = self.capture_draws(player, o, &snapshot);
             snapshot
@@ -1544,7 +1547,10 @@ impl View {
             max_health: player.world.max_health(actor.id),
             sink,
             color,
-            house: crate::presentation::house(player, actor.player),
+            house: crate::presentation::house(
+                player,
+                crate::presentation::apparent_owner(player, o),
+            ),
         })
     }
     /// Clone the active render objects, including unlimited sub-object visibility.

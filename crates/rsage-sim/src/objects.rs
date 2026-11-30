@@ -1867,6 +1867,9 @@ pub struct Object {
     scuttle_at: Option<u32>,
     /// StealthUpdate `m_disguiseAsTemplate` and `m_enabled` of a disguiser.
     disguise: Option<usize>,
+    /// `m_disguiseAsPlayerIndex`: whose unit the disguise copies.
+    #[serde(default)]
+    disguise_player: Option<u32>,
     disguise_enabled: bool,
     /// TransportContain `m_payloadCreated`.
     payload_created: bool,
@@ -3822,6 +3825,7 @@ impl World {
             assault: Default::default(),
             payload_created: false,
             disguise: None,
+            disguise_player: None,
             disguise_enabled: false,
             scuttle_at: None,
             booby_trapped: false,

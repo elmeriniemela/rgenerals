@@ -2511,7 +2511,13 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
         return;
     };
     let Some(o) = core.object(id) else { return };
-    let template = &player.templates[o.template].name;
+    // Neutrals and enemies see a disguise's name, owner and color.
+    let template = core
+        .disguised_as(id)
+        .filter(|_| crate::presentation::sees_disguise(player, o))
+        .unwrap_or(o.template);
+    let owner = crate::presentation::apparent_owner(player, o);
+    let template = &player.templates[template].name;
     let Some(name) = player
         .control_bar
         .names
@@ -2527,7 +2533,7 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
         text += &printf(format, &[cash as f64]);
     }
     let core = player.world.core();
-    if let Some(owner) = player_name(core, &player.control_bar, o.actor.player) {
+    if let Some(owner) = player_name(core, &player.control_bar, owner) {
         text = format!("{text}\n{owner}");
     }
     // Mouse::drawTooltip in window pixels: the text wrapped at 120, 20 right of the
@@ -2553,7 +2559,7 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     }
     // UseTooltipAltBackColor with AdjustTooltipAltColor: half the owner's indicator
     // color, at TooltipBackgroundColor's alpha.
-    let house = crate::presentation::house(player, o.actor.player);
+    let house = crate::presentation::house(player, owner);
     let back = if house == crate::ghost::NO_HOUSE {
         TIP_BACK
     } else {
@@ -3206,11 +3212,13 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
             };
             alpha = f32::from(a as i32 as u8) / 255.0;
         }
-        // Radar::addObject: the controlling player's color (map players keep gray).
-        let [red, green, blue] = if o.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
+        // Radar::addObject: the controlling player's color, or for neutrals and
+        // enemies a disguise's player's (map players keep gray).
+        let owner = crate::presentation::apparent_owner(player, o);
+        let [red, green, blue] = if owner >= rsage_sim::objects::MAP_PLAYER_BASE {
             [0.7, 0.7, 0.7]
         } else {
-            crate::presentation::house(player, o.actor.player)
+            crate::presentation::house(player, owner)
         };
         let key = (local, priority, std::cmp::Reverse(id));
         blips.push((
