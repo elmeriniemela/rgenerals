@@ -66,11 +66,21 @@ or VEHICLE only) reach the turret only by their own scans, and a turret hacked o
 EMP'd itself cannot attack (`Object::isAbleToAttack`; `combat::subdued_patriot_stops_firing`
 covers the SUBDUED part of that check).
 
-Not ported: creation during `onObjectCreated` rather than the first update, the
-carrier's body damage state copied to the turret (`onBodyDamageStateChange`) and the
-stealth grant to the turret of a stealthed carrier. The China
-Battle Bunker's nested container requires command redirection and reports
-`contain: OverlordContain redirection is not ported` when reached. Point-defense
+Short of rubble, the carrier's body damage state passes to its lone rider
+(`onBodyDamageStateChange` through `ActiveBody::setDamageState`, one below the
+state's threshold health), so the turret looks as damaged as the tank. A carried
+portable structure with its own contain, the China Battle Bunker, takes the
+carrier's contain queries (`getRedirectedContain`). Riders ordered into the
+Overlord enter the bunker, and the Overlord's capacity, pips and exit buttons are
+the bunker's. Evacuating the Overlord empties the bunker. The bunker's infantry fire
+when the Overlord's PassengersAllowedToFire allows it and the Overlord is not
+contained (TransportContain asks its Overlord or Helix carrier). An Overlord
+without a bunker shows no pips. When the Overlord dies its bunker is killed, and the
+bunker's own onDie hurts and frees its riders. Evidence:
+`transport::overlord_battle_bunker_takes_the_overlords_riders`. Not ported:
+creation during `onObjectCreated` rather than the first update, the stealth grant
+to the turret of a stealthed carrier, and `onCapture` handing the rider to the new
+owner. Point-defense
 lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).
 
 ## Helix

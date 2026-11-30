@@ -201,16 +201,20 @@ impl World {
             _ => None,
         })
     }
-    /// `getContainMax`: the transport's slot capacity.
+    /// `getContainMax`: the transport's slot capacity (an Overlord's bunker's).
     pub fn contain_max(&self, id: u32) -> Option<i32> {
+        let id = self.redirected_contain(id).unwrap_or(id);
         Some(self.transport_data(self.index(id)?)?.slots)
     }
     /// `ContainModuleInterface::getContainerPipsToShow` for `Drawable::drawContained`:
     /// (getContainMax, getContainCount + getExtraSlotsInUse, the INFANTRY riders).
-    /// RiderChangeContain shows none.
+    /// RiderChangeContain shows none, and an Overlord only its bunker's.
     pub fn container_pips(&self, id: u32) -> Option<(i32, i32, i32)> {
         let o = self.object(id)?;
         let data = Self::transport_data_of(o)?;
+        if data.overlord.is_some() {
+            return self.container_pips(self.redirected_contain(id)?);
+        }
         if !data.rider_change.is_empty() {
             return None;
         }
@@ -229,11 +233,44 @@ impl World {
             infantry,
         ))
     }
-    /// The riders of a container, in contain-list order.
+    /// The riders of a container, in contain-list order (`getContainedItemsList`).
     pub fn riders(&self, id: u32) -> Vec<u32> {
-        self.object(self.tunnel_primary(id))
+        self.object(self.contain_owner(id))
             .and_then(|o| o.contain.as_ref())
             .map_or(vec![], |c| c.riders.clone())
+    }
+    /// `OverlordContain::getRedirectedContain`: a living Overlord whose first rider is
+    /// a portable structure with a contain of its own (the Battle Bunker) passes its
+    /// contain queries to that rider. `onDie` deactivates it.
+    pub(super) fn redirected_contain(&self, id: u32) -> Option<u32> {
+        let o = self.object(id)?;
+        if Self::effectively_dead(o) {
+            return None;
+        }
+        self.overlord_bunker(id)
+    }
+    /// An Overlord's first rider when it is a portable structure with a contain.
+    fn overlord_bunker(&self, id: u32) -> Option<u32> {
+        let o = self.object(id)?;
+        Self::transport_data_of(o)?.overlord.as_ref()?;
+        let rider = *o.contain.as_ref()?.riders.first()?;
+        let r = self.object(rider)?;
+        (self.templates[r.template].is_kind_of("PORTABLE_STRUCTURE")
+            && Self::transport_data_of(r).is_some())
+        .then_some(rider)
+    }
+    /// The container whose contain list answers for `id`: an Overlord's bunker, a
+    /// tunnel network's primary tunnel, else itself.
+    fn contain_owner(&self, id: u32) -> u32 {
+        self.redirected_contain(id)
+            .unwrap_or_else(|| self.tunnel_primary(id))
+    }
+    /// The container `rider` leaves when told to leave `container`: the redirected
+    /// bunker it rides in, else `container`.
+    fn exited_container(&self, container: u32, rider: u32) -> u32 {
+        self.redirected_contain(container)
+            .filter(|&b| self.contained_by(rider) == Some(b))
+            .unwrap_or(container)
     }
     /// The player's TunnelTracker lives on their first living built tunnel; any other
     /// container is its own.
@@ -552,6 +589,7 @@ impl World {
         rider: u32,
         check_capacity: bool,
     ) -> bool {
+        let container = self.redirected_contain(container).unwrap_or(container);
         let (Some(c), Some(r)) = (self.object(container), self.object(rider)) else {
             return false;
         };
@@ -702,6 +740,10 @@ impl World {
         if self.would_like_to_collide(id, t) {
             return true;
         }
+        // An Overlord's contain answers through its bunker.
+        let target = self.redirected_contain(target).unwrap_or(target);
+        let t = self.object(target).unwrap();
+        let tt = &self.templates[t.template];
         let Some(data) = self.transport_data(self.index(target).unwrap()) else {
             return false;
         };
@@ -735,6 +777,7 @@ impl World {
     }
     /// `TransportContain::reserveDoorForExit` after `isExitBusy`.
     pub(super) fn exit_door(&self, id: u32, container: u32) -> Option<ai::ExitDoor> {
+        let container = self.exited_container(container, id);
         let c = self.object(container)?;
         let data = self.transport_data(self.index(container)?)?;
         // OpenContain's door; a tunnel's riders are listed on the primary tunnel.
@@ -786,7 +829,7 @@ impl World {
     /// `OpenContain::addToContain` with `TransportContain::onContaining` and
     /// `Object::onContainedBy`.
     pub(super) fn add_to_contain(&mut self, container: u32, rider: u32) {
-        let container = self.tunnel_primary(container);
+        let container = self.contain_owner(container);
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
         };
@@ -1041,6 +1084,7 @@ impl World {
     }
     /// `OpenContain::exitObjectViaDoor` (DOOR_1).
     pub(super) fn exit_via_door(&mut self, container: u32, rider: u32) {
+        let container = self.exited_container(container, rider);
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
         };
@@ -1199,11 +1243,15 @@ impl World {
             || self.is_able_to_attack(o)
     }
     pub(super) fn passenger_may_fire(&self, rider: u32) -> bool {
-        let Some(r) = self.object(rider) else {
+        let Some(container) = self.object(rider).map(|r| r.contained_by) else {
             return false;
         };
-        let Some(container) = r.contained_by else {
-            return true;
+        container.is_none_or(|c| self.passenger_may_fire_in(c, rider))
+    }
+    /// `isPassengerAllowedToFire(rider)` of `container`'s contain.
+    fn passenger_may_fire_in(&self, container: u32, rider: u32) -> bool {
+        let Some(r) = self.object(rider) else {
+            return false;
         };
         let Some(ci) = self.index(container) else {
             return false;
@@ -1242,9 +1290,20 @@ impl World {
                 && c.contained_by.is_none()
                 && (data.passengers_fire || c.passengers_fire_upgrade);
         }
-        self.templates[r.template].is_kind_of("INFANTRY")
-            && (data.passengers_fire || c.passengers_fire_upgrade)
-            && c.contained_by.is_none()
+        if !self.templates[r.template].is_kind_of("INFANTRY") {
+            return false;
+        }
+        // TransportContain::isPassengerAllowedToFire: a bunker riding an Overlord or a
+        // Helix asks its carrier.
+        if let Some(carrier) = c.contained_by
+            && self
+                .object(carrier)
+                .and_then(Self::transport_data_of)
+                .is_some_and(|d| d.overlord.is_some() || d.helix)
+        {
+            return self.passenger_may_fire_in(carrier, rider);
+        }
+        (data.passengers_fire || c.passengers_fire_upgrade) && c.contained_by.is_none()
     }
     /// `OpenContain::redeployOccupants`: riders, last first, take the next fire
     /// point (cycling), or the container's position without fire points.
@@ -1325,8 +1384,8 @@ impl World {
             .is_some_and(|c| self.enclosing_container_for(c, id))
     }
     /// `OverlordContain::onContaining`: a portable structure gives its experience to
-    /// the carrier. Redirecting the carrier's contain to a rider's own contain (the
-    /// Battle Bunker) is not ported.
+    /// the carrier, and one with its own contain (the Battle Bunker) takes the
+    /// carrier's contain queries from then on (`redirected_contain`).
     fn overlord_on_containing(&mut self, ci: usize, ri: usize) {
         let Some(overlord) = self.transport_data(ci).and_then(|d| d.overlord) else {
             return;
@@ -1336,14 +1395,7 @@ impl World {
         if !t.is_kind_of("PORTABLE_STRUCTURE") {
             return;
         }
-        let container = Self::transport_data_of(r).is_some();
         let carrier = self.objects[ci].as_ref().unwrap().actor.id;
-        if container {
-            self.boundary(
-                carrier,
-                "contain: OverlordContain redirection is not ported",
-            );
-        }
         if overlord.experience_sink {
             self.objects[ri].as_mut().unwrap().experience_sink = Some(carrier);
         }
@@ -1357,6 +1409,13 @@ impl World {
         if data.tunnel.is_some() {
             self.tunnel_destroyed(index);
             return;
+        }
+        // OverlordContain::onDie: deactivate the redirection and kill the bunker,
+        // whose own onDie hurts and frees its riders.
+        if data.overlord.is_some()
+            && let Some(bunker) = self.overlord_bunker(id)
+        {
+            self.kill_object(bunker);
         }
         // HelixContain::onDie: the portable structure dies with the carrier.
         if data.helix
@@ -1464,6 +1523,7 @@ impl World {
         }
     }
     pub(super) fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
+        let container = self.exited_container(container, rider);
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
         };

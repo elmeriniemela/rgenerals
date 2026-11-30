@@ -651,3 +651,40 @@ fn chinook_combat_drop_transport_loss() {
         ],
     }));
 }
+
+/// OverlordContain's redirection: once the Battle Bunker upgrade puts the bunker on
+/// the Overlord, Red Guards ordered into the Overlord ride in the bunker
+/// (`getRedirectedContain`), fire out of it at an approaching Ranger through the
+/// Overlord's PassengersAllowedToFire, and leave the bunker when the Overlord is
+/// evacuated.
+#[test]
+fn overlord_battle_bunker_takes_the_overlords_riders() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+            [2, 1, "ChinaInfantryRedguard", [450.0, 620.0, 40.0]],
+            [3, 1, "ChinaInfantryRedguard", [460.0, 630.0, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [760.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordBattleBunker"}],
+            [470, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [471, 1, {"type": "enter", "target": 1}],
+            [650, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [651, 2, {"type": "do_move_to", "position": [580.0, 560.0, 40.0]}],
+            [1100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1101, 1, {"type": "evacuate"}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 640, "object": 2, "see": "The Red Guard rides in the bunker, not the Overlord", "inside": 5},
+            {"tick": 640, "object": 3, "see": "So does the second", "inside": 5},
+            {"tick": 640, "object": 5, "see": "The bunker rides on the Overlord", "inside": 1, "unit": "ChinaTankOverlordBattleBunker"},
+            {"tick": 1095, "object": 2, "see": "The bunkered Red Guards fire out at the Ranger", "min_shots": 1},
+            {"tick": 1200, "object": 2, "see": "Evacuating the Overlord empties the bunker", "inside": 0},
+            {"tick": 1200, "object": 5, "see": "The bunker stays on the Overlord", "inside": 1},
+        ],
+    }));
+}

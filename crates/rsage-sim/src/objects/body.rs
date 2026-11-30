@@ -142,7 +142,35 @@ impl World {
             transform,
         });
         self.landmark_state_changed(index, new);
+        self.overlord_damage_state(index, new);
         Some(new)
+    }
+    /// `OverlordContain::onBodyDamageStateChange`: short of rubble, a lone rider (the
+    /// carried turret or bunker) takes the carrier's state through
+    /// `ActiveBody::setDamageState`, one below the state's threshold health.
+    fn overlord_damage_state(&mut self, index: usize, state: BodyDamage) {
+        let o = self.objects[index].as_ref().unwrap();
+        if state == BodyDamage::Rubble
+            || !Self::transport_data_of(o).is_some_and(|d| d.overlord.is_some())
+        {
+            return;
+        }
+        let riders = o.contain.as_ref().map_or(&[][..], |c| c.riders.as_slice());
+        let [rider] = riders[..] else {
+            return;
+        };
+        let Some(ri) = self.index(rider) else {
+            return;
+        };
+        let ratio = match state {
+            BodyDamage::Damaged => self.body_rules.damaged,
+            BodyDamage::ReallyDamaged => self.body_rules.really_damaged,
+            _ => 1.0,
+        };
+        let r = self.objects[ri].as_mut().unwrap();
+        if r.has_body {
+            r.actor.health = (r.max_health * ratio - 1.0).max(0.0);
+        }
     }
     /// The type of the last damage or healing the object took (`getLastDamageInfo`).
     pub fn last_damage_type(&self, id: u32) -> Option<crate::damage_types::DamageType> {
