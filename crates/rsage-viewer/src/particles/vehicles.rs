@@ -10,7 +10,9 @@ impl Particles {
         let mut alive = std::collections::HashSet::new();
         for (_, binding) in bindings {
             let names = match &binding.draw.vehicle {
-                Some(DrawVehicle::Truck(t)) => [&t.dust, &t.dirt, &t.powerslide],
+                Some(DrawVehicle::Truck(t) | DrawVehicle::TankTruck(t, _)) => {
+                    [&t.dust, &t.dirt, &t.powerslide]
+                }
                 Some(DrawVehicle::Tank(t)) => [&t.debris[0], &t.debris[1], &t.debris[1]],
                 None => continue,
             };

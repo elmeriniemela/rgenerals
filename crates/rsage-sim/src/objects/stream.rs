@@ -133,6 +133,36 @@ impl World {
         SLEEP_NONE
     }
     /// The stream's projectiles in the air, oldest first, for its drawing.
+    /// `ProjectileStreamUpdate::getAllPoints`: each projectile's position, zero for a
+    /// gap or a projectile that is gone. Within 1.5 major radii of a vehicle owner
+    /// a point rises to its roof (max height above position plus 0.5) to skim along it.
+    pub fn stream_points(&self, id: u32) -> Vec<[f32; 3]> {
+        let Some(s) = self.object(id).and_then(|o| o.stream.as_ref()) else {
+            return vec![];
+        };
+        let owner = s
+            .owner
+            .and_then(|o| self.object(o))
+            .filter(|o| self.templates[o.template].is_kind_of("VEHICLE"));
+        s.projectiles()
+            .map(|p| {
+                let Some(mut at) = p.and_then(|p| self.object(p)).map(|p| p.position) else {
+                    return [0.0; 3];
+                };
+                if let Some(o) = owner {
+                    let top = self.attack_geometry.get(o.template).map_or(0.0, |g| g.0)
+                        + o.position[2]
+                        + 0.5;
+                    let major = self.geometry_radii(o.template).map_or(0.0, |g| g.0);
+                    let (dx, dy) = (o.position[0] - at[0], o.position[1] - at[1]);
+                    if (dx * dx + dy * dy).sqrt() <= major * 1.5 {
+                        at[2] = at[2].max(top);
+                    }
+                }
+                at
+            })
+            .collect()
+    }
     pub fn stream_projectiles(&self, id: u32) -> Vec<Option<u32>> {
         self.object(id)
             .and_then(|o| o.stream.as_ref())

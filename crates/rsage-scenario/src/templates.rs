@@ -2852,6 +2852,7 @@ impl Store {
                     "W3DModelDraw"
                         | "W3DTruckDraw"
                         | "W3DTankDraw"
+                        | "W3DTankTruckDraw"
                         | "W3DOverlordTankDraw"
                         | "W3DOverlordAircraftDraw"
                         | "W3DDependencyModelDraw"
@@ -3495,6 +3496,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
             "W3DModelDraw"
                 | "W3DTruckDraw"
                 | "W3DTankDraw"
+                | "W3DTankTruckDraw"
                 | "W3DOverlordTankDraw"
                 | "W3DOverlordTruckDraw"
                 | "W3DOverlordAircraftDraw"
@@ -3682,42 +3684,52 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
             .to_owned()
     };
     let real = |name, default| crate::factory::real(fields, name, default);
+    let pair = |side: &str| [text(&format!("Left{side}")), text(&format!("Right{side}"))];
+    let truck = || {
+        Box::new(DrawTruck {
+            dust: text("Dust"),
+            dirt: text("DirtSpray"),
+            powerslide: text("PowerslideSpray"),
+            tires: [
+                pair("FrontTireBone"),
+                pair("RearTireBone"),
+                [text("MidLeftFrontTireBone"), text("MidRightFrontTireBone")],
+                [text("MidLeftRearTireBone"), text("MidRightRearTireBone")],
+                [text("MidLeftMidTireBone"), text("MidRightMidTireBone")],
+            ],
+            rotation: real("TireRotationMultiplier", 0.0),
+            powerslide_rotation: real("PowerslideRotationAddition", 0.0),
+        })
+    };
+    let tank = || {
+        let d = DrawTank::default();
+        let name = |token: &str, default: &str| {
+            if fields.iter().any(|f| f.token == token) {
+                text(token)
+            } else {
+                default.to_owned()
+            }
+        };
+        DrawTank {
+            debris: [
+                name("TreadDebrisLeft", &d.debris[0]),
+                name("TreadDebrisRight", &d.debris[1]),
+            ],
+            rate: real("TreadAnimationRate", d.rate),
+            pivot_fraction: real("TreadPivotSpeedFraction", d.pivot_fraction),
+            drive_fraction: real("TreadDriveSpeedFraction", d.drive_fraction),
+        }
+    };
     match module {
         "W3DTruckDraw" | "W3DOverlordTruckDraw" | "W3DPoliceCarDraw" => {
-            let pair = |side: &str| [text(&format!("Left{side}")), text(&format!("Right{side}"))];
-            Some(DrawVehicle::Truck(Box::new(DrawTruck {
-                dust: text("Dust"),
-                dirt: text("DirtSpray"),
-                powerslide: text("PowerslideSpray"),
-                tires: [
-                    pair("FrontTireBone"),
-                    pair("RearTireBone"),
-                    [text("MidLeftFrontTireBone"), text("MidRightFrontTireBone")],
-                    [text("MidLeftRearTireBone"), text("MidRightRearTireBone")],
-                    [text("MidLeftMidTireBone"), text("MidRightMidTireBone")],
-                ],
-                rotation: real("TireRotationMultiplier", 0.0),
-                powerslide_rotation: real("PowerslideRotationAddition", 0.0),
-            })))
+            Some(DrawVehicle::Truck(truck()))
         }
-        "W3DTankDraw" | "W3DOverlordTankDraw" => {
-            let d = DrawTank::default();
-            let name = |token: &str, default: &str| {
-                if fields.iter().any(|f| f.token == token) {
-                    text(token)
-                } else {
-                    default.to_owned()
-                }
-            };
-            Some(DrawVehicle::Tank(DrawTank {
-                debris: [
-                    name("TreadDebrisLeft", &d.debris[0]),
-                    name("TreadDebrisRight", &d.debris[1]),
-                ],
-                rate: real("TreadAnimationRate", d.rate),
-                pivot_fraction: real("TreadPivotSpeedFraction", d.pivot_fraction),
-                drive_fraction: real("TreadDriveSpeedFraction", d.drive_fraction),
-            }))
+        "W3DTankDraw" | "W3DOverlordTankDraw" => Some(DrawVehicle::Tank(tank())),
+        // MidLeftMidTireBone is not one of its fields.
+        "W3DTankTruckDraw" => {
+            let mut t = truck();
+            t.tires[4] = Default::default();
+            Some(DrawVehicle::TankTruck(t, tank()))
         }
         _ => None,
     }

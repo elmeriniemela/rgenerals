@@ -770,7 +770,31 @@ their trails this way, and the Mogadishu towers their rubble smoke
 (`particles::tests::stock_bone_fx_trails_attach_to_dragon_tank_flames`). No stock
 BoneFXUpdate has an OCL slot, so the module runs on client randomness, and the
 scenario loader refuses OCL slots. Systems of a hidden drawable are not stopped.
-Not ported: other factions' specialized draw modules, SuspendFXDelay (the stock toxin weapon),
+`W3DProjectileStreamDraw` draws each stream as additive SegmentedLineClass ribbons
+in its Texture and Width:
+- The ribbons pass through the stream's projectiles. A gap or a vanished projectile
+  starts a new line, and a one-point run is dropped.
+- MaxSegments keeps only the newest points.
+- TILED_TEXTURE_MAP lays TileFactor tiles per segment. Each line's V offset
+  scrolls at ScrollRate per second from when it was made.
+- A line under fog is not drawn but keeps scrolling.
+
+Evidence: `particles::streams::tests` and
+`particles::tests::stock_toxin_stream_lines_and_quad_cannon_draw`.
+
+`W3DRopeDraw` draws the Combat Drop's GenericRope drawables:
+- Each rope hangs from its RopeStart bone in ceil(length / RopeWobbleLen) segments.
+  Each segment has a random wobble axis and sways by sin(phase) × RopeWobbleAmplitude.
+- Each segment is an opaque line at half RopeWidth plus a half-opacity line at full
+  width, in RopeColor.
+- It grows with the drop. When the drop ends, it falls under gravity from a kick of
+  30 × gravity, up to RopeDropSpeed, and goes after five seconds.
+
+Evidence: `particles::ropes::tests`. The lines are camera-facing ribbons, not
+Line3DClass boxes. W3DTracerDraw is the FXList Tracer above. W3DDebrisDraw draws its
+model; its OCL AnimationSet clips (riders thrown off bikes and Technicals) are not
+played, and neither is FXFinal.
+Not ported: SuspendFXDelay (the stock toxin weapon),
 and textures missing from the install. Visual equivalence still requires user
 play-testing; headless tests do not assess the rendered appearance.
 

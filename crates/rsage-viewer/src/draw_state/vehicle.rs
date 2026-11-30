@@ -189,13 +189,18 @@ impl State {
         self.landing = false;
         self.powerslide_sound = None;
         match data {
-            DrawVehicle::Truck(truck) => self.truck(truck, motion),
+            DrawVehicle::Truck(truck) => self.truck(truck, motion, false),
             DrawVehicle::Tank(tank) => self.tank(tank, motion, model, treads),
+            DrawVehicle::TankTruck(truck, tank) => {
+                self.truck(truck, motion, true);
+                self.tank_truck_treads(tank, motion, model, treads);
+            }
         }
         before != (self.wheel, self.front, self.rear, self.treads.clone())
     }
-    /// `W3DTruckDraw::doDrawModule`, after calcPhysicsXformWheels.
-    fn truck(&mut self, data: &DrawTruck, motion: Option<&Motion>) {
+    /// `W3DTruckDraw::doDrawModule`, after calcPhysicsXformWheels; W3DTankTruckDraw's
+    /// copy (`tank_truck`) does not turn its tires backwards when reversing.
+    fn truck(&mut self, data: &DrawTruck, motion: Option<&Motion>, tank_truck: bool) {
         let Some(m) = motion else { return };
         if m.hidden {
             // setHidden(true): enableEmitters(false); a hidden drawable is not drawn.
@@ -208,7 +213,7 @@ impl State {
         let mut speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if !data.tires[0][0].is_empty() || !data.tires[1][0].is_empty() {
             let mut addition = data.powerslide_rotation;
-            if m.backwards {
+            if m.backwards && !tank_truck {
                 speed = -speed;
                 addition = -addition;
             }
@@ -326,6 +331,31 @@ impl State {
             }
         }
     }
+    /// `W3DTankTruckDraw::doDrawModule`'s treads: every TREADS mesh is a middle tread
+    /// (the side letters are commented out) and only drives, never pivots.
+    fn tank_truck_treads(
+        &mut self,
+        data: &DrawTank,
+        motion: Option<&Motion>,
+        model: &str,
+        treads: &[Tread],
+    ) {
+        if !self.tread_model.eq_ignore_ascii_case(model) || self.treads.len() != treads.len() {
+            self.tread_model = model.to_owned();
+            self.treads = vec![0.0; treads.len()];
+        }
+        let Some(m) = motion else { return };
+        if self.treads.is_empty() || data.rate == 0.0 {
+            return;
+        }
+        let v = m.velocity;
+        let fraction = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() / m.max_speed;
+        if m.motive && fraction >= data.drive_fraction {
+            for offset in &mut self.treads {
+                *offset = fract(*offset - data.rate);
+            }
+        }
+    }
 }
 impl Track {
     pub(super) fn step_vehicle(
@@ -348,8 +378,10 @@ impl Track {
         data: &Option<DrawVehicle>,
         model: &LoadedModel,
     ) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
-        let Some(DrawVehicle::Truck(truck)) = data else {
-            return vec![];
+        let (truck, tank_truck) = match data {
+            Some(DrawVehicle::Truck(truck)) => (truck, false),
+            Some(DrawVehicle::TankTruck(truck, _)) => (truck, true),
+            _ => return vec![],
         };
         let s = &self.vehicle;
         let Some(wheel) = s.wheel else {
@@ -379,13 +411,19 @@ impl Track {
                 if bone == 0 {
                     continue;
                 }
+                // W3DTankTruckDraw never advances its mid wheel rotations.
+                let (front_spin, rear_spin) = if tank_truck && pair >= 2 {
+                    (0.0, 0.0)
+                } else {
+                    (s.front, s.rear)
+                };
                 let mut m = rsage_sim::matrix::IDENTITY;
                 m.0[2][3] = height;
                 if front {
                     m.rotate_z(wheel.angle);
-                    m.rotate_y(s.front);
+                    m.rotate_y(front_spin);
                 } else {
-                    m.rotate_y(s.rear);
+                    m.rotate_y(rear_spin);
                 }
                 controls.push((bone, m.0));
             }
@@ -580,5 +618,38 @@ mod tests {
         assert!(s.emitters[..2].iter().flatten().all(|e| e.stopped));
         s.step(&data, Some(&m), "tank_d", &treads);
         assert_eq!(s.treads, [0.0; 2]);
+    }
+    /// Source-derived W3DTankTruckDraw: the truck's tires spin forward even when
+    /// reversing, dust runs on the ground, and the treads only drive (a slow turn
+    /// leaves them, whatever their side letter).
+    #[test]
+    fn tank_truck_drives_treads_and_spins_tires_forward() {
+        let DrawVehicle::Truck(truck) = truck() else {
+            unreachable!()
+        };
+        let data = DrawVehicle::TankTruck(
+            truck,
+            DrawTank {
+                rate: 0.1,
+                ..Default::default()
+            },
+        );
+        let treads = [Tread {
+            mesh: 0,
+            side: 1,
+            offset: [0.0; 2],
+            scale: [1.0; 2],
+        }];
+        let mut s = State::default();
+        let mut m = moving(1.0, 0);
+        m.backwards = true;
+        assert!(s.step(&data, Some(&m), "quad", &treads));
+        assert!((s.front - 0.2).abs() < 1e-6, "{}", s.front);
+        assert!((s.treads[0] - 0.9).abs() < 1e-6, "{:?}", s.treads);
+        assert!(s.emitters[0].is_some_and(|e| !e.stopped));
+        let mut slow = moving(0.5, 1);
+        slow.direction = [0.0, 1.0];
+        s.step(&data, Some(&slow), "quad", &treads);
+        assert!((s.treads[0] - 0.9).abs() < 1e-6, "{:?}", s.treads);
     }
 }

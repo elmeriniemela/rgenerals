@@ -1119,6 +1119,8 @@ pub enum DrawVehicle {
     Truck(Box<DrawTruck>),
     /// W3DTankDrawModuleData (also W3DOverlordTankDraw).
     Tank(DrawTank),
+    /// W3DTankTruckDrawModuleData: a truck's tires and emitters with tank treads.
+    TankTruck(Box<DrawTruck>, DrawTank),
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -5729,6 +5731,23 @@ impl World {
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
     /// for armed templates (every set shares the geometry), else from the partition.
+    /// A Chinook's combat drop ropes, their style and the Chinook's gravity, for the
+    /// GenericRope drawables (W3DRopeDraw).
+    pub fn combat_drop_ropes(
+        &self,
+        id: u32,
+    ) -> Option<(
+        &crate::ai::chinook::Data,
+        Vec<crate::ai::chinook::RopeView>,
+        f32,
+    )> {
+        let (data, ropes) = self.object(id)?.ai()?.chinook_ropes()?;
+        let gravity = self
+            .physics
+            .get(&id)
+            .map_or(-1.0, |(_, p)| p.definition().gravity);
+        Some((data, ropes, gravity))
+    }
     /// `GeometryInfo::getMajorRadius` and `getMinorRadius` of a template.
     pub fn geometry_radii(&self, template: usize) -> Option<(f32, f32)> {
         let g = self.retained.geometries.get(template)?;

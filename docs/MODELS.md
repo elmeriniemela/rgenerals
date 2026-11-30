@@ -378,7 +378,12 @@ Dust/DirtSpray/PowerslideSpray attached systems. A landing after more than three
 airborne frames plays the truck's own copy of its TruckLandingSound; a powerslide
 starts TruckPowerslideSound and ending it removes the sound. W3DTankDraw scrolls
 TREADSL/TREADSR UVs per actor (their own mapper scrolling stopped) and runs
-TreadDebrisLeft/Right while moving. The chassis pitch, roll and height are the
+TreadDebrisLeft/Right while moving. The GLA Quad Cannon's W3DTankTruckDraw combines the
+truck's tires and systems with drive-only tread scrolling:
+- every TREADS mesh is a middle tread;
+- its tires do not reverse when backing up;
+- its mid tires never spin;
+- tread debris is compiled out. The chassis pitch, roll and height are the
 [client physics xform](VIEWER.md#playing). CabBone and TrailerBone (no USA truck has
 them) are not ported. Source-derived synthetic `draw_state::vehicle::tests` and
 `sounds::tests::truck_landing_and_powerslide_sounds`, and stock-data headless

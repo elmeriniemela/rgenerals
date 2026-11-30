@@ -13,7 +13,9 @@ use std::sync::Arc;
 mod bone_fx;
 mod hits;
 mod models;
+mod ropes;
 mod special;
+mod streams;
 mod traces;
 mod vehicles;
 
@@ -584,6 +586,8 @@ pub struct Library {
     pub transitions: Vec<Vec<Transition>>,
     /// Per ThingTemplate index: its BoneFXUpdate slots (the first module's).
     pub bone_fx_updates: Vec<bone_fx::Spec>,
+    /// Per ThingTemplate index: its W3DProjectileStreamDraw.
+    pub stream_draws: Vec<Option<streams::StreamDraw>>,
     max_particles: usize,
 }
 impl Library {
@@ -956,6 +960,17 @@ impl Library {
                 bone_fx::Spec::parse(&module.module.fields, &mut bones)
             })
             .collect();
+        lib.stream_draws = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let m = thing
+                    .draws
+                    .iter()
+                    .find(|m| m.module.name == "W3DProjectileStreamDraw")?;
+                Some(streams::StreamDraw::parse(&m.module.fields))
+            })
+            .collect();
         lib.slots = templates
             .iter()
             .map(|t| {
@@ -981,6 +996,12 @@ impl Library {
             .values()
             .filter(|t| matches!(t.kind, Kind::Particle | Kind::Streak | Kind::VolumeParticle))
             .map(|t| t.texture.to_ascii_lowercase())
+            .chain(
+                self.stream_draws
+                    .iter()
+                    .flatten()
+                    .map(|d| d.texture.clone()),
+            )
             .filter(|t| !t.is_empty())
             .collect();
         names.sort();
@@ -1668,6 +1689,12 @@ pub struct Particles {
     bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
     /// Per object: its BoneFXUpdate timers and systems.
     bone_fx: HashMap<u32, bone_fx::State>,
+    /// Per stream object: the frame each of its lines was made.
+    stream_starts: HashMap<u32, Vec<u32>>,
+    /// Combat drop ropes by Chinook and rope index.
+    ropes: Vec<((u32, usize), ropes::Rope)>,
+    /// This frame's projectile stream and rope lines.
+    pub lines: Vec<(LineStyle, Vec<[f32; 3]>)>,
     pub(crate) models: models::Models,
     special: special::State,
     traces: Vec<traces::Tracer>,
@@ -1694,6 +1721,9 @@ impl Particles {
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
             bone_fx: HashMap::new(),
+            stream_starts: HashMap::new(),
+            ropes: vec![],
+            lines: vec![],
             models: Default::default(),
             special: Default::default(),
             traces: vec![],
@@ -1712,6 +1742,9 @@ impl Particles {
         self.damage.clear();
         self.bone_systems.clear();
         self.bone_fx.clear();
+        self.stream_starts.clear();
+        self.ropes.clear();
+        self.lines.clear();
         self.vehicles.clear();
         self.models.poses.clear();
         self.models.previous.clear();
@@ -2078,6 +2111,9 @@ impl Particles {
         self.hit_effects(scene);
         self.damage_transitions(scene);
         self.bone_fx_frame(scene);
+        self.lines.clear();
+        self.stream_frame(scene);
+        self.rope_frame(scene);
         if !self.models.active {
             self.bone_particles(scene);
         }
@@ -2662,12 +2698,43 @@ pub fn throb(frame: u32, min: f32, max: f32, period: u32) -> f32 {
 /// `W3DWaypointBuffer`'s line: EXLaser.tga on a SegmentedLineClass.
 pub const WAYPOINT_LINE_TEXTURE: &str = "exlaser.tga";
 
-/// `SegLineRendererClass` with TILED_TEXTURE_MAP: a camera-facing ribbon of `width`
-/// through the points, u across the width and v one tile per point, in one color.
+/// A SegmentedLineClass's (or Line3DClass's) look: texture, shader, width, color and
+/// opacity, TILED_TEXTURE_MAP tile factor, the current UV offset and whether it draws
+/// over everything.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineStyle {
+    pub texture: String,
+    pub shader: Shader,
+    pub width: f32,
+    pub color: [f32; 3],
+    pub alpha: f32,
+    pub tile: f32,
+    pub offset: [f32; 2],
+    pub always: bool,
+}
+impl LineStyle {
+    /// `W3DWaypointBuffer::setDefaultLineStyle`: EXLaser.tga, width 1.5, (0.25, 0.5,
+    /// 1.0), one tile per segment.
+    pub fn waypoint() -> Self {
+        LineStyle {
+            texture: WAYPOINT_LINE_TEXTURE.into(),
+            shader: Shader::Additive,
+            width: 1.5,
+            color: [0.25, 0.5, 1.0],
+            alpha: 1.0,
+            tile: 1.0,
+            offset: [0.0; 2],
+            always: true,
+        }
+    }
+}
+
+/// `SegLineRendererClass` with TILED_TEXTURE_MAP: a camera-facing ribbon of the
+/// style's width through the points, u across the width and v `tile` tiles per point,
+/// both shifted by the UV offset, in one color.
 pub fn segmented_line(
     points: &[[f32; 3]],
-    width: f32,
-    color: [f32; 3],
+    style: &LineStyle,
     eye: [f32; 3],
     lift: f32,
     vertices: &mut Vec<Vertex>,
@@ -2687,14 +2754,16 @@ pub fn segmented_line(
             eye[1] - view[k][1],
             eye[2] - view[k][2],
         ];
-        scale(normalize(cross(along, to_eye)), width / 2.0)
+        scale(normalize(cross(along, to_eye)), style.width / 2.0)
     };
-    let rgba = [color[0], color[1], color[2], 1.0];
+    let c = style.color;
+    let rgba = [c[0], c[1], c[2], style.alpha];
+    let [du, dv] = style.offset;
     for k in 0..n - 1 {
         let (sa, sb) = (side(k), side(k + 1));
         let v = |p: [f32; 3], u: f32, t: usize| Vertex {
             position: p,
-            uv: [u, t as f32],
+            uv: [u + du, t as f32 * style.tile + dv],
             color: rgba,
         };
         let (a0, a1) = (
@@ -2708,9 +2777,9 @@ pub fn segmented_line(
         vertices.extend([a0, a1, b1, a0, b1, b0]);
     }
     batches.push(Batch {
-        texture: WAYPOINT_LINE_TEXTURE.into(),
-        shader: Shader::Additive,
-        always: true,
+        texture: style.texture.clone(),
+        shader: style.shader,
+        always: style.always,
         range: start..vertices.len() as u32,
     });
 }
@@ -2839,6 +2908,9 @@ pub fn geometry(
     }
     traces::geometry(particles, eye, lift, &mut vertices, &mut batches);
     special::geometry(particles, eye, lift, &mut vertices, &mut batches);
+    for (style, points) in &particles.lines {
+        segmented_line(points, style, eye, lift, &mut vertices, &mut batches);
+    }
     (vertices, batches)
 }
 
@@ -3636,6 +3708,64 @@ mod tests {
         }
     }
 
+    /// Local integration: a Toxin Tractor's spray draws W3DProjectileStreamDraw lines
+    /// in EXToxinStream.tga through its projectiles, and the Quad Cannon draws as a
+    /// W3DTankTruckDraw with its front tires and scrolling treads.
+    #[test]
+    fn stock_toxin_stream_lines_and_quad_cannon_draw() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAVehicleToxinTruck", 500.0),
+                object(2, 2, "AmericaInfantryRanger", 560.0),
+                object(3, 1, "GLAVehicleQuadCannon", 900.0)],
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [2, 1, {"type": "do_attack_object", "target": 2}]],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        })).unwrap();
+        let quad = prepared
+            .templates
+            .iter()
+            .find(|t| t.name == "GLAVehicleQuadCannon")
+            .unwrap();
+        let draw = quad.draw.as_ref().expect("the Quad Cannon draws");
+        let Some(rsage_sim::objects::DrawVehicle::TankTruck(truck, tank)) = &draw.vehicle else {
+            panic!("{:?}", draw.vehicle);
+        };
+        assert!(truck.tires[0][0].eq_ignore_ascii_case("tire01") && tank.rate > 0.0);
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        assert!(lib.textures().contains(&"extoxinstream.tga".to_owned()));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut longest = 0;
+        for _ in 0..150 {
+            player.single_step();
+            let ps = player.particles.as_ref().unwrap();
+            for (style, points) in &ps.lines {
+                assert_eq!(style.texture, "extoxinstream.tga");
+                assert!(style.offset[1] >= 0.0 && style.offset[1] < 1.0);
+                longest = longest.max(points.len());
+            }
+        }
+        assert!(longest >= 3, "{longest}");
+    }
+
     /// Local integration: a flashbang clears the bunker, then the projectile's
     /// GarrisonHitKillFX fans out over FIREPOINT bones and scales its pulse.
     #[test]
@@ -4058,8 +4188,7 @@ mod tests {
         let points = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
         segmented_line(
             &points,
-            1.5,
-            [0.25, 0.5, 1.0],
+            &LineStyle::waypoint(),
             [5.0, 100.0, 5.0],
             0.0,
             &mut vertices,

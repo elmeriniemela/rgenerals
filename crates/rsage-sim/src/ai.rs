@@ -2187,6 +2187,12 @@ impl Ai {
     pub fn is_chinook(&self) -> bool {
         self.s.chinook.is_some()
     }
+    /// The combat drop's ropes (ChinookCombatDropState's `m_ropes`) with the module
+    /// data that styles them.
+    pub fn chinook_ropes(&self) -> Option<(&chinook::Data, Vec<chinook::RopeView>)> {
+        let c = self.s.chinook.as_ref()?;
+        Some((&c.data, c.rope_views()))
+    }
     pub fn chinook_landed(&self) -> bool {
         self.s
             .chinook

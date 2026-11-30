@@ -21,6 +21,14 @@ pub struct Data {
     pub rope_drop_speed: f32,
     pub rope_final_height: f32,
     pub rappel_speed: f32,
+    /// RopeWidth, RopeColor, RopeWobbleLen, RopeWobbleAmplitude and RopeWobbleRate
+    /// (radians per frame), which only the GenericRope drawables read.
+    #[serde(default)]
+    pub rope_width: f32,
+    #[serde(default)]
+    pub rope_color: [f32; 3],
+    #[serde(default)]
+    pub rope_wobble: [f32; 3],
     /// Pristine RopeStart positions and RopeEnd transforms, in bone order.
     pub bones: Vec<([f32; 3], crate::matrix::Matrix)>,
 }
@@ -34,12 +42,23 @@ pub struct DropRider {
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct Rope {
+    /// The RopeStart bone in the world, where the rope drawable hangs from.
+    #[serde(default)]
+    top: [f32; 3],
     start: crate::matrix::Matrix,
     speed: f32,
     length: f32,
     max_length: f32,
     next_drop: u32,
     rappellers: Vec<u32>,
+}
+/// One combat drop rope as its GenericRope drawable draws it: hanging from `top`,
+/// `length` long, `max_length` once fully dropped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RopeView {
+    pub top: [f32; 3],
+    pub length: f32,
+    pub max_length: f32,
 }
 /// Command only; privateEvacuate leaves the running state intact.
 pub(super) const EVACUATE: u32 = u32::MAX;
@@ -64,6 +83,18 @@ pub(super) struct Chinook {
     pub pending: Option<Order>,
     /// `m_airfieldForHealing`.
     pub airfield: Option<u32>,
+}
+impl Chinook {
+    pub(super) fn rope_views(&self) -> Vec<RopeView> {
+        self.ropes
+            .iter()
+            .map(|r| RopeView {
+                top: r.top,
+                length: r.length,
+                max_length: r.max_length,
+            })
+            .collect()
+    }
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Order {
@@ -621,6 +652,7 @@ impl<W: World> Bound<'_, '_, W> {
             )
             .translation();
             st.ropes.push(Rope {
+                top: at,
                 start: crate::matrix::Matrix::mul(&transform, end),
                 speed: 0.0,
                 length: 1.0,

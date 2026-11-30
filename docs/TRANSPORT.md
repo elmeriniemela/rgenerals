@@ -154,8 +154,8 @@ checks the player terrain drop, non-rappelling passengers and latest-order defer
 `chinook_combat_drop_transport_loss` covers interception and rider survival/cleanup.
 These are stock-data `play` tests, not stock-executable comparisons.
 
-Not ported: rope rendering and combat-drop FX,
-or bridge landing layers. Ropes use pristine model bones rather than animation-dependent
+The viewer draws each rope with [W3DRopeDraw](VIEWER.md#particles). Not ported:
+combat-drop FX and bridge landing layers. Ropes use pristine model bones rather than animation-dependent
 bone transforms.
 
 ## Assault transports

@@ -1104,6 +1104,16 @@ fn ai_update(
             rope_drop_speed: real(fields, "RopeDropSpeed", 1e10),
             rope_final_height: real(fields, "RopeFinalHeight", 0.0),
             rappel_speed: real(fields, "RappelSpeed", globals.gravity.abs() * 30.0 * 0.5),
+            rope_width: real(fields, "RopeWidth", 0.5),
+            rope_color: match last(fields, "RopeColor") {
+                Some(Value::Ints(c)) if c.len() == 3 => [0, 1, 2].map(|i| c[i] as f32 / 255.0),
+                _ => [0.9, 0.8, 0.7],
+            },
+            rope_wobble: [
+                real(fields, "RopeWobbleLen", 10.0),
+                real(fields, "RopeWobbleAmplitude", 1.0),
+                real(fields, "RopeWobbleRate", 0.1),
+            ],
             bones: vec![],
         }),
         jet: jet.then(|| rsage_sim::objects::JetData {

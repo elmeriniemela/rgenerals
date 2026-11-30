@@ -1652,14 +1652,12 @@ impl ApplicationHandler for App<'_> {
                             &mut batches,
                         );
                     }
-                    // W3DWaypointBuffer::setDefaultLineStyle: width 1.5, (0.25, 0.5, 1.0).
                     for id in input::selection(&self.player) {
                         let path = terrain::selection_path(&self.player, self.alt, id);
                         if let Some((points, _)) = path {
                             particles::segmented_line(
                                 &points,
-                                1.5,
-                                [0.25, 0.5, 1.0],
+                                &particles::LineStyle::waypoint(),
                                 eye,
                                 terrain::FOOT,
                                 &mut vertices,
@@ -2183,7 +2181,10 @@ fn attach_model_states(
         });
         let Some(draw) = draw else { continue };
         // W3DTankDraw::updateTreadObjects stops the treads' own scrolling.
-        if let Some(rsage_sim::objects::DrawVehicle::Tank(tank)) = &draw.vehicle
+        if let Some(
+            rsage_sim::objects::DrawVehicle::Tank(tank)
+            | rsage_sim::objects::DrawVehicle::TankTruck(_, tank),
+        ) = &draw.vehicle
             && tank.rate != 0.0
         {
             let found = draw_state::vehicle::treads(&m.model);

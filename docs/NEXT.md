@@ -1,32 +1,32 @@
-# Next: port the remaining W3D draw modules
+# Next: animate OCL debris and suspend weapon FX
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
-sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. The
-stock draw modules the viewer does not draw yet are:
-- `W3DProjectileStreamDraw`: the ProjectileStreamUpdate ribbons of the toxin,
-  cleanup and Dragon Tank flame streams.
-- `W3DTankTruckDraw`: the GLA Quad Cannon's treads and wheels.
-- `W3DRopeDraw`, `W3DTracerDraw` and `W3DDebrisDraw` for GenericRope, GenericTracer
-  and GenericDebris.
+sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals. Two
+stock presentation gaps remain from [VIEWER](VIEWER.md#particles):
+- `W3DDebrisDraw`'s OCL AnimationSet clips and FXFinal: riders thrown off GLA bikes
+  and Technicals, and terrorists, which the viewer draws static. The logic already
+  draws the random anim-set index.
+- `SuspendFXDelay` on the stock toxin weapons (`Weapon::m_suspendFXFrame`).
 
 Fix new play-test reports first, tracing the original call sites (D32 in
 [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Each of these draw modules draws as in the original. The logic supplies the state
-  it needs, such as the stream's projectile ids or the rope's length and speed.
-- [VIEWER](VIEWER.md#particles) and [MODELS](MODELS.md) drop "other factions'
-  specialized draw modules" from their boundaries.
+- An animated debris object keeps its chosen anim set. The viewer plays it as
+  W3DDebrisDraw does: INITIAL once, FLYING looping, and FINAL (or STOP) after it
+  lands, which plays FXFinal.
+- Weapons skip their fire FX until SuspendFXDelay has passed since the last reload.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [VIEWER](VIEWER.md), [MODELS](MODELS.md) and the original `W3D*Draw.cpp` files
-  via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [VIEWER](VIEWER.md#particles), [MODELS](MODELS.md) and the original
+  `W3DDebrisDraw.cpp`, `ObjectCreationList.cpp` and `Weapon.cpp` via
+  [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Exact-name stock-data viewer tests cover a Toxin Tractor stream and a Quad Cannon's
-  treads. Relevant unit tests, formatting and Clippy pass headlessly.
+- Exact-name tests cover a thrown bike rider's clips and the toxin weapon's
+  suspended FX. Relevant unit tests, formatting and Clippy pass headlessly.

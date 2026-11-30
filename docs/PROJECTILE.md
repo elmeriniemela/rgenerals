@@ -83,8 +83,10 @@ or again once the old one is gone, one per weapon slot. Each shot moves the stre
 the shooter and adds the projectile to a 20-entry ring, leaving a gap when the target
 changes. Every frame the stream drops dead projectiles from the front. With none left
 and its owner gone, it deletes itself. Evidence
-`combat::dragon_tank_flames_feed_its_projectile_stream`. Not ported: the stream's
-drawing (W3DProjectileStreamDraw, 7c); `stream_projectiles` gives the viewer its points.
+`combat::dragon_tank_flames_feed_its_projectile_stream`. `stream_points` ports
+`getAllPoints` for the viewer's [W3DProjectileStreamDraw](VIEWER.md#particles). Each
+missing projectile or gap is a zero point. Near a vehicle owner, each point rises to
+its roof.
 
 ## Neutron blasts
 
