@@ -927,6 +927,9 @@ impl Store {
                     max: crate::factory::uint(fields, "MaxDuration", 0),
                 },
                 "SpecialAbility" => rsage_sim::special_power::Kind::SpecialAbility,
+                "FireWeaponPower" => rsage_sim::special_power::Kind::FireWeapon {
+                    max_shots: crate::factory::uint(fields, "MaxShotsToFire", 1) as i32,
+                },
                 "CashBountyPower" => rsage_sim::special_power::Kind::CashBounty {
                     bounty: crate::factory::real(fields, "Bounty", 0.0),
                 },

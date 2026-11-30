@@ -1021,6 +1021,7 @@ const DELEGATED: &[&str] = &[
     "OCLSpecialPower",
     "CleanupAreaPower",
     "SpyVisionSpecialPower",
+    "FireWeaponPower",
     "CashHackSpecialPower",
     "CashBountyPower",
     "SpecialAbility",
@@ -1818,6 +1819,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "MoneyCrateCollide"
             | "SalvageCrateCollide"
             | "HealCrateCollide"
+            | "UnitCrateCollide"
             | "VeterancyCrateCollide"
             | "SabotagePowerPlantCrateCollide"
             | "SabotageCommandCenterCrateCollide"
@@ -1853,6 +1855,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 },
                             },
                             "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
+                            "UnitCrateCollide" => rsage_sim::objects::payload::CrateKind::Unit {
+                                unit: field_text(fields, "UnitName").unwrap_or_default(),
+                                count: uint(fields, "UnitCount", 0),
+                            },
                             "SalvageCrateCollide" => {
                                 rsage_sim::objects::payload::CrateKind::Salvage {
                                     weapon: real(fields, "WeaponChance", 1.0),

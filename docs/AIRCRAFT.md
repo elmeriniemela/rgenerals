@@ -427,6 +427,14 @@ holds, if any. It counts as money earned. A disabled Command Center cannot fire 
 Evidence `base::china_cash_hack_steals_from_the_enemy`. Not ported: the red GUI:LoseCash
 text at the victim (the green GUI:AddCash floats above the Command Center).
 
+## Battleship bombardment
+
+`FireWeaponPower` (the campaign and shell map battleships): once its ReloadTime has
+passed, firing the power triggers it, reloads every weapon at once (`reloadAllAmmo`) and
+gives the AI an attack on the spot or object with at most MaxShotsToFire shots
+(`abilities::battleship_bombardment_fires_three_shots`). Not ported: pointing every
+turret at the target (`setTurretTargetPosition`). The attack aims the turrets as usual.
+
 ## Missile launcher doors
 
 `objects/launcher.rs` ports `MissileLauncherBuildingUpdate` on China's Nuke Silo. The
@@ -469,7 +477,10 @@ cargo plane delivers crates onto it. The crates' canopies steer to the zone
 move at once and drifts on the plane's speed, so in `aircraft::supply_drop_zone` the
 last of six crates lands beyond the pad. `CrateCollide`: a crate on the ground (or touching a
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
-`HealCrateCollide`, `VeterancyCrateCollide` or `SalvageCrateCollide`, then goes. Crates from
+`HealCrateCollide`, `VeterancyCrateCollide` or `SalvageCrateCollide`, then goes.
+`UnitCrateCollide` gives the picker's player UnitCount objects of UnitName, each placed
+within 20 of the picker (findPositionAround) and facing as it does, with MiscAudio
+CrateFreeUnit (`abilities::unit_crate_gives_free_crusaders`). Crates from
 `CreateCrateDie` ([OBJECTS](OBJECTS.md#original-path-and-implemented-subset)) use the same
 modules. A money crate plays MiscAudio CrateMoney on its picker and a heal crate
 CrateHeal, and each crate's ExecuteAnimation plays as an InGameUI world animation

@@ -393,6 +393,54 @@ fn gla_salvage_crates() {
     }));
 }
 
+/// A Humvee drives over a 2FreeCrusadersCrate: UnitCrateCollide gives its player two
+/// Crusaders within 20 of it, facing as it does, and the crate is spent.
+#[test]
+fn unit_crate_gives_free_crusaders() {
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [901, 1, "AmericaVehicleHumvee", [1000, 1000, 40.0]],
+            [902, 1, "2FreeCrusadersCrate", [1060, 1000, 40.0]],
+        ],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [6, 1, {"type": "do_move_to", "position": [1100, 1000, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 902, "see": "The Humvee picked up the crate", "removed": true},
+            {"tick": 150, "object": 907, "see": "A free Crusader stands near it", "unit": "AmericaTankCrusader", "player": 1, "near": [1060, 1000], "within": 40},
+            {"tick": 150, "object": 908, "see": "and another", "unit": "AmericaTankCrusader", "player": 1, "near": [1060, 1000], "within": 40},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
+/// The battleship's bombardment (FireWeaponPower), ready after its 25 s ReloadTime,
+/// reloads its guns and shells the spot, at most MaxShotsToFire (3) shots, then
+/// stops.
+#[test]
+fn battleship_bombardment_fires_three_shots() {
+    play(json!({
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [901, 1, "AmericaVehicleBattleShip", [1000, 1000, 40.0]],
+        ],
+        "messages": [
+            [760, 1, {"type": "do_special_power_at_location", "power": "SpecialPowerBattleshipBombardment", "position": [1300.0, 1000.0, 40.0], "angle": 0.0, "source": 901}],
+        ],
+        "expect": [
+            {"tick": 759, "object": 901, "see": "The battleship waits out its 25 s reload", "shots": 0},
+            {"tick": 1100, "object": 901, "see": "It fired its three shots at the spot", "shots": 3, "state": "AI_IDLE"},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Hacker walks up to an enemy power plant, unpacks his laptop (busy: SpecialAbilityUpdate's
 /// aiBusy) and keeps it disabled;
 /// one Black Lotus steals $1000 from the supply center, another freezes a Humvee for 15

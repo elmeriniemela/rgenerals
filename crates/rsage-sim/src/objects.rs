@@ -9463,36 +9463,43 @@ impl World {
                 .set_wake_delay(h, self.tick, frame - self.tick);
         }
     }
+    /// `Object::reloadAllAmmo(TRUE)`: every weapon not on a full clip reloads now.
+    pub(super) fn reload_all_ammo(&mut self, index: usize) {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let definitions = o.weapons(&self.templates).cloned();
+        let o = self.objects[index].as_mut().unwrap();
+        for slot in 0..3 {
+            let Some(w) = definitions.as_ref().and_then(|d| d.slot(slot)) else {
+                continue;
+            };
+            let (ammo, ready_at, reloading) = if slot == 0 {
+                (&mut o.actor.ammo, &mut o.actor.ready_at, &mut o.reloading)
+            } else {
+                let s = &mut o.slots[slot - 1];
+                (&mut s.ammo, &mut s.ready_at, &mut s.reloading)
+            };
+            // Weapon::reloadWithBonus(loadInstantly): a full clip keeps its delay.
+            if w.clip_size > 0 && *ammo == w.clip_size {
+                continue;
+            }
+            *ammo = if w.clip_size == 0 {
+                i32::MAX as u32
+            } else {
+                w.clip_size
+            };
+            *ready_at = now;
+            *reloading = true;
+        }
+    }
     /// FiringTracker::update: after `AutoReloadWhenIdle` without a shot every weapon
     /// reloads at once (`reloadAllAmmo(TRUE)`); then sleep until the next timer.
     fn update_firing_tracker(&mut self, index: usize) -> u32 {
         let now = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         if o.force_reload_at != 0 && now >= o.force_reload_at {
-            let definitions = o.weapons(&self.templates).cloned();
+            self.reload_all_ammo(index);
             let o = self.objects[index].as_mut().unwrap();
-            for slot in 0..3 {
-                let Some(w) = definitions.as_ref().and_then(|d| d.slot(slot)) else {
-                    continue;
-                };
-                let (ammo, ready_at, reloading) = if slot == 0 {
-                    (&mut o.actor.ammo, &mut o.actor.ready_at, &mut o.reloading)
-                } else {
-                    let s = &mut o.slots[slot - 1];
-                    (&mut s.ammo, &mut s.ready_at, &mut s.reloading)
-                };
-                // Weapon::reloadWithBonus(loadInstantly): a full clip keeps its delay.
-                if w.clip_size > 0 && *ammo == w.clip_size {
-                    continue;
-                }
-                *ammo = if w.clip_size == 0 {
-                    i32::MAX as u32
-                } else {
-                    w.clip_size
-                };
-                *ready_at = now;
-                *reloading = true;
-            }
             o.force_reload_at = 0;
         }
         let o = self.objects[index].as_ref().unwrap();

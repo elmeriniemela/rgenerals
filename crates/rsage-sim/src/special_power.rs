@@ -82,6 +82,9 @@ pub enum Kind {
         amount: u32,
         upgrades: Vec<(String, u32)>,
     },
+    /// `FireWeaponPower`: every weapon reloads and the AI attacks the target with at
+    /// most MaxShotsToFire shots.
+    FireWeapon { max_shots: i32 },
     /// `SpecialAbility`: the object's SpecialAbilityUpdate (or Particle Cannon,
     /// Spectre deployment) carries out the power.
     SpecialAbility,

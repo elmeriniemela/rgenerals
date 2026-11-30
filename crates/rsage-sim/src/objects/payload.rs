@@ -267,6 +267,8 @@ pub enum CrateKind {
     },
     /// HealCrateCollide: every object of the picker's player heals fully.
     Heal,
+    /// UnitCrateCollide: UnitCount objects of UnitName for the picker's player.
+    Unit { unit: String, count: u32 },
     /// SalvageCrateCollide (a SALVAGER picks it up): an armor upgrade, else a weapon
     /// upgrade by WeaponChance, else a level by LevelChance, else MinMoney..MaxMoney.
     Salvage {
@@ -1096,6 +1098,7 @@ impl World {
                 let sound = match kind {
                     CrateKind::Money { .. } => Some("CrateMoney"),
                     CrateKind::Heal => Some("CrateHeal"),
+                    CrateKind::Unit { .. } => Some("CrateFreeUnit"),
                     _ => None,
                 };
                 self.notices.push(Notice::CrateCollected {
@@ -1139,6 +1142,35 @@ impl World {
                     if slot.actor.player == player && slot.actor.health > 0.0 {
                         slot.actor.health = slot.max_health;
                     }
+                }
+            }
+            CrateKind::Unit { unit, count } => {
+                // Each unit on the picker's default team within 20 of it, facing as
+                // it does (findPositionAround keeps the picker's spot when it fails).
+                if self.template_index(unit).is_none() {
+                    return false;
+                }
+                let Some(o) = self.object(picker) else {
+                    return false;
+                };
+                let (center, angle) = (o.position, o.angle);
+                for _ in 0..*count {
+                    let options = crate::supply::FindOptions {
+                        min_radius: 0.0,
+                        max_radius: 20.0,
+                        ignore: 0,
+                        source_to_path: 0,
+                        max_z_delta: 1e10,
+                        ally_units_of: 0,
+                    };
+                    let mut at = center;
+                    if let Some(finder) = self.pathfinder.as_ref() {
+                        let mut rng = self.random.logic.clone();
+                        let found = self.find_position_around(center, &options, &mut rng, finder);
+                        self.random.logic = rng;
+                        at = found.unwrap_or(center);
+                    }
+                    self.new_payload_object(unit, player, at, angle);
                 }
             }
             CrateKind::Veterancy {
@@ -1281,7 +1313,10 @@ impl World {
             CrateKind::Sabotage { .. } | CrateKind::CarBomb | CrateKind::Hijack => {
                 goal != Some(false)
             }
-            CrateKind::Money { .. } | CrateKind::Heal | CrateKind::Salvage { .. } => true,
+            CrateKind::Money { .. }
+            | CrateKind::Heal
+            | CrateKind::Unit { .. }
+            | CrateKind::Salvage { .. } => true,
         }
     }
     /// `SalvageCrateCollide::executeCrateBehavior`. Each chance below 100% draws.

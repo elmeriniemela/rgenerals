@@ -518,6 +518,28 @@ impl World {
                 }
                 self.initiate_ability(id, ability, target);
             }
+            Some(&Kind::FireWeapon { max_shots }) => {
+                // FireWeaponPower: SpecialPowerModule's trigger, reloadAllAmmo(TRUE),
+                // then aiAttackPosition / aiAttackObject (CMD_FROM_AI) with at most
+                // MaxShotsToFire shots. Without a target it attacks nothing.
+                let location = match target {
+                    Target::At(p, _) => Some(p),
+                    Target::Object(t) => self.object(t).map(|o| o.position),
+                    Target::None => None,
+                };
+                self.trigger_special_power(id, slot, power, location);
+                let index = self.index(id).unwrap();
+                self.reload_all_ammo(index);
+                if self.object(id).unwrap().ai.is_none() {
+                    return;
+                }
+                match target {
+                    Target::At(p, _) => self.attack_position_order(id, p, CommandSource::Ai),
+                    Target::Object(t) => self.attack_object_order(id, t, false),
+                    Target::None => return,
+                }
+                self.set_max_shots_for_group(&[id], max_shots);
+            }
             Some(Kind::CashHack { amount, upgrades }) => {
                 if let Target::Object(victim) = target {
                     let amount = upgrades

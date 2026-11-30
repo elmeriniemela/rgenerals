@@ -506,6 +506,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                             .cloned(),
                     );
                 }
+                // A UnitCrateCollide gives its UnitName.
+                if let rsage_sim::objects::ModuleData::Crate { data, .. } = &module.data
+                    && let rsage_sim::objects::payload::CrateKind::Unit { unit, .. } = &data.kind
+                    && store.contains(unit)
+                {
+                    wanted.push(unit.clone());
+                }
                 // A SpecialAbilityUpdate creates its SpecialObject (charges, booby traps).
                 if let rsage_sim::objects::ModuleData::SpecialAbility { data, .. } = &module.data
                     && store.contains(&data.special_object)
