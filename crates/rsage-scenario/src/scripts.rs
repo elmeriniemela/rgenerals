@@ -337,6 +337,17 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         },
         "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
         "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
+        "MAP_REVEAL_ALL_PERM" => Action::MapRevealAllPermanently { player: s(0) },
+        "CREATE_REINFORCEMENT_TEAM" => Action::CreateReinforcementTeam {
+            team: s(0),
+            waypoint: s(1),
+        },
+        "CREATE_NAMED_ON_TEAM_AT_WAYPOINT" => Action::CreateNamedOnTeam {
+            unit: s(0),
+            template: s(1),
+            team: s(2),
+            waypoint: s(3),
+        },
         "TEAM_GUARD_IN_TUNNEL_NETWORK" => Action::TeamGuardInTunnelNetwork { team: s(0) },
         "TEAM_ENTER_NAMED" => Action::TeamEnterNamed {
             team: s(0),
@@ -664,7 +675,8 @@ pub fn templates(lists: &[List]) -> Vec<String> {
                 match a {
                     Action::BuildBuilding { template }
                     | Action::BuildBaseStructure { template, .. }
-                    | Action::BuildSupplyCenter { template, .. } => names.push(template.clone()),
+                    | Action::BuildSupplyCenter { template, .. }
+                    | Action::CreateNamedOnTeam { template, .. } => names.push(template.clone()),
                     _ => {}
                 }
             }

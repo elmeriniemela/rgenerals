@@ -498,6 +498,25 @@ pub enum Action {
     TeamDelete {
         team: String,
     },
+    /// CREATE_NAMED_ON_TEAM_AT_WAYPOINT (createUnitOnTeamAt): a new object of the
+    /// template on the team (created and activated when missing), at the waypoint,
+    /// taking the name unless a living object holds it.
+    CreateNamedOnTeam {
+        unit: String,
+        template: String,
+        team: String,
+        waypoint: String,
+    },
+    /// CREATE_REINFORCEMENT_TEAM (doCreateReinforcements).
+    CreateReinforcementTeam {
+        team: String,
+        waypoint: String,
+    },
+    /// MAP_REVEAL_ALL_PERM (doRevealMapEntirePermanently): for the named player, or
+    /// with none for every human player.
+    MapRevealAllPermanently {
+        player: String,
+    },
     /// NAMED_EXIT_ALL (doNamedExitAll): aiEvacuate.
     NamedExitAll {
         unit: String,

@@ -299,7 +299,15 @@ MOVE_NAMED_UNIT_TO moves to a named waypoint. NAMED_ATTACK_NAMED force-attacks
 without a shot limit. NAMED_SET_HELD sets or clears DISABLED_HELD. TEAM_GUARD guards
 each member's own spot, and TEAM_GUARD_POSITION a waypoint, both GUARDMODE_NORMAL.
 TEAM_DELETE destroys the members; a player's default team first empties its
-containers. NAMED_EXIT_ALL evacuates. The named-unit orders choose
+containers. NAMED_EXIT_ALL evacuates. CREATE_NAMED_ON_TEAM_AT_WAYPOINT creates an
+object on the team at the waypoint, making and activating the team when it has no
+instance; it takes the name unless a living object holds it. CREATE_REINFORCEMENT_TEAM
+without a transport makes a new instance. Its units line up from the
+teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
+row of two radii per unit line. The team activates and, from an origin elsewhere,
+group-moves to the destination. Transports and team-starts-full report boundaries.
+MAP_REVEAL_ALL_PERM reveals the map permanently for the named player, else for every
+human player. The named-unit orders choose
 LOCOMOTORSET_NORMAL first, and all of them come from CMD_FROM_SCRIPT. Local
 integration: `skirmish::shell_map_keeps_its_sides_teams_and_scripts` (ShellMapMD).
 

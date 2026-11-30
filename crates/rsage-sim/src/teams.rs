@@ -12,6 +12,14 @@ pub struct Unit {
 pub struct Spec {
     pub prototype: usize,
     pub units: Vec<Unit>,
+    /// TeamTemplateInfo m_transportUnitType, m_teamStartsFull and
+    /// m_startReinforceWaypoint (a waypoint name) for CREATE_REINFORCEMENT_TEAM.
+    #[serde(default)]
+    pub transport: String,
+    #[serde(default)]
+    pub starts_full: bool,
+    #[serde(default)]
+    pub reinforcement_origin: String,
     /// Host capability boundaries, never substituted with another product.
     pub unavailable_products: Vec<(String, String)>,
     pub priority: i32,

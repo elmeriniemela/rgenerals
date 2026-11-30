@@ -1364,6 +1364,134 @@ impl World {
             self.queue_destroy(id);
         }
     }
+    /// createUnitOnTeamAt. A missing team is made with TeamFactory::createTeam
+    /// (createInactiveTeam, then setActive); the object starts at the origin and moves
+    /// to the waypoint when there is one. The empty name leaves it unnamed.
+    pub(super) fn create_named_on_team(
+        &mut self,
+        engine: &mut Engine,
+        unit: &str,
+        template: &str,
+        team: &str,
+        waypoint: &str,
+    ) {
+        if self
+            .unit_named(unit)
+            .is_some_and(|o| !Self::effectively_dead(o))
+        {
+            return;
+        }
+        let instance = match self.script_team(engine, team) {
+            Some(instance) => instance,
+            None => {
+                let Some(prototype) = self.players.as_ref().and_then(|r| r.team(team)) else {
+                    return;
+                };
+                if self.teams.is_none() {
+                    return;
+                }
+                let instance = self.create_inactive_team(prototype, Some(engine));
+                self.activate_instance(instance);
+                instance
+            }
+        };
+        if self.template_index(template).is_none() {
+            return;
+        }
+        let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+        let owner = self.players.as_ref().unwrap().teams[prototype].owner;
+        let at = self
+            .waypoint_named(waypoint)
+            .map_or([0.0; 3], |w| self.waypoint_location(w));
+        let Some(id) = self.new_payload_object(template, owner, at, 0.0) else {
+            return;
+        };
+        self.assign_team_instance(id, instance);
+        if !unit.is_empty() {
+            match self.named.iter_mut().find(|(n, _)| n == unit) {
+                Some((_, held)) => *held = id,
+                None => self.named.push((unit.to_owned(), id)),
+            }
+        }
+    }
+    /// doCreateReinforcements without a transport: a new inactive instance whose
+    /// units line up from the TeamTemplateInfo's reinforcement origin (else the
+    /// destination), 2.25 major radii apart in x and a row of two radii per unit line.
+    /// The team then activates and, from an origin elsewhere, group-moves to the
+    /// destination.
+    pub(super) fn create_reinforcements(
+        &mut self,
+        engine: &mut Engine,
+        team: &str,
+        waypoint: &str,
+    ) {
+        let Some(w) = self.waypoint_named(waypoint) else {
+            return;
+        };
+        let destination = self.waypoint_location(w);
+        let Some(prototype) = self.players.as_ref().and_then(|r| r.team(team)) else {
+            return;
+        };
+        let Some(spec) = self
+            .teams
+            .as_ref()
+            .and_then(|t| t.specs.get(prototype).cloned())
+        else {
+            return;
+        };
+        let mut origin = destination;
+        let mut moves = false;
+        if let Some(o) = self.waypoint_named(&spec.reinforcement_origin) {
+            origin = self.waypoint_location(o);
+            moves = origin[0] != destination[0] || origin[1] != destination[1];
+        }
+        if !spec.transport.is_empty() {
+            self.boundary(0, "script: reinforcement transports not ported");
+            return;
+        }
+        let instance = self.create_inactive_team(prototype, Some(engine));
+        let owner = self.players.as_ref().unwrap().teams[prototype].owner;
+        for unit in &spec.units {
+            let mut pos = origin;
+            if self.template_index(&unit.name).is_some() {
+                let mut radius = None;
+                for j in 0..unit.max.max(0) {
+                    let Some(id) = self.new_payload_object(&unit.name, owner, origin, 0.0) else {
+                        continue;
+                    };
+                    self.assign_team_instance(id, instance);
+                    let major = self
+                        .partition
+                        .as_ref()
+                        .and_then(|p| p.entry(id))
+                        .map_or(0.0, |e| e.geometry.major);
+                    pos[0] = origin[0] + 2.25 * j as f32 * major;
+                    pos[2] = self.ground_height(pos[0], pos[1]);
+                    let _ = self.set_position(id, pos);
+                    radius = Some(major);
+                }
+                if let Some(major) = radius {
+                    pos[1] += 2.0 * major;
+                }
+            }
+            origin[1] = pos[1];
+        }
+        if spec.starts_full
+            && self.team_members(instance).iter().any(|&m| {
+                self.object(m)
+                    .is_some_and(|o| self.templates[o.template].is_kind_of("TRANSPORT"))
+            })
+        {
+            self.boundary(0, "script: reinforcements starting full not ported");
+        }
+        self.activate_instance(instance);
+        if moves {
+            let group = self.team_group(instance);
+            if !group.is_empty() {
+                self.group_move_to_position(&group, destination, CommandSource::Script);
+            }
+        }
+    }
     /// doNamedExitAll: aiEvacuate(FALSE, CMD_FROM_SCRIPT).
     pub(super) fn named_exit_all(&mut self, unit: &str) {
         if self.unit_named(unit).is_none() {

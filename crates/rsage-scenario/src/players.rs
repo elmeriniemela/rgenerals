@@ -115,6 +115,9 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
             .map(|i| text(&format!("teamGenericScriptHook{i}")))
             .collect(),
         attack_common_target: d.boolean("teamAttackCommonTarget").unwrap_or(false),
+        transport: text("teamTransport"),
+        starts_full: d.boolean("teamStartsFull").unwrap_or(false),
+        reinforcement_origin: text("teamReinforcementOrigin"),
         ..Default::default()
     }
 }

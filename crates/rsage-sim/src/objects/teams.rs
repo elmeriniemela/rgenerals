@@ -234,7 +234,7 @@ impl World {
     /// TeamFactory::createInactiveTeam: a singleton's instance or a new inactive one;
     /// an executeActions prototype first runs its production condition's actions
     /// without a team.
-    fn create_inactive_team(
+    pub(super) fn create_inactive_team(
         &mut self,
         prototype: usize,
         engine: Option<&mut crate::scripts::Engine>,
@@ -747,7 +747,7 @@ impl World {
             }
         }
     }
-    fn activate_instance(&mut self, id: u32) {
+    pub(super) fn activate_instance(&mut self, id: u32) {
         let t = &mut self.teams.as_mut().unwrap().instances[id as usize];
         if !t.active {
             t.active = true;

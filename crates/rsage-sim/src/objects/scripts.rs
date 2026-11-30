@@ -1024,6 +1024,35 @@ impl World {
                 }
                 Action::TeamDelete { team } => self.team_delete(engine, team),
                 Action::NamedExitAll { unit } => self.named_exit_all(unit),
+                Action::MapRevealAllPermanently { player } => {
+                    let named = (!player.is_empty())
+                        .then(|| self.script_player(current, player))
+                        .flatten();
+                    let players: Vec<u32> = match named {
+                        Some(p) => vec![p],
+                        None => self.players.as_ref().map_or_default(|r| {
+                            r.players
+                                .iter()
+                                .filter(|p| p.kind == crate::players::Kind::Human)
+                                .map(|p| p.id)
+                                .collect()
+                        }),
+                    };
+                    if let Some(shroud) = self.shroud.as_mut() {
+                        for p in players {
+                            shroud.reveal_map_permanently(p);
+                        }
+                    }
+                }
+                Action::CreateReinforcementTeam { team, waypoint } => {
+                    self.create_reinforcements(engine, team, waypoint)
+                }
+                Action::CreateNamedOnTeam {
+                    unit,
+                    template,
+                    team,
+                    waypoint,
+                } => self.create_named_on_team(engine, unit, template, team, waypoint),
                 Action::TeamGuardInTunnelNetwork { team } => {
                     self.team_guard_in_tunnel_network(engine, team)
                 }
