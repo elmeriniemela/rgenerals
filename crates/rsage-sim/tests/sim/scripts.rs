@@ -101,6 +101,145 @@ fn flag(e: &Engine, name: &str) -> bool {
     e.flags.iter().any(|f| f.0 == name && f.1)
 }
 
+/// Source-derived ScriptActions target lookup and integer millisecond conversion;
+/// synthetic local integration keeps request order, tick and waypoint topology on save.
+#[test]
+fn camera_requests_resolve_targets_keep_order_and_survive_save() {
+    use rsage_sim::{scripts::CameraRequest, triggers::Waypoint};
+    let mut w = world();
+    w.name_object(1, "target");
+    let waypoint = |name: &str, position, links| Waypoint {
+        name: name.into(),
+        position,
+        links,
+        labels: Default::default(),
+    };
+    w.enable_waypoints(vec![
+        waypoint("start", [100.0, 200.0], vec![1]),
+        waypoint("end", [300.0, 400.0], vec![]),
+        waypoint("start", [900.0, 900.0], vec![]),
+    ]);
+    let mut s = script(
+        "camera",
+        vec![Condition::True],
+        vec![
+            Action::SetupCamera {
+                waypoint: "start".into(),
+                look_toward: "missing".into(),
+                zoom: 1.0,
+                pitch: 1.0,
+            },
+            Action::MoveCameraAlongPath {
+                waypoint: "missing".into(),
+                seconds: 1.0,
+                stutter: 0.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            Action::MoveCameraAlongPath {
+                waypoint: "start".into(),
+                seconds: 0.1009,
+                stutter: 0.0669,
+                ease_in: 0.02,
+                ease_out: 0.03,
+            },
+            Action::SetupCamera {
+                waypoint: "start".into(),
+                look_toward: "end".into(),
+                zoom: 0.5,
+                pitch: 0.7,
+            },
+            Action::CameraLookTowardObject {
+                unit: "missing".into(),
+                seconds: 1.0,
+                hold: 0.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            Action::CameraLookTowardObject {
+                unit: "target".into(),
+                seconds: 0.1009,
+                hold: 0.0669,
+                ease_in: 0.02,
+                ease_out: 0.03,
+            },
+            Action::Camera {
+                request: CameraRequest::FreezeAngle,
+            },
+        ],
+    );
+    s.one_shot = true;
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![s],
+        groups: vec![],
+    }])
+    .unwrap();
+    w.step(|_| {});
+    assert_eq!(
+        w.script_engine().unwrap().camera,
+        vec![
+            (
+                0,
+                CameraRequest::MoveAlongPath {
+                    first: 0,
+                    milliseconds: 100.0,
+                    shutter: 66.0,
+                    ease_in: 20.0,
+                    ease_out: 30.0
+                }
+            ),
+            (
+                0,
+                CameraRequest::Setup {
+                    destination: [100.0, 200.0, 0.0],
+                    look_toward: [300.0, 400.0, 0.0],
+                    zoom: 0.5,
+                    pitch: 0.7
+                }
+            ),
+            (
+                0,
+                CameraRequest::RotateTowardObject {
+                    object: 1,
+                    milliseconds: 100.0,
+                    hold: 66.0,
+                    ease_in: 20.0,
+                    ease_out: 30.0
+                }
+            ),
+            (0, CameraRequest::FreezeAngle),
+        ]
+    );
+    let mut restored = w.restore(&w.save()).unwrap();
+    let waypoints = |world: &World| {
+        world
+            .waypoints()
+            .iter()
+            .map(|w| {
+                (
+                    w.name.clone(),
+                    w.position,
+                    w.labels.clone(),
+                    w.links.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(waypoints(&restored), waypoints(&w));
+    assert_eq!(
+        restored.script_engine().unwrap().camera,
+        w.script_engine().unwrap().camera
+    );
+    for _ in 0..3 {
+        w.step(|_| {});
+        restored.step(|_| {});
+        assert_eq!(w.checksum(), restored.checksum());
+    }
+    assert_eq!(restored.script_engine().unwrap().camera.len(), 4);
+}
+
 #[test]
 fn script_engine_runs_timers_counters_flags_subroutines_and_reports_unported() {
     let name = |s: &str| s.to_string();

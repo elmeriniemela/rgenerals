@@ -74,6 +74,8 @@ pub struct Camera {
     /// `m_zoom`, the chosen `m_heightAboveGround`, `m_cameraOffset.z` (the ground level
     /// plus CameraHeight) and CameraHeight.
     zoom: f32,
+    fx_pitch: f32,
+    script_bounds: Option<[[f32; 2]; 2]>,
     height: f32,
     offset_z: f32,
     camera_height: f32,
@@ -127,6 +129,8 @@ impl Camera {
             screen: [WIDTH, HEIGHT],
             base_yaw: yaw,
             zoom: 1.0,
+            fx_pitch: 1.0,
+            script_bounds: None,
             height: camera_height,
             offset_z: target[1] + camera_height,
             camera_height,
@@ -150,7 +154,7 @@ impl Camera {
         ((self.zoom * self.offset_z - self.target[1]) / sin).max(1.0)
     }
     /// TerrainLogic::getGroundHeight.
-    fn ground_height(&self, x: f32, y: f32) -> f32 {
+    pub(crate) fn ground_height(&self, x: f32, y: f32) -> f32 {
         self.terrain
             .as_ref()
             .and_then(|t| t.sample(x, y).ok())
@@ -265,6 +269,33 @@ impl Camera {
     pub fn zoom_ratio(&self) -> f32 {
         self.zoom
     }
+    /// Script movements write W3DView's fields directly, bypassing player zoom limits
+    /// and expanding the camera constraint to include their positions.
+    pub(crate) fn script_pose(&mut self, at: [f32; 2], ground: f32, angle: f32) {
+        self.target = [at[0], ground, at[1]];
+        self.script_angle(angle);
+        let bounds = self.script_bounds.get_or_insert([at, at]);
+        for k in 0..2 {
+            bounds[0][k] = bounds[0][k].min(at[k]);
+            bounds[1][k] = bounds[1][k].max(at[k]);
+        }
+    }
+    pub(crate) fn script_angle(&mut self, angle: f32) {
+        self.yaw = self.base_yaw + angle;
+    }
+    pub(crate) fn script_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom;
+    }
+    pub(crate) fn script_pitch(&mut self, pitch: f32) {
+        self.fx_pitch = pitch;
+    }
+    pub(crate) fn fx_pitch(&self) -> f32 {
+        self.fx_pitch
+    }
+    /// `cameraModFinalZoom` and `resetCamera` use MaxCameraHeight at the destination.
+    pub(crate) fn script_default_zoom(&self, at: [f32; 2]) -> f32 {
+        (self.height_around(at[0], at[1]) + self.control.heights[1]) / self.offset_z
+    }
     /// `W3DView::setHeightAboveGround` within Min and MaxCameraHeight (`m_zoomLimited`).
     pub fn set_height_above_ground(&mut self, height: f32) {
         let [min, max] = self.control.heights;
@@ -289,6 +320,7 @@ impl Camera {
         self.camera_height = height;
         self.offset_z = self.target[1] + height;
         self.zoom = 1.0;
+        self.fx_pitch = 1.0;
         self.height = height;
     }
     /// `initHeightForMap`: the ground level under the look-at point (at most 120) that
@@ -351,9 +383,17 @@ impl Camera {
             return;
         };
         let offset = (center[0] - bottom[0]).hypot(center[1] - bottom[1]);
-        let clamp = |v: f32, lo: f32, hi: f32| v.max(lo + offset).min(hi - offset);
-        self.target[0] = clamp(self.target[0], extent.lo[0], extent.hi[0]);
-        self.target[2] = clamp(self.target[2], extent.lo[1], extent.hi[1]);
+        let clamp = |v: f32, k: usize| {
+            let mut lo = extent.lo[k] + offset;
+            let mut hi = extent.hi[k] - offset;
+            if let Some(bounds) = self.script_bounds {
+                lo = lo.min(bounds[0][k]);
+                hi = hi.max(bounds[1][k]);
+            }
+            v.max(lo).min(hi)
+        };
+        self.target[0] = clamp(self.target[0], 0);
+        self.target[2] = clamp(self.target[2], 1);
     }
     /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
     pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
@@ -405,17 +445,24 @@ impl Camera {
         [0, 1, 2].map(|i| [v[i][0], v[i][1], v[i][2]])
     }
     pub fn vectors(&self) -> [[f32; 4]; 5] {
-        let target = [
+        let mut target = [
             self.target[0] + self.shake_offset[0],
             self.target[1],
             self.target[2] + self.shake_offset[1],
         ];
         let distance = self.distance();
-        let eye = [
+        let mut eye = [
             target[0] + distance * self.yaw.cos() * self.elevation.cos(),
             target[1] + distance * self.elevation.sin(),
             target[2] + distance * self.yaw.sin() * self.elevation.cos(),
         ];
+        // W3DView::buildCameraTransform's non-real-zoom FX pitch.
+        if self.fx_pitch <= 1.0 {
+            target[1] = eye[1] - (eye[1] - target[1]) * self.fx_pitch;
+        } else {
+            eye[0] = target[0] + (eye[0] - target[0]) / self.fx_pitch;
+            eye[2] = target[2] + (eye[2] - target[2]) / self.fx_pitch;
+        }
         let forward = normalized(sub(target, eye));
         // View space is game (x, z, y), a left-handed frame: this keeps game +x on the
         // right when looking toward +y, as in the game and on the radar.
@@ -442,6 +489,48 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Source-derived W3DView::buildCameraTransform: ground interpolation keeps the
+    /// map's camera offset fixed, FX pitch raises the look direction or shortens its
+    /// horizontal offset, and scripts can expand camera constraints beyond terrain.
+    #[test]
+    fn scripted_ground_pitch_and_bounds_use_the_native_transform() {
+        let mut camera = Camera::looking_at([500.0, 20.0, 500.0], 0.0, 0.6, 300.0);
+        camera.stock([37.5, 0.0, 232.0]);
+        camera.set_terrain(Some(Arc::new(
+            rsage_sim::terrain::Terrain::new(
+                101,
+                101,
+                0,
+                vec![32; 101 * 101],
+                vec![0; 13 * 101],
+                vec![],
+                0,
+            )
+            .unwrap(),
+        )));
+        let eye_height = camera.eye()[1];
+        camera.script_pose([-200.0, 1300.0], 60.0, 0.0);
+        assert!((camera.eye()[1] - eye_height).abs() < 1e-4);
+        camera.set_angle(0.5);
+        assert_eq!(camera.look_at(), [-200.0, 1300.0]);
+        let normal = camera.vectors();
+        camera.script_pitch(0.0);
+        let horizontal = camera.vectors();
+        assert_eq!(horizontal[0], normal[0]);
+        assert!(horizontal[3][1].abs() < 1e-5);
+        camera.script_pitch(2.0);
+        let steep = camera.vectors();
+        assert_eq!(steep[0][1], normal[0][1]);
+        for k in [0, 2] {
+            assert!(
+                (steep[0][k] - camera.target[k] - (normal[0][k] - camera.target[k]) / 2.0).abs()
+                    < 1e-4
+            );
+        }
+        camera.script_zoom(4.0);
+        assert_eq!(camera.zoom_ratio(), 4.0);
+    }
 
     #[test]
     fn camera_sees_only_inside_its_frustum() {

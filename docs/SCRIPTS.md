@@ -593,13 +593,57 @@ The stock maps' other script calls:
   by `scripts::tests::infantry_lighting_actions_set_and_reset_the_override`;
   `scripts::infantry_lighting_override_survives_save_and_resets` covers local
   script/save integration.
-- **MOVE_CAMERA_TO and CAMERA_MOD_LOOK_TOWARD** queue TheTacticalView's
-  `moveCameraTo` (at the waypoint's ground, in milliseconds with the ease times) and
-  `cameraModLookToward`. The viewer ports W3DView's waypoint path: the move eases
-  along a line from the look-at point (ParabolicEase), keeping the camera angle
-  unless a look-toward turns the path's later points to face its spot, and it
-  advances 33 ms each logic frame. The stutter is ignored, as `moveCameraTo` sets
-  the shutter to 1, and the ground height along the path is not ported.
+- **Scripted camera paths and modifiers** queue TheTacticalView calls after
+  `ScriptActions` resolves their named waypoints or objects. Missing targets do
+  nothing; SETUP_CAMERA resolves both waypoints before changing the view. Requests
+  retain script order and logic tick in rsage saves; movement state stays in the
+  client. The viewer ports `W3DView::setupWaypointPath`,
+  `moveAlongWaypointPath` and the scalar/rotation updates:
+
+  - **MOVE_CAMERA_TO and MOVE_CAMERA_ALONG_WAYPOINT_PATH** use ParabolicEase and
+    quadratic corner curves, advancing 33 ms per logic frame. Linked paths follow
+    link zero, keep at most 25 points including the current position, and drop
+    segments shorter than MAP_XY_FACTOR (10), pushing back a short terminal point.
+    A malformed cycle of near points terminates instead of hanging. Ground blends
+    from the current level to terrain at the endpoint by accumulated segment
+    distance, keeping the map's camera offset fixed. Intermediate terrain heights
+    do not change this blend. Script positions expand camera constraints.
+    MOVE_CAMERA_TO ignores stutter, as the original sets shutter to 1; linked
+    paths use whole 33 ms shutter frames. Reaching the exact duration can defer
+    the endpoint write until the following update, as in the original.
+  - **ZOOM_CAMERA, PITCH_CAMERA, ROTATE_CAMERA, CAMERA_LOOK_TOWARD_WAYPOINT and
+    CAMERA_LOOK_TOWARD_OBJECT** use whole millisecond durations divided by 33,
+    with at least one frame. Zoom and pitch advance before rotation or path
+    movement and continue when movement is replaced. Waypoint rotations retain
+    the reverse flag's longer arc and the raw completion angle. Object rotations
+    ease repeatedly from the current angle, track through their hold period and
+    keep the last position after the object disappears. FX pitch follows
+    `buildCameraTransform`'s non-real-zoom branch; script zoom bypasses user limits.
+  - **CAMERA_MOD_LOOK_TOWARD, CAMERA_MOD_FINAL_LOOK_TOWARD,
+    CAMERA_MOD_FREEZE_ANGLE and CAMERA_MOD_SET_ROLLING_AVERAGE** change path angles.
+    Final look-toward changes only the last two points; rolling average affects
+    angles, not position or ground. Freeze-angle on an object rotation freezes its
+    target position while interpolation continues.
+  - **SETUP_CAMERA, RESET_CAMERA, CAMERA_MOD_SET_FINAL_ZOOM and
+    CAMERA_MOD_SET_FINAL_PITCH** compose these movements. Final modifiers use the
+    movement's remaining time, with ease ratios; final zoom is relative to
+    MaxCameraHeight over terrain at the destination (or current rotation point).
+    Reset restores angle zero, default zoom and FX pitch 1.
+
+  Source-derived synthetic evidence: `script_camera::tests`,
+  `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
+  `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
+  Synthetic script/save integration:
+  `scripts::camera_requests_resolve_targets_keep_order_and_survive_save`.
+  Local integration: `scripts::tests::installed_map_camera_actions_decode_with_explicit_boundaries`
+  inventories both action branches of all installed map scripts, including groups;
+  `installed_team_preparation::stock_shell_map_scripts_move_the_camera` executes
+  shell-map requests headlessly. Batched client ticks preserve request order and
+  time; object tracking samples the latest world position across that batch.
+  Camera follow/tether, defaults/slaving/selection retargeting, freeze-time and
+  visual speed, movement-completion/waypoint-arrival conditions, motion blur,
+  letterbox/view filters, the real-zoom projection branch, DisableCameraMovement
+  and client camera save/resume or cross-map lifetime remain unported.
 - **TEAM_PANIC** is TEAM_WANDER with SET_PANIC and AI_PANIC
   ([MOVEMENT](MOVEMENT.md#civilian-repulsors)).
 - **PLAYER_SET_RANKLEVELLIMIT** sets GameLogic's rank level limit (at least 1;

@@ -1045,8 +1045,8 @@ impl World {
                         let destination = [x, y, self.ground_height(x, y)];
                         let request = crate::scripts::CameraRequest::MoveTo {
                             destination,
-                            milliseconds: seconds * 1000.0,
-                            shutter: stutter * 1000.0,
+                            milliseconds: (seconds * 1000.0).trunc(),
+                            shutter: (stutter * 1000.0).trunc(),
                             ease_in: ease_in * 1000.0,
                             ease_out: ease_out * 1000.0,
                         };
@@ -1060,6 +1060,116 @@ impl World {
                         engine.camera.push((self.tick, request));
                     }
                 }
+                Action::MoveCameraAlongPath {
+                    waypoint,
+                    seconds,
+                    stutter,
+                    ease_in,
+                    ease_out,
+                } => {
+                    if let Some(first) = self.waypoint_named(waypoint) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::MoveAlongPath {
+                                first,
+                                milliseconds: (seconds * 1000.0).trunc(),
+                                shutter: (stutter * 1000.0).trunc(),
+                                ease_in: ease_in * 1000.0,
+                                ease_out: ease_out * 1000.0,
+                            },
+                        ));
+                    }
+                }
+                Action::SetupCamera {
+                    waypoint,
+                    look_toward,
+                    zoom,
+                    pitch,
+                } => {
+                    if let (Some(w), Some(at)) = (
+                        self.waypoint_named(waypoint),
+                        self.waypoint_named(look_toward),
+                    ) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::Setup {
+                                destination: self.waypoint_location(w),
+                                look_toward: self.waypoint_location(at),
+                                zoom: *zoom,
+                                pitch: *pitch,
+                            },
+                        ));
+                    }
+                }
+                Action::ResetCamera {
+                    waypoint,
+                    seconds,
+                    ease_in,
+                    ease_out,
+                } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::Reset {
+                                destination: self.waypoint_location(w),
+                                milliseconds: (seconds * 1000.0).trunc(),
+                                ease_in: ease_in * 1000.0,
+                                ease_out: ease_out * 1000.0,
+                            },
+                        ));
+                    }
+                }
+                Action::CameraFinalLookToward { waypoint } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::FinalLookToward {
+                                at: self.waypoint_location(w),
+                            },
+                        ));
+                    }
+                }
+                Action::CameraRotateToward {
+                    waypoint,
+                    seconds,
+                    ease_in,
+                    ease_out,
+                    reverse,
+                } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::RotateToward {
+                                at: self.waypoint_location(w),
+                                milliseconds: (seconds * 1000.0).trunc(),
+                                ease_in: ease_in * 1000.0,
+                                ease_out: ease_out * 1000.0,
+                                reverse: *reverse,
+                            },
+                        ));
+                    }
+                }
+                Action::CameraLookTowardObject {
+                    unit,
+                    seconds,
+                    hold,
+                    ease_in,
+                    ease_out,
+                } => {
+                    if let Some(o) = self.unit_named(unit) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::RotateTowardObject {
+                                object: o.actor.id,
+                                milliseconds: (seconds * 1000.0).trunc(),
+                                hold: (hold * 1000.0).trunc(),
+                                ease_in: ease_in * 1000.0,
+                                ease_out: ease_out * 1000.0,
+                            },
+                        ));
+                    }
+                }
+                Action::Camera { request } => engine.camera.push((self.tick, *request)),
                 Action::MapRevealAllPermanently { player } => {
                     let named = (!player.is_empty())
                         .then(|| self.script_player(current, player))

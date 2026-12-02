@@ -4,7 +4,8 @@
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
 use rsage_sim::scripts::{
-    Action, Comparison, Condition, Difficulty, Group, List, Outcome, Script, Setting, UiRequest,
+    Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, Outcome, Script,
+    Setting, UiRequest,
 };
 
 /// Scripts.h THIS_TEAM.
@@ -261,7 +262,8 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             percent: a.parameters[0].real,
         })
     };
-    match ACTIONS[a.kind].value {
+    let name = ACTIONS[a.kind].value;
+    match name {
         "NO_OP" => Action::NoOp,
         "SET_FLAG" => Action::SetFlag {
             flag: s(0),
@@ -355,6 +357,94 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             ease_out: a.parameters[4].real,
         },
         "CAMERA_MOD_LOOK_TOWARD" => Action::CameraLookToward { waypoint: s(0) },
+        "MOVE_CAMERA_ALONG_WAYPOINT_PATH" => Action::MoveCameraAlongPath {
+            waypoint: s(0),
+            seconds: a.parameters[1].real,
+            stutter: a.parameters[2].real,
+            ease_in: a.parameters[3].real,
+            ease_out: a.parameters[4].real,
+        },
+        "SETUP_CAMERA" => Action::SetupCamera {
+            waypoint: s(0),
+            zoom: a.parameters[1].real,
+            pitch: a.parameters[2].real,
+            look_toward: s(3),
+        },
+        "RESET_CAMERA" => Action::ResetCamera {
+            waypoint: s(0),
+            seconds: a.parameters[1].real,
+            ease_in: a.parameters[2].real,
+            ease_out: a.parameters[3].real,
+        },
+        "CAMERA_MOD_FINAL_LOOK_TOWARD" => Action::CameraFinalLookToward { waypoint: s(0) },
+        "CAMERA_LOOK_TOWARD_WAYPOINT" => Action::CameraRotateToward {
+            waypoint: s(0),
+            seconds: a.parameters[1].real,
+            ease_in: a.parameters[2].real,
+            ease_out: a.parameters[3].real,
+            reverse: int(4) != 0,
+        },
+        "CAMERA_LOOK_TOWARD_OBJECT" => Action::CameraLookTowardObject {
+            unit: s(0),
+            seconds: a.parameters[1].real,
+            hold: a.parameters[2].real,
+            ease_in: a.parameters[3].real,
+            ease_out: a.parameters[4].real,
+        },
+        "ZOOM_CAMERA" | "PITCH_CAMERA" | "ROTATE_CAMERA" => {
+            let value = a.parameters[0].real;
+            let milliseconds = (a.parameters[1].real * 1000.0).trunc();
+            let ease_in = a.parameters[2].real * 1000.0;
+            let ease_out = a.parameters[3].real * 1000.0;
+            Action::Camera {
+                request: match name {
+                    "ZOOM_CAMERA" => CameraRequest::Zoom {
+                        value,
+                        milliseconds,
+                        ease_in,
+                        ease_out,
+                    },
+                    "PITCH_CAMERA" => CameraRequest::Pitch {
+                        value,
+                        milliseconds,
+                        ease_in,
+                        ease_out,
+                    },
+                    _ => CameraRequest::Rotate {
+                        rotations: value,
+                        milliseconds,
+                        ease_in,
+                        ease_out,
+                    },
+                },
+            }
+        }
+        "CAMERA_MOD_SET_FINAL_ZOOM" | "CAMERA_MOD_SET_FINAL_PITCH" => {
+            let value = a.parameters[0].real;
+            let ease_in = a.parameters[1].real;
+            let ease_out = a.parameters[2].real;
+            Action::Camera {
+                request: if name == "CAMERA_MOD_SET_FINAL_ZOOM" {
+                    CameraRequest::FinalZoom {
+                        value,
+                        ease_in,
+                        ease_out,
+                    }
+                } else {
+                    CameraRequest::FinalPitch {
+                        value,
+                        ease_in,
+                        ease_out,
+                    }
+                },
+            }
+        }
+        "CAMERA_MOD_FREEZE_ANGLE" => Action::Camera {
+            request: CameraRequest::FreezeAngle,
+        },
+        "CAMERA_MOD_SET_ROLLING_AVERAGE" => Action::Camera {
+            request: CameraRequest::RollingAverage { frames: int(0) },
+        },
         "CREATE_REINFORCEMENT_TEAM" => Action::CreateReinforcementTeam {
             team: s(0),
             waypoint: s(1),
@@ -781,6 +871,186 @@ mod tests {
             string: string.into(),
             coord: None,
         }
+    }
+
+    /// Source-derived ScriptActions: timed scalar actions convert seconds to whole
+    /// milliseconds; final modifiers keep ease fractions, and Parameter::qualify
+    /// leaves named units and waypoints unchanged.
+    #[test]
+    fn camera_actions_preserve_native_time_units_and_named_targets() {
+        let real = |value| Parameter {
+            real: value,
+            ..parameter("REAL", "")
+        };
+        let call = |name: &str, parameters| Call {
+            kind: index(ACTIONS, name),
+            parameters,
+            invalid: false,
+        };
+        let q = Qualify {
+            qualifier: "1".into(),
+            template: "SkirmishAmerica1".into(),
+            player: "player1".into(),
+        };
+        assert_eq!(
+            action(
+                &call(
+                    "ZOOM_CAMERA",
+                    vec![real(1.5), real(0.1009), real(0.02), real(0.03)]
+                ),
+                None
+            ),
+            Action::Camera {
+                request: CameraRequest::Zoom {
+                    value: 1.5,
+                    milliseconds: 100.0,
+                    ease_in: 20.0,
+                    ease_out: 30.0
+                }
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "CAMERA_MOD_SET_FINAL_PITCH",
+                    vec![real(0.4), real(0.2), real(0.3)]
+                ),
+                None
+            ),
+            Action::Camera {
+                request: CameraRequest::FinalPitch {
+                    value: 0.4,
+                    ease_in: 0.2,
+                    ease_out: 0.3
+                }
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "SETUP_CAMERA",
+                    vec![
+                        parameter("WAYPOINT", "start"),
+                        real(0.5),
+                        real(0.3),
+                        parameter("WAYPOINT", "end")
+                    ]
+                ),
+                Some(&q)
+            ),
+            Action::SetupCamera {
+                waypoint: "start".into(),
+                look_toward: "end".into(),
+                zoom: 0.5,
+                pitch: 0.3
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "CAMERA_LOOK_TOWARD_OBJECT",
+                    vec![
+                        parameter("UNIT", "tank"),
+                        real(2.0),
+                        real(3.0),
+                        real(0.5),
+                        real(0.6)
+                    ]
+                ),
+                Some(&q)
+            ),
+            Action::CameraLookTowardObject {
+                unit: "tank".into(),
+                seconds: 2.0,
+                hold: 3.0,
+                ease_in: 0.5,
+                ease_out: 0.6
+            }
+        );
+    }
+
+    /// Local integration: inventory both branches of stock map scripts, including
+    /// grouped and inactive calls, and decode the path/modifier family headlessly.
+    #[test]
+    fn installed_map_camera_actions_decode_with_explicit_boundaries() {
+        use rsage_assets::{map, profile, vfs::VirtualFileSystem};
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let profile = profile::Profile::load(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        let mut boundaries = std::collections::BTreeMap::<String, usize>::new();
+        let mut maps = 0;
+        for file in vfs
+            .list("maps/")
+            .unwrap()
+            .into_iter()
+            .filter(|f| f.path.ends_with(".map"))
+        {
+            let (map, _) = map::decode(&vfs.read(&file.path).unwrap()).unwrap();
+            maps += 1;
+            let Some(sides) = map.world.sides else {
+                continue;
+            };
+            for list in sides.scripts {
+                for script in list
+                    .scripts
+                    .iter()
+                    .chain(list.groups.iter().flat_map(|g| &g.scripts))
+                {
+                    for call in script.actions.iter().chain(&script.false_actions) {
+                        let name = ACTIONS[call.kind].value;
+                        if !name.contains("CAMERA") {
+                            continue;
+                        }
+                        *counts.entry(name.into()).or_default() += 1;
+                        let decoded = action(call, None);
+                        if matches!(decoded, Action::Unported { .. }) {
+                            *boundaries.entry(name.into()).or_default() += 1;
+                        }
+                        if matches!(
+                            name,
+                            "MOVE_CAMERA_TO"
+                                | "MOVE_CAMERA_ALONG_WAYPOINT_PATH"
+                                | "SETUP_CAMERA"
+                                | "RESET_CAMERA"
+                                | "CAMERA_LOOK_TOWARD_WAYPOINT"
+                                | "CAMERA_LOOK_TOWARD_OBJECT"
+                                | "ZOOM_CAMERA"
+                                | "PITCH_CAMERA"
+                                | "ROTATE_CAMERA"
+                                | "CAMERA_MOD_LOOK_TOWARD"
+                                | "CAMERA_MOD_FINAL_LOOK_TOWARD"
+                                | "CAMERA_MOD_SET_FINAL_ZOOM"
+                                | "CAMERA_MOD_SET_FINAL_PITCH"
+                                | "CAMERA_MOD_FREEZE_ANGLE"
+                                | "CAMERA_MOD_SET_ROLLING_AVERAGE"
+                        ) {
+                            assert!(
+                                !matches!(decoded, Action::NoOp | Action::Unported { .. }),
+                                "{name}: {}",
+                                file.path
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(maps > 0);
+        for name in [
+            "MOVE_CAMERA_TO",
+            "MOVE_CAMERA_ALONG_WAYPOINT_PATH",
+            "CAMERA_MOD_SET_FINAL_ZOOM",
+            "CAMERA_MOD_SET_FINAL_PITCH",
+        ] {
+            assert!(counts.contains_key(name), "stock action absent: {name}");
+            assert!(
+                !boundaries.contains_key(name),
+                "stock action unported: {name}"
+            );
+        }
+        println!("{maps} stock maps; camera calls: {counts:?}; boundaries: {boundaries:?}");
     }
     /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
     /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).

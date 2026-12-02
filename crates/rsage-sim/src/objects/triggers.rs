@@ -37,6 +37,10 @@ impl World {
     pub fn enable_waypoints(&mut self, waypoints: Vec<Waypoint>) {
         self.waypoints = waypoints.into();
     }
+    /// Read-only map waypoint topology for clients (including scripted cameras).
+    pub fn waypoints(&self) -> &[Waypoint] {
+        &self.waypoints
+    }
     /// TerrainLogic::getClosestWaypointOnPath: labels compare without case; the
     /// first of equally close waypoints wins.
     pub(super) fn closest_waypoint_on_path(&self, pos: [f32; 3], label: &str) -> Option<usize> {

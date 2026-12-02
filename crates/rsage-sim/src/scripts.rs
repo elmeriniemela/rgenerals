@@ -547,6 +547,52 @@ pub enum Action {
     CameraLookToward {
         waypoint: String,
     },
+    /// MOVE_CAMERA_ALONG_WAYPOINT_PATH, following link zero.
+    MoveCameraAlongPath {
+        waypoint: String,
+        seconds: f32,
+        stutter: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// SETUP_CAMERA, resolving both waypoints before changing the view.
+    SetupCamera {
+        waypoint: String,
+        look_toward: String,
+        zoom: f32,
+        pitch: f32,
+    },
+    /// RESET_CAMERA.
+    ResetCamera {
+        waypoint: String,
+        seconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// CAMERA_MOD_FINAL_LOOK_TOWARD.
+    CameraFinalLookToward {
+        waypoint: String,
+    },
+    /// CAMERA_LOOK_TOWARD_WAYPOINT.
+    CameraRotateToward {
+        waypoint: String,
+        seconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+        reverse: bool,
+    },
+    /// CAMERA_LOOK_TOWARD_OBJECT.
+    CameraLookTowardObject {
+        unit: String,
+        seconds: f32,
+        hold: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// Camera calls without named map/object arguments; durations are milliseconds.
+    Camera {
+        request: CameraRequest,
+    },
     /// MAP_REVEAL_ALL_PERM (doRevealMapEntirePermanently): for the named player, or
     /// with none for every human player.
     MapRevealAllPermanently {
@@ -933,7 +979,79 @@ pub enum CameraRequest {
         ease_out: f32,
     },
     /// CAMERA_MOD_LOOK_TOWARD: `cameraModLookToward(at)`.
-    LookToward { at: [f32; 3] },
+    LookToward {
+        at: [f32; 3],
+    },
+    /// MOVE_CAMERA_ALONG_WAYPOINT_PATH; first is in the world's map waypoint list.
+    MoveAlongPath {
+        first: usize,
+        milliseconds: f32,
+        shutter: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    Setup {
+        destination: [f32; 3],
+        look_toward: [f32; 3],
+        zoom: f32,
+        pitch: f32,
+    },
+    Reset {
+        destination: [f32; 3],
+        milliseconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    FinalLookToward {
+        at: [f32; 3],
+    },
+    RotateToward {
+        at: [f32; 3],
+        milliseconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+        reverse: bool,
+    },
+    RotateTowardObject {
+        object: u32,
+        milliseconds: f32,
+        hold: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    Rotate {
+        rotations: f32,
+        milliseconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    Zoom {
+        value: f32,
+        milliseconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    Pitch {
+        value: f32,
+        milliseconds: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    /// Final modifiers take ease ratios of the movement's remaining time.
+    FinalZoom {
+        value: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    FinalPitch {
+        value: f32,
+        ease_in: f32,
+        ease_out: f32,
+    },
+    FreezeAngle,
+    RollingAverage {
+        frames: i32,
+    },
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

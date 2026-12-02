@@ -120,7 +120,7 @@ struct App<'a> {
     script_sounds: usize,
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
-    script_camera: (usize, Option<script_camera::Path>, u32),
+    script_camera: script_camera::State,
     /// The shell map's game behind the menus: no HUD, input or cursor; the frame draws
     /// `overlay` (the shell's windows) over the world.
     backdrop: bool,
@@ -336,7 +336,7 @@ impl App<'_> {
                 self.quit_closing = false;
                 self.speech = 0;
                 self.script_sounds = 0;
-                self.script_camera = (0, None, 0);
+                self.script_camera = script_camera::State::default();
                 self.volume_overrides = 0;
                 player.restart();
                 player.paused = false;
@@ -3068,7 +3068,7 @@ impl<'a> Host<'a> {
             confirm: None,
             speech: 0,
             script_sounds: 0,
-            script_camera: (0, None, 0),
+            script_camera: script_camera::State::default(),
             volume_overrides: 0,
             volume_drag: None,
             groups: Default::default(),
@@ -4258,7 +4258,7 @@ mod installed_team_preparation {
         let start = view.camera.look_at();
         let initial = player.world.core().named_waypoint("InitialCameraPosition");
         assert_eq!(Some(start), initial);
-        let mut camera = (0, None, 0);
+        let mut camera = crate::script_camera::State::default();
         let mut moved = 0;
         for _ in 0..300 {
             player.single_step();
