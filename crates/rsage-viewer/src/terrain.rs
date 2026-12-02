@@ -4904,9 +4904,9 @@ mod tests {
         let base_cells = atlas.cell_flips.len();
         assert_eq!(
             atlas.macro_noise.as_ref().unwrap().image.decoded_mip_count,
-            9
+            7
         );
-        assert_eq!(atlas.clouds.as_ref().unwrap().image.decoded_mip_count, 8);
+        assert_eq!(atlas.clouds.as_ref().unwrap().image.decoded_mip_count, 6);
         assert_eq!(atlas.extra_blend_cells, 463);
         assert_eq!(atlas.extra_blends.len(), 463);
         assert_eq!(plan.extra_blend_cells, 463);

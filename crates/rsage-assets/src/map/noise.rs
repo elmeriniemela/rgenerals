@@ -159,7 +159,7 @@ mod tests {
     }
 
     /// Local integration: the installed ground-lighting texture uses the regular
-    /// compressed texture loader, retaining its complete stored mip chain.
+    /// compressed texture loader, dropping its two smallest stored mip levels.
     #[test]
     fn stock_macro_noise_retains_dds_mips() {
         let Some(path) = crate::profile::local() else {
@@ -172,12 +172,15 @@ mod tests {
             .macro_noise
             .expect("stock UseLightMap is Yes");
         assert_eq!(noise.path, "art/textures/tsnoiseurb.dds");
-        assert_eq!(noise.sha256, texture::hash(&vfs.read(&noise.path).unwrap()));
+        assert_eq!(
+            noise.sha256,
+            Some(texture::hash(&vfs.read(&noise.path).unwrap()))
+        );
         let image = &noise.image;
         assert_eq!((image.width, image.height), (256, 256));
         assert_eq!(image.stored_mip_count, 9);
-        assert_eq!(image.decoded_mip_count, 9);
-        assert_eq!(image.lower_mips.len(), 8);
+        assert_eq!(image.decoded_mip_count, 7);
+        assert_eq!(image.lower_mips.len(), 6);
         for (level, pixels) in std::iter::once(&image.rgba)
             .chain(&image.lower_mips)
             .enumerate()
@@ -203,12 +206,12 @@ mod tests {
         assert_eq!(clouds.path, "art/textures/tscloudmed.dds");
         assert_eq!(
             clouds.sha256,
-            texture::hash(&vfs.read(&clouds.path).unwrap())
+            Some(texture::hash(&vfs.read(&clouds.path).unwrap()))
         );
         let image = &clouds.image;
         assert_eq!((image.width, image.height), (128, 128));
-        assert_eq!((image.stored_mip_count, image.decoded_mip_count), (8, 8));
-        assert_eq!(image.lower_mips.len(), 7);
+        assert_eq!((image.stored_mip_count, image.decoded_mip_count), (8, 6));
+        assert_eq!(image.lower_mips.len(), 5);
         for (level, pixels) in std::iter::once(&image.rgba)
             .chain(&image.lower_mips)
             .enumerate()

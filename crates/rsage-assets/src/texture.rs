@@ -1,5 +1,6 @@
-//! Bounded stock texture subset. DDS pixels follow the original CPU fallback,
-//! not hardware BC sampling. TGA rows follow TextureLoadTaskClass's DX8 flip.
+//! Bounded stock texture loading and MissingTexture recovery. DXT1/5 colors
+//! follow the original CPU fallback; DXT3 adds the hardware path's explicit alpha.
+//! TGA rows follow TextureLoadTaskClass's DX8 flip.
 use crate::{
     Error, Result, normalize_path,
     vfs::{Source, VirtualFileSystem},
@@ -31,10 +32,40 @@ pub struct Image {
 pub struct Texture {
     pub requested_name: String,
     pub path: String,
-    pub source: Source,
+    /// Generated MissingTexture surfaces have no installation file or digest.
+    pub source: Option<Source>,
     pub bytes: usize,
-    pub sha256: String,
+    pub sha256: Option<String>,
+    pub load_failures: Vec<LoadFailure>,
     pub image: Image,
+}
+#[derive(Debug, Serialize)]
+pub struct LoadFailure {
+    pub path: String,
+    pub reason: String,
+}
+// Unsupported, valid formats remain visible boundaries. Invalid input can use
+// the loader's recovery path without disguising an unported decoder as missing.
+struct DecodeFailure {
+    error: Error,
+    unsupported: bool,
+}
+impl From<Error> for DecodeFailure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            unsupported: false,
+        }
+    }
+}
+fn invalid(message: &str) -> DecodeFailure {
+    Error(message.into()).into()
+}
+fn unsupported(message: &str) -> DecodeFailure {
+    DecodeFailure {
+        error: Error(message.into()),
+        unsupported: true,
+    }
 }
 fn dimensions(w: u32, h: u32) -> Result<usize> {
     if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > MAX_PIXELS as u64 {
@@ -54,30 +85,40 @@ fn image(format: &'static str, width: u32, height: u32, mips: u32, rgba: Vec<u8>
     }
 }
 pub fn decode_tga(data: &[u8]) -> Result<Image> {
+    tga(data).map_err(|e| e.error)
+}
+fn tga(data: &[u8]) -> std::result::Result<Image, DecodeFailure> {
     if data.len() < 18 || data.len() > MAX_BYTES {
-        return Err(Error("TGA size limit/truncation".into()));
+        return Err(invalid("TGA size limit/truncation"));
     }
     let w = u16::from_le_bytes([data[12], data[13]]) as u32;
     let h = u16::from_le_bytes([data[14], data[15]]) as u32;
     let count = dimensions(w, h)?;
     let bits = data[16];
     let desc = data[17];
+    if !matches!(data[2], 1 | 2 | 3 | 9 | 10 | 11) {
+        return Err(invalid("invalid TGA image type"));
+    }
     if data[1] != 0
-        || data[2] != 2
+        || !matches!(data[2], 2 | 10)
         || !matches!(bits, 24 | 32)
         || desc & 0xc0 != 0
         || !matches!(desc & 15, 0 | 8)
     {
-        return Err(Error(
-            "unsupported TGA: require uncompressed truecolor 24/32-bit, no palette/interleave"
-                .into(),
+        return Err(unsupported(
+            "unsupported TGA: require truecolor 24/32-bit, no palette/interleave",
         ));
     }
     let bpp = (bits / 8) as usize;
     let start = 18 + data[0] as usize;
-    let pixels = data
-        .get(start..start + count * bpp)
-        .ok_or_else(|| Error("truncated TGA pixels".into()))?;
+    let decoded;
+    let pixels = if data[2] == 10 {
+        decoded = tga_rle(data.get(start..).unwrap_or_default(), count, bpp)?;
+        &decoded
+    } else {
+        data.get(start..start + count * bpp)
+            .ok_or_else(|| invalid("truncated TGA pixels"))?
+    };
     let mut rgba = Vec::with_capacity(count * 4);
     for y in 0..h as usize {
         for x in 0..w as usize {
@@ -99,6 +140,34 @@ pub fn decode_tga(data: &[u8]) -> Result<Image> {
     }
     Ok(image("tga_truecolor_dx8", w, h, 1, rgba))
 }
+/// Targa::DecodeImage packets can cross scanlines; normalize origins afterwards.
+fn tga_rle(data: &[u8], count: usize, bpp: usize) -> std::result::Result<Vec<u8>, DecodeFailure> {
+    let mut pixels = Vec::with_capacity(count * bpp);
+    let mut offset = 0;
+    while pixels.len() < count * bpp {
+        let packet = *data
+            .get(offset)
+            .ok_or_else(|| invalid("truncated TGA RLE packet"))?;
+        offset += 1;
+        let run = usize::from(packet & 127) + 1;
+        if pixels.len() / bpp + run > count {
+            return Err(invalid("TGA RLE packet exceeds image"));
+        }
+        let bytes = if packet & 128 != 0 { bpp } else { run * bpp };
+        let source = data
+            .get(offset..offset + bytes)
+            .ok_or_else(|| invalid("truncated TGA RLE pixels"))?;
+        offset += bytes;
+        if packet & 128 != 0 {
+            for _ in 0..run {
+                pixels.extend_from_slice(source);
+            }
+        } else {
+            pixels.extend_from_slice(source);
+        }
+    }
+    Ok(pixels)
+}
 fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
@@ -118,32 +187,35 @@ fn combine(a: [u8; 4], b: [u8; 4], rel: u32) -> [u8; 4] {
     out
 }
 pub fn decode_dds(data: &[u8]) -> Result<Image> {
+    dds(data).map_err(|e| e.error)
+}
+fn dds(data: &[u8]) -> std::result::Result<Image, DecodeFailure> {
     if data.len() < 128 || data.len() > MAX_BYTES {
-        return Err(Error("DDS size limit/truncation".into()));
+        return Err(invalid("DDS size limit/truncation"));
     }
-    if &data[..4] != b"DDS "
-        || word(data, 4) != 124
-        || word(data, 76) != 32
-        || word(data, 80) != 4
-        || !matches!(&data[84..88], b"DXT1" | b"DXT5")
+    if &data[..4] != b"DDS " || word(data, 4) != 124 || word(data, 76) != 32 {
+        return Err(invalid("invalid DDS header"));
+    }
+    if word(data, 80) & 4 == 0
+        || !matches!(&data[84..88], b"DXT1" | b"DXT3" | b"DXT5")
         || word(data, 112) != 0
         || word(data, 24) > 1
     {
-        return Err(Error("unsupported DDS: require 2D DXT1/DXT5".into()));
+        return Err(unsupported("unsupported DDS: require 2D DXT1/DXT3/DXT5"));
     }
-    let dxt5 = &data[84..88] == b"DXT5";
-    let block_size = if dxt5 { 16 } else { 8 };
+    let format = data[87];
+    let block_size = if format == b'1' { 8 } else { 16 };
     let w = word(data, 16);
     let h = word(data, 12);
     dimensions(w, h)?;
     // Original Get_Pixel's block stride divides width by four. Limit this path
     // to power-of-two textures with at least one complete block, as installed.
     if w < 4 || h < 4 || !w.is_power_of_two() || !h.is_power_of_two() {
-        return Err(Error("unsupported DDS dimensions".into()));
+        return Err(unsupported("unsupported DDS dimensions"));
     }
     let mips = word(data, 28).max(1);
     if mips > 1 + w.max(h).ilog2() {
-        return Err(Error("invalid DDS mip count".into()));
+        return Err(invalid("invalid DDS mip count"));
     }
     let mut expected = 128usize;
     for level in 0..mips {
@@ -151,14 +223,14 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
             as usize;
     }
     if data.len() != expected {
-        return Err(Error("DDS mip payload size mismatch".into()));
+        return Err(invalid("DDS mip payload size mismatch"));
     }
-    let rgba = dds_pixels(&data[128..], w, h, dxt5);
+    let rgba = dds_pixels(&data[128..], w, h, format);
     Ok(image(
-        if dxt5 {
-            "dds_dxt5_original_cpu"
-        } else {
-            "dds_dxt1_original_cpu"
+        match format {
+            b'1' => "dds_dxt1_original_cpu",
+            b'3' => "dds_dxt3",
+            _ => "dds_dxt5_original_cpu",
         },
         w,
         h,
@@ -167,13 +239,18 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
     ))
 }
 /// The final 2x2 and 1x1 stored levels still occupy one complete BC block.
-fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
-    let block_size = if dxt5 { 16 } else { 8 };
+fn dds_pixels(data: &[u8], w: u32, h: u32, format: u8) -> Vec<u8> {
+    let block_size = if format == b'1' { 8 } else { 16 };
     let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
     for y in 0..h {
         for x in 0..w {
             let offset = ((x / 4 + (y / 4) * w.div_ceil(4)) * block_size) as usize;
-            let alpha = if dxt5 {
+            let alpha = if format == b'3' {
+                // Normal DX8 compressed-surface path: explicit four-bit alpha,
+                // unlike DDSFileClass's unimplemented DXT3 software fallback.
+                let i = (x % 4 + 4 * (y % 4)) as usize;
+                ((data[offset + i / 2] >> ((i % 2) * 4)) & 15) * 17
+            } else if format == b'5' {
                 let block = &data[offset..offset + 8];
                 let mut bits = 0u64;
                 for (i, byte) in block[2..].iter().enumerate() {
@@ -193,13 +270,13 @@ fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
             } else {
                 255
             };
-            let color_offset = offset + if dxt5 { 8 } else { 0 };
+            let color_offset = offset + if format == b'1' { 0 } else { 8 };
             let block = &data[color_offset..color_offset + 8];
             let a = rgb565(u16::from_le_bytes([block[0], block[1]]));
             let b = rgb565(u16::from_le_bytes([block[2], block[3]]));
             let selector = (block[4 + (y % 4) as usize] >> ((x % 4) * 2)) & 3;
             // Comparing expanded colors is equivalent to the original packed value.
-            let four = dxt5 || a[..3] > b[..3];
+            let four = format != b'1' || a[..3] > b[..3];
             let mut p = match selector {
                 0 => a,
                 1 => b,
@@ -207,7 +284,7 @@ fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
                 _ if four => combine(a, b, 85),
                 _ => [0; 4],
             };
-            if dxt5 {
+            if format != b'1' {
                 p[3] = alpha;
             }
             rgba.extend(p);
@@ -216,20 +293,17 @@ fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
     rgba
 }
 /// Original compressed loader tries the .dds replacement before the named TGA.
-/// Present but unsupported/corrupt DDS rejects rather than hiding an unsupported branch.
 pub fn load(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
     load_at(vfs, name, "art/textures", false)
 }
-/// Retain installed DDS levels; generate missing TGA levels for model sampling.
+/// Retain the original loader's usable DDS levels; generate TGA levels.
 pub fn load_mipmapped(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
     load_at(vfs, name, "art/textures", true)
 }
 /// English UI sheets override the common art, as in the stock language asset path.
 pub fn load_ui(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
     let localized = format!("data/english/art/textures/{name}");
-    let dds = localized
-        .rsplit_once('.')
-        .map(|(stem, _)| format!("{stem}.dds"));
+    let dds = dds_name(&localized);
     if vfs.source(&localized).is_ok() || dds.as_ref().is_some_and(|p| vfs.source(p).is_ok()) {
         load_at(vfs, name, "data/english/art/textures", false)
     } else {
@@ -242,40 +316,110 @@ fn load_at(
     directory: &str,
     mipmapped: bool,
 ) -> Result<Texture> {
-    if name.len() > 128 || name.contains(['/', '\\']) {
+    if name.is_empty()
+        || name.len() > 128
+        || name.contains(['/', '\\'])
+        || matches!(name, "." | "..")
+    {
         return Err(Error("unsupported texture asset name".into()));
     }
     let path = normalize_path(&format!("{directory}/{name}"))?;
-    if !path.ends_with(".tga") && !path.ends_with(".dds") {
-        return Err(Error("unsupported texture extension".into()));
-    }
-    let dds = format!("{}.dds", &path[..path.len() - 4]);
-    let path = if vfs.source(&dds).is_ok() { dds } else { path };
-    let source = vfs.source(&path)?.clone();
-    if source.size > MAX_BYTES as u64 {
-        return Err(Error("texture stored size limit".into()));
-    }
-    let bytes = vfs.read(&path)?;
-    let mut image = if path.ends_with(".dds") {
-        let mut image = decode_dds(&bytes)?;
-        if mipmapped {
-            retain_dds_mips(&mut image, &bytes);
+    let mut load_failures = vec![];
+    // DDSFileClass overwrites the last three filename bytes, regardless of the
+    // suffix. AssetManager and the uncompressed Targa path do not filter suffixes.
+    if let Some(dds_path) = dds_name(&path)
+        && let Ok(source) = vfs.source(&dds_path)
+    {
+        let bytes = read_texture(vfs, &dds_path, source)?;
+        match dds(&bytes) {
+            Ok(mut image) => {
+                if mipmapped {
+                    retain_dds_mips(&mut image, &bytes);
+                }
+                return Ok(Texture {
+                    requested_name: name.into(),
+                    path: dds_path,
+                    source: Some(source.clone()),
+                    bytes: bytes.len(),
+                    sha256: Some(hash(&bytes)),
+                    load_failures,
+                    image,
+                });
+            }
+            Err(error) if error.unsupported => {
+                return Err(Error(format!("{dds_path}: {}", error.error)));
+            }
+            Err(error) => load_failures.push(LoadFailure {
+                path: dds_path,
+                reason: error.error.0,
+            }),
         }
-        image
-    } else {
-        decode_tga(&bytes)?
-    };
-    if mipmapped && image.lower_mips.is_empty() {
-        image.generate_mips();
     }
+    match vfs.source(&path) {
+        Ok(source) => {
+            let bytes = read_texture(vfs, &path, source)?;
+            match tga(&bytes) {
+                Ok(mut image) => {
+                    if mipmapped {
+                        image.generate_mips();
+                    }
+                    return Ok(Texture {
+                        requested_name: name.into(),
+                        path,
+                        source: Some(source.clone()),
+                        bytes: bytes.len(),
+                        sha256: Some(hash(&bytes)),
+                        load_failures,
+                        image,
+                    });
+                }
+                Err(error) if error.unsupported => {
+                    return Err(Error(format!("{path}: {}", error.error)));
+                }
+                Err(error) => load_failures.push(LoadFailure {
+                    path: path.clone(),
+                    reason: error.error.0,
+                }),
+            }
+        }
+        Err(error) => load_failures.push(LoadFailure {
+            path: path.clone(),
+            reason: error.0,
+        }),
+    }
+    // MissingTexture::_Init creates a shared 128x128 ARGB 0x7fff00ff surface
+    // and box-filtered mips. Do not copy its unused embedded bitmap or reproduce
+    // the final uninitialized row from its pointer-reset bug.
+    let mut image = image(
+        "missing_texture",
+        128,
+        128,
+        0,
+        [255, 0, 255, 127].repeat(128 * 128),
+    );
+    image.generate_mips();
     Ok(Texture {
         requested_name: name.into(),
         path,
-        source,
-        bytes: bytes.len(),
-        sha256: hash(&bytes),
+        source: None,
+        bytes: 0,
+        sha256: None,
+        load_failures,
         image,
     })
+}
+fn read_texture(vfs: &VirtualFileSystem, path: &str, source: &Source) -> Result<Vec<u8>> {
+    if source.size > MAX_BYTES as u64 {
+        return Err(Error(format!("{path}: texture stored size limit")));
+    }
+    vfs.read(path)
+}
+fn dds_name(path: &str) -> Option<String> {
+    if path.rsplit('/').next()?.len() < 3 {
+        return None;
+    }
+    let prefix = path.get(..path.len().checked_sub(3)?)?;
+    Some(format!("{prefix}dds"))
 }
 
 impl Image {
@@ -379,20 +523,27 @@ fn hsv_to_rgb([h, s, v]: [f32; 3]) -> [f32; 3] {
 
 /// `decode_dds` has already validated every stored level's bounds.
 fn retain_dds_mips(image: &mut Image, data: &[u8]) {
-    let dxt5 = &data[84..88] == b"DXT5";
-    let block_size = if dxt5 { 16 } else { 8 };
+    let format = data[87];
+    let block_size = if format == b'1' { 8 } else { 16 };
+    // DDSFileClass drops two lowest levels even for a partial stored chain.
+    // Begin_Compressed_Load also stops when either dimension reaches four.
+    let count = image
+        .stored_mip_count
+        .saturating_sub(2)
+        .max(1)
+        .min(image.width.min(image.height).ilog2() - 1);
     let mut offset = 128;
-    for level in 0..image.stored_mip_count {
+    for level in 0..count {
         let w = (image.width >> level).max(1);
         let h = (image.height >> level).max(1);
         if level > 0 {
             image
                 .lower_mips
-                .push(dds_pixels(&data[offset..], w, h, dxt5));
+                .push(dds_pixels(&data[offset..], w, h, format));
         }
         offset += (w.div_ceil(4) * h.div_ceil(4) * block_size) as usize;
     }
-    image.decoded_mip_count = image.stored_mip_count;
+    image.decoded_mip_count = count;
 }
 
 #[cfg(test)]
@@ -441,50 +592,138 @@ mod tests {
         assert_eq!(source.recolored("ordinary.tga", [1.0; 3]).rgba, source.rgba);
     }
 
-    /// Synthetic DDS levels with different colors and opacity ensure the loader
-    /// retains stored content, including sub-block levels, rather than averaging.
+    /// Source-derived DDSFileClass mip reduction and Begin_Compressed_Load's
+    /// minimum-dimension cap, using synthetic levels of different color/opacity.
     #[test]
-    fn stored_dds_mips_keep_colors_alpha_and_sub_block_sizes() {
-        for dxt5 in [false, true] {
-            let mut data = vec![0; 128];
-            data[..4].copy_from_slice(b"DDS ");
-            for (offset, value) in [(4, 124u32), (12, 8), (16, 8), (28, 4), (76, 32), (80, 4)] {
-                data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-            }
-            data[84..88].copy_from_slice(if dxt5 { b"DXT5" } else { b"DXT1" });
-            let colors = [0xf800u16, 0x07e0, 0x001f, 0xffff];
-            let expected = [[248, 0, 0], [0, 252, 0], [0, 0, 248], [248, 252, 248]];
-            for (level, color) in colors.into_iter().enumerate() {
-                let side = (8u32 >> level).max(1);
-                for _ in 0..side.div_ceil(4).pow(2) {
-                    if dxt5 {
-                        data.extend([64 + level as u8, 0, 0, 0, 0, 0, 0, 0]);
+    fn stored_dds_mips_follow_original_reduction_and_dimension_cap() {
+        for (width, height, stored, retained) in [
+            (16u32, 16u32, 5u32, 3u32),
+            (32, 8, 6, 2),
+            (16, 16, 3, 1),
+            (4, 4, 1, 1),
+        ] {
+            for format in *b"135" {
+                let mut data = vec![0; 128];
+                data[..4].copy_from_slice(b"DDS ");
+                for (offset, value) in [
+                    (4, 124u32),
+                    (12, height),
+                    (16, width),
+                    (28, stored),
+                    (76, 32),
+                    (80, 4),
+                ] {
+                    data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                data[84..88].copy_from_slice(&[b'D', b'X', b'T', format]);
+                let colors = [0xf800u16, 0x07e0, 0x001f, 0xffff];
+                let expected = [[248, 0, 0], [0, 252, 0], [0, 0, 248], [248, 252, 248]];
+                for level in 0..stored {
+                    let color = colors[level as usize % 4];
+                    for _ in 0..(width >> level).max(1).div_ceil(4)
+                        * (height >> level).max(1).div_ceil(4)
+                    {
+                        if format == b'5' {
+                            data.extend([64 + level as u8, 0, 0, 0, 0, 0, 0, 0]);
+                        } else if format == b'3' {
+                            data.extend([0x44 + level as u8 * 0x11; 8]);
+                        }
+                        data.extend(color.to_le_bytes());
+                        data.extend([0; 6]);
                     }
-                    data.extend(color.to_le_bytes());
-                    data.extend([0; 6]);
+                }
+                let mut image = decode_dds(&data).unwrap();
+                assert_eq!(image.decoded_mip_count, 1);
+                assert!(image.lower_mips.is_empty());
+                retain_dds_mips(&mut image, &data);
+                assert_eq!(image.stored_mip_count, stored);
+                assert_eq!(image.decoded_mip_count, retained);
+                assert_eq!(image.lower_mips.len(), retained as usize - 1);
+                for (level, pixels) in std::iter::once(&image.rgba)
+                    .chain(&image.lower_mips)
+                    .enumerate()
+                {
+                    assert_eq!(
+                        pixels.len(),
+                        (width as usize >> level) * (height as usize >> level) * 4
+                    );
+                    let [r, g, b] = expected[level];
+                    let alpha = match format {
+                        b'5' => 64 + level as u8,
+                        b'3' => (4 + level as u8) * 17,
+                        _ => 255,
+                    };
+                    assert!(
+                        pixels
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .all(|p| *p == [r, g, b, alpha])
+                    );
                 }
             }
-            let mut image = decode_dds(&data).unwrap();
-            assert_eq!(image.decoded_mip_count, 1);
-            assert!(image.lower_mips.is_empty());
-            retain_dds_mips(&mut image, &data);
-            assert_eq!(image.decoded_mip_count, 4);
-            assert_eq!(image.lower_mips.len(), 3);
-            for (level, pixels) in std::iter::once(&image.rgba)
-                .chain(&image.lower_mips)
-                .enumerate()
-            {
-                let side = (8usize >> level).max(1);
-                assert_eq!(pixels.len(), side * side * 4);
-                let [r, g, b] = expected[level];
-                let alpha = if dxt5 { 64 + level as u8 } else { 255 };
-                assert!(
-                    pixels
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .all(|p| *p == [r, g, b, alpha])
-                );
+        }
+    }
+
+    /// Synthetic explicit-alpha block exercises every nibble and the four-color
+    /// mode even when the first endpoint is less than the second.
+    #[test]
+    fn dxt3_explicit_alpha_and_four_color_mode() {
+        let mut data = vec![0; 128];
+        data[..4].copy_from_slice(b"DDS ");
+        for (offset, value) in [(4, 124u32), (12, 4), (16, 4), (76, 32), (80, 4)] {
+            data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        data[84..88].copy_from_slice(b"DXT3");
+        data.extend([0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe]);
+        data.extend([0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        let decoded = decode_dds(&data).unwrap();
+        for (i, pixel) in decoded.rgba.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(*pixel, [164, 167, 164, i as u8 * 17]);
+        }
+        for len in 0..data.len() {
+            assert!(decode_dds(&data[..len]).is_err());
+        }
+        for (offset, value) in [(28, 4u32), (112, 512)] {
+            let mut bad = data.clone();
+            bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(decode_dds(&bad).is_err());
+        }
+    }
+
+    /// Source-derived Targa::DecodeImage accepts raw and repeated packets across
+    /// row boundaries before applying either origin flag.
+    #[test]
+    fn tga_rle_packets_cross_rows_and_preserve_origins() {
+        for bpp in [3, 4] {
+            let a = [3, 2, 1, 4];
+            let b = [7, 6, 5, 8];
+            let c = [11, 10, 9, 12];
+            for origin in [0, 0x10, 0x20, 0x30] {
+                let mut header = vec![0; 18];
+                header[2] = 10;
+                header[12] = 3;
+                header[14] = 2;
+                header[16] = bpp as u8 * 8;
+                header[17] = origin | if bpp == 4 { 8 } else { 0 };
+                let mut data = header.clone();
+                data.push(0x83);
+                data.extend_from_slice(&a[..bpp]);
+                data.push(1);
+                data.extend_from_slice(&b[..bpp]);
+                data.extend_from_slice(&c[..bpp]);
+                let decoded = decode_tga(&data).unwrap();
+                let mut raw = header.clone();
+                raw[2] = 2;
+                for p in [a, a, a, a, b, c] {
+                    raw.extend_from_slice(&p[..bpp]);
+                }
+                assert_eq!(decoded.rgba, decode_tga(&raw).unwrap().rgba);
+                for len in 0..data.len() {
+                    assert!(decode_tga(&data[..len]).is_err());
+                }
+                data[18] = 0x86;
+                assert!(decode_tga(&data).is_err(), "oversized packet");
             }
         }
     }

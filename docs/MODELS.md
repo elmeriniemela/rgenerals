@@ -34,8 +34,9 @@ animation data below.
 
 The CLI reports both asset sources and file hashes, recursive chunk inventory, mesh
 counts, pivot metadata, HLOD attachments, omitted subobjects and posed bounds. Texture
-metadata includes verified source/path, dimensions, stored/decoded mip counts and the
-file hash. Material metadata includes original shader bytes, colors/opacity and
+metadata includes verified source/path, dimensions, stored/decoded mip counts, the
+file hash and failed load attempts. Generated missing textures have no file source
+or hash. Material metadata includes original shader bytes, colors/opacity and
 per-triangle texture IDs. Vertex/index/UV/pixel arrays are not serialized.
 
 `HTreeClass::read_pivots`, `Base_Update`, `Build_Matrix3D`, `Matrix3D::Translate`,
@@ -164,18 +165,33 @@ pixels. Recolored textures regenerate their mips. HOUSECOLOR mesh materials repl
 ambient and diffuse with the owning player's color. Texture array layers retain
 the original plus the stock multiplayer colors, shared across instances.
 
-TGA support is uncompressed 24/32-bit truecolor, no palette/interleave; it converts
+TGA support is raw or RLE 24/32-bit truecolor, no palette/interleave; it converts
 BGR(A) to RGBA, preserving 32-bit alpha. `TextureLoadTaskClass` toggles YORIGIN
 before `Targa::Load`; `Open`'s already-open return retains that toggle, and
 `Load_Image` normalizes the resulting X/Y origin flags. Thus uploaded row zero is
-top-left, including for the installed bottom-left TGA. DDS support is 2D,
-power-of-two DXT1/DXT5 with complete blocks and a validated stored mip chain. CPU pixel
-expansion retains original 565 shifts (no bit replication), 255-sum/256 integer
-color interpolation and transparent selector behavior. This follows the original
-**software fallback**, not hardware compressed-texture sampling.
+top-left, including for the installed bottom-left TGA. `Targa::DecodeImage` RLE
+packets may cross rows before origin normalization. DDS support is 2D,
+power-of-two DXT1/DXT3/DXT5 with complete blocks and a validated stored mip chain.
+DXT1/5 CPU pixel expansion retains original 565 shifts (no bit replication),
+255-sum/256 integer color interpolation and transparent selector behavior, following
+the original **software fallback**. DXT3 uses four-color blocks with explicit
+four-bit alpha, as in the original compressed-surface path; its original software
+fallback is unimplemented. See Microsoft's
+[DXT alpha format description](https://learn.microsoft.com/en-us/windows/win32/direct3d9/textures-with-alpha-channels).
 
-The viewer uploads complete stored DDS mip chains, or generates byte-space box
-mips for TGA and recolored textures. Sampling uses linear magnification,
+`DDSFileClass` substitutes the last three filename bytes with `dds`, regardless of
+extension; the uncompressed loader then tries the requested name as TGA. A missing
+or invalid DDS can recover through that TGA. If neither loads,
+`TextureLoadTaskClass::Apply_Missing_Texture` supplies `MissingTexture::_Init`'s
+128×128 RGBA (255, 0, 255, 127) surface and mips, preserving model geometry. The
+unused embedded missing-texture bitmap is not copied. The port fills every row
+deterministically instead of retaining the source's final uninitialized row.
+Failed attempts remain metadata; valid unsupported formats still reject explicitly.
+
+For mipmapped DDS, `DDSFileClass` drops the last two stored levels (or retains one
+when at most two are stored). `Begin_Compressed_Load` further caps the chain when
+either dimension reaches four. No lower levels are synthesized. The viewer generates
+byte-space box mips for TGA and recolored textures. Sampling uses linear magnification,
 minification and mip interpolation, with texture-info ClampU/ClampV, NOLOD and
 maximum-mip flags. The immutable draw plan is prepared on both headless and
 graphical paths; opaque batches precede blended batches and preserve original face
@@ -188,14 +204,16 @@ Remaining boundaries are prelit meshes, alternate shared color arrays, bump
 mapping, other mapper classes, static map/script light objects, anisotropy and
 complete render-object/LOD semantics. Unsupported material branches reject
 explicitly. The local stock inventory reaches no prelit, alternate color or bump
-branches; its used material branches are supported. Missing texture dependencies,
-unsupported texture extensions and DDS variants still reject. Software decoding and
+branches; its used material branches are supported. DXT2/4, uncompressed DDS,
+paletted/grayscale/16-bit TGA and device-specific format/reduction choices remain
+unsupported. Software decoding and
 wgpu fixed-function emulation do not promise identical hardware sampling or
 floating-point output.
 
 The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
 ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
-malformed lengths/dimensions/mips, VFS DDS preference/fallback, material counts/IDs
+RLE packets, DXT3 alpha, original mip selection, malformed lengths/dimensions/mips,
+VFS DDS preference/TGA/missing recovery and extension handling, material counts/IDs
 and unsupported branches, independent stages and mapper arguments, GRID reset and
 timing parameters, shader factors, multipass DCG/DIG sharing, house recoloring and mip
 generation. No stock pixels enter fixtures. Source-derived light tests check
@@ -208,17 +226,25 @@ and windowless GPU draw path. Appearance still requires the user's play-test.
 The local-integration test
 `w3d::material_inventory_tests::stock_material_inventory_reports_used_and_rejected_branches`
 in `rsage-assets` inventories every mesh-containing stock W3D file through VFS.
-It writes material metadata, model paths and grouped load boundaries to
+It writes material metadata, model paths, texture recoveries and grouped load boundaries to
 `artifacts/w3d-material-inventory.json`, without copying model or texture bytes.
 Separate animation/hierarchy files and unreadable chunks are listed separately.
+Explicit INI model references identify affected definitions; their absence does not
+prove an export unused, since maps and scripts can load models directly. Local
+integration covers all nine installed DXT3 textures and the WorldBuilder light
+models, China power-plant snow variants, affected civilian buildings and exports
+with absent `.jpg`/`.bmp` dependencies. These use missing-texture recovery without
+discarding the model. The remaining mesh-load boundary is `prg01.w3d`, with no
+visible supported meshes.
 Stock preparation tests cover the command center, drone, airport, fountain,
 cathedral, Sneak Attack, pyramid, locater and EMP materials without a GPU.
 
 Texture limits: 32 MiB per stored file, 4,096 per dimension, four million pixels
 per image, 64 texture references per mesh and 64 MiB aggregate decoded model
-texture bytes. A present but unsupported/corrupt DDS fails explicitly instead of
-silently falling back to TGA. This is bounded subset rejection, not original
-malformed-input/failure-recovery parity.
+texture bytes. DDS headers and exact stored payload lengths are checked before
+decoding. Oversized files, VFS read failures and valid unsupported formats still
+reject; malformed content uses bounded recovery. Original unchecked reads,
+uninitialized surface contents and device-dependent conversions are not reproduced.
 
 ## Original raw idle animation subset
 

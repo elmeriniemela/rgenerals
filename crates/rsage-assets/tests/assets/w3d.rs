@@ -233,7 +233,7 @@ fn tga_dx8_orientation_channels_alpha_and_bounds() {
             for n in 0..data.len() {
                 assert!(texture::decode_tga(&data[..n]).is_err());
             }
-            for (offset, value) in [(1, 1), (2, 10), (16, 16), (17, 0xc8)] {
+            for (offset, value) in [(1, 1), (2, 11), (16, 16), (17, 0xc8)] {
                 let mut bad = data.clone();
                 bad[offset] = value;
                 assert!(texture::decode_tga(&bad).is_err());
@@ -333,7 +333,7 @@ fn material_binding_indices_counts_and_unsupported_branches() {
 }
 
 #[test]
-fn texture_vfs_prefers_dds_preserves_sources_and_fails_unsupported_content() {
+fn texture_vfs_recovers_missing_content_and_preserves_unsupported_boundaries() {
     use rsage_assets::texture;
     let temp = Temp(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -363,17 +363,125 @@ fn texture_vfs_prefers_dds_preserves_sources_and_fails_unsupported_content() {
     let selected = texture::load(&mount(), "A.TGA").unwrap();
     assert_eq!(selected.path, "art/textures/a.dds");
     assert_eq!(selected.image.width, 4);
-    for name in ["../a.tga", "sub/a.tga", "a.png", "/a.tga"] {
+    assert_eq!(selected.source.as_ref().unwrap().file, "art/textures/a.dds");
+    assert!(selected.sha256.is_some());
+    assert!(selected.load_failures.is_empty());
+    for name in ["", ".", "..", "../a.tga", "sub/a.tga", "/a.tga"] {
         assert!(texture::load(&mount(), name).is_err());
     }
     fs::write(zh.join("art/textures/a.dds"), b"bad").unwrap();
-    assert!(texture::load(&mount(), "a.tga").is_err());
+    let selected = texture::load(&mount(), "a.tga").unwrap();
+    assert_eq!(selected.path, "art/textures/a.tga");
+    assert_eq!(selected.image.rgba, [3, 2, 1, 4]);
+    assert_eq!(selected.load_failures.len(), 1);
+    assert_eq!(selected.load_failures[0].path, "art/textures/a.dds");
+    // A valid but unported DDS format stays an explicit boundary, even with a
+    // valid named TGA. Recovery must not conceal decoder work still required.
+    let mut unported = dds(&[0; 16]);
+    unported[87] = b'2';
+    fs::write(zh.join("art/textures/a.dds"), unported).unwrap();
+    assert!(
+        texture::load(&mount(), "a.tga")
+            .unwrap_err()
+            .0
+            .contains("unsupported DDS")
+    );
     fs::remove_file(zh.join("art/textures/a.dds")).unwrap();
     let selected = texture::load(&mount(), "A.TGA").unwrap();
     assert_eq!(selected.path, "art/textures/a.tga");
     assert_eq!(selected.image.rgba, [3, 2, 1, 4]);
+    assert!(selected.load_failures.is_empty());
+    // DDSFileClass replaces the last three bytes, even without a dot; the
+    // uncompressed loader reads Targa bytes independently of the extension.
+    for name in ["a.bmp", "a.jpg", "abcxyz", "ab", "abc"] {
+        fs::write(zh.join("art/textures").join(name), &tga).unwrap();
+        assert_eq!(
+            texture::load(&mount(), name).unwrap().image.rgba,
+            [3, 2, 1, 4]
+        );
+    }
+    fs::write(zh.join("art/textures/abcdds"), dds(&[0; 8])).unwrap();
+    assert_eq!(
+        texture::load(&mount(), "abcxyz").unwrap().path,
+        "art/textures/abcdds"
+    );
+    fs::write(zh.join("art/textures/a.dds"), dds(&[0; 8])).unwrap();
+    assert_eq!(
+        texture::load(&mount(), "a.jpg").unwrap().path,
+        "art/textures/a.dds"
+    );
+    fs::remove_file(zh.join("art/textures/a.dds")).unwrap();
+    let localized = zh.join("data/english/art/textures");
+    fs::create_dir_all(&localized).unwrap();
+    let mut english = tga.clone();
+    english[18..].copy_from_slice(&[9, 8, 7, 6]);
+    fs::write(localized.join("a.tga"), &english).unwrap();
+    fs::write(localized.join("a.dds"), b"bad").unwrap();
+    let selected = texture::load_ui(&mount(), "a.tga").unwrap();
+    assert_eq!(selected.path, "data/english/art/textures/a.tga");
+    assert_eq!(selected.image.rgba, [7, 8, 9, 6]);
+    assert_eq!(selected.load_failures.len(), 1);
+    let mut unported = tga.clone();
+    unported[16] = 16;
+    fs::write(zh.join("art/textures/a.tga"), unported).unwrap();
+    assert!(
+        texture::load(&mount(), "a.tga")
+            .unwrap_err()
+            .0
+            .contains("unsupported TGA")
+    );
     fs::remove_file(zh.join("art/textures/a.tga")).unwrap();
-    assert!(texture::load(&mount(), "a.tga").is_err());
+    for name in ["a.tga", "missing.png", "short"] {
+        let selected = texture::load_mipmapped(&mount(), name).unwrap();
+        assert!(selected.source.is_none());
+        assert!(selected.sha256.is_none());
+        assert_eq!(selected.bytes, 0);
+        assert_eq!(selected.load_failures.len(), 1);
+        assert_eq!(selected.image.format, "missing_texture");
+        assert_eq!((selected.image.width, selected.image.height), (128, 128));
+        assert_eq!(selected.image.decoded_mip_count, 8);
+        for pixels in std::iter::once(&selected.image.rgba).chain(&selected.image.lower_mips) {
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| *p == [255, 0, 255, 127])
+            );
+        }
+    }
+    // Neither a corrupt named DDS nor a truncated TGA may discard its model.
+    fs::write(zh.join("art/textures/a.dds"), dds(&[])).unwrap();
+    assert_eq!(
+        texture::load(&mount(), "a.dds").unwrap().image.format,
+        "missing_texture"
+    );
+    fs::remove_file(zh.join("art/textures/a.dds")).unwrap();
+    fs::write(zh.join("art/textures/a.tga"), &tga[..20]).unwrap();
+    assert_eq!(
+        texture::load(&mount(), "a.tga").unwrap().image.format,
+        "missing_texture"
+    );
+
+    // The W3D command path retains geometry and surfaces dependency diagnostics.
+    fs::create_dir_all(zh.join("art/w3d")).unwrap();
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    fs::write(
+        zh.join("art/w3d/skn.w3d"),
+        textured_model(&[0], &[0.0; 6], shader),
+    )
+    .unwrap();
+    // The fixture uses bone one, so include a second hierarchy pivot.
+    let mut pivots = pivot("root", u32::MAX, [0.0; 3]);
+    pivots.extend(pivot("body", 0, [0.0; 3]));
+    fs::write(zh.join("art/w3d/skl.w3d"), hierarchy(&pivots, 2)).unwrap();
+    let model = w3d::load(&mount(), "art/w3d/skn.w3d").unwrap();
+    assert_eq!(model.meshes.len(), 1);
+    assert_eq!(model.textures[0].image.format, "missing_texture");
+    assert_eq!(
+        model.textures[0].load_failures[0].path,
+        "art/textures/a.tga"
+    );
 }
 #[test]
 fn per_triangle_textures_and_duplicate_stages_are_checked() {

@@ -1440,6 +1440,11 @@ mod sphere_tests {
 mod material_inventory_tests {
     use std::collections::{BTreeMap, BTreeSet};
     type Inventory = BTreeMap<String, (usize, BTreeSet<String>)>;
+    #[derive(Default, serde::Serialize)]
+    struct Recovery {
+        models: BTreeSet<String>,
+        failures: BTreeSet<String>,
+    }
     fn walk(c: &super::Chunk<'_>, file: &str, inventory: &mut Inventory) {
         let mut add = |key: String| {
             let entry = inventory.entry(key).or_default();
@@ -1508,6 +1513,8 @@ mod material_inventory_tests {
         let mut unreadable = BTreeMap::<String, BTreeSet<String>>::new();
         let mut non_mesh = BTreeSet::new();
         let mut loaded = BTreeSet::new();
+        let mut recovered = BTreeMap::<String, Recovery>::new();
+        let mut dxt3_models = BTreeSet::new();
         for file in vfs.list("art/w3d/").unwrap() {
             if !file.path.ends_with(".w3d") {
                 continue;
@@ -1529,13 +1536,82 @@ mod material_inventory_tests {
                 walk(c, &file.path, &mut branches);
             }
             match super::load(&vfs, &file.path) {
-                Ok(_) => {
+                Ok(model) => {
+                    for texture in &model.textures {
+                        if texture.image.format == "dds_dxt3" {
+                            dxt3_models.insert(file.path.clone());
+                        }
+                        if !texture.load_failures.is_empty() {
+                            let recovery = recovered
+                                .entry(texture.requested_name.to_ascii_lowercase())
+                                .or_default();
+                            recovery.models.insert(file.path.clone());
+                            recovery.failures.extend(
+                                texture
+                                    .load_failures
+                                    .iter()
+                                    .map(|f| format!("{}: {}", f.path, f.reason)),
+                            );
+                        }
+                    }
                     loaded.insert(file.path);
                 }
                 Err(error) => {
                     rejected.entry(error.0).or_default().insert(file.path);
                 }
             }
+        }
+        // An explicit INI reference establishes a dependency, not that every
+        // exported model is used. Maps/scripts can also request models directly.
+        let interesting: BTreeSet<_> = recovered
+            .values()
+            .flat_map(|r| &r.models)
+            .chain(rejected.values().flatten())
+            .chain(&dxt3_models)
+            .cloned()
+            .collect();
+        let mut ini_references = BTreeMap::<String, BTreeSet<String>>::new();
+        for file in vfs.list("data/ini/").unwrap() {
+            if !file.path.ends_with(".ini") {
+                continue;
+            }
+            for line in crate::ini::lines(&vfs.read(&file.path).unwrap(), &file.path).unwrap() {
+                let mut tokens = crate::ini::Tokens::new(&line.text);
+                if !tokens
+                    .next()
+                    .is_some_and(|s| s.to_ascii_lowercase().contains("model"))
+                {
+                    continue;
+                }
+                for token in tokens {
+                    let name = token.trim_matches('"').to_ascii_lowercase();
+                    let model = format!("art/w3d/{}.w3d", name.trim_end_matches(".w3d"));
+                    if interesting.contains(&model) {
+                        ini_references
+                            .entry(model)
+                            .or_default()
+                            .insert(format!("{}:{}", file.path, line.number));
+                    }
+                }
+            }
+        }
+        let mut dxt3_textures = BTreeSet::new();
+        for file in vfs.list("art/textures/").unwrap() {
+            if !file.path.ends_with(".dds") {
+                continue;
+            }
+            let bytes = vfs.read(&file.path).unwrap();
+            if bytes.get(84..88) != Some(b"DXT3".as_slice()) {
+                continue;
+            }
+            let texture = crate::texture::load_mipmapped(
+                &vfs,
+                file.path.strip_prefix("art/textures/").unwrap(),
+            )
+            .unwrap();
+            assert_eq!(texture.image.format, "dds_dxt3");
+            assert!(texture.load_failures.is_empty());
+            dxt3_textures.insert(file.path);
         }
         let artifact = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/w3d-material-inventory.json");
@@ -1544,6 +1620,8 @@ mod material_inventory_tests {
             "evidence": "local integration; material metadata and load boundaries, not runtime compatibility",
             "branches": branches, "loaded": loaded, "rejected": rejected,
             "unreadable": unreadable, "non_mesh": non_mesh,
+            "texture_recovery": recovered, "explicit_ini_model_references": ini_references,
+            "dxt3_models": dxt3_models, "dxt3_textures": dxt3_textures,
         })).unwrap()).unwrap();
         assert!(
             loaded.len() > 1000,
@@ -1561,6 +1639,22 @@ mod material_inventory_tests {
             "locater01",
             "locater02",
             "exempsphere",
+            "wb_light1",
+            "wb_light2",
+            "wb_light3",
+            "cine_flag",
+            "extestobject",
+            "nbptower_s",
+            "nbptower_ds",
+            "nbptower_es",
+            "nbptower_ns",
+            "nbptower_dns",
+            "nbptower_ens",
+            "cbtsmlrtl2_esn",
+            "cbtaltower_n",
+            "cbtaltower_dn",
+            "cbtaltower_ng",
+            "cbtaltower_dng",
         ] {
             assert!(
                 loaded.contains(&format!("art/w3d/{name}.w3d")),
@@ -1568,6 +1662,28 @@ mod material_inventory_tests {
                 artifact.display()
             );
         }
+        assert_eq!(dxt3_textures.len(), 9);
+        for name in [
+            "nbptower_s",
+            "cbtsmlrtl2_esn",
+            "cbtaltower_n",
+            "extestobject",
+        ] {
+            assert!(
+                ini_references.contains_key(&format!("art/w3d/{name}.w3d")),
+                "stock INI dependency {name}"
+            );
+        }
+        assert!(
+            recovered["housecolor2_s.tga"]
+                .models
+                .contains("art/w3d/nbptower_s.w3d")
+        );
+        assert!(
+            recovered["back.jpg"]
+                .models
+                .contains("art/w3d/cine_flag.w3d")
+        );
         eprintln!(
             "{} loaded models; {} load boundary groups; inventory: {}",
             loaded.len(),
