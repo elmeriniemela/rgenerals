@@ -589,6 +589,13 @@ pub enum Action {
         ease_in: f32,
         ease_out: f32,
     },
+    /// CAMERA_FOLLOW_NAMED / CAMERA_TETHER_NAMED. None selects follow; Some is
+    /// tether's play value (slow centering speed inside one partition cell).
+    CameraLock {
+        unit: String,
+        snap: bool,
+        tether: Option<f32>,
+    },
     /// Camera calls without named map/object arguments; durations are milliseconds.
     Camera {
         request: CameraRequest,
@@ -969,6 +976,13 @@ impl Presentation {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CameraRequest {
+    Lock {
+        object: u32,
+        snap: bool,
+        tether: Option<f32>,
+    },
+    /// Both CAMERA_STOP_FOLLOW and CAMERA_STOP_TETHER_NAMED clear the same lock.
+    Unlock,
     /// MOVE_CAMERA_TO: `moveCameraTo(destination, ms, shutter ms, orient, ease in ms,
     /// ease out ms)`.
     MoveTo {

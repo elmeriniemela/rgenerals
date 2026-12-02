@@ -593,7 +593,7 @@ The stock maps' other script calls:
   by `scripts::tests::infantry_lighting_actions_set_and_reset_the_override`;
   `scripts::infantry_lighting_override_survives_save_and_resets` covers local
   script/save integration.
-- **Scripted camera paths and modifiers** queue TheTacticalView calls after
+- **Scripted cameras** queue TheTacticalView calls after
   `ScriptActions` resolves their named waypoints or objects. Missing targets do
   nothing; SETUP_CAMERA resolves both waypoints before changing the view. Requests
   retain script order and logic tick in rsage saves; movement state stays in the
@@ -629,6 +629,21 @@ The stock maps' other script calls:
     movement's remaining time, with ease ratios; final zoom is relative to
     MaxCameraHeight over terrain at the destination (or current rotation point).
     Reset restores angle zero, default zoom and FX pitch 1.
+  - **CAMERA_FOLLOW_NAMED and CAMERA_TETHER_NAMED** lock an existing named object;
+    missing names leave the current lock alone. Follow ramps its XY interpolation
+    factor from 0.05 to 1 by 0.05 each update. Outside one partition cell, tether
+    moves by `(1 - PartitionCellSize² / distance²) * 0.5`; inside it, by
+    `0.01 * play`. Exactly on the threshold it holds position. Play is unclamped
+    and does not change the radius. The snap flag writes the object's XY
+    immediately. Both modes use object Z as ground level, retaining the fixed
+    camera height offset and bypassing script bounds. Airborne follow turns a
+    tenth of the shortest arc toward orientation minus PI/2 (immediately on snap),
+    only with an active AIR locomotor above terrain or water; tether keeps heading.
+    Both stop actions clear the same lock. Death alone keeps a lock; object removal
+    releases it. Replacement retains smoothing, and a pending snap survives setters.
+    An update without a lock resets smoothing. Locks cancel paths before object
+    lookup and update before zoom, pitch and rotation, including on paused draws.
+    Selection tracking's lookAt precedes locks and clears path/rotation movement.
 
   Source-derived synthetic evidence: `script_camera::tests`,
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
@@ -640,7 +655,10 @@ The stock maps' other script calls:
   `installed_team_preparation::stock_shell_map_scripts_move_the_camera` executes
   shell-map requests headlessly. Batched client ticks preserve request order and
   time; object tracking samples the latest world position across that batch.
-  Camera follow/tether, defaults/slaving/selection retargeting, freeze-time and
+  Lock lifetime, tether thresholds, surface-dependent heading and paused update
+  order have source-derived synthetic checks in `script_camera::tests`; the map
+  inventory includes both lock modes and both stop actions.
+  Camera defaults/slaving/selection retargeting, freeze-time and
   visual speed, movement-completion/waypoint-arrival conditions, motion blur,
   letterbox/view filters, the real-zoom projection branch, DisableCameraMovement
   and client camera save/resume or cross-map lifetime remain unported.

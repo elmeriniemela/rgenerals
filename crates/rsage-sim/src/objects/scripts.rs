@@ -1169,6 +1169,18 @@ impl World {
                         ));
                     }
                 }
+                Action::CameraLock { unit, snap, tether } => {
+                    if let Some(o) = self.unit_named(unit) {
+                        engine.camera.push((
+                            self.tick,
+                            crate::scripts::CameraRequest::Lock {
+                                object: o.actor.id,
+                                snap: *snap,
+                                tether: *tether,
+                            },
+                        ));
+                    }
+                }
                 Action::Camera { request } => engine.camera.push((self.tick, *request)),
                 Action::MapRevealAllPermanently { player } => {
                     let named = (!player.is_empty())

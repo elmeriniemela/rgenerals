@@ -1590,22 +1590,25 @@ impl ApplicationHandler for App<'_> {
                 let factor = self.controls.scroll_factor;
                 let frames = self.look_at.frame(frames, &mut t.camera, factor);
                 t.camera.advance(seconds, frames);
+                // GameClient selection tracking precedes Display's camera updates.
+                let tracking = if self.tracking {
+                    let first = input::selection(&self.player).first().copied();
+                    let at = first
+                        .and_then(|id| self.player.world.core().object(id))
+                        .map(|o| [o.position[0], o.position[1]]);
+                    self.tracking = at.is_some();
+                    at
+                } else {
+                    None
+                };
                 let scripted = script_camera::frame(
                     &mut self.script_camera,
                     self.player.world.core(),
                     &mut t.camera,
+                    tracking,
                 );
                 if !self.player.paused {
                     t.camera.settle(frames, scripted);
-                }
-                // GameClient::update: a tracking camera looks at the first selected
-                // object, and stops once the selection is empty.
-                if self.tracking {
-                    let first = input::selection(&self.player).first().copied();
-                    match first.and_then(|id| self.player.world.core().object(id)) {
-                        Some(o) => t.camera.set_look_at([o.position[0], o.position[1]]),
-                        None => self.tracking = false,
-                    }
                 }
                 if let Err(error) = t.update_actor_poses(&self.player) {
                     self.fail(event_loop, error);
@@ -4263,7 +4266,7 @@ mod installed_team_preparation {
         for _ in 0..300 {
             player.single_step();
             let before = view.camera.look_at();
-            crate::script_camera::frame(&mut camera, player.world.core(), &mut view.camera);
+            crate::script_camera::frame(&mut camera, player.world.core(), &mut view.camera, None);
             moved += usize::from(view.camera.look_at() != before);
         }
         let engine = player.world.core().script_engine().unwrap();

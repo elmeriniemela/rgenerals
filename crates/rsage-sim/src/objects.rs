@@ -4231,6 +4231,31 @@ impl World {
         self.object(id)
             .is_some_and(|o| self.height_above_terrain(o) > 0.0)
     }
+    /// `Object::isUsingAirborneLocomotor`: the current locomotor's legal surfaces,
+    /// including changes between taxiing and flying sets.
+    pub fn using_airborne_locomotor(&self, id: u32) -> bool {
+        self.locomotors.contains_key(&id)
+            && self
+                .index(id)
+                .and_then(|i| self.mover(i))
+                .is_some_and(|m| m.surfaces & crate::pathfinding::LOCOMOTORSURFACE_AIR != 0)
+    }
+    /// `Thing::isAboveTerrainOrWater`: water Z when submerged terrain has water,
+    /// otherwise height above the object's terrain/bridge layer.
+    pub fn above_terrain_or_water(&self, id: u32) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let [x, y, z] = o.position;
+        match self.pathfinder.as_ref().and_then(|p| p.water_height(x, y)) {
+            Some(water) if water > self.ground_height(x, y) => z > water,
+            _ => self.height_above_terrain(o) > 0.0,
+        }
+    }
+    /// GameData PartitionCellSize, retained when the host installs the partition.
+    pub fn partition_cell_size(&self) -> f32 {
+        self.partition_cell_size
+    }
     pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
         self.terrain.as_deref()
     }

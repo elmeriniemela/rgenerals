@@ -399,7 +399,12 @@ struct Rotation {
     last_position: [f32; 2],
     hold: i32,
 }
-/// Client-only W3DView movement state. Zoom, pitch, then rotation OR path advance.
+#[derive(Debug)]
+struct Lock {
+    object: u32,
+    tether: Option<f32>,
+}
+/// Client-only W3DView state. Locks update before zoom, pitch, then rotation OR path.
 #[derive(Debug, Default)]
 pub struct State {
     handled: usize,
@@ -408,10 +413,14 @@ pub struct State {
     rotation: Option<Rotation>,
     zoom: Option<Tween>,
     pitch: Option<Tween>,
+    lock: Option<Lock>,
+    follow_factor: f32,
+    snap_immediate: bool,
 }
 impl State {
     fn active(&self) -> bool {
-        self.path.is_some()
+        self.lock.is_some()
+            || self.path.is_some()
             || self.rotation.is_some()
             || self.zoom.is_some()
             || self.pitch.is_some()
@@ -484,6 +493,16 @@ impl State {
         camera: &mut crate::terrain::Camera,
     ) {
         match request {
+            CameraRequest::Lock {
+                object,
+                snap,
+                tether,
+            } => {
+                self.lock = Some(Lock { object, tether });
+                // setCameraLock does not reset either the pending snap or followFactor.
+                self.snap_immediate |= snap;
+            }
+            CameraRequest::Unlock => self.lock = None,
             CameraRequest::MoveTo {
                 destination,
                 milliseconds,
@@ -688,7 +707,58 @@ impl State {
             }
         }
     }
+    fn update_lock(
+        &mut self,
+        core: &rsage_sim::objects::World,
+        camera: &mut crate::terrain::Camera,
+    ) {
+        let Some(lock) = &self.lock else {
+            self.follow_factor = 0.0;
+            return;
+        };
+        // Even a missing target cancels a path before the lock is released.
+        self.path = None;
+        let Some(object) = core.object(lock.object) else {
+            self.lock = None;
+            self.follow_factor = 0.0;
+            return;
+        };
+        self.follow_factor = (self.follow_factor + 0.05).min(1.0);
+        let at = camera.look_at();
+        let [x, y, z] = object.position;
+        let (dx, dy) = (x - at[0], y - at[1]);
+        let ratio = if let Some(play) = lock.tether {
+            let distance_squared = dx * dx + dy * dy;
+            let threshold_squared = core.partition_cell_size().powi(2);
+            if distance_squared >= threshold_squared {
+                (1.0 - threshold_squared / distance_squared) * 0.5
+            } else {
+                0.01 * play
+            }
+        } else {
+            self.follow_factor
+        };
+        camera.lock_position(if self.snap_immediate {
+            [x, y, z]
+        } else {
+            [at[0] + dx * ratio, at[1] + dy * ratio, z]
+        });
+        if lock.tether.is_none()
+            && core.using_airborne_locomotor(lock.object)
+            && core.above_terrain_or_water(lock.object)
+        {
+            let ideal = norm(core.orientation(lock.object).unwrap() - PI / 2.0);
+            let angle = if self.snap_immediate {
+                ideal
+            } else {
+                norm(camera.angle() + norm(ideal - norm(camera.angle())) * 0.1)
+            };
+            camera.script_angle(angle);
+        }
+        self.snap_immediate = false;
+    }
     fn step(&mut self, core: &rsage_sim::objects::World, camera: &mut crate::terrain::Camera) {
+        self.update_lock(core, camera);
         if let Some(z) = &mut self.zoom {
             let (v, done) = z.step();
             camera.script_zoom(v);
@@ -740,31 +810,41 @@ impl State {
     }
 }
 /// Consume requests at their logic tick, then advance 33 ms per logic frame. Paused
-/// clients consume same-tick requests without advancing. This also handles batched ticks.
+/// clients consume same-tick requests without advancing effects. Locks still update
+/// once per client draw (also while paused), or per logic frame in a batched update.
 pub fn frame(
     state: &mut State,
     core: &rsage_sim::objects::World,
     camera: &mut crate::terrain::Camera,
+    tracking: Option<[f32; 2]>,
 ) -> bool {
-    let Some(engine) = core.script_engine() else {
-        return false;
-    };
+    let engine = core.script_engine();
     let now = core.tick();
     let first = if now > state.tick { state.tick } else { now };
     let mut scripted = state.active();
     for tick in first..=now {
-        while let Some((at, request)) = engine.camera.get(state.handled) {
+        while let Some((at, request)) = engine.and_then(|e| e.camera.get(state.handled)) {
             if *at > tick {
                 break;
             }
             state.request(*request, core, camera);
             state.handled += 1;
         }
+        // GameClient selection tracking calls lookAt before Display updates views.
+        // lookAt interrupts paths and rotation, but leaves the object lock intact.
+        if let Some(at) = tracking.filter(|_| tick < now || first == now) {
+            state.path = None;
+            state.rotation = None;
+            camera.set_look_at(at);
+        }
         // World executes scripts before incrementing its tick.
         if tick < now {
             scripted |= state.active();
             state.step(core, camera);
         }
+    }
+    if first == now {
+        state.update_lock(core, camera);
     }
     state.tick = now;
     scripted || state.active()
@@ -782,13 +862,37 @@ mod tests {
     use super::*;
 
     fn world() -> rsage_sim::objects::World {
-        use rsage_sim::objects::{AimInputs, Scenario, Setup, ThingTemplate, World};
+        world_with_locomotor(None)
+    }
+    fn world_with_locomotor(surfaces: Option<u32>) -> rsage_sim::objects::World {
+        use rsage_sim::objects::{
+            AimInputs, ModuleData, ModuleSpec, Scenario, Setup, TerrainSetup, ThingTemplate, World,
+        };
         use rsage_sim::players::{Kind, Player, Registry, Team};
-        let scenario = Scenario {
+        use rsage_sim::scheduler::Phase;
+        let terrain = surfaces.map(|_| {
+            std::sync::Arc::new(
+                rsage_sim::terrain::Terrain::new(
+                    102,
+                    102,
+                    1,
+                    vec![0; 102 * 102],
+                    vec![0; 13 * 102],
+                    vec![[100, 100]],
+                    0,
+                )
+                .unwrap(),
+            )
+        });
+        let mut scenario = Scenario {
             schema_version: 2,
             rules: rsage_sim::RULES.into(),
             content_fingerprint: "synthetic".into(),
             tick_limit: 100,
+            terrain: terrain.as_ref().map(|_| TerrainSetup {
+                map: "synthetic.map".into(),
+                active_boundary: 0,
+            }),
             objects: vec![Setup {
                 id: Some(1),
                 player: 1,
@@ -828,16 +932,178 @@ mod tests {
             }),
             ..Default::default()
         };
-        World::new(
+        let mut second = scenario.objects[0].clone();
+        second.id = Some(2);
+        second.position = [0.0, 100.0, 10.0];
+        scenario.objects.push(second);
+        let module = |data, interfaces, phase| ModuleSpec {
+            data,
+            interfaces,
+            phase,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        let mut modules = vec![module(
+            ModuleData::ActiveBody {
+                tag: "body".into(),
+                max_health: 100.0,
+                initial_health: 100.0,
+                hive: vec![],
+                swallow: vec![],
+                subdual: None,
+                life: Default::default(),
+            },
+            rsage_sim::objects::MODULEINTERFACE_BODY,
+            Phase::Normal,
+        )];
+        if surfaces.is_some() {
+            modules.extend([
+                module(
+                    ModuleData::AiUpdate {
+                        tag: "ai".into(),
+                        dozer_bored_frames: None,
+                        dozer: None,
+                        forbid_player_commands: false,
+                        locomotor_sleep: rsage_sim::scheduler::SLEEP_FOREVER,
+                        force_idle_frames: 1,
+                        mood: None,
+                        turrets: vec![],
+                        jet: None,
+                        chinook: None,
+                        hack: None,
+                        deploy: None,
+                        assault: None,
+                        wander: false,
+                        deliver: false,
+                    },
+                    rsage_sim::objects::MODULEINTERFACE_UPDATE,
+                    Phase::Initial,
+                ),
+                module(
+                    ModuleData::Physics {
+                        tag: "physics".into(),
+                        bounce: false,
+                    },
+                    rsage_sim::objects::MODULEINTERFACE_UPDATE,
+                    Phase::Physics,
+                ),
+            ]);
+        }
+        let mut world = World::with_terrain(
             &scenario,
             vec![ThingTemplate {
                 name: "Rock".into(),
+                modules,
                 ..Default::default()
             }]
             .into(),
             "synthetic",
+            terrain.clone(),
         )
-        .unwrap()
+        .unwrap();
+        if let Some(surfaces) = surfaces {
+            use rsage_sim::{
+                locomotor,
+                objects::MoveSpec,
+                partition::{Geometry, Shape},
+                pathfinding::{GroundGrid, Water, WaterPolygon},
+            };
+            world
+                .enable_partition(
+                    100.0,
+                    &[Geometry {
+                        shape: Shape::Cylinder,
+                        small: true,
+                        major: 1.0,
+                        minor: 1.0,
+                    }],
+                )
+                .unwrap();
+            world
+                .enable_physics(&[Some(rsage_sim::physics::Definition {
+                    mass: 5.0,
+                    gravity: -0.1,
+                    forward_friction: 0.15,
+                    lateral_friction: 0.15,
+                    aerodynamic_friction: 0.0,
+                    min_fall_speed: 2.0,
+                    fall_damage_factor: 1.0,
+                    allow_bounce: false,
+                    kill_when_resting: false,
+                    pitch_roll_yaw_factor: 2.0,
+                    shock: rsage_sim::physics::DEFAULT_SHOCK,
+                    center_of_mass_offset: 0.0,
+                    ground_stiffness: 0.5,
+                    no_collide_force: false,
+                })])
+                .unwrap();
+            let grid = GroundGrid::new(
+                terrain.unwrap(),
+                Water::new(vec![WaterPolygon {
+                    id: 1,
+                    points: vec![
+                        [200, 200, 20],
+                        [400, 200, 20],
+                        [400, 400, 20],
+                        [200, 400, 20],
+                    ],
+                }])
+                .unwrap(),
+            )
+            .unwrap();
+            world
+                .enable_movement(
+                    &[Some(MoveSpec {
+                        locomotor: locomotor::Definition {
+                            speed: 1.0,
+                            damaged_speed: 0.5,
+                            turn_rate: 0.3,
+                            damaged_turn_rate: 0.1,
+                            acceleration: 0.1,
+                            damaged_acceleration: 0.05,
+                            braking: 0.1,
+                            wander_width: 0.0,
+                            wander_length: 1.0,
+                            wander_about_point_radius: 0.0,
+                            downhill_only: false,
+                            allow_airborne_motive: true,
+                            stick_to_ground: false,
+                            airborne_friction: false,
+                            extra_2d_friction: 0.0,
+                            works_when_dead: false,
+                            slide_into_place: 0.0,
+                            airborne_targeting_height: locomotor::never_airborne(),
+                            air: None,
+                            thrust: None,
+                            wheels: None,
+                            treads: false,
+                            tread_pivot: None,
+                            sway: Default::default(),
+                        },
+                        crusher: false,
+                        crusher_level: 0,
+                        close_enough: 1.0,
+                        close_enough_3d: false,
+                        group_priority: 1,
+                        surfaces,
+                        bounding_radius: 1.0,
+                        infantry: false,
+                        line_of_sight: false,
+                        taxi: None,
+                        upgraded: None,
+                        panic: None,
+                        supersonic: None,
+                        sluggish: None,
+                        freefall: None,
+                        wander: None,
+                    })],
+                    &[[2.0, 1.0]],
+                    &grid,
+                )
+                .unwrap();
+        }
+        world
     }
     fn camera() -> crate::terrain::Camera {
         let mut camera = crate::terrain::Camera::looking_at([0.0, 20.0, 0.0], 0.0, 0.6, 300.0);
@@ -846,6 +1112,301 @@ mod tests {
     }
     fn close(actual: f32, expected: f32) {
         assert!((actual - expected).abs() < 1e-4, "{actual} != {expected}");
+    }
+
+    /// Source-derived View lock setters and W3DView update: smoothing ramps across
+    /// replacements; an observed unlock resets it, but a pending snap survives setters.
+    #[test]
+    fn follow_locks_ramp_snap_and_retain_pending_state() {
+        let core = world();
+        let mut camera = camera();
+        let height = camera.eye()[1];
+        let mut state = State::default();
+        let follow = |object, snap| CameraRequest::Lock {
+            object,
+            snap,
+            tether: None,
+        };
+        state.request(follow(1, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        assert_eq!(camera.target(), [5.0, 0.0, 0.0]);
+        close(camera.eye()[1], height);
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 14.5);
+        state.request(follow(2, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 12.325);
+        close(camera.look_at()[1], 15.0);
+        close(camera.target()[1], 10.0);
+        close(camera.eye()[1], height);
+        state.request(CameraRequest::Unlock, &core, &mut camera);
+        state.request(follow(1, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(state.follow_factor, 0.2);
+        state.request(CameraRequest::Unlock, &core, &mut camera);
+        state.step(&core, &mut camera);
+        assert!(!state.active());
+        state.request(follow(1, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(state.follow_factor, 0.05);
+        state.request(follow(1, true), &core, &mut camera);
+        state.request(CameraRequest::Unlock, &core, &mut camera);
+        state.request(follow(2, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        assert_eq!(camera.look_at(), [0.0, 100.0]);
+        assert!(!state.snap_immediate);
+        for _ in 0..25 {
+            state.step(&core, &mut camera);
+        }
+        close(state.follow_factor, 1.0);
+    }
+
+    /// Source-derived tether: PartitionCellSize is the radius, play scales only the
+    /// inside-cell recentering, and exactly on the threshold there is no movement.
+    #[test]
+    fn tether_uses_partition_distance_and_unclamped_inside_play() {
+        let mut core = world_with_locomotor(Some(rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND));
+        let mut camera = camera();
+        let mut state = State::default();
+        let tether = |play, snap| CameraRequest::Lock {
+            object: 1,
+            snap,
+            tether: Some(play),
+        };
+        core.set_position(1, [200.0, 0.0, 30.0]).unwrap();
+        state.request(tether(5.0, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 75.0);
+        close(camera.target()[1], 30.0);
+        camera.lock_position([0.0; 3]);
+        core.set_position(1, [100.0, 0.0, 30.0]).unwrap();
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 0.0);
+        core.set_position(1, [50.0, 0.0, 30.0]).unwrap();
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 2.5);
+        state.request(tether(0.0, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 2.5);
+        state.request(tether(200.0, false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.look_at()[0], 97.5);
+        state.request(tether(0.0, true), &core, &mut camera);
+        state.step(&core, &mut camera);
+        assert_eq!(camera.look_at(), [50.0, 0.0]);
+    }
+
+    /// Source-derived lock cancellation precedes object lookup, death alone does not
+    /// release a lock, and scalar/rotation effects continue after lock positioning.
+    #[test]
+    fn lock_lifetime_and_effect_order_match_view_updates() {
+        use rsage_sim::scripts::{Action, Condition, Difficulty, List, Script};
+        let mut core = world();
+        core.name_object(1, "target");
+        core.enable_scripts(vec![List {
+            player: 1,
+            difficulty: Difficulty::Normal,
+            groups: vec![],
+            scripts: vec![Script {
+                name: "kill".into(),
+                active: true,
+                one_shot: true,
+                easy: true,
+                normal: true,
+                hard: true,
+                subroutine: false,
+                delay_seconds: 0,
+                conditions: vec![vec![Condition::True]],
+                actions: vec![Action::NamedKill {
+                    unit: "target".into(),
+                }],
+                false_actions: vec![],
+                frame_to_evaluate: 0,
+            }],
+        }])
+        .unwrap();
+        core.step(|_| {});
+        assert_eq!(core.object(1).unwrap().actor.health, 0.0);
+        let mut camera = camera();
+        let mut state = State::default();
+        state.request(
+            CameraRequest::Lock {
+                object: 1,
+                snap: true,
+                tether: None,
+            },
+            &core,
+            &mut camera,
+        );
+        state.start_move(&mut camera, [900.0, 900.0, 90.0], 330.0, 0.0, 0.0);
+        state.request(
+            CameraRequest::Zoom {
+                value: 2.0,
+                milliseconds: 66.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            &core,
+            &mut camera,
+        );
+        state.request(
+            CameraRequest::Pitch {
+                value: 0.5,
+                milliseconds: 66.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            &core,
+            &mut camera,
+        );
+        state.step(&core, &mut camera);
+        assert!(state.lock.is_some() && state.path.is_none());
+        assert_eq!(camera.look_at(), [100.0, 0.0]);
+        close(camera.zoom_ratio(), 1.5);
+        close(camera.fx_pitch(), 0.75);
+        state.request(
+            CameraRequest::Rotate {
+                rotations: 0.5,
+                milliseconds: 66.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            &core,
+            &mut camera,
+        );
+        state.step(&core, &mut camera);
+        close(camera.angle(), PI / 2.0);
+        assert!(state.lock.is_some());
+        core.destroy(1).unwrap();
+        state.start_move(&mut camera, [900.0, 900.0, 90.0], 330.0, 0.0, 0.0);
+        state.step(&core, &mut camera);
+        assert!(state.lock.is_none() && state.path.is_none());
+        close(state.follow_factor, 0.0);
+        state.start_move(&mut camera, [900.0, 900.0, 90.0], 330.0, 0.0, 0.0);
+        state.request(
+            CameraRequest::Lock {
+                object: 2,
+                snap: false,
+                tether: None,
+            },
+            &core,
+            &mut camera,
+        );
+        state.request(CameraRequest::Unlock, &core, &mut camera);
+        state.step(&core, &mut camera);
+        assert!(state.path.is_some());
+    }
+
+    /// Source-derived aircraft heading uses the active AIR locomotor and height
+    /// above terrain or water, turns by the short arc and never applies to tether.
+    #[test]
+    fn follow_heading_requires_an_air_locomotor_above_the_surface() {
+        use rsage_sim::pathfinding::{LOCOMOTORSURFACE_AIR, LOCOMOTORSURFACE_GROUND};
+        let mut core = world_with_locomotor(Some(LOCOMOTORSURFACE_AIR));
+        let mut camera = camera();
+        let mut state = State::default();
+        let follow = |snap| CameraRequest::Lock {
+            object: 1,
+            snap,
+            tether: None,
+        };
+        core.set_position(1, [100.0, 0.0, 30.0]).unwrap();
+        core.set_orientation(1, -PI / 2.0).unwrap();
+        camera.script_angle(-PI + 0.2);
+        state.request(follow(false), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.angle(), -PI + 0.18);
+        core.set_orientation(1, 0.0).unwrap();
+        for z in [10.0, 20.0] {
+            core.set_position(1, [300.0, 300.0, z]).unwrap();
+            camera.script_angle(0.0);
+            state.request(follow(true), &core, &mut camera);
+            state.step(&core, &mut camera);
+            close(camera.angle(), 0.0);
+        }
+        core.set_position(1, [300.0, 300.0, 30.0]).unwrap();
+        state.request(follow(true), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.angle(), -PI / 2.0);
+        camera.script_angle(0.0);
+        state.request(
+            CameraRequest::Lock {
+                object: 1,
+                snap: true,
+                tether: Some(1.0),
+            },
+            &core,
+            &mut camera,
+        );
+        state.step(&core, &mut camera);
+        close(camera.angle(), 0.0);
+        core.set_position(1, [100.0, 0.0, 0.0]).unwrap();
+        state.request(follow(true), &core, &mut camera);
+        state.step(&core, &mut camera);
+        close(camera.angle(), 0.0);
+        let mut ground = world_with_locomotor(Some(LOCOMOTORSURFACE_GROUND));
+        ground.set_position(1, [100.0, 0.0, 30.0]).unwrap();
+        state.request(follow(true), &ground, &mut camera);
+        state.step(&ground, &mut camera);
+        close(camera.angle(), 0.0);
+    }
+
+    /// Synthetic client integration: locks advance on same-tick/paused draws while
+    /// effects hold. GameClient selection lookAt precedes locks and clears movements.
+    #[test]
+    fn paused_locks_and_selection_tracking_keep_client_update_order() {
+        let mut core = world();
+        let mut camera = camera();
+        let mut state = State::default();
+        assert!(!frame(&mut state, &core, &mut camera, Some([50.0, 0.0])));
+        assert_eq!(camera.look_at(), [50.0, 0.0]); // Works without a script engine.
+        state.request(
+            CameraRequest::Lock {
+                object: 1,
+                snap: false,
+                tether: None,
+            },
+            &core,
+            &mut camera,
+        );
+        state.request(
+            CameraRequest::Zoom {
+                value: 2.0,
+                milliseconds: 66.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            &core,
+            &mut camera,
+        );
+        assert!(frame(&mut state, &core, &mut camera, Some([50.0, 0.0])));
+        close(camera.look_at()[0], 52.5);
+        close(camera.zoom_ratio(), 1.0);
+        frame(&mut state, &core, &mut camera, None);
+        close(camera.look_at()[0], 57.25);
+        close(camera.zoom_ratio(), 1.0);
+        core.step(|_| {});
+        frame(&mut state, &core, &mut camera, Some([50.0, 0.0]));
+        close(camera.look_at()[0], 57.5);
+        close(camera.zoom_ratio(), 1.5);
+        state.request(
+            CameraRequest::Rotate {
+                rotations: 0.5,
+                milliseconds: 66.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            &core,
+            &mut camera,
+        );
+        frame(&mut state, &core, &mut camera, Some([50.0, 0.0]));
+        assert!(state.rotation.is_none());
+        close(camera.look_at()[0], 60.0);
+        state.start_move(&mut camera, [900.0, 900.0, 0.0], 330.0, 0.0, 0.0);
+        state.request(CameraRequest::Unlock, &core, &mut camera);
+        frame(&mut state, &core, &mut camera, Some([50.0, 0.0]));
+        assert!(state.path.is_none());
+        assert_eq!(camera.look_at(), [50.0, 0.0]);
     }
 
     /// Source-derived setupWaypointPath/moveAlongWaypointPath: ground follows total
@@ -1188,15 +1749,15 @@ mod tests {
         let mut stepped = State::default();
         for _ in 0..8 {
             core.step(|_| {});
-            frame(&mut stepped, &core, &mut stepped_camera);
+            frame(&mut stepped, &core, &mut stepped_camera, None);
         }
         let mut batched_camera = camera();
         let mut batched = State::default();
-        assert!(frame(&mut batched, &core, &mut batched_camera));
+        assert!(frame(&mut batched, &core, &mut batched_camera, None));
         close(batched_camera.angle(), stepped_camera.angle());
         close(batched_camera.zoom_ratio(), stepped_camera.zoom_ratio());
         let before = batched_camera.location();
-        frame(&mut batched, &core, &mut batched_camera);
+        frame(&mut batched, &core, &mut batched_camera, None);
         assert_eq!(batched_camera.location(), before);
         assert_eq!(batched.handled, core.script_engine().unwrap().camera.len());
     }

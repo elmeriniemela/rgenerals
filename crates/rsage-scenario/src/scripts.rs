@@ -349,6 +349,19 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
         "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
         "MAP_REVEAL_ALL_PERM" => Action::MapRevealAllPermanently { player: s(0) },
+        "CAMERA_FOLLOW_NAMED" => Action::CameraLock {
+            unit: s(0),
+            snap: a.parameters.get(1).is_some_and(|p| p.int != 0),
+            tether: None,
+        },
+        "CAMERA_TETHER_NAMED" => Action::CameraLock {
+            unit: s(0),
+            snap: int(1) != 0,
+            tether: Some(a.parameters[2].real),
+        },
+        "CAMERA_STOP_FOLLOW" | "CAMERA_STOP_TETHER_NAMED" => Action::Camera {
+            request: CameraRequest::Unlock,
+        },
         "MOVE_CAMERA_TO" => Action::MoveCameraTo {
             waypoint: s(0),
             seconds: a.parameters[1].real,
@@ -882,6 +895,10 @@ mod tests {
             real: value,
             ..parameter("REAL", "")
         };
+        let boolean = |value| Parameter {
+            int: i32::from(value),
+            ..parameter("BOOLEAN", "")
+        };
         let call = |name: &str, parameters| Call {
             kind: index(ACTIONS, name),
             parameters,
@@ -892,6 +909,42 @@ mod tests {
             template: "SkirmishAmerica1".into(),
             player: "player1".into(),
         };
+        for (parameters, snap) in [
+            (vec![parameter("UNIT", "tank")], false),
+            (vec![parameter("UNIT", "tank"), boolean(false)], false),
+            (vec![parameter("UNIT", "tank"), boolean(true)], true),
+        ] {
+            assert_eq!(
+                action(&call("CAMERA_FOLLOW_NAMED", parameters), Some(&q)),
+                Action::CameraLock {
+                    unit: "tank".into(),
+                    snap,
+                    tether: None,
+                }
+            );
+        }
+        assert_eq!(
+            action(
+                &call(
+                    "CAMERA_TETHER_NAMED",
+                    vec![parameter("UNIT", "tank"), boolean(true), real(2.5)]
+                ),
+                Some(&q)
+            ),
+            Action::CameraLock {
+                unit: "tank".into(),
+                snap: true,
+                tether: Some(2.5),
+            }
+        );
+        for name in ["CAMERA_STOP_FOLLOW", "CAMERA_STOP_TETHER_NAMED"] {
+            assert_eq!(
+                action(&call(name, vec![]), None),
+                Action::Camera {
+                    request: CameraRequest::Unlock
+                }
+            );
+        }
         assert_eq!(
             action(
                 &call(
@@ -970,7 +1023,7 @@ mod tests {
     }
 
     /// Local integration: inventory both branches of stock map scripts, including
-    /// grouped and inactive calls, and decode the path/modifier family headlessly.
+    /// grouped and inactive calls, and decode paths, modifiers and locks headlessly.
     #[test]
     fn installed_map_camera_actions_decode_with_explicit_boundaries() {
         use rsage_assets::{map, profile, vfs::VirtualFileSystem};
@@ -1012,6 +1065,10 @@ mod tests {
                         if matches!(
                             name,
                             "MOVE_CAMERA_TO"
+                                | "CAMERA_FOLLOW_NAMED"
+                                | "CAMERA_STOP_FOLLOW"
+                                | "CAMERA_TETHER_NAMED"
+                                | "CAMERA_STOP_TETHER_NAMED"
                                 | "MOVE_CAMERA_ALONG_WAYPOINT_PATH"
                                 | "SETUP_CAMERA"
                                 | "RESET_CAMERA"
@@ -1043,6 +1100,10 @@ mod tests {
             "MOVE_CAMERA_ALONG_WAYPOINT_PATH",
             "CAMERA_MOD_SET_FINAL_ZOOM",
             "CAMERA_MOD_SET_FINAL_PITCH",
+            "CAMERA_FOLLOW_NAMED",
+            "CAMERA_STOP_FOLLOW",
+            "CAMERA_TETHER_NAMED",
+            "CAMERA_STOP_TETHER_NAMED",
         ] {
             assert!(counts.contains_key(name), "stock action absent: {name}");
             assert!(

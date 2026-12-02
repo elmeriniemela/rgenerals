@@ -166,6 +166,24 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
             Action::Camera {
                 request: CameraRequest::FreezeAngle,
             },
+            Action::CameraLock {
+                unit: "missing".into(),
+                snap: true,
+                tether: None,
+            },
+            Action::CameraLock {
+                unit: "target".into(),
+                snap: false,
+                tether: None,
+            },
+            Action::Camera {
+                request: CameraRequest::Unlock,
+            },
+            Action::CameraLock {
+                unit: "target".into(),
+                snap: true,
+                tether: Some(2.5),
+            },
         ],
     );
     s.one_shot = true;
@@ -210,6 +228,23 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
                 }
             ),
             (0, CameraRequest::FreezeAngle),
+            (
+                0,
+                CameraRequest::Lock {
+                    object: 1,
+                    snap: false,
+                    tether: None
+                }
+            ),
+            (0, CameraRequest::Unlock),
+            (
+                0,
+                CameraRequest::Lock {
+                    object: 1,
+                    snap: true,
+                    tether: Some(2.5)
+                }
+            ),
         ]
     );
     let mut restored = w.restore(&w.save()).unwrap();
@@ -237,7 +272,7 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
         restored.step(|_| {});
         assert_eq!(w.checksum(), restored.checksum());
     }
-    assert_eq!(restored.script_engine().unwrap().camera.len(), 4);
+    assert_eq!(restored.script_engine().unwrap().camera.len(), 7);
 }
 
 #[test]

@@ -1,35 +1,33 @@
-# Next: camera follow and tether
+# Next: scripted letterbox and black-and-white views
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Port the related W3DView camera-lock behaviors used by stock scripts: named-object
-follow, tether and their stop actions. Trace lock acquisition, snapping, tracking
-and release before extending the active client path.
+Port the related cinematic presentation actions for letterbox and black-and-white
+views through the active client path. Trace transitions, interruption and control
+bar behavior in the original before extending the renderer.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- CAMERA_FOLLOW_NAMED and CAMERA_TETHER_NAMED retain the original snap flag,
-  follow smoothing, tether distance, terrain handling and update order alongside
-  scripted paths. Stop, target removal and replacement release or replace locks
-  as the original does. Keep camera state outside simulation and remaining
-  unsupported actions explicit.
+- Stock letterbox actions hide/show the control bar and animate the original bars.
+  Black-and-white actions apply and release the original view filter with their
+  frame-based fade. Preserve transition replacement and update order; keep client
+  timing outside simulation and remaining unsupported filters explicit.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c),
-  [SCRIPTS](SCRIPTS.md#faction-script-calls), [VIEWER](VIEWER.md#input-path)
+  [SCRIPTS](SCRIPTS.md#faction-script-calls), [VIEWER](VIEWER.md#stock-interface)
   and [WORKFLOW](WORKFLOW.md#verification).
-- `crates/rsage-viewer/src/script_camera.rs`, viewer camera request consumption,
-  scenario action decoding and the original `ScriptActions::doCameraFollowNamed`,
-  `doCameraTetherNamed`, `View::snapToCameraLock`, `W3DView::setCameraLock`,
-  `setSnapMode` and lock updates via [SOURCE_INDEX](SOURCE_INDEX.md).
+- Scenario action decoding, script presentation requests, viewer scene composition
+  and renderer; original `ScriptActions::doLetterBoxMode`, `doBlackWhiteMode`,
+  `W3DDisplay::enableLetterBox`, letterbox drawing and W3DView view-filter/fade
+  updates via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover snap versus smooth follow, tether
-  distance, target removal, stop/replacement and path interaction; local integration
-  decodes the installed maps' follow/tether actions headlessly.
-  Relevant exact tests, formatting and Clippy pass. No graphical checks or copied
-  stock assets.
+- Source-derived synthetic Rust tests cover transition timing, replacement,
+  begin/end behavior and control bar effects. Local integration inventories and
+  decodes the installed maps' actions headlessly. Relevant exact tests, formatting
+  and Clippy pass. No graphical checks or copied stock assets.

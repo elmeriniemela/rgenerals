@@ -283,6 +283,11 @@ impl Camera {
     pub(crate) fn script_angle(&mut self, angle: f32) {
         self.yaw = self.base_yaw + angle;
     }
+    /// Camera locks write View::m_pos directly and use the object's Z as
+    /// m_groundLevel. They neither constrain nor expand the script bounds.
+    pub(crate) fn lock_position(&mut self, [x, y, z]: [f32; 3]) {
+        self.target = [x, z, y];
+    }
     pub(crate) fn script_zoom(&mut self, zoom: f32) {
         self.zoom = zoom;
     }
