@@ -294,6 +294,72 @@ fn camera_fade_rises_holds_and_falls() {
     assert!(Fade::new(FadeKind::Multiply, 0.2, 0.8, [0, 0, 0]).is_none());
 }
 
+/// Source-derived ScriptActions infantry override, with local save integration:
+/// the setting survives a restore, resets to the time-of-day default, and a new
+/// engine starts without an override. It never needs a renderer.
+#[test]
+fn infantry_lighting_override_survives_save_and_resets() {
+    use rsage_sim::scripts::Setting;
+    let mut set = script(
+        "set",
+        vec![Condition::True],
+        vec![
+            Action::SetPresentation {
+                setting: Setting::InfantryLighting { scale: Some(2.5) },
+            },
+            Action::SetTimer {
+                counter: "reset".into(),
+                frames: 2,
+            },
+        ],
+    );
+    set.one_shot = true;
+    let mut reset = script(
+        "reset",
+        vec![Condition::TimerExpired {
+            counter: "reset".into(),
+        }],
+        vec![Action::SetPresentation {
+            setting: Setting::InfantryLighting { scale: None },
+        }],
+    );
+    reset.one_shot = true;
+    let mut w = world();
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![set, reset],
+        groups: vec![],
+    }])
+    .unwrap();
+    assert_eq!(w.script_engine().unwrap().presentation.infantry_light, None);
+    w.step(|_| {});
+    assert_eq!(
+        w.script_engine().unwrap().presentation.infantry_light,
+        Some(2.5)
+    );
+    let mut restored = w.restore(&w.save()).unwrap();
+    assert_eq!(
+        restored
+            .script_engine()
+            .unwrap()
+            .presentation
+            .infantry_light,
+        Some(2.5)
+    );
+    for _ in 0..4 {
+        w.step(|_| {});
+        restored.step(|_| {});
+        assert_eq!(
+            w.script_engine().unwrap().presentation,
+            restored.script_engine().unwrap().presentation
+        );
+    }
+    assert_eq!(w.script_engine().unwrap().presentation.infantry_light, None);
+    assert!(w.script_engine().unwrap().unported.is_empty());
+    assert_eq!(Engine::default().presentation.infantry_light, None);
+}
+
 /// Source-derived doMilitaryCaption, doDisplayCountdownTimer/doDisplayCounter,
 /// doHideCountdownTimer and doDisableCountdownTimerDisplay: the caption becomes a
 /// client request on its frame, the named timers stay in counter-name order (a

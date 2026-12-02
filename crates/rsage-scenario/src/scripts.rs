@@ -616,6 +616,13 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "DRAW_SKYBOX_BEGIN" | "DRAW_SKYBOX_END" => Action::DrawSkyBox {
             draw: ACTIONS[a.kind].value.ends_with("BEGIN"),
         },
+        "SET_INFANTRY_LIGHTING_OVERRIDE" => {
+            let scale = a.parameters[0].real;
+            set(Setting::InfantryLighting {
+                scale: (scale != -1.0).then_some(scale),
+            })
+        }
+        "RESET_INFANTRY_LIGHTING_OVERRIDE" => set(Setting::InfantryLighting { scale: None }),
         "RADAR_FORCE_ENABLE" | "RADAR_REVERT_TO_NORMAL" => Action::RadarForce {
             on: ACTIONS[a.kind].value == "RADAR_FORCE_ENABLE",
         },
@@ -800,6 +807,30 @@ mod tests {
             action(&call("RADAR_REVERT_TO_NORMAL"), None),
             Action::RadarForce { on: false }
         );
+    }
+    /// Source-derived ScriptActions::doSetInfantryLightingOverride.
+    #[test]
+    fn infantry_lighting_actions_set_and_reset_the_override() {
+        let call = |name, real| Call {
+            kind: index(ACTIONS, name),
+            parameters: vec![Parameter {
+                real,
+                ..parameter("REAL", "")
+            }],
+            invalid: false,
+        };
+        for (name, value, scale) in [
+            ("SET_INFANTRY_LIGHTING_OVERRIDE", 2.5, Some(2.5)),
+            ("SET_INFANTRY_LIGHTING_OVERRIDE", -1.0, None),
+            ("RESET_INFANTRY_LIGHTING_OVERRIDE", 0.0, None),
+        ] {
+            assert_eq!(
+                action(&call(name, value), None),
+                Action::SetPresentation {
+                    setting: Setting::InfantryLighting { scale }
+                }
+            );
+        }
     }
     /// Source-derived: ENABLE_OBJECT_SOUND/DISABLE_OBJECT_SOUND call
     /// doEnableObjectSound(name, true/false).

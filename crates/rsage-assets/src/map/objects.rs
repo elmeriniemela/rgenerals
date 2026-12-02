@@ -60,6 +60,39 @@ pub struct MapObject {
     pub name: String,
     pub properties: Dict,
 }
+impl MapObject {
+    /// `MapObject::isLight`: the typed height property identifies a light,
+    /// independently of its name and flags.
+    pub fn is_light(&self) -> bool {
+        self.properties.real("lightHeightAboveTerrain").is_some()
+    }
+    /// `W3DTerrainVisual::load`: colors use `RGBColor::setFromInt` (0xRRGGBB).
+    pub fn light(&self) -> Option<MapLight> {
+        let height = self.properties.real("lightHeightAboveTerrain")?;
+        let color = |key| {
+            let packed = self.properties.int(key).unwrap_or(0);
+            [16, 8, 0].map(|shift| ((packed >> shift) & 255) as f32 / 255.0)
+        };
+        Some(MapLight {
+            position: self.position,
+            height,
+            ambient: color("lightAmbientColor"),
+            diffuse: color("lightDiffuseColor"),
+            inner: self.properties.real("lightInnerRadius").unwrap_or(0.0),
+            outer: self.properties.real("lightOuterRadius").unwrap_or(0.0),
+        })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MapLight {
+    pub position: [f32; 3],
+    /// Added to terrain height only when position.z is negative.
+    pub height: f32,
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 3],
+    pub inner: f32,
+    pub outer: f32,
+}
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BuildListEntry {
     pub building_name: String,

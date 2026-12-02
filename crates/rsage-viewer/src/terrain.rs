@@ -15,8 +15,9 @@ struct Vertex {
     blend_uv: [f32; 2],
     blend_alpha: f32,
     classification: f32,
+    local_light: [f32; 3],
 }
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32];
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32,6=>Float32x3];
 fn normalized(a: [f32; 3]) -> [f32; 3] {
     let len = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     [a[0] / len, a[1] / len, a[2] / len]
@@ -312,6 +313,7 @@ impl Plan {
     }
 }
 fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas>) -> Plan {
+    let standard = crate::light::map_lights(heights);
     let count = (heights.width as usize - 1) * (heights.height as usize - 1);
     let mut vertices = Vec::with_capacity(count * 4);
     let mut indices = Vec::with_capacity(count * 6);
@@ -354,7 +356,11 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
                     blend_uv: blend_uv[i],
                     blend_alpha: blend_alpha[i],
                     classification: -1.0,
+                    local_light: [0.0; 3],
                 });
+                let vertex = corners.last_mut().unwrap();
+                vertex.local_light =
+                    crate::light::terrain_light(&standard, vertex.position, vertex.normal);
             }
             for corner in order {
                 vertices.push(corners[corner]);
@@ -1043,6 +1049,7 @@ pub struct View {
     slot_names: std::cell::RefCell<Option<(usize, std::rc::Rc<SlotNames>)>>,
     pub plan: Plan,
     pub map: LoadedMap,
+    standard_lights: Vec<crate::light::Point>,
     pub model: Option<LoadedModel>,
     pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
@@ -1071,6 +1078,7 @@ impl View {
         let camera = Camera::new(&map.terrain);
         let plan = prepare(&map.terrain, map.terrain_texture.as_ref());
         let mut view = Self {
+            standard_lights: crate::light::map_lights(&map.terrain),
             fog: Fog::default(),
             particle_images: vec![],
             scorch_image: None,
@@ -1700,6 +1708,11 @@ impl View {
                             .map_err(rsage_assets::Error)?;
                         v.position[1] = sample.height;
                         v.normal = [sample.normal[0], sample.normal[2], sample.normal[1]];
+                        v.local_light = crate::light::terrain_light(
+                            &self.standard_lights,
+                            v.position,
+                            v.normal,
+                        );
                     }
                 }
                 self.heights = terrain.samples().to_vec();
@@ -2060,7 +2073,7 @@ impl View {
                 &globals[7..],
                 [0.0; 3],
                 0.0,
-                &[],
+                crate::light::SceneLights::default(),
                 1.0,
                 false,
                 [0.0; 3],
@@ -2074,8 +2087,15 @@ impl View {
     fn prop_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
         let mut out = vec![vec![]; player.props.kinds.len()];
         let globals = lights(&self.map.terrain);
-        let environment =
-            crate::light::environment(&globals[7..], [0.0; 3], 0.0, &[], 1.0, false, [0.0; 3]);
+        let environment = crate::light::environment(
+            &globals[7..],
+            [0.0; 3],
+            0.0,
+            crate::light::SceneLights::default(),
+            1.0,
+            false,
+            [0.0; 3],
+        );
         for p in player.props.objects.iter().filter(|p| !p.deleted) {
             let status = player.local.filter(|_| !self.reveal).and_then(|l| {
                 player
@@ -2189,6 +2209,7 @@ impl View {
                 blend_uv: p.uv,
                 blend_alpha: 1.0,
                 classification: -1.0,
+                local_light: [0.0; 3],
             }));
             i.extend(gi.iter().map(|k| k + base));
             ranges.push((name, start..i.len() as u32));
@@ -2559,7 +2580,14 @@ impl View {
                     },
                     center,
                     plan.radius,
-                    dynamic,
+                    if instance.params[3] < 0.0 {
+                        crate::light::SceneLights::default()
+                    } else {
+                        crate::light::SceneLights {
+                            standard: &self.standard_lights,
+                            dynamic,
+                        }
+                    },
                     instance.params[0],
                     instance.params[1] > 0.0,
                     tint,
@@ -2626,7 +2654,9 @@ impl View {
                 .as_ref()
                 .map_or(2, |l| l.time_of_day);
             let infantry = if template.is_kind_of("INFANTRY") {
-                player.control_bar.infantry_light[(tod.clamp(1, 4) - 1) as usize]
+                core.script_engine()
+                    .and_then(|e| e.presentation.infantry_light)
+                    .unwrap_or(player.control_bar.infantry_light[(tod.clamp(1, 4) - 1) as usize])
             } else {
                 1.0
             };
@@ -3795,6 +3825,11 @@ impl Gpu {
                     blend_uv: v.uv,
                     blend_alpha: 1.0,
                     classification: -1.0,
+                    local_light: crate::light::terrain_light(
+                        &view.standard_lights,
+                        crate::road::light_position(&view.map.terrain, v),
+                        normal,
+                    ),
                 }
             }));
             road_indices.extend(i.iter().map(|k| k + base));
@@ -3817,6 +3852,7 @@ impl Gpu {
                 blend_uv: [0.0; 2],
                 blend_alpha: 0.0,
                 classification: -1.0,
+                local_light: [0.0; 3],
             });
             road_indices.extend([0u32; 3]);
         }
@@ -3831,6 +3867,7 @@ impl Gpu {
                 blend_uv: v.uv,
                 blend_alpha: 1.0,
                 classification: -1.0,
+                local_light: [0.0; 3],
             })
             .collect();
         let mut bridge_indices = bridge_mesh.indices.clone();
@@ -4460,6 +4497,7 @@ impl Gpu {
                     blend_uv: *uv,
                     blend_alpha: *a,
                     classification: -1.0,
+                    local_light: [0.0; 3],
                 })
                 .collect();
             queue.write_buffer(&self.track_vertices, 0, bytemuck::cast_slice(&v));
@@ -4487,6 +4525,7 @@ impl Gpu {
                     blend_uv: [0.0; 2],
                     blend_alpha: 0.0,
                     classification: -1.0,
+                    local_light: [0.0; 3],
                 })
                 .collect();
             queue.write_buffer(&self.scorch_vertices, 0, bytemuck::cast_slice(&vertices));
@@ -4845,6 +4884,74 @@ mod tests {
         assert_eq!(center_height(&plan, 0), 20.0);
         assert_eq!(plan.vertices[0].normal, [-1.0, 1.0, -0.5]);
         assert_eq!(plan.vertices[2].normal, [-1.5, 1.0, -1.0]);
+    }
+    /// Synthetic light on local stock terrain: the active mesh and model light
+    /// environment receive it without a GPU/window. Installed maps contain no
+    /// standard light objects; their presence is not claimed as stock evidence.
+    #[test]
+    fn map_lights_reach_stock_terrain_and_model_lighting() {
+        use rsage_assets::map::objects::{Dict, MapObject, Value};
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let (mut heights, _) = rsage_assets::map::decode(
+            &vfs.read("maps/tournament desert/tournament desert.map")
+                .unwrap(),
+        )
+        .unwrap();
+        let base = prepare(&heights, None);
+        let index = base.vertices.len() / 2;
+        let vertex = base.vertices[index];
+        let position = [
+            vertex.position[0],
+            vertex.position[2],
+            vertex.position[1] + 20.0,
+        ];
+        heights.world.objects.push(MapObject {
+            position,
+            angle: 0.0,
+            flags: 0,
+            name: "SyntheticMapLight".into(),
+            properties: Dict(vec![
+                ("lightHeightAboveTerrain".into(), Value::Real(0.0)),
+                ("lightAmbientColor".into(), Value::Int(0x102030)),
+                ("lightDiffuseColor".into(), Value::Int(0x999999)),
+                ("lightInnerRadius".into(), Value::Real(30.0)),
+                ("lightOuterRadius".into(), Value::Real(90.0)),
+            ]),
+        });
+        let plan = prepare(&heights, None);
+        for (i, ambient) in [16.0 / 255.0, 32.0 / 255.0, 48.0 / 255.0]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(plan.vertices[index].local_light[i] >= vertex.local_light[i] + ambient);
+        }
+        assert!(
+            plan.vertices
+                .iter()
+                .all(|v| v.local_light.iter().all(|c| c.is_finite()))
+        );
+        let standard = crate::light::map_lights(&heights);
+        let environment = crate::light::environment(
+            &[[0.0; 4]; 7],
+            vertex.position,
+            1.0,
+            crate::light::SceneLights {
+                standard: &standard,
+                dynamic: &[],
+            },
+            1.0,
+            false,
+            [0.0; 3],
+        );
+        assert_eq!(environment[1], [0.6, 0.6, 0.6, 0.0]);
+        assert_eq!(
+            environment[5],
+            [position[0], position[2], position[1], 90.0]
+        );
     }
     /// Source-derived/local integration: rotating whole stock vertices changes
     /// the diagonal on nonplanar cells, including their height and blend edges.
@@ -5391,7 +5498,7 @@ mod tests {
             .iter()
             .find(|e| e.name == "vs_main")
             .unwrap();
-        assert_eq!(vertex.function.arguments.len(), 6);
+        assert_eq!(vertex.function.arguments.len(), 7);
         for (arg, attribute) in vertex.function.arguments.iter().zip(VERTEX_ATTRIBUTES) {
             assert!(
                 matches!(arg.binding,Some(naga::Binding::Location{location,..}) if location==attribute.shader_location)
@@ -5417,7 +5524,7 @@ mod tests {
             assert_eq!(scalar.width, 4);
             assert_eq!(scalar.kind, naga::ScalarKind::Float);
         }
-        assert_eq!(size_of::<Vertex>(), 48);
+        assert_eq!(size_of::<Vertex>(), 60);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|v| v.offset),
             [
@@ -5426,7 +5533,8 @@ mod tests {
                 std::mem::offset_of!(Vertex, uv) as u64,
                 std::mem::offset_of!(Vertex, blend_uv) as u64,
                 std::mem::offset_of!(Vertex, blend_alpha) as u64,
-                std::mem::offset_of!(Vertex, classification) as u64
+                std::mem::offset_of!(Vertex, classification) as u64,
+                std::mem::offset_of!(Vertex, local_light) as u64
             ]
         );
         let bindings = module

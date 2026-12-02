@@ -7,8 +7,8 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 // BaseHeightMapRenderObjClass::doTheLight: the first light's ambient plus each light's
 // diffuse by the clamped N.L, clamped per channel.
-fn shade(n: vec3<f32>, l: Lights) -> vec3<f32> {
-    var s = l.ambient.rgb;
+fn shade(n: vec3<f32>, l: Lights, local: vec3<f32>) -> vec3<f32> {
+    var s = l.ambient.rgb + local;
     for (var i = 0; i < 3; i++) {
         s += clamp(dot(l.ray[i].xyz, n), 0.0, 1.0) * l.diffuse[i].rgb;
     }
@@ -75,7 +75,7 @@ fn dynamic_light(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
     }
     return clamp(s, vec3<f32>(0.0), vec3<f32>(1.0));
 }
-fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_uv: vec2<f32>, blend_alpha: f32, classification: f32) -> Out {
+fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_uv: vec2<f32>, blend_alpha: f32, classification: f32, local_light: vec3<f32>) -> Out {
     var out=project(position, normal);
     out.uv=uv;
     out.blend_uv=blend_uv;
@@ -83,18 +83,18 @@ fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_u
     out.classification=classification;
     out.fog_uv=(position.xz-fog_transform.xy)*fog_transform.zw;
     // Per-vertex lighting, modulated with the texture (TerrainShader2Stage stage 0).
-    out.color=shade(normalize(normal), camera.terrain);
+    out.color=shade(normalize(normal), camera.terrain, local_light);
     return out;
 }
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
-    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
     out.color=dynamic_light(position, normalize(normal), out.color);
     return out;
 }
 // updateScorches: one diffuse for every mark, the first terrain light's ambient plus
 // half its diffuse (clamped here; the original packs it unclamped).
-@vertex fn vs_scorch(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
-    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+@vertex fn vs_scorch(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
     out.color=clamp(camera.terrain.ambient.rgb+camera.terrain.diffuse[0].rgb*0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     return out;
 }
@@ -121,8 +121,8 @@ struct Sway { waves: array<vec4<f32>, 11>, };
 }
 // TerrainTracksRenderObjClassSystem::flush: the scorch light with each edge's fade
 // in the vertex alpha.
-@vertex fn vs_track(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
-    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+@vertex fn vs_track(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
     out.color=clamp(camera.terrain.ambient.rgb+camera.terrain.diffuse[0].rgb*0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     return out;
 }
@@ -156,8 +156,8 @@ struct Sway { waves: array<vec4<f32>, 11>, };
     return vec4<f32>(shadow_color.rgb, 1.0);
 }
 // Extra blend tiles take getStaticDiffuse: dynamic lights do not reach them.
-@vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
-    return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+@vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
+    return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
 }
 fn classification_color(code: f32) -> vec3<f32> {
     if code == 1.0 { return vec3<f32>(0.12, 0.38, 0.95); }

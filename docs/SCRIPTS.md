@@ -583,6 +583,16 @@ The stock maps' other script calls:
 - **CAMERA_FADE_ADD, SUBTRACT, SATURATE and MULTIPLY** keep the `ScriptEngine` fade
   (`setFade`, then `updateFades` each update). The viewer blends a full-screen
   quad with it over the world. Under the HUD it also hides the drawables' icon UI.
+- **SET_INFANTRY_LIGHTING_OVERRIDE and RESET_INFANTRY_LIGHTING_OVERRIDE** follow
+  `ScriptActions::doSetInfantryLightingOverride`: set the real scale, or restore
+  GameData's time-of-day scale with -1/reset. The viewer applies it to infantry
+  global diffuse ([MODELS](MODELS.md#usa-lighting-materials-and-textures)). The
+  setting survives rsage save/resume; a fresh world starts without an override.
+  The original process-wide GlobalData override chain can carry it between maps;
+  that cross-map lifetime is not ported. Source-derived action decoding is covered
+  by `scripts::tests::infantry_lighting_actions_set_and_reset_the_override`;
+  `scripts::infantry_lighting_override_survives_save_and_resets` covers local
+  script/save integration.
 - **MOVE_CAMERA_TO and CAMERA_MOD_LOOK_TOWARD** queue TheTacticalView's
   `moveCameraTo` (at the waypoint's ground, in milliseconds with the ease times) and
   `cameraModLookToward`. The viewer ports W3DView's waypoint path: the move eases

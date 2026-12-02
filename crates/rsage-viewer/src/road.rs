@@ -1579,6 +1579,19 @@ pub fn lit(map: &HeightMap, v: &Vertex) -> ([f32; 3], [f32; 3]) {
     )
 }
 
+/// `getStaticDiffuse` evaluates local lights at the nearest height sample,
+/// rather than at the raised road mesh vertex.
+pub fn light_position(map: &HeightMap, v: &Vertex) -> [f32; 3] {
+    let b = map.border as i32;
+    let x = ((v.position[0] / XY_SCALE + 0.5) as i32 + b).clamp(0, map.width as i32 - 1);
+    let y = ((v.position[1] / XY_SCALE + 0.5) as i32 + b).clamp(0, map.height as i32 - 1);
+    [
+        (x - b) as f32 * XY_SCALE,
+        f32::from(map.samples[(y * map.width as i32 + x) as usize]) * HEIGHT_SCALE,
+        (y - b) as f32 * XY_SCALE,
+    ]
+}
+
 /// The loaded roads and, per road type, its texture (RoadType::loadTexture with
 /// MIP_LEVELS_3).
 pub fn load(

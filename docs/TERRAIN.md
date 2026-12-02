@@ -167,6 +167,30 @@ light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
 encoding. Water depth fade stays out. Uploads use
 the rotated corner order. Scenario checksums do not include this mesh.
 
+### Static map lights
+
+`MapObject::isLight` identifies a light by its real `lightHeightAboveTerrain`
+property, independent of name or flags. These objects never spawn game objects.
+`W3DTerrainVisual::load` keeps file order, reads `lightAmbientColor` and
+`lightDiffuseColor` as 0xRRGGBB, and uses `lightInnerRadius`/`lightOuterRadius`.
+Negative Z resolves to terrain height plus the height property; nonnegative Z is
+absolute and ignores that property. Light positions stay fixed when terrain flattens.
+
+`BaseHeightMapRenderObjClass::doTheLight` adds local ambient and clamped N·L
+diffuse with linear inner-to-outer falloff before adding global diffuse and
+clamping. It skips lights with inner radius below 0.1 and vertices at or beyond
+the outer radius. Base terrain, extra blends and roads receive these lights;
+roads sample the nearest terrain grid point through `getStaticDiffuse`. Bridges,
+scorches and tracks retain their separate original lighting paths. Model selection
+is described in [MODELS](MODELS.md#usa-lighting-materials-and-textures).
+
+Source-derived synthetic `light::tests::map_light_properties_preserve_order_colors_and_height_rules`
+and `light::tests::terrain_map_lights_use_vertex_falloff_and_separate_colors` cover
+decoding and vertex lighting. Synthetic-light/local-terrain integration
+`terrain::tests::map_lights_reach_stock_terrain_and_model_lighting` exercises the
+active terrain mesh and model environment without a GPU or window. The mounted
+stock maps contain no standard light objects; their presence is not stock evidence.
+
 ### Dynamic light pulses
 
 FX lists' `LightPulse` nuggets (`LightPulseFXNugget::doFXPos`) call

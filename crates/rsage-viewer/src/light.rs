@@ -1,5 +1,5 @@
-//! Client dynamic lights: `LightPulseFXNugget`, `W3DDisplay::createLightPulse` and
-//! `W3DDynamicLight`, lighting the terrain as `HeightMapRenderObjClass::doTheDynamicLight`.
+//! Client map lights and dynamic pulses: `W3DTerrainVisual`, `RTS3DScene`,
+//! `LightEnvironmentClass` and `HeightMapRenderObjClass` terrain lighting.
 
 /// `PATHFIND_CELL_SIZE_F`.
 const CELL: f32 = 10.0;
@@ -7,6 +7,105 @@ const CELL: f32 = 10.0;
 pub const MAX_ENABLED: usize = 20;
 /// Per light two vec4s, then a vec4 holding the count (`terrain.wgsl` `Pulses`).
 pub type Uniform = [[f32; 4]; MAX_ENABLED * 2 + 1];
+
+/// A point light in game axes. Map lights keep distinct ambient/diffuse colors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub position: [f32; 3],
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 3],
+    pub start: f32,
+    pub end: f32,
+    /// LightClass FAR_ATTENUATION controls center ranking, independently of DX8.
+    attenuate: bool,
+}
+impl From<&Light> for Point {
+    fn from(light: &Light) -> Self {
+        Self {
+            position: light.position,
+            ambient: light.color,
+            diffuse: light.color,
+            start: light.start,
+            end: light.end,
+            attenuate: true,
+        }
+    }
+}
+/// SceneClass::LightList is appended in map order, unlike the dynamic list.
+pub fn map_lights(map: &rsage_assets::map::HeightMap) -> Vec<Point> {
+    let lights: Vec<_> = map.world.objects.iter().filter_map(|o| o.light()).collect();
+    let terrain = lights.iter().any(|l| l.position[2] < 0.0).then(|| {
+        rsage_sim::terrain::Terrain::new(
+            map.width,
+            map.height,
+            map.border,
+            map.samples.clone(),
+            vec![0; (map.width as usize).div_ceil(8) * map.height as usize],
+            vec![],
+            0,
+        )
+        .expect("validated map light height samples")
+    });
+    lights
+        .into_iter()
+        .map(|light| {
+            let mut position = light.position;
+            if position[2] < 0.0 {
+                position[2] = terrain
+                    .as_ref()
+                    .unwrap()
+                    .sample(position[0], position[1])
+                    .expect("finite map light coordinates")
+                    .height
+                    + light.height;
+            }
+            Point {
+                position,
+                ambient: light.ambient,
+                diffuse: light.diffuse,
+                start: light.inner,
+                end: light.outer,
+                // W3DTerrainVisual sets the range but leaves LightClass's flag off.
+                attenuate: false,
+            }
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct SceneLights<'a> {
+    pub standard: &'a [Point],
+    pub dynamic: &'a [Light],
+}
+
+/// BaseHeightMapRenderObjClass::doTheLight's local contribution, in viewer axes.
+/// It precedes the global diffuse additions and their final clamp.
+pub fn terrain_light(lights: &[Point], position: [f32; 3], normal: [f32; 3]) -> [f32; 3] {
+    let length = normal.iter().map(|n| n * n).sum::<f32>().sqrt();
+    let mut color = [0.0; 3];
+    for light in lights {
+        let delta = [
+            light.position[0] - position[0],
+            light.position[2] - position[1],
+            light.position[1] - position[2],
+        ];
+        let distance = delta.iter().map(|d| d * d).sum::<f32>().sqrt();
+        if distance >= light.end || light.start < 0.1 {
+            continue;
+        }
+        let factor = (1.0 - (distance - light.start) / (light.end - light.start)).clamp(0.0, 1.0);
+        let dot = if distance > 0.0 {
+            delta.iter().zip(normal).map(|(d, n)| d * n).sum::<f32>() / (distance * length)
+        } else {
+            0.0
+        };
+        let shade = (dot * factor).clamp(0.0, 1.0);
+        for (i, c) in color.iter_mut().enumerate() {
+            *c += shade * light.diffuse[i] + factor * light.ambient[i];
+        }
+    }
+    color
+}
 
 /// `LightPulseFXNugget`'s fields.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,7 +320,7 @@ pub fn environment(
     globals: &[[f32; 4]],
     center: [f32; 3],
     radius: f32,
-    dynamic: &[Light],
+    scene: SceneLights<'_>,
     infantry: f32,
     receives: bool,
     tint: [f32; 3],
@@ -255,49 +354,65 @@ pub fn environment(
             point: [0.0; 4],
         });
     }
-    if receives {
-        for light in dynamic
-            .iter()
-            .filter(|l| l.enabled && l.color.iter().any(|c| *c >= 0.05))
-        {
-            let delta = [
-                light.position[0] - center[0],
-                light.position[2] - center[1],
-                light.position[1] - center[2],
-            ];
-            let distance = delta.iter().map(|c| c * c).sum::<f32>().sqrt();
-            if distance > light.end + radius {
-                continue;
-            }
-            let attenuation = if distance <= light.start {
-                1.0
-            } else if distance >= light.end {
-                0.0
-            } else {
-                (light.end - distance) / (light.end - light.start)
-            };
-            let weak = light.color.iter().map(|c| c * c).sum::<f32>() <= 0.25;
-            for (i, c) in light.color.iter().enumerate() {
-                out[0][i] += c * attenuation * if weak { 2.0 } else { 1.0 };
-            }
-            let strength = if weak {
-                0.0
-            } else {
-                light.color.iter().map(|c| (c * attenuation).powi(2)).sum()
-            };
-            let color = [light.color[0], light.color[1], light.color[2], 0.0];
-            contributions.push(Contribution {
-                strength,
-                diffuse: color,
-                ray: [
-                    light.position[0],
-                    light.position[2],
-                    light.position[1],
-                    light.end,
-                ],
-                point: [light.color[0], light.color[1], light.color[2], light.start],
-            });
+    for light in scene
+        .standard
+        .iter()
+        .copied()
+        .chain(
+            scene
+                .dynamic
+                .iter()
+                .filter(|l| receives && l.enabled)
+                .map(Point::from),
+        )
+        .filter(|l| l.diffuse.iter().any(|c| *c >= 0.05))
+    {
+        let delta = [
+            light.position[0] - center[0],
+            light.position[2] - center[1],
+            light.position[1] - center[2],
+        ];
+        let distance = delta.iter().map(|c| c * c).sum::<f32>().sqrt();
+        if distance > light.end + radius {
+            continue;
         }
+        let attenuation = if !light.attenuate || distance <= light.start {
+            1.0
+        } else if distance >= light.end {
+            0.0
+        } else {
+            (light.end - distance) / (light.end - light.start)
+        };
+        let weak = light.diffuse.iter().map(|c| c * c).sum::<f32>() <= 0.25;
+        for (i, c) in light.ambient.iter().enumerate() {
+            out[0][i] += (c + if weak { light.diffuse[i] } else { 0.0 }) * attenuation;
+        }
+        let strength = if weak {
+            0.0
+        } else {
+            light
+                .diffuse
+                .iter()
+                .map(|c| (c * attenuation).powi(2))
+                .sum()
+        };
+        let color = [light.diffuse[0], light.diffuse[1], light.diffuse[2], 0.0];
+        contributions.push(Contribution {
+            strength,
+            diffuse: color,
+            ray: [
+                light.position[0],
+                light.position[2],
+                light.position[1],
+                light.end,
+            ],
+            point: [
+                light.ambient[0],
+                light.ambient[1],
+                light.ambient[2],
+                light.start,
+            ],
+        });
     }
     contributions.sort_by(|a, b| b.strength.total_cmp(&a.strength));
     for (i, contribution) in contributions.into_iter().take(4).enumerate() {
@@ -316,6 +431,182 @@ pub fn environment(
 mod tests {
     use super::*;
 
+    fn map_light(position: [f32; 3]) -> rsage_assets::map::objects::MapObject {
+        use rsage_assets::map::objects::{Dict, MapObject, Value};
+        MapObject {
+            position,
+            angle: 0.0,
+            flags: 0,
+            name: "OrdinaryTemplateName".into(),
+            properties: Dict(vec![
+                ("lightHeightAboveTerrain".into(), Value::Real(12.0)),
+                ("lightAmbientColor".into(), Value::Int(0x102030)),
+                ("lightDiffuseColor".into(), Value::Int(0xff8000)),
+                ("lightInnerRadius".into(), Value::Real(10.0)),
+                ("lightOuterRadius".into(), Value::Real(100.0)),
+            ]),
+        }
+    }
+
+    /// Source-derived WorldHeightMap/MapObject and W3DTerrainVisual properties.
+    #[test]
+    fn map_light_properties_preserve_order_colors_and_height_rules() {
+        use rsage_assets::map::{
+            HeightMap,
+            objects::{Value, World},
+        };
+        let mut wrong_type = map_light([1.0; 3]);
+        wrong_type.properties.0[0].1 = Value::Int(12);
+        assert!(!wrong_type.is_light());
+        assert!(wrong_type.light().is_none());
+        let map = HeightMap {
+            width: 4,
+            height: 4,
+            border: 0,
+            boundaries: vec![],
+            samples: vec![32; 16],
+            blend: None,
+            polygons: None,
+            world: World {
+                objects: vec![
+                    map_light([10.0, 10.0, -1.0]),
+                    wrong_type,
+                    map_light([20.0, 20.0, 3.0]),
+                ],
+                ..Default::default()
+            },
+        };
+        let lights = map_lights(&map);
+        assert_eq!(lights.len(), 2);
+        assert_eq!(lights[0].position, [10.0, 10.0, 32.0]);
+        assert_eq!(lights[1].position, [20.0, 20.0, 3.0]);
+        assert_eq!(
+            lights[0].ambient,
+            [16.0 / 255.0, 32.0 / 255.0, 48.0 / 255.0]
+        );
+        assert_eq!(lights[0].diffuse, [1.0, 128.0 / 255.0, 0.0]);
+        assert_eq!((lights[0].start, lights[0].end), (10.0, 100.0));
+        assert!(!lights[0].attenuate);
+    }
+
+    /// Source-derived: standard LightList is independent of ReceivesDynamicLights;
+    /// center attenuation stays disabled, ties retain file order, ambient sums
+    /// even from lights beyond the strongest four. DX8 keeps the separate colors.
+    #[test]
+    fn standard_lights_keep_file_order_and_ignore_dynamic_opt_out() {
+        let globals = [[0.0; 4]; 7];
+        let points: Vec<_> = (0..5)
+            .map(|i| Point {
+                position: [80.0 + i as f32, 0.0, 0.0],
+                ambient: [0.01, 0.02, 0.03],
+                diffuse: [0.6, 0.0, 0.0],
+                start: 10.0,
+                end: 100.0,
+                attenuate: false,
+            })
+            .collect();
+        let mut dynamic = Lights::default();
+        dynamic.pulse([0.0; 3], &pulse(100.0, 0, 0), 100.0);
+        let scene = SceneLights {
+            standard: &points,
+            dynamic: &dynamic.list,
+        };
+        let e = environment(&globals, [0.0; 3], 1.0, scene, 1.0, false, [0.0; 3]);
+        for i in 0..4 {
+            assert_eq!(e[5 + i], [80.0 + i as f32, 0.0, 0.0, 100.0]);
+            assert_eq!(e[9 + i], [0.01, 0.02, 0.03, 10.0]);
+        }
+        assert!((e[0][0] - 0.05).abs() < 1e-6);
+        let enabled = environment(&globals, [0.0; 3], 1.0, scene, 1.0, true, [0.0; 3]);
+        assert_eq!(enabled[5][3], 101.0, "enabled dynamic light ranks first");
+        let far = environment(
+            &globals,
+            [-30.0, 0.0, 0.0],
+            1.0,
+            scene,
+            1.0,
+            false,
+            [0.0; 3],
+        );
+        assert_eq!(
+            far, [[0.0; 4]; 13],
+            "sphere intersection culls standard lights too"
+        );
+        let ambient_only = [Point {
+            diffuse: [0.0; 3],
+            ambient: [1.0; 3],
+            ..points[0]
+        }];
+        let e = environment(
+            &globals,
+            [0.0; 3],
+            1.0,
+            SceneLights {
+                standard: &ambient_only,
+                dynamic: &[],
+            },
+            1.0,
+            false,
+            [0.0; 3],
+        );
+        assert_eq!(
+            e, [[0.0; 4]; 13],
+            "Add_Light rejects negligible diffuse before adding ambient"
+        );
+    }
+
+    /// Source-derived doTheLight: distinct colors, per-vertex attenuation, normal
+    /// normalization, ambient-only lights and the inner-radius guard.
+    #[test]
+    fn terrain_map_lights_use_vertex_falloff_and_separate_colors() {
+        let light = Point {
+            position: [0.0, 0.0, 10.0],
+            ambient: [0.2, 0.0, 0.0],
+            diffuse: [0.0, 0.6, 0.0],
+            start: 10.0,
+            end: 30.0,
+            attenuate: false,
+        };
+        assert_eq!(
+            terrain_light(&[light], [0.0; 3], [0.0, 2.0, 0.0]),
+            [0.2, 0.6, 0.0]
+        );
+        assert_eq!(
+            terrain_light(&[light], [0.0, -10.0, 0.0], [0.0, 1.0, 0.0]),
+            [0.1, 0.3, 0.0]
+        );
+        assert_eq!(
+            terrain_light(&[light], [0.0, -20.0, 0.0], [0.0, 1.0, 0.0]),
+            [0.0; 3]
+        );
+        assert_eq!(
+            terrain_light(&[light], [0.0; 3], [0.0, -1.0, 0.0]),
+            [0.2, 0.0, 0.0]
+        );
+        assert_eq!(
+            terrain_light(
+                &[Point {
+                    diffuse: [0.0; 3],
+                    ..light
+                }],
+                [0.0; 3],
+                [0.0, 1.0, 0.0]
+            ),
+            [0.2, 0.0, 0.0]
+        );
+        assert_eq!(
+            terrain_light(
+                &[Point {
+                    start: 0.0,
+                    ..light
+                }],
+                [0.0; 3],
+                [0.0, 1.0, 0.0]
+            ),
+            [0.0; 3]
+        );
+    }
+
     /// Source-derived LightEnvironmentClass ranking and ambient folding. Equal
     /// strength globals retain their order; point attenuation is left to DX8.
     #[test]
@@ -329,7 +620,18 @@ mod tests {
         let mut lights = Lights::default();
         lights.pulse([0.0, 0.0, 0.0], &pulse(30.0, 0, 0), 30.0);
         lights.list[0].color = [0.6, 0.0, 0.0];
-        let e = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, true, [0.0; 3]);
+        let e = environment(
+            &globals,
+            [0.0; 3],
+            1.0,
+            SceneLights {
+                standard: &[],
+                dynamic: &lights.list,
+            },
+            1.0,
+            true,
+            [0.0; 3],
+        );
         assert_eq!(e[1], [0.6, 0.0, 0.0, 0.0]);
         assert_eq!(e[5], [0.0, 0.0, 0.0, 31.0]);
         assert_eq!(e[9], [0.6, 0.0, 0.0, 1.0]);
@@ -338,7 +640,18 @@ mod tests {
         assert_eq!(e[8], globals[6]);
         assert!((e[0][0] - 0.7).abs() < 1e-6);
         lights.list[0].color = [0.2, 0.0, 0.0];
-        let weak = environment(&globals, [0.0; 3], 1.0, &lights.list, 0.5, true, [0.0; 3]);
+        let weak = environment(
+            &globals,
+            [0.0; 3],
+            1.0,
+            SceneLights {
+                standard: &[],
+                dynamic: &lights.list,
+            },
+            0.5,
+            true,
+            [0.0; 3],
+        );
         assert!(
             (weak[0][0] - 0.5).abs() < 1e-6,
             "weak diffuse is folded into ambient"
@@ -349,13 +662,27 @@ mod tests {
             "infantry scales global diffuse"
         );
         assert_eq!(weak[8][3], 31.0, "weak point lights still reach DX8");
-        let disabled = environment(&globals, [0.0; 3], 1.0, &lights.list, 1.0, false, [0.0; 3]);
+        let disabled = environment(
+            &globals,
+            [0.0; 3],
+            1.0,
+            SceneLights {
+                standard: &[],
+                dynamic: &lights.list,
+            },
+            1.0,
+            false,
+            [0.0; 3],
+        );
         assert_eq!(disabled[0], globals[0]);
         let far = environment(
             &globals,
             [40.0, 0.0, 0.0],
             1.0,
-            &lights.list,
+            SceneLights {
+                standard: &[],
+                dynamic: &lights.list,
+            },
             1.0,
             true,
             [0.0; 3],

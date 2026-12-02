@@ -841,6 +841,9 @@ pub struct Presentation {
     pub draw_icon_ui: Option<bool>,
     /// OPTIONS_SET_PARTICLE_CAP_MODE (`setShowDynamicLOD`).
     pub dynamic_lod: Option<bool>,
+    /// GlobalData's infantry lighting override; None is the original -1 sentinel.
+    #[serde(default)]
+    pub infantry_light: Option<f32>,
 }
 /// A script's InGameUI request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -872,6 +875,9 @@ pub struct NamedTimer {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Setting {
+    InfantryLighting {
+        scale: Option<f32>,
+    },
     /// Volume slot (sound, speech, music) and the action's percent.
     Volume {
         slot: usize,
@@ -899,6 +905,7 @@ pub enum Setting {
 impl Presentation {
     pub fn apply(&mut self, setting: Setting) {
         match setting {
+            Setting::InfantryLighting { scale } => self.infantry_light = scale,
             // doAudioSetVolume: percent / 100, clamped to [0, 1].
             Setting::Volume { slot, percent } => {
                 self.volumes[slot] = Some((percent / 100.0).clamp(0.0, 1.0));

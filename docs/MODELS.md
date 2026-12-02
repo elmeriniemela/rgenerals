@@ -140,13 +140,21 @@ additive surfaces remain visible. Muzzle visibility and barrel recoil follow
 
 `LightEnvironmentClass`, `RTS3DScene` and `DX8Wrapper` supply the model lighting
 rules: map object ambient plus three directional lights, GameData's time-of-day
-infantry diffuse scales, and enabled dynamic FX lights whose spheres intersect the
-model. Selection ranks contributions at the transformed model center and retains
+infantry diffuse scales, standard map lights and enabled dynamic FX lights whose
+spheres intersect the model. Selection ranks contributions at the transformed model center and retains
 the strongest four, preserving ties. Weak point contributions fold into ambient;
 point ambient and diffuse then use the original DX8 distance attenuation per
 vertex. Only the strongest light supplies white specular, with the fixed-function
-infinite-viewer half vector. ReceivesDynamicLights opts objects out of pulses.
-Fogged building snapshots use fixed, fog-scaled global lighting, without dynamic
+infinite-viewer half vector. ReceivesDynamicLights opts objects out of pulses;
+standard lights still apply. Standard lights retain map file order, preceding the
+dynamic list. `W3DTerrainVisual` sets their far ranges without enabling
+`LightClass::FAR_ATTENUATION`, so their center ranking and ambient remain
+unattenuated, while DX8 vertex lighting still uses those ranges. Negligible diffuse
+rejects a model light even when its ambient is nonzero. Optimized props and trees
+retain their original global-only lighting. The script infantry override replaces
+the time-of-day scale for infantry global diffuse only; see
+[SCRIPTS](SCRIPTS.md#faction-script-calls).
+Fogged building snapshots use fixed, fog-scaled global lighting, without point
 lights or advancing texture animation. Lights and texture time stay outside the
 authoritative world.
 
@@ -201,7 +209,7 @@ copies follow every model's opaque draws, in the batch's alpha-blend (additive k
 and additive no-depth-write pipelines ([ATTACK](ATTACK.md#stealth)).
 
 Remaining boundaries are prelit meshes, alternate shared color arrays, bump
-mapping, other mapper classes, static map/script light objects, anisotropy and
+mapping, other mapper classes, anisotropy and
 complete render-object/LOD semantics. Unsupported material branches reject
 explicitly. The local stock inventory reaches no prelit, alternate color or bump
 branches; its used material branches are supported. DXT2/4, uncompressed DDS,

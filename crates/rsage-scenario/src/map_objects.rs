@@ -257,7 +257,11 @@ pub fn spawn(
     let flagged = |o: &MapObject| o.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS) != 0;
     // Landmark bridges and wall pieces are created first, on the neutral team.
     let mut first = vec![];
-    for o in world.objects.iter().filter(|o| !flagged(o)) {
+    for o in world
+        .objects
+        .iter()
+        .filter(|o| !flagged(o) && !o.is_light())
+    {
         if store
             .spawn_class(&o.name)?
             .is_some_and(|c| c.bridge || c.wall)
@@ -277,6 +281,9 @@ pub fn spawn(
         .copied()
         .chain(world.objects.iter().filter(|o| !is_first(o)));
     for o in order {
+        if o.is_light() {
+            continue; // Device-level light, never a game object.
+        }
         let neutral = is_first(o);
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
