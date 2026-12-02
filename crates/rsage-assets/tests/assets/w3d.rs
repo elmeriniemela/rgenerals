@@ -325,7 +325,7 @@ fn material_binding_indices_counts_and_unsupported_branches() {
     let decoded = w3d::decode(&textured_model(&[0], &baduv, shader)).unwrap();
     let mat = decoded.meshes[0].material.as_ref().unwrap();
     assert_eq!(mat.uvs[0][0], 0.0);
-    for i in [0, 5, 6, 7, 8, 9, 10, 12, 13, 14] {
+    for i in [0, 5, 6, 7, 8, 9, 10, 12] {
         let mut bad = shader;
         bad[i] = 99;
         assert!(w3d::decode(&textured_model(&[0], &uv, bad)).is_err());
@@ -967,4 +967,237 @@ fn pristine_bones_accept_bare_meshes_without_inventing_named_pivots() {
     );
     assert_eq!(w3d::load(&vfs, "art/w3d/bare.w3d").unwrap().meshes.len(), 1);
     assert!(w3d::pristine_bones(&vfs, "art/w3d/tree.w3d").is_err());
+}
+
+/// Transform a named synthetic chunk payload while rebuilding its ancestor sizes.
+fn rewrite_chunk(data: &[u8], path: &[u32], change: &mut impl FnMut(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    if path.is_empty() {
+        return change(data);
+    }
+    let mut result = vec![];
+    let mut offset = 0;
+    let mut found = false;
+    while offset < data.len() {
+        let id = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+        let size = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
+        let end = offset + 8 + (size & 0x7fff_ffff) as usize;
+        let payload = &data[offset + 8..end];
+        if id == path[0] {
+            found = true;
+            result.extend(chunk(
+                id,
+                &rewrite_chunk(payload, &path[1..], change),
+                size >> 31 != 0,
+            ));
+        } else {
+            result.extend(&data[offset..end]);
+        }
+        offset = end;
+    }
+    assert!(found, "missing synthetic chunk {path:?}");
+    result
+}
+
+/// Source-derived MeshModelClass/VertexMaterialClass with synthetic bytes: the
+/// second texture has independent binding, UVs and arguments. File PostDetail*
+/// and Translucency are ignored; per-face IDs are length-checked then skipped.
+#[test]
+fn two_texture_stages_keep_independent_mappers_and_original_ignored_fields() {
+    let mut shader = [3, 1, 0, 0, 2, 1, 1, 1, 1, 2, 3, 2, 0, 255, 255, 2];
+    let uv = [0.0, 0.0, 1.0, 1.0, 0.5, 0.25];
+    let detail_uv = [0.25, 0.75, 0.0, 0.5, 2.0, -1.0];
+    let mut data = materials(&[0], &uv, shader);
+    data = rewrite_chunk(&data, &[0x2a, 0x2b, 0x2d], &mut |info| {
+        let mut info = info.to_vec();
+        info[..4].copy_from_slice(&0x0006_0400u32.to_le_bytes());
+        info[24..28].copy_from_slice(&1.25f32.to_le_bytes());
+        info[28..32].copy_from_slice(&0.75f32.to_le_bytes());
+        info
+    });
+    data = rewrite_chunk(&data, &[0x2a, 0x2b], &mut |mat| {
+        let mut mat = mat.to_vec();
+        mat.extend(chunk(0x2e, b"UScale=2\nVScale=3\0", false));
+        mat.extend(chunk(0x2f, b"UScale=4\nVScale=5\nUOffset=0.25\nVOffset=-0.5\nUPerSec=0.125\nVPerSec=-0.75\nClampFix=true\0", false));
+        mat
+    });
+    let mut stage = chunk(0x49, &words(&[1]), false);
+    // The obsolete TEXCOORDS chunk is accepted by read_texture_stage too.
+    stage.extend(chunk(0x5, &floats(&detail_uv), false));
+    stage.extend(chunk(0x4b, &words(&[99, u32::MAX, 42]), false));
+    let data = rewrite_chunk(&data, &[0x38], &mut |pass| {
+        let mut pass = pass.to_vec();
+        pass.extend(chunk(0x48, &stage, true));
+        pass
+    });
+    let decoded = w3d::decode(&material_model(data.clone())).unwrap();
+    let mat = decoded.meshes[0].material.as_ref().unwrap();
+    assert_eq!(mat.triangle_texture_ids, [0]);
+    assert_eq!(mat.detail_triangle_texture_ids, [1]);
+    assert_eq!(mat.uvs, [[0.0, 1.0], [1.0, 0.0], [0.5, 0.75]]);
+    assert_eq!(mat.detail_uvs, [[0.25, 0.25], [0.0, 0.5], [2.0, 2.0]]);
+    assert_eq!(mat.mapper.kind, 6);
+    assert_eq!(mat.mapper.scale, [2.0, 3.0]);
+    assert_eq!(mat.detail_mapper.kind, 4);
+    assert_eq!(mat.detail_mapper.scale, [4.0, 5.0]);
+    assert_eq!(mat.detail_mapper.offset, [0.25, -0.5]);
+    assert_eq!(mat.detail_mapper.rate, [0.125, -0.75]);
+    assert!(mat.detail_mapper.clamp);
+    assert_eq!(mat.opacity, 1.25);
+    assert_eq!(mat.translucency, 0.75);
+    // Every non-bump detail color/alpha operation reaches the renderer unchanged.
+    for color in 0..=12 {
+        for alpha in 0..=3 {
+            shader[9] = color;
+            shader[10] = alpha;
+            let data = rewrite_chunk(&data, &[0x29], &mut |_| shader.to_vec());
+            let doc = w3d::decode(&material_model(data)).unwrap();
+            assert_eq!(doc.meshes[0].material.as_ref().unwrap().shader, shader);
+        }
+    }
+    let bad = rewrite_chunk(&data, &[0x38, 0x48, 0x49], &mut |_| words(&[2]));
+    assert!(
+        w3d::decode(&material_model(bad))
+            .unwrap_err()
+            .0
+            .contains("texture ID out of range")
+    );
+    let bad = rewrite_chunk(&data, &[0x38, 0x48], &mut |stage| {
+        // Both stages get a second malformed per-face chunk: its length rejects.
+        let mut stage = stage.to_vec();
+        stage.extend(chunk(0x4b, &words(&[0]), false));
+        stage
+    });
+    assert!(
+        w3d::decode(&material_model(bad))
+            .unwrap_err()
+            .0
+            .contains("per-face UV ID count")
+    );
+    let bad = rewrite_chunk(&data, &[0x38], &mut |pass| {
+        let mut pass = pass.to_vec();
+        pass.extend(chunk(0x48, &[], true));
+        pass
+    });
+    assert!(
+        w3d::decode(&material_model(bad))
+            .unwrap_err()
+            .0
+            .contains("at most two")
+    );
+    let bad = rewrite_chunk(&data, &[0x2a, 0x2b, 0x2f], &mut |_| {
+        b"UPerSec=NaN\0".to_vec()
+    });
+    assert!(w3d::decode(&material_model(bad)).is_err());
+}
+
+/// Source-derived synthetic omission cases: texture tables do not require a
+/// stage, and an empty stage does not invent a bound texture or stored UV array.
+#[test]
+fn optional_texture_stages_and_null_bindings_remain_untextured() {
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 2, 1, 2, 0, 0, 0, 2];
+    for stages in [
+        vec![],
+        chunk(0x48, &[], true),
+        [
+            chunk(0x48, &[], true),
+            chunk(0x48, &chunk(0x49, &words(&[u32::MAX]), false), true),
+        ]
+        .concat(),
+    ] {
+        let data = rewrite_chunk(&materials(&[0], &[0.0; 6], shader), &[0x38], &mut |_| {
+            [
+                chunk(0x39, &words(&[0]), false),
+                chunk(0x3a, &words(&[0]), false),
+                stages.clone(),
+            ]
+            .concat()
+        });
+        let doc = w3d::decode(&material_model(data)).unwrap();
+        let mat = doc.meshes[0].material.as_ref().unwrap();
+        assert_eq!(mat.triangle_texture_ids, [usize::MAX]);
+        assert_eq!(mat.detail_triangle_texture_ids, [usize::MAX]);
+        assert_eq!(mat.uvs, [[0.0; 2]; 3]);
+        assert_eq!(mat.detail_uvs, [[0.0; 2]; 3]);
+    }
+}
+
+/// Source-derived GridTextureMapperClass::initialize/reset, with synthetic INI
+/// arguments on both stages: integer periods, reverse start, wrapping and freeze.
+#[test]
+fn grid_mapper_keeps_quantized_timing_and_reset_frames() {
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    let data = rewrite_chunk(
+        &materials(&[0], &[0.0; 6], shader),
+        &[0x2a, 0x2b, 0x2d],
+        &mut |info| {
+            let mut info = info.to_vec();
+            info[..4].copy_from_slice(&0x0007_0700u32.to_le_bytes());
+            info
+        },
+    );
+    for (args, width, last, first, period) in [
+        ("", 2, 4, 0, 1000),
+        ("FPS=30\nLog2Width=2\nOffset=18", 4, 16, 2, 33),
+        ("FPS=-12\nLog2Width=3\nLast=17\nOffset=20", 8, 17, 13, -83),
+        ("FPS=0\nLog2Width=0\nLast=9\nOffset=14", 1, 9, 5, 0),
+    ] {
+        let data = rewrite_chunk(&data, &[0x2a, 0x2b], &mut |mat| {
+            let mut mat = mat.to_vec();
+            mat.extend(chunk(0x2e, args.as_bytes(), false));
+            mat.extend(chunk(0x2f, args.as_bytes(), false));
+            mat
+        });
+        let doc = w3d::decode(&material_model(data)).unwrap();
+        let mat = doc.meshes[0].material.as_ref().unwrap();
+        assert_eq!(mat.mapper.grid, mat.detail_mapper.grid);
+        assert_eq!(
+            mat.mapper.grid,
+            w3d::GridMapper {
+                width,
+                last_frame: last,
+                first_frame: first,
+                period_ms: period,
+            }
+        );
+        assert_eq!(mat.mapper.scale, [1.0; 2]);
+    }
+    for args in [
+        "FPS=NaN",
+        "FPS=1001",
+        "Log2Width=32",
+        "Last=4294967295",
+        "Offset=-1",
+    ] {
+        let bad = rewrite_chunk(&data, &[0x2a, 0x2b], &mut |mat| {
+            [mat, &chunk(0x2e, args.as_bytes(), false)].concat()
+        });
+        assert!(w3d::decode(&material_model(bad)).is_err(), "{args}");
+    }
+}
+
+/// Source-derived ShaderClass enums retain stock screen/multiply blends and
+/// ALWAYS depth; unsupported factors must still fail explicitly.
+#[test]
+fn shader_blend_factors_and_depth_comparisons_reach_materials() {
+    for (src, dst, depth) in [
+        (1, 3, 3),
+        (0, 2, 3),
+        (2, 5, 7),
+        (0, 0, 0),
+        (3, 4, 2),
+        (1, 1, 6),
+    ] {
+        let shader = [depth, 0, 0, dst, 2, 1, 0, src, 1, 0, 0, 2, 0, 0, 0, 2];
+        let doc = w3d::decode(&textured_model(&[0], &[0.0; 6], shader)).unwrap();
+        let mat = doc.meshes[0].material.as_ref().unwrap();
+        assert_eq!(mat.shader, shader);
+        assert_eq!(mat.additive(), (src, dst) == (1, 1));
+        assert!(!mat.depth_write());
+    }
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    for (field, value) in [(0, 8), (1, 2), (3, 6), (7, 4)] {
+        let mut shader = shader;
+        shader[field] = value;
+        assert!(w3d::decode(&textured_model(&[0], &[0.0; 6], shader)).is_err());
+    }
 }

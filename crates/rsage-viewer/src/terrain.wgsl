@@ -177,7 +177,8 @@ fn classification_color(code: f32) -> vec3<f32> {
 struct Material {
     diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>,
     ambient: vec4<f32>, specular: vec4<f32>, mapping: vec4<f32>,
-    motion: vec4<f32>, flags: vec4<f32>, reserved: vec4<f32>,
+    motion: vec4<f32>, flags: vec4<f32>, detail_mapping: vec4<f32>,
+    detail_motion: vec4<f32>, detail: vec4<f32>, grid: vec4<f32>, detail_grid: vec4<f32>,
 };
 struct ModelInstance {
     header: array<vec4<f32>, 5>, params: vec4<f32>, ambient: vec4<f32>,
@@ -188,12 +189,42 @@ struct ModelInstance {
 @group(1) @binding(1) var diffuse_sampler: sampler;
 @group(1) @binding(2) var<uniform> material: Material;
 @group(1) @binding(3) var<storage, read> model_instances: array<ModelInstance>;
+@group(1) @binding(4) var detail_texture: texture_2d_array<f32>;
+@group(1) @binding(5) var detail_sampler: sampler;
+fn model_uv(uv: vec2<f32>, normal: vec3<f32>, world: vec3<f32>, time: f32, mapping: vec4<f32>, motion: vec4<f32>, grid: vec4<f32>) -> vec2<f32> {
+    let mapper = u32(motion.z);
+    if mapper == 7u {
+        var frame = grid.z;
+        if grid.w != 0.0 && time >= 0.0 {
+            frame += floor(time*1000.0/abs(grid.w))*sign(grid.w);
+        }
+        frame = frame-floor(frame/grid.y)*grid.y;
+        let width = u32(grid.x);
+        let cell = u32(frame);
+        // GridTextureMapperClass translates only: the mesh already has cell-sized UVs.
+        return uv+vec2<f32>(f32(cell & (width-1u)), f32((cell/width) & (width-1u)))/grid.x;
+    }
+    if mapper == 6u { return uv*mapping.xy; }
+    if mapper == 4u {
+        var scroll = mapping.zw;
+        if time >= 0.0 { scroll -= motion.xy*time; }
+        if motion.w > 0.5 { scroll = clamp(scroll, -mapping.xy, mapping.xy); }
+        else { scroll = fract(scroll); }
+        return uv*mapping.xy+scroll;
+    }
+    if mapper == 1u || mapper == 2u {
+        var vector = normal;
+        if mapper == 1u { vector = reflect(normalize(world-camera.eye.xyz), normal); }
+        return vec2<f32>(dot(vector,camera.right.xyz), dot(vector,camera.up.xyz))*0.5+vec2<f32>(0.5);
+    }
+    return uv;
+}
 @vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
     @location(2) offset: vec3<f32>, @location(3) axis_x: vec3<f32>,
     @location(8) axis_y: vec3<f32>, @location(9) axis_z: vec3<f32>,
     @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
     @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>,
-    @location(10) mesh: u32, @location(11) hidden: u32, @location(12) vertex_color: vec4<f32>,
+    @location(10) mesh: u32, @location(11) hidden: u32, @location(12) vertex_color: vec4<f32>, @location(13) detail_uv: vec2<f32>,
     @builtin(instance_index) instance_index: u32) -> Out {
     let rot = mat3x3<f32>(axis_x, axis_y, axis_z);
     let world = rot*p+offset;
@@ -238,6 +269,8 @@ struct ModelInstance {
         vec3<f32>(0.0), vec3<f32>(1.0)) * color;
     out.house = clamp(specular, vec3<f32>(0.0), vec3<f32>(1.0)) * color;
     out.blend_alpha = diffuse.a;
+    // PRIMARY_GRADIENT_DISABLE selects the texture's RGB and alpha directly.
+    if material.flags.w > 0.5 { out.color = color; out.blend_alpha = 1.0; }
     if copy > 2.5 {
         // W3DScene's heat vision MaterialPassClass: lit with no ambient, diffuse
         // (0.02, 0.01, 0) and emissive (0.5, 0.2, 0) times the pass opacity, untextured
@@ -247,39 +280,64 @@ struct ModelInstance {
             vec3<f32>(0.0), vec3<f32>(1.0));
         out.blend_alpha = 1.0e6;
     } else if copy > 1.5 {
-        // DX8 alpha override: an additive mesh scales its color instead of blending.
-        let opacity = 1.0 - instance.look.x;
-        if material.flags.z > 0.5 { out.color *= opacity; out.house *= opacity; }
-        else { out.clear = instance.look.x; }
+        // Apply opacity after the texture cascade, including additive detail color.
+        out.clear = instance.look.x;
     }
     out.classification = instance.params.z * material.effect.w;
-    out.uv = uv;
-    let mapper = u32(material.motion.z);
-    if mapper == 6u { out.uv = uv*material.mapping.xy; }
-    if mapper == 4u {
-        var scroll = material.mapping.zw;
-        if mapper == 4u && instance.params.w >= 0.0 { scroll -= material.motion.xy * instance.params.w; }
-        if material.motion.w > 0.5 { scroll = clamp(scroll, -material.mapping.xy, material.mapping.xy); }
-        else { scroll = fract(scroll); }
-        out.uv = uv*material.mapping.xy+scroll;
-    }
-    if mapper == 1u || mapper == 2u {
-        var vector = normal;
-        if mapper == 1u { vector = reflect(normalize(world-camera.eye.xyz), normal); }
-        out.uv = vec2<f32>(dot(vector,camera.right.xyz), dot(vector,camera.up.xyz))*0.5+vec2<f32>(0.5);
-    }
+    out.height = instance.params.z * material.detail.w;
+    out.uv = model_uv(uv, normal, world, instance.params.w, material.mapping, material.motion, material.grid);
+    out.blend_uv = model_uv(detail_uv, normal, world, instance.params.w, material.detail_mapping, material.detail_motion, material.detail_grid);
     out.fog_uv=(world.xz-fog_transform.xy)*fog_transform.zw;
     out.effect_visible = effect_visible;
     return out;
 }
+// ShaderClass::Apply's stage-one D3DTOPs, using TEXTURE as arg1 and CURRENT
+// as arg2 except MODULATEALPHA_ADDCOLOR. Saturate after each fixed-function stage.
+fn detail_blend(current: vec4<f32>, texel: vec4<f32>, color_op: u32, alpha_op: u32) -> vec4<f32> {
+    var rgb = current.rgb;
+    switch color_op {
+        case 1u: { rgb = texel.rgb; }
+        case 2u: { rgb = texel.rgb*current.rgb; }
+        case 3u: { rgb = texel.rgb+current.rgb*(vec3<f32>(1.0)-texel.rgb); }
+        case 4u: { rgb = texel.rgb+current.rgb; }
+        case 5u: { rgb = texel.rgb-current.rgb; }
+        case 6u: { rgb = current.rgb-texel.rgb; }
+        case 7u: { rgb = mix(current.rgb, texel.rgb, texel.a); }
+        case 8u: { rgb = mix(current.rgb, texel.rgb, current.a); }
+        case 9u: { rgb = texel.rgb+current.rgb-vec3<f32>(0.5); }
+        case 10u: { rgb = (texel.rgb+current.rgb-vec3<f32>(0.5))*2.0; }
+        case 11u: { rgb = texel.rgb*current.rgb*2.0; }
+        case 12u: { rgb = current.rgb+current.a*texel.rgb; }
+        default: {}
+    }
+    var alpha = current.a;
+    switch alpha_op {
+        case 1u: { alpha = texel.a; }
+        case 2u: { alpha = texel.a*current.a; }
+        case 3u: { alpha = texel.a+current.a*(1.0-texel.a); }
+        default: {}
+    }
+    return clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+}
 @fragment fn fs_model(in: Out) -> @location(0) vec4<f32> {
     if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
     let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv, i32(in.classification));
-    if texel.a*in.blend_alpha < material.effect.y { discard; }
+    let detail_texel = textureSample(detail_texture, detail_sampler, in.blend_uv, i32(in.height));
     let fog=textureSample(fog_texture,fog_sampler,in.fog_uv).r;
     let shroud=select(1.0, fog, in.effect_visible > 1.5);
-    // Set_Opacity(alphaOverride) with ALPHAREF scaled alike.
-    return vec4<f32>((texel.rgb*in.color+in.house)*shroud, texel.a*in.blend_alpha*(1.0-in.clear));
+    // The heat vision override is untextured, independent of both stored stages.
+    if in.blend_alpha > 1.0e5 { return vec4<f32>(in.house*shroud, 1.0); }
+    var current = clamp(vec4<f32>(texel.rgb*in.color, texel.a*in.blend_alpha), vec4<f32>(0.0), vec4<f32>(1.0));
+    if material.detail.z > 0.5 {
+        current = detail_blend(current, detail_texel, u32(material.detail.x), u32(material.detail.y));
+    }
+    if current.a < material.effect.y { discard; }
+    var rgb = current.rgb+in.house;
+    var alpha = current.a;
+    // Set_Opacity(alphaOverride) scales the alpha reference alike. ONE/ONE scales RGB.
+    if material.flags.z > 0.5 { rgb *= 1.0-in.clear; }
+    else { alpha *= 1.0-in.clear; }
+    return vec4<f32>(rgb*shroud, alpha);
 }
 
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;

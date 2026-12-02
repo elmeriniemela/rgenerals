@@ -103,22 +103,35 @@ DDS preference resolves those to 64×64 DXT1 files with seven stored mips. All
 three texture dependencies stay in the original installation, accessed through
 VFS. Decoded pixels exist only in memory, and reports contain metadata.
 
-The W3D path retains one to four material passes with one texture stage per pass,
-including the USA power plant's glow layers. Each pass keeps its UVs, vertex
-materials, shader and texture bindings through animation. Material/shader IDs may
-be single or per-vertex/per-face; triangles with mixed vertex materials reject.
+The W3D path retains one to four material passes with up to two texture stages per
+pass, including the USA power plant's glow layers, command-center alpha details,
+Sentry Drone reflections and fountains. Each stage keeps its UVs, mapper, sampler
+flags and single/per-triangle texture bindings through animation. Each pass keeps
+its vertex materials and shader. Material/shader IDs may be single or
+per-vertex/per-face; triangles with mixed vertex materials reject.
 Texture IDs may be single or per-triangle (0xffffffff leaves a face untextured),
-preserving face order and contiguous binding runs. Untextured meshes use white
-texels. UVs use original `U, 1.0f - V` arithmetic; non-finite UVs, as in the stock
-Raptor, become zero. DCG selects the shared DX8 diffuse vertex colors; DIG modulates
-their RGB while retaining alpha. SCG is ignored by the original DX8 path.
+preserving face order and contiguous runs of both stage bindings. Absent stages and
+unbound textures use white texels; disabling texturing or leaving stage zero unbound
+also disables stage one. Both current and obsolete texture-coordinate chunks use
+original `U, 1.0f - V` arithmetic; non-finite UVs, as in the stock Raptor, become
+zero. DCG selects the shared DX8 diffuse vertex colors; DIG modulates
+their RGB while retaining alpha. SCG and length-checked per-face UV remapping IDs
+are ignored by the original DX8 path.
 
 Ambient, diffuse, emissive, specular, shininess and opacity retain their material
-values. PriGradient DISABLE draws full bright, including the control rod glow.
-SecondaryGradient enables specular, added after texture modulation. Supported
-ONE/ZERO, ONE/ONE and SRCALPHA/INVSRCALPHA blends retain LEQUAL and depth-write
-flags; opacity zero does not hide additive RGB. Alpha testing uses the original
-0x60 GREATEREQUAL reference. Back faces are culled unless the mesh declares
+values; finite opacity is not restricted to 0..1. File Translucency and PostDetail*
+fields are ignored by `Parse_W3dVertexMaterialStruct` and `Convert_Shader`.
+With a bound stage-zero texture, PriGradient DISABLE selects its RGBA directly,
+including the control rod glow; untextured meshes retain their diffuse lighting.
+Stage one's DetailColorFunc and DetailAlphaFunc reproduce the thirteen color and
+four alpha operations, saturating each texture stage. SecondaryGradient enables
+specular after the cascade; alpha testing uses its resulting alpha. All four source
+and six destination blend factors and eight depth comparisons from `ShaderClass`
+retain their depth-write flags. This includes screen-blended cathedral windows,
+the pyramid's ZERO/SRC_COLOR blend and ALWAYS-depth locaters. GPU pipelines cover
+only states used by each model and its stealth copies. Opacity zero does not hide
+ONE/ONE additive RGB. Alpha testing uses the original 0x60 GREATEREQUAL reference.
+Back faces are culled unless the mesh declares
 TWO_SIDED. Only MUZZLEFX subobjects follow the muzzle visibility gate; other
 additive surfaces remain visible. Muzzle visibility and barrel recoil follow
 [weapon draw controls](#condition-models); weapon FX use the
@@ -136,10 +149,15 @@ Fogged building snapshots use fixed, fog-scaled global lighting, without dynamic
 lights or advancing texture animation. Lights and texture time stay outside the
 authoritative world.
 
-`mapper.cpp` supplies UV, SCALE, LINEAR_OFFSET, ENVIRONMENT and CHEAP_ENVIRONMENT
-mapping. Linear offsets advance at the original negative rates on the 33 ms W3D
-clock, wrapping or applying ClampFix. Environment mappers project the reflection
-vector or normal into camera space. `W3DAssetManager` supplies house recoloring:
+`mapper.cpp` supplies UV, SCALE, LINEAR_OFFSET, ENVIRONMENT, CHEAP_ENVIRONMENT and
+GRID mapping independently on both stages. Linear offsets advance at the original
+negative rates on the 33 ms W3D clock, wrapping or applying ClampFix. Environment
+mappers project the reflection
+vector or normal into camera space. GRID uses FPS, Log2Width, Last and Offset,
+truncating the millisecond frame period, wrapping forwards or backwards and freezing
+at zero FPS. Its matrix translates UVs without scaling them, as on the EMP sphere.
+Invalid shifts, overflowing frame ranges and zero-length periods reject explicitly.
+`W3DAssetManager` supplies house recoloring on either stage:
 ZHCA's non-opaque alpha mask selects HSV hue/saturation replacement while retaining
 value, then makes every texel opaque; ZHCD rewrites its first sixteen palette
 pixels. Recolored textures regenerate their mips. HOUSECOLOR mesh materials replace
@@ -166,23 +184,35 @@ order within each run. Presentation health tints remain viewer behavior
 copies follow every model's opaque draws, in the batch's alpha-blend (additive kept)
 and additive no-depth-write pipelines ([ATTACK](ATTACK.md#stealth)).
 
-Remaining boundaries are prelit meshes, alternate shared color arrays,
-multitexture stages, bump mapping, other mapper classes, per-face UV remapping,
-static map/script light objects, anisotropy and complete render-object/LOD
-semantics. Unsupported material branches reject explicitly. Software decoding and
+Remaining boundaries are prelit meshes, alternate shared color arrays, bump
+mapping, other mapper classes, static map/script light objects, anisotropy and
+complete render-object/LOD semantics. Unsupported material branches reject
+explicitly. The local stock inventory reaches no prelit, alternate color or bump
+branches; its used material branches are supported. Missing texture dependencies,
+unsupported texture extensions and DDS variants still reject. Software decoding and
 wgpu fixed-function emulation do not promise identical hardware sampling or
 floating-point output.
 
 The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
 ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
 malformed lengths/dimensions/mips, VFS DDS preference/fallback, material counts/IDs
-and unsupported branches, multipass DCG/DIG sharing, house recoloring and mip
+and unsupported branches, independent stages and mapper arguments, GRID reset and
+timing parameters, shader factors, multipass DCG/DIG sharing, house recoloring and mip
 generation. No stock pixels enter fixtures. Source-derived light tests check
 selection, weak-light folding, infantry scales and point parameters. Naga validates
 shaders and host/shader vertex, storage and uniform layouts without a GPU. Local
 integration tests prepare the stock USA catalog, retain animation source indices
 across passes, freeze fog snapshots and exercise the skirmish's CPU write budget
 and windowless GPU draw path. Appearance still requires the user's play-test.
+
+The local-integration test
+`w3d::material_inventory_tests::stock_material_inventory_reports_used_and_rejected_branches`
+in `rsage-assets` inventories every mesh-containing stock W3D file through VFS.
+It writes material metadata, model paths and grouped load boundaries to
+`artifacts/w3d-material-inventory.json`, without copying model or texture bytes.
+Separate animation/hierarchy files and unreadable chunks are listed separately.
+Stock preparation tests cover the command center, drone, airport, fountain,
+cathedral, Sneak Attack, pyramid, locater and EMP materials without a GPU.
 
 Texture limits: 32 MiB per stored file, 4,096 per dimension, four million pixels
 per image, 64 texture references per mesh and 64 MiB aggregate decoded model

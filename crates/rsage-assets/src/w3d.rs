@@ -186,7 +186,7 @@ impl Chunk<'_> {
         Ok(v)
     }
 }
-/// Stage-zero mapper arguments from mapper.cpp. Rates use original UV axes.
+/// Per-stage mapper arguments from mapper.cpp. Rates use original UV axes.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TextureMapper {
     pub kind: u32,
@@ -194,6 +194,26 @@ pub struct TextureMapper {
     pub offset: [f32; 2],
     pub rate: [f32; 2],
     pub clamp: bool,
+    pub grid: GridMapper,
+}
+/// GridTextureMapperClass::initialize: quantized frame period and reset frame.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct GridMapper {
+    pub width: u32,
+    pub last_frame: u32,
+    pub first_frame: u32,
+    /// Negative runs backwards; zero freezes at first_frame.
+    pub period_ms: i32,
+}
+impl Default for GridMapper {
+    fn default() -> Self {
+        Self {
+            width: 2,
+            last_frame: 4,
+            first_frame: 0,
+            period_ms: 1000,
+        }
+    }
 }
 impl Default for TextureMapper {
     fn default() -> Self {
@@ -203,12 +223,14 @@ impl Default for TextureMapper {
             offset: [0.0; 2],
             rate: [0.0; 2],
             clamp: false,
+            grid: GridMapper::default(),
         }
     }
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct MaterialStyle {
     pub mapper: TextureMapper,
+    pub detail_mapper: TextureMapper,
     pub name: String,
     pub ambient: [u8; 3],
     pub diffuse: [u8; 3],
@@ -222,6 +244,7 @@ pub struct MaterialStyle {
 #[derive(Debug, Clone, Serialize)]
 pub struct Material {
     pub mapper: TextureMapper,
+    pub detail_mapper: TextureMapper,
     pub passes: Vec<Material>,
     pub texture_attributes: Vec<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -245,6 +268,9 @@ pub struct Material {
     pub shader: [u8; 16],
     pub texture_names: Vec<String>,
     pub triangle_texture_ids: Vec<usize>,
+    pub detail_triangle_texture_ids: Vec<usize>,
+    #[serde(skip)]
+    pub detail_uvs: Vec<[f32; 2]>,
     #[serde(skip)]
     pub uvs: Vec<[f32; 2]>,
     /// Shared DX8 COLOR1 (DCG/DIG) RGBA, when this pass selects vertex colors.
@@ -253,7 +279,7 @@ pub struct Material {
 }
 impl Material {
     pub fn additive(&self) -> bool {
-        self.shader[3] == 1
+        self.shader[7] == 1 && self.shader[3] == 1
     }
     pub fn alpha_blended(&self) -> bool {
         self.shader[7] == 2 && self.shader[3] == 5
@@ -275,25 +301,13 @@ fn only(chunk: &Chunk<'_>, allowed: &[u32]) -> Result<()> {
     }
     Ok(())
 }
-fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
-    only(mat, &[0x2c, 0x2d, 0x2e])?;
-    let n = mat.one(0x2c)?.data;
-    let name = Reader::new(n).name(n.len())?;
-    let mut r = Reader::new(mat.one(0x2d)?.data);
-    let attributes = r.u32()?;
-    if !matches!(
-        attributes,
-        0 | 0x0001_0000 | 0x0002_0000 | 0x0004_0000 | 0x0006_0000
-    ) {
-        return Err(Error(format!(
-            "unsupported W3D vertex material mapping/flags {attributes:#x}"
-        )));
-    }
+fn read_mapper(mat: &Chunk<'_>, kind: u32, args_id: u32) -> Result<TextureMapper> {
     let mut mapper = TextureMapper {
-        kind: attributes >> 16,
+        kind,
         ..Default::default()
     };
-    if let Some(args) = mat.children.iter().find(|c| c.id == 0x2e) {
+    let (mut fps, mut log2_width, mut last, mut offset) = (1.0f32, 1u32, 0u32, 0u32);
+    if let Some(args) = mat.children.iter().find(|c| c.id == args_id) {
         let args =
             std::str::from_utf8(args.data).map_err(|_| Error("invalid mapper arguments".into()))?;
         for line in args.trim_end_matches('\0').lines() {
@@ -302,11 +316,26 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
             };
             let key = key.trim();
             let value = value.split(';').next().unwrap_or("").trim();
+            if kind == 7 {
+                let slot = match key.to_ascii_lowercase().as_str() {
+                    "log2width" => Some(&mut log2_width),
+                    "last" => Some(&mut last),
+                    "offset" => Some(&mut offset),
+                    _ => None,
+                };
+                if let Some(slot) = slot {
+                    *slot = value
+                        .parse()
+                        .map_err(|_| Error("invalid grid mapper integer".into()))?;
+                    continue;
+                }
+            }
             if key.eq_ignore_ascii_case("ClampFix") {
                 mapper.clamp = value.eq_ignore_ascii_case("true") || value == "1";
                 continue;
             }
             let slot = match key.to_ascii_lowercase().as_str() {
+                "fps" if kind == 7 => &mut fps,
                 "uscale" => &mut mapper.scale[0],
                 "vscale" => &mut mapper.scale[1],
                 "uoffset" => &mut mapper.offset[0],
@@ -323,6 +352,49 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
             }
         }
     }
+    if kind == 7 {
+        // Bound undefined shifts, zero periods and overflowing frame arithmetic.
+        if log2_width > 15 || last > i32::MAX as u32 {
+            return Err(Error("unsupported grid mapper dimensions".into()));
+        }
+        let width = 1u32 << log2_width;
+        let last = if last == 0 { width * width } else { last };
+        let offset = offset % last;
+        let duration = 1000.0 / fps.abs();
+        if fps != 0.0 && !(1.0..i32::MAX as f32).contains(&duration) {
+            return Err(Error("unsupported grid mapper frame period".into()));
+        }
+        mapper.grid = GridMapper {
+            width,
+            last_frame: last,
+            first_frame: if fps < 0.0 { last - 1 - offset } else { offset },
+            period_ms: if fps == 0.0 {
+                0
+            } else {
+                duration as i32 * if fps < 0.0 { -1 } else { 1 }
+            },
+        };
+    }
+    Ok(mapper)
+}
+fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
+    only(mat, &[0x2c, 0x2d, 0x2e, 0x2f])?;
+    let n = mat.one(0x2c)?.data;
+    let name = Reader::new(n).name(n.len())?;
+    let mut r = Reader::new(mat.one(0x2d)?.data);
+    let attributes = r.u32()?;
+    let kind = (attributes >> 16) & 0xff;
+    let detail_kind = (attributes >> 8) & 0xff;
+    if attributes & 0xff00_00ff != 0
+        || ![0, 1, 2, 4, 6, 7].contains(&kind)
+        || ![0, 1, 2, 4, 6, 7].contains(&detail_kind)
+    {
+        return Err(Error(format!(
+            "unsupported W3D vertex material mapping/flags {attributes:#x}"
+        )));
+    }
+    let mapper = read_mapper(mat, kind, 0x2e)?;
+    let detail_mapper = read_mapper(mat, detail_kind, 0x2f)?;
     let ambient = r.take(4)?[..3].try_into().unwrap();
     let diffuse = r.take(4)?[..3].try_into().unwrap();
     let specular = r.take(4)?[..3].try_into().unwrap();
@@ -331,13 +403,10 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     let opacity = r.float()?;
     let translucency = r.float()?;
     r.done()?;
-    if !(0.0..=1.0).contains(&opacity) || translucency != 0.0 {
-        return Err(Error(
-            "unsupported W3D vertex material opacity/translucency".into(),
-        ));
-    }
+    // Parse_W3dVertexMaterialStruct sets Opacity and ignores Translucency.
     Ok(MaterialStyle {
         mapper,
+        detail_mapper,
         name,
         ambient,
         diffuse,
@@ -366,6 +435,74 @@ fn material_ids(bytes: &[u8], count: usize, limit: usize) -> Result<Vec<usize>> 
     } else {
         ids
     })
+}
+/// MeshModelClass::read_texture_stage: two independently bound stages per pass.
+fn read_texture_stage(
+    stage: Option<&Chunk<'_>>,
+    nv: usize,
+    nt: usize,
+    texture_count: usize,
+) -> Result<(Vec<usize>, Vec<[f32; 2]>)> {
+    let Some(stage) = stage else {
+        return Ok((vec![usize::MAX; nt], vec![[0.0; 2]; nv]));
+    };
+    only(stage, &[0x49, 0x4a, 0x4b, 0x5])?;
+    // read_per_face_texcoord_ids only checks the length and seeks past the bytes;
+    // the original UV remapping implementation is commented out.
+    if stage
+        .children
+        .iter()
+        .any(|c| c.id == 0x4b && c.data.len() != nt * 12)
+    {
+        return Err(Error("W3D per-face UV ID count mismatch".into()));
+    }
+    let triangle_texture_ids = if let Some(ids) = stage.children.iter().find(|c| c.id == 0x49) {
+        let bytes = ids.data;
+        if ![4, nt * 4].contains(&bytes.len()) {
+            return Err(Error("W3D texture ID count mismatch".into()));
+        }
+        // MeshModelClass::read_texture_ids: 0xffffffff leaves a face untextured.
+        let ids: Vec<usize> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| match u32::from_le_bytes(*b) {
+                0xffff_ffff => usize::MAX,
+                id => id as usize,
+            })
+            .collect();
+        if ids.iter().any(|i| *i != usize::MAX && *i >= texture_count) {
+            return Err(Error("W3D texture ID out of range".into()));
+        }
+        if ids.len() == 1 {
+            vec![ids[0]; nt]
+        } else {
+            ids
+        }
+    } else {
+        vec![usize::MAX; nt]
+    };
+    // read_texture_stage accepts a stage without a texcoord chunk. The static
+    // preview supplies zero coordinates when no stored UV array exists.
+    let uvs = if let Some(uv) = stage.children.iter().find(|c| matches!(c.id, 0x4a | 0x5)) {
+        let uv = uv.data;
+        if uv.len() != nv * 8 {
+            return Err(Error("W3D UV count mismatch".into()));
+        }
+        let mut r = Reader::new(uv);
+        // Stock UVs can be NaN (the Raptor's); such a coordinate draws as zero.
+        let mut coordinate = || -> Result<f32> {
+            let v = f32::from_bits(r.u32()?);
+            Ok(if v.is_finite() { v } else { 0.0 })
+        };
+        let uvs: Vec<[f32; 2]> = (0..nv)
+            .map(|_| Ok(texture_coordinate(coordinate()?, coordinate()?)))
+            .collect::<Result<_>>()?;
+        uvs
+    } else {
+        vec![[0.0; 2]; nv]
+    };
+    Ok((triangle_texture_ids, uvs))
 }
 fn material_pass(
     chunk: &Chunk<'_>,
@@ -407,15 +544,18 @@ fn material_pass(
     let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
     for &id in &triangle_shader_ids {
         let shader = &shaders[id];
-        if shader[0] != 3
+        if shader[0] > 7
             || shader[1] > 1
-            || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
+            || shader[7] > 3
+            || shader[3] > 5
             // PriGradient DISABLE (unlit, drawn full bright) or MODULATE.
             || shader[5] > 1
             || shader[6] > 1
             || shader[8] > 1
             || shader[12] > 1
-            || [9, 10, 13, 14].iter().any(|i| shader[*i] != 0)
+            // Convert_Shader maps Detail* to runtime PostDetail*, ignoring bytes 13/14.
+            || shader[9] > 12
+            || shader[10] > 3
         {
             return Err(Error(format!("unsupported W3D shader {shader:?}")));
         }
@@ -444,6 +584,7 @@ fn material_pass(
     }
     let MaterialStyle {
         mapper,
+        detail_mapper,
         name,
         ambient,
         diffuse,
@@ -491,66 +632,17 @@ fn material_pass(
             Ok(ids[0])
         })
         .collect::<Result<Vec<_>>>()?;
-    let (triangle_texture_ids, uvs) = if counts[3] == 0 {
-        if shaders.iter().any(|s| s[8] != 0) {
-            return Err(Error("W3D textured shader without textures".into()));
-        }
-        if pass.children.iter().any(|c| c.id == 0x48) {
-            return Err(Error("W3D untextured stage not ported".into()));
-        }
-        (vec![usize::MAX; nt], vec![[0.0; 2]; nv])
-    } else {
-        let stage = pass.one(0x48)?;
-        only(stage, &[0x49, 0x4a])?;
-        let bytes = stage.one(0x49)?.data;
-        if ![4, nt * 4].contains(&bytes.len()) {
-            return Err(Error("W3D texture ID count mismatch".into()));
-        }
-        // MeshModelClass::read_texture_ids: 0xffffffff leaves a face untextured.
-        let ids: Vec<usize> = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| match u32::from_le_bytes(*b) {
-                0xffff_ffff => usize::MAX,
-                id => id as usize,
-            })
-            .collect();
-        if ids
-            .iter()
-            .any(|i| *i != usize::MAX && *i >= texture_names.len())
-        {
-            return Err(Error("W3D texture ID out of range".into()));
-        }
-        let triangle_texture_ids = if ids.len() == 1 {
-            vec![ids[0]; nt]
-        } else {
-            ids
-        };
-        // read_texture_stage accepts a stage without a texcoord chunk. The static
-        // preview supplies zero coordinates when no stored UV array exists.
-        let uvs = if let Some(uv) = stage.children.iter().find(|c| c.id == 0x4a) {
-            let uv = uv.data;
-            if uv.len() != nv * 8 {
-                return Err(Error("W3D UV count mismatch".into()));
-            }
-            let mut r = Reader::new(uv);
-            // Stock UVs can be NaN (the Raptor's); such a coordinate draws as zero.
-            let mut coordinate = || -> Result<f32> {
-                let v = f32::from_bits(r.u32()?);
-                Ok(if v.is_finite() { v } else { 0.0 })
-            };
-            let uvs: Vec<[f32; 2]> = (0..nv)
-                .map(|_| Ok(texture_coordinate(coordinate()?, coordinate()?)))
-                .collect::<Result<_>>()?;
-            uvs
-        } else {
-            vec![[0.0; 2]; nv]
-        };
-        (triangle_texture_ids, uvs)
-    };
+    let stages: Vec<_> = pass.children.iter().filter(|c| c.id == 0x48).collect();
+    if stages.len() > 2 {
+        return Err(Error("W3D supports at most two texture stages".into()));
+    }
+    let (triangle_texture_ids, uvs) =
+        read_texture_stage(stages.first().copied(), nv, nt, texture_names.len())?;
+    let (detail_triangle_texture_ids, detail_uvs) =
+        read_texture_stage(stages.get(1).copied(), nv, nt, texture_names.len())?;
     Ok(Some(Material {
         mapper,
+        detail_mapper,
         passes: vec![],
         texture_attributes,
         vertex_material_ids: if styles.len() > 1 {
@@ -581,6 +673,8 @@ fn material_pass(
         shader,
         texture_names,
         triangle_texture_ids,
+        detail_triangle_texture_ids,
+        detail_uvs,
         uvs,
         colors: vec![],
     }))
@@ -1339,5 +1433,146 @@ mod sphere_tests {
         assert_eq!(add_spheres(a, ([1., 0., 0.], 0.5)), a);
         assert_eq!(add_spheres(a, ([1., 0., 0.], 8.)), ([1., 0., 0.], 8.));
         assert_eq!(add_spheres(a, ([50., 0., 0.], 0.)), a);
+    }
+}
+
+#[cfg(test)]
+mod material_inventory_tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Inventory = BTreeMap<String, (usize, BTreeSet<String>)>;
+    fn walk(c: &super::Chunk<'_>, file: &str, inventory: &mut Inventory) {
+        let mut add = |key: String| {
+            let entry = inventory.entry(key).or_default();
+            entry.0 += 1;
+            entry.1.insert(file.to_owned());
+        };
+        match c.id {
+            0x2d if c.data.len() >= 32 => {
+                let a = u32::from_le_bytes(c.data[..4].try_into().unwrap());
+                add(format!(
+                    "vertex material: mapper0={}, mapper1={}, flags={:#x}",
+                    (a >> 16) & 255,
+                    (a >> 8) & 255,
+                    a & 0xff00_00ff
+                ));
+                let opacity = f32::from_le_bytes(c.data[24..28].try_into().unwrap());
+                let translucency = f32::from_le_bytes(c.data[28..32].try_into().unwrap());
+                if !(0.0..=1.0).contains(&opacity) || translucency != 0.0 {
+                    add(format!(
+                        "vertex material: opacity={opacity}, ignored translucency={translucency}"
+                    ));
+                }
+            }
+            0x29 => {
+                for s in c.data.as_chunks::<16>().0 {
+                    add(format!(
+                        "shader: depth={}, mask={}, dst={}, primary={}, secondary={}, src={}, textured={}, detail color={}, detail alpha={}, alpha test={}",
+                        s[0], s[1], s[3], s[5], s[6], s[7], s[8], s[9], s[10], s[12]
+                    ));
+                }
+            }
+            0x38 => {
+                add(format!(
+                    "pass: {} texture stages",
+                    c.children.iter().filter(|k| k.id == 0x48).count()
+                ));
+                for child in &c.children {
+                    if !matches!(child.id, 0x39 | 0x3a | 0x48) {
+                        add(format!("pass child: {:#x}", child.id));
+                    }
+                }
+            }
+            0x48 => {
+                for child in &c.children {
+                    add(format!("texture stage child: {:#x}", child.id));
+                }
+            }
+            0x23..=0x26 => add(format!("prelit mesh: {:#x}", c.id)),
+            _ => {}
+        }
+        for child in &c.children {
+            walk(child, file, inventory);
+        }
+    }
+    /// Local integration: inventory all stock model/scenery material branches and
+    /// preserve model names for every unsupported load, without copying game data.
+    #[test]
+    fn stock_material_inventory_reports_used_and_rejected_branches() {
+        let Some(path) = crate::profile::local() else {
+            return;
+        };
+        let profile = crate::profile::Profile::load(&path).unwrap();
+        let vfs = crate::vfs::VirtualFileSystem::mount(&profile).unwrap();
+        let mut branches = Inventory::new();
+        let mut rejected = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut unreadable = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut non_mesh = BTreeSet::new();
+        let mut loaded = BTreeSet::new();
+        for file in vfs.list("art/w3d/").unwrap() {
+            if !file.path.ends_with(".w3d") {
+                continue;
+            }
+            let data = vfs.read(&file.path).unwrap();
+            let mut budget = 1 << 20;
+            let chunks = match super::chunks(&data, 0, &mut budget) {
+                Ok(chunks) => chunks,
+                Err(error) => {
+                    unreadable.entry(error.0).or_default().insert(file.path);
+                    continue;
+                }
+            };
+            if !chunks.iter().any(|c| c.id == 0) {
+                non_mesh.insert(file.path);
+                continue;
+            }
+            for c in &chunks {
+                walk(c, &file.path, &mut branches);
+            }
+            match super::load(&vfs, &file.path) {
+                Ok(_) => {
+                    loaded.insert(file.path);
+                }
+                Err(error) => {
+                    rejected.entry(error.0).or_default().insert(file.path);
+                }
+            }
+        }
+        let artifact = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/w3d-material-inventory.json");
+        std::fs::create_dir_all(artifact.parent().unwrap()).unwrap();
+        std::fs::write(&artifact, serde_json::to_vec_pretty(&serde_json::json!({
+            "evidence": "local integration; material metadata and load boundaries, not runtime compatibility",
+            "branches": branches, "loaded": loaded, "rejected": rejected,
+            "unreadable": unreadable, "non_mesh": non_mesh,
+        })).unwrap()).unwrap();
+        assert!(
+            loaded.len() > 1000,
+            "stock model inventory must reach the installation"
+        );
+        for name in [
+            "abbtcmdhqa",
+            "avsolodrn",
+            "cbairport2",
+            "pmfountain3",
+            "cmsmpyra",
+            "cbcthdrl_dsng",
+            "cbeurocnd2_dn",
+            "ubsnatk_n",
+            "locater01",
+            "locater02",
+            "exempsphere",
+        ] {
+            assert!(
+                loaded.contains(&format!("art/w3d/{name}.w3d")),
+                "newly supported model {name}; see {}",
+                artifact.display()
+            );
+        }
+        eprintln!(
+            "{} loaded models; {} load boundary groups; inventory: {}",
+            loaded.len(),
+            rejected.len(),
+            artifact.display()
+        );
     }
 }
