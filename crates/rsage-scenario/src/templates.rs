@@ -1179,6 +1179,7 @@ impl Store {
                     prerequisites,
                     cost: int(&block.fields, "SciencePurchasePointCost"),
                     roots,
+                    grantable: crate::factory::boolean(&block.fields, "IsGrantable", true),
                 },
             );
         }

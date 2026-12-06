@@ -224,7 +224,12 @@ impl World {
             } else {
                 0
             };
-            if !self.group_idle(&self.team_group(team)) {
+            let wait = engine.sequential[i][0].frames_to_wait;
+            let idle = self.group_idle(&self.team_group(team));
+            if !(idle && wait < 1 || wait == 0) {
+                if wait > 0 {
+                    engine.sequential[i][0].frames_to_wait -= 1;
+                }
                 i += 1;
                 continue;
             }
@@ -245,7 +250,11 @@ impl World {
                     } else {
                         finished.loops - 1
                     };
-                    engine.append_sequential(Sequential { loops, ..finished });
+                    engine.append_sequential(Sequential {
+                        loops,
+                        frames_to_wait: -1,
+                        ..finished
+                    });
                 }
                 engine.sequential[i].remove(0);
                 if engine.sequential[i].is_empty() {
@@ -254,14 +263,23 @@ impl World {
                 continue;
             };
             engine.condition_team = Some(team);
-            if let Action::WaitForCommandButtonAll { team: t, button } = &action {
+            engine.sequential[i][0].frames_to_wait = -1;
+            let hold = match &action {
                 // evaluateSkirmishCommandButtonIsReady(all): hold the step until ready.
-                if !self.team_command_button_ready(engine, t, button) {
-                    engine.sequential[i][0].hold = true;
-                    i += 1;
-                    continue;
+                Action::WaitForCommandButtonAll { team: t, button } => {
+                    Some(!self.team_command_button_ready(engine, t, button))
                 }
-            } else {
+                Action::WaitForNotContained { team: t, all } => {
+                    Some(self.team_contained(engine, t, *all))
+                }
+                _ => None,
+            };
+            if hold == Some(true) {
+                engine.sequential[i][0].hold = true;
+                i += 1;
+                continue;
+            }
+            if hold.is_none() {
                 self.execute_actions(engine, current, std::slice::from_ref(&action));
             }
             // The group is rebuilt: the action may have changed its members.
@@ -461,6 +479,7 @@ impl World {
             loops,
             current: -1,
             hold: false,
+            frames_to_wait: -1,
         });
     }
     /// doLoadAllTransports: PartitionSolver's PREFER_FAST_SOLUTION places the members
@@ -1084,6 +1103,68 @@ impl World {
         };
         let group = self.team_group(instance);
         self.group_enter(&group, target);
+    }
+    /// evaluateTeamIsContained: every member (`all`) or some member is inside a
+    /// container; an empty or missing team is not.
+    fn team_contained(&self, engine: &Engine, team: &str, all: bool) -> bool {
+        let Some(instance) = self.script_team(engine, team) else {
+            return false;
+        };
+        let members = self.team_members(instance);
+        let contained = |id: &u32| self.contained_by(*id).is_some();
+        if all {
+            !members.is_empty() && members.iter().all(contained)
+        } else {
+            members.iter().any(contained)
+        }
+    }
+    /// doTeamGarrisonSpecificBuilding: a structure with a container (the transient
+    /// getPlayerWhoEntered mask, cleared on each container update, is not modeled)
+    /// takes the team's group in.
+    pub(super) fn team_garrison_building(&mut self, engine: &Engine, team: &str, building: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(target) = self.unit_named(building).map(|o| o.actor.id) else {
+            return;
+        };
+        let o = self.object(target).unwrap();
+        if self.contain_max(target).is_none() || !self.templates[o.template].is_kind_of("STRUCTURE")
+        {
+            return;
+        }
+        let group = self.team_group(instance);
+        self.group_enter(&group, target);
+    }
+    /// doTeamIdleForFramecount: groupIdle, then setSequentialTimer on the first
+    /// sequence running on the team.
+    pub(super) fn team_idle_for_frames(&mut self, engine: &mut Engine, team: &str, frames: i32) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            if self.object(id).is_some_and(|o| o.ai.is_some()) {
+                self.command(
+                    id,
+                    CommandSource::Script,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.idle(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            false,
+                            false,
+                            CommandSource::Script,
+                        )
+                    },
+                );
+            }
+        }
+        if let Some(chain) = engine.sequential.iter_mut().find(|c| c[0].team == instance) {
+            chain[0].frames_to_wait = frames;
+        }
     }
     /// AIGroup::groupEnter: every AI member's aiEnter into `target`.
     fn group_enter(&mut self, group: &[u32], target: u32) {
@@ -2003,6 +2084,39 @@ mod tests {
             [1, 1, 0, 1, 2]
         );
         assert!(!e.lists[0].scripts[4].active);
+    }
+
+    /// Source-derived evaluateAndProgressAllSequentialScripts with m_framesToWait:
+    /// TEAM_GUARD_FOR_FRAMECOUNT (doTeamIdleForFramecount, setSequentialTimer) counts
+    /// down once in its own frame, and the next step runs when the count reaches
+    /// zero; TEAM_WAIT_FOR_NOT_CONTAINED_PARTIAL holds while a member is contained.
+    #[test]
+    fn sequences_wait_frames_and_for_members_to_leave_containers() {
+        let steps = vec![
+            Action::TeamIdleForFrames {
+                team: THIS_TEAM.into(),
+                frames: 3,
+            },
+            add(1),
+            Action::WaitForNotContained {
+                team: THIS_TEAM.into(),
+                all: false,
+            },
+            add(1),
+        ];
+        let mut w = world(vec![script("seq", vec![], steps)], &[]);
+        let mut engine = w.scripts.take().unwrap();
+        w.team_start_sequential(&mut engine, "attackers", "seq", 0);
+        let mut counts = vec![];
+        for _ in 0..4 {
+            w.update_sequential_scripts(&mut engine);
+            counts.push(engine.counter("c").value);
+        }
+        // Nobody is contained, so the wait passes and the idle team runs the
+        // remaining steps in the same frame.
+        assert_eq!(counts, [0, 0, 0, 2]);
+        assert!(!w.team_contained(&engine, "attackers", false));
+        assert!(!w.team_contained(&engine, "missing", true));
     }
 
     #[test]

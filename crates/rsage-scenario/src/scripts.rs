@@ -64,6 +64,15 @@ pub fn list(
     }
 }
 
+/// Relationship: ENEMIES 0, NEUTRAL 1, ALLIES 2.
+fn relationship(value: i32) -> rsage_sim::players::Relationship {
+    match value {
+        0 => rsage_sim::players::Relationship::Enemies,
+        2 => rsage_sim::players::Relationship::Allies,
+        _ => rsage_sim::players::Relationship::Neutral,
+    }
+}
+
 /// Parameter::qualify.
 fn string(p: &Parameter, qualify: Option<&Qualify>) -> String {
     let Some(q) = qualify else {
@@ -374,6 +383,43 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "NAMED_FOLLOW_WAYPOINTS" => Action::NamedFollowWaypoints {
             unit: s(0),
             path: s(1),
+        },
+        "TEAM_GARRISON_SPECIFIC_BUILDING" => Action::TeamGarrisonBuilding {
+            team: s(0),
+            building: s(1),
+        },
+        "TEAM_GUARD_FOR_FRAMECOUNT" => Action::TeamIdleForFrames {
+            team: s(0),
+            frames: a.parameters[1].int,
+        },
+        "TEAM_WAIT_FOR_NOT_CONTAINED_ALL" | "TEAM_WAIT_FOR_NOT_CONTAINED_PARTIAL" => {
+            Action::WaitForNotContained {
+                team: s(0),
+                all: name == "TEAM_WAIT_FOR_NOT_CONTAINED_ALL",
+            }
+        }
+        "NAMED_USE_COMMANDBUTTON_ABILITY" => Action::NamedUseCommandButton {
+            unit: s(0),
+            ability: s(1),
+        },
+        "NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT" => Action::NamedFireSpecialPowerAtWaypoint {
+            unit: s(0),
+            power: s(1),
+            waypoint: s(2),
+        },
+        "PLAYER_RELATES_PLAYER" => Action::PlayerRelatesPlayer {
+            player: s(0),
+            other: s(1),
+            relation: relationship(a.parameters[2].int),
+        },
+        "PLAYER_GRANT_SCIENCE" => Action::GrantScience {
+            player: s(0),
+            science: s(1),
+        },
+        "PLAYER_SCIENCE_AVAILABILITY" => Action::ScienceAvailability {
+            player: s(0),
+            science: s(1),
+            availability: s(2),
         },
         "MOVE_TEAM_TO" => Action::TeamMoveTo {
             team: s(0),
@@ -738,11 +784,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_SET_OVERRIDE_RELATION_TO_TEAM" => Action::TeamSetOverrideRelationToTeam {
             team: s(0),
             other: s(1),
-            relation: match int(2) {
-                0 => rsage_sim::players::Relationship::Enemies,
-                2 => rsage_sim::players::Relationship::Allies,
-                _ => rsage_sim::players::Relationship::Neutral,
-            },
+            relation: relationship(int(2)),
         },
         "TEAM_SET_ATTITUDE" => Action::TeamSetAttitude {
             team: s(0),
@@ -1335,6 +1377,14 @@ mod tests {
             "NAMED_OUTSIDE_AREA",
             "NAMED_ENTERED_AREA",
             "NAMED_EXITED_AREA",
+            "TEAM_GARRISON_SPECIFIC_BUILDING",
+            "TEAM_GUARD_FOR_FRAMECOUNT",
+            "TEAM_WAIT_FOR_NOT_CONTAINED_ALL",
+            "NAMED_USE_COMMANDBUTTON_ABILITY",
+            "NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT",
+            "PLAYER_RELATES_PLAYER",
+            "PLAYER_GRANT_SCIENCE",
+            "PLAYER_SCIENCE_AVAILABILITY",
         ];
         let Some(profile) = profile::local() else {
             return;
@@ -1451,7 +1501,9 @@ mod tests {
         );
     }
     /// Source-derived: CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT is createUnitOnTeamAt without
-    /// a name, and the kind-in-area condition names its KindOf bit.
+    /// a name, the kind-in-area condition names its KindOf bit, PLAYER_RELATES_PLAYER
+    /// reads Relationship (ENEMIES 0) from its third parameter, and
+    /// TEAM_GUARD_FOR_FRAMECOUNT keeps its frame count.
     #[test]
     fn unnamed_creation_and_kind_in_area_decode() {
         let call = |name: &str, parameters: Vec<Parameter>| Call {
@@ -1506,6 +1558,33 @@ mod tests {
         );
         kind.parameters.pop();
         assert_eq!(condition(&kind, None), Condition::False);
+        let relates = call(
+            "PLAYER_RELATES_PLAYER",
+            vec![
+                parameter("SIDE", "Player_1"),
+                parameter("SIDE", "Player_2"),
+                int("RELATION", 0),
+            ],
+        );
+        assert_eq!(
+            action(&relates, None),
+            Action::PlayerRelatesPlayer {
+                player: "Player_1".into(),
+                other: "Player_2".into(),
+                relation: rsage_sim::players::Relationship::Enemies,
+            }
+        );
+        let guard = call(
+            "TEAM_GUARD_FOR_FRAMECOUNT",
+            vec![parameter("TEAM", "attackers"), int("INT", 90)],
+        );
+        assert_eq!(
+            action(&guard, None),
+            Action::TeamIdleForFrames {
+                team: "attackers".into(),
+                frames: 90,
+            }
+        );
     }
     /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
     /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).

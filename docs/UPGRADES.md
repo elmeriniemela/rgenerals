@@ -131,7 +131,13 @@ add purchase points and granted sciences, and MSG_PURCHASE_SCIENCE follows
 `RequiredScience` powers read it. The viewer's GENERAL panel lists the PlayerTemplate's
 Rank 1, 3 and 8 sets, hiding missing and SCRIPT_ONLY buttons
 (`populatePurchaseScience`; the USA rank-8 MOAB placeholder comes from the Strategy
-Center's upgrade instead). The skirmish AI spends points on a random AISideInfo SkillSet
+Center's upgrade instead). A script's PLAYER_SCIENCE_AVAILABILITY puts a science on
+the player's disabled or hidden list (`setScienceAvailability`), which greys out or
+hides the button whose first science it is. Every added science, whether bought,
+granted or from a promotion, runs `Player::addScience`: each of the player's special
+power modules with that RequiredScience runs `onSpecialPowerCreation` and is then ready
+at once (`setReadyFrame`). `grantScience` (scripts, `GrantScienceUpgrade`) adds only an
+IsGrantable science. The skirmish AI spends points on a random AISideInfo SkillSet
 (`doUpgradesAndSkills`) and fires its powers at the richest enemy spot
 (SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Not ported: the skill
 modifier.

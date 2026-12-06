@@ -1032,7 +1032,13 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
             if first.is_none_or(|s| !core.has_root_prerequisites(local, s)) {
                 continue;
             }
+            // A script's PLAYER_SCIENCE_AVAILABILITY disables, else hides, the button.
+            let (disabled, hidden) = science_gated(core, local, first);
+            if hidden {
+                continue;
+            }
             let availability = match first {
+                _ if disabled => Availability::Restricted,
                 Some(s) if core.has_science(local, s) => Availability::Done,
                 Some(s) if core.can_purchase_science(local, s) => Availability::Ready,
                 _ => Availability::Restricted,
@@ -1183,10 +1189,25 @@ pub fn press_shortcut(shortcut: &Shortcut) -> (Option<Message>, Option<Mode>) {
     }
     special_power_press(&shortcut.slot.button, shortcut.source, true)
 }
+/// `Player::isScienceDisabled`, then `isScienceHidden`, for a button's first science.
+fn science_gated(
+    core: &rsage_sim::objects::World,
+    local: u32,
+    first: Option<&String>,
+) -> (bool, bool) {
+    let (Some(rank), Some(s)) = (core.rank_of(local), first) else {
+        return (false, false);
+    };
+    let disabled = rank.disabled.contains(s);
+    (disabled, !disabled && rank.hidden.contains(s))
+}
 /// The science the promotions button buys next.
 pub fn purchase_message(player: &Playback, slot: &Slot) -> Option<Message> {
     let local = player.local?;
     let core = player.world.core();
+    if science_gated(core, local, slot.button.sciences.first()) != (false, false) {
+        return None;
+    }
     let science = slot
         .button
         .sciences

@@ -96,29 +96,61 @@ impl World {
         {
             return;
         }
-        let player = o.actor.player;
-        let now = self.tick;
         for slot in 0..o.special_powers.len() {
-            let name = self.objects[index].as_ref().unwrap().special_powers[slot]
-                .power
-                .clone();
-            let Some(p) = self.retained.special_powers.get(&name).cloned() else {
-                continue;
-            };
-            // startPowerRecharge, then a shared power is expressly ready now.
-            let available = if p.shared {
-                self.set_shared_ready(player, &name, now);
-                now
-            } else {
-                now + p.reload
-            };
-            let t = &mut self.objects[index].as_mut().unwrap().special_powers[slot];
-            t.available_on = available;
-            if t.starts_paused {
-                t.pause(true, now);
-            }
+            self.special_power_creation(index, slot);
         }
         self.cash_bounty_creation(index, Bounty::Any);
+    }
+    /// `SpecialPowerModule::onSpecialPowerCreation`: startPowerRecharge, a shared
+    /// power expressly ready now, and a StartsPaused module paused.
+    fn special_power_creation(&mut self, index: usize, slot: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (player, now) = (o.actor.player, self.tick);
+        let name = o.special_powers[slot].power.clone();
+        let Some(p) = self.retained.special_powers.get(&name).cloned() else {
+            return;
+        };
+        let available = if p.shared {
+            self.set_shared_ready(player, &name, now);
+            now
+        } else {
+            now + p.reload
+        };
+        let t = &mut self.objects[index].as_mut().unwrap().special_powers[slot];
+        t.available_on = available;
+        if t.starts_paused {
+            t.pause(true, now);
+        }
+    }
+    /// `Player::addScience`: each of the player's special power modules requiring the
+    /// science runs onSpecialPowerCreation and is then ready now (`setReadyFrame`,
+    /// which also restamps the paused frame); CashBountyPower raises the bounty.
+    pub(super) fn science_added(&mut self, player: u32, science: &str) {
+        let now = self.tick;
+        for index in 0..self.objects.len() {
+            let Some(o) = self.objects[index].as_ref() else {
+                continue;
+            };
+            if o.actor.player != player {
+                continue;
+            }
+            for slot in 0..o.special_powers.len() {
+                let o = self.objects[index].as_ref().unwrap();
+                let required = self
+                    .retained
+                    .special_powers
+                    .get(&o.special_powers[slot].power)
+                    .and_then(|p| p.science.as_deref());
+                if required != Some(science) {
+                    continue;
+                }
+                self.special_power_creation(index, slot);
+                let t = &mut self.objects[index].as_mut().unwrap().special_powers[slot];
+                t.available_on = now;
+                t.paused_on = now;
+            }
+        }
+        self.cash_bounty_science(player, science);
     }
     /// `TheSpecialPowerStore::findSpecialPowerTemplate`.
     pub fn special_power_template(&self, power: &str) -> Option<&crate::special_power::Template> {

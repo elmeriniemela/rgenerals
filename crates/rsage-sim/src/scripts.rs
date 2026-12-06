@@ -507,6 +507,52 @@ pub enum Action {
         unit: String,
         path: String,
     },
+    /// TEAM_GARRISON_SPECIFIC_BUILDING (doTeamGarrisonSpecificBuilding): the team's
+    /// group enters the named structure.
+    TeamGarrisonBuilding {
+        team: String,
+        building: String,
+    },
+    /// TEAM_GUARD_FOR_FRAMECOUNT (doTeamIdleForFramecount): the team idles and its
+    /// sequence waits the frames.
+    TeamIdleForFrames {
+        team: String,
+        frames: i32,
+    },
+    /// TEAM_WAIT_FOR_NOT_CONTAINED_ALL / _PARTIAL: a sequence step held while all
+    /// (some) members are contained; nothing elsewhere.
+    WaitForNotContained {
+        team: String,
+        all: bool,
+    },
+    /// NAMED_USE_COMMANDBUTTON_ABILITY (doNamedUseCommandButtonAbility).
+    NamedUseCommandButton {
+        unit: String,
+        ability: String,
+    },
+    /// NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT (doNamedFireSpecialPowerAtWaypoint).
+    NamedFireSpecialPowerAtWaypoint {
+        unit: String,
+        power: String,
+        waypoint: String,
+    },
+    /// PLAYER_RELATES_PLAYER (updatePlayerRelationTowardPlayer).
+    PlayerRelatesPlayer {
+        player: Side,
+        other: Side,
+        relation: crate::players::Relationship,
+    },
+    /// PLAYER_GRANT_SCIENCE (doPlayerGrantScience).
+    GrantScience {
+        player: Side,
+        science: String,
+    },
+    /// PLAYER_SCIENCE_AVAILABILITY (doPlayerSetScienceAvailability).
+    ScienceAvailability {
+        player: Side,
+        science: String,
+        availability: String,
+    },
     /// MOVE_TEAM_TO (doMoveToWaypoint): groupMoveToPosition to the waypoint.
     TeamMoveTo {
         team: String,
@@ -880,6 +926,12 @@ pub struct Sequential {
     pub current: i32,
     /// m_dontAdvanceInstruction: a wait step that was not satisfied repeats.
     pub hold: bool,
+    /// m_framesToWait: -1 waits for idle, otherwise counts down to the next step.
+    #[serde(default = "no_wait")]
+    pub frames_to_wait: i32,
+}
+fn no_wait() -> i32 {
+    -1
 }
 /// A condition by its script, OR term and position in the term.
 pub type ConditionKey = (String, usize, usize);

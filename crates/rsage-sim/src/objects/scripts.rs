@@ -1148,6 +1148,63 @@ impl World {
                     self.named_follow_waypoints(unit, path)
                 }
                 Action::NamedMoveTo { unit, waypoint } => self.named_move_to(unit, waypoint),
+                Action::TeamGarrisonBuilding { team, building } => {
+                    self.team_garrison_building(engine, team, building)
+                }
+                Action::TeamIdleForFrames { team, frames } => {
+                    self.team_idle_for_frames(engine, team, *frames)
+                }
+                // Only a sequential step waits; elsewhere the original asserts.
+                Action::WaitForNotContained { .. } => {}
+                Action::NamedUseCommandButton { unit, ability } => {
+                    self.named_use_command_button(unit, ability)
+                }
+                Action::NamedFireSpecialPowerAtWaypoint {
+                    unit,
+                    power,
+                    waypoint,
+                } => {
+                    let id = self.unit_named(unit).map(|o| o.actor.id);
+                    let at = self
+                        .waypoint_named(waypoint)
+                        .map(|w| self.waypoint_location(w));
+                    if let (Some(id), Some(at)) = (id, at)
+                        && self.retained.special_powers.contains_key(power)
+                    {
+                        let target = crate::special_power::Target::At(at, 0.0);
+                        self.do_special_power(id, power, target, true);
+                    }
+                }
+                Action::PlayerRelatesPlayer {
+                    player: side,
+                    other,
+                    relation,
+                } => {
+                    let from = self.script_player(current, side);
+                    if let (Some(from), Some(to)) = (from, self.script_player(current, other))
+                        && let Some(registry) = self.players.as_mut()
+                    {
+                        let row = Arc::make_mut(registry).relationships.entry(from);
+                        row.or_default().insert(to, *relation);
+                    }
+                }
+                Action::GrantScience {
+                    player: side,
+                    science,
+                } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.grant_science(p, science);
+                    }
+                }
+                Action::ScienceAvailability {
+                    player: side,
+                    science,
+                    availability,
+                } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.set_science_availability(p, science, availability);
+                    }
+                }
                 Action::TeamMoveTo { team, waypoint } => {
                     let goal = self
                         .waypoint_named(waypoint)
@@ -1461,9 +1518,12 @@ impl World {
                     let rules = self.retained.science.clone();
                     if let Some(p) = self.script_player(current, player)
                         && let Some(rank) = self.ranks.get_mut(&p)
-                        && !rank.set_rank_level(&rules, *level, self.rank_level_limit)
                     {
-                        self.script_boundary(engine, "action", "PLAYER_SET_RANKLEVEL lowering");
+                        let before = rank.sciences.clone();
+                        if !rank.set_rank_level(&rules, *level, self.rank_level_limit) {
+                            self.script_boundary(engine, "action", "PLAYER_SET_RANKLEVEL lowering");
+                        }
+                        self.rank_sciences_added(p, &before);
                     }
                 }
                 Action::GiveMoney { player, amount } => {

@@ -14,6 +14,8 @@ pub struct Science {
     /// `m_rootSciences`: the prerequisite-free sciences its prerequisites lead to.
     #[serde(default)]
     pub roots: Vec<String>,
+    /// `IsGrantable`: scripts may grant it (PLAYER_GRANT_SCIENCE).
+    pub grantable: bool,
 }
 
 /// `ScienceInfo::addRootSciences` at parse time: a science without prerequisites is
@@ -66,6 +68,12 @@ pub struct PlayerRank {
     pub level_up: i32,
     pub purchase_points: i32,
     pub sciences: BTreeSet<String>,
+    /// `m_sciencesDisabled` / `m_sciencesHidden` (PLAYER_SCIENCE_AVAILABILITY): the
+    /// control bar greys out or hides these purchase buttons.
+    #[serde(default)]
+    pub disabled: BTreeSet<String>,
+    #[serde(default)]
+    pub hidden: BTreeSet<String>,
 }
 impl PlayerRank {
     /// `resetRank`: rank one with its grants and the template's intrinsic sciences.
@@ -79,6 +87,8 @@ impl PlayerRank {
             level_up: rules.rank(2).map_or(i32::MAX, |r| r.needed),
             purchase_points: intrinsic_points + first.map_or(0, |r| r.points),
             sciences,
+            disabled: BTreeSet::new(),
+            hidden: BTreeSet::new(),
         }
     }
     pub fn has(&self, science: &str) -> bool {
@@ -165,6 +175,7 @@ mod tests {
                         prerequisites: vec!["Rank1".into()],
                         cost: 1,
                         roots: vec![],
+                        grantable: true,
                     },
                 ),
                 (
@@ -173,6 +184,7 @@ mod tests {
                         prerequisites: vec!["Tank".into(), "Rank2".into()],
                         cost: 1,
                         roots: vec![],
+                        grantable: true,
                     },
                 ),
                 (
@@ -181,6 +193,7 @@ mod tests {
                         prerequisites: vec![],
                         cost: 0,
                         roots: vec![],
+                        grantable: true,
                     },
                 ),
             ]
@@ -206,6 +219,7 @@ mod tests {
                     prerequisites,
                     cost: 1,
                     roots,
+                    grantable: true,
                 },
             );
         };

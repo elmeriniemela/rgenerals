@@ -286,6 +286,11 @@ ground) is inside the area. TEAM_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) idles the t
 chains the script behind its running sequence. After `updateTeamStates`, each step runs
 when the team group is idle, further steps run in the same frame while it stays idle
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
+A step also waits out m_framesToWait: TEAM_GUARD_FOR_FRAMECOUNT idles the team and
+sets it on the first sequence running on the team (`setSequentialTimer`). It counts
+down once in its own frame, and the next step runs at zero, idle or not.
+TEAM_WAIT_FOR_NOT_CONTAINED_ALL holds while every member is contained, and _PARTIAL
+while any member is (`evaluateTeamIsContained`).
 SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL holds its step (m_dontAdvanceInstruction)
 until every team member with the button has its special power ready.
 TEAM_GUARD_IN_TUNNEL_NETWORK sends every mobile member into AI_GUARD_TUNNEL_NETWORK
@@ -306,7 +311,13 @@ Map scripts also order named units and teams. TEAM_FOLLOW_WAYPOINTS starts from 
 path waypoint closest to the members' mean position, as a team or as individuals.
 NAMED_FOLLOW_WAYPOINTS starts from the waypoint closest to the unit, as an individual.
 MOVE_NAMED_UNIT_TO moves to a named waypoint and MOVE_TEAM_TO group-moves the team's
-mobile AI members there. NAMED_ATTACK_NAMED force-attacks
+mobile AI members there. TEAM_GARRISON_SPECIFIC_BUILDING sends the team's group
+into a named structure with a container (the transient getPlayerWhoEntered check is
+not modeled). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
+unit's command set. NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT fires the unit's module of
+the power at the waypoint as COMMAND_FIRED_BY_SCRIPT. PLAYER_RELATES_PLAYER sets the
+first player's relationship toward the second, and PLAYER_GRANT_SCIENCE grants a
+science ([promotions](UPGRADES.md#generals-promotions)). NAMED_ATTACK_NAMED force-attacks
 without a shot limit. NAMED_SET_HELD sets or clears DISABLED_HELD. TEAM_GUARD guards
 each member's own spot, and TEAM_GUARD_POSITION a waypoint, both GUARDMODE_NORMAL.
 TEAM_DELETE destroys the members; a player's default team first empties its

@@ -91,12 +91,52 @@ impl World {
             self.purchase_science(player, &science);
         }
     }
-    /// `Player::grantScience` (scripts).
+    /// `Player::grantScience` (scripts and GrantScienceUpgrade): only an IsGrantable
+    /// science is added.
     pub fn grant_science(&mut self, player: u32, science: &str) {
-        if let Some(rank) = self.ranks.get_mut(&player)
+        let grantable = self
+            .retained
+            .science
+            .sciences
+            .get(science)
+            .is_some_and(|s| s.grantable);
+        if grantable
+            && let Some(rank) = self.ranks.get_mut(&player)
             && rank.sciences.insert(science.to_owned())
         {
-            self.cash_bounty_science(player, science);
+            self.science_added(player, science);
+        }
+    }
+    /// `setScienceAvailability` (PLAYER_SCIENCE_AVAILABILITY): out of both lists, then
+    /// into the disabled or hidden one ("Available" leaves it in neither).
+    pub(super) fn set_science_availability(&mut self, player: u32, science: &str, kind: &str) {
+        if !self.retained.science.sciences.contains_key(science) {
+            return;
+        }
+        let Some(rank) = self.ranks.get_mut(&player) else {
+            return;
+        };
+        let kind = kind.to_ascii_lowercase();
+        if !matches!(kind.as_str(), "available" | "disabled" | "hidden") {
+            return;
+        }
+        if !rank.disabled.remove(science) {
+            rank.hidden.remove(science);
+        }
+        match kind.as_str() {
+            "disabled" => rank.disabled.insert(science.to_owned()),
+            "hidden" => rank.hidden.insert(science.to_owned()),
+            _ => false,
+        };
+    }
+    /// Rank sciences gained since `before` go through `science_added`.
+    pub(super) fn rank_sciences_added(&mut self, player: u32, before: &BTreeSet<String>) {
+        let added: Vec<String> = self
+            .ranks
+            .get(&player)
+            .map_or_default(|r| r.sciences.difference(before).cloned().collect());
+        for science in added {
+            self.science_added(player, &science);
         }
     }
     /// MSG_PURCHASE_SCIENCE.
@@ -107,14 +147,16 @@ impl World {
         {
             let cost = rules.sciences[science].cost;
             self.academy_generals_points(player, cost);
-            self.cash_bounty_science(player, science);
+            self.science_added(player, science);
         }
     }
     /// `addSkillPointsForKill` of `Object::scoreTheKill`, at the victim's level.
     pub(super) fn add_skill_points_for_kill(&mut self, player: u32, value: i32) {
         let rules = self.retained.science.clone();
         if let Some(rank) = self.ranks.get_mut(&player) {
+            let before = rank.sciences.clone();
             rank.add_skill_points(&rules, value, self.rank_level_limit);
+            self.rank_sciences_added(player, &before);
         }
     }
     pub(super) fn hash_ranks(&self, words: &mut Vec<u32>) {

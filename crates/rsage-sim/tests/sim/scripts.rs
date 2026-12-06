@@ -903,3 +903,77 @@ fn map_vision_actions_reveal_and_shroud_cells() {
     }
     assert_eq!(status(&w, [600.0, 600.0]), Status::Fogged);
 }
+
+/// Source-derived ScriptActions: PLAYER_GRANT_SCIENCE adds only an IsGrantable
+/// science (Player::grantScience), PLAYER_SCIENCE_AVAILABILITY moves a science between
+/// the disabled and hidden lists case-insensitively, and PLAYER_RELATES_PLAYER sets
+/// one direction of the relationship. Synthetic local integration keeps them on save.
+#[test]
+fn science_and_relationship_actions_change_the_player() {
+    use rsage_sim::{players::Relationship, science};
+    let mut w = world();
+    let science = |grantable| science::Science {
+        prerequisites: vec![],
+        cost: 1,
+        roots: vec![],
+        grantable,
+    };
+    let rules = science::Rules {
+        sciences: [
+            ("Granted".to_owned(), science(true)),
+            ("Locked".to_owned(), science(false)),
+        ]
+        .into(),
+        ranks: vec![science::Rank {
+            needed: 0,
+            sciences: vec![],
+            points: 0,
+        }],
+    };
+    w.enable_sciences(rules, vec![(1, vec![], 0)]).unwrap();
+    let player = || "player0".to_string();
+    let availability = |science: &str, availability: &str| Action::ScienceAvailability {
+        player: player(),
+        science: science.into(),
+        availability: availability.into(),
+    };
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![script(
+            "promote",
+            vec![Condition::True],
+            vec![
+                Action::GrantScience {
+                    player: player(),
+                    science: "Granted".into(),
+                },
+                Action::GrantScience {
+                    player: player(),
+                    science: "Locked".into(),
+                },
+                availability("Granted", "Hidden"),
+                availability("Granted", "DISABLED"),
+                availability("Locked", "Hidden"),
+                availability("Missing", "Hidden"),
+                availability("Locked", "Unknown"),
+                Action::PlayerRelatesPlayer {
+                    player: player(),
+                    other: String::new(),
+                    relation: Relationship::Allies,
+                },
+            ],
+        )],
+        groups: vec![],
+    }])
+    .unwrap();
+    w.step(|_| {});
+    let w = w.restore(&w.save()).unwrap();
+    let rank = w.rank_of(1).unwrap();
+    assert!(rank.has("Granted") && !rank.has("Locked"));
+    assert_eq!(rank.disabled.iter().collect::<Vec<_>>(), ["Granted"]);
+    assert_eq!(rank.hidden.iter().collect::<Vec<_>>(), ["Locked"]);
+    let registry = w.players().unwrap();
+    assert_eq!(registry.relationship(1, 1000), Some(Relationship::Allies));
+    assert_eq!(registry.relationship(1000, 1), None);
+}

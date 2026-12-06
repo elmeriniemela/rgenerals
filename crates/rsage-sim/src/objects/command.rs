@@ -516,6 +516,26 @@ impl World {
             self.do_command_button_at_object(id, &button, target);
         }
     }
+    /// doNamedUseCommandButtonAbility: each button of the unit's command set with the
+    /// name, pressed.
+    pub(super) fn named_use_command_button(&mut self, unit: &str, ability: &str) {
+        let Some(o) = self.unit_named(unit) else {
+            return;
+        };
+        let id = o.actor.id;
+        let sets = &self.retained.command_sets;
+        let set = match &o.command_set_override {
+            Some(set) => sets.named.get(set),
+            None => sets.templates.get(&self.templates[o.template].name),
+        };
+        let count = set.map_or(0, |s| s.iter().filter(|b| *b == ability).count());
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        for _ in 0..count {
+            self.do_command_button(id, &button);
+        }
+    }
     /// doNamedUseCommandButtonAbilityAtWaypoint: each button of the unit's command
     /// set with the name, pressed at the waypoint.
     pub(super) fn named_use_command_button_at_waypoint(
