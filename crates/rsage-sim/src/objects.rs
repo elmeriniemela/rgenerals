@@ -1718,6 +1718,9 @@ pub struct Object {
     /// (0xFFFFFFFF until damaged); `m_lastDamageCleared` is cleared by AI callbacks
     /// that only see a read-only world.
     last_damage_source: Option<u32>,
+    /// The last recorded damage's `m_sourcePlayerMask` player.
+    #[serde(default)]
+    last_damage_player: Option<u32>,
     last_damage_type: Option<crate::damage_types::DamageType>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
@@ -2734,16 +2737,28 @@ impl World {
     pub(super) fn undetected_defector(&self, o: &Object) -> bool {
         self.tick < o.defector_until && !Self::effectively_dead(o)
     }
-    /// Team::getRelationship: `a`'s team override for `b`'s team, else the players'.
+    /// Team::getRelationship: `a`'s team override for `b`'s team, then for `b`'s
+    /// player; else Player::getRelationship: `a`'s player override for `b`'s team,
+    /// then the players' relationship.
     fn team_relationship(&self, a: &Object, b: &Object) -> crate::players::Relationship {
-        if let (Some(system), Some(ta), Some(tb)) =
-            (self.teams.as_ref(), a.team_instance, b.team_instance)
-            && let Some(r) = system
-                .instances
-                .get(ta as usize)
-                .and_then(|t| t.relations.get(&tb))
-        {
-            return *r;
+        if let (Some(system), Some(tb)) = (self.teams.as_ref(), b.team_instance) {
+            if let Some(t) = a
+                .team_instance
+                .and_then(|ta| system.instances.get(ta as usize))
+                && let Some(r) = t
+                    .relations
+                    .get(&tb)
+                    .or_else(|| t.player_relations.get(&b.actor.player))
+            {
+                return *r;
+            }
+            if let Some(r) = system
+                .player_team_relations
+                .get(&a.actor.player)
+                .and_then(|m| m.get(&tb))
+            {
+                return *r;
+            }
         }
         self.player_relationship(a.actor.player, b.actor.player)
     }
@@ -3777,6 +3792,7 @@ impl World {
             debris_model: None,
             debris_anim: None,
             last_damage_source: None,
+            last_damage_player: None,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
@@ -6694,46 +6710,10 @@ impl World {
             Message::DoAttackObject { target } | Message::DoForceAttackObject { target } => {
                 // groupForceAttackObject is groupAttackObjectPrivate(forced).
                 let forced = matches!(record.message, Message::DoForceAttackObject { .. });
-                let (Some(members), true) = (group, self.object(target).is_some()) else {
+                let Some(members) = group else {
                     return;
                 };
-                // groupAttackObjectPrivate: members sorted near to far from the victim
-                // (stable merge sort), DISABLED_HELD skipped.
-                let victim = self.object(target).unwrap().position;
-                let mut ordered: Vec<(f32, u32)> = members
-                    .iter()
-                    .map(|&id| {
-                        let p = self.object(id).unwrap().position;
-                        let (dx, dy) = (p[0] - victim[0], p[1] - victim[1]);
-                        (dx * dx + dy * dy, id)
-                    })
-                    .collect();
-                ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
-                for (_, id) in ordered {
-                    // A container whose passengers may fire orders each rider able to
-                    // attack the victim (ATTACKRESULT_POSSIBLE or _AFTER_MOVING) first.
-                    for rider in self.riders(id) {
-                        let able = self.passenger_may_fire(rider)
-                            && match (self.object(rider), self.object(target)) {
-                                (Some(r), Some(v)) => {
-                                    self.able_to_attack(r, v, forced, true).possible()
-                                }
-                                _ => false,
-                            };
-                        if able {
-                            self.attack_object_order(rider, target, forced);
-                        }
-                    }
-                    let attack = mob::SlaveOrder::Attack(target);
-                    self.order_slaves(id, attack, CommandSource::Player);
-                    if id == target
-                        || self.jet_gate(id, CommandSource::Player, JetCommand::Attack(target))
-                        || self.hack_gate(id, CommandSource::Player, JetCommand::Attack(target))
-                    {
-                        continue;
-                    }
-                    self.attack_object_order(id, target, forced);
-                }
+                self.group_attack_object(&members, target, forced, CommandSource::Player);
             }
             Message::DoForceAttackGround { position } => {
                 let Some(members) = group else { return };
@@ -9791,8 +9771,10 @@ impl World {
             }
         };
         if record {
+            let player = self.object(source).map(|o| o.actor.player);
             let victim = self.objects[j].as_mut().unwrap();
             victim.last_damage_source = Some(source);
+            victim.last_damage_player = player;
             victim.last_damage_type = Some(damage_type);
             victim.last_damage_frame = tick;
             victim.last_damage_cleared.set(false);

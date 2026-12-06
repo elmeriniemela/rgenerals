@@ -82,10 +82,15 @@ use these records. TransportContain retains its own-player boarding restriction.
 Source-derived synthetic AI selection and mutual-victory tests supplement
 `skirmish::lobby_allies_share_vision_healing_and_victory` (local stock-data integration).
 `TEAM_SET_OVERRIDE_RELATION_TO_TEAM` sets a directed override between existing team
-instances, consulted before their players' relationships for object targeting.
-Source-derived synthetic evidence:
-`objects::team_scripts::tests::player_units_in_area_refresh_and_team_relations_are_directed`.
-Player overrides and other script-driven relationship changes remain unported.
+instances. TEAM_SET/REMOVE_OVERRIDE_RELATION_TO_PLAYER set or clear a team's view of a
+player, PLAYER_SET/REMOVE_OVERRIDE_RELATION_TO_TEAM a player's view of a team instance,
+and PLAYER_RELATES_PLAYER the player relationship (the override actions name the side
+itself, `findPlayerWithNameKey`). Object relationships follow Team::getRelationship:
+the team-to-team override, then team-to-player, then the player's team override
+(Player::getRelationship), then the players' relationship. Source-derived synthetic
+evidence:
+`objects::team_scripts::tests::player_units_in_area_refresh_and_team_relations_are_directed`
+and `overrides_attackers_and_team_transfer`.
 
 Each AI lobby slot accepts `"difficulty": "easy"`, `"medium"` (the default) or
 `"hard"`, the lobby's Easy, Medium and Hard Army. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
@@ -324,7 +329,16 @@ TEAM_DELETE destroys the members; a player's default team first empties its
 containers. NAMED_EXIT_ALL evacuates. CREATE_NAMED_ON_TEAM_AT_WAYPOINT creates an
 object on the team at the waypoint, making and activating the team when it has no
 instance; it takes the name unless a living object holds it.
-CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT does the same without a name. CREATE_REINFORCEMENT_TEAM
+CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT does the same without a name, and CREATE_OBJECT
+(doCreateObject) at a coordinate and angle. TEAM_TRANSFER_TO_PLAYER hands the team's
+prototype to the player: every instance's members answer to it, and this team's
+members relook and update their upgrade modules; their power stays counted for the
+old player, as in the original. PLAYER_SET_MONEY withdraws all money and deposits the
+amount (a negative amount wraps as unsigned). TEAM_ATTACK_NAMED is groupAttackObject
+without a shot limit. TEAM_ATTACKED_BY_PLAYER is true when a member's last recorded
+damage source still exists and belongs to the player. NAMED_ATTACKED_BY_PLAYER also
+accepts the damage's recorded source player. Both stay true until another source
+damages the unit. CREATE_REINFORCEMENT_TEAM
 without a transport makes a new instance. Its units line up from the
 teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
 row of two radii per unit line. The team activates and, from an origin elsewhere,

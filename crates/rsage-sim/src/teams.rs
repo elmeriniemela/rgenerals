@@ -102,6 +102,9 @@ pub struct Instance {
     /// Team::m_teamRelations: overrides of this team's view of other team instances.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub relations: std::collections::BTreeMap<u32, crate::players::Relationship>,
+    /// Team::m_playerRelations: overrides of this team's view of players.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub player_relations: std::collections::BTreeMap<u32, crate::players::Relationship>,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
@@ -129,4 +132,10 @@ pub struct System {
     pub attack_sets: Vec<AttackPriority>,
     /// TeamPrototype::getAttackPriorityName, per prototype.
     pub attack_set_of: Vec<Option<usize>>,
+    /// Player::m_teamRelations: each player's overrides of its view of team instances.
+    #[serde(default)]
+    pub player_team_relations: std::collections::BTreeMap<
+        u32,
+        std::collections::BTreeMap<u32, crate::players::Relationship>,
+    >,
 }

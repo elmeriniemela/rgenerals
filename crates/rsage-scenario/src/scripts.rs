@@ -205,6 +205,14 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
                 _ => NamedAreaTest::Exited,
             },
         },
+        "TEAM_ATTACKED_BY_PLAYER" => Condition::TeamAttackedBy {
+            team: s(0),
+            player: s(1),
+        },
+        "NAMED_ATTACKED_BY_PLAYER" => Condition::NamedAttackedBy {
+            unit: s(0),
+            player: s(1),
+        },
         "NAMED_OWNED_BY_PLAYER" => Condition::NamedOwnedBy {
             unit: s(0),
             player: s(1),
@@ -383,6 +391,40 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "NAMED_FOLLOW_WAYPOINTS" => Action::NamedFollowWaypoints {
             unit: s(0),
             path: s(1),
+        },
+        "TEAM_TRANSFER_TO_PLAYER" => Action::TransferTeam {
+            team: s(0),
+            player: s(1),
+        },
+        "CREATE_OBJECT" => Action::CreateObject {
+            template: s(0),
+            team: s(1),
+            position: a.parameters[2].coord.unwrap_or_default(),
+            angle: a.parameters[3].real,
+        },
+        "PLAYER_SET_OVERRIDE_RELATION_TO_TEAM" | "PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM" => {
+            Action::PlayerTeamRelation {
+                player: s(0),
+                team: s(1),
+                relation: (name == "PLAYER_SET_OVERRIDE_RELATION_TO_TEAM")
+                    .then(|| relationship(a.parameters[2].int)),
+            }
+        }
+        "TEAM_SET_OVERRIDE_RELATION_TO_PLAYER" | "TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER" => {
+            Action::TeamPlayerRelation {
+                team: s(0),
+                player: s(1),
+                relation: (name == "TEAM_SET_OVERRIDE_RELATION_TO_PLAYER")
+                    .then(|| relationship(a.parameters[2].int)),
+            }
+        }
+        "PLAYER_SET_MONEY" => Action::SetMoney {
+            player: s(0),
+            amount: a.parameters[1].int,
+        },
+        "TEAM_ATTACK_NAMED" => Action::TeamAttackNamed {
+            team: s(0),
+            unit: s(1),
         },
         "TEAM_GARRISON_SPECIFIC_BUILDING" => Action::TeamGarrisonBuilding {
             team: s(0),
@@ -1385,6 +1427,15 @@ mod tests {
             "PLAYER_RELATES_PLAYER",
             "PLAYER_GRANT_SCIENCE",
             "PLAYER_SCIENCE_AVAILABILITY",
+            "TEAM_TRANSFER_TO_PLAYER",
+            "CREATE_OBJECT",
+            "PLAYER_SET_OVERRIDE_RELATION_TO_TEAM",
+            "PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM",
+            "TEAM_SET_OVERRIDE_RELATION_TO_PLAYER",
+            "PLAYER_SET_MONEY",
+            "TEAM_ATTACK_NAMED",
+            "TEAM_ATTACKED_BY_PLAYER",
+            "NAMED_ATTACKED_BY_PLAYER",
         ];
         let Some(profile) = profile::local() else {
             return;
@@ -1502,7 +1553,8 @@ mod tests {
     }
     /// Source-derived: CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT is createUnitOnTeamAt without
     /// a name, the kind-in-area condition names its KindOf bit, PLAYER_RELATES_PLAYER
-    /// reads Relationship (ENEMIES 0) from its third parameter, and
+    /// reads Relationship (ENEMIES 0) from its third parameter, CREATE_OBJECT keeps
+    /// its coordinate and angle, a removed override has no relation, and
     /// TEAM_GUARD_FOR_FRAMECOUNT keeps its frame count.
     #[test]
     fn unnamed_creation_and_kind_in_area_decode() {
@@ -1572,6 +1624,40 @@ mod tests {
                 player: "Player_1".into(),
                 other: "Player_2".into(),
                 relation: rsage_sim::players::Relationship::Enemies,
+            }
+        );
+        let mut at = parameter("COORD3D", "");
+        at.coord = Some([1.0, 2.0, 3.0]);
+        let mut angle = parameter("ANGLE", "");
+        angle.real = 0.5;
+        let create = call(
+            "CREATE_OBJECT",
+            vec![
+                parameter("OBJECT_TYPE", "Tank"),
+                parameter("TEAM", "t"),
+                at,
+                angle,
+            ],
+        );
+        assert_eq!(
+            action(&create, None),
+            Action::CreateObject {
+                template: "Tank".into(),
+                team: "t".into(),
+                position: [1.0, 2.0, 3.0],
+                angle: 0.5,
+            }
+        );
+        let removal = call(
+            "PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM",
+            vec![parameter("SIDE", "Player_1"), parameter("TEAM", "t")],
+        );
+        assert_eq!(
+            action(&removal, None),
+            Action::PlayerTeamRelation {
+                player: "Player_1".into(),
+                team: "t".into(),
+                relation: None,
             }
         );
         let guard = call(

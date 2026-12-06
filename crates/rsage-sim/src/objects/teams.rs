@@ -43,12 +43,14 @@ impl World {
                 entered_or_exited: false,
                 recruitable: None,
                 relations: Default::default(),
+                player_relations: Default::default(),
             })
             .collect();
         self.teams = Some(Box::new(System {
             conditions: vec![ConditionCopy::default(); specs.len()],
             attack_sets: vec![],
             attack_set_of: vec![None; specs.len()],
+            player_team_relations: Default::default(),
             specs,
             rules,
             instances,
@@ -268,6 +270,7 @@ impl World {
                 entered_or_exited: false,
                 recruitable: None,
                 relations: Default::default(),
+                player_relations: Default::default(),
             });
             id
         };

@@ -1451,6 +1451,23 @@ impl World {
         team: &str,
         waypoint: &str,
     ) {
+        let at = self
+            .waypoint_named(waypoint)
+            .map_or([0.0; 3], |w| self.waypoint_location(w));
+        self.create_on_team(engine, unit, template, team, at, 0.0);
+    }
+    /// createUnitOnTeamAt and doCreateObject: unless a living object holds the name,
+    /// a new object of the template on the team (made and activated when it has no
+    /// instance) at `at`, taking the name.
+    pub(super) fn create_on_team(
+        &mut self,
+        engine: &mut Engine,
+        unit: &str,
+        template: &str,
+        team: &str,
+        at: [f32; 3],
+        angle: f32,
+    ) {
         if self
             .unit_named(unit)
             .is_some_and(|o| !Self::effectively_dead(o))
@@ -1476,10 +1493,7 @@ impl World {
         }
         let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         let owner = self.players.as_ref().unwrap().teams[prototype].owner;
-        let at = self
-            .waypoint_named(waypoint)
-            .map_or([0.0; 3], |w| self.waypoint_location(w));
-        let Some(id) = self.new_payload_object(template, owner, at, 0.0) else {
+        let Some(id) = self.new_payload_object(template, owner, at, angle) else {
             return;
         };
         self.assign_team_instance(id, instance);
@@ -1487,6 +1501,35 @@ impl World {
             match self.named.iter_mut().find(|(n, _)| n == unit) {
                 Some((_, held)) => *held = id,
                 None => self.named.push((unit.to_owned(), id)),
+            }
+        }
+    }
+    /// doTransferTeamToPlayer: TeamPrototype::setControllingPlayer, so every instance's
+    /// members now answer to the player; this team's members relook from their cells
+    /// (Team::setControllingPlayer) and update their upgrade modules. Their power
+    /// stays counted for the old player, as in the original.
+    pub(super) fn transfer_team(&mut self, engine: &Engine, team: &str, player: u32) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+        if let Some(registry) = self.players.as_mut() {
+            Arc::make_mut(registry).teams[prototype].owner = player;
+        }
+        let system = self.teams.as_ref().unwrap();
+        let all: Vec<u32> = (0..system.instances.len() as u32)
+            .filter(|&i| system.instances[i as usize].prototype == prototype)
+            .flat_map(|i| self.team_members(i))
+            .collect();
+        for id in all {
+            if let Some(index) = self.index(id) {
+                self.objects[index].as_mut().unwrap().actor.player = player;
+            }
+        }
+        for id in self.team_members(instance) {
+            self.handle_shroud(id);
+            if let Some(index) = self.index(id) {
+                self.update_upgrade_modules(index);
             }
         }
     }
@@ -2117,6 +2160,63 @@ mod tests {
         assert_eq!(counts, [0, 0, 0, 2]);
         assert!(!w.team_contained(&engine, "attackers", false));
         assert!(!w.team_contained(&engine, "missing", true));
+    }
+
+    /// Source-derived Team::getRelationship / Player::getRelationship override order
+    /// (team-to-team, team-to-player, player-to-team, players), the attacked-by
+    /// conditions over the last damage source and doTransferTeamToPlayer moving the
+    /// prototype and its members to the new player.
+    #[test]
+    fn overrides_attackers_and_team_transfer() {
+        use crate::players::Relationship;
+        let attacked = |c| script("hit", vec![c], vec![add(1)]);
+        let mut w = world(
+            vec![attacked(Condition::TeamAttackedBy {
+                team: "attackers".into(),
+                player: "ai".into(),
+            })],
+            &[],
+        );
+        let mut engine = w.scripts.take().unwrap();
+        // Rock 3 joins the player's default team "teamai" (instance 1).
+        let rock = w.index(3).unwrap();
+        w.objects[rock].as_mut().unwrap().team_instance = Some(1);
+        let relation = |w: &World| w.team_relationship(w.object(1).unwrap(), w.object(3).unwrap());
+        assert_eq!(relation(&w), Relationship::Allies);
+        let player_view = |relation| Action::PlayerTeamRelation {
+            player: "ai".into(),
+            team: "teamai".into(),
+            relation,
+        };
+        let team_view = |relation| Action::TeamPlayerRelation {
+            team: "attackers".into(),
+            player: "ai".into(),
+            relation,
+        };
+        w.execute_actions(&mut engine, 2, &[player_view(Some(Relationship::Enemies))]);
+        assert_eq!(relation(&w), Relationship::Enemies);
+        w.execute_actions(&mut engine, 2, &[team_view(Some(Relationship::Neutral))]);
+        assert_eq!(relation(&w), Relationship::Neutral);
+        w.execute_actions(&mut engine, 2, &[team_view(None), player_view(None)]);
+        assert_eq!(relation(&w), Relationship::Allies);
+        // Unit 1 damaged by the rock: the team was attacked by the rock's player.
+        w.objects[rock].as_mut().unwrap().team_instance = Some(2);
+        let unit = w.index(1).unwrap();
+        let o = w.objects[unit].as_mut().unwrap();
+        o.has_body = true;
+        o.last_damage_source = Some(3);
+        w.scripts = Some(engine);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
+        let mut engine = w.scripts.take().unwrap();
+        let transfer = Action::TransferTeam {
+            team: "attackers".into(),
+            player: "".into(),
+        };
+        w.execute_actions(&mut engine, 2, &[transfer]);
+        assert_eq!(w.players.as_ref().unwrap().teams[2].owner, 1000);
+        assert_eq!(w.object(1).unwrap().actor.player, 1000);
+        assert_eq!(w.object(3).unwrap().actor.player, 1000);
     }
 
     #[test]

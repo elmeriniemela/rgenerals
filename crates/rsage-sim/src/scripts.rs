@@ -130,6 +130,16 @@ pub enum Condition {
         area: String,
         test: NamedAreaTest,
     },
+    /// TEAM_ATTACKED_BY_PLAYER: a member's last damage came from the player's object.
+    TeamAttackedBy {
+        team: String,
+        player: Side,
+    },
+    /// NAMED_ATTACKED_BY_PLAYER: the unit's last damage came from the player.
+    NamedAttackedBy {
+        unit: String,
+        player: Side,
+    },
     /// NAMED_OWNED_BY_PLAYER: the unit's controlling player is the player.
     NamedOwnedBy {
         unit: String,
@@ -506,6 +516,43 @@ pub enum Action {
     NamedFollowWaypoints {
         unit: String,
         path: String,
+    },
+    /// TEAM_TRANSFER_TO_PLAYER (doTransferTeamToPlayer): the team's prototype changes
+    /// controlling player.
+    TransferTeam {
+        team: String,
+        player: Side,
+    },
+    /// CREATE_OBJECT (doCreateObject, unnamed): a new object on the team.
+    CreateObject {
+        template: String,
+        team: String,
+        position: [f32; 3],
+        angle: f32,
+    },
+    /// PLAYER_SET_OVERRIDE_RELATION_TO_TEAM / PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM
+    /// (`None`): Player::setTeamRelationship / removeTeamRelationship.
+    PlayerTeamRelation {
+        player: String,
+        team: String,
+        relation: Option<crate::players::Relationship>,
+    },
+    /// TEAM_SET_OVERRIDE_RELATION_TO_PLAYER / TEAM_REMOVE_OVERRIDE_RELATION_TO_PLAYER
+    /// (`None`): Team::setOverridePlayerRelationship / removeOverridePlayerRelationship.
+    TeamPlayerRelation {
+        team: String,
+        player: String,
+        relation: Option<crate::players::Relationship>,
+    },
+    /// PLAYER_SET_MONEY (doSetMoney).
+    SetMoney {
+        player: Side,
+        amount: i32,
+    },
+    /// TEAM_ATTACK_NAMED (doTeamAttackNamed): groupAttackObject without a shot limit.
+    TeamAttackNamed {
+        team: String,
+        unit: String,
     },
     /// TEAM_GARRISON_SPECIFIC_BUILDING (doTeamGarrisonSpecificBuilding): the team's
     /// group enters the named structure.
@@ -1289,6 +1336,7 @@ impl Condition {
         match self {
             Condition::TeamArea { team, .. }
             | Condition::TeamOwnedBy { team, .. }
+            | Condition::TeamAttackedBy { team, .. }
             | Condition::TeamSomeFiring { team }
             | Condition::TeamHasUnits { team }
             | Condition::TeamDestroyed { team } => Some(team),

@@ -505,6 +505,35 @@ impl World {
                     _ => *test == NamedAreaTest::Outside,
                 }
             }
+            // evaluateTeamAttackedByPlayer: a member's last damage source, if it still
+            // exists, is controlled by the player.
+            Condition::TeamAttackedBy { team, player: side } => {
+                let p = player(side);
+                this.script_team(engine, team).is_some_and(|i| {
+                    this.team_members(i).into_iter().any(|id| {
+                        let o = this.object(id).unwrap();
+                        o.has_body
+                            && o.last_damage_source
+                                .and_then(|s| this.object(s))
+                                .is_some_and(|a| Some(a.actor.player) == p)
+                    })
+                })
+            }
+            // evaluateNamedAttackedByPlayer: the recorded source player, else the
+            // source object's current player.
+            Condition::NamedAttackedBy { unit, player: side } => {
+                let p = player(side);
+                this.unit_named(unit)
+                    .filter(|o| o.has_body)
+                    .is_some_and(|o| {
+                        let attacker = o.last_damage_source.and_then(|s| this.object(s));
+                        match (o.last_damage_player, attacker) {
+                            (None, None) => false,
+                            (recorded, _) if recorded.is_some() && recorded == p => true,
+                            (_, attacker) => attacker.is_some_and(|a| Some(a.actor.player) == p),
+                        }
+                    })
+            }
             Condition::NamedOwnedBy { unit, player: side } => player(side)
                 .zip(this.unit_named(unit))
                 .is_some_and(|(p, o)| o.actor.player == p),
@@ -1148,6 +1177,79 @@ impl World {
                     self.named_follow_waypoints(unit, path)
                 }
                 Action::NamedMoveTo { unit, waypoint } => self.named_move_to(unit, waypoint),
+                Action::TransferTeam { team, player: side } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.transfer_team(engine, team, p);
+                    }
+                }
+                Action::CreateObject {
+                    template,
+                    team,
+                    position,
+                    angle,
+                } => self.create_on_team(engine, "", template, team, *position, *angle),
+                Action::PlayerTeamRelation {
+                    player: name,
+                    team,
+                    relation,
+                } => {
+                    // findPlayerWithNameKey: the side name itself.
+                    let p = self
+                        .players
+                        .as_ref()
+                        .and_then(|r| r.players.iter().find(|p| p.key == *name).map(|p| p.id));
+                    if let (Some(p), Some(t)) = (p, self.script_team(engine, team))
+                        && let Some(system) = self.teams.as_mut()
+                    {
+                        let row = system.player_team_relations.entry(p).or_default();
+                        match relation {
+                            Some(r) => row.insert(t, *r),
+                            None => row.remove(&t),
+                        };
+                    }
+                }
+                Action::TeamPlayerRelation {
+                    team,
+                    player: name,
+                    relation,
+                } => {
+                    let p = self
+                        .players
+                        .as_ref()
+                        .and_then(|r| r.players.iter().find(|p| p.key == *name).map(|p| p.id));
+                    if let (Some(p), Some(t)) = (p, self.script_team(engine, team))
+                        && let Some(system) = self.teams.as_mut()
+                    {
+                        let row = &mut system.instances[t as usize].player_relations;
+                        match relation {
+                            Some(r) => row.insert(p, *r),
+                            None => row.remove(&p),
+                        };
+                    }
+                }
+                Action::SetMoney {
+                    player: side,
+                    amount,
+                } => {
+                    // Withdraw everything, then deposit the amount as unsigned.
+                    if let Some(p) = self.script_player(current, side)
+                        && let Some(c) = self.construction.as_mut()
+                        && let Some(m) = c.report.players.get_mut(&p)
+                    {
+                        m.money = *amount as u32;
+                        if *amount != 0 {
+                            self.academy_income(p);
+                        }
+                    }
+                }
+                Action::TeamAttackNamed { team, unit } => {
+                    let target = self.unit_named(unit).map(|o| o.actor.id);
+                    if let (Some(instance), Some(target)) = (self.script_team(engine, team), target)
+                    {
+                        let group = self.team_group(instance);
+                        self.group_attack_object(&group, target, false, CommandSource::Script);
+                    }
+                }
                 Action::TeamGarrisonBuilding { team, building } => {
                     self.team_garrison_building(engine, team, building)
                 }

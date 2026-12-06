@@ -120,30 +120,83 @@ impl World {
 
     /// The player's aiAttackObject / aiForceAttackObject for one object.
     pub(super) fn attack_object_order(&mut self, id: u32, target: u32, forced: bool) {
-        self.command(
-            id,
-            CommandSource::Player,
-            |ai, view, rng, effects, data, ctx| {
-                let ModuleData::AiUpdate {
-                    forbid_player_commands,
-                    ..
-                } = *data
-                else {
-                    unreachable!()
-                };
-                ai.attack_object(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    target,
-                    forced,
-                    forbid_player_commands,
-                    CommandSource::Player,
-                )
-            },
-        );
+        self.attack_object_from(id, target, forced, CommandSource::Player);
+    }
+    /// aiAttackObject / aiForceAttackObject without a shot limit from `source`.
+    pub(super) fn attack_object_from(
+        &mut self,
+        id: u32,
+        target: u32,
+        forced: bool,
+        source: CommandSource,
+    ) {
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.attack_object(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                target,
+                forced,
+                forbid_player_commands,
+                source,
+            )
+        });
+    }
+    /// AIGroup::groupAttackObjectPrivate without a shot limit: members sorted near to
+    /// far from the victim (stable merge sort). A container whose passengers may fire
+    /// first orders each rider able to attack the victim (ATTACKRESULT_POSSIBLE or
+    /// _AFTER_MOVING), a hive orders its slaves, then the member attacks.
+    pub(super) fn group_attack_object(
+        &mut self,
+        members: &[u32],
+        target: u32,
+        forced: bool,
+        source: CommandSource,
+    ) {
+        let Some(victim) = self.object(target).map(|o| o.position) else {
+            return;
+        };
+        let mut ordered: Vec<(f32, u32)> = members
+            .iter()
+            .filter_map(|&id| self.object(id))
+            .map(|o| {
+                let (dx, dy) = (o.position[0] - victim[0], o.position[1] - victim[1]);
+                (dx * dx + dy * dy, o.actor.id)
+            })
+            .collect();
+        ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let from_player = source == CommandSource::Player;
+        for (_, id) in ordered {
+            for rider in self.riders(id) {
+                let able = self.passenger_may_fire(rider)
+                    && match (self.object(rider), self.object(target)) {
+                        (Some(r), Some(v)) => {
+                            self.able_to_attack(r, v, forced, from_player).possible()
+                        }
+                        _ => false,
+                    };
+                if able {
+                    self.attack_object_from(rider, target, forced, source);
+                }
+            }
+            self.order_slaves(id, mob::SlaveOrder::Attack(target), source);
+            if id == target
+                || self.jet_gate(id, source, JetCommand::Attack(target))
+                || self.hack_gate(id, source, JetCommand::Attack(target))
+            {
+                continue;
+            }
+            self.attack_object_from(id, target, forced, source);
+        }
     }
 
     /// `setGoalPositionClipped` for a CMD_FROM_PLAYER goal: half a partition cell
