@@ -2204,14 +2204,13 @@ impl World {
             }
         }
     }
-    /// `isOffMap`: outside the terrain extent including its border.
+    /// `isOffMap`: outside the terrain extent including its border (never without
+    /// terrain).
     pub(super) fn off_map(&self, position: [f32; 3]) -> bool {
-        let [lo, hi] = self
-            .terrain
-            .as_ref()
-            .unwrap()
-            .info()
-            .extent_including_border;
+        let Some(terrain) = self.terrain.as_ref() else {
+            return false;
+        };
+        let [lo, hi] = terrain.info().extent_including_border;
         position[0] < lo[0] || position[1] < lo[1] || position[0] > hi[0] || position[1] > hi[1]
     }
     /// `DeliverPayloadAIUpdate::isCloseEnoughToTarget`.

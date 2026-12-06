@@ -1,24 +1,25 @@
-# Next: mission sighting, ownership and unit control calls
+# Next: mission panel flags, bonuses, borders and player orders
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The installed maps' scripts next most often reach these unported simulation calls:
-SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER, UNIT_EXECUTE_SEQUENTIAL_SCRIPT,
-SET_ATTACK_PRIORITY_KIND_OF, BUILDING_ENTERED_BY_PLAYER, TYPE_SIGHTED, ENEMY_SIGHTED,
-TEAM_SOME_HAVE_OBJECT_STATUS, OBJECT_ALLOW_BONUSES, TEAM_ATTACK_TEAM,
-NAMED_TRANSFER_OWNERSHIP_PLAYER, NAMED_ENTER_NAMED, TECHTREE_MODIFY_BUILDABILITY_OBJECT,
-NAMED_ATTACK_TEAM, PLAYER_ALL_BUILDFACILITIES_DESTROYED, NAMED_SET_STEALTH_ENABLED and
-PLAYER_DESTROYED_N_BUILDINGS_PLAYER. Port them beside the existing sequential
-scripts, attack priorities, team orders, stealth and player statistics, tracing the
-original call sites.
+The installed maps' scripts next most often reach these unported calls:
+PLAYER_EXCLUDE_FROM_SCORE_SCREEN, SET_FPS_LIMIT, UNIT_AFFECT_OBJECT_PANEL_FLAGS,
+OVERSIZE_TERRAIN, MAP_SWITCH_BORDER, OBJECT_ALLOW_BONUSES (with the solo
+difficulty health and weapon bonuses), PLAYER_AFFECT_RECEIVING_EXPERIENCE,
+RESIZE_VIEW_GUARDBAND, PLAYER_HAS_N_OR_FEWER_FACTION_BUILDINGS,
+NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY, NAMED_SET_ATTITUDE, PLAYER_HUNT,
+SOUND_ENABLE_ALL, TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT,
+TEAM_AFFECT_OBJECT_PANEL_FLAGS, SOUND_REMOVE_ALL_DISABLED and PLAYER_KILL. Port them
+beside the existing script calls, tracing the original call sites; presentation
+calls queue requests for the client.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Missions run unit sequences, change attack priorities, buildability, ownership
-  and stealth, order units against teams and into named units, and react to sighted
-  enemies, entered buildings, statuses and destroyed buildings as the original does.
+- Missions toggle object panel flags, bonuses, experience and map borders, order
+  whole players to hunt or die, and react to faction building counts as the original
+  does; the client receives the presentation calls.
 
 ## First reads
 

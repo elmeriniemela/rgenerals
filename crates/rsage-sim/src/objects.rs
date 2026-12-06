@@ -1337,6 +1337,9 @@ pub struct ThingTemplate {
     /// FenceWidth: Pathfinder::classifyFence footprints.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
+    /// VisionRange (Object::getVisionRange; script vision changes are not ported).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub vision_range: f32,
     /// FenceXOffset.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_x_offset: f32,
@@ -1724,6 +1727,9 @@ pub struct Object {
     /// Object::m_indicatorColor set by NAMED_CUSTOM_COLOR (0 is none).
     #[serde(default)]
     pub custom_color: Option<u32>,
+    /// OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script forbids stealth.
+    #[serde(default)]
+    pub script_unstealthed: bool,
     /// The last recorded damage's `m_sourceTemplate`.
     #[serde(default)]
     last_damage_template: Option<usize>,
@@ -2605,6 +2611,12 @@ pub struct World {
     /// empties the slot).
     #[serde(default)]
     control_bar_overrides: Vec<((String, usize), Option<String>)>,
+    /// GameLogic::m_thingTemplateBuildableOverrides (TECHTREE_MODIFY_BUILDABILITY_OBJECT).
+    #[serde(default)]
+    buildable_overrides: Vec<(String, u8)>,
+    /// Player::m_attackedBy: (player, attacker's player) pairs.
+    #[serde(default)]
+    attacked_by: Vec<(u32, u32)>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
@@ -2874,6 +2886,40 @@ impl ai::World for View<'_> {
         ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
         self.0.find_closest_enemy(id, range, qualifiers, ctx)
+    }
+    fn squad_live(&self, squad: &[u32]) -> Vec<u32> {
+        squad
+            .iter()
+            .copied()
+            .filter(|&id| self.0.selectable(id))
+            .collect()
+    }
+    fn closest_on_squad(&self, id: u32, squad: &[u32]) -> Option<u32> {
+        let me = self.0.object(id)?;
+        let off = self.0.off_map(me.position);
+        let mut best: Option<(u32, f32)> = None;
+        for &other in squad {
+            let Some(o) = self.0.object(other) else {
+                continue;
+            };
+            if other == id || self.0.off_map(o.position) != off {
+                continue;
+            }
+            let d = rsage_compat::numeric::hypot(
+                o.position[0] - me.position[0],
+                o.position[1] - me.position[1],
+            );
+            if best.is_none_or(|(_, b)| d < b) {
+                best = Some((other, d));
+            }
+        }
+        best.map(|(other, _)| other)
+    }
+    fn choose_victim_always_normal(&self) -> bool {
+        self.0
+            .scripts
+            .as_ref()
+            .is_some_and(|e| e.choose_victim_always_normal)
     }
     fn hunt_target(&self, id: u32, ctx: Option<&motion::Ctx>) -> Option<u32> {
         self.0
@@ -3550,6 +3596,8 @@ impl World {
             scripts: None,
             named: vec![],
             control_bar_overrides: vec![],
+            buildable_overrides: vec![],
+            attacked_by: vec![],
             skirmish: None,
             teams: None,
             trigger_areas: None,
@@ -3806,6 +3854,7 @@ impl World {
             last_damage_player: None,
             last_damage_template: None,
             custom_color: None,
+            script_unstealthed: false,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
@@ -9793,6 +9842,15 @@ impl World {
             victim.last_damage_type = Some(damage_type);
             victim.last_damage_frame = tick;
             victim.last_damage_cleared.set(false);
+        }
+        // ActiveBody::attemptDamage: the victim's player was attacked by the recorded
+        // source's (Player::setAttackedBy).
+        let victim = self.objects[j].as_ref().unwrap();
+        if let Some(by) = victim.last_damage_source.and_then(|s| self.object(s)) {
+            let pair = (victim.actor.player, by.actor.player);
+            if !self.attacked_by.contains(&pair) {
+                self.attacked_by.push(pair);
+            }
         }
     }
     /// CreateObjectDie's TransferPreviousHealth: the dying object's subdual damage,

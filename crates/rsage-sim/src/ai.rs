@@ -53,6 +53,7 @@ pub const AI_GUARD_RETALIATE: u32 = 43;
 pub const AI_GUARD_TUNNEL_NETWORK: u32 = 21;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
+pub const AI_ATTACK_SQUAD: u32 = 20;
 pub const AI_ATTACK_AREA: u32 = 28;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
 pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: u32 = 31;
@@ -203,6 +204,18 @@ pub trait World {
         _ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
         None
+    }
+    /// Squad::getLiveObjects: the squad's existing selectable objects, in order.
+    fn squad_live(&self, _squad: &[u32]) -> Vec<u32> {
+        vec![]
+    }
+    /// getClosestObject over the squad with the same map status (2-D, from centers).
+    fn closest_on_squad(&self, _id: u32, _squad: &[u32]) -> Option<u32> {
+        None
+    }
+    /// ScriptEngine::getChooseVictimAlwaysUsesNormal.
+    fn choose_victim_always_normal(&self) -> bool {
+        false
     }
     /// `AI::findClosestEnemy(9999.9, CAN_ATTACK)` as AIHuntState calls it.
     fn hunt_target(&self, _id: u32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
@@ -844,6 +857,9 @@ struct AiState {
     /// AIUpdateInterface::m_completedWaypoint.
     #[serde(default)]
     completed_waypoint: Option<usize>,
+    /// AIStateMachine::m_goalSquad (`squadFromTeam`: the team's members then).
+    #[serde(default)]
+    squad: Vec<u32>,
     /// The AI_HUNT state instance, also AI_ATTACK_AREA's (only one is ever current).
     hunt: waypoint::Hunt,
     /// AIStateMachine's temporary state and its last frame (m_temporaryStateFramEnd).
@@ -1801,6 +1817,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 self.attack_follow_enter(waypoint::ATTACK_ALONE)
             }
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
+            AI_ATTACK_SQUAD => self.attack_squad_enter(),
             AI_GUARD => self.guard_enter(),
             AI_GUARD_RETALIATE => self.retaliate_enter(),
             AI_GUARD_TUNNEL_NETWORK => self.tunnel_guard_enter(),
@@ -1960,6 +1977,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 self.attack_follow_update(waypoint::ATTACK_ALONE)
             }
             AI_HUNT => self.hunt_update(),
+            AI_ATTACK_SQUAD => self.attack_squad_update(),
             AI_ATTACK_AREA => self.attack_area_update(),
             AI_GUARD | AI_GUARD_RETALIATE | AI_GUARD_TUNNEL_NETWORK => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
@@ -2075,7 +2093,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
                 self.attack_follow_exit(waypoint::ATTACK_ALONE)
             }
-            AI_HUNT | AI_ATTACK_AREA => self.hunt_exit(),
+            AI_HUNT | AI_ATTACK_AREA | AI_ATTACK_SQUAD => self.hunt_exit(),
             _ => {}
         }
         if (guard::INNER..=guard::AGGRESSOR).contains(&state) {
@@ -2127,6 +2145,7 @@ impl Ai {
                 state(AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT),
                 state(AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT),
                 state(AI_HUNT),
+                state(AI_ATTACK_SQUAD),
                 state(AI_ATTACK_AREA),
                 state(AI_ATTACK_OBJECT),
                 state(AI_FORCE_ATTACK_OBJECT),
@@ -2206,6 +2225,7 @@ impl Ai {
                 exact: Default::default(),
                 exact_last: [None; 2],
                 completed_waypoint: None,
+                squad: vec![],
                 hunt: Default::default(),
                 temporary: None,
                 out_of_way: motion::MoveState::default(),
@@ -3690,6 +3710,26 @@ impl Ai {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_HUNT, |_| {});
+        true
+    }
+    /// privateAttackTeam: AI_ATTACK_SQUAD against the team's members (setGoalTeam).
+    #[allow(clippy::too_many_arguments)]
+    pub fn attack_team<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        squad: Vec<u32>,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_ATTACK_SQUAD, |s| {
+            s.squad = squad;
+        });
         true
     }
     /// privateGuardTunnelNetwork: mobile non-projectiles enter AI_GUARD_TUNNEL_NETWORK

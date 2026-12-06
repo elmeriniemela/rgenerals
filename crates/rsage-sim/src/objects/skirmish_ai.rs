@@ -657,7 +657,7 @@ impl World {
             return false;
         }
         c.specs[o.template].allowed.iter().any(|n| n == name)
-            && spec.buildable
+            && self.can_build_status(o.actor.player, template)
             && self.prerequisites_met(o.actor.player, template)
             && spec.cost.max(0) as u32 <= self.money(o.actor.player)
     }
@@ -897,7 +897,7 @@ impl World {
         }
         bounds.unwrap_or([0.0; 4])
     }
-    fn is_build_facility(&self, template: usize) -> bool {
+    pub(super) fn is_build_facility(&self, template: usize) -> bool {
         let name = &self.templates[template].name;
         self.templates[template].is_kind_of("COMMANDCENTER")
             || self.construction.as_ref().is_some_and(|c| {

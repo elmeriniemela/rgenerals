@@ -41,7 +41,7 @@ impl World {
                 || Self::effectively_dead(o)
                 || self.site_under_construction(id)
                 || !c.specs[o.template].allowed.contains(name)
-                || !c.specs[template].buildable
+                || !self.can_build_status(player, template)
                 || !self.prerequisites_met(player, template)
             {
                 continue;

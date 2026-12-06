@@ -123,8 +123,7 @@ since `setTriggerAreaFlagsForChangeInPosition` tests the previous position),
 NAMED_INSIDE/OUTSIDE_AREA (the truncated position in the polygon) and
 NAMED_ENTERED/EXITED_AREA (`didEnter`/`didExit`, never for INERT),
 NAMED_OWNED_BY_PLAYER and TEAM_OWNED_BY_PLAYER (the controlling player),
-TEAM_SOME_HAVE_OBJECT_STATUS for IS_FIRING_WEAPON (other
-statuses are a boundary) and PLAYER_BUILT_UPGRADE (consumes the
+the object status conditions (see the mission calls below) and PLAYER_BUILT_UPGRADE (consumes the
 production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (raising only; lowering, `resetRank`, is a boundary), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
@@ -323,8 +322,8 @@ update (`setCompletedWaypoint`; the exact state records its first), which is whe
 NAMED/TEAM_REACHED_WAYPOINTS_END hold for a waypoint labelled with the path.
 MOVE_NAMED_UNIT_TO moves to a named waypoint and MOVE_TEAM_TO group-moves the team's
 mobile AI members there. TEAM_GARRISON_SPECIFIC_BUILDING sends the team's group
-into a named structure with a container (the transient getPlayerWhoEntered check is
-not modeled). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
+into a named container that is a structure nobody entered this script pass, or that
+the team's player just entered (getPlayerWhoEntered). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
 unit's command set, and NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED at a named target.
 NAMED_SET_SPECIAL_POWER_COUNTDOWN sets the unit's module ready the seconds from now
 (a shared power's player timer is untouched, as in the original). NAMED_HUNT hunts.
@@ -664,6 +663,37 @@ The stock maps' other script calls:
   stealthed unless detected or disguised, and has at least one footprint cell clear
   to the player.
   Evidence: `command_bar_overrides_colors_flashes_speech_and_discovery`.
+- **UNIT_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) and UNIT_STOP_SEQUENTIAL_SCRIPT** run a
+  sequence on a named unit as teams' do, without idling the unit first. A step waits
+  for the unit's AI to be idle; a unit without an AI never advances, and a destroyed
+  unit's current script is dropped.
+- **SET_ATTACK_PRIORITY_KIND_OF** sets the priority for every template of the KindOf
+  in the named set, and **NAMED_APPLY_ATTACK_PRIORITY_SET** gives the set to a unit
+  with an AI. **TECHTREE_MODIFY_BUILDABILITY_OBJECT** overrides a template's
+  Buildable status (Yes, Ignore_Prerequisites, No, Only_By_AI) for every build check.
+- **TEAM_ATTACK_TEAM and NAMED_ATTACK_TEAM** put each AI in AI_ATTACK_SQUAD against
+  the victim team's members (`AIAttackSquadState`). **CHOOSE_VICTIM_ALWAYS_USES_NORMAL**
+  makes the squad's victim choice use Normal difficulty.
+  **NAMED_TRANSFER_OWNERSHIP_PLAYER** moves the unit to the player's default team
+  and refreshes its upgrade modules. **NAMED_ENTER_NAMED** orders the unit, on its
+  normal locomotor set, into the named container.
+  **NAMED_SET_STEALTH_ENABLED and TEAM_SET_STEALTH_ENABLED** set
+  OBJECT_STATUS_SCRIPT_UNSTEALTHED, which stops stealth.
+- **SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER** reads each player's attacked-by
+  record, set when damage is recorded. **BUILDING_ENTERED_BY_PLAYER** reads the
+  container's last rider player. OpenContain clears that mask on its next update, so
+  only one script pass sees it. **ENEMY_SIGHTED and TYPE_SIGHTED** search the
+  unit's VisionRange (times battle plan sight scalars) in 2-D for another live object
+  of the player. The object must be visible: not stealthed unless detected or
+  disguised, and on the same map status. It must also have the asked relationship or
+  type. **TEAM_SOME_HAVE_OBJECT_STATUS, TEAM_ALL_HAS_OBJECT_STATUS and
+  UNIT_HAS_OBJECT_STATUS** test IS_FIRING_WEAPON, IS_ATTACKING, IS_CARBOMB and
+  DESTROYED. A script never sees DESTROYED, since the destroy list is processed first.
+  **PLAYER_ALL_BUILDFACILITIES_DESTROYED** is true when none of the player's team
+  members is a build facility. **PLAYER_DESTROYED_N_BUILDINGS_PLAYER** is always false,
+  as in the original. Not ported: vision changes from crates, and statuses that no
+  stock script tests.
+  Evidence: `unit_sequences_sightings_statuses_ownership_and_stealth`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
   InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and

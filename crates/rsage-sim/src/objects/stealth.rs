@@ -190,7 +190,8 @@ impl World {
             o.ai.as_ref()
                 .and_then(|ai| ai.motion())
                 .is_some_and(|m| m.is_moving());
-        !(forbidden & STEALTH_NOT_MOVING != 0 && moving)
+        // OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script disabled stealth.
+        !(forbidden & STEALTH_NOT_MOVING != 0 && moving) && !o.script_unstealthed
     }
     /// `StealthUpgrade`: OBJECT_STATUS_CAN_STEALTH wakes the StealthUpdate.
     pub(super) fn enable_stealth(&mut self, index: usize) {

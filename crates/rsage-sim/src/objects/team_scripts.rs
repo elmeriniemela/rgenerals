@@ -217,15 +217,38 @@ impl World {
                 continue;
             }
             last = i;
-            let team = engine.sequential[i][0].team;
-            let owner = self.team_owner(team);
+            let (team, object) = (engine.sequential[i][0].team, engine.sequential[i][0].object);
+            let owner = match object {
+                Some(id) => match self.object(id) {
+                    Some(o) => o.actor.player,
+                    // A destroyed unit's head is cleaned up; its later scripts stay.
+                    None => {
+                        engine.sequential[i].remove(0);
+                        if engine.sequential[i].is_empty() {
+                            engine.sequential.remove(i);
+                        }
+                        continue;
+                    }
+                },
+                None => self.team_owner(team),
+            };
             let current = if self.ai_index(owner).is_some() {
                 owner
             } else {
                 0
             };
             let wait = engine.sequential[i][0].frames_to_wait;
-            let idle = self.group_idle(&self.team_group(team));
+            let idle = match object {
+                Some(id) => match &self.object(id).unwrap().ai {
+                    Some(ai) => ai.is_idle(),
+                    // Without an AI the unit's sequence never advances.
+                    None => {
+                        i += 1;
+                        continue;
+                    }
+                },
+                None => self.group_idle(&self.team_group(team)),
+            };
             if !(idle && wait < 1 || wait == 0) {
                 if wait > 0 {
                     engine.sequential[i][0].frames_to_wait -= 1;
@@ -262,7 +285,7 @@ impl World {
                 }
                 continue;
             };
-            engine.condition_team = Some(team);
+            engine.condition_team = object.is_none().then_some(team);
             engine.sequential[i][0].frames_to_wait = -1;
             let hold = match &action {
                 // evaluateSkirmishCommandButtonIsReady(all): hold the step until ready.
@@ -282,6 +305,15 @@ impl World {
             if hold.is_none() {
                 self.execute_actions(engine, current, std::slice::from_ref(&action));
             }
+            if let Some(id) = object {
+                let o = self.object(id);
+                if !o.is_some_and(|o| o.ai.as_ref().is_some_and(|ai| ai.is_idle())) {
+                    i += 1;
+                } else if o.is_some_and(World::effectively_dead) {
+                    engine.sequential.remove(i);
+                }
+                continue;
+            }
             // The group is rebuilt: the action may have changed its members.
             let group = self.team_group(team);
             if !self.group_idle(&group) {
@@ -293,7 +325,9 @@ impl World {
     }
     /// ScriptEngine::notifyOfTeamDestruction.
     pub(super) fn team_scripts_destroyed(&mut self, engine: &mut Engine, instance: u32) {
-        engine.sequential.retain(|c| c[0].team != instance);
+        engine
+            .sequential
+            .retain(|c| c[0].object.is_some() || c[0].team != instance);
         if engine.calling_team == Some(instance) {
             engine.calling_team = None;
         }
@@ -360,18 +394,34 @@ impl World {
             }
         }
     }
-    /// evaluateTeamHasObjectStatus(IS_FIRING_WEAPON, some): a member is firing.
-    pub(super) fn team_some_firing(&self, engine: &Engine, team: &str) -> bool {
+    /// Object::getStatusBits().testForAny for one status.
+    pub(super) fn has_status(&self, o: &Object, status: crate::scripts::ObjectStatus) -> bool {
+        use crate::scripts::ObjectStatus;
+        match status {
+            ObjectStatus::Firing => o.ai.as_ref().is_some_and(|ai| ai.firing()),
+            ObjectStatus::Attacking => o.ai.as_ref().is_some_and(|ai| ai.attacking()),
+            ObjectStatus::CarBomb => o.car_bomb,
+            ObjectStatus::Destroyed => false,
+        }
+    }
+    /// evaluateTeamHasObjectStatus: some (or every) member has the status.
+    pub(super) fn team_has_status(
+        &self,
+        engine: &Engine,
+        team: &str,
+        status: crate::scripts::ObjectStatus,
+        all: bool,
+    ) -> bool {
         let Some(instance) = self.script_team(engine, team) else {
             return false;
         };
-        self.team_members(instance).into_iter().any(|id| {
-            self.object(id)
-                .unwrap()
-                .ai
-                .as_ref()
-                .is_some_and(|ai| ai.firing())
-        })
+        let has = |id: u32| self.has_status(self.object(id).unwrap(), status);
+        let members = self.team_members(instance);
+        if all {
+            members.into_iter().all(has)
+        } else {
+            members.into_iter().any(has)
+        }
     }
     /// updateTeamSetAttitude: AIGroup::setAttitude on the team's group.
     pub(super) fn team_set_attitude(&mut self, engine: &Engine, team: &str, attitude: i32) {
@@ -388,7 +438,39 @@ impl World {
     /// doTeamStopSequentialScript: removeAllSequentialScripts.
     pub(super) fn team_stop_sequential(&mut self, engine: &mut Engine, team: &str) {
         if let Some(instance) = self.script_team(engine, team) {
-            engine.sequential.retain(|c| c[0].team != instance);
+            engine
+                .sequential
+                .retain(|c| c[0].object.is_some() || c[0].team != instance);
+        }
+    }
+    /// doUnitStartSequentialScript: unlike a team's, the unit is not made idle first.
+    pub(super) fn unit_start_sequential(
+        &mut self,
+        engine: &mut Engine,
+        unit: &str,
+        script: &str,
+        loops: i32,
+    ) {
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        let Some(at) = engine.find_script(script) else {
+            return;
+        };
+        engine.append_sequential(Sequential {
+            team: u32::MAX,
+            object: Some(id),
+            script: at,
+            loops,
+            current: -1,
+            hold: false,
+            frames_to_wait: -1,
+        });
+    }
+    /// doUnitStopSequentialScript: removeAllSequentialScripts(obj).
+    pub(super) fn unit_stop_sequential(&mut self, engine: &mut Engine, unit: &str) {
+        if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+            engine.sequential.retain(|c| c[0].object != Some(id));
         }
     }
     /// evaluateSkirmishCommandButtonIsReady(all): every member the button applies to
@@ -475,6 +557,7 @@ impl World {
         }
         engine.append_sequential(Sequential {
             team: instance,
+            object: None,
             script: at,
             loops,
             current: -1,
@@ -700,21 +783,10 @@ impl World {
         if !list && self.template_index(types).is_none() {
             return;
         }
-        let Some(system) = self.teams.as_mut() else {
+        let Some(i) = self.attack_set_index(set) else {
             return;
         };
-        let i = match system.attack_sets.iter().position(|s| s.name == set) {
-            Some(i) => i,
-            None if system.attack_sets.len() < MAX_ATTACK_PRIORITIES - 1 => {
-                system.attack_sets.push(crate::teams::AttackPriority {
-                    name: set.into(),
-                    default: crate::teams::AttackPriority::DEFAULT,
-                    priorities: Default::default(),
-                });
-                system.attack_sets.len() - 1
-            }
-            None => return,
-        };
+        let system = self.teams.as_mut().unwrap();
         for name in engine.types(types) {
             system.attack_sets[i].priorities.insert(name, priority);
         }
@@ -743,6 +815,112 @@ impl World {
             if o.ai.is_some() {
                 o.attack_info = named;
             }
+        }
+    }
+    /// ScriptEngine::setPriorityKind: every template of the KindOf gets the priority
+    /// in the named set (created when there is room).
+    pub(super) fn set_attack_priority_kind(&mut self, set: &str, kind: &str, priority: i32) {
+        let names: Vec<String> = self
+            .templates
+            .iter()
+            .filter(|t| t.is_kind_of(kind))
+            .map(|t| t.name.clone())
+            .collect();
+        let Some(i) = self.attack_set_index(set) else {
+            return;
+        };
+        let system = self.teams.as_mut().unwrap();
+        for name in names {
+            system.attack_sets[i].priorities.insert(name, priority);
+        }
+    }
+    /// findAttackInfo(name, true): the named set, created while there is room.
+    fn attack_set_index(&mut self, set: &str) -> Option<usize> {
+        let system = self.teams.as_mut()?;
+        match system.attack_sets.iter().position(|s| s.name == set) {
+            Some(i) => Some(i),
+            None if system.attack_sets.len() < MAX_ATTACK_PRIORITIES - 1 => {
+                system.attack_sets.push(crate::teams::AttackPriority {
+                    name: set.into(),
+                    default: crate::teams::AttackPriority::DEFAULT,
+                    priorities: Default::default(),
+                });
+                Some(system.attack_sets.len() - 1)
+            }
+            None => None,
+        }
+    }
+    /// updateNamedAttackPrioritySet: a unit with an AI takes the named set (an
+    /// unknown name: the default set).
+    pub(super) fn named_apply_attack_priority_set(&mut self, unit: &str, set: &str) {
+        let named = self
+            .teams
+            .as_ref()
+            .and_then(|s| s.attack_sets.iter().position(|s| s.name == set));
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        let index = self.index(id).unwrap();
+        let o = self.objects[index].as_mut().unwrap();
+        if o.ai.is_some() {
+            o.attack_info = named;
+        }
+    }
+    /// doAttack (TEAM_ATTACK_TEAM: groupAttackTeam over the team's group) and
+    /// doNamedAttackTeam (the unit with the normal locomotor set): each AI's
+    /// aiAttackTeam(CMD_FROM_SCRIPT), AI_ATTACK_SQUAD against the victim team's
+    /// members.
+    pub(super) fn attack_team_order(
+        &mut self,
+        engine: &Engine,
+        attacker: &str,
+        named: bool,
+        victim: &str,
+    ) {
+        let attackers = if named {
+            if self.unit_named(attacker).is_none() || self.script_team(engine, victim).is_none() {
+                return;
+            }
+            self.script_unit_normal(attacker).into_iter().collect()
+        } else {
+            match self.script_team(engine, attacker) {
+                Some(i) => self.team_group(i),
+                None => return,
+            }
+        };
+        let Some(victims) = self.script_team(engine, victim) else {
+            return;
+        };
+        let squad = self.team_members(victims);
+        for id in attackers {
+            if self.object(id).unwrap().ai.is_none() {
+                continue;
+            }
+            let squad = squad.clone();
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.attack_team(view, id, rng, effects, ctx, squad, CommandSource::Script)
+                },
+            );
+        }
+    }
+    /// doNamedTransferAssetsToPlayer: setTeam to the player's default team, then
+    /// updateTeamAndPlayerStuff's updateUpgradeModules.
+    pub(super) fn named_transfer(&mut self, id: u32, player: u32) {
+        if self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(player))
+            .is_none()
+        {
+            return;
+        }
+        if self.set_object_team(id, player)
+            && let Some(index) = self.index(id)
+        {
+            self.update_upgrade_modules(index);
         }
     }
     /// pointInTrigger for an object position.
@@ -1212,9 +1390,8 @@ impl World {
             members.iter().any(contained)
         }
     }
-    /// doTeamGarrisonSpecificBuilding: a structure with a container (the transient
-    /// getPlayerWhoEntered mask, cleared on each container update, is not modeled)
-    /// takes the team's group in.
+    /// doTeamGarrisonSpecificBuilding: a container takes the team's group in when it
+    /// is a structure nobody entered this pass, or the team's player just entered it.
     pub(super) fn team_garrison_building(&mut self, engine: &Engine, team: &str, building: &str) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
@@ -1223,8 +1400,12 @@ impl World {
             return;
         };
         let o = self.object(target).unwrap();
-        if self.contain_max(target).is_none() || !self.templates[o.template].is_kind_of("STRUCTURE")
-        {
+        if self.contain_max(target).is_none() {
+            return;
+        }
+        let entered = self.player_who_entered(o);
+        let structure = self.templates[o.template].is_kind_of("STRUCTURE");
+        if !(structure && entered.is_none() || entered == Some(self.team_owner(instance))) {
             return;
         }
         let group = self.team_group(instance);
@@ -1261,7 +1442,7 @@ impl World {
         }
     }
     /// AIGroup::groupEnter: every AI member's aiEnter into `target`.
-    fn group_enter(&mut self, group: &[u32], target: u32) {
+    pub(super) fn group_enter(&mut self, group: &[u32], target: u32) {
         for &id in group {
             let o = self.object(id).unwrap();
             if o.ai.is_none() {
@@ -1331,7 +1512,7 @@ impl World {
     }
     /// A named script unit's object, AI-driven, after `leaveGroup` and
     /// `chooseLocomotorSet(LOCOMOTORSET_NORMAL)` (AI groups are per command here).
-    fn script_unit_normal(&mut self, unit: &str) -> Option<u32> {
+    pub(super) fn script_unit_normal(&mut self, unit: &str) -> Option<u32> {
         let id = self.unit_named(unit)?.actor.id;
         let index = self.index(id)?;
         self.objects[index].as_ref().unwrap().ai.as_ref()?;
@@ -1848,6 +2029,7 @@ mod tests {
             ThingTemplate {
                 name: "Unit".into(),
                 kind_of: vec!["VEHICLE".into()],
+                vision_range: 100.0,
                 modules: vec![ai],
                 ..Default::default()
             },
@@ -2484,6 +2666,150 @@ mod tests {
         let unit = w.index(1).unwrap();
         w.objects[unit].as_mut().unwrap().held = true;
         assert!(!discovered(&w));
+    }
+
+    /// Source-derived player-attacked, building-entered, sighted, object-status and
+    /// build-facility conditions; a unit's sequential script running while idle and
+    /// stopping; attack priorities by KindOf; buildability, stealth, ownership and
+    /// attack-team orders (ScriptActions / ScriptConditions).
+    #[test]
+    fn unit_sequences_sightings_statuses_ownership_and_stealth() {
+        use crate::scripts::ObjectStatus;
+        let bit = |name: &str, c, value| script(name, vec![c], vec![add(value)]);
+        let sighted = |relation, types: Option<&str>| Condition::Sighted {
+            unit: "hero".into(),
+            player: "ai".into(),
+            relation,
+            types: types.map(Into::into),
+        };
+        let status = |status, all| Condition::TeamHasStatus {
+            team: "attackers".into(),
+            status,
+            all,
+        };
+        let mut sequence = script("seq", vec![], vec![add(1 << 10), add(1 << 11)]);
+        sequence.active = false;
+        let mut w = world(
+            vec![
+                bit(
+                    "attacked",
+                    Condition::PlayerAttackedByPlayer {
+                        player: "ai".into(),
+                        attacker: "".into(),
+                    },
+                    1,
+                ),
+                bit(
+                    "entered",
+                    Condition::BuildingEnteredBy {
+                        unit: "rock".into(),
+                        player: "ai".into(),
+                    },
+                    2,
+                ),
+                bit("allies", sighted(Some(2), None), 4),
+                bit("enemies", sighted(Some(0), None), 8),
+                bit("rock", sighted(None, Some("Rock")), 16),
+                bit("some", status(ObjectStatus::CarBomb, false), 32),
+                bit("all", status(ObjectStatus::CarBomb, true), 64),
+                bit(
+                    "facilities",
+                    Condition::AllBuildFacilitiesDestroyed {
+                        player: "ai".into(),
+                    },
+                    128,
+                ),
+                bit("destroyed", status(ObjectStatus::Destroyed, false), 256),
+                sequence,
+            ],
+            &[],
+        );
+        w.named.push(("hero".into(), 1));
+        w.named.push(("rock".into(), 3));
+        w.attacked_by.push((2, 1000));
+        let rock = w.index(3).unwrap();
+        let o = w.objects[rock].as_mut().unwrap();
+        o.car_bomb = true;
+        o.contain = Some(crate::objects::contain::ContainState {
+            entered: Some((2, 0)),
+            ..Default::default()
+        });
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1 + 2 + 4 + 16 + 32 + 128);
+        let mut engine = w.scripts.take().unwrap();
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                Action::UnitSequentialScript {
+                    unit: "hero".into(),
+                    script: "seq".into(),
+                    loops: 0,
+                },
+                Action::SetAttackPriorityKindOf {
+                    set: "s".into(),
+                    kind: "VEHICLE".into(),
+                    priority: 7,
+                },
+                Action::NamedApplyAttackPrioritySet {
+                    unit: "hero".into(),
+                    set: "s".into(),
+                },
+                Action::ModifyBuildability {
+                    template: "Unit".into(),
+                    status: 3,
+                },
+                Action::SetStealthEnabled {
+                    target: "attackers".into(),
+                    team: true,
+                    enabled: false,
+                },
+                Action::ChooseVictimAlwaysNormal { on: true },
+            ],
+        );
+        assert!(engine.choose_victim_always_normal);
+        w.scripts = Some(engine);
+        // The idle unit runs both steps in one frame (after the scripts' own pass).
+        let before = counter(&w);
+        w.step(|_| {});
+        // The entered mask showed to one script pass only.
+        assert_eq!(
+            counter(&w) - before,
+            (1 << 10) + (1 << 11) + 1 + 4 + 16 + 32 + 128
+        );
+        assert!(w.script_engine().unwrap().sequential.is_empty());
+        let sets = &w.teams.as_ref().unwrap().attack_sets;
+        let set = sets.iter().position(|s| s.name == "s").unwrap();
+        assert_eq!(sets[set].priorities.get("Unit"), Some(&7));
+        assert_eq!(sets[set].priorities.get("Rock"), None);
+        assert_eq!(w.object(1).unwrap().attack_info, Some(set));
+        // BSTATUS_ONLY_BY_AI: the computer player may build it.
+        assert!(w.can_build_status(2, 0));
+        assert!(w.object(1).unwrap().script_unstealthed && w.object(3).unwrap().script_unstealthed);
+        let mut engine = w.scripts.take().unwrap();
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                Action::AttackTeam {
+                    attacker: "hero".into(),
+                    named: true,
+                    victim: "attackers".into(),
+                },
+                Action::NamedTransferOwnership {
+                    unit: "hero".into(),
+                    player: "".into(),
+                },
+            ],
+        );
+        let ai = w.object(1).unwrap().ai.as_ref().unwrap();
+        assert_eq!(ai.state(), Some(crate::ai::AI_ATTACK_SQUAD));
+        assert_eq!(w.object(1).unwrap().actor.player, 1000);
+        // Transferred, the unit still sights the AI's rock, but no longer as an ally.
+        w.scripts = Some(engine);
+        let before = counter(&w);
+        w.step(|_| {});
+        assert_eq!((counter(&w) - before) & (4 | 8 | 16), 16);
     }
 
     #[test]

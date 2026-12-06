@@ -720,6 +720,73 @@ impl<W: World> Bound<'_, '_, W> {
         if ret > 0 { sm::CONTINUE } else { ret }
     }
     /// `AIHuntState::onExit`: the machine is deleted, exiting its current state.
+    /// `AIAttackSquadState::onEnter`: the attack-then-idle machine on the chosen victim.
+    pub(super) fn attack_squad_enter(&mut self) -> i32 {
+        let now = self.world.now();
+        self.ai.hunt.machine = Some(hunt_machine());
+        self.ai.hunt.used = true;
+        self.ai.hunt.goal = self.squad_victim();
+        self.run_nest(Nest::Hunt, |m, b| m.initialize(now, b))
+    }
+    /// `AIAttackSquadState::update`: while the nested machine attacks it runs every
+    /// frame; once idle the next victim is chosen, and none left succeeds. Crate
+    /// pickups are not ported.
+    pub(super) fn attack_squad_update(&mut self) -> i32 {
+        let now = self.world.now();
+        if self.ai.hunt.machine.is_none() {
+            return sm::FAILURE;
+        }
+        let ret = self.run_nest(Nest::Hunt, |m, b| m.update(now, b));
+        let status = if ret > 0 { sm::CONTINUE } else { ret };
+        let current = self
+            .ai
+            .hunt
+            .machine
+            .as_ref()
+            .and_then(|m| m.snapshot().current);
+        if current != Some(AI_IDLE) {
+            return status;
+        }
+        let Some(victim) = self.squad_victim() else {
+            return sm::SUCCESS;
+        };
+        self.ai.hunt.goal = Some(victim);
+        self.run_nest(Nest::Hunt, |m, b| m.set(AI_ATTACK_OBJECT, now, b).unwrap());
+        sm::CONTINUE
+    }
+    /// `AIAttackSquadState::chooseVictim`: an AI-controlled sleeping unit takes none
+    /// and a passive one its last attacker; otherwise by difficulty (a player's
+    /// command always hard, the script override normal) a random live member, the
+    /// closest one, or the first live one.
+    fn squad_victim(&mut self) -> Option<u32> {
+        use crate::scripts::Difficulty;
+        if self.world.ai_controlled(self.id) {
+            if self.ai.attitude == super::AI_SLEEP {
+                return None;
+            }
+            if self.ai.attitude == super::AI_PASSIVE {
+                return self.world.last_damage_source(self.id);
+            }
+        }
+        let mut difficulty = self.world.difficulty(self.id);
+        if self.last_source == Some(super::CommandSource::Player) {
+            difficulty = Difficulty::Hard;
+        }
+        if self.world.choose_victim_always_normal() {
+            difficulty = Difficulty::Normal;
+        }
+        match difficulty {
+            Difficulty::Easy => {
+                let live = self.world.squad_live(&self.ai.squad);
+                if live.is_empty() {
+                    return None;
+                }
+                Some(live[self.rng.int(0, live.len() as i32 - 1) as usize])
+            }
+            Difficulty::Normal => self.world.closest_on_squad(self.id, &self.ai.squad),
+            _ => self.world.squad_live(&self.ai.squad).first().copied(),
+        }
+    }
     pub(super) fn hunt_exit(&mut self) {
         if self.ai.hunt.machine.is_some() {
             self.run_nest(Nest::Hunt, |m, b| m.clear(b));

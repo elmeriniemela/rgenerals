@@ -196,9 +196,43 @@ pub enum Condition {
         team: String,
         player: Side,
     },
-    /// TEAM_SOME_HAVE_OBJECT_STATUS with IS_FIRING_WEAPON: some member fires.
-    TeamSomeFiring {
+    /// UNIT_HAS_OBJECT_STATUS (evaluateUnitHasObjectStatus).
+    NamedHasStatus {
+        unit: String,
+        status: ObjectStatus,
+    },
+    /// TEAM_SOME_HAVE_OBJECT_STATUS / TEAM_ALL_HAS_OBJECT_STATUS
+    /// (evaluateTeamHasObjectStatus): some (or every) member has the status.
+    TeamHasStatus {
         team: String,
+        status: ObjectStatus,
+        all: bool,
+    },
+    /// SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER (Player::getAttackedBy).
+    PlayerAttackedByPlayer {
+        player: Side,
+        attacker: Side,
+    },
+    /// BUILDING_ENTERED_BY_PLAYER: the container's last rider (getPlayerWhoEntered,
+    /// reset by the container's next update) belongs to the player.
+    BuildingEnteredBy {
+        unit: String,
+        player: Side,
+    },
+    /// ENEMY_SIGHTED / TYPE_SIGHTED: within the unit's vision range (2-D from its
+    /// centre), a live, visible object on the same map status that the player
+    /// controls and that has the unit's relationship `relation` (a Relationship
+    /// value) or is one of `types`.
+    Sighted {
+        unit: String,
+        player: Side,
+        relation: Option<i32>,
+        types: Option<String>,
+    },
+    /// PLAYER_ALL_BUILDFACILITIES_DESTROYED (!Player::hasAnyBuildFacility; a missing
+    /// player counts as destroyed).
+    AllBuildFacilitiesDestroyed {
+        player: Side,
     },
     /// PLAYER_BUILT_UPGRADE: consumes the player's completed-upgrade notification.
     PlayerBuiltUpgrade {
@@ -1023,9 +1057,76 @@ pub enum Action {
     NamedTimerDisplay {
         on: bool,
     },
+    /// UNIT_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) (doUnitStartSequentialScript).
+    UnitSequentialScript {
+        unit: String,
+        script: String,
+        loops: i32,
+    },
+    /// UNIT_STOP_SEQUENTIAL_SCRIPT.
+    UnitStopSequential {
+        unit: String,
+    },
+    /// SET_ATTACK_PRIORITY_KIND_OF (ScriptEngine::setPriorityKind): every template
+    /// of the KindOf gets the priority in the named set.
+    SetAttackPriorityKindOf {
+        set: String,
+        kind: String,
+        priority: i32,
+    },
+    /// NAMED_APPLY_ATTACK_PRIORITY_SET (updateNamedAttackPrioritySet).
+    NamedApplyAttackPrioritySet {
+        unit: String,
+        set: String,
+    },
+    /// TEAM_ATTACK_TEAM (doAttack, groupAttackTeam) and NAMED_ATTACK_TEAM
+    /// (doNamedAttackTeam): aiAttackTeam(CMD_FROM_SCRIPT).
+    AttackTeam {
+        attacker: String,
+        named: bool,
+        victim: String,
+    },
+    /// NAMED_TRANSFER_OWNERSHIP_PLAYER (doNamedTransferAssetsToPlayer).
+    NamedTransferOwnership {
+        unit: String,
+        player: Side,
+    },
+    /// NAMED_ENTER_NAMED (doNamedEnterNamed).
+    NamedEnterNamed {
+        unit: String,
+        target: String,
+    },
+    /// TECHTREE_MODIFY_BUILDABILITY_OBJECT (setBuildableStatusOverride).
+    ModifyBuildability {
+        template: String,
+        status: i32,
+    },
+    /// NAMED_/TEAM_SET_STEALTH_ENABLED: OBJECT_STATUS_SCRIPT_UNSTEALTHED.
+    SetStealthEnabled {
+        target: String,
+        team: bool,
+        enabled: bool,
+    },
+    /// CHOOSE_VICTIM_ALWAYS_USES_NORMAL.
+    ChooseVictimAlwaysNormal {
+        on: bool,
+    },
     Unported {
         name: String,
     },
+}
+/// The object statuses stock scripts test (ObjectStatusMaskType names).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ObjectStatus {
+    /// IS_FIRING_WEAPON (includes the turret FIRE state).
+    Firing,
+    /// IS_ATTACKING (an attack state is running).
+    Attacking,
+    /// IS_CARBOMB.
+    CarBomb,
+    /// DESTROYED: the destroy list is processed before scripts run, so a script
+    /// never sees it.
+    Destroyed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1079,11 +1180,14 @@ pub struct Counter {
     pub value: i32,
     pub timer: bool,
 }
-/// One SequentialScript on a team. Frame waits belong to wait actions no stock
-/// skirmish script uses, so a step waits for an idle team or a command-button wait.
+/// One SequentialScript on a team or a named unit (m_objectID; its `team` is then
+/// unused). Frame waits belong to wait actions no stock skirmish script uses, so a
+/// step waits for an idle team or unit or a command-button wait.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Sequential {
     pub team: u32,
+    #[serde(default)]
+    pub object: Option<u32>,
     pub script: (usize, Option<usize>, usize),
     pub loops: i32,
     /// m_currentInstruction, starting at -1.
@@ -1180,6 +1284,9 @@ pub struct Engine {
     /// `getAudioLengthMS` of each speech and sound event the scripts wait on.
     #[serde(default)]
     pub audio_lengths: Vec<(String, u32)>,
+    /// m_chooseVictimAlwaysUsesNormal (CHOOSE_VICTIM_ALWAYS_USES_NORMAL).
+    #[serde(default)]
+    pub choose_victim_always_normal: bool,
 }
 /// Where a RadarEvent action places its event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1483,7 +1590,7 @@ impl Condition {
             | Condition::TeamReachedWaypointsEnd { team, .. }
             | Condition::TeamCreated { team }
             | Condition::TeamDiscovered { team, .. }
-            | Condition::TeamSomeFiring { team }
+            | Condition::TeamHasStatus { team, .. }
             | Condition::TeamHasUnits { team }
             | Condition::TeamDestroyed { team } => Some(team),
             _ => None,
@@ -1783,7 +1890,11 @@ impl Engine {
     /// appendSequentialScript: behind the team's running chain, else a new chain.
     pub fn append_sequential(&mut self, mut s: Sequential) {
         s.current = -1;
-        match self.sequential.iter_mut().find(|c| c[0].team == s.team) {
+        let same = |c: &Sequential| match s.object {
+            Some(id) => c.object == Some(id),
+            None => c.object.is_none() && c.team == s.team,
+        };
+        match self.sequential.iter_mut().find(|c| same(&c[0])) {
             Some(chain) => chain.push(s),
             None => self.sequential.push(vec![s]),
         }

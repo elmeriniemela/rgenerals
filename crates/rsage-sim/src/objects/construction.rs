@@ -501,7 +501,7 @@ impl World {
         if !rebuild && !c.specs[builder].allowed.iter().any(|n| n == unit) {
             return None;
         }
-        if checked && !spec.buildable {
+        if checked && !self.can_build_status(player, template) {
             return None;
         }
         if !self.templates[template].is_kind_of("STRUCTURE")
@@ -666,9 +666,41 @@ impl World {
         self.new_build_task(id, site);
         Some(site)
     }
+    /// `ThingTemplate::getBuildable`: GameLogic's script override, else the template's.
+    pub(super) fn buildable_status(&self, template: usize) -> u8 {
+        let name = &self.templates[template].name;
+        self.buildable_overrides
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|o| o.1)
+            .or_else(|| {
+                self.construction
+                    .as_ref()
+                    .map(|c| c.specs[template].buildable)
+            })
+            .unwrap_or(0)
+    }
+    /// Player::canBuild's buildable status: never BSTATUS_NO, and BSTATUS_ONLY_BY_AI
+    /// only for a computer player.
+    pub(super) fn can_build_status(&self, player: u32, template: usize) -> bool {
+        let computer = self
+            .players
+            .as_ref()
+            .and_then(|p| p.player(player))
+            .is_some_and(|p| p.kind == crate::players::Kind::Computer);
+        match self.buildable_status(template) {
+            2 => false,
+            3 => computer,
+            _ => true,
+        }
+    }
     /// ProductionPrerequisite::isSatisfied for every object prerequisite: a living,
-    /// finished object of the player's for each group.
+    /// finished object of the player's for each group; BSTATUS_IGNORE_PREREQUISITES
+    /// skips them.
     pub(super) fn prerequisites_met(&self, player: u32, template: usize) -> bool {
+        if self.buildable_status(template) == 1 {
+            return true;
+        }
         let c = self.construction.as_ref().unwrap();
         let spec = &c.specs[template];
         if !spec.sciences.iter().all(|s| self.has_science(player, s)) {

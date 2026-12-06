@@ -154,7 +154,8 @@ impl World {
                     return Availability::Hidden;
                 };
                 let spec = &c.specs[thing];
-                if !spec.buildable {
+                let owner = self.object(id).map_or(0, |o| o.actor.player);
+                if !self.can_build_status(owner, thing) {
                     return Availability::Hidden;
                 }
                 let busy = button.command == "DOZER_CONSTRUCT" && self.build_task_pending(id);
@@ -344,7 +345,7 @@ impl World {
         if !self.can_build_more_of_type(player, template) {
             return CanMake::MaxedOutForPlayer;
         }
-        if !c.specs[template].buildable || !self.prerequisites_met(player, template) {
+        if !self.can_build_status(player, template) || !self.prerequisites_met(player, template) {
             return CanMake::NoPrereq;
         }
         if let Some(spec) = self

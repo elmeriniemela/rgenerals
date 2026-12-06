@@ -54,7 +54,6 @@ impl Store {
                 }
             }
         }
-        let ignore_prerequisites = matches!(t.field("Buildable"), Some(Value::Index(1)));
         let sciences: Vec<String> = t
             .prerequisites
             .iter()
@@ -65,19 +64,16 @@ impl Store {
                 _ => None,
             })
             .collect();
-        let prerequisites = if ignore_prerequisites {
-            vec![]
-        } else {
-            t.prerequisites
-                .iter()
-                .filter(|e| e.token == "Object")
-                .filter_map(|e| match &e.value {
-                    Value::Tokens(v) | Value::Strings(v) => Some(v.clone()),
-                    Value::Str(v) => Some(vec![v.clone()]),
-                    _ => None,
-                })
-                .collect()
-        };
+        let prerequisites = t
+            .prerequisites
+            .iter()
+            .filter(|e| e.token == "Object")
+            .filter_map(|e| match &e.value {
+                Value::Tokens(v) | Value::Strings(v) => Some(v.clone()),
+                Value::Str(v) => Some(vec![v.clone()]),
+                _ => None,
+            })
+            .collect();
         Ok(Spec {
             geometry: self.geometry(unit)?,
             height: self.geometry_heights(unit)?[0],
@@ -87,12 +83,11 @@ impl Store {
             energy_bonus: integer("EnergyBonus", 0),
             allowed,
             prerequisites,
-            sciences: if ignore_prerequisites {
-                vec![]
-            } else {
-                sciences
+            sciences,
+            buildable: match t.field("Buildable") {
+                Some(Value::Index(i)) => *i as u8,
+                _ => 0,
             },
-            buildable: !matches!(t.field("Buildable"), Some(Value::Index(2 | 3))),
             // ThingTemplate::parseMaxSimultaneous and getMaxSimultaneousOfType.
             maximum: match t.field("MaxSimultaneousOfType") {
                 Some(v)

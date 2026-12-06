@@ -143,10 +143,9 @@ impl World {
         let parking = matches!(spec.exit, prod::Exit::Parking(_));
         let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
         // canMakeUnit: player cap, command set + canBuild, queue room, money.
-        let u = &c.specs[template];
         if !self.can_build_more_of_type(player, template)
             || !c.specs[ptemplate].allowed.iter().any(|n| n == unit)
-            || !u.buildable
+            || !self.can_build_status(player, template)
             || !self.prerequisites_met(player, template)
             || system.queues[&producer].entries.len() >= spec.max_queue as usize
             || self.build_cost(player, template) > c.report.players[&player].money

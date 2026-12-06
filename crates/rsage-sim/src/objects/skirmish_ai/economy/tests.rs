@@ -106,7 +106,7 @@ fn world() -> World {
         energy_bonus: 0,
         allowed: vec!["builder".into()],
         prerequisites: vec![],
-        buildable: true,
+        buildable: 0,
         maximum: 0,
         link: None,
         exit_width: 0.0,

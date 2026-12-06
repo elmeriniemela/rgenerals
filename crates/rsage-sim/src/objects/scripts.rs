@@ -334,6 +334,54 @@ impl World {
                 .any(|&c| shroud.status(player, c) == crate::shroud::Status::Clear)
         })
     }
+    /// ContainModuleInterface::getPlayerWhoEntered as this script pass sees it.
+    pub(super) fn player_who_entered(&self, o: &Object) -> Option<u32> {
+        let (player, pass) = o.contain.as_ref()?.entered?;
+        (pass == self.tick).then_some(player)
+    }
+    /// evaluateEnemySighted / evaluateTypeSighted: another object within `o`'s vision
+    /// range (2-D from centres) that is alive, not stealthed unless detected or
+    /// disguised, on the same map status, controlled by `player`, and either in
+    /// `relation` to `o` (ENEMIES 0, NEUTRAL 1, ALLIES 2) or of one of `types`.
+    fn sighted(
+        &self,
+        o: &Object,
+        player: u32,
+        relation: Option<i32>,
+        types: Option<&[String]>,
+    ) -> bool {
+        use crate::players::Relationship;
+        let range = self.templates[o.template].vision_range * o.sight_scalar;
+        let off = self.off_map(o.position);
+        self.objects().any(|them| {
+            if them.actor.id == o.actor.id
+                || them.actor.player != player
+                || World::effectively_dead(them)
+                || self.off_map(them.position) != off
+                || (them.stealthed && self.tick >= them.detected_until && them.disguise.is_none())
+            {
+                return false;
+            }
+            let d = rsage_compat::numeric::hypot(
+                them.position[0] - o.position[0],
+                them.position[1] - o.position[1],
+            );
+            if d > range {
+                return false;
+            }
+            if let Some(relation) = relation {
+                let want = match relation {
+                    0 => Relationship::Enemies,
+                    1 => Relationship::Neutral,
+                    _ => Relationship::Allies,
+                };
+                if self.team_relationship(o, them) != want {
+                    return false;
+                }
+            }
+            types.is_none_or(|t| t.contains(&self.templates[them.template].name))
+        })
+    }
     /// `getCompletedWaypoint` carries one of the path's labels (case-sensitive).
     fn reached_path_end(&self, o: &Object, path: &str) -> bool {
         o.ai.as_ref()
@@ -657,7 +705,44 @@ impl World {
                 }
                 _ => false,
             },
-            Condition::TeamSomeFiring { team } => this.team_some_firing(engine, team),
+            Condition::NamedHasStatus { unit, status } => this
+                .unit_named(unit)
+                .is_some_and(|o| this.has_status(o, *status)),
+            Condition::TeamHasStatus { team, status, all } => {
+                this.team_has_status(engine, team, *status, *all)
+            }
+            Condition::PlayerAttackedByPlayer {
+                player: side,
+                attacker,
+            } => player(side)
+                .zip(player(attacker))
+                .is_some_and(|pair| this.attacked_by.contains(&pair)),
+            Condition::BuildingEnteredBy { unit, player: side } => {
+                let entered = this
+                    .unit_named(unit)
+                    .and_then(|o| this.player_who_entered(o));
+                entered.is_some_and(|p| Some(p) == player(side))
+            }
+            Condition::Sighted {
+                unit,
+                player: side,
+                relation,
+                types,
+            } => {
+                let types = types.as_ref().map(|t| engine.types(t));
+                player(side)
+                    .zip(this.unit_named(unit))
+                    .is_some_and(|(p, o)| this.sighted(o, p, *relation, types.as_deref()))
+            }
+            Condition::AllBuildFacilitiesDestroyed { player: side } => match player(side) {
+                Some(p) => !this.objects().any(|o| {
+                    o.team
+                        .zip(registry)
+                        .is_some_and(|(t, r)| r.teams[t].owner == p)
+                        && this.is_build_facility(o.template)
+                }),
+                None => true,
+            },
             Condition::False => false,
             Condition::Flag { flag, value } => *engine.flag(flag) == *value,
             Condition::Counter {
@@ -1885,6 +1970,63 @@ impl World {
                         }
                     }
                 }
+                Action::UnitSequentialScript {
+                    unit,
+                    script,
+                    loops,
+                } => self.unit_start_sequential(engine, unit, script, *loops),
+                Action::UnitStopSequential { unit } => self.unit_stop_sequential(engine, unit),
+                Action::SetAttackPriorityKindOf {
+                    set,
+                    kind,
+                    priority,
+                } => self.set_attack_priority_kind(set, kind, *priority),
+                Action::NamedApplyAttackPrioritySet { unit, set } => {
+                    self.named_apply_attack_priority_set(unit, set)
+                }
+                Action::AttackTeam {
+                    attacker,
+                    named,
+                    victim,
+                } => self.attack_team_order(engine, attacker, *named, victim),
+                Action::NamedTransferOwnership { unit, player: side } => {
+                    let id = self.unit_named(unit).map(|o| o.actor.id);
+                    if let (Some(id), Some(p)) = (id, self.script_player(current, side)) {
+                        self.named_transfer(id, p);
+                    }
+                }
+                Action::NamedEnterNamed { unit, target } => {
+                    let target = self.unit_named(target).map(|o| o.actor.id);
+                    if let Some(target) = target
+                        && let Some(id) = self.script_unit_normal(unit)
+                    {
+                        self.group_enter(&[id], target);
+                    }
+                }
+                Action::ModifyBuildability { template, status } => {
+                    if self.template_index(template).is_some() {
+                        self.buildable_overrides.retain(|(t, _)| t != template);
+                        self.buildable_overrides
+                            .push((template.clone(), (*status).clamp(0, 3) as u8));
+                    }
+                }
+                Action::SetStealthEnabled {
+                    target,
+                    team,
+                    enabled,
+                } => {
+                    let ids = if *team {
+                        self.script_team(engine, target)
+                            .map_or(vec![], |i| self.team_members(i))
+                    } else {
+                        self.unit_named(target).map_or(vec![], |o| vec![o.actor.id])
+                    };
+                    for id in ids {
+                        let index = self.index(id).unwrap();
+                        self.objects[index].as_mut().unwrap().script_unstealthed = !*enabled;
+                    }
+                }
+                Action::ChooseVictimAlwaysNormal { on } => engine.choose_victim_always_normal = *on,
                 Action::Unported { name } => self.script_boundary(engine, "action", name),
             }
         }

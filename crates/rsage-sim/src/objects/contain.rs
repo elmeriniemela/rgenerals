@@ -151,6 +151,12 @@ pub struct ContainState {
     /// m_originalTeam, recorded with `original_player`.
     pub original_team: Option<usize>,
     pub original_instance: Option<u32>,
+    /// m_playerEnteredMask: the last rider's player and the one script pass that
+    /// sees it. OpenContain::update clears the mask every frame, so an entry during
+    /// the scripts shows to the rest of that pass, one during the object updates to
+    /// the next frame's.
+    #[serde(default)]
+    pub entered: Option<(u32, u32)>,
 }
 
 impl World {
@@ -869,6 +875,11 @@ impl World {
             });
         state.riders.push(rider);
         state.extra_slots += slots - 1;
+        let player = self.objects[ri].as_ref().unwrap().actor.player;
+        let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+        // The engine is out of the world while scripts run.
+        let pass = self.tick + u32::from(self.scripts.is_some());
+        state.entered = Some((player, pass));
         self.update_loaded_condition(ci);
         let enclosing = self.enclosing_container_for(container, rider);
         // addOrRemoveObjFromWorld(rider, false): out of the partition and the

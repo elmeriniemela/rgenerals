@@ -31,7 +31,8 @@ pub struct Spec {
     /// `Science` prerequisites (`ProductionPrerequisite`): all needed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sciences: Vec<String>,
-    pub buildable: bool,
+    /// `Buildable` (BuildableStatus): 0 Yes, 1 Ignore_Prerequisites, 2 No, 3 Only_By_AI.
+    pub buildable: u8,
     /// `getMaxSimultaneousOfType`: `MaxSimultaneousOfType`, or the lobby's superweapon
     /// restriction for `DeterminedBySuperweaponRestriction` (0 is unlimited).
     pub maximum: u32,

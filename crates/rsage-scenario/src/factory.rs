@@ -3008,6 +3008,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported FenceXOffset".into())),
         },
+        vision_range: thing
+            .field("VisionRange")
+            .and_then(Value::real)
+            .unwrap_or(0.0),
         experience: experience(thing)?,
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),

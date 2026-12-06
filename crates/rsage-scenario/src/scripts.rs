@@ -5,7 +5,7 @@
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
 use rsage_sim::scripts::{
     Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, MapChange,
-    NamedAreaTest, Outcome, Script, Setting, TeamAreaTest, UiRequest,
+    NamedAreaTest, ObjectStatus, Outcome, Script, Setting, TeamAreaTest, UiRequest,
 };
 
 /// Scripts.h THIS_TEAM.
@@ -272,10 +272,46 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
                 _ => Condition::False,
             }
         }
-        // The only object status stock scripts test.
-        "TEAM_SOME_HAVE_OBJECT_STATUS" if s(1) == "IS_FIRING_WEAPON" => {
-            Condition::TeamSomeFiring { team: s(0) }
+        // The object statuses stock scripts test.
+        "TEAM_SOME_HAVE_OBJECT_STATUS" | "TEAM_ALL_HAS_OBJECT_STATUS"
+            if object_status(&s(1)).is_some() =>
+        {
+            Condition::TeamHasStatus {
+                team: s(0),
+                status: object_status(&s(1)).unwrap(),
+                all: CONDITIONS[c.kind].value == "TEAM_ALL_HAS_OBJECT_STATUS",
+            }
         }
+        "UNIT_HAS_OBJECT_STATUS" if object_status(&s(1)).is_some() => Condition::NamedHasStatus {
+            unit: s(0),
+            status: object_status(&s(1)).unwrap(),
+        },
+        "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER" => Condition::PlayerAttackedByPlayer {
+            player: s(0),
+            attacker: s(1),
+        },
+        "BUILDING_ENTERED_BY_PLAYER" => Condition::BuildingEnteredBy {
+            unit: s(1),
+            player: s(0),
+        },
+        // Fewer than three parameters evaluate false.
+        "ENEMY_SIGHTED" if c.parameters.len() >= 3 => Condition::Sighted {
+            unit: s(0),
+            player: s(2),
+            relation: Some(int(1)),
+            types: None,
+        },
+        "TYPE_SIGHTED" => Condition::Sighted {
+            unit: s(0),
+            player: s(2),
+            relation: None,
+            types: Some(s(1)),
+        },
+        "PLAYER_ALL_BUILDFACILITIES_DESTROYED" => {
+            Condition::AllBuildFacilitiesDestroyed { player: s(0) }
+        }
+        // evaluatePlayerDestroyedNOrMoreBuildings is unimplemented: always false.
+        "PLAYER_DESTROYED_N_BUILDINGS_PLAYER" | "ENEMY_SIGHTED" => Condition::False,
         "PLAYER_BUILT_UPGRADE" => Condition::PlayerBuiltUpgrade {
             player: s(0),
             upgrade: s(1),
@@ -345,6 +381,16 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
     }
 }
 
+/// The ObjectStatusMaskType names stock scripts test.
+fn object_status(name: &str) -> Option<ObjectStatus> {
+    match name {
+        "IS_FIRING_WEAPON" => Some(ObjectStatus::Firing),
+        "IS_ATTACKING" => Some(ObjectStatus::Attacking),
+        "IS_CARBOMB" => Some(ObjectStatus::CarBomb),
+        "DESTROYED" => Some(ObjectStatus::Destroyed),
+        _ => None,
+    }
+}
 fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
     let s = |i: usize| string(&a.parameters[i], qualify);
     let int = |i: usize| a.parameters[i].int;
@@ -402,6 +448,58 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             script: s(1),
             loops: int(2) - 1,
         },
+        "UNIT_EXECUTE_SEQUENTIAL_SCRIPT" => Action::UnitSequentialScript {
+            unit: s(0),
+            script: s(1),
+            loops: 0,
+        },
+        "UNIT_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING" => Action::UnitSequentialScript {
+            unit: s(0),
+            script: s(1),
+            loops: int(2) - 1,
+        },
+        "UNIT_STOP_SEQUENTIAL_SCRIPT" => Action::UnitStopSequential { unit: s(0) },
+        "SET_ATTACK_PRIORITY_KIND_OF" => {
+            let kinds = rsage_assets::data::table::names("KindOfMaskType::s_bitNameList");
+            match usize::try_from(int(1))
+                .ok()
+                .and_then(|k| kinds.and_then(|n| n.get(k)))
+            {
+                Some(kind) => Action::SetAttackPriorityKindOf {
+                    set: s(0),
+                    kind: (*kind).into(),
+                    priority: int(2),
+                },
+                None => Action::NoOp,
+            }
+        }
+        "NAMED_APPLY_ATTACK_PRIORITY_SET" => Action::NamedApplyAttackPrioritySet {
+            unit: s(0),
+            set: s(1),
+        },
+        "TEAM_ATTACK_TEAM" | "NAMED_ATTACK_TEAM" => Action::AttackTeam {
+            attacker: s(0),
+            named: name == "NAMED_ATTACK_TEAM",
+            victim: s(1),
+        },
+        "NAMED_TRANSFER_OWNERSHIP_PLAYER" => Action::NamedTransferOwnership {
+            unit: s(0),
+            player: s(1),
+        },
+        "NAMED_ENTER_NAMED" => Action::NamedEnterNamed {
+            unit: s(0),
+            target: s(1),
+        },
+        "TECHTREE_MODIFY_BUILDABILITY_OBJECT" => Action::ModifyBuildability {
+            template: s(0),
+            status: int(1),
+        },
+        "NAMED_SET_STEALTH_ENABLED" | "TEAM_SET_STEALTH_ENABLED" => Action::SetStealthEnabled {
+            target: s(0),
+            team: name == "TEAM_SET_STEALTH_ENABLED",
+            enabled: int(1) != 0,
+        },
+        "CHOOSE_VICTIM_ALWAYS_USES_NORMAL" => Action::ChooseVictimAlwaysNormal { on: int(0) != 0 },
         "TEAM_LOAD_TRANSPORTS" => Action::TeamLoadTransports { team: s(0) },
         "SKIRMISH_MOVE_TO_APPROACH_PATH" => Action::MoveToApproachPath {
             team: s(0),
@@ -1634,6 +1732,23 @@ mod tests {
             "HAS_FINISHED_AUDIO",
             "NAMED_DISCOVERED",
             "TEAM_DISCOVERED",
+            "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER",
+            "TEAM_SOME_HAVE_OBJECT_STATUS",
+            "TEAM_ALL_HAS_OBJECT_STATUS",
+            "UNIT_HAS_OBJECT_STATUS",
+            "UNIT_EXECUTE_SEQUENTIAL_SCRIPT",
+            "SET_ATTACK_PRIORITY_KIND_OF",
+            "BUILDING_ENTERED_BY_PLAYER",
+            "TYPE_SIGHTED",
+            "ENEMY_SIGHTED",
+            "TEAM_ATTACK_TEAM",
+            "NAMED_TRANSFER_OWNERSHIP_PLAYER",
+            "NAMED_ENTER_NAMED",
+            "TECHTREE_MODIFY_BUILDABILITY_OBJECT",
+            "NAMED_ATTACK_TEAM",
+            "PLAYER_ALL_BUILDFACILITIES_DESTROYED",
+            "NAMED_SET_STEALTH_ENABLED",
+            "PLAYER_DESTROYED_N_BUILDINGS_PLAYER",
         ];
         let Some(profile) = profile::local() else {
             return;
