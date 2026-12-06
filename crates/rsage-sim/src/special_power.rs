@@ -88,6 +88,9 @@ pub enum Kind {
     /// `SpecialAbility`: the object's SpecialAbilityUpdate (or Particle Cannon,
     /// Spectre deployment) carries out the power.
     SpecialAbility,
+    /// `BaikonurLaunchPower`: the launch opens the gantry door; fired at a location,
+    /// it creates the DetonationObject there on the launcher's team.
+    BaikonurLaunch { detonation: String },
     /// A module type that is not ported.
     Unported { name: String },
 }

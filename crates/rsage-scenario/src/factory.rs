@@ -1024,6 +1024,7 @@ const DELEGATED: &[&str] = &[
     "FireWeaponPower",
     "CashHackSpecialPower",
     "CashBountyPower",
+    "BaikonurLaunchPower",
     "SpecialAbility",
     "SpecialPowerCreate",
     "DefaultProductionExitUpdate",

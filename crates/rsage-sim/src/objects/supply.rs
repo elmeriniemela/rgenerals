@@ -193,6 +193,9 @@ impl World {
         if let Some(flag) = self.launcher_door(id).and_then(launcher::Door::flag) {
             flags.push(flag);
         }
+        if o.conditions.launch_door_open {
+            flags.push("DOOR_1_OPENING");
+        }
         if let Some(flag) = o
             .checkpoint
             .as_ref()

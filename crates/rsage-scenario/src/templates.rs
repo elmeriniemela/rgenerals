@@ -952,6 +952,10 @@ impl Store {
                 "FireWeaponPower" => rsage_sim::special_power::Kind::FireWeapon {
                     max_shots: crate::factory::uint(fields, "MaxShotsToFire", 1) as i32,
                 },
+                "BaikonurLaunchPower" => rsage_sim::special_power::Kind::BaikonurLaunch {
+                    detonation: crate::ocl::text_field(fields, "DetonationObject")
+                        .unwrap_or_default(),
+                },
                 "CashBountyPower" => rsage_sim::special_power::Kind::CashBounty {
                     bounty: crate::factory::real(fields, "Bounty", 0.0),
                 },

@@ -621,6 +621,36 @@ impl World {
                     self.cash_hack(id, slot, power, victim, amount);
                 }
             }
+            Some(Kind::BaikonurLaunch { detonation }) => {
+                // BaikonurLaunchPower::doSpecialPower opens the door; at a location
+                // the detonation object is made on the launcher's team.
+                let location = match target {
+                    Target::At(p, _) => Some(p),
+                    Target::Object(t) => self.object(t).map(|o| o.position),
+                    Target::None => None,
+                };
+                self.trigger_special_power(id, slot, power, location);
+                match target {
+                    Target::None => {
+                        let index = self.index(id).unwrap();
+                        self.objects[index]
+                            .as_mut()
+                            .unwrap()
+                            .conditions
+                            .launch_door_open = true;
+                    }
+                    Target::At(p, _) if self.template_index(detonation).is_some() => {
+                        let team = self.object(id).unwrap().team_instance;
+                        if let Some(d) = self.new_payload_object(detonation, player, p, 0.0)
+                            && let Some(team) = team
+                            && self.teams.is_some()
+                        {
+                            self.assign_team_instance(d, team);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             _ => self.boundary(id, "special power: module kind not ported"),
         }
     }
@@ -1037,5 +1067,90 @@ impl World {
             scatter: false,
             stealth: false,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived BaikonurLaunchPower: fired without a target it opens the
+    /// gantry door (DOOR_1_OPENING); fired at a location it creates the
+    /// DetonationObject there.
+    #[test]
+    fn baikonur_launch_opens_the_door_and_detonates_at_the_location() {
+        let templates = vec![
+            ThingTemplate {
+                name: "Gantry".into(),
+                kind_of: vec!["STRUCTURE".into()],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Detonation".into(),
+                ..Default::default()
+            },
+        ];
+        let s = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 1,
+            tick_limit: 10,
+            objects: vec![Setup {
+                id: Some(1),
+                player: 2,
+                unit: "Gantry".into(),
+                position: [20.0, 20.0, 0.0],
+                angle: 0.0,
+                aim_inputs: AimInputs {
+                    relative_angle: 0.0,
+                    aim_delta: 0.0,
+                    preventing_aim: false,
+                },
+                module_tags: None,
+                team: None,
+            }],
+            ..Default::default()
+        };
+        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        w.terrain = Some(terrain.clone());
+        let water = crate::pathfinding::Water::new(vec![]).unwrap();
+        let grid = crate::pathfinding::GroundGrid::new(terrain, water).unwrap();
+        w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
+        w.retained.move_specs = vec![None; 2].into();
+        let geometry = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        w.enable_partition(40.0, &[geometry; 2]).unwrap();
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "name": "Launch", "reload": 0, "shared": false, "science": null
+        }))
+        .unwrap();
+        let spec = Spec {
+            modules: vec![("Launch".into(), false)],
+            create: false,
+            kinds: vec![Kind::BaikonurLaunch {
+                detonation: "Detonation".into(),
+            }],
+            script_only: vec![false],
+        };
+        w.enable_special_powers(vec![template], vec![spec, Spec::default()], None)
+            .unwrap();
+        w.do_special_power(1, "Launch", Target::None, true);
+        assert!(w.object(1).unwrap().conditions.launch_door_open);
+        w.do_special_power(1, "Launch", Target::At([60.0, 70.0, 0.0], 0.0), true);
+        let rocket = w
+            .objects()
+            .find(|o| w.templates[o.template].name == "Detonation")
+            .expect("the detonation object");
+        assert_eq!([rocket.position[0], rocket.position[1]], [60.0, 70.0]);
+        assert_eq!(rocket.actor.player, 2);
     }
 }

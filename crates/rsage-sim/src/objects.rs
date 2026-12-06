@@ -1644,6 +1644,9 @@ pub struct Conditions {
     /// DeliveringState opens the payload doors; its onExit closes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_door_open: Option<bool>,
+    /// BaikonurLaunchPower's DOOR_1_OPENING, never cleared.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub launch_door_open: bool,
     /// TransportContain's first/last rider transitions (not generic OpenContain).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loaded: bool,
@@ -5630,7 +5633,7 @@ impl World {
         })
     }
     /// add/removeObjectFromPathfindMap's footprint part; unported kinds are boundaries.
-    fn classify_footprint(&mut self, index: usize, insert: bool) {
+    pub(super) fn classify_footprint(&mut self, index: usize, insert: bool) {
         let Some(fp) = self.footprint(index) else {
             return;
         };

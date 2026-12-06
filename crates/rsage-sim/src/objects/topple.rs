@@ -129,7 +129,8 @@ impl World {
                 rsage_compat::numeric::cos(topple_angle),
                 rsage_compat::numeric::sin(topple_angle),
             ];
-            self.boundary(id, "topple: left-or-right pathfind removal not ported");
+            // Out of the pathfinder now, before the topple moves it.
+            self.classify_footprint(index, false);
         }
         let desired = angle_closest_to(topple_angle + PI / 2.0, topple_angle - PI / 2.0, current);
         let steps =

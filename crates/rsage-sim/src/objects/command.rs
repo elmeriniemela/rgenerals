@@ -782,7 +782,107 @@ impl World {
                     true,
                 );
             }
-            _ => self.boundary(id, "command button at object: kind not ported"),
+            ("COMBATDROP", _) => {
+                let Some(position) = self.object(target).map(|t| t.position) else {
+                    return;
+                };
+                self.command(
+                    id,
+                    CommandSource::Script,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.combat_drop(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            Some(target),
+                            position,
+                            CommandSource::Script,
+                        )
+                    },
+                );
+            }
+            ("STOP", _) => self.script_button_stop(id),
+            // An object-target weapon button (isValidObjectTarget: the button's
+            // relationship options) attacks the object, or with
+            // ATTACK_OBJECTS_POSITION its position, with the slot locked temporarily.
+            ("FIRE_WEAPON", _) => {
+                let Some(index) = self.index(id) else { return };
+                if self.objects[index].as_ref().unwrap().ai.is_none()
+                    || !super::button_hunt::NEED_OBJECT_TARGET
+                        .iter()
+                        .any(|o| button.has_option(o))
+                {
+                    return;
+                }
+                let (Some(me), Some(victim)) = (self.object(id), self.object(target)) else {
+                    return;
+                };
+                use crate::players::Relationship;
+                let valid = match self.team_relationship(me, victim) {
+                    Relationship::Enemies => button.has_option("NEED_TARGET_ENEMY_OBJECT"),
+                    Relationship::Neutral => button.has_option("NEED_TARGET_NEUTRAL_OBJECT"),
+                    Relationship::Allies => button.has_option("NEED_TARGET_ALLY_OBJECT"),
+                };
+                if !valid {
+                    return;
+                }
+                let position = victim.position;
+                self.set_weapon_lock(index, button.weapon_slot, false);
+                if button.has_option("ATTACK_OBJECTS_POSITION") {
+                    self.attack_position_order(id, position, CommandSource::Script);
+                } else {
+                    self.attack_object_from(id, target, false, CommandSource::Script);
+                }
+                self.set_max_shots_for_group(&[id], button.max_shots);
+            }
+            ("HIJACK_VEHICLE" | "CONVERT_TO_CARBOMB" | "SABOTAGE_BUILDING", _) => {
+                let o = self.object(id).unwrap();
+                if o.ai.is_none() {
+                    return;
+                }
+                let mobile = self.is_mobile(o);
+                self.command(
+                    id,
+                    CommandSource::Script,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.enter_object(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            target,
+                            mobile,
+                            CommandSource::Script,
+                        )
+                    },
+                );
+            }
+            // Every other kind is "not implemented. Doing nothing." in the original.
+            _ => {}
+        }
+    }
+    /// GUI_COMMAND_STOP: aiIdle(CMD_FROM_SCRIPT).
+    fn script_button_stop(&mut self, id: u32) {
+        if self.object(id).is_some_and(|o| o.ai.is_some()) {
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.idle(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        false,
+                        false,
+                        CommandSource::Script,
+                    )
+                },
+            );
         }
     }
     /// `Object::doCommandButton` with CMD_FROM_SCRIPT for the button kinds that have no
@@ -820,7 +920,24 @@ impl World {
                 self.choose_battle_plan(id, power, button.option());
                 self.do_special_power(id, power, crate::special_power::Target::None, true);
             }
-            _ => self.boundary(id, "command button: kind not ported"),
+            "STOP" => self.script_button_stop(id),
+            "SWITCH_WEAPON" => {
+                let index = self.index(id).unwrap();
+                self.set_weapon_lock(index, button.weapon_slot, true);
+            }
+            // A weapon button without a target position: aiAttackPosition(NULL)
+            // dereferences the missing position in the original.
+            "FIRE_WEAPON"
+                if self.object(id).unwrap().ai.is_some()
+                    && !super::button_hunt::NEED_OBJECT_TARGET
+                        .iter()
+                        .any(|o| button.has_option(o))
+                    && !button.has_option("NEED_TARGET_POS") =>
+            {
+                self.boundary(id, "command button: a weapon fired at no position");
+            }
+            // Every other kind is "not implemented. Doing nothing." in the original.
+            _ => {}
         }
     }
     /// doSetWarehouseValue: the named warehouse stores ceil(cash / box value) boxes.

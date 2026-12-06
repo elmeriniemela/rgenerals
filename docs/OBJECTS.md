@@ -503,8 +503,9 @@ speed accelerating by `InitialAccelPercent` while turning its yaw across the fal
 direction, bounces back at `BounceVelocityPercent` at the angular limit (just short of 90
 degrees) until the rebound is below 0.01, then dies TOPPLED (unresistable, sourceless:
 its SlowDeathBehavior sinks and removes it). The tilt is simulated but drawn yaw-only.
-Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ToppleLeftOrRightOnly`'s
-pathfind removal (a boundary; no stock tree sets it), `ReorientToppledRubble`, the FX,
+`ToppleLeftOrRightOnly` (campaign fences) topples only to whichever side of the
+object's facing is closer, and leaves the pathfinder at once, before it moves.
+Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ReorientToppledRubble`, the FX,
 sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
 `NeutronMissileSlowDeathUpdate`, `TensileFormationUpdate`).
 

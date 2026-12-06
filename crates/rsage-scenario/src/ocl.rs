@@ -116,6 +116,9 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
     })
 }
 
+pub(crate) fn text_field(fields: &[Entry], token: &str) -> Option<String> {
+    text(fields, token)
+}
 fn text(fields: &[Entry], token: &str) -> Option<String> {
     match last(fields, token)? {
         Value::Str(s) => Some(s.clone()),

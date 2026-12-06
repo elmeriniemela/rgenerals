@@ -372,11 +372,13 @@ pub fn skirmish(
     }
 
     // PlayerList::newGame: the neutral player, then each named side in order.
+    // Player::init(NULL) for a faction without a PlayerTemplate (an obsolete map,
+    // only a debug assertion in the original): no side.
     let side_of = |faction: &str| -> Result<String> {
         if faction.is_empty() {
             return Ok(String::new());
         }
-        store.player_side(faction)
+        Ok(store.player_side(faction).unwrap_or_default())
     };
     let mut players = vec![Player {
         id: neutral_id,

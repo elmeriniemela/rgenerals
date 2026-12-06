@@ -536,8 +536,15 @@ sells the member, `HACK_INTERNET` starts the hack, and `SPECIAL_POWER` runs
 `Object::doSpecialPower` forced by the script: canUseSpecialPower's science check and
 readiness are skipped, a paused module still ignores it, the button's OPTION_ONE..THREE
 reach BattlePlanUpdate and members without the power do nothing. A member disabled by
-low power ignores the button. The other kinds (weapon switch, fire weapon, stop) record
-a boundary note. In the playable skirmish the default team presses Hold the Line at
+low power ignores the button. `STOP` idles the member's AI and `SWITCH_WEAPON` locks
+the button's slot permanently. A `FIRE_WEAPON` without a target dereferences a missing
+position in the original, so it records a boundary note. At an object
+(`doCommandButtonAtObject`), `COMBATDROP` combat-drops onto the object at its
+position. `STOP` idles. `FIRE_WEAPON` needs an object-target button whose relationship
+options accept the object; it locks the slot temporarily and attacks the object (its
+position with ATTACK_OBJECTS_POSITION) with MaxShotsToFire. The hijack, car bomb and
+sabotage buttons enter the object. Every other kind, such as
+EXECUTE_RAILED_TRANSPORT, does nothing, as in the original. In the playable skirmish the default team presses Hold the Line at
 frame 21773; an installed test runs the script on a Strategy Center.
 TEAM_HUNT_WITH_COMMAND_BUTTON (`doTeamHuntWithCommandButton`) takes object-target
 special powers, weapon and enter buttons. Each member with an AI whose current

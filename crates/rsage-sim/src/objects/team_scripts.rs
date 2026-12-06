@@ -3014,6 +3014,36 @@ mod tests {
         assert_eq!(counter(&w), 1);
     }
 
+    /// Source-derived Object::doCommandButton(AtObject) from a script: STOP idles the
+    /// member, and the kinds the original leaves unimplemented do nothing.
+    #[test]
+    fn script_command_buttons_stop_and_ignore_unimplemented_kinds() {
+        let mut w = world(vec![], &[]);
+        let button = |command: &str| crate::command::Button {
+            name: "b".into(),
+            command: command.into(),
+            upgrade: None,
+            object: None,
+            special_power: None,
+            options: vec![],
+            sciences: vec![],
+            weapon_slot: 0,
+            max_shots: 1,
+        };
+        set_state(&mut w, true);
+        let state = |w: &World| w.object(1).unwrap().ai.as_ref().unwrap().state();
+        assert_ne!(state(&w), Some(crate::ai::AI_IDLE));
+        w.do_command_button(1, &button("STOP"));
+        assert_eq!(state(&w), Some(crate::ai::AI_IDLE));
+        set_state(&mut w, true);
+        w.do_command_button_at_object(1, &button("STOP"), 3);
+        assert_eq!(state(&w), Some(crate::ai::AI_IDLE));
+        let notes = w.boundaries().len();
+        w.do_command_button(1, &button("EXECUTE_RAILED_TRANSPORT"));
+        w.do_command_button_at_object(1, &button("EVACUATE"), 3);
+        assert_eq!(w.boundaries().len(), notes);
+    }
+
     /// Source-derived Team::updateState's enemy-sighted and all-clear scripts (run
     /// when a living member's sight of an enemy changes) and
     /// Team::notifyTeamOfObjectDeath's unit-destroyed script (at once outside the

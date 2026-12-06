@@ -4,10 +4,8 @@ Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-t
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
 The shell starts Zero Hour campaign missions (milestone 8), but the missions reach
 unported boundaries within their first 30 seconds (`rsage sim run` with `--notes` on
-each Campaign.ini map as a `map_sides` scenario): BaikonurLaunchPower,
-FlightDeckBehavior, the RailedTransport modules, several special power and command
-button kinds, the toppled-tree pathfind removal and the training map's
-FactionAmericaSpecialForces. Port them from the original modules,
+each Campaign.ini map as a `map_sides` scenario): FlightDeckBehavior (the aircraft
+carriers of GLA03 and USA02) and the RailedTransport modules (GLA04). Port them from the original modules,
 most-reached first, then play further into the missions for the next ones.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
