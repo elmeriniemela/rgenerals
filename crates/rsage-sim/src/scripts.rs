@@ -482,11 +482,13 @@ pub enum Action {
         team: String,
         radius: f32,
     },
-    /// SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL: a sequential step that holds
-    /// until every team member the button applies to has it ready.
+    /// SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL and _PARTIAL: a sequential step
+    /// that holds until every (`all`) or any team member the button applies to has
+    /// it ready.
     WaitForCommandButtonAll {
         team: String,
         button: String,
+        all: bool,
     },
     /// AI_PLAYER_BUILD_TYPE_NEAREST_TEAM: AIPlayer::buildSpecificBuildingNearestTeam.
     BuildNearestTeam {
@@ -823,10 +825,86 @@ pub enum Action {
         team: String,
         state: String,
     },
-    /// NAMED_FACE_WAYPOINT (doNamedFaceWaypoint).
-    NamedFaceWaypoint {
+    /// NAMED_FACE_NAMED, NAMED_FACE_WAYPOINT, TEAM_FACE_NAMED and TEAM_FACE_WAYPOINT
+    /// (doNamedFace*, doTeamFace*): the unit or each team member with an AI turns
+    /// to the named object or the waypoint (`waypoint`).
+    Face {
+        who: String,
+        team: bool,
+        at: String,
+        waypoint: bool,
+    },
+    /// NAMED_STOP/START_SPECIAL_POWER_COUNTDOWN (SpecialPowerModule::pauseCountdown).
+    NamedPauseSpecialPower {
         unit: String,
-        waypoint: String,
+        power: String,
+        pause: bool,
+    },
+    /// ADD_TO_MSEC_TIMER and SUB_FROM_MSEC_TIMER (ScriptEngine::adjustTimer):
+    /// seconds as frames, rounded up, added to or (`add` false) taken from the
+    /// counter.
+    AdjustSecondsTimer {
+        counter: String,
+        seconds: f32,
+        add: bool,
+    },
+    /// UNIT_IDLE_FOR_FRAMECOUNT (doUnitIdleForFramecount): the unit idles and its
+    /// sequential script waits.
+    UnitIdleForFrames {
+        unit: String,
+        frames: i32,
+    },
+    /// TEAM_GUARD_OBJECT (groupGuardObject, GUARDMODE_NORMAL).
+    TeamGuardObject {
+        team: String,
+        unit: String,
+    },
+    /// SET_BASE_CONSTRUCTION_SPEED (AIPlayer::setTeamDelaySeconds).
+    TeamDelaySeconds {
+        player: Side,
+        seconds: i32,
+    },
+    /// NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH
+    /// (Object::doCommandButtonUsingWaypoints from the path's closest waypoint).
+    NamedUseCommandButtonOnPath {
+        unit: String,
+        ability: String,
+        path: String,
+    },
+    /// NAMED_EXIT_BUILDING and TEAM_EXIT_ALL_BUILDINGS (aiExit of what holds the
+    /// unit or each team member).
+    ExitBuilding {
+        who: String,
+        team: bool,
+    },
+    /// PLAYER_EXIT_ALL_BUILDINGS (Player::ungarrisonAllUnits).
+    PlayerExitAllBuildings {
+        player: Side,
+    },
+    /// NAMED_GUARD (doNamedGuard): guard where the unit stands.
+    NamedGuard {
+        unit: String,
+    },
+    /// SET_DEFAULT_ATTACK_PRIORITY (ScriptEngine::setPriorityDefault).
+    SetDefaultAttackPriority {
+        set: String,
+        priority: i32,
+    },
+    /// NAMED_FIRE_SPECIAL_POWER_AT_NAMED (doSpecialPowerAtObject, fired by script).
+    NamedFireSpecialPowerAtNamed {
+        unit: String,
+        power: String,
+        target: String,
+    },
+    /// PLAYER_PURCHASE_SCIENCE (Player::attemptToPurchaseScience).
+    PlayerPurchaseScience {
+        player: Side,
+        science: String,
+    },
+    /// TEAM_GUARD_SUPPLY_CENTER (AIPlayer::guardSupplyCenter).
+    TeamGuardSupplyCenter {
+        team: String,
+        supplies: i32,
     },
     /// NAMED_GARRISON_SPECIFIC_BUILDING (doUnitGarrisonSpecificBuilding).
     NamedGarrisonBuilding {

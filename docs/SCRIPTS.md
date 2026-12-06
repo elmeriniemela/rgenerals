@@ -756,6 +756,42 @@ The stock maps' other script calls:
   points on; a value out of range picks the first.
   Evidence: `named_orders_team_states_booby_traps_and_overrides` and
   `source_derived_slow_death_draw_order_and_mux_filters`.
+- **NAMED_FACE_NAMED, TEAM_FACE_NAMED and TEAM_FACE_WAYPOINT** turn the unit, or
+  each team member that has an AI, to the object or waypoint on normal locomotors.
+  **NAMED_GUARD** guards where the unit stands. **TEAM_GUARD_OBJECT** sets each
+  group member guarding the object. **NAMED_EXIT_BUILDING and
+  TEAM_EXIT_ALL_BUILDINGS** order each unit out of whatever holds it, unless that
+  container is subdued. **PLAYER_EXIT_ALL_BUILDINGS** evacuates every structure on
+  the player's teams that has an AI.
+- **UNIT_IDLE_FOR_FRAMECOUNT** idles the unit and sets its sequential script
+  waiting. **TEAM_IDLE_FOR_FRAMECOUNT** shares TEAM_GUARD_FOR_FRAMECOUNT's idle.
+  **SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL** holds its step until any
+  team member the button applies to has it ready.
+- **NAMED_STOP/START_SPECIAL_POWER_COUNTDOWN** pause and resume the unit's module
+  for the power (`pauseCountdown`): pauses nest, and only the last resume credits
+  the paused time. **NAMED_FIRE_SPECIAL_POWER_AT_NAMED** fires the power at the
+  object as the script's forced command. **PLAYER_PURCHASE_SCIENCE** tries to buy
+  the science.
+- **NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH** presses each matching
+  CAN_USE_WAYPOINTS special power button from the path's waypoint closest to the
+  unit. Other button kinds do nothing. Fired this way, the Particle Cannon's beam:
+  - starts at that waypoint and drives at its fast speed toward a random link;
+  - heads on to a random link of each waypoint it reaches.
+
+  Other SpecialAbilityUpdate powers along a path are not ported.
+- **ADD_TO_MSEC_TIMER and SUB_FROM_MSEC_TIMER** add or remove seconds, as frames
+  rounded up. **SET_DEFAULT_ATTACK_PRIORITY** sets the set's default priority.
+  **SET_BASE_CONSTRUCTION_SPEED** replaces AIData's TeamSeconds for the AI
+  player's team timer.
+- **TEAM_GUARD_SUPPLY_CENTER** (`AIPlayer::guardSupplyCenter`) has the team guard:
+  - the AI player's supply gatherer that was damaged in the last ten frames, if
+    the player was attacked then;
+  - otherwise the supply center that holds the supplies.
+
+  The guard point is moved toward the script player's skirmish enemy by 0.8 of the
+  bounding circle.
+  Evidence: `faces_guards_exits_timers_and_power_pauses` and
+  `scripted_particle_beam_follows_its_waypoint_path`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
   InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and

@@ -89,6 +89,13 @@ pub struct Player {
     pub can_build_units: bool,
     pub team_delay: i32,
     pub team_timer: i32,
+    /// `m_teamSeconds` once a script set it (SET_BASE_CONSTRUCTION_SPEED); AIData's
+    /// TeamSeconds otherwise.
+    #[serde(default)]
+    pub team_seconds: Option<i32>,
+    /// `m_supplySourceAttackCheckFrame`.
+    #[serde(default)]
+    supply_attack_check: u32,
     pub team_ready: bool,
     pub build_queue: Vec<economy::Order>,
     pub ready_queue: Vec<economy::Order>,
@@ -173,6 +180,8 @@ impl World {
                 can_build_base: true,
                 can_build_units: true,
                 team_delay: 0,
+                team_seconds: None,
+                supply_attack_check: 0,
                 team_timer: 2,
                 team_ready: false,
                 build_queue: vec![],
@@ -876,6 +885,67 @@ impl World {
             ai.build_delay = 0;
             return;
         }
+    }
+    /// AIPlayer::isSupplySourceAttacked, checked at most every ten frames: the first
+    /// cash generator, dozer or harvester of the player's teams damaged within the
+    /// last ten frames, while the player was attacked within them.
+    fn ai_supply_source_attacked(&mut self, i: usize) -> Option<u32> {
+        const SCAN_RATE: u32 = 10;
+        let now = self.tick;
+        if now == 0 {
+            self.ai(i).supply_attack_check = SCAN_RATE;
+            return None;
+        }
+        let player = self.ai(i).player;
+        let attacked = self.attacked_frames.get(&player).copied();
+        if now < self.ai(i).supply_attack_check || attacked.is_none_or(|f| f + SCAN_RATE < now) {
+            return None;
+        }
+        self.ai(i).supply_attack_check = now + SCAN_RATE;
+        self.objects()
+            .find(|o| {
+                let t = &self.templates[o.template];
+                o.actor.player == player
+                    && o.team_instance.is_some()
+                    && (t.is_kind_of("CASH_GENERATOR")
+                        || t.is_kind_of("DOZER")
+                        || t.is_kind_of("HARVESTER"))
+                    && o.has_body
+                    && o.last_damage_frame != u32::MAX
+                    && o.last_damage_frame + SCAN_RATE > now
+            })
+            .map(|o| o.actor.id)
+    }
+    /// AIPlayer::guardSupplyCenter: the team guards the attacked supply gatherer, else
+    /// the supply center holding at least `supplies`, from the side facing the
+    /// script player's skirmish enemy (0.8 of its bounding circle out).
+    pub(in crate::objects) fn ai_guard_supply_center(
+        &mut self,
+        player: u32,
+        enemy: Option<u32>,
+        supplies: i32,
+    ) -> Option<[f32; 3]> {
+        let i = self.ai_index(player)?;
+        self.ai(i).supply_attack_check = 0;
+        let warehouse = match self.ai_supply_source_attacked(i) {
+            Some(w) => w,
+            None => self.ai_find_supply_center(i, supplies)?,
+        };
+        let o = self.object(warehouse)?;
+        let (mut location, template) = (o.position, o.template);
+        let bounds = enemy.map_or([0.0; 4], |e| self.structure_bounds(e));
+        let mut offset = [
+            location[0] - (bounds[0] + bounds[2]) * 0.5,
+            location[1] - (bounds[1] + bounds[3]) * 0.5,
+        ];
+        let length = (offset[0] * offset[0] + offset[1] * offset[1]).sqrt();
+        if length > 0.0 {
+            offset = [offset[0] / length, offset[1] / length];
+        }
+        let radius = self.bounding_circle_radius(template).unwrap_or(0.0) * 0.8;
+        location[0] -= offset[0] * radius;
+        location[1] -= offset[1] * radius;
+        Some(location)
     }
     /// AIPlayer::getPlayerStructureBounds (not conservative): the player's structure
     /// positions (its "unit bounds" fallback also only grows over structures).

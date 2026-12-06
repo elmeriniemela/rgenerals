@@ -1,24 +1,24 @@
-# Next: map border switch, guards and special power countdowns
+# Next: map border switch, ownership transfers and unmanned units
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
 The installed maps' scripts next most often reach these unported calls:
 MAP_SWITCH_BORDER (`TerrainLogic::setActiveBoundary` rebuilding the partition, shroud
-and radar with the stored fog), NAMED_STOP/START_SPECIAL_POWER_COUNTDOWN,
-ADD_TO_MSEC_TIMER, UNIT_IDLE_FOR_FRAMECOUNT, TEAM_IDLE_FOR_FRAMECOUNT,
-TEAM_GUARD_OBJECT, SET_BASE_CONSTRUCTION_SPEED,
-NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH, TEAM_EXIT_ALL_BUILDINGS,
-NAMED_GUARD, SET_DEFAULT_ATTACK_PRIORITY, NAMED_FIRE_SPECIAL_POWER_AT_NAMED,
-SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL, PLAYER_PURCHASE_SCIENCE,
-TEAM_FACE_NAMED and TEAM_GUARD_SUPPLY_CENTER. Port them beside the existing script
-calls, tracing the original call sites.
+and radar with the stored fog), PLAYER_TRANSFER_OWNERSHIP_PLAYER, SET_TRAIN_HELD,
+CAMEO_FLASH, NAMED_SET_UNMANNED_STATUS, TEAM_SET_UNMANNED_STATUS, DELETE_ALL_UNMANNED,
+PLAYER_ADD_RANKLEVEL, PLAYER_EXCESS_POWER_COMPARE_VALUE, SOUND_PLAY_NAMED,
+UNIT_EMPTIED, NAMED_HAS_FREE_CONTAINER_SLOTS, SHOW_WEATHER,
+WATER_CHANGE_HEIGHT_OVER_TIME, NAMED_SET_EVAC_LEFT_OR_RIGHT,
+NAMED_SET_STOPPING_DISTANCE, SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED and
+UNIT_DESTROY_ALL_CONTAINED. Port them beside the existing script calls, tracing the
+original call sites.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Missions switch the map's active border, guard, idle and face with named units
-  and teams, and pause or fire their special powers as the original does.
+- Missions switch the map's active border, transfer players' units, unman
+  vehicles and test containers as the original does.
 
 ## First reads
 

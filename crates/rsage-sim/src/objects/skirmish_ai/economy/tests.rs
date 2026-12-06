@@ -243,6 +243,8 @@ fn world() -> World {
             can_build_base: false,
             can_build_units: true,
             team_delay: 0,
+            team_seconds: None,
+            supply_attack_check: 0,
             team_timer: 2,
             team_ready: false,
             build_queue: vec![],

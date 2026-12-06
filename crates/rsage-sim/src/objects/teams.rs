@@ -430,7 +430,10 @@ impl World {
         let r = self.teams.as_ref().unwrap().rules.clone();
         let base = self.skirmish.as_ref().unwrap().rules.clone();
         let money = self.money(owner);
-        let mut timer = (r.seconds * 30.0) as i32;
+        let mut timer = match self.ai(ai).team_seconds {
+            Some(seconds) => seconds * 30,
+            None => (r.seconds * 30.0) as i32,
+        };
         if (money as i64) < base.resources_poor as i64 {
             timer = (timer as f32 / r.poor_rate) as i32;
         } else if (money as i64) > base.resources_wealthy as i64 {

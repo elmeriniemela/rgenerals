@@ -11,7 +11,7 @@ const MAX_ATTACK_PRIORITIES: usize = 256;
 
 impl World {
     /// Team::getControllingPlayer.
-    fn team_owner(&self, instance: u32) -> u32 {
+    pub(super) fn team_owner(&self, instance: u32) -> u32 {
         let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         self.players.as_ref().unwrap().teams[prototype].owner
     }
@@ -289,9 +289,11 @@ impl World {
             engine.sequential[i][0].frames_to_wait = -1;
             let hold = match &action {
                 // evaluateSkirmishCommandButtonIsReady(all): hold the step until ready.
-                Action::WaitForCommandButtonAll { team: t, button } => {
-                    Some(!self.team_command_button_ready(engine, t, button))
-                }
+                Action::WaitForCommandButtonAll {
+                    team: t,
+                    button,
+                    all,
+                } => Some(!self.team_command_button_ready(engine, t, button, *all)),
                 Action::WaitForNotContained { team: t, all } => {
                     Some(self.team_contained(engine, t, *all))
                 }
@@ -481,6 +483,7 @@ impl World {
         engine: &Engine,
         team: &str,
         button: &str,
+        all: bool,
     ) -> bool {
         let Some(instance) = self.script_team(engine, team) else {
             return false;
@@ -505,11 +508,11 @@ impl World {
                     self.affected_by_upgrade(id, upgrade)
                         && !self.object(id).unwrap().object_upgrades.contains(upgrade)
                 });
-            if !ready {
-                return false;
+            if ready != all {
+                return ready;
             }
         }
-        true
+        all
     }
     /// doTeamStartSequentialScript: the team idles so the sequence can start.
     pub(super) fn team_start_sequential(
@@ -835,7 +838,7 @@ impl World {
         }
     }
     /// findAttackInfo(name, true): the named set, created while there is room.
-    fn attack_set_index(&mut self, set: &str) -> Option<usize> {
+    pub(super) fn attack_set_index(&mut self, set: &str) -> Option<usize> {
         let system = self.teams.as_mut()?;
         match system.attack_sets.iter().position(|s| s.name == set) {
             Some(i) => Some(i),
@@ -1937,27 +1940,271 @@ impl World {
             },
         );
     }
-    /// doNamedFaceWaypoint: the unit, on its normal locomotors, turns to the waypoint.
-    pub(super) fn named_face_waypoint(&mut self, unit: &str, waypoint: &str) {
-        let Some(at) = self
-            .waypoint_named(waypoint)
-            .map(|w| self.waypoint_location(w))
-        else {
+    /// doNamedFace* and doTeamFace*: the unit or each team member with an AI, on its
+    /// normal locomotors, turns to the named object or the waypoint.
+    pub(super) fn script_face(
+        &mut self,
+        engine: &Engine,
+        who: &str,
+        team: bool,
+        at: &str,
+        waypoint: bool,
+    ) {
+        let units = if team {
+            match self.script_team(engine, who) {
+                Some(instance) => self.team_members(instance),
+                None => return,
+            }
+        } else {
+            match self.unit_named(who) {
+                Some(o) => vec![o.actor.id],
+                None => return,
+            }
+        };
+        let target = if waypoint {
+            match self.waypoint_named(at) {
+                Some(w) => Err(self.waypoint_location(w)),
+                None => return,
+            }
+        } else {
+            match self.unit_named(at) {
+                Some(o) => Ok(o.actor.id),
+                None => return,
+            }
+        };
+        for id in units {
+            if self.script_unit_ai_normal(id).is_none() {
+                continue;
+            }
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.face(view, id, rng, effects, ctx, target, CommandSource::Script)
+                },
+            );
+        }
+    }
+    /// An object with an AI, on its normal locomotors (`chooseLocomotorSet`).
+    fn script_unit_ai_normal(&mut self, id: u32) -> Option<u32> {
+        let index = self.index(id)?;
+        self.objects[index].as_ref().unwrap().ai.as_ref()?;
+        if self.mover(index).is_some() {
+            let _ = self.choose_set(index, LOCOMOTORSET_NORMAL);
+        }
+        Some(id)
+    }
+    /// doNamedStopSpecialPowerCountdown: the unit's module of the power pauses or
+    /// resumes its countdown.
+    pub(super) fn named_pause_special_power(&mut self, unit: &str, power: &str, pause: bool) {
+        let now = self.tick;
+        let Some(index) = self.unit_named(unit).and_then(|o| self.index(o.actor.id)) else {
             return;
         };
+        if !self.retained.special_powers.contains_key(power) {
+            return;
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        if let Some(t) = o.special_powers.iter_mut().find(|t| t.power == power) {
+            t.pause(pause, now);
+        }
+    }
+    /// doUnitIdleForFramecount: the unit idles and its sequential script waits.
+    pub(super) fn unit_idle_for_frames(&mut self, engine: &mut Engine, unit: &str, frames: i32) {
+        let Some(o) = self.unit_named(unit).filter(|o| o.ai.is_some()) else {
+            return;
+        };
+        let id = o.actor.id;
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.idle(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    false,
+                    false,
+                    CommandSource::Script,
+                )
+            },
+        );
+        if let Some(chain) = engine
+            .sequential
+            .iter_mut()
+            .find(|c| c[0].object == Some(id))
+        {
+            chain[0].frames_to_wait = frames;
+        }
+    }
+    /// doTeamGuardObject: every group member with an AI guards the object.
+    pub(super) fn team_guard_object(&mut self, engine: &Engine, team: &str, unit: &str) {
+        let Some(target) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let mobile = self.is_mobile(o);
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.guard_object(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        target,
+                        // GUARDMODE_NORMAL.
+                        0,
+                        mobile,
+                        false,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
+    }
+    /// doNamedGuard: the unit guards where it stands.
+    pub(super) fn named_guard(&mut self, unit: &str) {
         if self.unit_named(unit).is_none() {
             return;
         }
         let Some(id) = self.script_unit_normal(unit) else {
             return;
         };
+        let o = self.object(id).unwrap();
+        let (position, mobile) = (o.position, self.is_mobile(o));
         self.command(
             id,
             CommandSource::Script,
             |ai, view, rng, effects, _, ctx| {
-                ai.face(view, id, rng, effects, ctx, Err(at), CommandSource::Script)
+                ai.guard_position(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    position,
+                    0,
+                    mobile,
+                    false,
+                    CommandSource::Script,
+                )
             },
         );
+    }
+    /// doUnitExitBuilding and doTeamExitAllBuildings: each unit with an AI, on its
+    /// normal locomotors, exits what holds it (privateExit(NULL): its container,
+    /// unless that is subdued).
+    pub(super) fn exit_building(&mut self, engine: &Engine, who: &str, team: bool) {
+        let units = if team {
+            match self.script_team(engine, who) {
+                Some(instance) => self.team_members(instance),
+                None => return,
+            }
+        } else {
+            match self.unit_named(who) {
+                Some(o) => vec![o.actor.id],
+                None => return,
+            }
+        };
+        for id in units {
+            if self.script_unit_ai_normal(id).is_none() {
+                continue;
+            }
+            let Some(container) = self.contained_by(id) else {
+                continue;
+            };
+            if self.object(container).is_none_or(|c| c.subdued) {
+                continue;
+            }
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.exit_object(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        container,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
+    }
+    /// Player::ungarrisonAllUnits: every structure with an AI on the player's teams
+    /// evacuates.
+    pub(super) fn player_exit_all_buildings(&mut self, player: u32) {
+        let structures: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                o.actor.player == player
+                    && o.team_instance.is_some()
+                    && o.ai.is_some()
+                    && self.templates[o.template].is_kind_of("STRUCTURE")
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for id in structures {
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.evacuate(view, id, rng, effects, ctx, CommandSource::Script)
+                },
+            );
+        }
+    }
+    /// doNamedUseCommandButtonAbilityUsingWaypointPath: each button of the unit's
+    /// command set with the name, pressed along the path from its closest waypoint
+    /// (`Object::doCommandButtonUsingWaypoints`: a CAN_USE_WAYPOINTS special power
+    /// button only).
+    pub(super) fn named_use_command_button_on_path(
+        &mut self,
+        unit: &str,
+        ability: &str,
+        path: &str,
+    ) {
+        let Some(o) = self.unit_named(unit) else {
+            return;
+        };
+        let (id, position) = (o.actor.id, o.position);
+        let Some(waypoint) = self.closest_waypoint_on_path(position, path) else {
+            return;
+        };
+        let count = self
+            .command_set_buttons(id)
+            .iter()
+            .filter(|(_, b)| b == ability)
+            .count();
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        for _ in 0..count {
+            if self.object(id).is_none_or(|o| o.disabled(self.tick))
+                || !button.has_option("CAN_USE_WAYPOINTS")
+            {
+                continue;
+            }
+            // Other button kinds do nothing (the original's debug warning).
+            if let ("SPECIAL_POWER", Some(power)) = (button.command.as_str(), &button.special_power)
+            {
+                self.do_special_power_using_waypoints(id, power, waypoint);
+            }
+        }
     }
     /// doUnitGarrisonSpecificBuilding: a container nobody (as a structure) or the
     /// unit's own player entered takes the unit in.
@@ -3289,9 +3536,11 @@ mod tests {
                     team: "attackers".into(),
                     state: "alpha".into(),
                 },
-                Action::NamedFaceWaypoint {
-                    unit: unit("hero"),
-                    waypoint: "north".into(),
+                Action::Face {
+                    who: unit("hero"),
+                    team: false,
+                    at: "north".into(),
+                    waypoint: true,
                 },
             ],
         );
@@ -3396,6 +3645,159 @@ mod tests {
             &mut engine,
             Condition::NamedCreated { unit: unit("hero") }
         ));
+    }
+
+    /// Source-derived: ScriptActions' face, guard, exit and idle orders,
+    /// SpecialPowerModule::pauseCountdown through the countdown actions,
+    /// ScriptEngine::adjustTimer and setPriorityDefault, and the partial command
+    /// button wait.
+    #[test]
+    fn faces_guards_exits_timers_and_power_pauses() {
+        let mut w = world(vec![], &[]);
+        w.named.push(("hero".into(), 1));
+        w.named.push(("rock".into(), 3));
+        let power: crate::special_power::Template = serde_json::from_str(
+            r#"{"name": "Power", "reload": 300, "shared": false, "science": null}"#,
+        )
+        .unwrap();
+        Arc::make_mut(&mut w.retained.special_powers).insert("Power".into(), power);
+        let hero = w.index(1).unwrap();
+        w.objects[hero]
+            .as_mut()
+            .unwrap()
+            .special_powers
+            .push(crate::special_power::Timer {
+                power: "Power".into(),
+                available_on: 100,
+                ..Default::default()
+            });
+        let mut engine = w.scripts.take().unwrap();
+        let ai_state = |w: &World| w.object(1).unwrap().ai.as_ref().unwrap().state();
+        let mut order = |w: &mut World, action| {
+            w.execute_actions(&mut engine, 2, &[action]);
+            ai_state(w)
+        };
+        let face = Action::Face {
+            who: "attackers".into(),
+            team: true,
+            at: "rock".into(),
+            waypoint: false,
+        };
+        assert_eq!(order(&mut w, face), Some(crate::ai::AI_FACE_OBJECT));
+        let guard = Action::NamedGuard {
+            unit: "hero".into(),
+        };
+        assert_eq!(order(&mut w, guard), Some(crate::ai::AI_GUARD));
+        let stop = Action::NamedStop {
+            unit: "hero".into(),
+        };
+        assert_eq!(order(&mut w, stop), Some(crate::ai::AI_IDLE));
+        let guard = Action::TeamGuardObject {
+            team: "attackers".into(),
+            unit: "rock".into(),
+        };
+        assert_eq!(order(&mut w, guard), Some(crate::ai::AI_GUARD));
+        // An uncontained unit has nothing to exit.
+        let exit = Action::ExitBuilding {
+            who: "hero".into(),
+            team: false,
+        };
+        assert_eq!(order(&mut w, exit), Some(crate::ai::AI_GUARD));
+        let pause = |pause| Action::NamedPauseSpecialPower {
+            unit: "hero".into(),
+            power: "Power".into(),
+            pause,
+        };
+        let timer = |w: &World| w.object(1).unwrap().special_powers[0].clone();
+        order(&mut w, pause(true));
+        order(&mut w, pause(true));
+        assert_eq!((timer(&w).paused, timer(&w).paused_on), (2, w.tick));
+        order(&mut w, pause(false));
+        w.tick += 7;
+        order(&mut w, pause(false));
+        order(&mut w, pause(false));
+        assert_eq!((timer(&w).paused, timer(&w).available_on), (0, 107));
+        let adjust = |seconds, add| Action::AdjustSecondsTimer {
+            counter: "t".into(),
+            seconds,
+            add,
+        };
+        let value = |w: &mut World, engine: &mut Engine, action| {
+            w.execute_actions(engine, 2, &[action]);
+            engine.counter("t").value
+        };
+        let mut engine = Engine::default();
+        assert_eq!(value(&mut w, &mut engine, adjust(1.5, true)), 45);
+        assert_eq!(value(&mut w, &mut engine, adjust(0.51, false)), 30);
+        let default = Action::SetDefaultAttackPriority {
+            set: "set".into(),
+            priority: 7,
+        };
+        w.execute_actions(&mut engine, 2, &[default]);
+        let sets = &w.teams.as_ref().unwrap().attack_sets;
+        assert_eq!((sets[0].name.as_str(), sets[0].default), ("set", 7));
+    }
+
+    /// Source-derived ParticleUplinkCannonUpdate scripted waypoint mode: the beam
+    /// starts at the path's waypoint, drives at the fast speed to a random link, and
+    /// on reaching it heads to one of that waypoint's links.
+    #[test]
+    fn scripted_particle_beam_follows_its_waypoint_path() {
+        let mut w = world(vec![], &[]);
+        w.terrain = Some(Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        ));
+        let waypoint = |y: f32, name: &str, link| Waypoint {
+            position: [10.0, y],
+            name: name.into(),
+            labels: Default::default(),
+            links: vec![link],
+        };
+        w.enable_waypoints(vec![waypoint(10.0, "a", 1), waypoint(40.0, "b", 0)]);
+        let hero = w.index(1).unwrap();
+        w.objects[hero]
+            .as_mut()
+            .unwrap()
+            .modules
+            .push(ModuleData::ParticleCannon {
+                tag: "cannon".into(),
+                data: super::payload::CannonData {
+                    power: "Power".into(),
+                    begin_charge: 0,
+                    raise_antenna: 0,
+                    ready_delay: 0,
+                    firing: 100,
+                    travel: 0,
+                    grow: 0,
+                    damage_per_second: 0.0,
+                    pulses: 1,
+                    damage_type: crate::damage_types::DamageType::Explosion,
+                    death_type: "NORMAL".into(),
+                    radius: 0.0,
+                    swath_distance: 0.0,
+                    swath_amplitude: 0.0,
+                    remnant: None,
+                    driving_speed: 30.0,
+                    fast_driving_speed: 300.0,
+                    double_click_delay: 0,
+                },
+            });
+        w.fire_particle_cannon_on_path(hero, 0);
+        let beam = |w: &World| w.objects[hero].as_ref().unwrap().beam.unwrap();
+        let step = |w: &mut World| {
+            w.tick += 1;
+            w.update_beams(&mut |_| {});
+            let b = beam(w);
+            (b.current[1], b.driving.unwrap().waypoint)
+        };
+        assert_eq!(beam(&w).current[..2], [10.0, 10.0]);
+        assert_eq!(step(&mut w), (20.0, Some(1)));
+        assert_eq!(step(&mut w), (30.0, Some(1)));
+        assert_eq!(step(&mut w), (40.0, Some(1)));
+        // Arrived: the next waypoint is the link back, and the beam turns there.
+        assert_eq!(step(&mut w), (40.0, Some(0)));
+        assert_eq!(step(&mut w), (30.0, Some(0)));
     }
 
     #[test]

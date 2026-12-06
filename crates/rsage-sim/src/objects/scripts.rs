@@ -1636,8 +1636,91 @@ impl World {
                         self.teams.as_mut().unwrap().instances[i as usize].state = state.clone();
                     }
                 }
-                Action::NamedFaceWaypoint { unit, waypoint } => {
-                    self.named_face_waypoint(unit, waypoint)
+                Action::Face {
+                    who,
+                    team,
+                    at,
+                    waypoint,
+                } => self.script_face(engine, who, *team, at, *waypoint),
+                Action::NamedPauseSpecialPower { unit, power, pause } => {
+                    self.named_pause_special_power(unit, power, *pause)
+                }
+                Action::AdjustSecondsTimer {
+                    counter,
+                    seconds,
+                    add,
+                } => {
+                    let seconds = if *add { *seconds } else { -*seconds };
+                    // REAL_TO_INT_CEIL(ConvertDurationFromMsecsToFrames(value*1000)).
+                    let frames = seconds * 1000.0 * LOGICFRAMES_PER_SECOND as f32 / 1000.0;
+                    engine.counter(counter).value += frames.ceil() as i32;
+                }
+                Action::UnitIdleForFrames { unit, frames } => {
+                    self.unit_idle_for_frames(engine, unit, *frames)
+                }
+                Action::TeamGuardObject { team, unit } => {
+                    self.team_guard_object(engine, team, unit)
+                }
+                Action::TeamDelaySeconds {
+                    player: side,
+                    seconds,
+                } => {
+                    if let Some(i) = self
+                        .script_player(current, side)
+                        .and_then(|p| self.ai_index(p))
+                    {
+                        self.ai(i).team_seconds = Some(*seconds);
+                    }
+                }
+                Action::NamedUseCommandButtonOnPath {
+                    unit,
+                    ability,
+                    path,
+                } => self.named_use_command_button_on_path(unit, ability, path),
+                Action::ExitBuilding { who, team } => self.exit_building(engine, who, *team),
+                Action::PlayerExitAllBuildings { player: side } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.player_exit_all_buildings(p);
+                    }
+                }
+                Action::NamedGuard { unit } => self.named_guard(unit),
+                Action::SetDefaultAttackPriority { set, priority } => {
+                    if let Some(i) = self.attack_set_index(set) {
+                        self.teams.as_mut().unwrap().attack_sets[i].default = *priority;
+                    }
+                }
+                Action::NamedFireSpecialPowerAtNamed {
+                    unit,
+                    power,
+                    target,
+                } => {
+                    let id = self.unit_named(unit).map(|o| o.actor.id);
+                    let target = self.unit_named(target).map(|o| o.actor.id);
+                    if let (Some(id), Some(target)) = (id, target)
+                        && self.retained.special_powers.contains_key(power)
+                    {
+                        let target = crate::special_power::Target::Object(target);
+                        self.do_special_power(id, power, target, true);
+                    }
+                }
+                Action::PlayerPurchaseScience {
+                    player: side,
+                    science,
+                } => {
+                    if let Some(p) = self.script_player(current, side)
+                        && self.retained.science.sciences.contains_key(science)
+                    {
+                        self.purchase_science(p, science);
+                    }
+                }
+                Action::TeamGuardSupplyCenter { team, supplies } => {
+                    let enemy = self.skirmish_enemy(current);
+                    if let Some(instance) = self.script_team(engine, team) {
+                        let owner = self.team_owner(instance);
+                        if let Some(at) = self.ai_guard_supply_center(owner, enemy, *supplies) {
+                            self.team_guard(engine, team, Some(at));
+                        }
+                    }
                 }
                 Action::NamedGarrisonBuilding { unit, building } => {
                     self.named_garrison_building(unit, building)

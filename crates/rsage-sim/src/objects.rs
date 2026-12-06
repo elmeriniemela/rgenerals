@@ -2635,6 +2635,9 @@ pub struct World {
     /// Player::m_attackedBy: (player, attacker's player) pairs.
     #[serde(default)]
     attacked_by: Vec<(u32, u32)>,
+    /// Player::m_attackedFrame by player.
+    #[serde(default)]
+    attacked_frames: BTreeMap<u32, u32>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
@@ -3635,6 +3638,7 @@ impl World {
             control_bar_overrides: vec![],
             buildable_overrides: vec![],
             attacked_by: vec![],
+            attacked_frames: BTreeMap::new(),
             skirmish: None,
             teams: None,
             trigger_areas: None,
@@ -9916,6 +9920,7 @@ impl World {
             if !self.attacked_by.contains(&pair) {
                 self.attacked_by.push(pair);
             }
+            self.attacked_frames.insert(pair.0, tick);
         }
     }
     /// CreateObjectDie's TransferPreviousHealth: the dying object's subdual damage,

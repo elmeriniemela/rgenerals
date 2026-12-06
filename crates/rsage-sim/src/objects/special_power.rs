@@ -430,6 +430,46 @@ impl World {
     }
     /// `Object::doSpecialPower*`; a `forced` (script) call skips canUseSpecialPower's
     /// science check and the player path's readiness, keeping the module's pause.
+    /// `Object::doSpecialPowerUsingWaypoints` from a script (forced) and
+    /// `SpecialPowerModule::doSpecialPowerUsingWaypoints`: a disabled object or a
+    /// paused module does nothing. The Particle Cannon follows the path; a
+    /// SpecialAbilityUpdate's waypoint intent is not ported; others only trigger.
+    pub(super) fn do_special_power_using_waypoints(
+        &mut self,
+        id: u32,
+        power: &str,
+        waypoint: usize,
+    ) {
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        let (player, template) = (o.actor.player, o.template);
+        let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
+            return;
+        };
+        if o.disabled(self.tick) || o.special_powers[slot].paused > 0 {
+            return;
+        }
+        self.academy_special_power(player, power);
+        self.missile_launcher_fired(id, power);
+        let cannon =
+            self.object(id).unwrap().modules.iter().any(
+                |m| matches!(m, ModuleData::ParticleCannon { data, .. } if data.power == power),
+            );
+        let ability = matches!(
+            self.retained.special_power_specs[template].kinds.get(slot),
+            Some(Kind::SpecialAbility)
+        );
+        if ability && !cannon {
+            self.boundary(id, "special power along waypoints: ability not ported");
+            return;
+        }
+        self.trigger_special_power(id, slot, power, None);
+        if cannon {
+            let index = self.index(id).unwrap();
+            self.fire_particle_cannon_on_path(index, waypoint);
+        }
+    }
     pub(super) fn do_special_power(&mut self, id: u32, power: &str, target: Target, forced: bool) {
         let Some(o) = self.object(id) else {
             return;

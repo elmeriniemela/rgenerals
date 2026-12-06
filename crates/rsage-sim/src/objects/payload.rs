@@ -203,12 +203,15 @@ pub struct Beam {
     pub driving: Option<Driving>,
 }
 /// A player-driven beam's `m_overrideTargetDestination` and its last two
-/// driving-click frames.
+/// driving-click frames; a script's beam follows a waypoint path instead
+/// (`m_scriptedWaypointMode`, `m_nextDestWaypointID`).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Driving {
     pub destination: [f32; 3],
     pub last_click: u32,
     pub second_last_click: u32,
+    #[serde(default)]
+    pub waypoint: Option<usize>,
 }
 /// `FlammableUpdateModuleData`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -718,6 +721,7 @@ impl World {
                 destination: beam.target,
                 last_click: 0,
                 second_last_click: 0,
+                waypoint: None,
             });
         }
     }
@@ -748,11 +752,35 @@ impl World {
                 destination: at,
                 last_click: now,
                 second_last_click: last,
+                waypoint: None,
             });
         }
     }
+    /// `initiateIntentToDoSpecialPower` fired by a script along a waypoint path: the
+    /// beam starts at the waypoint and drives at its fast speed toward a random
+    /// link, and on from each waypoint it reaches.
+    pub(super) fn fire_particle_cannon_on_path(&mut self, index: usize, waypoint: usize) {
+        let at = self.waypoint_location(waypoint);
+        self.fire_particle_cannon(index, at);
+        let next = self.random_waypoint_link(waypoint);
+        let destination = next.map_or(at, |w| self.waypoint_location(w));
+        if let Some(beam) = &mut self.objects[index].as_mut().unwrap().beam {
+            beam.driving = Some(Driving {
+                destination,
+                last_click: 0,
+                second_last_click: 0,
+                waypoint: Some(next.unwrap_or(waypoint)),
+            });
+        }
+    }
+    /// `way->getLink(GameLogicRandomValue(0, linkCount - 1))`.
+    fn random_waypoint_link(&mut self, waypoint: usize) -> Option<usize> {
+        let links = self.waypoints[waypoint].links.clone();
+        let which = self.random.logic.int(0, links.len() as i32 - 1);
+        links.get(which as usize).copied()
+    }
     /// The beam's swath across its target and the damage pulses
-    /// (`ParticleUplinkCannonUpdate::update`); scripted waypoint paths are not ported.
+    /// (`ParticleUplinkCannonUpdate::update`).
     pub(super) fn update_beams(&mut self, emit: &mut impl FnMut(Event)) {
         self.update_cannon_sounds();
         let now = self.tick;
@@ -777,8 +805,10 @@ impl World {
             }
             let (x, y) = if let Some(d) = beam.driving {
                 // Manual driving: toward the destination at ManualDrivingSpeed, or
-                // ManualFastDrivingSpeed after a double click, never overshooting.
-                let fast = d.last_click.wrapping_sub(d.second_last_click) < data.double_click_delay;
+                // ManualFastDrivingSpeed after a double click (always on a script's
+                // path), never overshooting.
+                let fast = d.waypoint.is_some()
+                    || d.last_click.wrapping_sub(d.second_last_click) < data.double_click_delay;
                 let mut speed = if fast {
                     data.fast_driving_speed
                 } else {
@@ -790,7 +820,20 @@ impl World {
                     d.destination[2] - beam.current[2],
                 ];
                 let distance = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                speed = speed.min(distance);
+                if distance < speed {
+                    speed = distance;
+                    // A scripted beam heads on to a random link of the waypoint.
+                    if let Some(w) = d.waypoint
+                        && let Some(next) = self.random_waypoint_link(w)
+                    {
+                        let destination = self.waypoint_location(next);
+                        beam.driving = Some(Driving {
+                            destination,
+                            waypoint: Some(next),
+                            ..d
+                        });
+                    }
+                }
                 let scale = if distance > 0.0 {
                     speed / distance
                 } else {

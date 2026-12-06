@@ -629,7 +629,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             building: s(1),
         },
-        "TEAM_GUARD_FOR_FRAMECOUNT" => Action::TeamIdleForFrames {
+        "TEAM_GUARD_FOR_FRAMECOUNT" | "TEAM_IDLE_FOR_FRAMECOUNT" => Action::TeamIdleForFrames {
             team: s(0),
             frames: a.parameters[1].int,
         },
@@ -759,9 +759,67 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             state: s(1),
         },
-        "NAMED_FACE_WAYPOINT" => Action::NamedFaceWaypoint {
+        "NAMED_FACE_NAMED" | "NAMED_FACE_WAYPOINT" | "TEAM_FACE_NAMED" | "TEAM_FACE_WAYPOINT" => {
+            Action::Face {
+                who: s(0),
+                team: name.starts_with("TEAM"),
+                at: s(1),
+                waypoint: name.ends_with("WAYPOINT"),
+            }
+        }
+        "NAMED_STOP_SPECIAL_POWER_COUNTDOWN" | "NAMED_START_SPECIAL_POWER_COUNTDOWN" => {
+            Action::NamedPauseSpecialPower {
+                unit: s(0),
+                power: s(1),
+                pause: name == "NAMED_STOP_SPECIAL_POWER_COUNTDOWN",
+            }
+        }
+        "ADD_TO_MSEC_TIMER" | "SUB_FROM_MSEC_TIMER" => Action::AdjustSecondsTimer {
+            counter: s(1),
+            seconds: a.parameters[0].real,
+            add: name == "ADD_TO_MSEC_TIMER",
+        },
+        "UNIT_IDLE_FOR_FRAMECOUNT" => Action::UnitIdleForFrames {
             unit: s(0),
-            waypoint: s(1),
+            frames: int(1),
+        },
+        "TEAM_GUARD_OBJECT" => Action::TeamGuardObject {
+            team: s(0),
+            unit: s(1),
+        },
+        "SET_BASE_CONSTRUCTION_SPEED" => Action::TeamDelaySeconds {
+            player: s(0),
+            seconds: int(1),
+        },
+        "NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH" => {
+            Action::NamedUseCommandButtonOnPath {
+                unit: s(0),
+                ability: s(1),
+                path: s(2),
+            }
+        }
+        "NAMED_EXIT_BUILDING" | "TEAM_EXIT_ALL_BUILDINGS" => Action::ExitBuilding {
+            who: s(0),
+            team: name == "TEAM_EXIT_ALL_BUILDINGS",
+        },
+        "PLAYER_EXIT_ALL_BUILDINGS" => Action::PlayerExitAllBuildings { player: s(0) },
+        "NAMED_GUARD" => Action::NamedGuard { unit: s(0) },
+        "SET_DEFAULT_ATTACK_PRIORITY" => Action::SetDefaultAttackPriority {
+            set: s(0),
+            priority: int(1),
+        },
+        "NAMED_FIRE_SPECIAL_POWER_AT_NAMED" => Action::NamedFireSpecialPowerAtNamed {
+            unit: s(0),
+            power: s(1),
+            target: s(2),
+        },
+        "PLAYER_PURCHASE_SCIENCE" => Action::PlayerPurchaseScience {
+            player: s(0),
+            science: s(1),
+        },
+        "TEAM_GUARD_SUPPLY_CENTER" => Action::TeamGuardSupplyCenter {
+            team: s(0),
+            supplies: int(1),
         },
         "NAMED_GARRISON_SPECIFIC_BUILDING" => Action::NamedGarrisonBuilding {
             unit: s(0),
@@ -1143,9 +1201,11 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             radius: a.parameters[1].real,
         },
-        "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL" => Action::WaitForCommandButtonAll {
+        "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL"
+        | "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL" => Action::WaitForCommandButtonAll {
             team: s(1),
             button: s(2),
+            all: name == "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL",
         },
         "AI_PLAYER_BUILD_TYPE_NEAREST_TEAM" => Action::BuildNearestTeam {
             player: s(0),
@@ -1902,6 +1962,26 @@ mod tests {
             "PLAYER_SELECT_SKILLSET",
             "TEAM_STATE_IS",
             "TEAM_SET_STATE",
+            "NAMED_STOP_SPECIAL_POWER_COUNTDOWN",
+            "ADD_TO_MSEC_TIMER",
+            "NAMED_START_SPECIAL_POWER_COUNTDOWN",
+            "UNIT_IDLE_FOR_FRAMECOUNT",
+            "TEAM_GUARD_OBJECT",
+            "SET_BASE_CONSTRUCTION_SPEED",
+            "TEAM_IDLE_FOR_FRAMECOUNT",
+            "NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH",
+            "TEAM_EXIT_ALL_BUILDINGS",
+            "NAMED_GUARD",
+            "SET_DEFAULT_ATTACK_PRIORITY",
+            "NAMED_FIRE_SPECIAL_POWER_AT_NAMED",
+            "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL",
+            "PLAYER_PURCHASE_SCIENCE",
+            "TEAM_FACE_NAMED",
+            "TEAM_GUARD_SUPPLY_CENTER",
+            "PLAYER_EXIT_ALL_BUILDINGS",
+            "NAMED_EXIT_BUILDING",
+            "TEAM_FACE_WAYPOINT",
+            "NAMED_FACE_NAMED",
         ];
         let Some(profile) = profile::local() else {
             return;
