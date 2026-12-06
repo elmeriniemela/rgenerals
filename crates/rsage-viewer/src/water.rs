@@ -16,6 +16,9 @@ pub struct Water {
     river_indices: Vec<u32>,
     river_color: [f32; 4],
     polygons: rsage_sim::pathfinding::Water,
+    /// Each standing water polygon's trigger ID, vertex range and load-time height:
+    /// a script's water height change moves its vertices (`setWaterHeight`).
+    patches: Vec<(i32, std::ops::Range<usize>, i32)>,
     pub textures: Vec<(String, Option<Image>)>,
     color: [f32; 4],
     feather: u32,
@@ -148,11 +151,13 @@ impl Water {
             polygons.push(rsage_sim::pathfinding::WaterPolygon {
                 id: p.id,
                 points: p.points.clone(),
+                name: p.name.clone(),
             });
             if p.river {
                 river(p, &mut out.river_vertices, &mut out.river_indices);
                 continue;
             }
+            let first = out.vertices.len();
             for k in (1..p.points.len() - 1).step_by(2) {
                 let mut points = [
                     p.points[(k + 2).min(p.points.len() - 1)],
@@ -167,6 +172,8 @@ impl Water {
                     points[0][2] += 4.0 / feather.max(1) as f32;
                 }
             }
+            out.patches
+                .push((p.id, first..out.vertices.len(), p.points[0][2]));
         }
         out.polygons =
             rsage_sim::pathfinding::Water::new(polygons).expect("decoded water polygons");
@@ -389,6 +396,10 @@ pub struct Gpu {
     shore_count: u32,
     heights: Vec<u8>,
     polygons: rsage_sim::pathfinding::Water,
+    /// The load-time standing water vertices, their polygons and the heights drawn.
+    base_vertices: Vec<[f32; 3]>,
+    patches: Vec<(i32, std::ops::Range<usize>, i32)>,
+    drawn: Vec<i32>,
     depth: f32,
     color: [f32; 4],
     feather: u32,
@@ -619,7 +630,7 @@ impl Gpu {
         };
         let vertices = buffer(
             bytemuck::cast_slice(&water.vertices),
-            wgpu::BufferUsages::VERTEX,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         );
         let indices = buffer(
             bytemuck::cast_slice(&water.indices),
@@ -657,6 +668,9 @@ impl Gpu {
             shore_count: 0,
             heights: vec![],
             polygons: water.polygons.clone(),
+            base_vertices: water.vertices.clone(),
+            drawn: water.patches.iter().map(|p| p.2).collect(),
+            patches: water.patches.clone(),
             depth: water.depth * water.opacity,
             color: water.color,
             feather: water.feather,
@@ -664,7 +678,7 @@ impl Gpu {
             soft_allowed: water.soft,
             soft: water.soft,
         };
-        out.update(queue, (0, true), map, flips);
+        out.update(queue, (0, true), map, flips, None);
         out
     }
     /// The frame and m_showSoftWaterEdge.
@@ -674,10 +688,40 @@ impl Gpu {
         (frame, soft): (u32, bool),
         map: &HeightMap,
         flips: &[bool],
+        live: Option<&rsage_sim::pathfinding::Water>,
     ) {
         self.soft = self.soft_allowed && soft;
         if self.count == 0 && self.river_count == 0 {
             return;
+        }
+        // The logic's water polygons: a changed height moves that polygon's surface
+        // and redraws the shorelines (river surfaces keep their load-time mesh).
+        if let Some(live) = live {
+            let height = |id| {
+                live.polygons()
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.points[0][2])
+            };
+            let now: Vec<i32> = self
+                .patches
+                .iter()
+                .map(|p| height(p.0).unwrap_or(p.2))
+                .collect();
+            if now != self.drawn {
+                let mut vertices = self.base_vertices.clone();
+                for (p, h) in self.patches.iter().zip(&now) {
+                    for v in &mut vertices[p.1.clone()] {
+                        v[2] += (h - p.2) as f32;
+                    }
+                }
+                if !vertices.is_empty() {
+                    queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+                }
+                self.drawn = now;
+                self.polygons = live.clone();
+                self.heights.clear();
+            }
         }
         let data = [
             self.color,
@@ -772,6 +816,7 @@ mod tests {
             rsage_sim::pathfinding::Water::new(vec![rsage_sim::pathfinding::WaterPolygon {
                 id: 1,
                 points: vec![[-10, -10, 10], [20, -10, 10], [20, 20, 10], [-10, 20, 10]],
+                name: String::new(),
             }])
             .unwrap();
         let normal = shoreline(&map, &[false], &water, 5.0);

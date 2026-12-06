@@ -39,6 +39,8 @@ pub struct Playback {
     pub shortcut_slide: crate::scene::Slide,
     /// The general button's flash (presentation only).
     pub general_star: crate::scene::GeneralStar,
+    /// CAMEO_FLASH's command button flashes (presentation only).
+    pub cameo_flash: crate::scene::CameoFlash,
     /// Drawable color tints (the disabled dark gray; presentation only).
     pub tints: crate::presentation::Tints,
     /// Stealth looks, pulses and heat vision (presentation only).
@@ -103,6 +105,7 @@ impl Playback {
             bar_slide: Default::default(),
             shortcut_slide: Default::default(),
             general_star: Default::default(),
+            cameo_flash: Default::default(),
             tints: Default::default(),
             stealth: Default::default(),
             world: prepared.initial.clone(),

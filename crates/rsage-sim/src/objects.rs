@@ -90,6 +90,7 @@ mod triggers;
 mod upgrade;
 mod veterancy;
 mod victory;
+pub mod water;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
 pub use projectile::{Barrels, ProjectileSpec, System as ProjectileSystem};
@@ -2620,6 +2621,15 @@ pub struct World {
     tunnel_nemesis: BTreeMap<u32, (u32, u32)>,
     /// `Radar::m_radarForceOn`.
     radar_forced: bool,
+    /// `Radar::m_radarHidden` (RADAR_DISABLE).
+    #[serde(default)]
+    radar_hidden: bool,
+    /// REFRESH_RADAR calls (`Radar::refreshTerrain`), for the client's radar image.
+    #[serde(default)]
+    radar_refreshes: u32,
+    /// TerrainLogic's m_waterToUpdate (at most MAX_DYNAMIC_WATER).
+    #[serde(default)]
+    water_updates: Vec<water::Update>,
     stub_updates: u64,
     /// Damage events raised inside death callbacks (which have no event sink),
     /// emitted at the end of the frame in order.
@@ -3638,6 +3648,9 @@ impl World {
             topple_directions: vec![],
             tunnel_nemesis: BTreeMap::new(),
             radar_forced: false,
+            radar_hidden: false,
+            radar_refreshes: 0,
+            water_updates: vec![],
             stub_updates: 0,
             deferred_events: vec![],
             boundaries: vec![],
@@ -7264,6 +7277,8 @@ impl World {
             self.frozen_steps += 1;
             return;
         }
+        // TerrainLogic::update after the scripts, before the commands and objects.
+        self.update_water();
         while let Some(record) = self
             .messages
             .get(self.next_message)

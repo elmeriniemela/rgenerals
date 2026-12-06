@@ -1344,30 +1344,7 @@ impl World {
     /// doIdleAllPlayerUnits for every human player (setUnitsShouldIdleOrResume): each
     /// non-structure AI team member moves to its own position to stop.
     pub(super) fn idle_all_units(&mut self) {
-        let Some(registry) = self.players.as_ref() else {
-            return;
-        };
-        let humans: Vec<u32> = registry
-            .players
-            .iter()
-            .filter(|p| p.kind == crate::players::Kind::Human)
-            .map(|p| p.id)
-            .collect();
-        let Some(teams) = self.teams.as_ref() else {
-            return;
-        };
-        let ids: Vec<u32> = self
-            .objects()
-            .filter(|o| {
-                o.team_instance.is_some_and(|i| {
-                    let prototype = teams.instances[i as usize].prototype;
-                    humans.contains(&registry.teams[prototype].owner)
-                }) && o.ai.is_some()
-                    && !self.templates[o.template].is_kind_of("STRUCTURE")
-            })
-            .map(|o| o.actor.id)
-            .collect();
-        for id in ids {
+        for id in self.human_units() {
             let o = self.object(id).unwrap();
             let (goal, mobile) = (o.position, self.is_mobile(o));
             self.command(
@@ -1388,6 +1365,32 @@ impl World {
                 },
             );
         }
+    }
+    /// setUnitsShouldIdleOrResume's objects for every human player: the
+    /// non-structure team members with an AI.
+    pub(super) fn human_units(&self) -> Vec<u32> {
+        let Some(registry) = self.players.as_ref() else {
+            return vec![];
+        };
+        let humans: Vec<u32> = registry
+            .players
+            .iter()
+            .filter(|p| p.kind == crate::players::Kind::Human)
+            .map(|p| p.id)
+            .collect();
+        let Some(teams) = self.teams.as_ref() else {
+            return vec![];
+        };
+        self.objects()
+            .filter(|o| {
+                o.team_instance.is_some_and(|i| {
+                    let prototype = teams.instances[i as usize].prototype;
+                    humans.contains(&registry.teams[prototype].owner)
+                }) && o.ai.is_some()
+                    && !self.templates[o.template].is_kind_of("STRUCTURE")
+            })
+            .map(|o| o.actor.id)
+            .collect()
     }
     /// `privateHunt` for one object.
     pub(super) fn hunt_order(&mut self, id: u32, source: CommandSource) {
@@ -4052,6 +4055,86 @@ mod tests {
         assert!(holds(&mut w, &mut engine, unowned(2)));
         w.execute_actions(&mut engine, 2, &[Action::DeleteAllUnmanned]);
         assert_eq!(w.pending_destroy, vec![1, 3]);
+    }
+
+    /// Source-derived TerrainLogic::changeWaterHeightOverTime, update and
+    /// setWaterHeight: the polygon rises a step per frame to its integer target,
+    /// classifyMap turns the drowned cells to CELL_WATER, rising water damages
+    /// what it covers only on whole seconds, and WATER_CHANGE_HEIGHT drowns at
+    /// once; RADAR_DISABLE hides the radar unless it is forced.
+    #[test]
+    fn water_tables_rise_reclassify_and_drown() {
+        use crate::pathfinding::{CELL_CLEAR, CELL_WATER, GroundGrid, Water, WaterPolygon};
+        let mut w = world(vec![], &[]);
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(
+                16,
+                16,
+                0,
+                vec![0; 16 * 16],
+                vec![0; 2 * 16],
+                vec![[15, 15]],
+                0,
+            )
+            .unwrap(),
+        );
+        w.terrain = Some(terrain.clone());
+        let lake = WaterPolygon {
+            id: 1,
+            points: vec![[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0]],
+            name: "Lake".into(),
+        };
+        let grid = GroundGrid::new(terrain, Water::new(vec![lake]).unwrap()).unwrap();
+        w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
+        w.named.push(("hero".into(), 1));
+        let hero = w.index(1).unwrap();
+        let o = w.objects[hero].as_mut().unwrap();
+        (o.actor.health, o.max_health) = (1000.0, 1000.0);
+        let kind = |w: &World| w.pathfinder().unwrap().cell_kind(1, 1).unwrap().0;
+        assert_eq!(kind(&w), CELL_CLEAR);
+        let mut engine = w.scripts.take().unwrap();
+        let rise = Action::WaterChangeHeight {
+            water: "Lake".into(),
+            height: 9.0,
+            seconds: Some(0.1),
+            damage: 10.0,
+        };
+        w.execute_actions(&mut engine, 2, &[rise]);
+        let health = |w: &World| w.object(1).unwrap().actor.health;
+        // Three frames of 3: no damage off the second, then the final step's.
+        w.tick = 1;
+        for _ in 0..2 {
+            w.update_water();
+            w.tick += 1;
+        }
+        assert_eq!(kind(&w), CELL_WATER);
+        assert_eq!(health(&w), 1000.0);
+        w.update_water();
+        assert_eq!(w.water_height(0), 9.0);
+        assert_eq!(health(&w), 990.0);
+        assert!(w.water_updates.is_empty());
+        let drop = Action::WaterChangeHeight {
+            water: "Lake".into(),
+            height: -2.0,
+            seconds: None,
+            damage: 999_999.9,
+        };
+        w.execute_actions(&mut engine, 2, &[drop]);
+        assert_eq!(kind(&w), CELL_CLEAR);
+        assert_eq!(health(&w), 990.0);
+        let flood = Action::WaterChangeHeight {
+            water: "Lake".into(),
+            height: 3.0,
+            seconds: None,
+            damage: 999_999.9,
+        };
+        w.execute_actions(&mut engine, 2, &[flood]);
+        assert!(health(&w) <= 0.0);
+        w.radar_hidden = false;
+        w.execute_actions(&mut engine, 2, &[Action::RadarHidden { hidden: true }]);
+        assert!(!w.radar_on(Some(2)));
+        w.radar_forced = true;
+        assert!(w.radar_on(Some(2)));
     }
 
     /// Source-derived TerrainLogic::setActiveBoundary through MAP_SWITCH_BORDER: the

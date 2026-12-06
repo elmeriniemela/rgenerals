@@ -1038,6 +1038,8 @@ pub struct View {
     /// a scripted border switch (`ScriptActions::doBorderSwitch`) rebuilds it.
     pub radar_water: [i32; 3],
     pub radar_boundary: usize,
+    /// The REFRESH_RADAR count the radar image was built at.
+    radar_refreshes: u32,
     /// `art` changed since the renderer last uploaded it.
     pub art_dirty: bool,
     /// Templates drawn with the shared (animated) model; None draws every actor.
@@ -1110,6 +1112,7 @@ impl View {
             radar: None,
             radar_water: [140, 140, 255],
             radar_boundary: 0,
+            radar_refreshes: 0,
             art_dirty: false,
             stock_camera: None,
             display: Default::default(),
@@ -1658,19 +1661,24 @@ impl View {
     }
     /// `ScriptActions::doBorderSwitch` after `TerrainLogic::setActiveBoundary`:
     /// `Radar::newMap` rebuilds the radar terrain over the new extent, and the camera
-    /// constrains to the new border.
+    /// constrains to the new border. REFRESH_RADAR (`Radar::refreshTerrain`) rebuilds
+    /// the terrain image with the logic's current water.
     fn follow_border(&mut self, player: &crate::playback::Playback) {
         let core = player.world.core();
         let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
-        if boundary == self.radar_boundary {
+        let refreshes = core.radar_refreshes();
+        if boundary == self.radar_boundary && refreshes == self.radar_refreshes {
             return;
         }
-        self.radar_boundary = boundary;
-        self.camera.set_terrain(core.terrain_arc());
+        if boundary != self.radar_boundary {
+            self.camera.set_terrain(core.terrain_arc());
+        }
+        (self.radar_boundary, self.radar_refreshes) = (boundary, refreshes);
         let Some(radar) = self.radar.as_mut() else {
             return;
         };
-        match crate::radar::Radar::new(&self.map, boundary, self.radar_water) {
+        let water = core.pathfinder().map(|p| p.water());
+        match crate::radar::Radar::new(&self.map, boundary, self.radar_water, water) {
             Ok(new) => *radar = new,
             Err(e) => eprintln!("radar terrain: {e}"),
         }
@@ -2046,6 +2054,7 @@ impl View {
             props: self.prop_instances(player),
             sky_box: self.sky_box_instance(player),
             water_frame: player.world.tick(),
+            water: player.world.core().pathfinder().map(|p| p.water()),
             soft_water: self.display.soft_water,
             tracks: &player.tracks,
             // m_useShadowDecals and m_useShadowVolumes.
@@ -3204,6 +3213,8 @@ pub struct ModelFrame<'a> {
     /// The sky box around the camera while the scripts draw it.
     sky_box: Vec<Instance>,
     water_frame: u32,
+    /// The logic's water polygons (script height changes).
+    water: Option<&'a rsage_sim::pathfinding::Water>,
     /// m_showSoftWaterEdge.
     soft_water: bool,
     tracks: &'a crate::tracks::Tracks,
@@ -4512,6 +4523,7 @@ impl Gpu {
             props,
             sky_box,
             water_frame,
+            water,
             soft_water,
             tracks,
             decals,
@@ -4600,7 +4612,7 @@ impl Gpu {
             self.fog_revision = fog.revision;
         }
         self.water
-            .update(queue, (water_frame, soft_water), heights, flips);
+            .update(queue, (water_frame, soft_water), heights, flips, water);
         for (m, instances) in self.props.iter_mut().zip(&props) {
             m.update_instances(queue, instances);
         }

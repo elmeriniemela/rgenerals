@@ -37,13 +37,19 @@ fn interpolate(color: [f32; 3], height: f32, mut hi: f32, mid: f32, mut lo: f32)
 }
 impl Radar {
     /// `Radar::newMap` and `W3DRadar::buildTerrainTexture` (bridges are not ported).
+    /// `live` is the logic's water after script height changes (`refreshTerrain`).
     pub fn new(
         map: &LoadedMap,
         active_boundary: usize,
         water_color: [i32; 3],
+        live: Option<&rsage_sim::pathfinding::Water>,
     ) -> Result<Self, String> {
-        let grid = rsage_scenario::pathfinding::from_map(&map.terrain, active_boundary)
+        let mut grid = rsage_scenario::pathfinding::from_map(&map.terrain, active_boundary)
             .map_err(|e| e.to_string())?;
+        if let Some(water) = live {
+            let terrain = grid.terrain().clone();
+            grid = rsage_sim::pathfinding::GroundGrid::new(terrain, water.clone())?;
+        }
         let extent = grid.terrain().info().extent;
         let size = [extent.hi[0] - extent.lo[0], extent.hi[1] - extent.lo[1]];
         let sample = [size[0] / CELLS as f32, size[1] / CELLS as f32];

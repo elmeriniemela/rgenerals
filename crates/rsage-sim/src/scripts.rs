@@ -923,6 +923,42 @@ pub enum Action {
         player: Side,
         science: String,
     },
+    /// WATER_CHANGE_HEIGHT (`setWaterHeight` with 999999.9 damage) and
+    /// WATER_CHANGE_HEIGHT_OVER_TIME (`changeWaterHeightOverTime`; `seconds` None).
+    WaterChangeHeight {
+        water: String,
+        height: f32,
+        seconds: Option<f32>,
+        damage: f32,
+    },
+    /// RADAR_DISABLE and RADAR_ENABLE (`Radar::hide`).
+    RadarHidden {
+        hidden: bool,
+    },
+    /// REFRESH_RADAR (`Radar::refreshTerrain`).
+    RefreshRadar,
+    /// SOUND_PLAY_NAMED (doSoundPlayFromNamed): the event on the unit.
+    SoundPlayNamed {
+        sound: String,
+        unit: String,
+    },
+    /// SUSPEND_BACKGROUND_SOUNDS and RESUME_BACKGROUND_SOUNDS (`pauseAudio` and
+    /// `resumeAudio` of AudioAffect_Sound).
+    SuspendSounds {
+        suspend: bool,
+    },
+    /// CAMEO_FLASH (doCameoFlash): the command button flashes for the seconds.
+    CameoFlash {
+        button: String,
+        seconds: i32,
+    },
+    /// RESUME_SUPPLY_TRUCKING (doResumeSupplyTruckingForIdleUnits): human players'
+    /// idle supply trucks want to gather again.
+    ResumeSupplyTrucking,
+    /// Calls without effect in a release build: DEBUG_MESSAGE_BOX and DEBUG_STRING
+    /// (no script debugger DLL), SOUND_AMBIENT_PAUSE and SOUND_AMBIENT_RESUME
+    /// (MilesAudioManager::pauseAmbient is empty).
+    NoEffect,
     /// MAP_SWITCH_BORDER (doBorderSwitch, TerrainLogic::setActiveBoundary).
     MapSwitchBorder {
         index: i32,
@@ -1590,6 +1626,15 @@ pub struct Engine {
     /// PLAY_SOUND_EFFECT_AT requests: (frame, event, position).
     #[serde(default)]
     pub sounds_at: Vec<(u32, String, [f32; 3])>,
+    /// SOUND_PLAY_NAMED requests: (frame, event, object).
+    #[serde(default)]
+    pub sounds_named: Vec<(u32, String, u32)>,
+    /// SUSPEND/RESUME_BACKGROUND_SOUNDS requests: (frame, suspend).
+    #[serde(default)]
+    pub sound_suspends: Vec<(u32, bool)>,
+    /// CAMEO_FLASH requests: (frame, command button, flash count).
+    #[serde(default)]
+    pub cameo_flashes: Vec<(u32, String, i32)>,
     /// Drawable flash requests: (frame, object, flash count, color; None is the
     /// object's indicator color).
     #[serde(default)]
@@ -1645,6 +1690,9 @@ pub struct Presentation {
     /// GlobalData's infantry lighting override; None is the original -1 sentinel.
     #[serde(default)]
     pub infantry_light: Option<f32>,
+    /// SHOW_WEATHER (`SnowManager::setVisible`).
+    #[serde(default)]
+    pub weather: Option<bool>,
 }
 /// A script's InGameUI request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1709,6 +1757,9 @@ pub enum Setting {
     FpsLimit {
         fps: u32,
     },
+    Weather {
+        on: bool,
+    },
 }
 impl Presentation {
     pub fn apply(&mut self, setting: Setting) {
@@ -1725,6 +1776,7 @@ impl Presentation {
             Setting::DrawIconUi { on } => self.draw_icon_ui = Some(on),
             Setting::DynamicLod { on } => self.dynamic_lod = Some(on),
             Setting::FpsLimit { fps } => self.fps_limit = Some(fps),
+            Setting::Weather { on } => self.weather = Some(on),
         }
     }
 }

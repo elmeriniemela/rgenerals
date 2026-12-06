@@ -2128,6 +2128,7 @@ pub fn printf(format: &str, args: &[f64]) -> String {
 /// Command button look (`W3DGadgetPushButtonImageDrawOne` with `WIN_STATUS_USE_OVERLAY_STATES`):
 /// restricted buttons draw grayscale, done ones dimmed (ALWAYS_COLOR), recharging ones in
 /// color; then the border in the scheme's command type color and the hilite overlay.
+#[allow(clippy::too_many_arguments)]
 fn cameo(
     c: &mut Canvas,
     hud: &Hud,
@@ -2136,6 +2137,7 @@ fn cameo(
     availability: Availability,
     border: Option<[f32; 4]>,
     clock: Option<(f32, [f32; 4])>,
+    flashing: bool,
 ) {
     if let Some(region) = image.and_then(|n| hud.art(n)) {
         match availability {
@@ -2150,6 +2152,10 @@ fn cameo(
     if let Some(color) = border {
         let [x, y, w, h] = at;
         c.open_rect([x - 1.0, y - 1.0, w + 2.0, h + 2.0], color);
+    }
+    // WIN_STATUS_FLASHING stacks the pushed overlay under the hover states.
+    if flashing {
+        hud.image(c, Some("Cameo_push"), at);
     }
     if availability == Availability::Ready && hud.hot(at) {
         hud.image(c, Some("Cameo_hilited"), at);
@@ -2246,6 +2252,7 @@ fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Op
             slot.availability,
             border_color(scheme, player, &slot.button.name),
             None,
+            player.cameo_flash.flashing(&slot.button.name),
         );
         // populateInvDataCallback: a rider's slot shows its veterancy chevron.
         if slot.button.command == "EXIT_CONTAINER"
@@ -2383,6 +2390,7 @@ fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut O
             shortcut.slot.availability,
             border_color(scheme, player, &shortcut.slot.button.name),
             shortcut.percent.map(|p| (p, clock)),
+            false,
         );
         if shortcut.ready > 1 {
             // drawButtonText's shortcut button case: the window's font and enabled
@@ -2425,6 +2433,7 @@ fn ocl_timer(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) 
             slot.availability,
             border_color(Scheme::of(player).as_ref(), player, &slot.button.name),
             None,
+            false,
         );
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, false));
@@ -2498,6 +2507,7 @@ fn under_construction(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<T
             slot.availability,
             border_color(Scheme::of(player).as_ref(), player, &slot.button.name),
             None,
+            false,
         );
         if hud.hot(at) {
             let mut tip = slot_tooltip(player, &slot, false);
@@ -2599,6 +2609,7 @@ fn queue(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
                 Availability::Ready,
                 None,
                 (index == 0).then_some((row.percent, clock)),
+                false,
             ),
             // Empty queue buttons are disabled with the scheme's QueueButtonImage.
             None => hud.image(c, scheme.and_then(|s| s.image("QueueButtonImage")), at),
@@ -2735,6 +2746,41 @@ impl GeneralStar {
     /// The button shows its highlight image over the second half of each logic second.
     pub fn lit(&self, tick: u32) -> bool {
         self.flash && tick % 30 > 15
+    }
+}
+/// CAMEO_FLASH: CommandButton flash counts and the command windows' FLASHING
+/// status (`ControlBar::update` with `m_flash`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CameoFlash {
+    /// Each button's remaining flash count and whether its window flashes.
+    buttons: std::collections::BTreeMap<String, (i32, bool)>,
+    /// The script requests already taken.
+    seen: usize,
+}
+impl CameoFlash {
+    /// One client frame: new requests set their buttons' counts; every tenth
+    /// frame each shown button with a count steps it, an even count turning the
+    /// flash on and an odd one off.
+    pub fn update(&mut self, requests: &[(u32, String, i32)], shown: &[String], frame: u32) {
+        for (_, button, count) in requests.iter().skip(self.seen) {
+            self.buttons.entry(button.clone()).or_default().0 = *count;
+        }
+        self.seen = requests.len();
+        if !frame.is_multiple_of(10) {
+            return;
+        }
+        for name in shown {
+            if let Some((count, flashing)) = self.buttons.get_mut(name)
+                && *count > 0
+            {
+                *flashing = *count % 2 == 0;
+                *count -= 1;
+            }
+        }
+    }
+    /// The button's window has WIN_STATUS_FLASHING.
+    pub fn flashing(&self, button: &str) -> bool {
+        self.buttons.get(button).is_some_and(|b| b.1)
     }
 }
 /// The local scheme's GenArrow (`ControlBarScheme::init`'s `setArrowImage`).
@@ -2965,6 +3011,7 @@ fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut 
             slot.availability,
             None,
             None,
+            false,
         );
         if hud.hot(at) {
             *tooltip = Some(slot_tooltip(player, &slot, true));
@@ -4262,6 +4309,23 @@ mod tests {
     /// Source-derived ControlBar::getStarImage and its notices: the button flashes
     /// while points stay unspent, stops when they are spent, the panel opens or they
     /// fall, and a rise asks for the arrow.
+    #[test]
+    fn cameo_flash_steps_shown_buttons_every_tenth_frame() {
+        // doCameoFlash for 1 second: 30 / 15 = 2 flashes.
+        let requests = vec![(0, "Fire".to_string(), 2)];
+        let mut flash = super::CameoFlash::default();
+        let shown = vec!["Fire".to_string()];
+        flash.update(&requests, &[], 10);
+        assert!(!flash.flashing("Fire"));
+        flash.update(&requests, &shown, 11);
+        assert!(!flash.flashing("Fire"));
+        flash.update(&requests, &shown, 20);
+        assert!(flash.flashing("Fire"));
+        flash.update(&requests, &shown, 30);
+        assert!(!flash.flashing("Fire"));
+        flash.update(&requests, &shown, 40);
+        assert!(!flash.flashing("Fire"));
+    }
     #[test]
     fn general_star_flashes_while_points_wait() {
         let mut star = super::GeneralStar::default();

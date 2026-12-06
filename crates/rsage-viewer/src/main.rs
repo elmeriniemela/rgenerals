@@ -120,6 +120,8 @@ struct App<'a> {
     /// The scripts' PLAY_SOUND_EFFECT requests and volume overrides already applied.
     script_sounds: usize,
     script_sounds_at: usize,
+    script_sounds_named: usize,
+    sound_suspends: usize,
     audio_removals: usize,
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
@@ -354,6 +356,8 @@ impl App<'_> {
                 self.speech = 0;
                 self.script_sounds = 0;
                 self.script_sounds_at = 0;
+                self.script_sounds_named = 0;
+                self.sound_suspends = 0;
                 self.audio_removals = 0;
                 self.script_camera = script_camera::State::default();
                 self.volume_overrides = 0;
@@ -650,6 +654,16 @@ impl App<'_> {
                 self.audio.add(&mut event, core);
             }
             self.script_sounds_at = engine.sounds_at.len();
+            // SOUND_PLAY_NAMED: a logical sound on the object.
+            for (_, name, id) in engine.sounds_named.iter().skip(self.script_sounds_named) {
+                let mut event = audio::Event::object(name, *id);
+                self.audio.add(&mut event, core);
+            }
+            self.script_sounds_named = engine.sounds_named.len();
+            for &(_, suspend) in engine.sound_suspends.iter().skip(self.sound_suspends) {
+                self.audio.suspend_sounds(suspend);
+            }
+            self.sound_suspends = engine.sound_suspends.len();
             for event in engine.audio_removals.iter().skip(self.audio_removals) {
                 self.audio.remove_matching(event.as_deref());
             }
@@ -1601,6 +1615,15 @@ impl ApplicationHandler for App<'_> {
                             self.transitions.set_group("ControlBarArrow", false, bar, w);
                         }
                     }
+                    // ControlBar::update's cameo flashes over the shown command buttons.
+                    let shown: Vec<String> = input::command_slots(&self.player)
+                        .into_iter()
+                        .map(|s| s.button.name)
+                        .collect();
+                    if let Some(engine) = self.player.world.core().script_engine() {
+                        let requests = engine.cameo_flashes.clone();
+                        (self.player.cameo_flash).update(&requests, &shown, self.ui_frame);
+                    }
                     // ControlBar::update: the shortcut bar slides while any shortcut
                     // power is owned (hasAnyShortcutSpecialPower).
                     let valid = !input::shortcut_slots(&self.player).is_empty();
@@ -2277,7 +2300,7 @@ fn prepare_value(
     let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
     // Water.h's default when Water.ini omits it.
     let water = player.control_bar.radar_water.unwrap_or([140, 140, 255]);
-    view.radar = radar::Radar::new(&view.map, boundary, water)
+    view.radar = radar::Radar::new(&view.map, boundary, water, None)
         .map_err(|e| eprintln!("radar terrain: {e}"))
         .ok();
     (view.radar_water, view.radar_boundary) = (water, boundary);
@@ -3164,6 +3187,8 @@ impl<'a> Host<'a> {
             speech: 0,
             script_sounds: 0,
             script_sounds_at: 0,
+            script_sounds_named: 0,
+            sound_suspends: 0,
             audio_removals: 0,
             script_camera: script_camera::State::default(),
             volume_overrides: 0,

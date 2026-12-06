@@ -17,6 +17,9 @@ pub const CELL_SIZE: f32 = 10.0;
 pub struct WaterPolygon {
     pub id: i32,
     pub points: Vec<[i32; 3]>,
+    /// The trigger's name (`getWaterHandleByName`).
+    #[serde(default)]
+    pub name: String,
 }
 impl WaterPolygon {
     fn contains(&self, point: [i32; 2]) -> bool {
@@ -89,6 +92,17 @@ impl Water {
     }
     pub fn polygons(&self) -> &[WaterPolygon] {
         &self.polygons
+    }
+    /// `TerrainLogic::setWaterHeight` on a polygon water handle: every point takes
+    /// the height (stored as an integer, as ICoord3D does); returns the new height.
+    pub fn set_height(&mut self, polygon: usize, height: f32) -> f32 {
+        let mut polygons = self.polygons.to_vec();
+        for p in &mut polygons[polygon].points {
+            p[2] = height as i32;
+        }
+        let height = polygons[polygon].points[0][2] as f32;
+        self.polygons = polygons.into();
+        height
     }
     pub fn sample(&self, terrain: &Terrain, x: f32, y: f32) -> Result<WaterSample, String> {
         let terrain_height = terrain.sample(x, y)?.height;
@@ -172,38 +186,7 @@ impl GroundGrid {
         if width * height > 4 * 1024 * 1024 {
             return Err("pathfind grid too large".into());
         }
-        let mut cells = vec![CELL_CLEAR; width * height];
-        for y in lo[1]..=hi[1] {
-            for x in lo[0]..=hi[0] {
-                let px = x as f32 * CELL_SIZE;
-                let py = y as f32 * CELL_SIZE;
-                let mut t = if terrain.sample(px, py)?.cliff {
-                    CELL_CLIFF
-                } else {
-                    CELL_CLEAR
-                };
-                // Keep all four calls and their original order, even after WATER.
-                for (cx, cy) in [
-                    (px, py),
-                    (px, py + CELL_SIZE),
-                    (px + CELL_SIZE, py + CELL_SIZE),
-                    (px + CELL_SIZE, py),
-                ] {
-                    if water.sample(&terrain, cx, cy)?.underwater {
-                        t = CELL_WATER;
-                    }
-                }
-                cells[x as usize * height + y as usize] = t;
-            }
-        }
-        // First mark clear neighbors, then convert; no cascading expansion.
-        Self::mark_cliff_neighbors(&mut cells, width, height);
-        for c in &mut cells {
-            if *c & PINCHED != 0 && *c & 0xf == CELL_CLEAR {
-                *c = CELL_CLIFF | PINCHED;
-            }
-        }
-        Self::mark_cliff_neighbors(&mut cells, width, height);
+        let cells = Self::classify(&terrain, &water, [width, height], |_| false)?;
         let mut crc = Crc::default();
         crc.update(b"ground-pathfind-terrain-v1");
         crc.update(&terrain.identity().to_le_bytes());
@@ -218,6 +201,50 @@ impl GroundGrid {
             height,
             identity: crc.value(),
         })
+    }
+    /// `Pathfinder::classifyMap` over the ground cells (x-major): each cell's
+    /// classifyMapCell, then the two pinch passes. A cell `obstacle` keeps
+    /// CELL_OBSTACLE, unpinched.
+    pub(crate) fn classify(
+        terrain: &Terrain,
+        water: &Water,
+        [width, height]: [usize; 2],
+        obstacle: impl Fn(usize) -> bool,
+    ) -> Result<Vec<u8>, String> {
+        let mut cells = vec![CELL_CLEAR; width * height];
+        for y in 0..height {
+            for x in 0..width {
+                let px = x as f32 * CELL_SIZE;
+                let py = y as f32 * CELL_SIZE;
+                let mut t = if terrain.sample(px, py)?.cliff {
+                    CELL_CLIFF
+                } else {
+                    CELL_CLEAR
+                };
+                // Keep all four calls and their original order, even after WATER.
+                for (cx, cy) in [
+                    (px, py),
+                    (px, py + CELL_SIZE),
+                    (px + CELL_SIZE, py + CELL_SIZE),
+                    (px + CELL_SIZE, py),
+                ] {
+                    if water.sample(terrain, cx, cy)?.underwater {
+                        t = CELL_WATER;
+                    }
+                }
+                let i = x * height + y;
+                cells[i] = if obstacle(i) { CELL_OBSTACLE } else { t };
+            }
+        }
+        // First mark clear neighbors, then convert; no cascading expansion.
+        Self::mark_cliff_neighbors(&mut cells, width, height);
+        for c in &mut cells {
+            if *c & PINCHED != 0 && *c & 0xf == CELL_CLEAR {
+                *c = CELL_CLIFF | PINCHED;
+            }
+        }
+        Self::mark_cliff_neighbors(&mut cells, width, height);
+        Ok(cells)
     }
     fn mark_cliff_neighbors(cells: &mut [u8], width: usize, height: usize) {
         for y in 0..height {

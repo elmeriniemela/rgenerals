@@ -87,6 +87,8 @@ struct Voice {
     gain: [f32; 2],
     ended: bool,
     low_pass: Option<(f32, [f32; 2])>,
+    /// AIL_stop_sample: held at its position until resumed.
+    paused: bool,
 }
 impl Voice {
     /// The next source frame, moving on to the queued clips.
@@ -100,7 +102,7 @@ impl Voice {
         }
     }
     fn mix(&mut self, out: &mut [f32]) {
-        if self.ended {
+        if self.ended || self.paused {
             return;
         }
         for o in out.as_chunks_mut::<2>().0 {
@@ -200,6 +202,7 @@ impl Mixer {
             gain,
             ended: false,
             low_pass: None,
+            paused: false,
         });
         id
     }
@@ -220,6 +223,10 @@ impl Mixer {
     pub fn set_low_pass(&self, id: u64, cutoff: f32) {
         let alpha = 1.0 - (-std::f32::consts::PI * cutoff.clamp(0.0, 1.0)).exp();
         self.with(id, |v| v.low_pass = Some((alpha, [0.0; 2])));
+    }
+    /// AIL_stop_sample and AIL_resume_sample.
+    pub fn set_paused(&self, id: u64, paused: bool) {
+        self.with(id, |v| v.paused = paused);
     }
     pub fn set_gain(&self, id: u64, gain: [f32; 2]) {
         self.with(id, |v| v.gain = gain);

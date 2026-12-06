@@ -1278,6 +1278,15 @@ impl<'a> Audio<'a> {
             self.disallow_speech = false;
         }
     }
+    /// `pauseAudio` / `resumeAudio(AudioAffect_Sound)`: the playing 2-D samples
+    /// stop where they are, or go on.
+    pub fn suspend_sounds(&mut self, suspend: bool) {
+        for p in &self.sounds {
+            if let Some(v) = p.voice {
+                self.mixer.set_paused(v, suspend);
+            }
+        }
+    }
     /// `stopAudioEvent`.
     fn stop_event(&mut self, handle: u32) {
         if handle == AHSV_STOP_THE_MUSIC || handle == AHSV_STOP_THE_MUSIC_FADE {

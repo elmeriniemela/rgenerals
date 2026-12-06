@@ -996,6 +996,36 @@ The stock maps' other script calls:
 - **TEAM_REMOVE_ALL_OVERRIDE_RELATIONS** clears both of the team's override maps.
 - **UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE** sends the unit to the closest
   object of the types inside the area.
+- **Water tables**: WATER_CHANGE_HEIGHT sets a water polygon's height at once
+  (`TerrainLogic::setWaterHeight` with 999,999.9 damage).
+  WATER_CHANGE_HEIGHT_OVER_TIME (`changeWaterHeightOverTime`) moves it a step per
+  frame, at most 64 tables at once.
+  - TerrainLogic::update runs the steps after the scripts and before the commands.
+  - Heights are stored as integers, like the polygon's points.
+  - A change reclassifies the pathfinder's ground cells and zones (`classifyMap`).
+    Obstacles stay unpinched obstacles, and bridge-covered cells keep their kind.
+  - Rising water deals WATER damage to objects it now covers within the polygon's
+    bounding diagonal: on whole seconds, and always on the last step.
+  - The viewer moves the polygon's surface and redraws the shorelines.
+  - Not ported: the water grid handle and river surfaces, which keep their
+    load-time mesh. Cell occupancy also survives the reclassification instead of
+    being released (`releaseInfo`).
+- **Radar**: RADAR_DISABLE and RADAR_ENABLE hide and show the radar.
+  REFRESH_RADAR redraws its terrain ([VIEWER](VIEWER.md)).
+- **Audio**:
+  - SOUND_PLAY_NAMED plays a logical sound on the unit.
+  - SUSPEND_BACKGROUND_SOUNDS and RESUME_BACKGROUND_SOUNDS hold and resume the
+    playing 2-D sounds (`pauseAudio`).
+  - SOUND_AMBIENT_PAUSE and RESUME do nothing, as MilesAudioManager's
+    `pauseAmbient` is empty. DEBUG_MESSAGE_BOX and DEBUG_STRING do nothing
+    without the script debugger.
+  - SHOW_WEATHER is kept but has no effect, because the viewer draws no falling
+    snow (`SnowManager`).
+- **CAMEO_FLASH** gives the command button half-second flashes, made even. Every
+  tenth client frame a shown button steps its count and toggles the Cameo_push
+  overlay (`ControlBar::update`).
+- **RESUME_SUPPLY_TRUCKING** makes human players' idle supply trucks want to
+  gather again (`setForceWantingState`).
 - **Container and power conditions**:
   - UNIT_EMPTIED is true when the previous frame's check saw riders and none
     remain. The original keeps this record in one list.
@@ -1010,4 +1040,6 @@ The tooltip hiding during a fade is not ported. Evidence:
 - source-derived `shroud::tests::border_switch_carries_fog_and_sight_over` and
   `team_scripts::tests::map_border_switch_rebuilds_partition_and_shroud`
 - source-derived `team_scripts::tests::unmanned_units_emptied_transports_and_override_relations`
+- source-derived `team_scripts::tests::water_tables_rise_reclassify_and_drown`
+- source-derived `scene::tests::cameo_flash_steps_shown_buttons_every_tenth_frame` (viewer)
 - local integration `movement::team_wanders_along_a_waypoint_path`

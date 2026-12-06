@@ -1750,6 +1750,47 @@ impl World {
                         self.purchase_science(p, science);
                     }
                 }
+                Action::WaterChangeHeight {
+                    water,
+                    height,
+                    seconds,
+                    damage,
+                } => self.script_water_height(water, *height, *seconds, *damage),
+                Action::RadarHidden { hidden } => self.radar_hidden = *hidden,
+                Action::RefreshRadar => self.radar_refreshes += 1,
+                Action::SoundPlayNamed { sound, unit } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        engine.sounds_named.push((self.tick, sound.clone(), id));
+                    }
+                }
+                Action::SuspendSounds { suspend } => {
+                    engine.sound_suspends.push((self.tick, *suspend));
+                }
+                // doCameoFlash: half-second flashes, made even so the cameo returns
+                // to its own look (a missing button is a crash in the original).
+                Action::CameoFlash { button, seconds } => {
+                    if self.command_button(button).is_some() {
+                        let mut count = LOGICFRAMES_PER_SECOND as i32 * seconds / 15;
+                        if count % 2 == 1 {
+                            count += 1;
+                        }
+                        engine
+                            .cameo_flashes
+                            .push((self.tick, button.clone(), count));
+                    }
+                }
+                Action::ResumeSupplyTrucking => {
+                    for id in self.human_units() {
+                        let o = self.index(id).and_then(|i| self.objects[i].as_mut());
+                        if let Some(ai) = o.and_then(|o| o.ai.as_mut())
+                            && ai.is_idle()
+                            && let Some(truck) = ai.truck_mut()
+                        {
+                            truck.force_wanting = true;
+                        }
+                    }
+                }
+                Action::NoEffect => {}
                 Action::PlayerTransferOwnership { from, to } => {
                     if let (Some(from), Some(to)) = (
                         self.script_player(current, from),

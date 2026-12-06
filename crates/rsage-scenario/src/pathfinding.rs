@@ -31,6 +31,7 @@ fn water(map: &map::HeightMap) -> Result<Water> {
         .map(|p| WaterPolygon {
             id: p.id,
             points: p.points.clone(),
+            name: p.name.clone(),
         })
         .collect();
     Water::new(polygons).map_err(Error)

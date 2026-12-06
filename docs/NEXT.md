@@ -1,20 +1,19 @@
-# Next: cameo flashes, named sounds, weather, water heights and radar calls
+# Next: AI structure repair and bridge conditions
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The installed maps' scripts next most often reach these unported calls:
-CAMEO_FLASH, SOUND_PLAY_NAMED, SHOW_WEATHER, WATER_CHANGE_HEIGHT_OVER_TIME,
-WATER_CHANGE_HEIGHT, RADAR_ENABLE, REFRESH_RADAR, RESUME_SUPPLY_TRUCKING,
-PLAYER_REPAIR_NAMED_STRUCTURE, BRIDGE_BROKEN, BRIDGE_REPAIRED and the background and
-ambient sound pauses. Port them beside the existing script calls, tracing the
-original call sites.
+The installed maps' scripts still reach PLAYER_REPAIR_NAMED_STRUCTURE
+(`AIPlayer::repairStructure` and `updateBridgeRepair`: a queued structure that a
+found or queued dozer repairs) and the BRIDGE_BROKEN and BRIDGE_REPAIRED
+conditions. Port them beside the existing script calls, tracing the original call
+sites.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Missions flash cameos, play named sounds, show weather, raise and lower water
-  and switch the radar as the original does.
+- AI players repair structures the scripts name, and missions react to bridges
+  breaking and being repaired as the original does.
 
 ## First reads
 

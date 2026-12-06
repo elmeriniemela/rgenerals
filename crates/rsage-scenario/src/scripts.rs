@@ -836,6 +836,37 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             science: s(1),
         },
         "MAP_SWITCH_BORDER" => Action::MapSwitchBorder { index: int(0) },
+        "WATER_CHANGE_HEIGHT" => Action::WaterChangeHeight {
+            water: s(0),
+            height: a.parameters[1].real,
+            seconds: None,
+            damage: 999_999.9,
+        },
+        "WATER_CHANGE_HEIGHT_OVER_TIME" => Action::WaterChangeHeight {
+            water: s(0),
+            height: a.parameters[1].real,
+            seconds: Some(a.parameters[2].real),
+            damage: a.parameters[3].real,
+        },
+        "RADAR_DISABLE" | "RADAR_ENABLE" => Action::RadarHidden {
+            hidden: name == "RADAR_DISABLE",
+        },
+        "REFRESH_RADAR" => Action::RefreshRadar,
+        "SOUND_PLAY_NAMED" => Action::SoundPlayNamed {
+            sound: s(0),
+            unit: s(1),
+        },
+        "SUSPEND_BACKGROUND_SOUNDS" | "RESUME_BACKGROUND_SOUNDS" => Action::SuspendSounds {
+            suspend: name == "SUSPEND_BACKGROUND_SOUNDS",
+        },
+        "CAMEO_FLASH" => Action::CameoFlash {
+            button: s(0),
+            seconds: int(1),
+        },
+        "RESUME_SUPPLY_TRUCKING" => Action::ResumeSupplyTrucking,
+        "DEBUG_MESSAGE_BOX" | "DEBUG_STRING" | "SOUND_AMBIENT_PAUSE" | "SOUND_AMBIENT_RESUME" => {
+            Action::NoEffect
+        }
         "PLAYER_TRANSFER_OWNERSHIP_PLAYER" => Action::PlayerTransferOwnership {
             from: s(0),
             to: s(1),
@@ -1206,6 +1237,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "OPTIONS_SET_OCCLUSION_MODE" => set(Setting::BehindBuildingMarkers { on: int(0) != 0 }),
         "OPTIONS_SET_DRAWICON_UI_MODE" => set(Setting::DrawIconUi { on: int(0) != 0 }),
         "OPTIONS_SET_PARTICLE_CAP_MODE" => set(Setting::DynamicLod { on: int(0) != 0 }),
+        "SHOW_WEATHER" => set(Setting::Weather { on: int(0) != 0 }),
         // setAudioEventEnabled: a volume override of 0, or its restore.
         "SOUND_DISABLE_TYPE" => Action::AudioVolume {
             event: s(0),
@@ -2020,6 +2052,20 @@ mod tests {
             "ENABLE_SCORING",
             "TEAM_SET_BOOBYTRAPPED",
             "PLAYER_TRANSFER_OWNERSHIP_PLAYER",
+            "WATER_CHANGE_HEIGHT",
+            "WATER_CHANGE_HEIGHT_OVER_TIME",
+            "RADAR_ENABLE",
+            "REFRESH_RADAR",
+            "SOUND_PLAY_NAMED",
+            "SUSPEND_BACKGROUND_SOUNDS",
+            "RESUME_BACKGROUND_SOUNDS",
+            "CAMEO_FLASH",
+            "RESUME_SUPPLY_TRUCKING",
+            "DEBUG_MESSAGE_BOX",
+            "DEBUG_STRING",
+            "SOUND_AMBIENT_PAUSE",
+            "SOUND_AMBIENT_RESUME",
+            "SHOW_WEATHER",
             "SET_TRAIN_HELD",
             "NAMED_SET_UNMANNED_STATUS",
             "TEAM_SET_UNMANNED_STATUS",

@@ -256,10 +256,14 @@ impl World {
     pub fn radar_forced(&self) -> bool {
         self.radar_forced
     }
-    /// The local player's radar shows (`isRadarForced() || hasRadar()`; the radar is
-    /// never hidden here).
+    /// The local player's radar shows (`isRadarForced() || (!isRadarHidden() &&
+    /// hasRadar())`).
     pub fn radar_on(&self, local: Option<u32>) -> bool {
-        self.radar_forced || local.is_some_and(|p| self.has_radar(p))
+        self.radar_forced || (!self.radar_hidden && local.is_some_and(|p| self.has_radar(p)))
+    }
+    /// REFRESH_RADAR calls so far: the client rebuilds the radar terrain on a change.
+    pub fn radar_refreshes(&self) -> u32 {
+        self.radar_refreshes
     }
     /// `Player::killPlayer`: containers dump their riders (`Team::evacuateTeam`), no
     /// more useful OCL spawns, every remaining object dies (tech buildings turn

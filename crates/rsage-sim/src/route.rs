@@ -2388,6 +2388,37 @@ impl Pathfinder {
             }
         }
     }
+    /// The water polygons the ground cells were classified with.
+    pub fn water(&self) -> &crate::pathfinding::Water {
+        &self.water
+    }
+    /// `Pathfinder::forceMapRecalculation` (classifyMap) with new water: every ground
+    /// cell is classified again, obstacles stay unpinched obstacles, bridge-covered
+    /// cells keep CELL_BRIDGE_IMPASSABLE (the unchanged layers' classifyCells), and
+    /// the zones are recalculated.
+    pub fn set_water(&mut self, water: crate::pathfinding::Water) -> Result<(), String> {
+        use crate::pathfinding::{CELL_BRIDGE_IMPASSABLE, CELL_OBSTACLE, GroundGrid};
+        let size = [self.ground / self.height, self.height];
+        let cells = &self.cells;
+        let classified = GroundGrid::classify(&self.terrain, &water, size, |i| {
+            cells[i].kind == CELL_OBSTACLE
+        })?;
+        for (i, c) in classified.into_iter().enumerate() {
+            let cell = &mut self.cells[i];
+            if cell.kind != CELL_BRIDGE_IMPASSABLE {
+                cell.kind = c & 0xf;
+                cell.pinched = c & crate::pathfinding::PINCHED != 0;
+            }
+        }
+        self.static_cells = self.cells[..self.ground]
+            .iter()
+            .map(|c| c.kind | (c.pinched as u8) << 4)
+            .collect();
+        self.water = water;
+        let (height, hi) = (self.height, self.extent[1]);
+        self.zones
+            .calculate(&mut self.cells, height, hi, &mut self.layers)
+    }
     /// processPathfindQueue's zone recalculation; true means the queue waits a frame.
     pub fn recalculate_zones_if_needed(&mut self, frame: u32) -> Result<bool, String> {
         if self.zones.next_calculate > frame {

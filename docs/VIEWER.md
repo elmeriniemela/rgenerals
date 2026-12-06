@@ -603,7 +603,10 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
   map players stay gray.
 - `Radar::forceOn` shows the radar without a radar building after the local player's
   defeat, for an observer, and after RADAR_FORCE_ENABLE until RADAR_REVERT_TO_NORMAL.
-  Bridges, beacon pulses and radar hiding scripts are not ported. Radar events come from the sound triggers' call sites ([Audio](#audio)),
+  RADAR_DISABLE hides the radar unless it is forced, and RADAR_ENABLE shows it
+  again (`Radar::hide`). REFRESH_RADAR and a border switch rebuild the terrain image
+  using the logic's current water. Bridges and beacon pulses are not ported. Radar
+  events come from the sound triggers' call sites ([Audio](#audio)),
   including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
   BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color
   less three quarters (`createPlayerEvent`). Not reached in a USA skirmish: beacon
