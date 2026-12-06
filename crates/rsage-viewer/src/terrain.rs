@@ -4613,6 +4613,8 @@ impl Gpu {
             }),
             ..Default::default()
         });
+        // The tactical view's viewport: the display's top rows (`W3DView::setHeight`).
+        pass.set_viewport(0.0, 0.0, camera.screen[0], camera.view_pixels(), 0.0, 1.0);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &self.empty_bind, &[]);
         pass.set_bind_group(2, &self.texture_bind, &[]);

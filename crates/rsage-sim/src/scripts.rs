@@ -1066,6 +1066,16 @@ pub enum CameraRequest {
     RollingAverage {
         frames: i32,
     },
+    /// CAMERA_LETTERBOX_BEGIN / CAMERA_LETTERBOX_END (`doLetterBoxMode`).
+    LetterBox {
+        on: bool,
+    },
+    /// CAMERA_BW_MODE_BEGIN / CAMERA_BW_MODE_END (`doBlackWhiteMode`): the fade's
+    /// drawn frames (0 for END, which has no parameter).
+    BlackWhite {
+        begin: bool,
+        frames: i32,
+    },
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

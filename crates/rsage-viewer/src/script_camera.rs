@@ -416,6 +416,10 @@ pub struct State {
     lock: Option<Lock>,
     follow_factor: f32,
     snap_immediate: bool,
+    /// The client's wall clock (`timeGetTime`) in milliseconds, set before `frame`.
+    pub clock_ms: u64,
+    /// TheDisplay's letterbox and the view filter.
+    pub cinematic: crate::cinematic::Cinematic,
 }
 impl State {
     fn active(&self) -> bool {
@@ -704,6 +708,14 @@ impl State {
                 if let Some(p) = &mut self.path {
                     p.rolling_average = frames.max(1);
                 }
+            }
+            CameraRequest::LetterBox { on } => {
+                if let Some(limited) = self.cinematic.letterbox(on, self.clock_ms) {
+                    camera.zoom_limited = limited;
+                }
+            }
+            CameraRequest::BlackWhite { begin, frames } => {
+                self.cinematic.black_white(begin, frames);
             }
         }
     }

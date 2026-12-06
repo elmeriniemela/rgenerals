@@ -513,8 +513,17 @@ and moves the options, idle worker, beacon, communicator, money, power, general,
 minimize and under-attack windows to its corners (`ControlBarScheme::init`). The
 minimize button (ButtonLarge, `toggleControlBarStage`) lowers ControlBarParent to 90% of
 the screen height with all its windows, scheme images and the radar
-(`setLowControlBarConfig`, the up-arrow images) and raises it back; the tactical view's
-height does not change with the stage.
+(`setLowControlBarConfig`, the up-arrow images) and raises it back. The tactical
+view (`W3DView::setHeight`) keeps the display's top `(Int)(height * 0.8)` rows above a
+shown default-stage bar and the whole display while the bar is lowered or hidden (and
+behind the shell); the horizontal field of view stays 50 degrees, so the vertical one
+follows the view's aspect, and picking, projection, `calcCameraConstraints` and
+`scrollBy` use the view's height (`scrollBy`'s aspect is the sizes' integer quotient).
+Each game starts with `ShowControlBar(FALSE)`: ControlBarParent slides up from a
+screen width below rest (ProcessAnimateWindowSlideFromBottom, 40 pixels a client frame,
+slowing by 0.67 within 80), and the shortcut bar slides in again. F9
+(`ToggleControlBar(TRUE)`) hides or shows it at once, switching to the default stage.
+`camera::tests::tactical_view_height_keeps_the_top_rows` checks the view.
 
 | Window | Shows | Source |
 |---|---|---|

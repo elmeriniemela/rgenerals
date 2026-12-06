@@ -90,9 +90,12 @@ pub enum Action {
 /// (`setDefaultControlBarConfig` puts it back); every control bar window, scheme image
 /// and the radar move with it.
 pub fn bar_offset(player: &Playback) -> f32 {
+    // ShowControlBar's WIN_ANIMATION_SLIDE_BOTTOM moves ControlBarParent up from a
+    // screen width below its rest position.
+    let slide = player.bar_slide.offset as f32;
     match window(player, &format!("{BAR}ControlBarParent")) {
-        Some(w) if player.bar_low => HEIGHT * 0.9 - w.rect[1] as f32,
-        _ => 0.0,
+        Some(w) if player.bar_low => HEIGHT * 0.9 - w.rect[1] as f32 + slide,
+        _ => slide,
     }
 }
 
@@ -2289,15 +2292,8 @@ impl Slide {
     /// a valid bar under a shown control bar slides in when hidden; an invalid one
     /// slides out once the last animation finished. Hiding the control bar hides it.
     pub fn update(&mut self, valid: bool, bar_shown: bool) {
-        let width = WIDTH as i32;
         if valid && !self.shown && bar_shown {
-            *self = Self {
-                shown: true,
-                offset: width,
-                velocity: -SLIDE_SPEED,
-                reverse: false,
-                finished: false,
-            };
+            self.enter();
         } else if !valid && self.shown && self.finished {
             self.velocity = -self.velocity;
             self.reverse = true;
@@ -2306,6 +2302,22 @@ impl Slide {
         if !bar_shown {
             self.shown = false;
         }
+        self.advance();
+    }
+    /// `registerGameWindow`'s `initAnimateWindow`: the window starts a screen width
+    /// from rest, moving toward it at the top speed.
+    pub fn enter(&mut self) {
+        *self = Self {
+            shown: true,
+            offset: WIDTH as i32,
+            velocity: -SLIDE_SPEED,
+            reverse: false,
+            finished: false,
+        };
+    }
+    /// One client frame of `updateAnimateWindow` (or `reverseAnimateWindow`).
+    pub fn advance(&mut self) {
+        let width = WIDTH as i32;
         if self.finished {
             return;
         }

@@ -22,3 +22,10 @@ struct VertexOutput {
     }
     return texel * in.color;
 }
+// monochrome.pso (ScreenBWFilter): the luminance (0.3, 0.59, 0.11) times the filter
+// color, blended over the drawn view by the fade (lrp).
+@fragment fn fs_monochrome(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = textureSample(hud_texture, hud_sampler, in.uv);
+    let filtered = dot(texel.rgb, vec3<f32>(0.3, 0.59, 0.11)) * in.color.rgb;
+    return vec4<f32>(mix(texel.rgb, filtered, in.color.a), 1.0);
+}

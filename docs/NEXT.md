@@ -1,33 +1,35 @@
-# Next: scripted letterbox and black-and-white views
+# Next: scripted camera shakers, freeze-time and motion blur
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Port the related cinematic presentation actions for letterbox and black-and-white
-views through the active client path. Trace transitions, interruption and control
-bar behavior in the original before extending the renderer.
+Port the stock maps' remaining camera actions through the active client path:
+CAMERA_ADD_SHAKER_AT, CAMERA_MOD_FREEZE_TIME, CAMERA_MOTION_BLUR_JUMP and
+CAMERA_MOTION_BLUR_END_FOLLOW. Trace their logic/client split in the original before
+extending the renderer.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Stock letterbox actions hide/show the control bar and animate the original bars.
-  Black-and-white actions apply and release the original view filter with their
-  frame-based fade. Preserve transition replacement and update order; keep client
-  timing outside simulation and remaining unsupported filters explicit.
+- Script shakers add the original camera shake at a position with its amplitude,
+  duration and radius. Freeze-time holds logic during camera movement as the original
+  does. Motion blur jumps and follow-ends run the original zoom-blur filter with its
+  frame timing and camera jump. Remaining unsupported filters stay explicit.
 
 ## First reads
 
 - [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c),
   [SCRIPTS](SCRIPTS.md#faction-script-calls), [VIEWER](VIEWER.md#stock-interface)
   and [WORKFLOW](WORKFLOW.md#verification).
-- Scenario action decoding, script presentation requests, viewer scene composition
-  and renderer; original `ScriptActions::doLetterBoxMode`, `doBlackWhiteMode`,
-  `W3DDisplay::enableLetterBox`, letterbox drawing and W3DView view-filter/fade
-  updates via [SOURCE_INDEX](SOURCE_INDEX.md).
+- Scenario action decoding, script camera requests, `viewer/cinematic` and the
+  renderer's view filter pass; original `ScriptActions` (`CAMERA_ADD_SHAKER_AT`,
+  `CAMERA_MOD_FREEZE_TIME`, motion blur actions), `View::Add_Camera_Shake`,
+  `W3DView::isTimeFrozen` and `ScreenMotionBlurFilter` via
+  [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover transition timing, replacement,
-  begin/end behavior and control bar effects. Local integration inventories and
-  decodes the installed maps' actions headlessly. Relevant exact tests, formatting
-  and Clippy pass. No graphical checks or copied stock assets.
+- Source-derived synthetic Rust tests cover shake falloff, frozen-time stepping and
+  blur timing. Local integration decodes the installed maps' actions headlessly with
+  no camera boundary left. Relevant exact tests, formatting and Clippy pass. No
+  graphical checks or copied stock assets.

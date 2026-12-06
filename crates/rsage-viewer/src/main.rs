@@ -1,5 +1,6 @@
 mod audio;
 mod camera;
+mod cinematic;
 mod credits;
 mod cursor;
 mod decal;
@@ -313,6 +314,20 @@ impl App<'_> {
         self.error = Some(error.to_string());
         event_loop.exit();
     }
+    /// `ShowControlBar(FALSE)`: the default stage, its slide up from the bottom and
+    /// the special power shortcut bar's slide-in again.
+    fn show_control_bar(&mut self) {
+        let p = &mut self.player;
+        p.bar_hidden = false;
+        p.bar_low = false;
+        p.bar_slide.enter();
+        p.shortcut_slide.shown = false;
+    }
+    /// `HideControlBar(TRUE)`: hidden at once, closing the purchase science screen.
+    fn hide_control_bar(&mut self) {
+        self.player.bar_hidden = true;
+        self.generals = false;
+    }
     fn action(&mut self, action: Action) {
         let player = &mut self.player;
         match action {
@@ -340,6 +355,8 @@ impl App<'_> {
                 self.volume_overrides = 0;
                 player.restart();
                 player.paused = false;
+                self.terrain.camera.zoom_limited = true;
+                self.show_control_bar();
                 self.audio.reset();
                 self.triggers.reset();
                 self.save_session();
@@ -1476,7 +1493,13 @@ impl ApplicationHandler for App<'_> {
                         None
                     }
                     KeyCode::F9 => {
-                        self.player.bar_hidden = !self.player.bar_hidden;
+                        // ToggleControlBar(TRUE): no slide; showing switches to the
+                        // default stage.
+                        let p = &mut self.player;
+                        if p.bar_hidden {
+                            p.bar_low = false;
+                        }
+                        p.bar_hidden = !p.bar_hidden;
                         None
                     }
                     KeyCode::KeyF if ctrl && shift => {
@@ -1543,6 +1566,10 @@ impl ApplicationHandler for App<'_> {
                 while self.transition_credit >= 1.0 / 30.0 {
                     self.transition_credit -= 1.0 / 30.0;
                     self.transitions.update(&mut self.windows);
+                    // ControlBar::update's AnimateWindowManager, and a drawn frame of
+                    // the view filter's fade.
+                    self.player.bar_slide.advance();
+                    self.script_camera.cinematic.filter_frame();
                     self.ui_frame += 1;
                     // ControlBar::update's getStarImage, after the rank and point
                     // notices; a rise plays the ControlBarArrow pointing at the button.
@@ -1601,12 +1628,30 @@ impl ApplicationHandler for App<'_> {
                 } else {
                     None
                 };
+                // The tactical view keeps 80% of the display above a shown, raised
+                // control bar (ShowControlBar, setDefaultControlBarConfig).
+                let p = &self.player;
+                t.camera.view_height = if self.backdrop || p.bar_hidden || p.bar_low {
+                    1.0
+                } else {
+                    0.8
+                };
+                self.script_camera.clock_ms = cinematic::now_ms();
                 let scripted = script_camera::frame(
                     &mut self.script_camera,
                     self.player.world.core(),
                     &mut t.camera,
                     tracking,
                 );
+                // doLetterBoxMode's HideControlBar(TRUE) and ShowControlBar(FALSE).
+                for show in std::mem::take(&mut self.script_camera.cinematic.bar) {
+                    if show {
+                        self.show_control_bar();
+                    } else {
+                        self.hide_control_bar();
+                    }
+                }
+                let t = &mut self.terrain;
                 if !self.player.paused {
                     t.camera.settle(frames, scripted);
                 }
@@ -1742,6 +1787,19 @@ impl ApplicationHandler for App<'_> {
                     };
                     message.draw(&mut canvas, &skin);
                 }
+                // renderLetterBox draws black over the interface and the mouse.
+                let screen = self.terrain.camera.screen;
+                let clock = cinematic::now_ms();
+                if let Some(bars) = self.script_camera.cinematic.bars(clock, screen) {
+                    let (w, h) = (render::WIDTH, render::HEIGHT);
+                    let rows = bars.height * h / screen[1];
+                    canvas.offset = [0.0; 2];
+                    canvas.fill([0.0, 0.0, w, rows], [0.0, 0.0, 0.0, bars.alpha]);
+                    if bars.bottom {
+                        canvas.fill([0.0, h - rows, w, h], [0.0, 0.0, 0.0, bars.alpha]);
+                    }
+                }
+                canvas.view_filter = self.script_camera.cinematic.drawn;
                 self.laps.lap("hud");
                 let placement = self.placement();
                 let ghost = placement
@@ -3002,6 +3060,8 @@ impl<'a> Host<'a> {
         }
         app.player.paused = self.paused;
         app.player.fps = fps;
+        // startNewGame ends with ShowControlBar(FALSE).
+        app.show_control_bar();
         app.save_session();
         if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
             // The shell's window already holds the cursor (Start was clicked in it), so

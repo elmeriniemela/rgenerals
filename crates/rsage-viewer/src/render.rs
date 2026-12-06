@@ -33,6 +33,8 @@ pub struct Canvas {
     pub offset: [f32; 2],
     /// The scripts' camera fade and its value, drawn over the world under the HUD.
     pub fade: Option<(rsage_sim::scripts::FadeKind, f32)>,
+    /// The tactical view's black-and-white filter blend (ScreenBWFilter), if on.
+    pub view_filter: Option<f32>,
 }
 const WHITE_TEXEL: [f32; 2] = [
     0.5 / crate::ui_art::SIZE as f32,
@@ -291,6 +293,10 @@ pub struct Renderer {
     /// W3DStatusCircle's screen fade: add, subtract, saturate and multiply blends.
     fades: [wgpu::RenderPipeline; 4],
     hud_images: wgpu::BindGroup,
+    /// ScreenBWFilter's monochrome pass and the view it draws from (rendered to a
+    /// texture while the filter is on), with its size.
+    monochrome: wgpu::RenderPipeline,
+    filter_target: Option<(wgpu::TextureView, wgpu::BindGroup, [u32; 2])>,
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
     terrain: Option<crate::terrain::Gpu>,
@@ -436,7 +442,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&hud_layout)],
             immediate_size: 0,
         });
-        let make = |label: &str, blend: wgpu::BlendState| {
+        let make_with = |label: &str, blend: wgpu::BlendState, entry: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -455,7 +461,7 @@ impl Renderer {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: config.format,
@@ -467,7 +473,13 @@ impl Renderer {
             cache: None,
         })
         };
+        let make = |label: &str, blend| make_with(label, blend, "fs_main");
         let pipeline = make("interface quads", wgpu::BlendState::ALPHA_BLENDING);
+        let monochrome = make_with(
+            "monochrome filter",
+            wgpu::BlendState::REPLACE,
+            "fs_monochrome",
+        );
         let fade = |src_factor, dst_factor, operation| wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor,
@@ -499,6 +511,8 @@ impl Renderer {
             pipeline,
             fades,
             hud_images,
+            monochrome,
+            filter_target: None,
             hud_texture,
             timer,
             adapter: adapter.get_info().name,
@@ -654,15 +668,110 @@ impl Renderer {
                 ..Default::default()
             });
         }
+        // W3DView::draw: a view filter renders the scene to a texture, then its
+        // postRender draws that over the view rectangle.
+        let filter = canvas
+            .view_filter
+            .filter(|_| self.terrain.is_some() && scene.is_some());
+        let size = [self.config.width, self.config.height];
+        if filter.is_some() && self.filter_target.as_ref().is_none_or(|t| t.2 != size) {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("view filter target"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let target = texture.create_view(&Default::default());
+            let sampler = self.device.create_sampler(&Default::default());
+            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("view filter source"),
+                layout: &self.monochrome.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&target),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            });
+            self.filter_target = Some((target, group, size));
+        }
         if let (Some(terrain), Some((camera, models))) = (&mut self.terrain, scene) {
+            let target = match (filter, &self.filter_target) {
+                (Some(_), Some((target, _, _))) => {
+                    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("view filter clear"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: target,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                    target
+                }
+                _ => &view,
+            };
             terrain.draw(
                 &mut encoder,
                 (&self.device, &self.queue),
-                &view,
+                target,
                 camera,
                 models,
                 &mut self.laps,
             );
+            if let (Some(value), Some((_, group, _))) = (filter, &self.filter_target) {
+                // ScreenBWFilter::postRender's quad over the view, its texels mapped
+                // 1:1; FM_VIEW_BW_BLACK_AND_WHITE multiplies by white.
+                let rows = camera.view_rows();
+                let mut quad = Canvas::default();
+                quad.quad(
+                    [0.0, 0.0, WIDTH, rows],
+                    [0.0, 0.0, 1.0, rows / HEIGHT],
+                    [1.0, 1.0, 1.0, value],
+                    false,
+                );
+                let vertices = self
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("view filter quad"),
+                        contents: bytemuck::cast_slice(&quad.vertices),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    });
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("view filter"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.monochrome);
+                pass.set_bind_group(0, group, &[]);
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.draw(0..quad.vertices.len() as u32, 0..1);
+            }
         }
         if let Some((kind, value)) = canvas.fade {
             use rsage_sim::scripts::FadeKind;

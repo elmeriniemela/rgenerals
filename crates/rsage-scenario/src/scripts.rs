@@ -458,6 +458,17 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "CAMERA_MOD_SET_ROLLING_AVERAGE" => Action::Camera {
             request: CameraRequest::RollingAverage { frames: int(0) },
         },
+        "CAMERA_LETTERBOX_BEGIN" | "CAMERA_LETTERBOX_END" => Action::Camera {
+            request: CameraRequest::LetterBox {
+                on: name == "CAMERA_LETTERBOX_BEGIN",
+            },
+        },
+        "CAMERA_BW_MODE_BEGIN" | "CAMERA_BW_MODE_END" => Action::Camera {
+            request: CameraRequest::BlackWhite {
+                begin: name == "CAMERA_BW_MODE_BEGIN",
+                frames: a.parameters.first().map_or(0, |p| p.int),
+            },
+        },
         "CREATE_REINFORCEMENT_TEAM" => Action::CreateReinforcementTeam {
             team: s(0),
             waypoint: s(1),
@@ -945,6 +956,44 @@ mod tests {
                 }
             );
         }
+        // doLetterBoxMode and doBlackWhiteMode; END's missing parameter is 0 frames.
+        let int = |value| Parameter {
+            int: value,
+            ..parameter("INT", "")
+        };
+        for (name, parameters, request) in [
+            (
+                "CAMERA_LETTERBOX_BEGIN",
+                vec![],
+                CameraRequest::LetterBox { on: true },
+            ),
+            (
+                "CAMERA_LETTERBOX_END",
+                vec![],
+                CameraRequest::LetterBox { on: false },
+            ),
+            (
+                "CAMERA_BW_MODE_BEGIN",
+                vec![int(45)],
+                CameraRequest::BlackWhite {
+                    begin: true,
+                    frames: 45,
+                },
+            ),
+            (
+                "CAMERA_BW_MODE_END",
+                vec![],
+                CameraRequest::BlackWhite {
+                    begin: false,
+                    frames: 0,
+                },
+            ),
+        ] {
+            assert_eq!(
+                action(&call(name, parameters), None),
+                Action::Camera { request }
+            );
+        }
         assert_eq!(
             action(
                 &call(
@@ -1083,6 +1132,10 @@ mod tests {
                                 | "CAMERA_MOD_SET_FINAL_PITCH"
                                 | "CAMERA_MOD_FREEZE_ANGLE"
                                 | "CAMERA_MOD_SET_ROLLING_AVERAGE"
+                                | "CAMERA_LETTERBOX_BEGIN"
+                                | "CAMERA_LETTERBOX_END"
+                                | "CAMERA_BW_MODE_BEGIN"
+                                | "CAMERA_BW_MODE_END"
                         ) {
                             assert!(
                                 !matches!(decoded, Action::NoOp | Action::Unported { .. }),
@@ -1104,6 +1157,10 @@ mod tests {
             "CAMERA_STOP_FOLLOW",
             "CAMERA_TETHER_NAMED",
             "CAMERA_STOP_TETHER_NAMED",
+            "CAMERA_LETTERBOX_BEGIN",
+            "CAMERA_LETTERBOX_END",
+            "CAMERA_BW_MODE_BEGIN",
+            "CAMERA_BW_MODE_END",
         ] {
             assert!(counts.contains_key(name), "stock action absent: {name}");
             assert!(

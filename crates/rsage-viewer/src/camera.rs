@@ -69,6 +69,13 @@ pub struct Camera {
     keys: [bool; 4],
     /// The window size in pixels.
     pub screen: [f32; 2],
+    /// The tactical view's share of the display height: `ShowControlBar` and
+    /// `setDefaultControlBarConfig` set 0.8, and hiding or lowering the control bar
+    /// the whole height (`W3DView::setHeight`). The view keeps the top of the display.
+    pub view_height: f32,
+    /// `m_zoomLimited`: `setHeightAboveGround` keeps to Min and MaxCameraHeight;
+    /// `enableLetterBox` lifts the limit while letterboxed.
+    pub zoom_limited: bool,
     /// The yaw at W3DView angle 0 (the stock camera's).
     base_yaw: f32,
     /// `m_zoom`, the chosen `m_heightAboveGround`, `m_cameraOffset.z` (the ground level
@@ -127,6 +134,8 @@ impl Camera {
             span: distance.max(1000.0),
             keys: [false; 4],
             screen: [WIDTH, HEIGHT],
+            view_height: 1.0,
+            zoom_limited: true,
             base_yaw: yaw,
             zoom: 1.0,
             fx_pitch: 1.0,
@@ -304,7 +313,23 @@ impl Camera {
     /// `W3DView::setHeightAboveGround` within Min and MaxCameraHeight (`m_zoomLimited`).
     pub fn set_height_above_ground(&mut self, height: f32) {
         let [min, max] = self.control.heights;
-        self.height = height.clamp(min, max.max(min));
+        self.height = if self.zoom_limited {
+            height.clamp(min, max.max(min))
+        } else {
+            height
+        };
+    }
+    /// The tactical view's height in window pixels (`(Int)(getHeight() * 0.80f)`).
+    pub fn view_pixels(&self) -> f32 {
+        if self.view_height < 1.0 {
+            (self.screen[1] * self.view_height).trunc().max(1.0)
+        } else {
+            self.screen[1]
+        }
+    }
+    /// The tactical view's height in logical canvas rows.
+    pub fn view_rows(&self) -> f32 {
+        self.view_pixels() * HEIGHT / self.screen[1]
     }
     /// `View::zoomIn` (positive steps) and `zoomOut`.
     pub fn zoom_steps(&mut self, steps: i32) {
@@ -357,8 +382,9 @@ impl Camera {
         if delta == [0.0; 2] {
             return;
         }
-        let [width, height] = self.screen;
-        let aspect = width / height;
+        let (width, height) = (self.screen[0], self.view_pixels());
+        // `getWidth()/getHeight()` divides the views' integer sizes.
+        let aspect = (width as i32 / height as i32) as f32;
         let [_, right, up, _, projection] = self.vectors();
         // The view plane spans 2 / focal at unit distance; device y runs down.
         let dx = delta[0] * SCROLL_RESOLUTION / width * 2.0 / projection[0];
@@ -382,8 +408,8 @@ impl Camera {
             (dir[1] < 0.0).then(|| [eye[0] + dir[0] * t, eye[2] + dir[2] * t])
         };
         let (Some(center), Some(bottom)) = (
-            at([WIDTH * 0.5, HEIGHT * 0.5]),
-            at([WIDTH * 0.5, HEIGHT * 0.95]),
+            at([WIDTH * 0.5, self.view_rows() * 0.5]),
+            at([WIDTH * 0.5, self.view_rows() * 0.95]),
         ) else {
             return;
         };
@@ -410,7 +436,7 @@ impl Camera {
             return None;
         }
         let (x, y) = (dot(right) * projection[0] / z, dot(up) * projection[1] / z);
-        Some([(x + 1.0) * 0.5 * WIDTH, (1.0 - y) * 0.5 * HEIGHT])
+        Some([(x + 1.0) * 0.5 * WIDTH, (1.0 - y) * 0.5 * self.view_rows()])
     }
     /// Whether a view-space sphere reaches inside the view frustum.
     pub fn sees(&self, center: [f32; 3], radius: f32) -> bool {
@@ -431,7 +457,7 @@ impl Camera {
     pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
         let [eye, right, up, forward, projection] = self.vectors();
         let x = cursor[0] / WIDTH * 2.0 - 1.0;
-        let y = 1.0 - cursor[1] / HEIGHT * 2.0;
+        let y = 1.0 - cursor[1] / self.view_rows() * 2.0;
         let direction = std::array::from_fn(|i| {
             forward[i] + right[i] * x / projection[0] + up[i] * y / projection[1]
         });
@@ -474,7 +500,8 @@ impl Camera {
         let right = normalized(cross([0.0, 1.0, 0.0], forward));
         let up = cross(forward, right);
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
-        // W3DView's 50-degree horizontal field of view; the vertical follows the aspect.
+        // W3DView's 50-degree horizontal field of view; the vertical follows the
+        // tactical view's aspect (`setHeight`'s Set_Aspect_Ratio).
         let focal = 1.0 / 25f32.to_radians().tan();
         [
             v(eye),
@@ -483,7 +510,7 @@ impl Camera {
             v(forward),
             [
                 focal,
-                focal * self.screen[0] / self.screen[1],
+                focal * self.screen[0] / self.view_pixels(),
                 (distance * 0.001).min(self.span * 0.001),
                 self.span * 20.0,
             ],
@@ -558,6 +585,36 @@ mod tests {
             let p = along(0.0, side);
             assert!(camera.project(p).is_some() && camera.sees(p, 0.0));
         }
+    }
+
+    /// Source-derived W3DView::setHeight: the shown control bar's 80% view keeps the
+    /// top rows, centers the target there, keeps the horizontal field of view and
+    /// narrows the vertical one; picking inverts it. setHeightAboveGround clamps only
+    /// while the zoom is limited (enableLetterBox lifts it).
+    #[test]
+    fn tactical_view_height_keeps_the_top_rows() {
+        let mut camera = Camera::looking_at([0.0; 3], 0.8, 0.65, 150.0);
+        camera.screen = [800.0, 600.0];
+        let full = camera.vectors()[4];
+        camera.view_height = 0.8;
+        assert_eq!(camera.view_pixels(), 480.0);
+        let center = camera.project(camera.target).unwrap();
+        assert!((center[0] - 400.0).abs() < 0.01 && (center[1] - 240.0).abs() < 0.01);
+        let narrowed = camera.vectors()[4];
+        assert_eq!(narrowed[0], full[0]);
+        assert!((narrowed[1] / full[1] - 1.25).abs() < 1e-5);
+        let point = [30.0, 0.0, 20.0];
+        let at = camera.project(point).unwrap();
+        let (eye, dir) = camera.ray(at);
+        let t = -eye[1] / dir[1];
+        assert!((eye[0] + dir[0] * t - 30.0).abs() < 0.01);
+        assert!((eye[2] + dir[2] * t - 20.0).abs() < 0.01);
+        camera.control.heights = [120.0, 310.0];
+        camera.set_height_above_ground(500.0);
+        assert_eq!(camera.height, 310.0);
+        camera.zoom_limited = false;
+        camera.set_height_above_ground(500.0);
+        assert_eq!(camera.height, 500.0);
     }
 
     /// Source-derived W3DView::scrollBy: a rightward scroll moves a still ground point

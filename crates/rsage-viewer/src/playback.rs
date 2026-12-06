@@ -33,6 +33,8 @@ pub struct Playback {
     pub bar_low: bool,
     /// ToggleControlBar (F9) hid ControlBarParent and the special power shortcuts.
     pub bar_hidden: bool,
+    /// ShowControlBar's slide of ControlBarParent from the bottom (presentation only).
+    pub bar_slide: crate::scene::Slide,
     /// The special power shortcut bar's slide-in (presentation only).
     pub shortcut_slide: crate::scene::Slide,
     /// The general button's flash (presentation only).
@@ -98,6 +100,7 @@ impl Playback {
             map_props: prepared.map_props,
             bar_low: false,
             bar_hidden: false,
+            bar_slide: Default::default(),
             shortcut_slide: Default::default(),
             general_star: Default::default(),
             tints: Default::default(),

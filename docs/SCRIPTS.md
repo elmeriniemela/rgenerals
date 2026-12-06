@@ -645,7 +645,23 @@ The stock maps' other script calls:
     lookup and update before zoom, pitch and rotation, including on paused draws.
     Selection tracking's lookAt precedes locks and clears path/rotation movement.
 
-  Source-derived synthetic evidence: `script_camera::tests`,
+  - **CAMERA_LETTERBOX_BEGIN and CAMERA_LETTERBOX_END** (`doLetterBoxMode`) first
+    hide the control bar at once (`HideControlBar(TRUE)`, closing the purchase
+    science screen) or slide it back in (`ShowControlBar(FALSE)`, even when already
+    shown), then `enableLetterBox`: only a change restarts the fade and switches
+    `m_zoomLimited` (off while letterboxed, so `setHeightAboveGround` stops
+    clamping). `renderLetterBox` fades black bars of `(height - 9/16 width) / 2`
+    pixels over 1000 ms of wall-clock time from the last change, restarting from
+    either end; a fade-out draws only the top bar. The bars draw over the interface.
+  - **CAMERA_BW_MODE_BEGIN and CAMERA_BW_MODE_END** (`doBlackWhiteMode`) set
+    FT_VIEW_BW_FILTER with FM_VIEW_BW_BLACK_AND_WHITE and fade it in over the
+    action's frames, or fade out an active one (END has no parameter, so 0 frames:
+    off on the next drawn frame). `ScreenBWFilter::set` advances one client frame
+    at a time from the value it holds, and the fade-out's last frame clears the
+    filter. The view renders to a texture and `monochrome.pso` blends its
+    luminance (0.3, 0.59, 0.11) over the view rectangle by the fade.
+
+  Source-derived synthetic evidence: `script_camera::tests`, `cinematic::tests`,
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
   `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
   Synthetic script/save integration:
@@ -660,8 +676,10 @@ The stock maps' other script calls:
   inventory includes both lock modes and both stop actions.
   Camera defaults/slaving/selection retargeting, freeze-time and
   visual speed, movement-completion/waypoint-arrival conditions, motion blur,
-  letterbox/view filters, the real-zoom projection branch, DisableCameraMovement
-  and client camera save/resume or cross-map lifetime remain unported.
+  the red/green and cross-fade view filters, drawing a camera-locked object
+  unfiltered over the black-and-white view, the real-zoom projection branch,
+  DisableCameraMovement and client camera save/resume (letterbox and filter
+  included) or cross-map lifetime remain unported.
 - **TEAM_PANIC** is TEAM_WANDER with SET_PANIC and AI_PANIC
   ([MOVEMENT](MOVEMENT.md#civilian-repulsors)).
 - **PLAYER_SET_RANKLEVELLIMIT** sets GameLogic's rank level limit (at least 1;
