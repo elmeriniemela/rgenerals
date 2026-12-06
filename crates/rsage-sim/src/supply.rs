@@ -23,6 +23,8 @@ pub enum DockKind {
     Warehouse,
     /// RepairDockUpdate.
     Repair,
+    /// RailedTransportDockUpdate: dockers are pulled inside and contained.
+    Railed,
 }
 
 /// Host-prepared inputs of one dock template: module data and the pristine bone
@@ -52,6 +54,14 @@ pub struct DockSpec {
     /// SupplyCenterDockUpdate GrantTemporaryStealth, in frames.
     #[serde(default)]
     pub grant_stealth: u32,
+    /// RailedTransportDockUpdate PullInsideDuration and PushOutsideDuration (frames)
+    /// and ToleranceDistance.
+    #[serde(default)]
+    pub pull_frames: u32,
+    #[serde(default)]
+    pub push_frames: u32,
+    #[serde(default)]
+    pub tolerance: f32,
 }
 
 /// SupplyTruckAIUpdateModuleData, in frames.
@@ -178,6 +188,32 @@ pub struct Dock {
     /// RepairDockUpdate::m_lastRepair and m_healthToAddPerFrame.
     pub last_repair: u32,
     pub heal_per_frame: f32,
+    /// RailedTransportDockUpdate's state.
+    #[serde(default)]
+    pub railed: Railed,
+}
+
+/// RailedTransportDockUpdate.cpp UNLOAD_ALL.
+pub const UNLOAD_ALL: i32 = -1;
+/// RailedTransportDockUpdate's docker being pulled in and rider being pushed out.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Railed {
+    pub docking: u32,
+    pub pull_per_frame: f32,
+    pub unloading: u32,
+    pub push_per_frame: f32,
+    pub unload_count: i32,
+}
+impl Default for Railed {
+    fn default() -> Self {
+        Self {
+            docking: NONE,
+            pull_per_frame: 0.0,
+            unloading: NONE,
+            push_per_frame: 0.0,
+            unload_count: UNLOAD_ALL,
+        }
+    }
 }
 
 impl Dock {
@@ -227,10 +263,44 @@ impl Dock {
             crippled: false,
             last_repair: NONE,
             heal_per_frame: 0.0,
+            railed: Railed::default(),
         }
     }
     pub fn is_open(&self) -> bool {
         self.open
+    }
+    /// DockUpdateInterface::setDockOpen.
+    pub fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+    /// A moving dock (the railed transport) follows its object.
+    pub fn set_transform(&mut self, position: [f32; 3], angle: f32) {
+        self.position = position;
+        self.angle = angle;
+    }
+    /// A pristine bone (`DockWaitingNN` index) in world space.
+    pub fn waiting_bone(&self, index: usize) -> [f32; 3] {
+        self.to_world(self.spec.waiting.get(index).copied().unwrap_or_default())
+    }
+    /// RailedTransportDockUpdate::isLoadingOrUnloading.
+    pub fn loading_or_unloading(&self) -> bool {
+        self.railed.unloading != NONE || self.railed.docking != NONE
+    }
+    /// RailedTransportDockUpdate::action: a new docker within ToleranceDistance of the
+    /// dock starts being pulled in. Returns the docker's new orientation then; the
+    /// action always wants more.
+    pub fn railed_action(&mut self, docker: u32, at: [f32; 3]) -> Option<f32> {
+        if self.railed.docking == docker {
+            return None;
+        }
+        let v = [0, 1, 2].map(|i| self.position[i] - at[i]);
+        let mag = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if mag > self.spec.tolerance {
+            return None;
+        }
+        self.railed.docking = docker;
+        self.railed.pull_per_frame = mag / self.spec.pull_frames as f32;
+        Some(rsage_compat::numeric::atan2(v[1], v[0]))
     }
     fn to_world(&self, v: [f32; 3]) -> [f32; 3] {
         to_world(self.position, self.angle, v)
@@ -388,6 +458,11 @@ impl Dock {
             self.owners.len() as u32,
             self.last_repair,
             self.heal_per_frame.to_bits(),
+            self.railed.docking,
+            self.railed.pull_per_frame.to_bits(),
+            self.railed.unloading,
+            self.railed.push_per_frame.to_bits(),
+            self.railed.unload_count as u32,
         ] {
             crc.update(&v.to_le_bytes());
         }
@@ -496,6 +571,9 @@ mod tests {
             bounding_radius: 30.0,
             grant_stealth: 0,
             full_heal_frames: 0.0,
+            pull_frames: 0,
+            push_frames: 0,
+            tolerance: 0.0,
         })
     }
 

@@ -180,7 +180,7 @@ impl<W: World> DockBound<'_, '_, W> {
         self.with_dock(|d| match d.spec.kind {
             DockKind::Warehouse => truck.spec.warehouse_delay,
             DockKind::Center => truck.spec.center_delay,
-            DockKind::Repair => 0,
+            DockKind::Repair | DockKind::Railed => 0,
         })
         .unwrap_or(0)
     }
@@ -193,11 +193,18 @@ impl<W: World> DockBound<'_, '_, W> {
         if kind == DockKind::Repair {
             return self.repair();
         }
+        if kind == DockKind::Railed {
+            let (id, at) = (self.id, self.ctx.position);
+            if let Some(Some(angle)) = self.with_dock(|d| d.railed_action(id, at)) {
+                self.effects.railed_docking = Some((self.goal, id, angle));
+            }
+            return true;
+        }
         let Some(truck) = self.truck.as_deref_mut() else {
             return false;
         };
         match kind {
-            DockKind::Repair => unreachable!(),
+            DockKind::Repair | DockKind::Railed => unreachable!(),
             DockKind::Center => {
                 let box_value = self.world.hub().map_or(0, |h| h.box_value);
                 let mut value = 0;
@@ -456,7 +463,16 @@ impl<W: World> Bindings for DockBound<'_, '_, W> {
                 if !self.open_dock() {
                     return sm::FAILURE;
                 }
-                if self.with_dock(|d| d.is_clear_to_enter(self.id)) == Some(true) {
+                // RailedTransportDockUpdate::isClearToEnter also asks its contain.
+                let clear = self.with_dock(|d| {
+                    (
+                        d.is_clear_to_enter(self.id),
+                        d.spec.kind == DockKind::Railed,
+                    )
+                });
+                if let Some((true, railed)) = clear
+                    && (!railed || self.world.valid_container_for(self.goal, self.id, true))
+                {
                     return sm::SUCCESS;
                 }
                 if self.data.enter_frame + 30 * LOGICFRAMES_PER_SECOND < self.now {

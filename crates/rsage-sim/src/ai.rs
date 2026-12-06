@@ -442,6 +442,10 @@ pub trait World {
     fn can_enter(&self, _id: u32, _target: u32, _check_capacity: bool) -> bool {
         false
     }
+    /// ContainModuleInterface::isValidContainerFor.
+    fn valid_container_for(&self, _container: u32, _rider: u32, _check_capacity: bool) -> bool {
+        false
+    }
     /// DISABLED_HELD (riding in a transport).
     fn held(&self, _id: u32) -> bool {
         false
@@ -677,6 +681,9 @@ pub struct Ai {
     supply: Option<Machine>,
     /// `m_turretAI`: TURRET_MAIN, then TURRET_ALT.
     turrets: Vec<Turret>,
+    /// RailedTransportAIUpdate: only its own commands come from the player.
+    #[serde(default)]
+    railed: bool,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -715,6 +722,10 @@ pub struct Effects {
     pub stealth_grants: Vec<(u32, u32, u32)>,
     /// AIEnterState: force this rider into the container (`addToContain`).
     pub force_contain: Option<u32>,
+    /// RailedTransportDockUpdate::action took this docker: (dock, docker, orientation).
+    pub railed_docking: Option<(u32, u32, f32)>,
+    /// RailedTransportAIUpdate::privateEvacuate.
+    pub railed_evacuate: bool,
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
     /// AITNGuardIdleState: `exitObjectInAHurry` from this tunnel.
@@ -2327,6 +2338,7 @@ impl Ai {
             motion: None,
             supply: None,
             turrets: vec![],
+            railed: false,
         }
     }
     pub fn set_chinook(&mut self, data: chinook::Data) {
@@ -3250,7 +3262,16 @@ impl Ai {
         !world.effectively_dead(id)
             && !self.dead
             && !self.locked
-            && !(forbid_player && source == CommandSource::Player)
+            && !((forbid_player || self.railed) && source == CommandSource::Player)
+    }
+    /// RailedTransportAIUpdate::aiDoCommand drops player commands but
+    /// AICMD_EXECUTE_RAILED_TRANSPORT and AICMD_EVACUATE.
+    pub fn set_railed(&mut self) {
+        self.railed = true;
+    }
+    /// The base gate of a railed transport's own commands.
+    pub fn railed_allowed<W: World>(&self, world: &W, id: u32) -> bool {
+        self.allowed(world, id, false, CommandSource::Ai)
     }
     /// AIStateMachine::clear + setState. Returns whether the AI must wake.
     #[allow(clippy::too_many_arguments)]

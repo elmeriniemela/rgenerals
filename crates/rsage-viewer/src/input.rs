@@ -1307,6 +1307,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "STOP" => (Some(Message::DoStop), None),
         "COMBATDROP" => (None, Some(Mode::CombatDrop)),
         "EVACUATE" => (Some(Message::Evacuate), None),
+        "EXECUTE_RAILED_TRANSPORT" => (Some(Message::ExecuteRailedTransport), None),
         "HACK_INTERNET" => (Some(Message::InternetHack), None),
         "DOZER_CONSTRUCT_CANCEL" => (Some(Message::DozerCancelConstruct), None),
         "ATTACK_MOVE" => (None, Some(Mode::AttackMove)),

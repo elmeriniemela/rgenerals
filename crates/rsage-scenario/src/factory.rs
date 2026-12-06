@@ -1150,6 +1150,8 @@ fn ai_update(
         deliver: m.module.name == "DeliverPayloadAIUpdate",
         script_delivery: (m.module.name == "DeliverPayloadAIUpdate")
             .then(|| Box::new(crate::ocl::module_delivery(fields))),
+        railed: (m.module.name == "RailedTransportAIUpdate")
+            .then(|| field_text(fields, "PathPrefixName").unwrap_or_default()),
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -1382,6 +1384,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "RepairDockUpdate" => ModuleData::Dock {
                 tag,
                 dock: rsage_sim::supply::DockKind::Repair,
+            },
+            "RailedTransportDockUpdate" => ModuleData::Dock {
+                tag,
+                dock: rsage_sim::supply::DockKind::Railed,
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
@@ -2254,6 +2260,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "RiderChangeContain"
             | "OverlordContain"
             | "HelixContain"
+            | "RailedTransportContain"
             | "HealContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
@@ -2396,6 +2403,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             }
                         }),
                         helix: m.module.name == "HelixContain",
+                        railed: m.module.name == "RailedTransportContain",
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
@@ -2883,6 +2891,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "DeployStyleAIUpdate"
             | "WanderAIUpdate"
             | "DeliverPayloadAIUpdate"
+            | "RailedTransportAIUpdate"
             | "AssaultTransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).

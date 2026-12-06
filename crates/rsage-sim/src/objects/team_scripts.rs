@@ -2849,6 +2849,7 @@ mod tests {
                 wander: false,
                 deliver: false,
                 script_delivery: None,
+                railed: None,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

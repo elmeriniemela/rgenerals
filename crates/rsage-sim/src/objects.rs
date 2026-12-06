@@ -34,6 +34,7 @@ mod group;
 pub mod hack;
 mod heal;
 pub mod hijack;
+pub mod railed;
 pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 pub mod academy;
@@ -239,6 +240,9 @@ pub enum ModuleData {
         /// DeliverPayloadData (scripted reinforcements).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         script_delivery: Option<Box<crate::ocl::Delivery>>,
+        /// RailedTransportAIUpdate `PathPrefixName`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        railed: Option<String>,
     },
     SlowDeath {
         tag: String,
@@ -1501,6 +1505,8 @@ pub enum Message {
     Enter { target: u32 },
     /// MSG_EVACUATE: selected containers order their riders out.
     Evacuate,
+    /// MSG_EXECUTE_RAILED_TRANSPORT: selected railed transports start their next leg.
+    ExecuteRailedTransport,
     /// MSG_COMBAT_DROP: selected transports rappel eligible passengers.
     CombatDrop {
         target: Option<u32>,
@@ -1867,6 +1873,9 @@ pub struct Object {
     /// CheckpointUpdate's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checkpoint: Option<checkpoint::Checkpoint>,
+    /// RailedTransportAIUpdate's state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    railed: Option<Box<railed::RailedAi>>,
     unselectable: bool,
     /// `m_isSelectable`.
     selectable: bool,
@@ -3192,6 +3201,9 @@ impl ai::World for View<'_> {
     fn can_enter(&self, id: u32, target: u32, check_capacity: bool) -> bool {
         self.0.can_enter_object(id, target, check_capacity)
     }
+    fn valid_container_for(&self, container: u32, rider: u32, check_capacity: bool) -> bool {
+        self.0.valid_container_for(container, rider, check_capacity)
+    }
     fn held(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| o.held)
     }
@@ -3885,6 +3897,12 @@ impl World {
                 {
                     module.set_chinook(data.clone());
                 }
+                if let ModuleData::AiUpdate {
+                    railed: Some(_), ..
+                } = spec.data
+                {
+                    module.set_railed();
+                }
                 if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
                     module.set_jet(j, helipad);
@@ -4060,6 +4078,13 @@ impl World {
             booby_trapped: false,
             hole: None,
             checkpoint: None,
+            railed: specs.iter().find_map(|m| match &m.data {
+                ModuleData::AiUpdate {
+                    railed: Some(prefix),
+                    ..
+                } => Some(Box::new(railed::RailedAi::new(prefix))),
+                _ => None,
+            }),
             deposit: deposit::Deposit::new(
                 self.tick,
                 specs.iter().find_map(|m| match m.data {
@@ -7171,6 +7196,10 @@ impl World {
                     self.hack_internet(id, CommandSource::Player);
                 }
             }
+            Message::ExecuteRailedTransport => {
+                let members = group.unwrap_or_default();
+                self.group_execute_railed_transport(&members);
+            }
             Message::Evacuate => {
                 for container in group.unwrap_or_default() {
                     if self.object(container).is_some_and(|o| o.ai.is_some()) {
@@ -7350,13 +7379,18 @@ impl World {
                     assault,
                     wander,
                     deliver,
+                    ref railed,
                     ..
                 } => {
                     let deploy = deploy.clone();
+                    let railed = railed.is_some();
+                    let id = self.objects[index].as_ref().unwrap().actor.id;
+                    if railed {
+                        self.railed_ai_load(id);
+                    }
                     // DeliverPayloadAIUpdate::update: the delivery machine and the dive
                     // run before AIUpdateInterface::update.
                     if deliver {
-                        let id = self.objects[index].as_ref().unwrap().actor.id;
                         self.update_delivery(id, &mut emit);
                     }
                     if wander {
@@ -7370,6 +7404,10 @@ impl World {
                         self.update_deploy(index, d);
                     }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
+                    // RailedTransportAIUpdate::update never sleeps either.
+                    if railed {
+                        self.railed_ai_update(id);
+                    }
                     // JetAIUpdate::update: "for now, must not sleep".
                     // AssaultTransportAIUpdate, DeployStyleAIUpdate, WanderAIUpdate and
                     // DeliverPayloadAIUpdate never sleep either.
@@ -7378,6 +7416,7 @@ impl World {
                         || deploy.is_some()
                         || wander
                         || deliver
+                        || railed
                     {
                         SLEEP_NONE
                     } else {
@@ -9166,6 +9205,9 @@ impl World {
     }
     /// AIEnterState's forced entry and AIExitState's door exit.
     fn apply_contain_effects(&mut self, id: u32, effects: &ai::Effects) {
+        if effects.railed_evacuate {
+            self.railed_evacuate(id);
+        }
         if let Some(waypoint) = effects.team_waypoint {
             self.set_team_waypoint(id, waypoint);
         }

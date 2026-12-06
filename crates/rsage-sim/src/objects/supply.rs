@@ -47,7 +47,9 @@ impl World {
                     crate::supply::DockKind::Center if !o.conditions.constructing => {
                         hub.centers.push(id)
                     }
-                    crate::supply::DockKind::Center | crate::supply::DockKind::Repair => {}
+                    crate::supply::DockKind::Center
+                    | crate::supply::DockKind::Repair
+                    | crate::supply::DockKind::Railed => {}
                 }
             }
         }
@@ -231,7 +233,15 @@ impl World {
     }
     /// DockUpdate::update, run every frame by the dock's update module.
     pub(super) fn update_dock(&mut self, id: u32) -> u32 {
-        if let Some(dock) = self.hub.get_mut().docks.get_mut(&id) {
+        let railed = self
+            .hub
+            .get_mut()
+            .docks
+            .get(&id)
+            .is_some_and(|d| d.spec.kind == crate::supply::DockKind::Railed);
+        if railed {
+            self.update_railed_dock(id);
+        } else if let Some(dock) = self.hub.get_mut().docks.get_mut(&id) {
             dock.update();
         }
         SLEEP_NONE
@@ -247,6 +257,9 @@ impl World {
     }
     /// Money and destruction requested by supply code during an AI callback.
     pub(super) fn apply_supply_effects(&mut self, effects: &mut ai::Effects) {
+        if let Some((_, docker, angle)) = effects.railed_docking.take() {
+            self.railed_take_docker(docker, angle);
+        }
         for (player, amount) in effects.deposits.drain(..) {
             if let Some(p) = self
                 .construction
@@ -290,7 +303,15 @@ impl World {
         if self.object(target).is_none() {
             return;
         }
+        let railed_dock = self
+            .hub
+            .get_mut()
+            .docks
+            .get(&target)
+            .is_some_and(|d| d.spec.kind == crate::supply::DockKind::Railed);
         for &id in members {
+            let t = &self.templates[self.object(id).unwrap().template];
+            let railed = railed_dock && (t.is_kind_of("VEHICLE") || t.is_kind_of("INFANTRY"));
             self.command(
                 id,
                 CommandSource::Player,
@@ -302,7 +323,9 @@ impl World {
                     else {
                         unreachable!()
                     };
-                    if ai.truck().is_none() {
+                    // ActionManager::canDockAt: a supply truck, or a vehicle or
+                    // infantry at a railed transport.
+                    if ai.truck().is_none() && !railed {
                         return false;
                     }
                     let allowed = !forbid_player_commands;

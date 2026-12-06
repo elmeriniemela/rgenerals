@@ -191,6 +191,23 @@ eligible members idles the crawler (`isAttackPointless`). A player order forgets
 calls them back first); a member that takes another order leaves the list. If the crawler dies, the
 members outside take over its attack. Riders leaving a `GoAggressiveOnExit` container (Troop Crawler) take the aggressive attitude.
 
+## Railed transports
+
+The GLA ferry (`RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `RailedTransportContain`)
+shuttles along the map's `<PathPrefixName>StartNN`/`EndNN` waypoint pairs (up to 32). Its first
+update heads for the closest end waypoint; each EXECUTE_RAILED_TRANSPORT (offered while the dock
+is open) takes the next pair's start, wrapping, unless someone is loading or unloading. The dock
+is shut while a leg runs, which ends within 5 of the end waypoint or when the AI goes idle. The
+ferry's locomotor is ultra-accurate and it never sleeps; the player may only execute or evacuate
+it. Vehicles and infantry dock with it: within ToleranceDistance of the ferry the docker is
+deselected, held, made unselectable, turned to face it and pulled in over PullInsideDuration
+until within 6 of its center, then contained. Evacuating (not while travelling, loading or
+unloading) takes the riders out one by one at the ferry's position and pushes each to the dock's
+exit position over PushOutsideDuration; within 3 of it the rider is released and walks to the
+DockWaiting07 bone. The last rider out opens the dock. No rider leaves by itself: like the
+original, the contain's exitObjectViaDoor asks its own module for the dock interface and finds
+none. Not ported: the MOVING model condition while pulled or pushed.
+
 ## Rider change
 
 `RiderChangeContain` (Combat Bike) only takes its listed riders. A rider entering sets the bike's

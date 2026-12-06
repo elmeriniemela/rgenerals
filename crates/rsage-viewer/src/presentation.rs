@@ -627,6 +627,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::DoWeaponAtObject { slot, target, .. } => format!("DO_WEAPON {slot} AT {target}"),
         Message::Enter { target } => format!("ENTER #{target}"),
         Message::Evacuate => "EVACUATE".into(),
+        Message::ExecuteRailedTransport => "EXECUTE_RAILED_TRANSPORT".into(),
         Message::InternetHack => "INTERNET HACK".into(),
         Message::EnableRetaliationMode { enabled } => format!("RETALIATION {enabled}"),
         Message::QueueUnitCreate {

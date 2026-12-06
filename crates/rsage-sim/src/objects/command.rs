@@ -224,6 +224,20 @@ impl World {
                     Availability::Restricted
                 }
             }
+            // The dock must be present and open.
+            "EXECUTE_RAILED_TRANSPORT" => {
+                if self
+                    .hub
+                    .borrow()
+                    .docks
+                    .get(&id)
+                    .is_some_and(|d| d.is_open())
+                {
+                    Availability::Ready
+                } else {
+                    Availability::Restricted
+                }
+            }
             "EVACUATE" => {
                 if self.riders(id).is_empty() {
                     Availability::Restricted

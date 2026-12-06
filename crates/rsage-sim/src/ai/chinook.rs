@@ -582,6 +582,14 @@ impl Ai {
         ctx: Option<&mut motion::Ctx>,
         source: CommandSource,
     ) -> bool {
+        // RailedTransportAIUpdate::privateEvacuate: the dock unloads everyone.
+        if self.railed {
+            if !self.railed_allowed(world, id) {
+                return false;
+            }
+            effects.railed_evacuate = true;
+            return true;
+        }
         if !self.allowed(world, id, false, source) {
             return false;
         }

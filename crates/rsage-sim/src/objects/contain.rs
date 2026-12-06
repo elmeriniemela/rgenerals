@@ -86,6 +86,9 @@ pub struct TransportData {
     /// A `HelixContain`: one portable structure rides outside as `portable_rider`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub helix: bool,
+    /// A `RailedTransportContain`: riders come and go through its dock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub railed: bool,
 }
 
 fn default_door_open_time() -> u32 {
@@ -1112,6 +1115,11 @@ impl World {
             self.tunnel_exit(container, rider);
             return;
         }
+        // RailedTransportContain::exitObjectViaDoor asks its own module (not the
+        // object) for the dock interface, finds none and lets no one out.
+        if data.railed {
+            return;
+        }
         // removeFromContain: back into the world at the container's position.
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
         let Some(slot) = state.riders.iter().position(|&r| r == rider) else {
@@ -1484,10 +1492,14 @@ impl World {
         }
     }
     /// TransportContain::isSpecificRiderFreeToExit.
-    fn rider_free_to_exit(&self, container: u32, rider: u32) -> bool {
+    pub(super) fn rider_free_to_exit(&self, container: u32, rider: u32) -> bool {
         let Some(c) = self.object(container) else {
             return false;
         };
+        // RailedTransportContain::isSpecificRiderFreeToExit.
+        if Self::transport_data_of(c).is_some_and(|d| d.railed) {
+            return !self.railed_dock_closed(container);
+        }
         if c.ai.as_ref().is_some_and(|a| {
             a.is_chinook()
                 && !a.chinook_landed()
@@ -1603,13 +1615,16 @@ impl World {
         if data.as_ref().is_some_and(|d| d.garrison.is_some()) {
             self.garrison_on_removing(ci, ri);
         }
-        if data.is_some_and(|d| d.go_aggressive)
+        if data.as_ref().is_some_and(|d| d.go_aggressive)
             && let Some(ai) = self.objects[ri].as_mut().unwrap().ai.as_mut()
         {
             ai.set_attitude(ai::AI_AGGRESSIVE);
         }
         if scatter {
             self.scatter_to_nearby_position(ci, ri);
+        }
+        if data.as_ref().is_some_and(|d| d.railed) {
+            self.railed_contain_removed(container);
         }
         // doUnloadSound and OpenContain::onRemoving's SoundExit and SoundFalling.
         if !parachute {

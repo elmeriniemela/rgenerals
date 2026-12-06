@@ -1024,6 +1024,7 @@ mod tests {
                         wander: false,
                         deliver: false,
                         script_delivery: None,
+                        railed: None,
                     },
                     rsage_sim::objects::MODULEINTERFACE_UPDATE,
                     Phase::Initial,

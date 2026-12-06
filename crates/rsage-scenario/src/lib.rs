@@ -1556,6 +1556,10 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     dock: rsage_sim::supply::DockKind::Repair,
                     ..
                 } => ("RepairDockUpdate", true),
+                ModuleData::Dock {
+                    dock: rsage_sim::supply::DockKind::Railed,
+                    ..
+                } => ("RailedTransportDockUpdate", true),
                 ModuleData::Dock { .. } => ("SupplyWarehouseDockUpdate", true),
                 ModuleData::Lifetime { .. } => ("LifetimeUpdate", true),
                 ModuleData::FiringTracker { .. } => ("FiringTracker", true),

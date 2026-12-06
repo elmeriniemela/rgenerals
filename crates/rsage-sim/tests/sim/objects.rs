@@ -41,6 +41,7 @@ fn ai() -> ModuleSpec {
             wander: false,
             deliver: false,
             script_delivery: None,
+            railed: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,

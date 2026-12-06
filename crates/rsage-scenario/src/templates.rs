@@ -415,6 +415,7 @@ impl Store {
                     "SupplyCenterDockUpdate" => Some((m, DockKind::Center)),
                     "SupplyWarehouseDockUpdate" => Some((m, DockKind::Warehouse)),
                     "RepairDockUpdate" => Some((m, DockKind::Repair)),
+                    "RailedTransportDockUpdate" => Some((m, DockKind::Railed)),
                     _ => None,
                 })
         else {
@@ -484,6 +485,15 @@ impl Store {
                 Some(Value::UInt(v)) => *v,
                 _ => 0,
             },
+            pull_frames: match last("PullInsideDuration") {
+                Some(Value::UInt(v)) => *v,
+                _ => 0,
+            },
+            push_frames: match last("PushOutsideDuration") {
+                Some(Value::UInt(v)) => *v,
+                _ => 0,
+            },
+            tolerance: crate::factory::real(fields, "ToleranceDistance", 50.0),
         })))
     }
     /// SupplyTruckAIUpdateModuleData of a SupplyTruckAIUpdate or ChinookAIUpdate.
