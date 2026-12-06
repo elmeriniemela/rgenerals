@@ -1570,6 +1570,9 @@ impl ApplicationHandler for App<'_> {
                     // the view filter's fade.
                     self.player.bar_slide.advance();
                     self.script_camera.cinematic.filter_frame();
+                    let eye = self.terrain.camera.eye();
+                    self.terrain.camera.shaker_angles =
+                        self.script_camera.shakers.step([eye[0], eye[2], eye[1]]);
                     self.ui_frame += 1;
                     // ControlBar::update's getStarImage, after the rank and point
                     // notices; a rise plays the ControlBarArrow pointing at the button.
@@ -1799,7 +1802,11 @@ impl ApplicationHandler for App<'_> {
                         canvas.fill([0.0, h - rows, w, h], [0.0, 0.0, 0.0, bars.alpha]);
                     }
                 }
-                canvas.view_filter = self.script_camera.cinematic.drawn;
+                canvas.view_filter = script_camera::view_filter(
+                    &mut self.script_camera,
+                    self.player.world.tick(),
+                    &mut self.terrain.camera,
+                );
                 self.laps.lap("hud");
                 let placement = self.placement();
                 let ghost = placement

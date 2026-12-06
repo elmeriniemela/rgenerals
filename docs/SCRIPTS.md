@@ -660,8 +660,29 @@ The stock maps' other script calls:
     at a time from the value it holds, and the fade-out's last frame clears the
     filter. The view renders to a texture and `monochrome.pso` blends its
     luminance (0.3, 0.59, 0.11) over the view rectangle by the fade.
+  - **CAMERA_MOTION_BLUR, CAMERA_MOTION_BLUR_JUMP and
+    CAMERA_MOTION_BLUR_END_FOLLOW** take the same filter slot (ending a
+    black-and-white view) with ScreenMotionBlurFilter. Its count steps 5 once a
+    logic frame, from 0 up (zoom in) or 60 down (zoom out); a jump climbs to 60,
+    looks at its waypoint (a missing one ends nothing) and climbs back down, and
+    zoom-in alone ends at 60. Every step short of an end skips the next scene
+    render, so the zoom runs over a frozen image; the image is zoomed about the
+    display's center by `sqrt(1 - count / 60 * 0.9)` with up to 30 trailing copies
+    (0.99 apart at alpha 0x15, or saturated 0.98 apart, additive, at 0x09 rising
+    past 30 and by 60 at the peak). END_FOLLOW keeps the count and lowers it a frame
+    until under 2; without a prior follow its pan has no direction, so the image
+    draws unzoomed. Redraws inside a logic frame repeat its step.
+  - **CAMERA_ADD_SHAKER_AT** adds a C3 shaker (CameraShakeSystemClass) at its
+    waypoint (a missing one is skipped; the original dereferences null). Each
+    client frame advances shakers 1/30 s, drops expired ones and sums, for a camera
+    eye within the radius, pitch/yaw/roll sinusoids of 7.5/15/5 degrees per unit
+    with random 12.5-15 turns a second slowing toward one, scaled by the degrees,
+    `1 - distance / radius` and the time left, plus three half-intensity random
+    jitters per axis; the original's clamp discards its result. The angles turn the
+    camera after its look-at, so picking and culling follow them.
 
-  Source-derived synthetic evidence: `script_camera::tests`, `cinematic::tests`,
+  Source-derived synthetic evidence: `script_camera::tests`, `cinematic::tests`
+  (letterbox, black-and-white, motion blur and shakers),
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
   `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
   Synthetic script/save integration:
@@ -675,8 +696,8 @@ The stock maps' other script calls:
   order have source-derived synthetic checks in `script_camera::tests`; the map
   inventory includes both lock modes and both stop actions.
   Camera defaults/slaving/selection retargeting, freeze-time and
-  visual speed, movement-completion/waypoint-arrival conditions, motion blur,
-  the red/green and cross-fade view filters, drawing a camera-locked object
+  visual speed, movement-completion/waypoint-arrival conditions, freeze-time,
+  CAMERA_MOTION_BLUR_FOLLOW's pan, the red/green and cross-fade view filters, drawing a camera-locked object
   unfiltered over the black-and-white view, the real-zoom projection branch,
   DisableCameraMovement and client camera save/resume (letterbox and filter
   included) or cross-map lifetime remain unported.

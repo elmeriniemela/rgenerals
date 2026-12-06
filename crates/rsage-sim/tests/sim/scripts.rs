@@ -184,6 +184,26 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
                 snap: true,
                 tether: Some(2.5),
             },
+            Action::CameraShakerAt {
+                waypoint: "missing".into(),
+                amplitude: 1.0,
+                seconds: 1.0,
+                radius: 1.0,
+            },
+            Action::CameraShakerAt {
+                waypoint: "end".into(),
+                amplitude: 2.0,
+                seconds: 3.0,
+                radius: 400.0,
+            },
+            Action::CameraMotionBlurJump {
+                waypoint: "missing".into(),
+                saturate: false,
+            },
+            Action::CameraMotionBlurJump {
+                waypoint: "end".into(),
+                saturate: true,
+            },
         ],
     );
     s.one_shot = true;
@@ -245,6 +265,23 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
                     tether: Some(2.5)
                 }
             ),
+            (
+                0,
+                CameraRequest::Shaker {
+                    at: [300.0, 400.0, 0.0],
+                    radius: 400.0,
+                    seconds: 3.0,
+                    degrees: 2.0
+                }
+            ),
+            (
+                0,
+                CameraRequest::MotionBlur {
+                    zoom_in: true,
+                    saturate: true,
+                    jump: Some([300.0, 400.0, 0.0])
+                }
+            ),
         ]
     );
     let mut restored = w.restore(&w.save()).unwrap();
@@ -272,7 +309,7 @@ fn camera_requests_resolve_targets_keep_order_and_survive_save() {
         restored.step(|_| {});
         assert_eq!(w.checksum(), restored.checksum());
     }
-    assert_eq!(restored.script_engine().unwrap().camera.len(), 7);
+    assert_eq!(restored.script_engine().unwrap().camera.len(), 9);
 }
 
 #[test]

@@ -543,6 +543,19 @@ pub enum Action {
         ease_in: f32,
         ease_out: f32,
     },
+    /// CAMERA_ADD_SHAKER_AT (doC3CameraShake): amplitude in degrees, duration in
+    /// seconds and radius, at the waypoint.
+    CameraShakerAt {
+        waypoint: String,
+        amplitude: f32,
+        seconds: f32,
+        radius: f32,
+    },
+    /// CAMERA_MOTION_BLUR_JUMP (doCameraMotionBlurJump).
+    CameraMotionBlurJump {
+        waypoint: String,
+        saturate: bool,
+    },
     /// CAMERA_MOD_LOOK_TOWARD (doModCameraLookToward).
     CameraLookToward {
         waypoint: String,
@@ -1076,6 +1089,22 @@ pub enum CameraRequest {
         begin: bool,
         frames: i32,
     },
+    /// CAMERA_ADD_SHAKER_AT: `Add_Camera_Shake(position, radius, duration, power)`.
+    Shaker {
+        at: [f32; 3],
+        radius: f32,
+        seconds: f32,
+        degrees: f32,
+    },
+    /// CAMERA_MOTION_BLUR (`doCameraMotionBlur`) and CAMERA_MOTION_BLUR_JUMP
+    /// (`doCameraMotionBlurJump`, which zooms in, jumps to `jump` and zooms out).
+    MotionBlur {
+        zoom_in: bool,
+        saturate: bool,
+        jump: Option<[f32; 3]>,
+    },
+    /// CAMERA_MOTION_BLUR_END_FOLLOW: FM_VIEW_MB_END_PAN_ALPHA.
+    MotionBlurEndFollow,
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

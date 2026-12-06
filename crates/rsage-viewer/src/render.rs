@@ -33,8 +33,8 @@ pub struct Canvas {
     pub offset: [f32; 2],
     /// The scripts' camera fade and its value, drawn over the world under the HUD.
     pub fade: Option<(rsage_sim::scripts::FadeKind, f32)>,
-    /// The tactical view's black-and-white filter blend (ScreenBWFilter), if on.
-    pub view_filter: Option<f32>,
+    /// The tactical view's filter this frame, if on.
+    pub view_filter: Option<crate::cinematic::ViewFilter>,
 }
 const WHITE_TEXEL: [f32; 2] = [
     0.5 / crate::ui_art::SIZE as f32,
@@ -296,6 +296,8 @@ pub struct Renderer {
     /// ScreenBWFilter's monochrome pass and the view it draws from (rendered to a
     /// texture while the filter is on), with its size.
     monochrome: wgpu::RenderPipeline,
+    /// ScreenMotionBlurFilter's opaque image, alpha copies and saturated copies.
+    blur: [wgpu::RenderPipeline; 3],
     filter_target: Option<(wgpu::TextureView, wgpu::BindGroup, [u32; 2])>,
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
@@ -480,6 +482,31 @@ impl Renderer {
             wgpu::BlendState::REPLACE,
             "fs_monochrome",
         );
+        let copies = |dst_factor| wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let blur = [
+            make_with("motion blur image", wgpu::BlendState::REPLACE, "fs_blur"),
+            make_with(
+                "motion blur copies",
+                copies(wgpu::BlendFactor::OneMinusSrcAlpha),
+                "fs_blur",
+            ),
+            make_with(
+                "motion blur saturate",
+                copies(wgpu::BlendFactor::One),
+                "fs_blur",
+            ),
+        ];
         let fade = |src_factor, dst_factor, operation| wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor,
@@ -512,6 +539,7 @@ impl Renderer {
             fades,
             hud_images,
             monochrome,
+            blur,
             filter_target: None,
             hud_texture,
             timer,
@@ -674,7 +702,15 @@ impl Renderer {
             .view_filter
             .filter(|_| self.terrain.is_some() && scene.is_some());
         let size = [self.config.width, self.config.height];
-        if filter.is_some() && self.filter_target.as_ref().is_none_or(|t| t.2 != size) {
+        let fresh = filter.is_some() && self.filter_target.as_ref().is_none_or(|t| t.2 != size);
+        // A motion blur step's `m_skipRender` keeps the last rendered scene (a new
+        // texture has none to keep).
+        let skip = !fresh
+            && matches!(
+                filter,
+                Some(crate::cinematic::ViewFilter::MotionBlur { skip: true, .. })
+            );
+        if fresh {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("view filter target"),
                 size: wgpu::Extent3d {
@@ -691,7 +727,11 @@ impl Renderer {
                 view_formats: &[],
             });
             let target = texture.create_view(&Default::default());
-            let sampler = self.device.create_sampler(&Default::default());
+            let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            });
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("view filter source"),
                 layout: &self.monochrome.get_bind_group_layout(0),
@@ -710,6 +750,7 @@ impl Renderer {
         }
         if let (Some(terrain), Some((camera, models))) = (&mut self.terrain, scene) {
             let target = match (filter, &self.filter_target) {
+                (Some(_), Some((target, _, _))) if skip => target,
                 (Some(_), Some((target, _, _))) => {
                     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("view filter clear"),
@@ -728,25 +769,66 @@ impl Renderer {
                 }
                 _ => &view,
             };
-            terrain.draw(
-                &mut encoder,
-                (&self.device, &self.queue),
-                target,
-                camera,
-                models,
-                &mut self.laps,
-            );
-            if let (Some(value), Some((_, group, _))) = (filter, &self.filter_target) {
-                // ScreenBWFilter::postRender's quad over the view, its texels mapped
-                // 1:1; FM_VIEW_BW_BLACK_AND_WHITE multiplies by white.
+            if !skip {
+                terrain.draw(
+                    &mut encoder,
+                    (&self.device, &self.queue),
+                    target,
+                    camera,
+                    models,
+                    &mut self.laps,
+                );
+            }
+            if let (Some(filter), Some((_, group, _))) = (filter, &self.filter_target) {
+                use crate::cinematic::ViewFilter;
+                // The filters' postRender quads over the view, their texels mapped
+                // 1:1 to the display before any zoom about the display's center.
                 let rows = camera.view_rows();
                 let mut quad = Canvas::default();
-                quad.quad(
-                    [0.0, 0.0, WIDTH, rows],
-                    [0.0, 0.0, 1.0, rows / HEIGHT],
-                    [1.0, 1.0, 1.0, value],
-                    false,
-                );
+                let mut draws: Vec<(&wgpu::RenderPipeline, std::ops::Range<u32>)> = vec![];
+                let mut add = |pipeline, scale: f32, color| {
+                    let at = |v: f32| (v - 0.5) * scale + 0.5;
+                    let start = quad.vertices.len() as u32;
+                    let uv = [at(0.0), at(0.0), at(1.0), at(rows / HEIGHT)];
+                    quad.quad([0.0, 0.0, WIDTH, rows], uv, color, false);
+                    draws.push((pipeline, start..quad.vertices.len() as u32));
+                };
+                match filter {
+                    // FM_VIEW_BW_BLACK_AND_WHITE multiplies by white.
+                    ViewFilter::BlackWhite(value) => {
+                        add(&self.monochrome, 1.0, [1.0, 1.0, 1.0, value]);
+                    }
+                    ViewFilter::MotionBlur {
+                        count,
+                        additive,
+                        pan,
+                        ..
+                    } => {
+                        // The image zooms by sqrt(1 - count / 60 * 0.9); up to 30 copies
+                        // each zoom further (0.99, saturated 0.98) at alpha 0x15
+                        // (saturated 0x09, more past 30 and at the peak). A pan without
+                        // a prior scroll has no direction, so it draws the image alone.
+                        let mut scale = if pan {
+                            1.0
+                        } else {
+                            (1.0 - count as f32 / 60.0 * 0.9).sqrt()
+                        };
+                        add(&self.blur[0], scale, [1.0; 4]);
+                        let limit = if pan { 0 } else { count.clamp(0, 30) };
+                        let mut alpha = if additive { 0x09 } else { 0x15 };
+                        if additive && count > limit {
+                            alpha += (count - limit) / 5;
+                        }
+                        if additive && count == 60 {
+                            alpha += 60;
+                        }
+                        let copies = &self.blur[if additive { 2 } else { 1 }];
+                        for _ in 0..limit {
+                            scale *= if additive { 0.98 } else { 0.99 };
+                            add(copies, scale, [1.0, 1.0, 1.0, alpha as f32 / 255.0]);
+                        }
+                    }
+                }
                 let vertices = self
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -767,10 +849,12 @@ impl Renderer {
                     })],
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.monochrome);
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..));
-                pass.draw(0..quad.vertices.len() as u32, 0..1);
+                for (pipeline, range) in draws {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(range, 0..1);
+                }
             }
         }
         if let Some((kind, value)) = canvas.fade {

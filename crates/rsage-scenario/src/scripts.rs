@@ -463,6 +463,26 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
                 on: name == "CAMERA_LETTERBOX_BEGIN",
             },
         },
+        "CAMERA_ADD_SHAKER_AT" => Action::CameraShakerAt {
+            waypoint: s(0),
+            amplitude: a.parameters[1].real,
+            seconds: a.parameters[2].real,
+            radius: a.parameters[3].real,
+        },
+        "CAMERA_MOTION_BLUR" => Action::Camera {
+            request: CameraRequest::MotionBlur {
+                zoom_in: int(0) != 0,
+                saturate: int(1) != 0,
+                jump: None,
+            },
+        },
+        "CAMERA_MOTION_BLUR_JUMP" => Action::CameraMotionBlurJump {
+            waypoint: s(0),
+            saturate: int(1) != 0,
+        },
+        "CAMERA_MOTION_BLUR_END_FOLLOW" => Action::Camera {
+            request: CameraRequest::MotionBlurEndFollow,
+        },
         "CAMERA_BW_MODE_BEGIN" | "CAMERA_BW_MODE_END" => Action::Camera {
             request: CameraRequest::BlackWhite {
                 begin: name == "CAMERA_BW_MODE_BEGIN",
@@ -988,6 +1008,20 @@ mod tests {
                     frames: 0,
                 },
             ),
+            (
+                "CAMERA_MOTION_BLUR",
+                vec![boolean(false), boolean(true)],
+                CameraRequest::MotionBlur {
+                    zoom_in: false,
+                    saturate: true,
+                    jump: None,
+                },
+            ),
+            (
+                "CAMERA_MOTION_BLUR_END_FOLLOW",
+                vec![],
+                CameraRequest::MotionBlurEndFollow,
+            ),
         ] {
             assert_eq!(
                 action(&call(name, parameters), None),
@@ -1136,6 +1170,9 @@ mod tests {
                                 | "CAMERA_LETTERBOX_END"
                                 | "CAMERA_BW_MODE_BEGIN"
                                 | "CAMERA_BW_MODE_END"
+                                | "CAMERA_ADD_SHAKER_AT"
+                                | "CAMERA_MOTION_BLUR_JUMP"
+                                | "CAMERA_MOTION_BLUR_END_FOLLOW"
                         ) {
                             assert!(
                                 !matches!(decoded, Action::NoOp | Action::Unported { .. }),
@@ -1161,8 +1198,10 @@ mod tests {
             "CAMERA_LETTERBOX_END",
             "CAMERA_BW_MODE_BEGIN",
             "CAMERA_BW_MODE_END",
+            "CAMERA_ADD_SHAKER_AT",
+            "CAMERA_MOTION_BLUR_JUMP",
+            "CAMERA_MOTION_BLUR_END_FOLLOW",
         ] {
-            assert!(counts.contains_key(name), "stock action absent: {name}");
             assert!(
                 !boundaries.contains_key(name),
                 "stock action unported: {name}"

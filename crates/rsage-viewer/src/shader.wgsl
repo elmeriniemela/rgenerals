@@ -29,3 +29,9 @@ struct VertexOutput {
     let filtered = dot(texel.rgb, vec3<f32>(0.3, 0.59, 0.11)) * in.color.rgb;
     return vec4<f32>(mix(texel.rgb, filtered, in.color.a), 1.0);
 }
+// ScreenMotionBlurFilter's quads: the rendered view times the vertex color, with the
+// vertex alpha (D3DTSS_ALPHAOP SELECTARG1 of the diffuse).
+@fragment fn fs_blur(in: VertexOutput) -> @location(0) vec4<f32> {
+    let texel = textureSample(hud_texture, hud_sampler, in.uv);
+    return vec4<f32>(texel.rgb * in.color.rgb, in.color.a);
+}

@@ -420,6 +420,8 @@ pub struct State {
     pub clock_ms: u64,
     /// TheDisplay's letterbox and the view filter.
     pub cinematic: crate::cinematic::Cinematic,
+    /// The C3 camera shakers.
+    pub shakers: crate::cinematic::Shakers,
 }
 impl State {
     fn active(&self) -> bool {
@@ -717,6 +719,18 @@ impl State {
             CameraRequest::BlackWhite { begin, frames } => {
                 self.cinematic.black_white(begin, frames);
             }
+            CameraRequest::Shaker {
+                at,
+                radius,
+                seconds,
+                degrees,
+            } => self.shakers.add(at, radius, seconds, degrees),
+            CameraRequest::MotionBlur {
+                zoom_in,
+                saturate,
+                jump,
+            } => self.cinematic.motion_blur(zoom_in, saturate, jump),
+            CameraRequest::MotionBlurEndFollow => self.cinematic.motion_blur_end_follow(),
         }
     }
     fn update_lock(
@@ -860,6 +874,21 @@ pub fn frame(
     }
     state.tick = now;
     scripted || state.active()
+}
+/// One drawn frame's view filter; a motion blur jump's `lookAt` at its peak drops
+/// any path or rotation, as selection tracking's does.
+pub fn view_filter(
+    state: &mut State,
+    tick: u32,
+    camera: &mut crate::terrain::Camera,
+) -> Option<crate::cinematic::ViewFilter> {
+    let (filter, look) = state.cinematic.draw(tick);
+    if let Some(at) = look {
+        state.path = None;
+        state.rotation = None;
+        camera.set_look_at([at[0], at[1]]);
+    }
+    filter
 }
 fn apply(path: &mut Path, ms: f32, camera: &mut crate::terrain::Camera) -> bool {
     let (moved, done) = path.advance(ms, camera.angle());

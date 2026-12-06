@@ -1053,6 +1053,33 @@ impl World {
                         engine.camera.push((self.tick, request));
                     }
                 }
+                Action::CameraShakerAt {
+                    waypoint,
+                    amplitude,
+                    seconds,
+                    radius,
+                } => {
+                    // A missing waypoint dereferences null in the original.
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        let request = crate::scripts::CameraRequest::Shaker {
+                            at: self.waypoint_location(w),
+                            radius: *radius,
+                            seconds: *seconds,
+                            degrees: *amplitude,
+                        };
+                        engine.camera.push((self.tick, request));
+                    }
+                }
+                Action::CameraMotionBlurJump { waypoint, saturate } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        let request = crate::scripts::CameraRequest::MotionBlur {
+                            zoom_in: true,
+                            saturate: *saturate,
+                            jump: Some(self.waypoint_location(w)),
+                        };
+                        engine.camera.push((self.tick, request));
+                    }
+                }
                 Action::CameraLookToward { waypoint } => {
                     if let Some(w) = self.waypoint_named(waypoint) {
                         let at = self.waypoint_location(w);

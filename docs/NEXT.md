@@ -1,35 +1,36 @@
-# Next: scripted camera shakers, freeze-time and motion blur
+# Next: script time freezing and camera movement conditions
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Port the stock maps' remaining camera actions through the active client path:
-CAMERA_ADD_SHAKER_AT, CAMERA_MOD_FREEZE_TIME, CAMERA_MOTION_BLUR_JUMP and
-CAMERA_MOTION_BLUR_END_FOLLOW. Trace their logic/client split in the original before
-extending the renderer.
+Port the cinematic timing calls the installed maps still lack: FREEZE_TIME,
+UNFREEZE_TIME, CAMERA_MOD_FREEZE_TIME and the CAMERA_MOVEMENT_FINISHED condition.
+The original reads these from the tactical view inside `GameLogic::update`; trace
+`W3DView::isCameraMovementFinished`, `m_freezeTimeForCameraMovement` and the early
+return before object updates, and give the simulation a deterministic movement
+record built from the script camera requests instead of client state.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Script shakers add the original camera shake at a position with its amplitude,
-  duration and radius. Freeze-time holds logic during camera movement as the original
-  does. Motion blur jumps and follow-ends run the original zoom-blur filter with its
-  frame timing and camera jump. Remaining unsupported filters stay explicit.
+- Frozen frames run scripts but no object, terrain or production updates, and do not
+  advance the logic frame, as in the original; client effects (camera movement,
+  shakers, filters) keep running. CAMERA_MOVEMENT_FINISHED follows path, rotation,
+  pitch and zoom completion and the motion blur exception. Client-side camera
+  interruptions that the simulation cannot see stay explicit boundaries.
 
 ## First reads
 
-- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones) (7c),
-  [SCRIPTS](SCRIPTS.md#faction-script-calls), [VIEWER](VIEWER.md#stock-interface)
+- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones), [SCRIPTS](SCRIPTS.md#faction-script-calls)
   and [WORKFLOW](WORKFLOW.md#verification).
-- Scenario action decoding, script camera requests, `viewer/cinematic` and the
-  renderer's view filter pass; original `ScriptActions` (`CAMERA_ADD_SHAKER_AT`,
-  `CAMERA_MOD_FREEZE_TIME`, motion blur actions), `View::Add_Camera_Shake`,
-  `W3DView::isTimeFrozen` and `ScreenMotionBlurFilter` via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
+- `objects/scripts`, `sim/scripts` camera requests, `viewer/script_camera` timing and
+  the world step; original `GameLogic::update`, `ScriptEngine::doFreezeTime`,
+  `W3DView::cameraModFreezeTime`, `isCameraMovementFinished`, `moveAlongWaypointPath`
+  and `rotateCameraOneFrame` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover shake falloff, frozen-time stepping and
-  blur timing. Local integration decodes the installed maps' actions headlessly with
-  no camera boundary left. Relevant exact tests, formatting and Clippy pass. No
-  graphical checks or copied stock assets.
+- Source-derived synthetic Rust tests cover frozen steps, unfreezing and movement
+  completion against the viewer's timing. Local integration decodes the installed
+  maps' actions and conditions headlessly with no camera boundary left. Saves keep
+  the frozen state. Relevant exact tests, formatting and Clippy pass.

@@ -73,6 +73,9 @@ pub struct Camera {
     /// `setDefaultControlBarConfig` set 0.8, and hiding or lowering the control bar
     /// the whole height (`W3DView::setHeight`). The view keeps the top of the display.
     pub view_height: f32,
+    /// The C3 camera shakers' pitch, yaw and roll (`m_shakerAngles`), applied to
+    /// the camera transform after `Look_At`.
+    pub shaker_angles: [f32; 3],
     /// `m_zoomLimited`: `setHeightAboveGround` keeps to Min and MaxCameraHeight;
     /// `enableLetterBox` lifts the limit while letterboxed.
     pub zoom_limited: bool,
@@ -136,6 +139,7 @@ impl Camera {
             screen: [WIDTH, HEIGHT],
             view_height: 1.0,
             zoom_limited: true,
+            shaker_angles: [0.0; 3],
             base_yaw: yaw,
             zoom: 1.0,
             fx_pitch: 1.0,
@@ -494,11 +498,33 @@ impl Camera {
             eye[0] = target[0] + (eye[0] - target[0]) / self.fx_pitch;
             eye[2] = target[2] + (eye[2] - target[2]) / self.fx_pitch;
         }
-        let forward = normalized(sub(target, eye));
+        let mut forward = normalized(sub(target, eye));
         // View space is game (x, z, y), a left-handed frame: this keeps game +x on the
         // right when looking toward +y, as in the game and on the radar.
-        let right = normalized(cross([0.0, 1.0, 0.0], forward));
-        let up = cross(forward, right);
+        let mut right = normalized(cross([0.0, 1.0, 0.0], forward));
+        let mut up = cross(forward, right);
+        if self.shaker_angles != [0.0; 3] {
+            // Rotate_X, Rotate_Y then Rotate_Z in camera space (right, up, back).
+            let [a, b, c] = self.shaker_angles;
+            let (sa, ca, sb, cb, sc, cc) = (a.sin(), a.cos(), b.sin(), b.cos(), c.sin(), c.cos());
+            let rx = [[1.0, 0.0, 0.0], [0.0, ca, -sa], [0.0, sa, ca]];
+            let ry = [[cb, 0.0, sb], [0.0, 1.0, 0.0], [-sb, 0.0, cb]];
+            let rz = [[cc, -sc, 0.0], [sc, cc, 0.0], [0.0, 0.0, 1.0]];
+            let mul = |m: [[f32; 3]; 3], n: [[f32; 3]; 3]| -> [[f32; 3]; 3] {
+                std::array::from_fn(|i| {
+                    std::array::from_fn(|j| (0..3).map(|k| m[i][k] * n[k][j]).sum())
+                })
+            };
+            let r = mul(mul(rx, ry), rz);
+            let back = forward.map(|v| -v);
+            let column = |j: usize| -> [f32; 3] {
+                std::array::from_fn(|i| right[i] * r[0][j] + up[i] * r[1][j] + back[i] * r[2][j])
+            };
+            let (new_right, new_up, new_back) = (column(0), column(1), column(2));
+            right = new_right;
+            up = new_up;
+            forward = new_back.map(|v| -v);
+        }
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
         // W3DView's 50-degree horizontal field of view; the vertical follows the
         // tactical view's aspect (`setHeight`'s Set_Aspect_Ratio).
