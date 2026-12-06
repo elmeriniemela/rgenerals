@@ -43,6 +43,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Drones | SlavedUpdate, AIUpdate, TurretAI | sim/objects/slaved, scenario/factory | [UPGRADES](UPGRADES.md#drones) |
 | Upgrades, veterancy | Upgrade, UpgradeModule, MaxHealthUpgrade, ExperienceScalarUpgrade, ExperienceTracker | sim/upgrade, veterancy, objects/upgrade, objects/veterancy | [UPGRADES](UPGRADES.md) |
 | Skirmish start, players | PlayerTemplate, Player, GameLogic (`startNewGame`) | sim/players, objects/start, scenario/players | [OBJECTS](OBJECTS.md#skirmish-start) |
+| Checkpoint gates | CheckpointUpdate, AI (`findClosestEnemy`, `findClosestAlly`) | objects/checkpoint | [OBJECTS](OBJECTS.md#checkpoints) |
 | Scripts and skirmish AI | Scripts, ScriptEngine, ScriptActions, ScriptConditions, AIPlayer, AISkirmishPlayer, Team | sim/scripts, teams, objects/scripts, team_scripts, skirmish_ai | [SCRIPTS](SCRIPTS.md) |
 | Scripted camera | ScriptActions, W3DView (`setupWaypointPath`, `moveAlongWaypointPath`, camera modifiers, `buildCameraTransform`, `setHeight`, view filters), W3DDisplay (`enableLetterBox`, `renderLetterBox`), W3DShaderManager (`ScreenBWFilter`), ControlBarCallback (`ShowControlBar`, `HideControlBar`), ProcessAnimateWindow | scenario/scripts, sim/scripts, objects/scripts, viewer/script_camera, cinematic, camera, render | [SCRIPTS](SCRIPTS.md#faction-script-calls) |
 | Victory | VictoryConditions, Player | objects/victory | [SCRIPTS](SCRIPTS.md#victory-conditions) |

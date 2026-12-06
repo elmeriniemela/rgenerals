@@ -128,7 +128,18 @@ boards Rangers and Missile Defenders, flies them to a new position and evacuates
 landing and takeoff plus cancelled boarding; `chinook_shot_down_with_passengers`
 covers Gattling fire and rider cleanup. These use stock data through player messages.
 
-Not ported: healing at airfields, scripted move-and-evacuate,
+Scripted move-and-evacuate (AIMoveAndEvacuateState) locks the machine, moves, then
+evacuates and activates the team. The exiting variant then moves back to its start
+with AIMoveAndDeleteState, which may leave the map, and is destroyed on arrival. A
+Chinook replaces these with its own sequence. It takes off first if it has landed
+away from the destination, moves, lands, and drops every rider at once
+(ChinookEvacuateState, which also activates the team). It then takes off. The
+exiting variant first records its position and, after takeoff, flies back there
+with RIDER8 set, without destination adjustment and allowed off the map. Its
+ChinookHeadOffMapState hands over to AI_MOVE_TO at once, so it is never destroyed,
+and RIDER8 is never cleared. Both are original quirks.
+
+Not ported: healing at airfields,
 Chinook passenger attack forwarding and Combat Chinook behavior, bridge landing
 layers and rotor presentation. Landing currently uses ground terrain.
 
@@ -242,6 +253,7 @@ Repair's single-burst marker has `aircraft::command_center_support_powers`.
 |---|---|---|
 | Activation | UpgradeMux: `StartsActive` (`giveSelfUpgrade`, a random first wake in 1..HealingDelay) or a trigger upgrade (`upgradeImplementation` wakes it) | `heal.rs`, `update_upgrade_modules`, factory constructor draws |
 | Radius pulse | `update`: allies, alive, 2D center range, damaged, KindOf any / ForbiddenKindOf none, SkipSelfForHealing; iterator order; `SingleBurst` | `update_auto_heal` |
+| Whole player | `AffectsWholePlayer`: each pulse heals the owner's living on-map objects of the kinds that are damaged, then sleeps HealingDelay (`whole_player_auto_heal_pulses_every_damaged_owned_object`) | `update_auto_heal` |
 | Healing | `pulseHealObject`: `attemptHealingFromSoleBenefactor` for radius modules, `attemptHealing` for self-healing | `heal_from_sole_benefactor`, `heal` |
 | Self-heal wake | `onDamage`: radius-0 modules wake after StartHealingDelay or at once past the soonest heal frame | `auto_heal_on_damage` |
 | Seeking healers | `AutoFindHealingUpdate::update`: human players' units return at once; a computer player's (or the neutral player's) idle unit at or below NeverHeal searches every ScanRate for the first closest HEAL_PAD in ScanRange, of any owner, and `aiGetHealed`s there (AlwaysHeal is dead code in the original) | `update_auto_find_healing` |
@@ -249,7 +261,7 @@ Repair's single-burst marker has `aircraft::command_center_support_powers`.
 
 ### Not ported
 
-`AffectsWholePlayer` (noted when reached), the heal pad's shroud test, door
+The heal pad's shroud test, door
 animation, rally point and GET_HEALED cursor, heal icons and particle systems,
 `stopHealing`/`undoUpgrade` callers and RemovesUpgrades.
 

@@ -388,6 +388,20 @@ impl Partition {
             }
         }
     }
+    /// `Object::setGeometryInfo` with a new minor radius: unregister, then register
+    /// again (to the front of the master list).
+    pub fn set_minor_radius(&mut self, id: u32, minor: f32) {
+        let Some(e) = self.entries.get(&id) else {
+            return;
+        };
+        let (position, angle, immobile) = (e.position, e.angle, e.immobile);
+        let geometry = Geometry {
+            minor,
+            ..e.geometry
+        };
+        self.unregister(id);
+        let _ = self.register(id, position, angle, geometry, immobile);
+    }
     pub fn unregister(&mut self, id: u32) {
         if !self.entries.contains_key(&id) {
             return;

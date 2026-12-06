@@ -184,6 +184,33 @@ fn delivery(fields: &[Entry]) -> Delivery {
     }
 }
 
+/// `DeliverPayloadAIUpdate::deliverPayloadViaModuleData`'s DeliverPayloadData: the
+/// module's DoorDelay, PutInContainer, DeliveryDistance, MaxAttempts, DropDelay,
+/// DropOffset, DropVariance and delivery decal over the data's defaults (scripted
+/// reinforcements only).
+pub fn module_delivery(fields: &[Entry]) -> Delivery {
+    let coord = |token: &str| match last(fields, token) {
+        Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],
+        _ => [0.0; 3],
+    };
+    Delivery {
+        door_delay: uint(fields, "DoorDelay", 0),
+        put_in_container: text(fields, "PutInContainer"),
+        distance_to_target: real(fields, "DeliveryDistance", 0.0),
+        max_attempts: int(fields, "MaxAttempts", 0),
+        drop_delay: uint(fields, "DropDelay", 0),
+        drop_offset: coord("DropOffset"),
+        drop_variance: coord("DropVariance"),
+        decal: fields.iter().any(|e| e.token == "DeliveryDecal").then(|| {
+            (
+                crate::templates::radius_decal_field(fields, "DeliveryDecal"),
+                real(fields, "DeliveryDecalRadius", 0.0),
+            )
+        }),
+        ..Default::default()
+    }
+}
+
 /// The named list (the last definition replaces earlier ones, as `ocl.clear()` does).
 pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
     let Some(block) = catalog.definitions("ObjectCreationList", name).pop() else {

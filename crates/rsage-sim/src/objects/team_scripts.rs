@@ -1880,12 +1880,21 @@ impl World {
             origin = self.waypoint_location(o);
             moves = origin[0] != destination[0] || origin[1] != destination[1];
         }
-        if !spec.transport.is_empty() {
-            self.boundary(0, "script: reinforcement transports not ported");
-            return;
-        }
         let instance = self.create_inactive_team(prototype, Some(engine));
         let owner = self.players.as_ref().unwrap().teams[prototype].owner;
+        // The transport comes first, so its paradrop capability is known.
+        let mut transport = None;
+        if self.template_index(&spec.transport).is_some()
+            && let Some(id) = self.new_payload_object(&spec.transport, owner, origin, 0.0)
+        {
+            self.assign_team_instance(id, instance);
+            transport = Some(id);
+        }
+        let delivery = transport.and_then(|t| self.script_delivery(t));
+        let put_in_container = delivery
+            .as_ref()
+            .and_then(|d| d.put_in_container.clone())
+            .filter(|name| self.template_index(name).is_some());
         for unit in &spec.units {
             let mut pos = origin;
             if self.template_index(&unit.name).is_some() {
@@ -1895,11 +1904,7 @@ impl World {
                         continue;
                     };
                     self.assign_team_instance(id, instance);
-                    let major = self
-                        .partition
-                        .as_ref()
-                        .and_then(|p| p.entry(id))
-                        .map_or(0.0, |e| e.geometry.major);
+                    let major = self.major_radius(id);
                     pos[0] = origin[0] + 2.25 * j as f32 * major;
                     pos[2] = self.ground_height(pos[0], pos[1]);
                     let _ = self.set_position(id, pos);
@@ -1911,20 +1916,169 @@ impl World {
             }
             origin[1] = pos[1];
         }
-        if spec.starts_full
-            && self.team_members(instance).iter().any(|&m| {
-                self.object(m)
-                    .is_some_and(|o| self.templates[o.template].is_kind_of("TRANSPORT"))
-            })
-        {
-            self.boundary(0, "script: reinforcements starting full not ported");
+        let origin = destination;
+        if spec.starts_full {
+            self.reinforcements_start_full(instance, transport);
         }
-        self.activate_instance(instance);
-        if moves {
-            let group = self.team_group(instance);
-            if !group.is_empty() {
-                self.group_move_to_position(&group, destination, CommandSource::Script);
+        let Some(first) = transport else {
+            self.activate_instance(instance);
+            if moves {
+                let group = self.team_group(instance);
+                if !group.is_empty() {
+                    self.group_move_to_position(&group, destination, CommandSource::Script);
+                }
             }
+            return;
+        };
+        let transport_template = self.object(first).unwrap().template;
+        let mut transport = first;
+        let mut count = 1;
+        if self
+            .object(first)
+            .and_then(Self::transport_data_of)
+            .is_some()
+        {
+            for member in self.team_members(instance) {
+                let Some(o) = self.object(member) else {
+                    continue;
+                };
+                if o.template == transport_template || self.contained_by(member).is_some() {
+                    continue;
+                }
+                let mut pos = origin;
+                pos[0] += count as f32 * self.major_radius(transport);
+                pos[2] = self.ground_height(pos[0], pos[1]);
+                // A valid container that is full: another transport.
+                if !self.valid_container_for(transport, member, false) {
+                    continue;
+                }
+                if !self.valid_container_for(transport, member, true)
+                    && let Some(id) = self.new_payload_object(&spec.transport, owner, pos, 0.0)
+                {
+                    self.assign_team_instance(id, instance);
+                    transport = id;
+                    count += 1;
+                }
+                let mut rider = member;
+                if let Some(name) = &put_in_container
+                    && let Some(chute) = self.new_payload_object(name, owner, pos, 0.0)
+                {
+                    self.assign_team_instance(chute, instance);
+                    if self.valid_container_for(chute, member, true) {
+                        self.add_to_contain(chute, member);
+                        let at = self.index(chute).unwrap();
+                        let rates = self.objects[at].as_ref().unwrap().para_rates;
+                        self.parachutes
+                            .insert(chute, super::payload::Parachute::new(member, rates));
+                        rider = chute;
+                    }
+                }
+                if self
+                    .object(transport)
+                    .and_then(Self::transport_data_of)
+                    .is_some()
+                {
+                    self.add_to_contain(transport, rider);
+                }
+            }
+        }
+        // The team is not made active here: the transports do it once they unload.
+        for member in self.team_members(instance) {
+            let Some(o) = self.object(member) else {
+                continue;
+            };
+            if o.ai.is_none() {
+                continue;
+            }
+            let ours = o.template == transport_template;
+            let held = o.held;
+            if ours && delivery.is_some() {
+                // The first transport's module delivers each time: the extra
+                // transports stay where they were made.
+                self.deliver_via_module_data(first, destination);
+                continue;
+            }
+            if !ours && held {
+                continue;
+            }
+            let index = self.index(member).unwrap();
+            if self.mover(index).is_some() {
+                let _ = self.choose_set(index, LOCOMOTORSET_NORMAL);
+            }
+            let o = self.object(member).unwrap();
+            let mobile = self.is_mobile(o);
+            let exit = spec.transports_exit;
+            self.command(
+                member,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    if ours {
+                        ai.move_to_and_evacuate(
+                            view,
+                            member,
+                            rng,
+                            effects,
+                            ctx,
+                            destination,
+                            exit,
+                            mobile,
+                            CommandSource::Script,
+                        )
+                    } else {
+                        ai.move_to_position(
+                            view,
+                            member,
+                            rng,
+                            effects,
+                            ctx,
+                            destination,
+                            mobile,
+                            false,
+                            CommandSource::Script,
+                        )
+                    }
+                },
+            );
+        }
+    }
+    fn major_radius(&self, id: u32) -> f32 {
+        self.partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(0.0, |e| e.geometry.major)
+    }
+    /// doCreateReinforcements' teamStartsFull: the PartitionSolver
+    /// (PREFER_FAST_SOLUTION) fits the members, largest first, into the team's other
+    /// transports, largest first (a member needing no slots takes "lots").
+    fn reinforcements_start_full(&mut self, instance: u32, transport: Option<u32>) {
+        let (mut units, mut spaces) = (vec![], vec![]);
+        for id in self.team_members(instance) {
+            if Some(id) == transport {
+                continue;
+            }
+            let o = self.object(id).unwrap();
+            let t = &self.templates[o.template];
+            if t.is_kind_of("TRANSPORT") {
+                if let Some(data) = Self::transport_data_of(o) {
+                    spaces.push((id, data.slots));
+                }
+            } else {
+                let slots = match t.transport_slots {
+                    0 => 0x7fffff,
+                    n => n,
+                };
+                units.push((id, slots));
+            }
+        }
+        // MSVC's std::sort is an insertion sort below 33 elements: stable.
+        units.sort_by_key(|u| std::cmp::Reverse(u.1));
+        spaces.sort_by_key(|s| std::cmp::Reverse(s.1));
+        for (unit, slots) in units {
+            let Some(space) = spaces.iter_mut().find(|s| slots <= s.1) else {
+                continue;
+            };
+            space.1 -= slots;
+            self.add_to_contain(space.0, unit);
         }
     }
     /// doNamedExitAll: aiEvacuate(FALSE, CMD_FROM_SCRIPT).
@@ -2694,6 +2848,7 @@ mod tests {
                 assault: None,
                 wander: false,
                 deliver: false,
+                script_delivery: None,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,
@@ -2857,6 +3012,189 @@ mod tests {
         // The cached count is now 0, so the loss is reported only once.
         w.step(|_| {});
         assert_eq!(counter(&w), 1);
+    }
+
+    /// Source-derived Team::updateState's enemy-sighted and all-clear scripts (run
+    /// when a living member's sight of an enemy changes) and
+    /// Team::notifyTeamOfObjectDeath's unit-destroyed script (at once outside the
+    /// script engine's own run, otherwise after it).
+    #[test]
+    fn team_sighting_and_unit_death_hooks_run_their_scripts() {
+        let sub = |name: &str, value| {
+            let mut s = script(name, vec![Condition::True], vec![add(value)]);
+            s.subroutine = true;
+            s
+        };
+        let mut w = world(
+            vec![sub("seen", 1), sub("clear", 10), sub("died", 100)],
+            &[],
+        );
+        let spec = &mut w.teams.as_mut().unwrap().specs[2];
+        spec.on_enemy_sighted = "seen".into();
+        spec.on_all_clear = "clear".into();
+        spec.on_unit_destroyed = "died".into();
+        // Teammates are no enemies: nothing changes.
+        w.step(|_| {});
+        assert_eq!(counter(&w), 0);
+        // Seeing itself as the enemy, unit 1 sees the rock 63 away in its 100 range.
+        w.teams.as_mut().unwrap().instances[2]
+            .relations
+            .insert(2, crate::players::Relationship::Enemies);
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1, "sighted once");
+        w.set_position(3, [150.5, 150.5, 0.0]).unwrap();
+        w.step(|_| {});
+        assert_eq!(counter(&w), 11, "then all clear");
+        w.team_unit_died(2);
+        assert_eq!(counter(&w), 111, "a death outside the scripts runs at once");
+        let engine = w.scripts.take();
+        w.team_unit_died(2);
+        w.scripts = engine;
+        assert_eq!(counter(&w), 111);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 211, "and during them after them");
+    }
+
+    /// Source-derived doCreateReinforcements with a teamTransport: the transport is
+    /// made first, the members board it, a full one gets another at the destination
+    /// (offset by the transport count times its radius), and the team stays inactive
+    /// for the transports to activate. With a DeliverPayloadAIUpdate only the first
+    /// transport delivers (its module is the one called for each).
+    #[test]
+    fn reinforcements_board_transports_and_wait_for_them() {
+        let mut w = world(vec![], &[]);
+        let mut templates = w.templates.to_vec();
+        templates[0].transport_slots = 1;
+        let ModuleData::AiUpdate { .. } = templates[0].modules[0].data else {
+            unreachable!()
+        };
+        let mut ai = templates[0].modules[0].clone();
+        let transport: super::super::contain::TransportData =
+            serde_json::from_value(serde_json::json!({
+                "slots": 2, "health_regen": 0.0, "damage_percent": 0.0,
+                "allow_inside": ["VEHICLE"], "forbid_inside": [], "allow_allies": true,
+                "allow_enemies": false, "allow_neutral": false, "exit_delay": 0,
+                "exit_paths": 0, "go_aggressive": false, "reset_mood": false,
+                "mux": {"death_types": [], "veterancy_levels": [],
+                        "exempt_status": [], "required_status": []}
+            }))
+            .unwrap();
+        let contain = ModuleSpec {
+            data: ModuleData::Transport {
+                tag: "contain".into(),
+                data: transport,
+            },
+            interfaces: MODULEINTERFACE_UPDATE,
+            phase: Phase::Initial,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        templates.push(ThingTemplate {
+            name: "Truck".into(),
+            kind_of: vec!["VEHICLE".into(), "TRANSPORT".into()],
+            modules: vec![ai.clone(), contain.clone()],
+            ..Default::default()
+        });
+        if let ModuleData::AiUpdate {
+            script_delivery, ..
+        } = &mut ai.data
+        {
+            *script_delivery = Some(Box::default());
+        }
+        templates.push(ThingTemplate {
+            name: "Plane".into(),
+            kind_of: vec!["VEHICLE".into(), "TRANSPORT".into()],
+            modules: vec![ai, contain],
+            ..Default::default()
+        });
+        w.templates = templates.into();
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        w.terrain = Some(terrain.clone());
+        let water = crate::pathfinding::Water::new(vec![]).unwrap();
+        let grid = crate::pathfinding::GroundGrid::new(terrain, water).unwrap();
+        w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
+        w.retained.move_specs = vec![None; 5].into();
+        let geometry = |major| crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major,
+            minor: major,
+        };
+        w.enable_partition(
+            40.0,
+            &[
+                geometry(1.0),
+                geometry(1.0),
+                geometry(1.0),
+                geometry(3.0),
+                geometry(3.0),
+            ],
+        )
+        .unwrap();
+        let waypoint = |name: &str, position| Waypoint {
+            position,
+            name: name.into(),
+            labels: Default::default(),
+            links: vec![],
+        };
+        w.enable_waypoints(vec![
+            waypoint("start", [5.5, 40.0]),
+            waypoint("drop", [40.0, 40.0]),
+        ]);
+        let mut engine = w.scripts.take().unwrap();
+        let mut reinforce = |w: &mut World, transport: &str| {
+            let spec = &mut w.teams.as_mut().unwrap().specs[3];
+            spec.units = vec![crate::teams::Unit {
+                name: "Unit".into(),
+                min: 3,
+                max: 3,
+            }];
+            spec.transport = transport.into();
+            spec.reinforcement_origin = "start".into();
+            w.create_reinforcements(&mut engine, "reserve", "drop");
+            let instance = w.teams.as_ref().unwrap().instances.len() as u32 - 1;
+            assert!(!w.teams.as_ref().unwrap().instances[instance as usize].active);
+            let members = w.team_members(instance);
+            let transports: Vec<u32> = members
+                .iter()
+                .copied()
+                .filter(|&m| w.templates[w.object(m).unwrap().template].name == transport)
+                .collect();
+            // The singleton team keeps the earlier call's members.
+            let units: Vec<u32> = members
+                .iter()
+                .copied()
+                .filter(|&m| w.contained_by(m).is_some_and(|c| transports.contains(&c)))
+                .collect();
+            assert_eq!((transports.len(), units.len()), (2, 3));
+            let mut loads: Vec<usize> = transports.iter().map(|&t| w.riders(t).len()).collect();
+            loads.sort();
+            assert_eq!(loads, [1, 2]);
+            transports
+        };
+        let trucks = reinforce(&mut w, "Truck");
+        let second = trucks
+            .iter()
+            .map(|&t| w.object(t).unwrap().position)
+            .find(|p| p[0] != 5.5)
+            .unwrap();
+        assert_eq!([second[0], second[1]], [43.0, 40.0]);
+        assert!(trucks.iter().all(|t| !w.flights.contains_key(t)));
+        let planes = reinforce(&mut w, "Plane");
+        let flying: Vec<_> = planes
+            .iter()
+            .filter(|t| w.flights.contains_key(t))
+            .collect();
+        assert_eq!(
+            flying.len(),
+            1,
+            "only the first transport's module delivers"
+        );
     }
 
     #[test]

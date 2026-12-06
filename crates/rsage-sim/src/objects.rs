@@ -20,6 +20,7 @@ pub mod ability;
 mod assault;
 pub mod battle_bus;
 mod button_hunt;
+pub mod checkpoint;
 mod collide;
 mod command;
 mod construction;
@@ -234,6 +235,10 @@ pub enum ModuleData {
         /// never sleeps.
         #[serde(default)]
         deliver: bool,
+        /// DeliverPayloadAIUpdate's module data as deliverPayloadViaModuleData's
+        /// DeliverPayloadData (scripted reinforcements).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        script_delivery: Option<Box<crate::ocl::Delivery>>,
     },
     SlowDeath {
         tag: String,
@@ -777,6 +782,10 @@ pub enum ModuleData {
     },
     /// AutoDepositUpdate: `DepositTiming` frames, `DepositAmount`, `InitialCaptureBonus`,
     /// `ActualMoney` and the `UpgradedBoost` (upgrade, amount) pairs.
+    /// CheckpointUpdate: the gate opens for near allies while no enemy is near.
+    Checkpoint {
+        tag: String,
+    },
     AutoDeposit {
         tag: String,
         frames: u32,
@@ -939,6 +948,7 @@ impl ModuleData {
             | Self::AutoFindHealing { tag, .. }
             | Self::SpyVision { tag, .. }
             | Self::AutoDeposit { tag, .. }
+            | Self::Checkpoint { tag }
             | Self::WarehouseCrippling { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
@@ -1851,6 +1861,9 @@ pub struct Object {
     hole: Option<rebuild::Hole>,
     /// AutoDepositUpdate's state.
     deposit: deposit::Deposit,
+    /// CheckpointUpdate's state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint: Option<checkpoint::Checkpoint>,
     unselectable: bool,
     /// `m_isSelectable`.
     selectable: bool,
@@ -2663,6 +2676,9 @@ pub struct World {
     /// Player::m_attackedFrame by player.
     #[serde(default)]
     attacked_frames: BTreeMap<u32, u32>,
+    /// Team instances whose member died while the scripts ran (onUnitDestroyed).
+    #[serde(default)]
+    team_unit_deaths: Vec<u32>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
@@ -3668,6 +3684,7 @@ impl World {
             buildable_overrides: vec![],
             attacked_by: vec![],
             attacked_frames: BTreeMap::new(),
+            team_unit_deaths: vec![],
             skirmish: None,
             teams: None,
             trigger_areas: None,
@@ -4039,6 +4056,7 @@ impl World {
             scuttle_at: None,
             booby_trapped: false,
             hole: None,
+            checkpoint: None,
             deposit: deposit::Deposit::new(
                 self.tick,
                 specs.iter().find_map(|m| match m.data {
@@ -7527,6 +7545,7 @@ impl World {
                 }
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index, slot),
                 ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
+                ModuleData::Checkpoint { .. } => self.update_checkpoint(index),
                 ModuleData::WarehouseCrippling { .. } => {
                     self.update_warehouse_crippling(index, slot)
                 }
@@ -8379,6 +8398,10 @@ impl World {
         if !handled && stubbed {
             self.boundary(id, "death: an unported die module may handle this death");
         }
+        // The end of onDie: Team::notifyTeamOfObjectDeath.
+        if let Some(team) = self.objects[index].as_ref().and_then(|o| o.team_instance) {
+            self.team_unit_died(team);
+        }
     }
     /// CrushDie::onDie with crushLocationCheck: the crush point (center, front or back
     /// at half the major radius along the victim's heading) nearest the crusher, among
@@ -9159,6 +9182,17 @@ impl World {
         }
         if let Some(container) = effects.exit_via_door {
             self.exit_via_door(container, id);
+        }
+        if effects.remove_all_contained {
+            for rider in self.riders(id) {
+                self.remove_from_contain(id, rider, false);
+            }
+        }
+        if effects.team_active
+            && let Some(instance) = self.object(id).and_then(|o| o.team_instance)
+            && self.teams.is_some()
+        {
+            self.activate_instance(instance);
         }
         if let Some(nemesis) = effects.tunnel_nemesis
             && let Some(player) = self.object(id).map(|o| o.actor.player)
@@ -10674,7 +10708,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             ..
         } => update && free_fall_damage_percent.is_finite() && damage_percent.is_finite(),
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
-        ModuleData::AutoDeposit { .. } => update,
+        ModuleData::AutoDeposit { .. } | ModuleData::Checkpoint { .. } => update,
         ModuleData::WarehouseCrippling { amount, .. } => update && amount.is_finite(),
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0

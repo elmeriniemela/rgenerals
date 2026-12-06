@@ -7,8 +7,20 @@ pub const TAKING_OFF: u32 = 1001;
 pub const LANDING: u32 = 1002;
 /// An AIMoveToState that lands on success (privateGetRepaired).
 pub const MOVE_TO_AND_LAND: u32 = 1003;
+/// aiMoveToAndEvacuate: an AIMoveToState, landing, ChinookEvacuateState, takeoff.
+pub const MOVE_TO_AND_EVAC: u32 = 1004;
+pub const LAND_AND_EVAC: u32 = 1005;
+pub const EVAC_AND_TAKEOFF: u32 = 1006;
+/// aiMoveToAndEvacuateAndExit: ChinookRecordCreationState first, then the same
+/// sequence and ChinookHeadOffMapState.
+pub const MOVE_TO_AND_EVAC_AND_EXIT: u32 = 1007;
+pub const LAND_AND_EVAC_AND_EXIT: u32 = 1008;
+pub const EVAC_AND_EXIT: u32 = 1009;
+pub const TAKEOFF_AND_EXIT: u32 = 1010;
+pub const HEAD_OFF_MAP: u32 = 1011;
 pub const MOVE_TO_COMBAT_DROP: u32 = 1012;
 pub const DO_COMBAT_DROP: u32 = 1013;
+pub const MOVE_TO_AND_EVAC_AND_EXIT_INIT: u32 = 1014;
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +95,9 @@ pub(super) struct Chinook {
     pub pending: Option<Order>,
     /// `m_airfieldForHealing`.
     pub airfield: Option<u32>,
+    /// `m_originalPos` (recordOriginalPosition).
+    #[serde(default)]
+    original: [f32; 3],
 }
 impl Chinook {
     pub(super) fn rope_views(&self) -> Vec<RopeView> {
@@ -193,7 +208,27 @@ impl Chinook {
     }
 }
 pub(super) fn is_flight_state(state: u32) -> bool {
-    matches!(state, TAKING_OFF | LANDING)
+    matches!(
+        state,
+        TAKING_OFF | LANDING | LAND_AND_EVAC | LAND_AND_EVAC_AND_EXIT | TAKEOFF_AND_EXIT
+    )
+}
+fn is_landing(state: u32) -> bool {
+    matches!(state, LANDING | LAND_AND_EVAC | LAND_AND_EVAC_AND_EXIT)
+}
+/// The AIMoveToState instances of the Chinook machine.
+pub(super) fn is_move_state(state: u32) -> bool {
+    matches!(
+        state,
+        MOVE_TO_AND_LAND | MOVE_TO_AND_EVAC | MOVE_TO_AND_EVAC_AND_EXIT
+    )
+}
+/// ChinookEvacuateState, ChinookRecordCreationState and ChinookHeadOffMapState.
+pub(super) fn is_instant_state(state: u32) -> bool {
+    matches!(
+        state,
+        EVAC_AND_TAKEOFF | EVAC_AND_EXIT | MOVE_TO_AND_EVAC_AND_EXIT_INIT | HEAD_OFF_MAP
+    )
 }
 pub(super) fn is_drop_state(state: u32) -> bool {
     matches!(state, MOVE_TO_COMBAT_DROP | DO_COMBAT_DROP)
@@ -205,6 +240,15 @@ pub(super) fn definitions() -> Vec<Definition> {
         MOVE_TO_AND_LAND,
         MOVE_TO_COMBAT_DROP,
         DO_COMBAT_DROP,
+        MOVE_TO_AND_EVAC,
+        LAND_AND_EVAC,
+        EVAC_AND_TAKEOFF,
+        MOVE_TO_AND_EVAC_AND_EXIT_INIT,
+        MOVE_TO_AND_EVAC_AND_EXIT,
+        LAND_AND_EVAC_AND_EXIT,
+        EVAC_AND_EXIT,
+        TAKEOFF_AND_EXIT,
+        HEAD_OFF_MAP,
     ]
     .into_iter()
     .map(|id| Definition {
@@ -212,6 +256,17 @@ pub(super) fn definitions() -> Vec<Definition> {
         success: match id {
             MOVE_TO_COMBAT_DROP => DO_COMBAT_DROP,
             MOVE_TO_AND_LAND => LANDING,
+            MOVE_TO_AND_EVAC => LAND_AND_EVAC,
+            LAND_AND_EVAC => EVAC_AND_TAKEOFF,
+            EVAC_AND_TAKEOFF => TAKING_OFF,
+            MOVE_TO_AND_EVAC_AND_EXIT_INIT => MOVE_TO_AND_EVAC_AND_EXIT,
+            MOVE_TO_AND_EVAC_AND_EXIT => LAND_AND_EVAC_AND_EXIT,
+            LAND_AND_EVAC_AND_EXIT => EVAC_AND_EXIT,
+            EVAC_AND_EXIT => TAKEOFF_AND_EXIT,
+            TAKEOFF_AND_EXIT => HEAD_OFF_MAP,
+            // ChinookHeadOffMapState::onEnter's aiMoveToPosition replaces it with
+            // AI_MOVE_TO at once (its own update never runs).
+            HEAD_OFF_MAP => AI_MOVE_TO,
             _ => AI_IDLE,
         },
         failure: AI_IDLE,
@@ -254,6 +309,48 @@ impl Ai {
                 .object
                 .is_some_and(|target| !world.can_combat_drop(id, target))
         {
+            return;
+        }
+        if matches!(
+            order.state,
+            AI_MOVE_AND_EVACUATE | AI_MOVE_AND_EVACUATE_AND_EXIT
+        ) {
+            // Take off first when landed away from the destination; otherwise the
+            // Chinook's own sequence replaces the standard states.
+            let position = order.goals.position;
+            let far = world.facts(id).is_some_and(|f| {
+                f.position
+                    .iter()
+                    .zip(position)
+                    .map(|(a, b)| (a - b) * (a - b))
+                    .sum::<f32>()
+                    > 9.0
+            });
+            let c = self.s.chinook.as_mut().unwrap();
+            c.pending = None;
+            let state = if far && flight == Flight::Landed {
+                c.pending = Some(order);
+                TAKING_OFF
+            } else if order.state == AI_MOVE_AND_EVACUATE {
+                MOVE_TO_AND_EVAC
+            } else {
+                MOVE_TO_AND_EVAC_AND_EXIT_INIT
+            };
+            self.command_raw(
+                world,
+                id,
+                rng,
+                effects,
+                ctx,
+                CommandSource::Ai,
+                state,
+                |s| {
+                    if state != TAKING_OFF {
+                        s.goal_object = None;
+                        s.goal_position = position;
+                    }
+                },
+            );
             return;
         }
         let transition = match order.state {
@@ -493,8 +590,38 @@ impl Ai {
     }
 }
 impl<W: World> Bound<'_, '_, W> {
+    /// ChinookEvacuateState (removeAllContained(FALSE), then the team becomes
+    /// active), ChinookRecordCreationState and ChinookHeadOffMapState::onEnter
+    /// (RIDER8, never cleared: its onExit does not override State::onExit; the move
+    /// back to the original position may leave the map).
+    pub(super) fn chinook_instant_enter(&mut self, state: u32) -> i32 {
+        let position = self.ctx.as_deref().map(|c| c.position);
+        let c = self.ai.chinook.as_mut().unwrap();
+        match state {
+            EVAC_AND_TAKEOFF | EVAC_AND_EXIT => {
+                self.effects.remove_all_contained = true;
+                self.effects.team_active = true;
+            }
+            MOVE_TO_AND_EVAC_AND_EXIT_INIT => {
+                if let Some(p) = position {
+                    c.original = p;
+                }
+            }
+            _ => {
+                let original = c.original;
+                self.ai.goal_object = None;
+                self.ai.goal_position = original;
+                self.ai.move_to_object = false;
+                if let Some(m) = self.motion.as_deref_mut() {
+                    m.rider8 = true;
+                    m.set_allow_invalid_position(true);
+                }
+            }
+        }
+        sm::SUCCESS
+    }
     pub(super) fn chinook_flight_enter(&mut self, state: u32) -> i32 {
-        let landing = state == LANDING;
+        let landing = is_landing(state);
         self.ai.chinook.as_mut().unwrap().flight = if landing {
             Flight::Landing
         } else {
@@ -567,7 +694,7 @@ impl<W: World> Bound<'_, '_, W> {
         }
     }
     pub(super) fn chinook_flight_exit(&mut self, state: u32) {
-        let landing = state == LANDING;
+        let landing = is_landing(state);
         self.ai.chinook.as_mut().unwrap().flight = if landing {
             Flight::Landed
         } else {

@@ -20,6 +20,9 @@ pub struct Spec {
     pub starts_full: bool,
     #[serde(default)]
     pub reinforcement_origin: String,
+    /// `m_transportsExit`: reinforcement transports leave the map after unloading.
+    #[serde(default)]
+    pub transports_exit: bool,
     /// Host capability boundaries, never substituted with another product.
     pub unavailable_products: Vec<(String, String)>,
     pub priority: i32,
@@ -44,8 +47,13 @@ pub struct Spec {
     pub on_destroyed: String,
     #[serde(default)]
     pub destroyed_threshold: f32,
-    /// Enemy sighted, all clear and unit destroyed hooks, decoded but not executed.
-    pub other_hooks: Vec<String>,
+    /// teamOnUnitDestroyedScript, teamEnemySightedScript and teamAllClearScript.
+    #[serde(default)]
+    pub on_unit_destroyed: String,
+    #[serde(default)]
+    pub on_enemy_sighted: String,
+    #[serde(default)]
+    pub on_all_clear: String,
     /// teamGenericScriptHook0..15 (empty names included).
     #[serde(default)]
     pub generic_hooks: Vec<String>,
@@ -118,6 +126,9 @@ pub struct Hooks {
     pub destroy_threshold: i32,
     /// m_wasIdle.
     pub was_idle: bool,
+    /// m_seeEnemy (m_prevSeeEnemy is its value before the frame's check).
+    #[serde(default)]
+    pub see_enemy: bool,
 }
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct ConditionCopy {

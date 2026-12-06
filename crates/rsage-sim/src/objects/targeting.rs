@@ -297,7 +297,7 @@ impl World {
     }
     /// PartitionFilterRejectBuildings for a human player's (enemy) target: buildings
     /// other than base defenses and garrisons that can attack.
-    fn rejected_building(&self, target: &Object) -> bool {
+    pub(super) fn rejected_building(&self, target: &Object) -> bool {
         let t = &self.templates[target.template];
         t.is_kind_of("STRUCTURE")
             && !t.is_kind_of("FS_BASE_DEFENSE")

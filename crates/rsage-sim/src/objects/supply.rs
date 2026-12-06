@@ -193,6 +193,13 @@ impl World {
         if let Some(flag) = self.launcher_door(id).and_then(launcher::Door::flag) {
             flags.push(flag);
         }
+        if let Some(flag) = o
+            .checkpoint
+            .as_ref()
+            .and_then(super::checkpoint::Checkpoint::flag)
+        {
+            flags.push(flag);
+        }
         flags
     }
     /// Boxes a supply truck carries.

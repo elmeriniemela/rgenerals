@@ -526,6 +526,7 @@ pub(crate) mod tests {
                 module(
                     objects::ModuleData::AiUpdate {
                         deliver: false,
+                        script_delivery: None,
                         tag: "ModuleTag_06".into(),
                         dozer_bored_frames: None,
                         dozer: None,

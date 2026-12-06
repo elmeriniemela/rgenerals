@@ -1023,6 +1023,7 @@ mod tests {
                         assault: None,
                         wander: false,
                         deliver: false,
+                        script_delivery: None,
                     },
                     rsage_sim::objects::MODULEINTERFACE_UPDATE,
                     Phase::Initial,

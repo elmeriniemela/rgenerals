@@ -775,6 +775,45 @@ impl World {
         spec: &crate::teams::Spec,
     ) {
         let members = self.team_members(id);
+        // Enemy sighted / all clear: any living member with an enemy, alive and on
+        // the same side of the map edge, within its vision range (2D centers).
+        if !spec.on_enemy_sighted.is_empty() || !spec.on_all_clear.is_empty() {
+            let mut any_alive = false;
+            let mut see = false;
+            for &m in &members {
+                let o = self.object(m).unwrap();
+                if Self::effectively_dead(o) {
+                    continue;
+                }
+                any_alive = true;
+                let range = o
+                    .vision_range
+                    .unwrap_or(self.templates[o.template].vision_range);
+                let off = self.off_map(o.position);
+                see = self.objects().any(|e| {
+                    let (dx, dy) = (e.position[0] - o.position[0], e.position[1] - o.position[1]);
+                    e.actor.id != m
+                        && self.hostile(o, e)
+                        && !Self::effectively_dead(e)
+                        && self.off_map(e.position) == off
+                        && dx * dx + dy * dy <= range * range
+                });
+                if see {
+                    break;
+                }
+            }
+            let hooks = &mut self.teams.as_mut().unwrap().instances[id as usize].hooks;
+            let before = hooks.see_enemy;
+            hooks.see_enemy = see;
+            let script = if see {
+                &spec.on_enemy_sighted
+            } else {
+                &spec.on_all_clear
+            };
+            if any_alive && before != see && !script.is_empty() {
+                self.run_team_script(engine, owner, id, script);
+            }
+        }
         if !spec.on_destroyed.is_empty() {
             let units = members
                 .iter()
@@ -804,11 +843,40 @@ impl World {
             }
         }
     }
+    /// Team::notifyTeamOfObjectDeath from Object::onDie: the team's
+    /// teamOnUnitDestroyedScript runs at once, or after the running scripts when a
+    /// script caused the death.
+    pub(super) fn team_unit_died(&mut self, instance: u32) {
+        let Some(system) = &self.teams else { return };
+        let Some(t) = system.instances.get(instance as usize) else {
+            return;
+        };
+        let script = system.specs[t.prototype].on_unit_destroyed.clone();
+        if script.is_empty() {
+            return;
+        }
+        let owner = self.players.as_ref().unwrap().teams[t.prototype].owner;
+        match self.scripts.take() {
+            Some(mut engine) => {
+                self.run_team_script(&mut engine, owner, instance, &script);
+                self.scripts = Some(engine);
+            }
+            None => self.team_unit_deaths.push(instance),
+        }
+    }
     /// ScriptEngine::updateTeamStates, after ordinary scripts. Empty active
     /// non-singletons are removed; prototypes and identities remain stable.
     pub(super) fn update_authored_team_states(&mut self, engine: &mut crate::scripts::Engine) {
         if self.teams.is_none() {
             return;
+        }
+        for instance in std::mem::take(&mut self.team_unit_deaths) {
+            let t = &self.teams.as_ref().unwrap().instances[instance as usize];
+            let script = self.teams.as_ref().unwrap().specs[t.prototype]
+                .on_unit_destroyed
+                .clone();
+            let owner = self.players.as_ref().unwrap().teams[t.prototype].owner;
+            self.run_team_script(engine, owner, instance, &script);
         }
         let registry = self.players.as_ref().unwrap();
         let order: Vec<_> = registry
@@ -855,9 +923,6 @@ impl World {
                     let hooks = &mut self.teams.as_mut().unwrap().instances[id].hooks;
                     hooks.units = units;
                     hooks.destroy_threshold = threshold.min(units - 1).max(0);
-                }
-                if !spec.other_hooks.is_empty() {
-                    self.boundary(0, "team: sighted/unit destroyed hooks not ported");
                 }
             }
             self.update_team_hooks(engine, owner, id as u32, &spec);

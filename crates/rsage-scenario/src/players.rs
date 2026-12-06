@@ -105,15 +105,9 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
         on_idle: text("teamOnIdleScript"),
         on_destroyed: text("teamOnDestroyedScript"),
         destroyed_threshold: d.real("teamDestroyedThreshold").unwrap_or(0.0),
-        other_hooks: [
-            "teamOnUnitDestroyedScript",
-            "teamEnemySightedScript",
-            "teamAllClearScript",
-        ]
-        .into_iter()
-        .map(text)
-        .filter(|s| !s.is_empty())
-        .collect(),
+        on_unit_destroyed: text("teamOnUnitDestroyedScript"),
+        on_enemy_sighted: text("teamEnemySightedScript"),
+        on_all_clear: text("teamAllClearScript"),
         generic_hooks: (0..16)
             .map(|i| text(&format!("teamGenericScriptHook{i}")))
             .collect(),
@@ -121,6 +115,7 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
         transport: text("teamTransport"),
         starts_full: d.boolean("teamStartsFull").unwrap_or(false),
         reinforcement_origin: text("teamReinforcementOrigin"),
+        transports_exit: d.boolean("teamTransportsExit").unwrap_or(false),
         ..Default::default()
     }
 }
@@ -477,7 +472,9 @@ pub fn skirmish(
                             .chain(std::iter::once(&mut data.on_create))
                             .chain(std::iter::once(&mut data.on_idle))
                             .chain(std::iter::once(&mut data.on_destroyed))
-                            .chain(data.other_hooks.iter_mut())
+                            .chain(std::iter::once(&mut data.on_unit_destroyed))
+                            .chain(std::iter::once(&mut data.on_enemy_sighted))
+                            .chain(std::iter::once(&mut data.on_all_clear))
                             .chain(data.generic_hooks.iter_mut())
                         {
                             if !name.is_empty() {

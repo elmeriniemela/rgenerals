@@ -33,6 +33,11 @@ pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
+/// AIMoveAndEvacuateState: move, then empty the transport (and, for the exiting
+/// variant, AIMoveAndDeleteState back to where it started).
+pub const AI_MOVE_AND_EVACUATE: u32 = 25;
+pub const AI_MOVE_AND_EVACUATE_AND_EXIT: u32 = 26;
+pub const AI_MOVE_AND_DELETE: u32 = 27;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 /// AIAttackState(follow false, attacking an object, force attacking).
 pub const AI_FORCE_ATTACK_OBJECT: u32 = 11;
@@ -763,6 +768,19 @@ pub struct Effects {
     repulsed: bool,
     /// `chooseLocomotorSet` from a state's onEnter (SET_PANIC, SET_WANDER).
     pub locomotor_set: Option<u8>,
+    /// `getTeam()->setActive()` on the object's team.
+    pub team_active: bool,
+    /// ChinookEvacuateState: `removeAllContained(FALSE)`.
+    pub remove_all_contained: bool,
+}
+
+/// AIMoveAndEvacuateState's m_origin and AIMoveAndDeleteState's
+/// m_appendGoalPosition, with the internal move state they share (only one runs).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct EvacuateMove {
+    st: motion::MoveState,
+    origin: [f32; 3],
+    append: bool,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -878,6 +896,12 @@ struct AiState {
     /// AI_MOVE_AWAY_FROM_REPULSORS and AI_WANDER_IN_PLACE.
     #[serde(default)]
     move_away: motion::MoveAway,
+    /// The AI_MOVE_AND_EVACUATE(_AND_EXIT) and AI_MOVE_AND_DELETE states' instances.
+    #[serde(default)]
+    evacuate_move: EvacuateMove,
+    /// StateMachine::lock taken by a state's onEnter (released by its onExit).
+    #[serde(default)]
+    state_lock: bool,
     #[serde(default)]
     wander_in_place: WanderInPlace,
     /// AI_WANDER: its AIFollowWaypointPathState and repulsor check timer.
@@ -1681,14 +1705,17 @@ impl<W: World> Bound<'_, '_, W> {
 }
 impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
-        // MOVE_TO_AND_LAND is an AIMoveToState.
-        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+        // MOVE_TO_AND_LAND and the evacuation moves are AIMoveToStates.
+        let state = if self.ai.chinook.is_some() && chinook::is_move_state(state) {
             AI_MOVE_TO
         } else {
             state
         };
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_enter(state);
+        }
+        if self.ai.chinook.is_some() && chinook::is_instant_state(state) {
+            return self.chinook_instant_enter(state);
         }
         if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
             return self.chinook_drop_enter(state);
@@ -1782,6 +1809,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => self.ai.tighten.enter(m, c, self.ai.goal_position),
                 _ => sm::FAILURE,
             },
+            AI_MOVE_AND_EVACUATE | AI_MOVE_AND_EVACUATE_AND_EXIT | AI_MOVE_AND_DELETE => {
+                self.evacuate_move_enter(state)
+            }
             AI_DOCK => dock::enter(self),
             AI_ENTER => self.enter_container(),
             jet::TAXI_FROM_HANGAR => self.jet_taxi_enter(false),
@@ -1834,14 +1864,17 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn update(&mut self, state: u32) -> i32 {
-        // MOVE_TO_AND_LAND is an AIMoveToState.
-        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+        // MOVE_TO_AND_LAND and the evacuation moves are AIMoveToStates.
+        let state = if self.ai.chinook.is_some() && chinook::is_move_state(state) {
             AI_MOVE_TO
         } else {
             state
         };
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_update();
+        }
+        if self.ai.chinook.is_some() && chinook::is_instant_state(state) {
+            return sm::SUCCESS;
         }
         if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
             return self.chinook_drop_update(state);
@@ -1913,6 +1946,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => self.ai.tighten.update(m, c),
                 _ => sm::FAILURE,
             },
+            AI_MOVE_AND_EVACUATE | AI_MOVE_AND_EVACUATE_AND_EXIT | AI_MOVE_AND_DELETE => {
+                self.evacuate_move_update(state)
+            }
             AI_MOVE_AWAY_FROM_REPULSORS => {
                 match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                     (Some(m), Some(c)) => self.ai.move_away.update(m, c),
@@ -1993,8 +2029,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
-        // MOVE_TO_AND_LAND is an AIMoveToState.
-        let state = if self.ai.chinook.is_some() && state == chinook::MOVE_TO_AND_LAND {
+        // MOVE_TO_AND_LAND and the evacuation moves are AIMoveToStates.
+        let state = if self.ai.chinook.is_some() && chinook::is_move_state(state) {
             AI_MOVE_TO
         } else {
             state
@@ -2003,9 +2039,23 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             self.chinook_flight_exit(state);
             return;
         }
+        if self.ai.chinook.is_some() && chinook::is_instant_state(state) {
+            return;
+        }
         if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
             self.chinook_drop_exit(state);
             return;
+        }
+        if matches!(
+            state,
+            AI_MOVE_AND_EVACUATE | AI_MOVE_AND_EVACUATE_AND_EXIT | AI_MOVE_AND_DELETE
+        ) {
+            // onExit: unlock, and (before a following AIMoveAndDeleteState) the goal
+            // becomes the evacuation's starting point.
+            self.ai.state_lock = false;
+            if state != AI_MOVE_AND_DELETE {
+                self.ai.goal_position = self.ai.evacuate_move.origin;
+            }
         }
         if state == AI_RAPPEL_INTO {
             self.effects.rappelling = Some(false);
@@ -2072,6 +2122,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
             if state == AI_MOVE_AND_TIGHTEN {
                 self.ai.tighten.exit(m);
+            }
+            if matches!(
+                state,
+                AI_MOVE_AND_EVACUATE | AI_MOVE_AND_EVACUATE_AND_EXIT | AI_MOVE_AND_DELETE
+            ) {
+                self.ai.evacuate_move.st.on_exit(m);
             }
             if state == AI_MOVE_AWAY_FROM_REPULSORS {
                 self.ai.move_away.exit(m);
@@ -2168,6 +2224,14 @@ impl Ai {
                 state(AI_BUSY),
                 state(AI_GUARD_RETALIATE),
                 state(AI_GUARD_TUNNEL_NETWORK),
+                state(AI_MOVE_AND_EVACUATE),
+                Definition {
+                    id: AI_MOVE_AND_EVACUATE_AND_EXIT,
+                    success: AI_MOVE_AND_DELETE,
+                    failure: AI_MOVE_AND_DELETE,
+                    transitions: vec![],
+                },
+                state(AI_MOVE_AND_DELETE),
                 Definition {
                     id: AI_WANDER,
                     success: AI_IDLE,
@@ -2238,6 +2302,8 @@ impl Ai {
                 temporary: None,
                 out_of_way: motion::MoveState::default(),
                 move_away: Default::default(),
+                evacuate_move: Default::default(),
+                state_lock: false,
                 wander_in_place: Default::default(),
                 wander: Default::default(),
                 panic: Default::default(),
@@ -3199,7 +3265,7 @@ impl Ai {
         state: u32,
         setup: impl FnOnce(&mut AiState),
     ) {
-        if self.locked {
+        if self.locked || self.s.state_lock {
             return; // StateMachine::clear/setState ignore a locked machine
         }
         if self.s.chinook.is_some() && !chinook::is_flight_state(state) {
@@ -3425,6 +3491,45 @@ impl Ai {
         });
         true
     }
+    /// aiMoveToAndEvacuate / aiMoveToAndEvacuateAndExit for an AI without a
+    /// DeliverPayloadAIUpdate: privateMoveToAndEvacuate(AndExit) (a Chinook's
+    /// aiDoCommand runs its own landing sequence instead).
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_to_and_evacuate<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        exit: bool,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) {
+            return false;
+        }
+        if !mobile && !self.defers_chinook_command() && !self.is_chinook() {
+            return false;
+        }
+        let position = match source {
+            CommandSource::Player => world.clip_goal(id, position),
+            _ => position,
+        };
+        if let Some(m) = self.motion.as_mut() {
+            m.clear_blocked();
+        }
+        let state = if exit {
+            AI_MOVE_AND_EVACUATE_AND_EXIT
+        } else {
+            AI_MOVE_AND_EVACUATE
+        };
+        self.command(world, id, rng, effects, ctx, source, state, |s| {
+            s.goal_position = position
+        });
+        true
+    }
     /// scatterToNearbyPosition: `ignoreObstacle(container)` then `aiMoveToPosition`.
     #[allow(clippy::too_many_arguments)]
     pub fn scatter_move<W: World>(
@@ -3492,7 +3597,7 @@ impl Ai {
     /// that a retaliation is cleared first (aiDoCommand's Aug 18, 2003 fix).
     /// Returns whether it was recorded already.
     fn guard_target_before_clear(&mut self, kind: u8) -> bool {
-        if self.state() == Some(AI_GUARD_RETALIATE) || self.locked {
+        if self.state() == Some(AI_GUARD_RETALIATE) || self.locked || self.s.state_lock {
             return false;
         }
         self.s.guard.set_target(kind);
@@ -4113,5 +4218,63 @@ impl Ai {
         }
         self.command(world, id, rng, effects, ctx, source, AI_IDLE, |_| {});
         true
+    }
+}
+
+impl<W: World> Bound<'_, '_, W> {
+    /// AIMoveAndEvacuateState::onEnter (lock, remember the origin, adjust the
+    /// destination) and AIMoveAndDeleteState::onEnter (lock, no adjustment, append
+    /// the goal to the path once it comes back: it may lie off the map).
+    fn evacuate_move_enter(&mut self, state: u32) -> i32 {
+        let goal = self
+            .ai
+            .goal_object
+            .and_then(|g| self.world.facts(g))
+            .map_or(self.ai.goal_position, |f| f.position);
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        self.ai.state_lock = true;
+        let e = &mut self.ai.evacuate_move;
+        let delete = state == AI_MOVE_AND_DELETE;
+        if delete {
+            e.append = true;
+        } else {
+            e.origin = c.position;
+        }
+        m.enter_move_with(&mut e.st, c, goal, !delete)
+    }
+    /// AIMoveAndEvacuateState::update: once the move ends, aiEvacuate(FALSE,
+    /// CMD_FROM_AI) and the team becomes active. AIMoveAndDeleteState::update: the
+    /// locomotor may leave the map, and the object is destroyed when the move ends.
+    fn evacuate_move_update(&mut self, state: u32) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let e = &mut self.ai.evacuate_move;
+        let delete = state == AI_MOVE_AND_DELETE;
+        if delete {
+            m.set_allow_invalid_position(true);
+            if e.append {
+                let mut goal = e.st.goal;
+                goal[2] = c.finder.ground_height(goal[0], goal[1]);
+                if m.append_goal(goal) {
+                    e.append = false;
+                }
+            }
+        }
+        let status = m.update_move_to(&mut e.st, c);
+        if status != sm::CONTINUE {
+            if delete {
+                self.effects.destroy.push(self.id);
+            } else {
+                self.effects.evacuate = Some(CommandSource::Ai);
+                self.effects.team_active = true;
+            }
+        }
+        status
     }
 }

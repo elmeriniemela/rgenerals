@@ -134,6 +134,13 @@ pub struct Motion {
     ultra_accurate: bool,
     /// The current locomotor's NO_SLOW_DOWN_AS_APPROACHING_DEST (contact attack paths).
     no_slow_down: bool,
+    /// The current locomotor's `setAllowInvalidPosition(true)` alone (leaving the map).
+    #[serde(default)]
+    allow_invalid: bool,
+    /// OBJECT_STATUS_RIDER8 (ChinookHeadOffMapState): moves never adjust their
+    /// destinations.
+    #[serde(default)]
+    pub rider8: bool,
     /// AIInternalMoveToState::onEnter's startMoveSound calls (presentation only).
     move_sounds: u32,
 }
@@ -149,7 +156,11 @@ impl Motion {
         self.ultra_accurate = on;
     }
     pub fn allows_invalid_position(&self) -> bool {
-        self.precise_air_movement
+        self.precise_air_movement || self.allow_invalid
+    }
+    /// `Locomotor::setAllowInvalidPosition` on the current locomotor.
+    pub fn set_allow_invalid_position(&mut self, on: bool) {
+        self.allow_invalid = on;
     }
     pub fn new(mover: Mover, close_enough: f32, max_speed: f32) -> Self {
         Self {
@@ -187,6 +198,8 @@ impl Motion {
             repulsors: [0; 2],
             safe_radius: 0.0,
             precise_air_movement: false,
+            allow_invalid: false,
+            rider8: false,
             ultra_accurate: false,
             no_slow_down: false,
         }
@@ -363,6 +376,7 @@ impl Motion {
         self.works_when_dead = works_when_dead;
         self.no_slow_down = false;
         self.ultra_accurate = false;
+        self.allow_invalid = false;
     }
     /// The current locomotor's `getMaxSpeedForCondition`.
     pub fn set_max_speed(&mut self, max_speed: f32) {
@@ -938,7 +952,11 @@ impl Motion {
         self.desired_speed = speed;
         self.path_extra_distance = extra;
         st.adjusts_destination = last && !self.mover.airborne;
-        if st.adjusts_destination && !self.precise_air_movement && !self.ultra_accurate {
+        if st.adjusts_destination
+            && !self.precise_air_movement
+            && !self.ultra_accurate
+            && !self.rider8
+        {
             let mut goal = st.goal;
             if !ctx
                 .finder
@@ -1290,7 +1308,7 @@ impl MoveState {
         self.try_one_more_repath = true;
         m.starting_move();
         // A motive physics object would set MOVING/CLIMBING (presentation only).
-        if self.adjusts_destination && !m.precise_air_movement && !m.ultra_accurate {
+        if self.adjusts_destination && !m.precise_air_movement && !m.ultra_accurate && !m.rider8 {
             let mut goal = self.goal;
             if !ctx
                 .finder

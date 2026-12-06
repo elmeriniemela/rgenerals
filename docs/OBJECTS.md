@@ -613,3 +613,15 @@ pathing goes around it). Not ported: burned infantry panic.
 
 `BaseRegenerateUpdate` heals a structure GameData's BaseRegenHealthPercentPerSecond, three frames
 at a time, once BaseRegenDelay has passed since its last damage.
+
+## Checkpoints
+
+`CheckpointUpdate` runs every frame. With the full minor radius it looks within its
+vision range for the closest enemy (`AI::findClosestEnemy` with no qualifiers:
+living on-map enemies, enemy buildings only as PartitionFilterRejectBuildings allows,
+no stealthed undetected objects) and the closest ally (living, not a structure, on
+the same side of the map edge). A change sets DOOR_1_OPENING while allies and no
+enemies are near, and DOOR_1_CLOSING otherwise. The minor radius then steps 0.333 a
+frame toward zero while open, or back to the template's. `setGeometryInfo`
+re-registers the gate in the partition, so the narrower gate lets units through.
+Evidence: the synthetic `checkpoint_opens_for_allies_and_closes_for_enemies`.

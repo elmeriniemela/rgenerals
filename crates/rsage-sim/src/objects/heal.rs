@@ -127,7 +127,37 @@ impl World {
         }
         let amount = data.healing_amount as f32;
         if data.affects_whole_player {
-            self.boundary(id, "healing: whole-player auto heal not ported");
+            // checkForAutoHeal over the owner's objects: alive, on the map, of the
+            // kinds, not full; then pulseHealObject on each.
+            let player = o.actor.player;
+            let targets: Vec<u32> = self
+                .objects()
+                .filter(|t| {
+                    let kind = &self.templates[t.template];
+                    t.actor.player == player
+                        && !Self::effectively_dead(t)
+                        && !self.off_map(t.position)
+                        && !(data.skip_self && t.actor.id == id)
+                        && data.kind_of.iter().any(|k| kind.is_kind_of(k))
+                        && !data.forbidden.iter().any(|k| kind.is_kind_of(k))
+                        && t.has_body
+                        && t.actor.health < t.max_health
+                })
+                .map(|t| t.actor.id)
+                .collect();
+            for target in targets {
+                if data.radius == 0.0 {
+                    let i = self.index(target).unwrap();
+                    self.heal(i, amount, id);
+                } else {
+                    self.heal_from_sole_benefactor(target, id, amount, data.healing_delay);
+                }
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .heal_soonest
+                    .insert(slot, self.tick + data.healing_delay);
+            }
             return data.healing_delay;
         }
         if data.radius == 0.0 {
@@ -258,5 +288,115 @@ impl World {
             }
             self.body_state_changed(index, before, maximum);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived AutoHealBehavior with AffectsWholePlayer: each pulse heals every
+    /// damaged living object of the owner of the kinds at once (radius 0), leaves
+    /// other players and healthy objects alone, then sleeps HealingDelay.
+    #[test]
+    fn whole_player_auto_heal_pulses_every_damaged_owned_object() {
+        let module = |data, interfaces| ModuleSpec {
+            data,
+            interfaces,
+            phase: Phase::Normal,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        let body = || {
+            module(
+                ModuleData::ActiveBody {
+                    tag: "body".into(),
+                    max_health: 180.0,
+                    initial_health: 180.0,
+                    hive: vec![],
+                    swallow: vec![],
+                    subdual: None,
+                    life: Default::default(),
+                },
+                MODULEINTERFACE_BODY,
+            )
+        };
+        let heal = AutoHealData {
+            starts_active: true,
+            single_burst: false,
+            healing_amount: 10,
+            healing_delay: 30,
+            start_healing_delay: 0,
+            radius: 0.0,
+            kind_of: vec!["VEHICLE".into()],
+            forbidden: vec![],
+            affects_whole_player: true,
+            skip_self: false,
+            trigger: Default::default(),
+        };
+        let templates = vec![
+            ThingTemplate {
+                name: "Hospital".into(),
+                kind_of: vec!["STRUCTURE".into()],
+                modules: vec![
+                    body(),
+                    module(
+                        ModuleData::AutoHeal {
+                            tag: "heal".into(),
+                            data: heal,
+                        },
+                        MODULEINTERFACE_UPDATE,
+                    ),
+                ],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Tank".into(),
+                kind_of: vec!["VEHICLE".into()],
+                modules: vec![body()],
+                ..Default::default()
+            },
+        ];
+        let setup = |id, player, unit: &str| Setup {
+            id: Some(id),
+            player,
+            unit: unit.into(),
+            position: [10.0 * id as f32, 0.0, 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let s = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 1,
+            tick_limit: 10,
+            objects: vec![
+                setup(1, 2, "Hospital"),
+                setup(2, 2, "Tank"),
+                setup(3, 3, "Tank"),
+                setup(4, 2, "Tank"),
+            ],
+            ..Default::default()
+        };
+        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        for id in [1, 2, 3] {
+            let i = w.index(id).unwrap();
+            w.objects[i].as_mut().unwrap().actor.health = 100.0;
+        }
+        let i = w.index(1).unwrap();
+        assert_eq!(w.update_auto_heal(i, 1), 30);
+        let health = |w: &World, id| w.object(id).unwrap().actor.health;
+        assert_eq!(health(&w, 2), 110.0, "the owner's damaged tank heals");
+        assert_eq!(health(&w, 3), 100.0, "another player's tank does not");
+        assert_eq!(health(&w, 4), 180.0, "a healthy tank stays full");
+        assert_eq!(health(&w, 1), 100.0, "the structure is not of the kinds");
     }
 }

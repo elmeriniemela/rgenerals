@@ -1722,28 +1722,7 @@ impl World {
             if d.start_at_max_speed {
                 self.start_at_max_speed(transport);
             }
-            // deliverPayload: the machine's default state, APPROACH, enters at once.
-            self.flights.insert(
-                transport,
-                Flight {
-                    data: data.clone(),
-                    move_to,
-                    target,
-                    state: State::Approach,
-                    drop_delay_left: 0,
-                    visible_delivered: 0,
-                    dive: if data.dive_start_distance <= 0.0 {
-                        Dive::Post
-                    } else {
-                        Dive::Pre
-                    },
-                    attempts: 0,
-                    previous_distance_squared: 0.0,
-                    accepting: true,
-                    facing: [0.0; 3],
-                },
-            );
-            self.enter_delivery_state(transport, State::Approach);
+            self.deliver_payload(transport, data.clone(), move_to, target);
             if d.start_at_preferred_height {
                 start[2] = self.ground_height(start[0], start[1])
                     + self
@@ -1780,6 +1759,56 @@ impl World {
                 }
             }
         }
+    }
+    /// `DeliverPayloadAIUpdate::deliverPayload`: a new delivery machine whose default
+    /// state, APPROACH, enters at once.
+    fn deliver_payload(
+        &mut self,
+        transport: u32,
+        data: Arc<Delivery>,
+        move_to: [f32; 3],
+        target: [f32; 3],
+    ) {
+        let dive = if data.dive_start_distance <= 0.0 {
+            Dive::Post
+        } else {
+            Dive::Pre
+        };
+        self.flights.insert(
+            transport,
+            Flight {
+                data,
+                move_to,
+                target,
+                state: State::Approach,
+                drop_delay_left: 0,
+                visible_delivered: 0,
+                dive,
+                attempts: 0,
+                previous_distance_squared: 0.0,
+                accepting: true,
+                facing: [0.0; 3],
+            },
+        );
+        self.enter_delivery_state(transport, State::Approach);
+    }
+    /// The transport's DeliverPayloadAIUpdate module data, if it has the module.
+    pub(super) fn script_delivery(&self, id: u32) -> Option<Delivery> {
+        self.object(id)?.modules.iter().find_map(|m| match m {
+            ModuleData::AiUpdate {
+                script_delivery: Some(d),
+                ..
+            } => Some((**d).clone()),
+            _ => None,
+        })
+    }
+    /// `deliverPayloadViaModuleData`: move to and drop the contained payload at the
+    /// position, with the module's data.
+    pub(super) fn deliver_via_module_data(&mut self, transport: u32, position: [f32; 3]) {
+        let Some(data) = self.script_delivery(transport) else {
+            return;
+        };
+        self.deliver_payload(transport, Arc::new(data), position, position);
     }
     /// SpecialPowerCompletionDie::setCreator, for objects that have the module.
     fn set_power_creator(&mut self, id: u32, creator: Option<u32>) {

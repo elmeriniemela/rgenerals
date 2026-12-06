@@ -1147,6 +1147,8 @@ fn ai_update(
             .then(|| real(fields, "MembersGetHealedAtLifeRatio", 0.0)),
         wander: m.module.name == "WanderAIUpdate",
         deliver: m.module.name == "DeliverPayloadAIUpdate",
+        script_delivery: (m.module.name == "DeliverPayloadAIUpdate")
+            .then(|| Box::new(crate::ocl::module_delivery(fields))),
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -2140,6 +2142,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 delay: uint(fields, "SelfHealDelay", 0),
                 amount: real(fields, "SelfHealAmount", 0.0),
             },
+            "CheckpointUpdate" => ModuleData::Checkpoint { tag },
             "AutoDepositUpdate" => ModuleData::AutoDeposit {
                 tag,
                 frames: uint(fields, "DepositTiming", 0),

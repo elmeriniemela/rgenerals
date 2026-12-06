@@ -252,9 +252,13 @@ with it as `<This Team>`. onDestroyed counts every member at creation (the dead
 included) and sets the threshold to the count less count × teamDestroyedThreshold,
 truncated and kept within 0..count-1. It fires once, when the living count changes and
 falls to the threshold. onIdle fires on every frame after the first on which a team
-with a living AI member has all its living AI members idle. The enemy sighted, all
-clear and unit destroyed hooks record a boundary note; the stock USA teams use none of
-them. A synthetic test covers both hooks.
+with a living AI member has all its living AI members idle. The enemy sighted and all
+clear hooks run when a team with a living member changes between seeing and not
+seeing an enemy: any living member with a living enemy on its side of the map edge
+within its vision range (2D centers). The unit destroyed hook runs from the end of
+Object `onDie` (Team `notifyTeamOfObjectDeath`): at once, or after the running
+scripts when a script caused the death. Synthetic tests cover the hooks, including
+`team_sighting_and_unit_death_hooks_run_their_scripts`.
 
 
 Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
@@ -374,7 +378,17 @@ Evidence: `attacker_types_team_creation_named_spawn_and_team_kill`. CREATE_REINF
 without a transport makes a new instance. Its units line up from the
 teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
 row of two radii per unit line. The team activates and, from an origin elsewhere,
-group-moves to the destination. Transports and team-starts-full report boundaries.
+group-moves to the destination. With a teamTransport the transport is made first
+at the origin. teamStartsFull loads the members into the team's other transports
+with the PartitionSolver's fast first fit, largest first. The remaining members
+board the transport; when it is full another one is made at the destination, offset
+by the transport count times its major radius (the original's position quirk). A
+DeliverPayloadAIUpdate transport wraps each member in its PutInContainer and flies
+a delivery with its module data; only the first transport's module is called, so
+extra transports stay put. Other transports get `aiMoveToAndEvacuate`, or with
+teamTransportsExit `aiMoveToAndEvacuateAndExit`. Members left outside move to the
+destination unless held. The team stays inactive until a transport unloads.
+Evidence: the synthetic `reinforcements_board_transports_and_wait_for_them`.
 The map vision calls work on the [shroud](PARTITION.md#shroud-and-fog) for the named
 player, else for every human player (the original ANDs an uninitialized mask with
 the human masks; this takes the evident intent). MAP_REVEAL_ALL_PERM adds a lasting
