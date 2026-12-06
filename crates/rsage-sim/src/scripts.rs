@@ -166,6 +166,22 @@ pub enum Condition {
     TeamCreated {
         team: String,
     },
+    /// HAS_FINISHED_SPEECH / HAS_FINISHED_AUDIO (isSpeechComplete / isAudioComplete):
+    /// the first test starts the event's play length; once passed it holds once.
+    AudioCompleted {
+        event: String,
+        speech: bool,
+    },
+    /// NAMED_DISCOVERED (evaluateNamedDiscovered): seen by the player.
+    NamedDiscovered {
+        unit: String,
+        player: Side,
+    },
+    /// TEAM_DISCOVERED (evaluateTeamDiscovered): a member seen by the player.
+    TeamDiscovered {
+        team: String,
+        player: Side,
+    },
     /// NAMED_BUILDING_IS_EMPTY (evaluateIsBuildingEmpty): a container holding none.
     NamedBuildingIsEmpty {
         unit: String,
@@ -621,6 +637,46 @@ pub enum Action {
         unit: String,
         ability: String,
         target: String,
+    },
+    /// NAMED_CUSTOM_COLOR (Object::setCustomIndicatorColor; 0 removes it).
+    NamedCustomColor {
+        unit: String,
+        color: i32,
+    },
+    /// OBJECT/TEAM/RADAR_CREATE_EVENT (`Radar::createEvent` of the RadarEventType) at
+    /// the unit, the team's first member or the coordinate.
+    RadarEvent {
+        at: RadarAt,
+        kind: i32,
+    },
+    /// SCREEN_SHAKE (doScreenShake): `View::shake` of the CameraShakeType at the view.
+    ScreenShake {
+        intensity: i32,
+    },
+    /// DISABLE_INPUT / ENABLE_INPUT (`InGameUI::setInputEnabled`).
+    Input {
+        enabled: bool,
+    },
+    /// COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE (`None` slot) and
+    /// COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT: `GameLogic::setControlBarOverride` of
+    /// the template's command set.
+    CommandBarButton {
+        button: String,
+        template: String,
+        slot: Option<i32>,
+    },
+    /// PLAY_SOUND_EFFECT_AT (doPlaySoundEffectAt): a logical sound for the local player
+    /// at the waypoint.
+    PlaySoundAt {
+        sound: String,
+        waypoint: String,
+    },
+    /// NAMED_FLASH(_WHITE) and TEAM_FLASH(_WHITE) (doNamedFlash, doTeamFlash).
+    Flash {
+        target: String,
+        team: bool,
+        seconds: i32,
+        white: bool,
     },
     /// NAMED_HUNT (doNamedHunt): the normal locomotor set, then aiHunt.
     NamedHunt {
@@ -1108,6 +1164,30 @@ pub struct Engine {
     /// `!m_showNamedTimers`.
     #[serde(default)]
     pub named_timers_hidden: bool,
+    /// `Radar::createEvent` requests: (frame, position, RadarEventType).
+    #[serde(default)]
+    pub radar_events: Vec<(u32, [f32; 3], i32)>,
+    /// PLAY_SOUND_EFFECT_AT requests: (frame, event, position).
+    #[serde(default)]
+    pub sounds_at: Vec<(u32, String, [f32; 3])>,
+    /// Drawable flash requests: (frame, object, flash count, color; None is the
+    /// object's indicator color).
+    #[serde(default)]
+    pub flashes: Vec<(u32, u32, i32, Option<u32>)>,
+    /// m_testingSpeech and m_testingAudio: (event, frame it completes).
+    #[serde(default)]
+    pub testing_audio: [Vec<(String, u32)>; 2],
+    /// `getAudioLengthMS` of each speech and sound event the scripts wait on.
+    #[serde(default)]
+    pub audio_lengths: Vec<(String, u32)>,
+}
+/// Where a RadarEvent action places its event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RadarAt {
+    Unit { unit: String },
+    Team { team: String },
+    Position { position: [f32; 3] },
 }
 /// The client settings scripts change: TheAudio's script volumes, TheEva,
 /// TheInGameUI, TheDisplay and GameLogic's display options.
@@ -1309,7 +1389,8 @@ impl CameraMotion {
             | CameraRequest::RollingAverage { .. }
             | CameraRequest::LetterBox { .. }
             | CameraRequest::BlackWhite { .. }
-            | CameraRequest::Shaker { .. } => {}
+            | CameraRequest::Shaker { .. }
+            | CameraRequest::ScreenShake { .. } => {}
         }
     }
     /// One update of the view (`W3DView::update`): a lock (while its object exists)
@@ -1401,6 +1482,7 @@ impl Condition {
             | Condition::TeamAttackedByType { team, .. }
             | Condition::TeamReachedWaypointsEnd { team, .. }
             | Condition::TeamCreated { team }
+            | Condition::TeamDiscovered { team, .. }
             | Condition::TeamSomeFiring { team }
             | Condition::TeamHasUnits { team }
             | Condition::TeamDestroyed { team } => Some(team),
@@ -1521,6 +1603,10 @@ pub enum CameraRequest {
         begin: bool,
         frames: i32,
     },
+    /// SCREEN_SHAKE: `View::shake` at the view's position with the CameraShakeType.
+    ScreenShake {
+        intensity: i32,
+    },
     /// CAMERA_ADD_SHAKER_AT: `Add_Camera_Shake(position, radius, duration, power)`.
     Shaker {
         at: [f32; 3],
@@ -1632,7 +1718,8 @@ pub struct Ending {
     pub close_timer: Option<i32>,
     /// m_shownMPLocalDefeatWindow.
     pub local_defeat_shown: bool,
-    /// doDisableInput: the local player's input is off.
+    /// `!InGameUI::getInputEnabled`: doDisableInput (the game's end or DISABLE_INPUT)
+    /// until ENABLE_INPUT.
     pub input_disabled: bool,
 }
 /// `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE`.
@@ -1657,6 +1744,30 @@ pub struct Music {
 impl Engine {
     /// MilesAudioManager::hasMusicTrackCompleted: the stream loops forever and counts
     /// each finished play; a track without a known length never finishes.
+    /// ScriptEngine::isSpeechComplete / isAudioComplete with removeFromList: the first
+    /// test starts the event's length (whole frames, truncated); once the frame comes
+    /// it holds and forgets the event, so the next test starts again.
+    pub fn audio_completed(&mut self, event: &str, speech: bool, now: u32) -> bool {
+        let length = self
+            .audio_lengths
+            .iter()
+            .find(|(e, _)| e == event)
+            .map_or(0, |e| e.1);
+        let list = &mut self.testing_audio[usize::from(!speech)];
+        let i = match list.iter().position(|(e, _)| e == event) {
+            Some(i) => i,
+            None => {
+                let frames = (length as f32 / (1000.0 / 30.0)) as u32;
+                list.insert(0, (event.to_owned(), now + frames));
+                0
+            }
+        };
+        if now >= list[i].1 {
+            list.remove(i);
+            return true;
+        }
+        false
+    }
     pub fn music_completed(&self, track: &str, times: i32, now: u32) -> bool {
         let Some(m) = self.music.as_ref().filter(|m| m.track == track) else {
             return false;

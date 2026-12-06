@@ -119,6 +119,7 @@ struct App<'a> {
     speech: usize,
     /// The scripts' PLAY_SOUND_EFFECT requests and volume overrides already applied.
     script_sounds: usize,
+    script_sounds_at: usize,
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
     script_camera: script_camera::State,
@@ -351,6 +352,7 @@ impl App<'_> {
                 self.quit_closing = false;
                 self.speech = 0;
                 self.script_sounds = 0;
+                self.script_sounds_at = 0;
                 self.script_camera = script_camera::State::default();
                 self.volume_overrides = 0;
                 player.restart();
@@ -639,6 +641,13 @@ impl App<'_> {
                 self.audio.add(&mut event, core);
             }
             self.script_sounds = engine.sounds.len();
+            // PLAY_SOUND_EFFECT_AT: the same at the waypoint.
+            for (_, name, at) in engine.sounds_at.iter().skip(self.script_sounds_at) {
+                let mut event = audio::Event::at(name, *at);
+                event.player = self.player.local;
+                self.audio.add(&mut event, core);
+            }
+            self.script_sounds_at = engine.sounds_at.len();
         }
         self.audio.music(core);
         let listener = self.listener();
@@ -1611,6 +1620,11 @@ impl ApplicationHandler for App<'_> {
                 self.laps.lap("hear/log");
                 let t = &mut self.terrain;
                 if let Some(particles) = &mut self.player.particles {
+                    // doScreenShake: View::shake at the view's own position.
+                    let view = t.camera.target();
+                    let at = [view[0], view[2], view[1]];
+                    let shakes = self.script_camera.screen_shakes.drain(..);
+                    particles.shakes.extend(shakes.map(|kind| (at, kind)));
                     particles.camera_shake(&mut t.camera);
                 }
                 // The client frames since the last draw: one a rendered frame at
@@ -3138,6 +3152,7 @@ impl<'a> Host<'a> {
             confirm: None,
             speech: 0,
             script_sounds: 0,
+            script_sounds_at: 0,
             script_camera: script_camera::State::default(),
             volume_overrides: 0,
             volume_drag: None,
@@ -4178,7 +4193,7 @@ mod installed_team_preparation {
         player
             .world
             .core_mut()
-            .grant_science(1, "SCIENCE_DaisyCutter");
+            .add_science(1, "SCIENCE_DaisyCutter");
         assert_eq!(moab(&player).availability, Availability::Ready);
         assert!(
             player.world.core().garrisonable(6),
@@ -7064,7 +7079,7 @@ mod installed_team_preparation {
                 .collect::<Vec<_>>()
         };
         for (science, power) in powers {
-            player.world.core_mut().grant_science(local, science);
+            player.world.core_mut().add_science(local, science);
             input::send(
                 &mut player,
                 Message::DoSpecialPowerAtLocation {

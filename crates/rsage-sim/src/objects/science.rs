@@ -100,8 +100,13 @@ impl World {
             .sciences
             .get(science)
             .is_some_and(|s| s.grantable);
-        if grantable
-            && let Some(rank) = self.ranks.get_mut(&player)
+        if grantable {
+            self.add_science(player, science);
+        }
+    }
+    /// `Player::addScience`: a new science runs its special powers' creation hooks.
+    pub fn add_science(&mut self, player: u32, science: &str) {
+        if let Some(rank) = self.ranks.get_mut(&player)
             && rank.sciences.insert(science.to_owned())
         {
             self.science_added(player, science);

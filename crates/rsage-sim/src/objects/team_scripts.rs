@@ -2403,6 +2403,89 @@ mod tests {
         assert!(gone(&w, 1) && gone(&w, 3));
     }
 
+    /// Source-derived GameLogic::setControlBarOverride through the scripts (removal of
+    /// the button's slot, a 1-based added slot), NAMED_CUSTOM_COLOR, the radar event
+    /// and flash requests, isSpeechComplete's first-test start and one-time hold,
+    /// evaluateNamedDiscovered's held exclusion and DISABLE/ENABLE_INPUT.
+    #[test]
+    fn command_bar_overrides_colors_flashes_speech_and_discovery() {
+        let mut w = world(vec![], &[]);
+        let button = |name: &str| crate::command::Button {
+            name: name.into(),
+            command: "SPECIAL_POWER".into(),
+            upgrade: None,
+            object: None,
+            special_power: None,
+            options: vec![],
+            sciences: vec![],
+            weapon_slot: 0,
+            max_shots: 0,
+        };
+        let mut sets = crate::command::Sets::default();
+        sets.templates.insert("Unit".into(), "UnitSet".into());
+        sets.named.insert(
+            "UnitSet".into(),
+            vec![(1, "Fire".into()), (2, "Stop".into())],
+        );
+        w.enable_command_buttons(vec![button("Fire"), button("Stop"), button("New")], sets)
+            .unwrap();
+        w.named.push(("hero".into(), 1));
+        let mut engine = w.scripts.take().unwrap();
+        let bar = |button: &str, slot| Action::CommandBarButton {
+            button: button.into(),
+            template: "Unit".into(),
+            slot,
+        };
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                bar("Fire", None),
+                bar("Fire", None),
+                bar("New", Some(5)),
+                bar("Missing", Some(6)),
+                bar("Stop", Some(19)),
+                Action::NamedCustomColor {
+                    unit: "hero".into(),
+                    color: 0xFF10_2030u32 as i32,
+                },
+                Action::RadarEvent {
+                    at: crate::scripts::RadarAt::Unit {
+                        unit: "hero".into(),
+                    },
+                    kind: 4,
+                },
+                Action::Flash {
+                    target: "attackers".into(),
+                    team: true,
+                    seconds: 3,
+                    white: true,
+                },
+                Action::Input { enabled: false },
+            ],
+        );
+        let set: Vec<(usize, String)> = w.command_set_buttons(1);
+        assert_eq!(set, [(2, "Stop".into()), (5, "New".into())]);
+        assert_eq!(w.object(1).unwrap().custom_color, Some(0xFF10_2030));
+        assert_eq!(engine.radar_events, [(0, [5.5, 5.5, 0.0], 4)]);
+        // Six half-second flashes for both members.
+        let flashes: Vec<(u32, i32)> = engine.flashes.iter().map(|f| (f.1, f.2)).collect();
+        assert_eq!(flashes, [(1, 6), (3, 6)]);
+        assert!(engine.ending.input_disabled);
+        // A 100 ms speech completes on the third frame after its first test, once.
+        engine.audio_lengths = vec![("Line".into(), 100)];
+        let done: Vec<bool> = (10..15)
+            .map(|now| engine.audio_completed("Line", true, now))
+            .collect();
+        assert_eq!(done, [false, false, false, true, false]);
+        // Without shroud a unit is discovered unless held.
+        let discovered = |w: &World| w.discovered_by(w.object(1).unwrap(), 1000);
+        assert!(discovered(&w));
+        let unit = w.index(1).unwrap();
+        w.objects[unit].as_mut().unwrap().held = true;
+        assert!(!discovered(&w));
+    }
+
     #[test]
     fn closest_waypoint_matches_labels_without_case_and_keeps_the_first_tie() {
         let mut w = world(vec![], &[]);

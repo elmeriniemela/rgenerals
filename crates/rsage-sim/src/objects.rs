@@ -1721,6 +1721,9 @@ pub struct Object {
     /// The last recorded damage's `m_sourcePlayerMask` player.
     #[serde(default)]
     last_damage_player: Option<u32>,
+    /// Object::m_indicatorColor set by NAMED_CUSTOM_COLOR (0 is none).
+    #[serde(default)]
+    pub custom_color: Option<u32>,
     /// The last recorded damage's `m_sourceTemplate`.
     #[serde(default)]
     last_damage_template: Option<usize>,
@@ -2598,6 +2601,10 @@ pub struct World {
     scripts: Option<Box<crate::scripts::Engine>>,
     /// ScriptEngine::m_namedObjects: map object names in creation order.
     named: Vec<(String, u32)>,
+    /// GameLogic::m_controlBarOverrides: ((command set, 1-based slot), button; None
+    /// empties the slot).
+    #[serde(default)]
+    control_bar_overrides: Vec<((String, usize), Option<String>)>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
@@ -3542,6 +3549,7 @@ impl World {
             stubs_reached: BTreeSet::new(),
             scripts: None,
             named: vec![],
+            control_bar_overrides: vec![],
             skirmish: None,
             teams: None,
             trigger_areas: None,
@@ -3797,6 +3805,7 @@ impl World {
             last_damage_source: None,
             last_damage_player: None,
             last_damage_template: None,
+            custom_color: None,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),

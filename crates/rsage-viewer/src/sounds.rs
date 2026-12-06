@@ -105,6 +105,8 @@ pub struct Triggers {
     statics: HashMap<&'static str, Event>,
     pub eva: Eva,
     pub radar: Radar,
+    /// The script radar events already created.
+    script_radar: usize,
     /// `InGameUI::message` labels from the radar's call sites, for the host.
     pub messages: Vec<&'static str>,
     seen: Seen,
@@ -493,6 +495,7 @@ impl Triggers {
             statics: HashMap::new(),
             eva: Eva::load(catalog),
             radar: Radar::default(),
+            script_radar: 0,
             messages: vec![],
             seen: Seen::default(),
             units: HashMap::new(),
@@ -585,6 +588,13 @@ impl Triggers {
         }
         // The draw module's destructor leaves a powerslide sound playing.
         self.slides.retain(|id, _| world.object(*id).is_some());
+        // The scripts' Radar::createEvent calls.
+        if let Some(engine) = world.script_engine() {
+            for &(frame, at, kind) in engine.radar_events.iter().skip(self.script_radar) {
+                self.radar.create(kind as u8, frame, at);
+            }
+            self.script_radar = engine.radar_events.len();
+        }
         // Radar::update, then W3DRadar::drawEvents' "RadarEvent" the first time a
         // (non-beacon) event draws on the local player's radar.
         self.radar.update(now);
@@ -1620,6 +1630,7 @@ impl Triggers {
         self.module_loops.clear();
         self.eva.reset();
         self.radar = Radar::default();
+        self.script_radar = 0;
         self.messages.clear();
         self.seen = Seen::default();
         self.units.clear();

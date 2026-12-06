@@ -854,14 +854,7 @@ pub fn ocl_timer_context(player: &Playback, id: u32) -> bool {
     let Some(o) = core.object(id) else {
         return false;
     };
-    let command_set = match core.command_set_override(id) {
-        Some(set) => player.control_bar.named_sets.get(set),
-        None => player
-            .control_bar
-            .command_sets
-            .get(&player.templates[o.template].name),
-    }
-    .is_some_and(|set| !set.is_empty());
+    let command_set = !core.command_set_buttons(id).is_empty();
     core.ocl_timer(id).is_some()
         && !o.sold()
         && !under_construction(player, id)
@@ -921,26 +914,14 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
                 .chain([(11, "Command_Stop".into()), (12, "Command_Evacuate".into())])
                 .collect()
         });
+    // CommandSet::getCommandButton applies the scripts' control bar overrides.
     let set = |id: u32| {
-        core.object(id)
-            .and_then(|o| match core.command_set_override(id) {
-                Some(set) => player.control_bar.named_sets.get(set),
-                None => player
-                    .control_bar
-                    .command_sets
-                    .get(&player.templates[o.template].name),
-            })
-            .filter(|set| !set.is_empty())
-            .map_or_else(
-                || {
-                    if core.garrisonable(id) {
-                        INVENTORY_SET.as_slice()
-                    } else {
-                        &[]
-                    }
-                },
-                Vec::as_slice,
-            )
+        let set = core.command_set_buttons(id);
+        if set.is_empty() && core.garrisonable(id) {
+            INVENTORY_SET.clone()
+        } else {
+            set
+        }
     };
     let mut slots: Vec<Slot> = vec![];
     // populateCommand: EXIT_CONTAINER slots up to getContainMax, filled with the riders
@@ -948,7 +929,7 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
     let riders = core.riders(first);
     let capacity = core.contain_max(first).unwrap_or(0).max(0) as usize;
     let mut inventory = 0;
-    for (slot, name) in set(first) {
+    for (slot, name) in &set(first) {
         if let Some(button) = core
             .command_button(name)
             .filter(|b| b.command == "EXIT_CONTAINER" && group.len() == 1)

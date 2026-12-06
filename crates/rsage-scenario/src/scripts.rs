@@ -230,6 +230,18 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             path: s(1),
         },
         "TEAM_CREATED" => Condition::TeamCreated { team: s(0) },
+        "HAS_FINISHED_SPEECH" | "HAS_FINISHED_AUDIO" => Condition::AudioCompleted {
+            event: s(0),
+            speech: CONDITIONS[c.kind].value == "HAS_FINISHED_SPEECH",
+        },
+        "NAMED_DISCOVERED" => Condition::NamedDiscovered {
+            unit: s(0),
+            player: s(1),
+        },
+        "TEAM_DISCOVERED" => Condition::TeamDiscovered {
+            team: s(0),
+            player: s(1),
+        },
         "NAMED_BUILDING_IS_EMPTY" => Condition::NamedBuildingIsEmpty { unit: s(0) },
         "NAMED_OWNED_BY_PLAYER" => Condition::NamedOwnedBy {
             unit: s(0),
@@ -471,6 +483,48 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             target: s(2),
         },
         "NAMED_HUNT" => Action::NamedHunt { unit: s(0) },
+        "NAMED_CUSTOM_COLOR" => Action::NamedCustomColor {
+            unit: s(0),
+            color: int(1),
+        },
+        "OBJECT_CREATE_RADAR_EVENT" => Action::RadarEvent {
+            at: rsage_sim::scripts::RadarAt::Unit { unit: s(0) },
+            kind: int(1),
+        },
+        "TEAM_CREATE_RADAR_EVENT" => Action::RadarEvent {
+            at: rsage_sim::scripts::RadarAt::Team { team: s(0) },
+            kind: int(1),
+        },
+        "RADAR_CREATE_EVENT" => Action::RadarEvent {
+            at: rsage_sim::scripts::RadarAt::Position {
+                position: a.parameters[0].coord.unwrap_or_default(),
+            },
+            kind: int(1),
+        },
+        "SCREEN_SHAKE" => Action::ScreenShake { intensity: int(0) },
+        "DISABLE_INPUT" | "ENABLE_INPUT" => Action::Input {
+            enabled: name == "ENABLE_INPUT",
+        },
+        "COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE" => Action::CommandBarButton {
+            button: s(0),
+            template: s(1),
+            slot: None,
+        },
+        "COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT" => Action::CommandBarButton {
+            button: s(0),
+            template: s(1),
+            slot: Some(int(2)),
+        },
+        "PLAY_SOUND_EFFECT_AT" => Action::PlaySoundAt {
+            sound: s(0),
+            waypoint: s(1),
+        },
+        "NAMED_FLASH" | "NAMED_FLASH_WHITE" | "TEAM_FLASH" | "TEAM_FLASH_WHITE" => Action::Flash {
+            target: s(0),
+            team: name.starts_with("TEAM"),
+            seconds: int(1),
+            white: name.ends_with("WHITE"),
+        },
         "TEAM_KILL" => Action::TeamKill { team: s(0) },
         "IDLE_ALL_UNITS" => Action::IdleAllUnits,
         "NAMED_SET_SPECIAL_POWER_COUNTDOWN" => Action::NamedSetSpecialPowerCountdown {
@@ -1016,6 +1070,89 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
     }
 }
 
+/// AudioSettings' folders (`generateFilenamePrefix`) for play lengths.
+struct AudioFolders {
+    root: String,
+    music: String,
+    streaming: String,
+    sounds: String,
+    extension: String,
+}
+impl AudioFolders {
+    fn new(catalog: &rsage_assets::data::Catalog) -> Self {
+        let setting = |token: &str, default: &str| {
+            catalog
+                .of_kind("AudioSettings")
+                .flat_map(|b| b.fields.iter().filter(|e| e.token == token))
+                .filter_map(|e| match &e.value {
+                    rsage_assets::data::Value::Str(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .last()
+                .unwrap_or_else(|| default.into())
+                .replace('\\', "/")
+        };
+        Self {
+            root: setting("AudioRoot", "Data\\Audio"),
+            music: setting("MusicFolder", "Tracks"),
+            streaming: setting("StreamingFolder", "Speech"),
+            sounds: setting("SoundsFolder", "Sounds"),
+            extension: setting("SoundsExtension", "wav"),
+        }
+    }
+    /// `getFileLengthMS` of the file under the folder, the localized one first
+    /// (adjustForLocalization); MP3 by its frames, anything else as WAVE.
+    fn length(
+        &self,
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        folder: &str,
+        name: &str,
+    ) -> Option<u32> {
+        let paths = [
+            format!("{}/{folder}/english/{name}", self.root),
+            format!("{}/{folder}/{name}", self.root),
+        ];
+        paths.iter().find_map(|path| {
+            let size = vfs.source(path).ok()?.size;
+            let head = vfs.read_head(path, 16 * 1024).ok()?;
+            if name.to_ascii_lowercase().ends_with(".mp3") {
+                rsage_assets::mp3::duration_ms(&head, size)
+            } else {
+                rsage_assets::wav::duration_ms(&head, size)
+            }
+        })
+    }
+}
+/// A string field's last value among the named definitions of the kinds.
+fn audio_field(
+    catalog: &rsage_assets::data::Catalog,
+    kinds: &[&str],
+    names: &[&str],
+    field: &str,
+) -> Option<String> {
+    kinds
+        .iter()
+        .flat_map(|k| names.iter().flat_map(move |n| catalog.definitions(k, n)))
+        .flat_map(|b| b.fields.iter().filter(|e| e.token == field))
+        .filter_map(|e| match &e.value {
+            rsage_assets::data::Value::Str(s) => Some(s.clone()),
+            rsage_assets::data::Value::Tokens(t) | rsage_assets::data::Value::Strings(t) => {
+                Some(t.join(" "))
+            }
+            _ => None,
+        })
+        .next_back()
+}
+fn all_conditions(lists: &[List]) -> impl Iterator<Item = &Condition> {
+    lists.iter().flat_map(|l| {
+        let groups = l.groups.iter().flat_map(|g| &g.scripts);
+        l.scripts
+            .iter()
+            .chain(groups)
+            .flat_map(|s| s.conditions.iter().flatten())
+    })
+}
+
 /// The play length (milliseconds) of each music track a MUSIC_TRACK_HAS_COMPLETED
 /// waits on: the MusicTrack's Filename (DefaultMusicTrack's otherwise) under AudioRoot
 /// and MusicFolder, the localized file first (generateFilename, adjustForLocalization).
@@ -1024,66 +1161,54 @@ pub fn music_lengths(
     catalog: &rsage_assets::data::Catalog,
     lists: &[List],
 ) -> Vec<(String, u32)> {
-    use rsage_assets::data::Value;
-    let setting = |token: &str, default: &str| {
-        catalog
-            .of_kind("AudioSettings")
-            .flat_map(|b| b.fields.iter().filter(|e| e.token == token))
-            .filter_map(|e| match &e.value {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-            .last()
-            .unwrap_or_else(|| default.into())
-    };
-    let folder = format!(
-        "{}/{}",
-        setting("AudioRoot", "Data\\Audio"),
-        setting("MusicFolder", "Tracks")
-    )
-    .replace('\\', "/");
-    let filename = |track: &str| {
-        ["DefaultMusicTrack", track]
-            .iter()
-            .flat_map(|n| catalog.definitions("MusicTrack", n))
-            .flat_map(|b| b.fields.iter().filter(|e| e.token == "Filename"))
-            .filter_map(|e| match &e.value {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-            .next_back()
-    };
+    let folders = AudioFolders::new(catalog);
     let mut out: Vec<(String, u32)> = vec![];
-    for l in lists {
-        let groups = l.groups.iter().flat_map(|g| &g.scripts);
-        let conditions = l
-            .scripts
-            .iter()
-            .chain(groups)
-            .flat_map(|s| s.conditions.iter().flatten());
-        for c in conditions {
-            let Condition::MusicCompleted { track, .. } = c else {
-                continue;
-            };
-            if out.iter().any(|(t, _)| t == track) {
-                continue;
-            }
-            let Some(name) = filename(track) else {
-                continue;
-            };
-            let paths = [
-                format!("{folder}/english/{name}"),
-                format!("{folder}/{name}"),
-            ];
-            let length = paths.iter().find_map(|path| {
-                let size = vfs.source(path).ok()?.size;
-                let head = vfs.read_head(path, 16 * 1024).ok()?;
-                rsage_assets::mp3::duration_ms(&head, size)
-            });
-            if let Some(length) = length {
-                out.push((track.clone(), length));
-            }
+    for c in all_conditions(lists) {
+        let Condition::MusicCompleted { track, .. } = c else {
+            continue;
+        };
+        if out.iter().any(|(t, _)| t == track) {
+            continue;
         }
+        let names = ["DefaultMusicTrack", track.as_str()];
+        let Some(name) = audio_field(catalog, &["MusicTrack"], &names, "Filename") else {
+            continue;
+        };
+        if let Some(length) = folders.length(vfs, &folders.music, &name) {
+            out.push((track.clone(), length));
+        }
+    }
+    out
+}
+
+/// `getAudioLengthMS` of each event a HAS_FINISHED_SPEECH or HAS_FINISHED_AUDIO waits
+/// on: a dialog event's Filename under the StreamingFolder, else a sound event's first
+/// Sounds entry (its Attack and Decay files are not added).
+pub fn audio_lengths(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    catalog: &rsage_assets::data::Catalog,
+    lists: &[List],
+) -> Vec<(String, u32)> {
+    let folders = AudioFolders::new(catalog);
+    let mut out: Vec<(String, u32)> = vec![];
+    for c in all_conditions(lists) {
+        let Condition::AudioCompleted { event, .. } = c else {
+            continue;
+        };
+        if out.iter().any(|(e, _)| e == event) {
+            continue;
+        }
+        let names = [event.as_str()];
+        let length = match audio_field(catalog, &["DialogEvent"], &names, "Filename") {
+            Some(file) => folders.length(vfs, &folders.streaming, &file),
+            None => audio_field(catalog, &["AudioEvent"], &names, "Sounds")
+                .and_then(|s| s.split_whitespace().next().map(str::to_owned))
+                .and_then(|sound| {
+                    let file = format!("{sound}.{}", folders.extension);
+                    folders.length(vfs, &folders.sounds, &file)
+                }),
+        };
+        out.push((event.clone(), length.unwrap_or(0)));
     }
     out
 }
@@ -1491,6 +1616,24 @@ mod tests {
             "TEAM_REACHED_WAYPOINTS_END",
             "NAMED_REACHED_WAYPOINTS_END",
             "TEAM_CREATED",
+            "NAMED_CUSTOM_COLOR",
+            "OBJECT_CREATE_RADAR_EVENT",
+            "TEAM_CREATE_RADAR_EVENT",
+            "RADAR_CREATE_EVENT",
+            "SCREEN_SHAKE",
+            "DISABLE_INPUT",
+            "ENABLE_INPUT",
+            "COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE",
+            "COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT",
+            "PLAY_SOUND_EFFECT_AT",
+            "NAMED_FLASH",
+            "NAMED_FLASH_WHITE",
+            "TEAM_FLASH",
+            "TEAM_FLASH_WHITE",
+            "HAS_FINISHED_SPEECH",
+            "HAS_FINISHED_AUDIO",
+            "NAMED_DISCOVERED",
+            "TEAM_DISCOVERED",
         ];
         let Some(profile) = profile::local() else {
             return;
@@ -1543,6 +1686,75 @@ mod tests {
         let mut boundaries: Vec<_> = boundaries.into_iter().collect();
         boundaries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
         println!("remaining stock script boundaries: {boundaries:?}");
+    }
+    /// Local integration: every speech and sound event a stock map's
+    /// HAS_FINISHED_SPEECH/AUDIO waits on resolves to a file with a play length.
+    #[test]
+    fn installed_finished_speech_events_have_lengths() {
+        use rsage_assets::{data::Catalog, map, profile, vfs::VirtualFileSystem};
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let profile = profile::Profile::load(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let catalog = Catalog::load(&vfs).unwrap();
+        let mut conditions = vec![];
+        for file in vfs.list("maps/").unwrap() {
+            if !file.path.ends_with(".map") {
+                continue;
+            }
+            let (map, _) = map::decode(&vfs.read(&file.path).unwrap()).unwrap();
+            let Some(sides) = map.world.sides else {
+                continue;
+            };
+            for list in sides.scripts {
+                let scripts = list.groups.iter().flat_map(|g| &g.scripts);
+                for script in list.scripts.iter().chain(scripts) {
+                    for c in script.conditions.iter().flatten() {
+                        let c = condition(c, None);
+                        if matches!(c, Condition::AudioCompleted { .. }) && !conditions.contains(&c)
+                        {
+                            conditions.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        let script = rsage_sim::scripts::Script {
+            name: "waits".into(),
+            active: true,
+            one_shot: false,
+            easy: true,
+            normal: true,
+            hard: true,
+            subroutine: false,
+            delay_seconds: 0,
+            conditions: vec![conditions.clone()],
+            actions: vec![],
+            false_actions: vec![],
+            frame_to_evaluate: 0,
+        };
+        let list = List {
+            player: 0,
+            difficulty: rsage_sim::scripts::Difficulty::Normal,
+            scripts: vec![script],
+            groups: vec![],
+        };
+        let lengths = audio_lengths(&vfs, &catalog, &[list]);
+        assert_eq!(lengths.len(), conditions.len());
+        // An undefined event has no length, so it completes at once, as in the original.
+        let defined = |e: &str| {
+            audio_field(&catalog, &["DialogEvent", "AudioEvent"], &[e], "Filename")
+                .or_else(|| audio_field(&catalog, &["AudioEvent"], &[e], "Sounds"))
+                .is_some()
+        };
+        let missing: Vec<_> = lengths
+            .iter()
+            .filter(|(e, ms)| *ms == 0 && defined(e))
+            .collect();
+        let found = lengths.iter().filter(|(_, ms)| *ms > 0).count();
+        println!("{found} of {} waited events have lengths", lengths.len());
+        assert!(found > 0 && missing.is_empty(), "{missing:?}");
     }
     /// Source-derived: ScriptActions' map vision calls keep their waypoint, real
     /// radius, side and reveal name (doRevealMapAtWaypoint and friends).

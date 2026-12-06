@@ -242,14 +242,34 @@ const DISABLED_COLOR: [f32; 3] = [-0.5; 3];
 /// Each drawable's `m_colorTintEnvelope` with its TINT_STATUS_DISABLED edge, stepped
 /// once a logic frame (`Drawable::updateDrawable`; presentation only).
 #[derive(Debug, Default)]
-pub struct Tints(std::collections::HashMap<u32, (bool, TintEnvelope)>);
+pub struct Tints(
+    std::collections::HashMap<u32, (bool, TintEnvelope)>,
+    /// Each drawable's `m_flashCount` and `m_flashColor` (scripted flashes).
+    std::collections::HashMap<u32, (i32, [f32; 3])>,
+    /// The script flash requests already taken.
+    usize,
+);
 impl Tints {
     /// `Object::setDisabledUntil` sets TINT_STATUS_DISABLED for every disabled type but
     /// HELD, SCRIPT_DISABLED and UNMANNED, and `clearDisabled` clears it once none is
     /// left; the edge plays DARK_GRAY_DISABLED_COLOR over 30 frames or releases it.
-    pub fn step(&mut self, core: &rsage_sim::objects::World) {
+    /// NAMED/TEAM_FLASH set a drawable's flash count and color (white, or the object's
+    /// indicator color); every DRAWABLE_FRAMES_PER_FLASH frames a counted flash plays
+    /// `colorFlash` (no attack, four decay frames) on the same envelope.
+    pub fn step(&mut self, core: &rsage_sim::objects::World, indicator: impl Fn(u32) -> [f32; 3]) {
         let now = core.tick();
         self.0.retain(|id, _| core.object(*id).is_some());
+        self.1.retain(|id, _| core.object(*id).is_some());
+        if let Some(engine) = core.script_engine() {
+            for &(_, id, count, color) in engine.flashes.iter().skip(self.2) {
+                let color = match color {
+                    Some(c) => [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0),
+                    None => indicator(id),
+                };
+                self.1.insert(id, (count, color));
+            }
+            self.2 = engine.flashes.len();
+        }
         for o in core.objects() {
             let d = o.disabled_types(now);
             let disabled = d.underpowered
@@ -259,6 +279,13 @@ impl Tints {
                 || d.emp
                 || d.subdued;
             let entry = self.0.entry(o.actor.id).or_default();
+            if let Some((count, color)) = self.1.get_mut(&o.actor.id)
+                && *count > 0
+                && now.is_multiple_of(15)
+            {
+                entry.1.play(*color, 0, 4, 0);
+                *count -= 1;
+            }
             if entry.0 != disabled {
                 if disabled {
                     entry.1.play(DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
@@ -277,7 +304,18 @@ impl Tints {
             .unwrap_or([0.0; 3])
     }
     pub fn reset(&mut self) {
-        self.0.clear();
+        *self = Self::default();
+    }
+}
+/// `Object::getIndicatorColor`: a script's custom color, else the owner's house color.
+pub fn indicator_color(
+    bar: &rsage_scenario::templates::ControlBar,
+    local: Option<u32>,
+    o: &rsage_sim::objects::Object,
+) -> [f32; 3] {
+    match o.custom_color {
+        Some(c) => [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0),
+        None => house_of(bar, local, o.actor.player),
     }
 }
 /// `StealthLookType`.

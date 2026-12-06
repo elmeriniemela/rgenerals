@@ -9,6 +9,7 @@ pub mod profile;
 pub mod texture;
 pub mod vfs;
 pub mod w3d;
+pub mod wav;
 pub mod wnd;
 
 use std::{fmt, io};

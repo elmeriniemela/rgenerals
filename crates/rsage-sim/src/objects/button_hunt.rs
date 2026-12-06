@@ -55,15 +55,9 @@ impl World {
     }
     /// Whether the object's current `CommandSet` holds the button.
     pub(super) fn in_command_set(&self, id: u32, button: &str) -> bool {
-        let Some(o) = self.object(id) else {
-            return false;
-        };
-        let sets = &self.retained.command_sets;
-        match &o.command_set_override {
-            Some(set) => sets.named.get(set),
-            None => sets.templates.get(&self.templates[o.template].name),
-        }
-        .is_some_and(|set| set.iter().any(|b| b == button))
+        self.command_set_buttons(id)
+            .iter()
+            .any(|(_, b)| b == button)
     }
     /// `CommandButtonHuntUpdate::setCommandButton`: stop, update once, then wake.
     fn set_hunt_button(&mut self, index: usize, slot: usize, button: &str) {

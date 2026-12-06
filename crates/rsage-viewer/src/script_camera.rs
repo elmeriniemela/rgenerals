@@ -422,6 +422,8 @@ pub struct State {
     pub cinematic: crate::cinematic::Cinematic,
     /// The C3 camera shakers.
     pub shakers: crate::cinematic::Shakers,
+    /// SCREEN_SHAKE's CameraShakeType requests for `W3DView::shake` at the view.
+    pub screen_shakes: Vec<usize>,
 }
 impl State {
     fn active(&self) -> bool {
@@ -725,6 +727,9 @@ impl State {
                 seconds,
                 degrees,
             } => self.shakers.add(at, radius, seconds, degrees),
+            CameraRequest::ScreenShake { intensity } => {
+                self.screen_shakes.push(intensity.clamp(0, 5) as usize);
+            }
             CameraRequest::MotionBlur {
                 zoom_in,
                 saturate,

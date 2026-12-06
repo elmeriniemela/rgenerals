@@ -59,6 +59,12 @@ impl World {
             engine.music_lengths = lengths;
         }
     }
+    /// The speech and sound events' play lengths for HAS_FINISHED_SPEECH/AUDIO.
+    pub fn set_audio_lengths(&mut self, lengths: Vec<(String, u32)>) {
+        if let Some(engine) = &mut self.scripts {
+            engine.audio_lengths = lengths;
+        }
+    }
     pub fn script_engine(&self) -> Option<&Engine> {
         self.scripts.as_deref()
     }
@@ -307,6 +313,26 @@ impl World {
                 .map(|a| a.template)
         });
         template.is_some_and(|t| types.contains(&self.templates[t].name))
+    }
+    /// evaluateNamedDiscovered: not held, not stealthed unless detected or disguised,
+    /// and at least partly clear to the player (getShroudedStatus CLEAR or
+    /// PARTIAL_CLEAR).
+    pub(super) fn discovered_by(&self, o: &Object, player: u32) -> bool {
+        if o.held || (o.stealthed && self.tick >= o.detected_until && o.disguise.is_none()) {
+            return false;
+        }
+        let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
+            return true;
+        };
+        if self.templates[o.template].is_kind_of("ALWAYS_VISIBLE") {
+            return true;
+        }
+        p.entry(o.actor.id).is_none_or(|entry| {
+            entry
+                .cells
+                .iter()
+                .any(|&c| shroud.status(player, c) == crate::shroud::Status::Clear)
+        })
     }
     /// `getCompletedWaypoint` carries one of the path's labels (case-sensitive).
     fn reached_path_end(&self, o: &Object, path: &str) -> bool {
@@ -580,6 +606,19 @@ impl World {
             Condition::NamedReachedWaypointsEnd { unit, path } => this
                 .unit_named(unit)
                 .is_some_and(|o| this.reached_path_end(o, path)),
+            Condition::AudioCompleted { event, speech } => {
+                engine.audio_completed(event, *speech, this.tick)
+            }
+            Condition::NamedDiscovered { unit, player: side } => player(side)
+                .zip(this.unit_named(unit))
+                .is_some_and(|(p, o)| this.discovered_by(o, p)),
+            Condition::TeamDiscovered { team, player: side } => player(side)
+                .zip(this.script_team(engine, team))
+                .is_some_and(|(p, i)| {
+                    this.team_members(i)
+                        .into_iter()
+                        .any(|id| this.discovered_by(this.object(id).unwrap(), p))
+                }),
             Condition::TeamCreated { team } => this
                 .script_team(engine, team)
                 .is_some_and(|i| this.teams.as_ref().unwrap().instances[i as usize].created),
@@ -1322,6 +1361,72 @@ impl World {
                     target,
                 } => self.named_use_command_button_on_named(unit, ability, target),
                 Action::NamedHunt { unit } => self.named_hunt(unit),
+                Action::NamedCustomColor { unit, color } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        let index = self.index(id).unwrap();
+                        let o = self.objects[index].as_mut().unwrap();
+                        o.custom_color = (*color != 0).then_some(*color as u32);
+                    }
+                }
+                Action::RadarEvent { at, kind } => {
+                    use crate::scripts::RadarAt;
+                    let position = match at {
+                        RadarAt::Unit { unit } => self.unit_named(unit).map(|o| o.position),
+                        // getEstimateTeamPosition: the first member's position.
+                        RadarAt::Team { team } => self
+                            .script_team(engine, team)
+                            .and_then(|i| self.team_members(i).first().copied())
+                            .and_then(|id| self.object(id))
+                            .map(|o| o.position),
+                        RadarAt::Position { position } => Some(*position),
+                    };
+                    if let Some(position) = position {
+                        engine.radar_events.push((self.tick, position, *kind));
+                    }
+                }
+                Action::ScreenShake { intensity } => engine.camera.push((
+                    self.tick,
+                    crate::scripts::CameraRequest::ScreenShake {
+                        intensity: *intensity,
+                    },
+                )),
+                Action::Input { enabled } => engine.ending.input_disabled = !enabled,
+                Action::CommandBarButton {
+                    button,
+                    template,
+                    slot,
+                } => self.command_bar_button(button, template, *slot),
+                Action::PlaySoundAt { sound, waypoint } => {
+                    if let Some(w) = self.waypoint_named(waypoint) {
+                        let at = self.waypoint_location(w);
+                        engine.sounds_at.push((self.tick, sound.clone(), at));
+                    }
+                }
+                // doNamedFlash / doTeamFlash: a count of half-second flashes for the
+                // drawable; a team stops at its first member without one.
+                Action::Flash {
+                    target,
+                    team,
+                    seconds,
+                    white,
+                } => {
+                    let ids = if *team {
+                        self.script_team(engine, target)
+                            .map_or(vec![], |i| self.team_members(i))
+                    } else {
+                        self.unit_named(target)
+                            .map(|o| o.actor.id)
+                            .into_iter()
+                            .collect()
+                    };
+                    let count = 30 * seconds / 15;
+                    if *team || count > 0 {
+                        for id in ids {
+                            let color = white.then_some(0xffff_ffff);
+                            engine.flashes.push((self.tick, id, count, color));
+                        }
+                    }
+                }
                 Action::TeamKill { team } => self.team_kill(engine, team),
                 Action::IdleAllUnits => self.idle_all_units(),
                 Action::NamedSetSpecialPowerCountdown {

@@ -1,29 +1,30 @@
-# Next: mission presentation, input and discovery calls
+# Next: mission sighting, ownership and unit control calls
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The installed maps' scripts next most often reach these unported calls:
-NAMED_CUSTOM_COLOR, OBJECT_CREATE_RADAR_EVENT and RADAR_CREATE_EVENT,
-HAS_FINISHED_SPEECH, SCREEN_SHAKE, DISABLE_INPUT and ENABLE_INPUT,
-COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE and COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
-PLAY_SOUND_EFFECT_AT, NAMED_DISCOVERED and TEAM_DISCOVERED, NAMED_FLASH and
-NAMED_FLASH_WHITE. Port the simulation-visible state each call changes (colors,
-radar events, input gating, command-set overrides, discovery) beside the existing
-script requests, tracing the original call sites; the clients present it.
+The installed maps' scripts next most often reach these unported simulation calls:
+SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER, UNIT_EXECUTE_SEQUENTIAL_SCRIPT,
+SET_ATTACK_PRIORITY_KIND_OF, BUILDING_ENTERED_BY_PLAYER, TYPE_SIGHTED, ENEMY_SIGHTED,
+TEAM_SOME_HAVE_OBJECT_STATUS, OBJECT_ALLOW_BONUSES, TEAM_ATTACK_TEAM,
+NAMED_TRANSFER_OWNERSHIP_PLAYER, NAMED_ENTER_NAMED, TECHTREE_MODIFY_BUILDABILITY_OBJECT,
+NAMED_ATTACK_TEAM, PLAYER_ALL_BUILDFACILITIES_DESTROYED, NAMED_SET_STEALTH_ENABLED and
+PLAYER_DESTROYED_N_BUILDINGS_PLAYER. Port them beside the existing sequential
+scripts, attack priorities, team orders, stealth and player statistics, tracing the
+original call sites.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Missions recolor, flash and reveal units, raise radar events, shake the screen,
-  lock input during cinematics, wait for speech, play positional sounds, change
-  command bars and react to discovered units as the original does.
+- Missions run unit sequences, change attack priorities, buildability, ownership
+  and stealth, order units against teams and into named units, and react to sighted
+  enemies, entered buildings, statuses and destroyed buildings as the original does.
 
 ## First reads
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md) and [WORKFLOW](WORKFLOW.md#verification).
-- `objects/scripts`, `scripts.rs` requests, the viewer's script request handling;
-  original `ScriptActions` and `ScriptConditions` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- `objects/scripts`, `objects/team_scripts`, `scripts.rs`; original `ScriptActions`
+  and `ScriptConditions` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 

@@ -635,7 +635,35 @@ the CBR byte count), so the condition never waits on the audio device. `<Local P
 is the human player, so PlyrCivilian's skirmish playlist and music events run for them.
 
 The stock maps' other script calls:
-- **PLAY_SOUND_EFFECT** queues a logical sound for the local player.
+- **PLAY_SOUND_EFFECT** queues a logical sound for the local player, and
+  **PLAY_SOUND_EFFECT_AT** the same at a waypoint.
+- **HAS_FINISHED_SPEECH and HAS_FINISHED_AUDIO** follow `isSpeechComplete` /
+  `isAudioComplete`. The first test starts the event's play length in whole frames.
+  The frame it ends, the test is true once and forgets the event. The scenario loader
+  reads each waited event's length: a dialog event's Filename under the
+  StreamingFolder, else a sound event's first Sounds file, as WAVE (the `fact` count,
+  PCM bytes or IMA ADPCM blocks) or MP3. An undefined event has no length and
+  completes at once, as in the original. A sound's Attack and Decay files are not
+  added. Local integration: `installed_finished_speech_events_have_lengths`.
+- **OBJECT_CREATE_RADAR_EVENT, TEAM_CREATE_RADAR_EVENT and RADAR_CREATE_EVENT** queue
+  `Radar::createEvent` at the unit, the team's first member or the coordinate.
+  **SCREEN_SHAKE** shakes the view at its own position with the CameraShakeType's
+  intensity. **NAMED_FLASH, TEAM_FLASH and their _WHITE forms** give each drawable
+  `30 * seconds / 15` flashes of white or its indicator color, one `colorFlash`
+  every 15 frames on the tint envelope. **NAMED_CUSTOM_COLOR** sets the object's
+  indicator color, which the radar and the flashes use; the model's house color does
+  not change yet.
+- **DISABLE_INPUT and ENABLE_INPUT** set the same input flag as the game's end:
+  mouse commands and keys other than Escape are ignored. The deselection and hidden
+  cursor of `doDisableInput` are not ported.
+- **COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE and COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT** set
+  `GameLogic::setControlBarOverride` for the template's command set: the button's
+  first slot is emptied, or a button is placed in slot 1-18. Every reader of the
+  set sees the result, including the control bar and the scripts' command buttons.
+- **NAMED_DISCOVERED and TEAM_DISCOVERED** are true when a unit is not held, is not
+  stealthed unless detected or disguised, and has at least one footprint cell clear
+  to the player.
+  Evidence: `command_bar_overrides_colors_flashes_speech_and_discovery`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
   InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and

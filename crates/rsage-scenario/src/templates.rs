@@ -69,8 +69,8 @@ impl Default for CameraControl {
 /// Presentation data of the original control bar; never enters the simulation.
 #[derive(Debug, Clone, Default)]
 pub struct ControlBar {
-    /// Template name -> (1-based slot, button name).
-    pub command_sets: BTreeMap<String, Vec<(usize, String)>>,
+    /// Template name -> its `CommandSet` name.
+    pub set_names: BTreeMap<String, String>,
     /// Every `CommandSet` by its own name, for CommandSetUpgrade's overrides.
     pub named_sets: BTreeMap<String, Vec<(usize, String)>>,
     /// Per player template name: the Rank 1, 3 and 8 PURCHASE_SCIENCE sets.
@@ -1811,21 +1811,9 @@ impl Store {
             let Some(set) = thing.field("CommandSet").and_then(text) else {
                 continue;
             };
-            // CommandSet::parseCommandButton: the numeric field name is the slot.
-            let mut slots: BTreeMap<usize, String> = BTreeMap::new();
-            for e in self
-                .catalog
-                .definitions("CommandSet", &set)
-                .iter()
-                .flat_map(|b| &b.fields)
-            {
-                if let (Ok(slot), Some(button)) = (e.token.parse::<usize>(), text(&e.value)) {
-                    slots.insert(slot, button);
-                }
-            }
-            bar.command_sets
-                .insert(t.name.clone(), slots.into_iter().collect());
+            bar.set_names.insert(t.name.clone(), set);
         }
+        // CommandSet::parseCommandButton: the numeric field name is the slot.
         for block in self.catalog.of_kind("CommandSet") {
             let mut slots: BTreeMap<usize, String> = BTreeMap::new();
             for e in &block.fields {

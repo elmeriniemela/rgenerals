@@ -4020,8 +4020,11 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
         }
         // Radar::addObject: the controlling player's color, or for neutrals and
         // enemies a disguise's player's (map players keep gray).
+        // A script's custom indicator color comes first (getIndicatorColor).
         let owner = crate::presentation::apparent_owner(player, o);
-        let [red, green, blue] = if owner >= rsage_sim::objects::MAP_PLAYER_BASE {
+        let [red, green, blue] = if o.custom_color.is_some() {
+            crate::presentation::indicator_color(&player.control_bar, player.local, o)
+        } else if owner >= rsage_sim::objects::MAP_PLAYER_BASE {
             [0.7, 0.7, 0.7]
         } else {
             crate::presentation::house(player, owner)

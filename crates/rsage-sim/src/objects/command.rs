@@ -523,12 +523,11 @@ impl World {
             return;
         };
         let id = o.actor.id;
-        let sets = &self.retained.command_sets;
-        let set = match &o.command_set_override {
-            Some(set) => sets.named.get(set),
-            None => sets.templates.get(&self.templates[o.template].name),
-        };
-        let count = set.map_or(0, |s| s.iter().filter(|b| *b == ability).count());
+        let count = self
+            .command_set_buttons(id)
+            .iter()
+            .filter(|(_, b)| b == ability)
+            .count();
         let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
             return;
         };
@@ -551,12 +550,11 @@ impl World {
             return;
         };
         let id = o.actor.id;
-        let sets = &self.retained.command_sets;
-        let set = match &o.command_set_override {
-            Some(set) => sets.named.get(set),
-            None => sets.templates.get(&self.templates[o.template].name),
-        };
-        let count = set.map_or(0, |s| s.iter().filter(|b| *b == ability).count());
+        let count = self
+            .command_set_buttons(id)
+            .iter()
+            .filter(|(_, b)| b == ability)
+            .count();
         let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
             return;
         };
@@ -581,15 +579,11 @@ impl World {
         else {
             return;
         };
-        let Some(o) = self.object(id) else {
-            return;
-        };
-        let sets = &self.retained.command_sets;
-        let set = match &o.command_set_override {
-            Some(set) => sets.named.get(set),
-            None => sets.templates.get(&self.templates[o.template].name),
-        };
-        let count = set.map_or(0, |s| s.iter().filter(|b| *b == ability).count());
+        let count = self
+            .command_set_buttons(id)
+            .iter()
+            .filter(|(_, b)| b == ability)
+            .count();
         let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
             return;
         };
@@ -614,22 +608,87 @@ impl World {
     }
     /// Whether the object's command set holds a button of the command kind.
     fn command_set_has_kind(&self, id: u32, command: &str) -> bool {
+        self.command_set_buttons(id).iter().any(|(_, b)| {
+            self.retained
+                .command_buttons
+                .get(b)
+                .is_some_and(|b| b.command == command)
+        })
+    }
+    /// The object's current `CommandSet` (an upgrade's override, else its template's)
+    /// as (1-based slot, button), with GameLogic's control bar overrides applied
+    /// (`CommandSet::getCommandButton`).
+    pub fn command_set_buttons(&self, id: u32) -> Vec<(usize, String)> {
         let Some(o) = self.object(id) else {
-            return false;
+            return vec![];
         };
         let sets = &self.retained.command_sets;
-        match &o.command_set_override {
-            Some(set) => sets.named.get(set),
-            None => sets.templates.get(&self.templates[o.template].name),
+        let Some(name) = o
+            .command_set_override
+            .as_ref()
+            .or_else(|| sets.templates.get(&self.templates[o.template].name))
+        else {
+            return vec![];
+        };
+        self.command_set_slots(name).into_iter().collect()
+    }
+    /// The named set's slots with the control bar overrides applied.
+    fn command_set_slots(&self, name: &str) -> std::collections::BTreeMap<usize, String> {
+        let sets = &self.retained.command_sets;
+        let mut slots: std::collections::BTreeMap<usize, String> = sets
+            .named
+            .get(name)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        for ((set, slot), button) in &self.control_bar_overrides {
+            if set == name {
+                match button {
+                    Some(b) => slots.insert(*slot, b.clone()),
+                    None => slots.remove(slot),
+                };
+            }
         }
-        .is_some_and(|set| {
-            set.iter().any(|b| {
-                self.retained
-                    .command_buttons
-                    .get(b)
-                    .is_some_and(|b| b.command == command)
-            })
-        })
+        slots
+    }
+    /// `GameLogic::setControlBarOverride` from COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE (the
+    /// button's first slot in the template's set, emptied) or
+    /// COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT (slot 1-18, the button placed).
+    pub(super) fn command_bar_button(&mut self, button: &str, template: &str, slot: Option<i32>) {
+        let Some(t) = self.template_index(template) else {
+            return;
+        };
+        let sets = &self.retained.command_sets;
+        let Some(name) = sets.templates.get(&self.templates[t].name).cloned() else {
+            return;
+        };
+        let (slot, value) = match slot {
+            None => {
+                // CommandSet::getCommandButton sees earlier overrides.
+                let slots = self.command_set_slots(&name);
+                let Some(slot) = slots.iter().find(|(_, b)| *b == button).map(|(s, _)| *s) else {
+                    return;
+                };
+                (slot, None)
+            }
+            Some(slot) => {
+                if !self.retained.command_buttons.contains_key(button) || !(1..=18).contains(&slot)
+                {
+                    return;
+                }
+                (slot as usize, Some(button.to_owned()))
+            }
+        };
+        let key = (name, slot);
+        match self
+            .control_bar_overrides
+            .iter_mut()
+            .find(|(k, _)| *k == key)
+        {
+            Some(entry) => entry.1 = value,
+            None => self.control_bar_overrides.push((key, value)),
+        }
     }
     /// `CommandButton::isValidToUseOn(source, target, NULL, CMD_FROM_SCRIPT)` for a
     /// special power button: canDoSpecialPowerAtObject for an object-target button,

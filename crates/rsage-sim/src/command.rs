@@ -42,12 +42,12 @@ impl Button {
     }
 }
 
-/// `CommandSet`s: each template's buttons and every set by its own name (for
-/// CommandSetUpgrade's overrides).
+/// `CommandSet`s: each template's `CommandSet` name, and every set's (1-based slot,
+/// button) entries by its name.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Sets {
-    pub templates: std::collections::BTreeMap<String, Vec<String>>,
-    pub named: std::collections::BTreeMap<String, Vec<String>>,
+    pub templates: std::collections::BTreeMap<String, String>,
+    pub named: std::collections::BTreeMap<String, Vec<(usize, String)>>,
 }
 
 /// `CanMakeType`: why `BuildAssistant::canMakeUnit` refuses a build.

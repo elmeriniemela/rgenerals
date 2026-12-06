@@ -927,8 +927,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         }
         if !script_lists.is_empty() {
             let music = scripts::music_lengths(vfs, &store.catalog, &script_lists);
+            let audio = scripts::audio_lengths(vfs, &store.catalog, &script_lists);
             initial.enable_scripts(script_lists).map_err(Error)?;
             initial.set_music_lengths(music);
+            initial.set_audio_lengths(audio);
         }
         if movement {
             let docks = templates
@@ -974,14 +976,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             .enable_upgrades(store.upgrade_templates())
             .map_err(Error)?;
         let control_bar = store.control_bar(vfs, &templates);
-        let names = |sets: &BTreeMap<String, Vec<(usize, String)>>| {
-            sets.iter()
-                .map(|(k, v)| (k.clone(), v.iter().map(|(_, b)| b.clone()).collect()))
-                .collect()
-        };
         let sets = rsage_sim::command::Sets {
-            templates: names(&control_bar.command_sets),
-            named: names(&control_bar.named_sets),
+            templates: control_bar.set_names.clone(),
+            named: control_bar.named_sets.clone(),
         };
         initial
             .enable_command_buttons(store.command_buttons(), sets)
