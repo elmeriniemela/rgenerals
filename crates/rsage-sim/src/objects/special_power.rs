@@ -698,6 +698,29 @@ impl World {
             self.scheduler.set_wake_delay(handle, now, delay);
         }
     }
+    /// doNamedSetSpecialPowerCountdown: the unit's module of the power gets
+    /// `setReadyFrame(now + seconds)`, which also restamps its paused frame. A shared
+    /// power's player timer is untouched, as in the original.
+    pub(super) fn named_set_special_power_countdown(
+        &mut self,
+        unit: &str,
+        power: &str,
+        seconds: i32,
+    ) {
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        if !self.retained.special_powers.contains_key(power) {
+            return;
+        }
+        let now = self.tick;
+        let index = self.index(id).unwrap();
+        let o = self.objects[index].as_mut().unwrap();
+        if let Some(t) = o.special_powers.iter_mut().find(|t| t.power == power) {
+            t.available_on = now.wrapping_add_signed(seconds * 30);
+            t.paused_on = now;
+        }
+    }
     /// `SpecialPowerModule::startPowerRecharge`.
     pub(super) fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
         let Some(template) = self.retained.special_powers.get(power).cloned() else {

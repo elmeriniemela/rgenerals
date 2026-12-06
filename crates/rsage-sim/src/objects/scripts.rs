@@ -295,6 +295,25 @@ impl World {
             }
         }
     }
+    /// A body's last damage came from a source of the types: its recorded template,
+    /// else the source object's.
+    fn attacked_by_type(&self, o: &Object, types: &[String]) -> bool {
+        if !o.has_body {
+            return false;
+        }
+        let template = o.last_damage_template.or_else(|| {
+            o.last_damage_source
+                .and_then(|s| self.object(s))
+                .map(|a| a.template)
+        });
+        template.is_some_and(|t| types.contains(&self.templates[t].name))
+    }
+    /// `getCompletedWaypoint` carries one of the path's labels (case-sensitive).
+    fn reached_path_end(&self, o: &Object, path: &str) -> bool {
+        o.ai.as_ref()
+            .and_then(|ai| ai.completed_waypoint())
+            .is_some_and(|w| self.waypoints[w].labels.iter().any(|l| l == path))
+    }
     fn script_player(&self, current: u32, side: &str) -> Option<u32> {
         let registry = self.players.as_ref()?;
         match side {
@@ -534,6 +553,40 @@ impl World {
                         }
                     })
             }
+            // evaluateTeamAttackedByType / evaluateNamedAttackedByType: the recorded
+            // source template, else the source object's (the attacker need not live).
+            Condition::TeamAttackedByType { team, types } => {
+                let types = engine.types(types);
+                this.script_team(engine, team).is_some_and(|i| {
+                    this.team_members(i)
+                        .into_iter()
+                        .any(|id| this.attacked_by_type(this.object(id).unwrap(), &types))
+                })
+            }
+            Condition::NamedAttackedByType { unit, types } => {
+                let types = engine.types(types);
+                this.unit_named(unit)
+                    .is_some_and(|o| this.attacked_by_type(o, &types))
+            }
+            // evaluateTeamReachedWaypointsEnd: any AI member completed a waypoint
+            // labelled with the path this update.
+            Condition::TeamReachedWaypointsEnd { team, path } => {
+                this.script_team(engine, team).is_some_and(|i| {
+                    this.team_members(i)
+                        .into_iter()
+                        .any(|id| this.reached_path_end(this.object(id).unwrap(), path))
+                })
+            }
+            Condition::NamedReachedWaypointsEnd { unit, path } => this
+                .unit_named(unit)
+                .is_some_and(|o| this.reached_path_end(o, path)),
+            Condition::TeamCreated { team } => this
+                .script_team(engine, team)
+                .is_some_and(|i| this.teams.as_ref().unwrap().instances[i as usize].created),
+            Condition::NamedBuildingIsEmpty { unit } => this
+                .unit_named(unit)
+                .and_then(|o| o.contain.as_ref())
+                .is_some_and(|c| c.riders.is_empty()),
             Condition::NamedOwnedBy { unit, player: side } => player(side)
                 .zip(this.unit_named(unit))
                 .is_some_and(|(p, o)| o.actor.player == p),
@@ -1172,9 +1225,10 @@ impl World {
                     team,
                     path,
                     as_team,
-                } => self.team_follow_waypoints(engine, team, path, *as_team),
-                Action::NamedFollowWaypoints { unit, path } => {
-                    self.named_follow_waypoints(unit, path)
+                    exact,
+                } => self.team_follow_waypoints(engine, team, path, *as_team, *exact),
+                Action::NamedFollowWaypoints { unit, path, exact } => {
+                    self.named_follow_waypoints(unit, path, *exact)
                 }
                 Action::NamedMoveTo { unit, waypoint } => self.named_move_to(unit, waypoint),
                 Action::TransferTeam { team, player: side } => {
@@ -1183,11 +1237,12 @@ impl World {
                     }
                 }
                 Action::CreateObject {
+                    unit,
                     template,
                     team,
                     position,
                     angle,
-                } => self.create_on_team(engine, "", template, team, *position, *angle),
+                } => self.create_on_team(engine, unit, template, team, *position, *angle),
                 Action::PlayerTeamRelation {
                     player: name,
                     team,
@@ -1261,6 +1316,19 @@ impl World {
                 Action::NamedUseCommandButton { unit, ability } => {
                     self.named_use_command_button(unit, ability)
                 }
+                Action::NamedUseCommandButtonOnNamed {
+                    unit,
+                    ability,
+                    target,
+                } => self.named_use_command_button_on_named(unit, ability, target),
+                Action::NamedHunt { unit } => self.named_hunt(unit),
+                Action::TeamKill { team } => self.team_kill(engine, team),
+                Action::IdleAllUnits => self.idle_all_units(),
+                Action::NamedSetSpecialPowerCountdown {
+                    unit,
+                    power,
+                    seconds,
+                } => self.named_set_special_power_countdown(unit, power, *seconds),
                 Action::NamedFireSpecialPowerAtWaypoint {
                     unit,
                     power,

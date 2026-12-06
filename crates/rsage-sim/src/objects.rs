@@ -1721,6 +1721,9 @@ pub struct Object {
     /// The last recorded damage's `m_sourcePlayerMask` player.
     #[serde(default)]
     last_damage_player: Option<u32>,
+    /// The last recorded damage's `m_sourceTemplate`.
+    #[serde(default)]
+    last_damage_template: Option<usize>,
     last_damage_type: Option<crate::damage_types::DamageType>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
@@ -3793,6 +3796,7 @@ impl World {
             debris_anim: None,
             last_damage_source: None,
             last_damage_player: None,
+            last_damage_template: None,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
@@ -9772,9 +9776,11 @@ impl World {
         };
         if record {
             let player = self.object(source).map(|o| o.actor.player);
+            let template = self.object(source).map(|o| o.template);
             let victim = self.objects[j].as_mut().unwrap();
             victim.last_damage_source = Some(source);
             victim.last_damage_player = player;
+            victim.last_damage_template = template;
             victim.last_damage_type = Some(damage_type);
             victim.last_damage_frame = tick;
             victim.last_damage_cleared.set(false);

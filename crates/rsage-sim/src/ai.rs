@@ -27,6 +27,8 @@ pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
 pub const AI_FOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 2;
 pub const AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS: u32 = 3;
+pub const AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT: u32 = 4;
+pub const AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT: u32 = 5;
 pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
@@ -833,6 +835,15 @@ struct AiState {
     /// AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS state instances.
     #[serde(default)]
     alone: [waypoint::Follow; 2],
+    /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT and _AS_INDIVIDUALS_EXACT states'
+    /// AIInternalMoveToState instances and m_lastWaypoint.
+    #[serde(default)]
+    exact: [motion::MoveState; 2],
+    #[serde(default)]
+    exact_last: [Option<usize>; 2],
+    /// AIUpdateInterface::m_completedWaypoint.
+    #[serde(default)]
+    completed_waypoint: Option<usize>,
     /// The AI_HUNT state instance, also AI_ATTACK_AREA's (only one is ever current).
     hunt: waypoint::Hunt,
     /// AIStateMachine's temporary state and its last frame (m_temporaryStateFramEnd).
@@ -1783,6 +1794,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(waypoint::FOLLOW),
             AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_enter(waypoint::FOLLOW_ALONE),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT => self.exact_enter(true),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT => self.exact_enter(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(waypoint::ATTACK),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
                 self.attack_follow_enter(waypoint::ATTACK_ALONE)
@@ -1940,6 +1953,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(waypoint::FOLLOW),
             AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_update(waypoint::FOLLOW_ALONE),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT => self.exact_update(true),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT => self.exact_update(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(waypoint::ATTACK),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
                 self.attack_follow_update(waypoint::ATTACK_ALONE)
@@ -2054,6 +2069,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         match state {
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_exit(waypoint::FOLLOW),
             AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => self.waypoint_exit(waypoint::FOLLOW_ALONE),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT => self.exact_exit(true),
+            AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT => self.exact_exit(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_exit(waypoint::ATTACK),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS => {
                 self.attack_follow_exit(waypoint::ATTACK_ALONE)
@@ -2107,6 +2124,8 @@ impl Ai {
                 state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM),
                 state(AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS),
                 state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS),
+                state(AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT),
+                state(AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT),
                 state(AI_HUNT),
                 state(AI_ATTACK_AREA),
                 state(AI_ATTACK_OBJECT),
@@ -2184,6 +2203,9 @@ impl Ai {
                 goal_waypoint: None,
                 waypoints: Default::default(),
                 alone: Default::default(),
+                exact: Default::default(),
+                exact_last: [None; 2],
+                completed_waypoint: None,
                 hunt: Default::default(),
                 temporary: None,
                 out_of_way: motion::MoveState::default(),
@@ -2691,6 +2713,10 @@ impl Ai {
     pub fn state(&self) -> Option<u32> {
         self.machine.snapshot().current
     }
+    /// `getCompletedWaypoint`: the path's last waypoint, the update it ended.
+    pub fn completed_waypoint(&self) -> Option<usize> {
+        self.s.completed_waypoint
+    }
     pub fn victim(&self) -> Option<u32> {
         self.s.goal_object.filter(|_| {
             matches!(
@@ -2798,6 +2824,9 @@ impl Ai {
         effects: &mut Effects,
         mut ctx: Option<&mut motion::Ctx>,
     ) -> u32 {
+        // m_completedWaypoint: reset so this update's machine can set it if the path
+        // just ended.
+        self.s.completed_waypoint = None;
         // The state machine runs first: a unit marked dead can still complete an
         // attack step in this update before it enters AI_DEAD. AIStateMachine's
         // temporary state runs alone until it ends or its time runs out.
@@ -2915,6 +2944,7 @@ impl Ai {
                 waypoint,
                 true,
                 group,
+                false,
                 !world.held(id),
                 CommandSource::Ai,
             );
@@ -2945,6 +2975,10 @@ impl Ai {
             if let Some(delta) = m.queue_timing(c) {
                 sleep = sleep.min(delta);
             }
+        }
+        // A completed waypoint sleeps none so the next update resets it.
+        if self.s.completed_waypoint.is_some() {
+            sleep = SLEEP_NONE;
         }
         if self.dead && self.state() != Some(AI_DEAD) {
             self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
@@ -3564,8 +3598,8 @@ impl Ai {
         effects.reset_max_shots.push(world.current_slot(id));
         true
     }
-    /// privateFollowWaypointPath(AsTeam), or privateAttackFollowWaypointPath(AsTeam)
-    /// with no shot limit.
+    /// privateFollowWaypointPath(AsTeam)(Exact), or
+    /// privateAttackFollowWaypointPath(AsTeam) with no shot limit.
     #[allow(clippy::too_many_arguments)]
     pub fn follow_waypoint_path<W: World>(
         &mut self,
@@ -3577,6 +3611,7 @@ impl Ai {
         waypoint: usize,
         attack: bool,
         group: bool,
+        exact: bool,
         mobile: bool,
         source: CommandSource,
     ) -> bool {
@@ -3584,6 +3619,8 @@ impl Ai {
             return false;
         }
         let state = match (attack, group) {
+            _ if exact && group => AI_FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT,
+            _ if exact => AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT,
             (true, true) => AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM,
             (true, false) => AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS,
             (false, true) => AI_FOLLOW_WAYPOINT_PATH_AS_TEAM,

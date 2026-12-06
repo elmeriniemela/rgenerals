@@ -213,6 +213,24 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             unit: s(0),
             player: s(1),
         },
+        "TEAM_ATTACKED_BY_OBJECTTYPE" => Condition::TeamAttackedByType {
+            team: s(0),
+            types: s(1),
+        },
+        "NAMED_ATTACKED_BY_OBJECTTYPE" => Condition::NamedAttackedByType {
+            unit: s(0),
+            types: s(1),
+        },
+        "TEAM_REACHED_WAYPOINTS_END" => Condition::TeamReachedWaypointsEnd {
+            team: s(0),
+            path: s(1),
+        },
+        "NAMED_REACHED_WAYPOINTS_END" => Condition::NamedReachedWaypointsEnd {
+            unit: s(0),
+            path: s(1),
+        },
+        "TEAM_CREATED" => Condition::TeamCreated { team: s(0) },
+        "NAMED_BUILDING_IS_EMPTY" => Condition::NamedBuildingIsEmpty { unit: s(0) },
         "NAMED_OWNED_BY_PLAYER" => Condition::NamedOwnedBy {
             unit: s(0),
             player: s(1),
@@ -383,20 +401,23 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             as_team: int(2) != 0,
         },
         "TEAM_HUNT" => Action::TeamHunt { team: s(0) },
-        "TEAM_FOLLOW_WAYPOINTS" => Action::TeamFollowWaypoints {
+        "TEAM_FOLLOW_WAYPOINTS" | "TEAM_FOLLOW_WAYPOINTS_EXACT" => Action::TeamFollowWaypoints {
             team: s(0),
             path: s(1),
             as_team: int(2) != 0,
+            exact: name == "TEAM_FOLLOW_WAYPOINTS_EXACT",
         },
-        "NAMED_FOLLOW_WAYPOINTS" => Action::NamedFollowWaypoints {
+        "NAMED_FOLLOW_WAYPOINTS" | "NAMED_FOLLOW_WAYPOINTS_EXACT" => Action::NamedFollowWaypoints {
             unit: s(0),
             path: s(1),
+            exact: name == "NAMED_FOLLOW_WAYPOINTS_EXACT",
         },
         "TEAM_TRANSFER_TO_PLAYER" => Action::TransferTeam {
             team: s(0),
             player: s(1),
         },
         "CREATE_OBJECT" => Action::CreateObject {
+            unit: String::new(),
             template: s(0),
             team: s(1),
             position: a.parameters[2].coord.unwrap_or_default(),
@@ -443,6 +464,26 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "NAMED_USE_COMMANDBUTTON_ABILITY" => Action::NamedUseCommandButton {
             unit: s(0),
             ability: s(1),
+        },
+        "NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED" => Action::NamedUseCommandButtonOnNamed {
+            unit: s(0),
+            ability: s(1),
+            target: s(2),
+        },
+        "NAMED_HUNT" => Action::NamedHunt { unit: s(0) },
+        "TEAM_KILL" => Action::TeamKill { team: s(0) },
+        "IDLE_ALL_UNITS" => Action::IdleAllUnits,
+        "NAMED_SET_SPECIAL_POWER_COUNTDOWN" => Action::NamedSetSpecialPowerCountdown {
+            unit: s(0),
+            power: s(1),
+            seconds: int(2),
+        },
+        "UNIT_SPAWN_NAMED_LOCATION_ORIENTATION" => Action::CreateObject {
+            unit: s(0),
+            template: s(1),
+            team: s(2),
+            position: a.parameters[3].coord.unwrap_or_default(),
+            angle: a.parameters[4].real,
         },
         "NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT" => Action::NamedFireSpecialPowerAtWaypoint {
             unit: s(0),
@@ -1436,6 +1477,20 @@ mod tests {
             "TEAM_ATTACK_NAMED",
             "TEAM_ATTACKED_BY_PLAYER",
             "NAMED_ATTACKED_BY_PLAYER",
+            "NAMED_FOLLOW_WAYPOINTS_EXACT",
+            "TEAM_FOLLOW_WAYPOINTS_EXACT",
+            "NAMED_HUNT",
+            "NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED",
+            "NAMED_SET_SPECIAL_POWER_COUNTDOWN",
+            "UNIT_SPAWN_NAMED_LOCATION_ORIENTATION",
+            "TEAM_KILL",
+            "IDLE_ALL_UNITS",
+            "NAMED_BUILDING_IS_EMPTY",
+            "TEAM_ATTACKED_BY_OBJECTTYPE",
+            "NAMED_ATTACKED_BY_OBJECTTYPE",
+            "TEAM_REACHED_WAYPOINTS_END",
+            "NAMED_REACHED_WAYPOINTS_END",
+            "TEAM_CREATED",
         ];
         let Some(profile) = profile::local() else {
             return;
@@ -1642,10 +1697,37 @@ mod tests {
         assert_eq!(
             action(&create, None),
             Action::CreateObject {
+                unit: String::new(),
                 template: "Tank".into(),
                 team: "t".into(),
                 position: [1.0, 2.0, 3.0],
                 angle: 0.5,
+            }
+        );
+        // UNIT_SPAWN_NAMED_LOCATION_ORIENTATION is doCreateObject with a name first.
+        let mut spawn = create.clone();
+        spawn.kind = index(ACTIONS, "UNIT_SPAWN_NAMED_LOCATION_ORIENTATION");
+        spawn.parameters.insert(0, parameter("UNIT", "Hero"));
+        assert!(matches!(
+            action(&spawn, None),
+            Action::CreateObject { unit, template, angle: 0.5, .. }
+                if unit == "Hero" && template == "Tank"
+        ));
+        let exact = call(
+            "TEAM_FOLLOW_WAYPOINTS_EXACT",
+            vec![
+                parameter("TEAM", "t"),
+                parameter("WAYPOINT_PATH", "path"),
+                int("BOOLEAN", 1),
+            ],
+        );
+        assert_eq!(
+            action(&exact, None),
+            Action::TeamFollowWaypoints {
+                team: "t".into(),
+                path: "path".into(),
+                as_team: true,
+                exact: true,
             }
         );
         let removal = call(

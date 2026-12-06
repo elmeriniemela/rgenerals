@@ -678,6 +678,7 @@ impl World {
                         waypoint,
                         false,
                         true,
+                        false,
                         mobile,
                         CommandSource::Script,
                     )
@@ -1084,6 +1085,99 @@ impl World {
             });
         }
     }
+    /// doNamedHunt: the normal locomotor set, then aiHunt(CMD_FROM_SCRIPT).
+    pub(super) fn named_hunt(&mut self, unit: &str) {
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        let source = CommandSource::Script;
+        if !self.jet_gate(id, source, JetCommand::Hunt)
+            && !self.hack_gate(id, source, JetCommand::Hunt)
+        {
+            self.hunt_order(id, source);
+        }
+    }
+    /// Team::killTeam: evacuateTeam empties the members' containers, then the members
+    /// still on the team die (tech buildings turn neutral instead).
+    pub(super) fn team_kill(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let full: Vec<u32> = self
+            .team_members(instance)
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                !Self::effectively_dead(o)
+                    && o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
+            })
+            .collect();
+        for container in full {
+            for rider in self.riders(container) {
+                self.remove_from_contain(container, rider, false);
+            }
+        }
+        let doomed: Vec<u32> = self
+            .team_members(instance)
+            .into_iter()
+            .filter(|&id| !Self::effectively_dead(self.object(id).unwrap()))
+            .collect();
+        for id in doomed {
+            if self.templates[self.object(id).unwrap().template].is_kind_of("TECH_BUILDING") {
+                self.set_object_team(id, MAP_PLAYER_BASE);
+            } else {
+                self.kill_object(id);
+            }
+        }
+    }
+    /// doIdleAllPlayerUnits for every human player (setUnitsShouldIdleOrResume): each
+    /// non-structure AI team member moves to its own position to stop.
+    pub(super) fn idle_all_units(&mut self) {
+        let Some(registry) = self.players.as_ref() else {
+            return;
+        };
+        let humans: Vec<u32> = registry
+            .players
+            .iter()
+            .filter(|p| p.kind == crate::players::Kind::Human)
+            .map(|p| p.id)
+            .collect();
+        let Some(teams) = self.teams.as_ref() else {
+            return;
+        };
+        let ids: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                o.team_instance.is_some_and(|i| {
+                    let prototype = teams.instances[i as usize].prototype;
+                    humans.contains(&registry.teams[prototype].owner)
+                }) && o.ai.is_some()
+                    && !self.templates[o.template].is_kind_of("STRUCTURE")
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for id in ids {
+            let o = self.object(id).unwrap();
+            let (goal, mobile) = (o.position, self.is_mobile(o));
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        goal,
+                        mobile,
+                        false,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
+    }
     /// `privateHunt` for one object.
     pub(super) fn hunt_order(&mut self, id: u32, source: CommandSource) {
         let Some(o) = self.object(id) else { return };
@@ -1247,7 +1341,7 @@ impl World {
         Some(id)
     }
     /// One member's aiFollowWaypointPath(AsTeam)(CMD_FROM_SCRIPT).
-    fn follow_path_order(&mut self, id: u32, waypoint: usize, group: bool) {
+    fn follow_path_order(&mut self, id: u32, waypoint: usize, group: bool, exact: bool) {
         let o = self.object(id).unwrap();
         let mobile = self.is_mobile(o);
         self.command(
@@ -1263,6 +1357,7 @@ impl World {
                     waypoint,
                     false,
                     group,
+                    exact,
                     mobile,
                     CommandSource::Script,
                 )
@@ -1277,6 +1372,7 @@ impl World {
         team: &str,
         path: &str,
         as_team: bool,
+        exact: bool,
     ) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
@@ -1299,12 +1395,12 @@ impl World {
         };
         for id in self.team_group(instance) {
             if self.object(id).is_some_and(|o| o.ai.is_some()) {
-                self.follow_path_order(id, waypoint, as_team);
+                self.follow_path_order(id, waypoint, as_team, exact);
             }
         }
     }
-    /// doNamedFollowWaypoints: from the path's waypoint closest to the unit.
-    pub(super) fn named_follow_waypoints(&mut self, unit: &str, path: &str) {
+    /// doNamedFollowWaypoints(Exact): from the path's waypoint closest to the unit.
+    pub(super) fn named_follow_waypoints(&mut self, unit: &str, path: &str, exact: bool) {
         let Some(position) = self.unit_named(unit).map(|o| o.position) else {
             return;
         };
@@ -1315,7 +1411,7 @@ impl World {
             return;
         };
         if let Some(id) = self.script_unit_normal(unit) {
-            self.follow_path_order(id, waypoint, false);
+            self.follow_path_order(id, waypoint, false, exact);
         }
     }
     /// doNamedMoveToWaypoint: aiMoveToPosition(CMD_FROM_SCRIPT) to the waypoint.
@@ -2217,6 +2313,94 @@ mod tests {
         assert_eq!(w.players.as_ref().unwrap().teams[2].owner, 1000);
         assert_eq!(w.object(1).unwrap().actor.player, 1000);
         assert_eq!(w.object(3).unwrap().actor.player, 1000);
+    }
+
+    /// Source-derived evaluateTeamAttackedByType / evaluateNamedAttackedByType over
+    /// the recorded source template, evaluateTeamCreated until the team's onCreate
+    /// update, evaluateIsBuildingEmpty and the reached-end conditions without a
+    /// container or completed path, the named spawn refusing a living duplicate and
+    /// Team::killTeam.
+    #[test]
+    fn attacker_types_team_creation_named_spawn_and_team_kill() {
+        let bit = |name: &str, c, value| script(name, vec![c], vec![add(value)]);
+        let mut w = world(
+            vec![
+                bit(
+                    "type",
+                    Condition::TeamAttackedByType {
+                        team: "attackers".into(),
+                        types: "Rock".into(),
+                    },
+                    1,
+                ),
+                bit(
+                    "named-type",
+                    Condition::NamedAttackedByType {
+                        unit: "hero".into(),
+                        types: "Unit".into(),
+                    },
+                    2,
+                ),
+                bit(
+                    "created",
+                    Condition::TeamCreated {
+                        team: "reserve".into(),
+                    },
+                    4,
+                ),
+                bit(
+                    "empty",
+                    Condition::NamedBuildingIsEmpty {
+                        unit: "hero".into(),
+                    },
+                    8,
+                ),
+                bit(
+                    "end",
+                    Condition::TeamReachedWaypointsEnd {
+                        team: "attackers".into(),
+                        path: "p".into(),
+                    },
+                    16,
+                ),
+            ],
+            &[],
+        );
+        w.named.push(("hero".into(), 1));
+        let unit = w.index(1).unwrap();
+        let o = w.objects[unit].as_mut().unwrap();
+        o.has_body = true;
+        o.last_damage_template = Some(1);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
+        // A living unit of the name refuses the named spawn.
+        let mut engine = w.scripts.take().unwrap();
+        let spawn = Action::CreateObject {
+            unit: "hero".into(),
+            template: "Rock".into(),
+            team: "attackers".into(),
+            position: [20.0, 20.0, 0.0],
+            angle: 0.0,
+        };
+        w.execute_actions(&mut engine, 2, &[spawn]);
+        assert_eq!(w.objects().count(), 2);
+        // A newly created team counts until its onCreate update clears it.
+        let reserve = &mut w.teams.as_mut().unwrap().instances[3];
+        (reserve.active, reserve.created) = (true, true);
+        w.scripts = Some(engine);
+        let before = counter(&w);
+        w.step(|_| {});
+        let created = counter(&w) - before;
+        w.step(|_| {});
+        let later = counter(&w) - before - created;
+        assert_eq!((created, later), (1 + 4, 1));
+        let mut engine = w.scripts.take().unwrap();
+        let kill = Action::TeamKill {
+            team: "attackers".into(),
+        };
+        w.execute_actions(&mut engine, 2, &[kill]);
+        let gone = |w: &World, id| w.object(id).is_none_or(|o| o.actor.health <= 0.0);
+        assert!(gone(&w, 1) && gone(&w, 3));
     }
 
     #[test]

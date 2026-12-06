@@ -140,6 +140,36 @@ pub enum Condition {
         unit: String,
         player: Side,
     },
+    /// TEAM_ATTACKED_BY_OBJECTTYPE (evaluateTeamAttackedByType): a member's last
+    /// damage came from a source of the types.
+    TeamAttackedByType {
+        team: String,
+        types: String,
+    },
+    /// NAMED_ATTACKED_BY_OBJECTTYPE (evaluateNamedAttackedByType).
+    NamedAttackedByType {
+        unit: String,
+        types: String,
+    },
+    /// TEAM_REACHED_WAYPOINTS_END: a member's AI completed a waypoint of the path
+    /// this update.
+    TeamReachedWaypointsEnd {
+        team: String,
+        path: String,
+    },
+    /// NAMED_REACHED_WAYPOINTS_END (evaluateNamedReachedWaypointsEnd).
+    NamedReachedWaypointsEnd {
+        unit: String,
+        path: String,
+    },
+    /// TEAM_CREATED: Team::isCreated (until its onCreate update).
+    TeamCreated {
+        team: String,
+    },
+    /// NAMED_BUILDING_IS_EMPTY (evaluateIsBuildingEmpty): a container holding none.
+    NamedBuildingIsEmpty {
+        unit: String,
+    },
     /// NAMED_OWNED_BY_PLAYER: the unit's controlling player is the player.
     NamedOwnedBy {
         unit: String,
@@ -505,17 +535,21 @@ pub enum Action {
     TeamHunt {
         team: String,
     },
-    /// TEAM_FOLLOW_WAYPOINTS (doTeamFollowWaypoints): from the waypoint of the path
-    /// closest to the team's center, as a team or as individuals.
+    /// TEAM_FOLLOW_WAYPOINTS(_EXACT) (doTeamFollowWaypoints(Exact)): from the
+    /// waypoint of the path closest to the team's center, as a team or as individuals.
     TeamFollowWaypoints {
         team: String,
         path: String,
         as_team: bool,
+        #[serde(default)]
+        exact: bool,
     },
-    /// NAMED_FOLLOW_WAYPOINTS (doNamedFollowWaypoints).
+    /// NAMED_FOLLOW_WAYPOINTS(_EXACT) (doNamedFollowWaypoints(Exact)).
     NamedFollowWaypoints {
         unit: String,
         path: String,
+        #[serde(default)]
+        exact: bool,
     },
     /// TEAM_TRANSFER_TO_PLAYER (doTransferTeamToPlayer): the team's prototype changes
     /// controlling player.
@@ -523,8 +557,11 @@ pub enum Action {
         team: String,
         player: Side,
     },
-    /// CREATE_OBJECT (doCreateObject, unnamed): a new object on the team.
+    /// CREATE_OBJECT (doCreateObject, unnamed) and UNIT_SPAWN_NAMED_LOCATION_ORIENTATION
+    /// (named): a new object on the team.
     CreateObject {
+        #[serde(default)]
+        unit: String,
         template: String,
         team: String,
         position: [f32; 3],
@@ -576,6 +613,30 @@ pub enum Action {
     NamedUseCommandButton {
         unit: String,
         ability: String,
+    },
+    /// NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED
+    /// (doNamedUseCommandButtonAbilityOnNamed): each button of the unit's command set
+    /// with the name, pressed at the target.
+    NamedUseCommandButtonOnNamed {
+        unit: String,
+        ability: String,
+        target: String,
+    },
+    /// NAMED_HUNT (doNamedHunt): the normal locomotor set, then aiHunt.
+    NamedHunt {
+        unit: String,
+    },
+    /// TEAM_KILL (Team::killTeam).
+    TeamKill {
+        team: String,
+    },
+    /// IDLE_ALL_UNITS (doIdleAllPlayerUnits for every human player).
+    IdleAllUnits,
+    /// NAMED_SET_SPECIAL_POWER_COUNTDOWN (doNamedSetSpecialPowerCountdown).
+    NamedSetSpecialPowerCountdown {
+        unit: String,
+        power: String,
+        seconds: i32,
     },
     /// NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT (doNamedFireSpecialPowerAtWaypoint).
     NamedFireSpecialPowerAtWaypoint {
@@ -1337,6 +1398,9 @@ impl Condition {
             Condition::TeamArea { team, .. }
             | Condition::TeamOwnedBy { team, .. }
             | Condition::TeamAttackedBy { team, .. }
+            | Condition::TeamAttackedByType { team, .. }
+            | Condition::TeamReachedWaypointsEnd { team, .. }
+            | Condition::TeamCreated { team }
             | Condition::TeamSomeFiring { team }
             | Condition::TeamHasUnits { team }
             | Condition::TeamDestroyed { team } => Some(team),

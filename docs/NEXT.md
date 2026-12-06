@@ -1,31 +1,29 @@
-# Next: exact waypoint paths and mission unit orders
+# Next: mission presentation, input and discovery calls
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The installed maps' scripts next most often reach these unported simulation calls:
-NAMED_FOLLOW_WAYPOINTS_EXACT and TEAM_FOLLOW_WAYPOINTS_EXACT
-(AIFollowWaypointPathExactState with `setPathFromWaypoint`), NAMED_HUNT,
-NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED, NAMED_SET_SPECIAL_POWER_COUNTDOWN,
-UNIT_SPAWN_NAMED_LOCATION_ORIENTATION, TEAM_KILL, IDLE_ALL_UNITS, and the conditions
-NAMED_BUILDING_IS_EMPTY, TEAM_ATTACKED_BY_OBJECTTYPE, TEAM_REACHED_WAYPOINTS_END and
-TEAM_CREATED. Port them beside the existing waypoint paths, hunt, command-button,
-special-power and team paths, tracing the original call sites.
+The installed maps' scripts next most often reach these unported calls:
+NAMED_CUSTOM_COLOR, OBJECT_CREATE_RADAR_EVENT and RADAR_CREATE_EVENT,
+HAS_FINISHED_SPEECH, SCREEN_SHAKE, DISABLE_INPUT and ENABLE_INPUT,
+COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE and COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT,
+PLAY_SOUND_EFFECT_AT, NAMED_DISCOVERED and TEAM_DISCOVERED, NAMED_FLASH and
+NAMED_FLASH_WHITE. Port the simulation-visible state each call changes (colors,
+radar events, input gating, command-set overrides, discovery) beside the existing
+script requests, tracing the original call sites; the clients present it.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Mission units walk exact authored paths through other units and off the map
-  edge, hunt, use abilities on named targets, have their power timers set, spawn
-  at named spots, and scripts react to empty buildings, attackers by type, path
-  ends and team creation as the original does.
+- Missions recolor, flash and reveal units, raise radar events, shake the screen,
+  lock input during cinematics, wait for speech, play positional sounds, change
+  command bars and react to discovered units as the original does.
 
 ## First reads
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md) and [WORKFLOW](WORKFLOW.md#verification).
-- `ai/waypoint.rs`, `objects/team_scripts`, `objects/command`; original
-  `AIStates.cpp` (AIFollowWaypointPathExactState), `AIUpdate::setPathFromWaypoint`,
-  `ScriptActions` and `ScriptConditions` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- `objects/scripts`, `scripts.rs` requests, the viewer's script request handling;
+  original `ScriptActions` and `ScriptConditions` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 

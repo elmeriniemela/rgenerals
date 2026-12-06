@@ -36,6 +36,8 @@ fn attacks(slot: usize) -> bool {
 const ENEMY_SCAN_RATE: u32 = 30;
 /// calcExtraPathDistance's look-ahead limit (circular paths).
 const LOOK_AHEAD: usize = 5;
+/// AIUpdate.cpp WAYPOINT_PATH_LIMIT.
+const WAYPOINT_PATH_LIMIT: usize = 1024;
 
 /// One AIFollowWaypointPathState instance (moveAsGroup).
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -349,6 +351,8 @@ impl<W: World> Bound<'_, '_, W> {
             let next = self.next_waypoint(slot);
             self.follow(slot).current = next;
             if next.is_none() {
+                // Trigger "end of waypoint path" scripts.
+                self.ai.completed_waypoint = self.follow_ref(slot).prior;
                 return sm::SUCCESS;
             }
             if group {
@@ -369,6 +373,85 @@ impl<W: World> Bound<'_, '_, W> {
             self.effects.ultra_accurate = Some(false);
         }
         self.follow(slot).st = st;
+    }
+    /// AIFollowWaypointPathExactState::onEnter: as a team, the group's speed and the
+    /// member's offset from its center; `setPathFromWaypoint` then presets the path
+    /// from here through the waypoint and its first links (up to
+    /// WAYPOINT_PATH_LIMIT), the last one snapped to the pathfinder.
+    pub(super) fn exact_enter(&mut self, group: bool) -> i32 {
+        let slot = usize::from(!group);
+        let Some(way) = self.ai.goal_waypoint else {
+            return sm::FAILURE;
+        };
+        let Some((location, _)) = self.world.waypoint(way) else {
+            return sm::FAILURE;
+        };
+        self.ai.goal_position = location;
+        self.ai.exact_last[slot] = Some(way);
+        let (mut offset, mut speed) = ([0.0f32; 2], FAST_AS_POSSIBLE);
+        if group
+            && let Some((group_speed, center)) = self.world.team_group_motion(self.id)
+            && let Some(position) = self.ctx.as_deref().map(|c| c.position)
+        {
+            speed = group_speed;
+            offset = [position[0] - center[0], position[1] - center[1]];
+        }
+        let mut points = vec![];
+        let mut current = Some(way);
+        while let Some(w) = current {
+            let Some((at, links)) = self.world.waypoint(w) else {
+                break;
+            };
+            points.push((
+                [at[0] + offset[0], at[1] + offset[1], at[2]],
+                links.is_empty(),
+            ));
+            current = links.first().copied();
+            if points.len() > WAYPOINT_PATH_LIMIT {
+                break;
+            }
+        }
+        let mut st = std::mem::take(&mut self.ai.exact[slot]);
+        let ret = match self.moving() {
+            Some((m, c)) => {
+                let nodes: Vec<[f32; 3]> = points
+                    .iter()
+                    .map(|&(p, last)| {
+                        if last {
+                            c.finder.snap_position(&m.mover, p)
+                        } else {
+                            p
+                        }
+                    })
+                    .collect();
+                let path = crate::route::Path::preset(c.position, &nodes);
+                m.enter_exact(&mut st, c, location, path, speed)
+            }
+            None => sm::FAILURE,
+        };
+        self.ai.exact[slot] = st;
+        ret
+    }
+    pub(super) fn exact_update(&mut self, group: bool) -> i32 {
+        let slot = usize::from(!group);
+        let mut st = std::mem::take(&mut self.ai.exact[slot]);
+        let ret = match self.moving() {
+            Some((m, c)) => m.update_exact(&mut st, c),
+            None => sm::FAILURE,
+        };
+        self.ai.exact[slot] = st;
+        ret
+    }
+    /// AIFollowWaypointPathExactState::onExit; `setCompletedWaypoint` keeps the
+    /// first waypoint (the original no longer walks to the last).
+    pub(super) fn exact_exit(&mut self, group: bool) {
+        let slot = usize::from(!group);
+        let mut st = std::mem::take(&mut self.ai.exact[slot]);
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.exit_exact(&mut st);
+        }
+        self.ai.exact[slot] = st;
+        self.ai.completed_waypoint = self.ai.exact_last[slot];
     }
     /// AIWanderState's (and AIPanicState's) random group offset: up to
     /// WanderWidthFactor cells (at least one) each way, when the current locomotor
@@ -462,6 +545,8 @@ impl<W: World> Bound<'_, '_, W> {
             let next = self.next_waypoint(slot);
             self.follow(slot).current = next;
             if next.is_none() {
+                // Trigger "end of waypoint path" scripts.
+                self.ai.completed_waypoint = self.follow_ref(slot).prior;
                 return sm::SUCCESS;
             }
             self.wander_offset(slot);

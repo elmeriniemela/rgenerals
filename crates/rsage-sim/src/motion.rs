@@ -993,6 +993,42 @@ impl Motion {
         PlainRepath.compute_path(st, self, ctx);
     }
 
+    // ---- AIFollowWaypointPathExactState ---------------------------------------
+    /// AIFollowWaypointPathExactState::onEnter: through units, no destination
+    /// adjustment, the internal move state's onEnter, then `setPathFromWaypoint`'s
+    /// preset path (no longer waiting for one), the locomotor allowed off the map and
+    /// the group speed.
+    pub fn enter_exact(
+        &mut self,
+        st: &mut MoveState,
+        ctx: &mut Ctx,
+        goal: [f32; 3],
+        path: Path,
+        speed: f32,
+    ) -> i32 {
+        self.mover.can_path_through_units = true;
+        st.adjusts_destination = false;
+        st.goal = goal;
+        let ret = st.on_enter(self, ctx, &mut PlainRepath);
+        self.destroy_path();
+        self.path = Some(path);
+        self.waiting_for_path = false;
+        self.precise_air_movement = true;
+        self.desired_speed = speed;
+        ret
+    }
+    /// AIFollowWaypointPathExactState::update.
+    pub fn update_exact(&mut self, st: &mut MoveState, ctx: &mut Ctx) -> i32 {
+        self.mover.can_path_through_units = true;
+        st.update(self, ctx, &mut PlainRepath)
+    }
+    /// AIFollowWaypointPathExactState::onExit.
+    pub fn exit_exact(&mut self, st: &mut MoveState) {
+        st.on_exit(self);
+        self.mover.can_path_through_units = false;
+        self.precise_air_movement = false;
+    }
+
     // ---- AIMoveOutOfTheWayState ----------------------------------------------
     /// `friend_setPath` with a hand-built path, then AIMoveOutOfTheWayState::onEnter:
     /// adjust the destination toward the path's last node and move along the path.

@@ -315,11 +315,22 @@ team attack-moves to its build sites.
 Map scripts also order named units and teams. TEAM_FOLLOW_WAYPOINTS starts from the
 path waypoint closest to the members' mean position, as a team or as individuals.
 NAMED_FOLLOW_WAYPOINTS starts from the waypoint closest to the unit, as an individual.
+The _EXACT variants (AIFollowWaypointPathExactState) preset the path through each
+waypoint's first link (up to 1024 points, the last snapped to the pathfinder, a team
+member keeping its offset from the center at the group's speed) and walk it through
+other units and off the map. A path that ends records its last waypoint for that AI
+update (`setCompletedWaypoint`; the exact state records its first), which is when
+NAMED/TEAM_REACHED_WAYPOINTS_END hold for a waypoint labelled with the path.
 MOVE_NAMED_UNIT_TO moves to a named waypoint and MOVE_TEAM_TO group-moves the team's
 mobile AI members there. TEAM_GARRISON_SPECIFIC_BUILDING sends the team's group
 into a named structure with a container (the transient getPlayerWhoEntered check is
 not modeled). NAMED_USE_COMMANDBUTTON_ABILITY presses each button of that name in the
-unit's command set. NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT fires the unit's module of
+unit's command set, and NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED at a named target.
+NAMED_SET_SPECIAL_POWER_COUNTDOWN sets the unit's module ready the seconds from now
+(a shared power's player timer is untouched, as in the original). NAMED_HUNT hunts.
+TEAM_KILL empties the members' containers, kills the members and turns tech
+buildings neutral. IDLE_ALL_UNITS moves every human player's non-structure team
+member with an AI to its own position. NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT fires the unit's module of
 the power at the waypoint as COMMAND_FIRED_BY_SCRIPT. PLAYER_RELATES_PLAYER sets the
 first player's relationship toward the second, and PLAYER_GRANT_SCIENCE grants a
 science ([promotions](UPGRADES.md#generals-promotions)). NAMED_ATTACK_NAMED force-attacks
@@ -330,7 +341,8 @@ containers. NAMED_EXIT_ALL evacuates. CREATE_NAMED_ON_TEAM_AT_WAYPOINT creates a
 object on the team at the waypoint, making and activating the team when it has no
 instance; it takes the name unless a living object holds it.
 CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT does the same without a name, and CREATE_OBJECT
-(doCreateObject) at a coordinate and angle. TEAM_TRANSFER_TO_PLAYER hands the team's
+(doCreateObject) at a coordinate and angle, named by
+UNIT_SPAWN_NAMED_LOCATION_ORIENTATION. TEAM_TRANSFER_TO_PLAYER hands the team's
 prototype to the player: every instance's members answer to it, and this team's
 members relook and update their upgrade modules; their power stays counted for the
 old player, as in the original. PLAYER_SET_MONEY withdraws all money and deposits the
@@ -338,7 +350,10 @@ amount (a negative amount wraps as unsigned). TEAM_ATTACK_NAMED is groupAttackOb
 without a shot limit. TEAM_ATTACKED_BY_PLAYER is true when a member's last recorded
 damage source still exists and belongs to the player. NAMED_ATTACKED_BY_PLAYER also
 accepts the damage's recorded source player. Both stay true until another source
-damages the unit. CREATE_REINFORCEMENT_TEAM
+damages the unit. NAMED/TEAM_ATTACKED_BY_OBJECTTYPE test the recorded source
+template, else the living source's. TEAM_CREATED holds from a team's creation to its
+onCreate update. NAMED_BUILDING_IS_EMPTY needs a container holding nothing.
+Evidence: `attacker_types_team_creation_named_spawn_and_team_kill`. CREATE_REINFORCEMENT_TEAM
 without a transport makes a new instance. Its units line up from the
 teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
 row of two radii per unit line. The team activates and, from an origin elsewhere,
