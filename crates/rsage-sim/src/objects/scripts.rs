@@ -891,6 +891,16 @@ impl World {
                     && this.named.iter().any(|(n, _)| n == unit)
             }
             Condition::NamedCreated { unit } => this.unit_named(unit).is_some(),
+            // evaluateBridgeBroken / evaluateBridgeRepaired.
+            Condition::BridgeChanged { bridge, broken } => {
+                this.bridges_changed
+                    && this.unit_named(bridge).is_some_and(|o| {
+                        this.bridge_infos
+                            .iter()
+                            .find(|b| b.object == o.actor.id)
+                            .is_some_and(|b| b.changed && b.rubble == *broken)
+                    })
+            }
             Condition::NamedHasFreeContainerSlots { unit } => this
                 .unit_named(unit)
                 .and_then(|o| this.contain_free_slots(o.actor.id))
@@ -1757,6 +1767,12 @@ impl World {
                     damage,
                 } => self.script_water_height(water, *height, *seconds, *damage),
                 Action::RadarHidden { hidden } => self.radar_hidden = *hidden,
+                Action::PlayerRepairStructure { player, structure } => {
+                    let id = self.unit_named(structure).map(|o| o.actor.id);
+                    if let (Some(p), Some(id)) = (self.script_player(current, player), id) {
+                        self.ai_repair_structure(p, id);
+                    }
+                }
                 Action::RefreshRadar => self.radar_refreshes += 1,
                 Action::SoundPlayNamed { sound, unit } => {
                     if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {

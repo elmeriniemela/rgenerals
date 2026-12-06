@@ -1026,6 +1026,18 @@ The stock maps' other script calls:
   overlay (`ControlBar::update`).
 - **RESUME_SUPPLY_TRUCKING** makes human players' idle supply trucks want to
   gather again (`setForceWantingState`).
+- **PLAYER_REPAIR_NAMED_STRUCTURE** (`AIPlayer::repairStructure`) queues a
+  damaged structure with a body, once and at most two, for the AI player.
+  - Once a second `updateBridgeRepair` drops deleted entries. It sends a found
+    dozer to repair (`findDozer`), or trains one (`queueDozer`); a trained dozer
+    then goes to the repair instead of base building (`onUnitProduced`).
+  - When the dozer has no task left and the structure is pristine, the entry
+    leaves. After the last one the dozer moves to the base center.
+  - Only players with AI state run it: skirmish players here, because mission
+    computer players have no AIPlayer yet.
+- **BRIDGE_BROKEN and BRIDGE_REPAIRED** are true in a frame whose bridge damage
+  states changed, when that bridge just became rubble or left it.
+  TerrainLogic::update clears the frame's flag.
 - **Container and power conditions**:
   - UNIT_EMPTIED is true when the previous frame's check saw riders and none
     remain. The original keeps this record in one list.
@@ -1041,5 +1053,7 @@ The tooltip hiding during a fade is not ported. Evidence:
   `team_scripts::tests::map_border_switch_rebuilds_partition_and_shroud`
 - source-derived `team_scripts::tests::unmanned_units_emptied_transports_and_override_relations`
 - source-derived `team_scripts::tests::water_tables_rise_reclassify_and_drown`
+- source-derived `team_scripts::tests::bridge_conditions_see_only_this_frames_changes`
+- source-derived `economy::tests::repair_queue_takes_damaged_structures_and_the_next_dozer`
 - source-derived `scene::tests::cameo_flash_steps_shown_buttons_every_tenth_frame` (viewer)
 - local integration `movement::team_wanders_along_a_waypoint_path`

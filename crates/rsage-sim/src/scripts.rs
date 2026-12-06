@@ -336,6 +336,12 @@ pub enum Condition {
         comparison: Comparison,
         count: i32,
     },
+    /// BRIDGE_BROKEN and BRIDGE_REPAIRED: the bridge's damage state changed this
+    /// frame, to rubble or away from it.
+    BridgeChanged {
+        bridge: String,
+        broken: bool,
+    },
     /// UNIT_EMPTIED (evaluateUnitHasEmptied): the unit held riders on the previous
     /// frame's check and holds none now.
     UnitEmptied {
@@ -930,6 +936,12 @@ pub enum Action {
         height: f32,
         seconds: Option<f32>,
         damage: f32,
+    },
+    /// PLAYER_REPAIR_NAMED_STRUCTURE (Player::repairStructure): the AI player's
+    /// repair queue.
+    PlayerRepairStructure {
+        player: Side,
+        structure: String,
     },
     /// RADAR_DISABLE and RADAR_ENABLE (`Radar::hide`).
     RadarHidden {

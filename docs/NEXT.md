@@ -1,28 +1,29 @@
-# Next: AI structure repair and bridge conditions
+# Next: mission computer players' AIPlayer
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The installed maps' scripts still reach PLAYER_REPAIR_NAMED_STRUCTURE
-(`AIPlayer::repairStructure` and `updateBridgeRepair`: a queued structure that a
-found or queued dozer repairs) and the BRIDGE_BROKEN and BRIDGE_REPAIRED
-conditions. Port them beside the existing script calls, tracing the original call
-sites.
+Every stock map script call now decodes. Mission computer players
+(PLAYER_COMPUTER sides that are not skirmish slots) still have no AIPlayer here:
+no base building from their map build lists, team building, upgrades,
+`AI_PLAYER_*` calls or structure repair. Give them the original AIPlayer
+(`Player::setPlayerType` creates it for a computer player; AISkirmishPlayer only
+overrides the skirmish parts), reusing the skirmish AI state, and trace
+`AIPlayer::update`'s call sites.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- AI players repair structures the scripts name, and missions react to bridges
-  breaking and being repaired as the original does.
+- Mission computer players build their bases and teams, run AI script calls and
+  repair structures as the original's AIPlayer does.
 
 ## First reads
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md) and [WORKFLOW](WORKFLOW.md#verification).
-- `objects/scripts`, `objects/team_scripts`, `scripts.rs`; original `ScriptActions`
-  and `ScriptConditions` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- `objects/skirmish_ai`, `scenario/players`; original `AIPlayer`, `AISkirmishPlayer`
+  and `Player` via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover each call. Local integration
-  (`installed_map_mission_calls_decode`) lists them as ported with no stock use left
-  unported. Relevant exact tests, formatting and Clippy pass.
+- Source-derived synthetic Rust tests cover the AIPlayer paths that differ from
+  the skirmish AI. Relevant exact tests, formatting and Clippy pass.

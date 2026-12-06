@@ -4057,6 +4057,41 @@ mod tests {
         assert_eq!(w.pending_destroy, vec![1, 3]);
     }
 
+    /// Source-derived evaluateBridgeBroken / evaluateBridgeRepaired: only in a frame
+    /// whose bridge damage states changed, and only for that bridge's new state;
+    /// TerrainLogic::update clears the frame's flag.
+    #[test]
+    fn bridge_conditions_see_only_this_frames_changes() {
+        use super::super::scripts::Eval;
+        let mut w = world(vec![], &[]);
+        w.named.push(("bridge".into(), 3));
+        w.bridge_infos.push(crate::objects::landmark::Info {
+            object: 3,
+            rubble: true,
+            changed: true,
+        });
+        let mut engine = w.scripts.take().unwrap();
+        let mut key = 0;
+        let mut holds = |w: &mut World, broken| {
+            key += 1;
+            let c = Condition::BridgeChanged {
+                bridge: "bridge".into(),
+                broken,
+            };
+            matches!(
+                w.evaluate_condition(&mut engine, 2, ("t", key, 0), &c),
+                Eval::Value(true)
+            )
+        };
+        assert!(!holds(&mut w, true));
+        w.bridges_changed = true;
+        assert!(holds(&mut w, true) && !holds(&mut w, false));
+        w.bridge_infos[0].rubble = false;
+        assert!(holds(&mut w, false));
+        w.update_water();
+        assert!(!holds(&mut w, false));
+    }
+
     /// Source-derived TerrainLogic::changeWaterHeightOverTime, update and
     /// setWaterHeight: the polygon rises a step per frame to its integer target,
     /// classifyMap turns the drowned cells to CELL_WATER, rising water damages

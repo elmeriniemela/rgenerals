@@ -184,8 +184,15 @@ impl World {
             }
         }
         if self.templates[template].is_kind_of("DOZER") {
-            self.ai(i).build_delay = 0;
-            self.ai(i).structure_timer = 1;
+            // A dozer trained for a repair takes it; otherwise base building
+            // resumes at once.
+            if self.ai_ref(i).repair.queued {
+                let repair = &mut self.ai(i).repair;
+                (repair.dozer, repair.queued) = (Some(unit), false);
+            } else {
+                self.ai(i).build_delay = 0;
+                self.ai(i).structure_timer = 1;
+            }
         }
         self.ai(i).team_delay = 0;
     }

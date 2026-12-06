@@ -258,6 +258,7 @@ fn world() -> World {
             gatherers: 1,
             base_defense: None,
             defenses: Default::default(),
+            repair: Default::default(),
         }],
         angles: vec![0.0; 2].into(),
     }));
@@ -867,4 +868,54 @@ fn auto_reinforce_trains_one_unit_that_joins_the_active_team() {
     w.check_authored_teams(0);
     assert!(w.ai_ref(0).ready_queue.is_empty());
     assert_eq!(w.team_active(new), Some(true));
+}
+
+/// Source-derived AIPlayer::repairStructure (damaged structures only, once each, at
+/// most two), updateBridgeRepair's once-a-second dozer request and onUnitProduced
+/// handing the trained dozer to the repair instead of base building.
+#[test]
+fn repair_queue_takes_damaged_structures_and_the_next_dozer() {
+    let mut w = world();
+    let damage = |w: &mut World, id| {
+        let i = w.index(id).unwrap();
+        w.objects[i].as_mut().unwrap().actor.health = 40.0;
+    };
+    w.ai_repair_structure(1, 10);
+    assert!(w.ai_ref(0).repair.queue.is_empty(), "pristine");
+    damage(&mut w, 10);
+    damage(&mut w, 20);
+    w.ai_repair_structure(1, 10);
+    w.ai_repair_structure(1, 10);
+    w.ai_repair_structure(1, 20);
+    assert_eq!(w.ai_ref(0).repair.queue, vec![10, 20]);
+    // No dozer: one is requested, and the next update waits for it.
+    w.ai_update_repair(0);
+    assert!(w.ai_ref(0).repair.queued);
+    let dozer = w
+        .new_object(&ObjectSetup {
+            id: None,
+            player: 1,
+            unit: "builder".into(),
+            position: [60.0, 60.0, 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        })
+        .unwrap();
+    w.ai(0).structure_timer = 9;
+    w.ai_unit_produced(10, dozer);
+    let repair = &w.ai_ref(0).repair;
+    assert_eq!((repair.dozer, repair.queued), (Some(dozer), false));
+    assert_eq!(w.ai_ref(0).structure_timer, 9);
+    // A deleted structure leaves the queue on the next second's check.
+    w.destroy(10).unwrap();
+    for _ in 0..LOGICFRAMES_PER_SECOND {
+        w.ai_update_repair(0);
+    }
+    assert_eq!(w.ai_ref(0).repair.queue, vec![20]);
 }

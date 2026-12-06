@@ -62,6 +62,8 @@ impl World {
     /// `TerrainLogic::update`'s water tables, last entry first: water damage only on
     /// whole seconds, and always on the final step.
     pub(super) fn update_water(&mut self) {
+        // The bridge damage states have not changed this frame now.
+        self.bridges_changed = false;
         let damage_frame = self.tick.is_multiple_of(LOGIC_FRAMES_PER_SECOND);
         for i in (0..self.water_updates.len()).rev() {
             let u = self.water_updates[i].clone();

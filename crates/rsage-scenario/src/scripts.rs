@@ -401,6 +401,10 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             area: s(2),
         },
         "UNIT_EMPTIED" => Condition::UnitEmptied { unit: s(0) },
+        "BRIDGE_BROKEN" | "BRIDGE_REPAIRED" => Condition::BridgeChanged {
+            bridge: s(0),
+            broken: name == "BRIDGE_BROKEN",
+        },
         "NAMED_HAS_FREE_CONTAINER_SLOTS" => Condition::NamedHasFreeContainerSlots { unit: s(0) },
         "PLAYER_EXCESS_POWER_COMPARE_VALUE" => match comparison(1) {
             Some(comparison) => Condition::ExcessPower {
@@ -852,6 +856,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             hidden: name == "RADAR_DISABLE",
         },
         "REFRESH_RADAR" => Action::RefreshRadar,
+        "PLAYER_REPAIR_NAMED_STRUCTURE" => Action::PlayerRepairStructure {
+            player: s(0),
+            structure: s(1),
+        },
         "SOUND_PLAY_NAMED" => Action::SoundPlayNamed {
             sound: s(0),
             unit: s(1),
@@ -2053,6 +2061,9 @@ mod tests {
             "TEAM_SET_BOOBYTRAPPED",
             "PLAYER_TRANSFER_OWNERSHIP_PLAYER",
             "WATER_CHANGE_HEIGHT",
+            "PLAYER_REPAIR_NAMED_STRUCTURE",
+            "BRIDGE_BROKEN",
+            "BRIDGE_REPAIRED",
             "WATER_CHANGE_HEIGHT_OVER_TIME",
             "RADAR_ENABLE",
             "REFRESH_RADAR",

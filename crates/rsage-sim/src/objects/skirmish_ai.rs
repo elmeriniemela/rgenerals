@@ -8,6 +8,7 @@ use super::*;
 use crate::construction::Stage;
 mod defense;
 pub(super) mod economy;
+mod repair;
 
 const LOGICFRAMES_PER_SECOND: i32 = 30;
 const PATHFIND_CELL_SIZE: f32 = 10.0;
@@ -108,6 +109,9 @@ pub struct Player {
     gatherers: i32,
     base_defense: Option<String>,
     pub defenses: defense::Defenses,
+    /// AIPlayer's structure repair queue (PLAYER_REPAIR_NAMED_STRUCTURE).
+    #[serde(default)]
+    pub repair: repair::Repair,
 }
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct System {
@@ -195,6 +199,7 @@ impl World {
                 gatherers: setup.gatherers,
                 base_defense: setup.base_defense.clone(),
                 defenses: Default::default(),
+                repair: Default::default(),
             });
         }
         if players.len() != setups.len() {
@@ -460,6 +465,7 @@ impl World {
                 self.ai_do_base_building(i);
                 self.ai_update_economy(i);
                 self.ai_do_upgrades_and_skills(player);
+                self.ai_update_repair(i);
             }
             self.update_generic_team_scripts(player);
             self.update_academy(player);
