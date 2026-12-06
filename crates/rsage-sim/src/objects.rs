@@ -2598,6 +2598,15 @@ pub struct World {
     /// Players with `m_unitsShouldHunt` (PLAYER_HUNT).
     #[serde(default)]
     hunting_players: std::collections::BTreeSet<u32>,
+    /// GameLogic `m_hulkMaxLifetimeOverride` in frames (SCRIPTING_OVERRIDE_HULK_LIFETIME).
+    #[serde(default)]
+    hulk_lifetime: Option<i32>,
+    /// `!GameLogic::m_isScoringEnabled` (DISABLE_SCORING): the ScoreKeeper counts nothing.
+    #[serde(default)]
+    scoring_disabled: bool,
+    /// ScriptEngine `m_toppleDirections`: a named object's scripted topple direction.
+    #[serde(default)]
+    topple_directions: Vec<(String, [f32; 3])>,
     /// Each player's TunnelTracker `m_curNemesisID` and `m_nemesisTimestamp`.
     #[serde(default)]
     tunnel_nemesis: BTreeMap<u32, (u32, u32)>,
@@ -3612,6 +3621,9 @@ impl World {
             dead_players: Default::default(),
             unlisted_players: Default::default(),
             hunting_players: Default::default(),
+            hulk_lifetime: None,
+            scoring_disabled: false,
+            topple_directions: vec![],
             tunnel_nemesis: BTreeMap::new(),
             radar_forced: false,
             stub_updates: 0,
@@ -3774,8 +3786,32 @@ impl World {
                 handle
             });
             let mut draws = vec![];
+            // LifetimeUpdate's constructor: a HULK under the script's hulk lifetime
+            // override lives exactly that long.
+            let hulk = match (&spec.data, self.hulk_lifetime) {
+                (ModuleData::Lifetime { .. }, Some(frames)) if data.is_kind_of("HULK") => {
+                    Some(frames)
+                }
+                _ => None,
+            };
             for step in &spec.construct {
-                draws.extend(self.apply_step(step, handle, now));
+                let step = match (step, hulk) {
+                    (
+                        &ConstructStep::WakeRandom {
+                            phase,
+                            at_least_one,
+                            ..
+                        },
+                        Some(frames),
+                    ) => ConstructStep::WakeRandom {
+                        phase,
+                        lo: frames,
+                        hi: frames,
+                        at_least_one,
+                    },
+                    _ => step.clone(),
+                };
+                draws.extend(self.apply_step(&step, handle, now));
             }
             if matches!(spec.data, ModuleData::Parachute { .. }) && draws.len() == 2 {
                 para_rates = [draws[0], draws[1]];
@@ -8503,7 +8539,10 @@ impl World {
             if roll > 0 {
                 continue;
             }
-            let mut state = data.begin(self.tick, &mut self.random.logic);
+            let hulk = self.hulk_lifetime.is_some()
+                && self.templates[self.objects[index].as_ref().unwrap().template]
+                    .is_kind_of("HULK");
+            let mut state = data.begin(self.tick, &mut self.random.logic, hulk);
             if let Some(fling) = data.fling {
                 state.wake_delay = SLEEP_NONE;
                 state.flung = self.fling_corpse(index, fling);

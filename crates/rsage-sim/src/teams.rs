@@ -105,6 +105,9 @@ pub struct Instance {
     /// Team::m_playerRelations: overrides of this team's view of players.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub player_relations: std::collections::BTreeMap<u32, crate::players::Relationship>,
+    /// Team::m_state (TEAM_SET_STATE).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub state: String,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]

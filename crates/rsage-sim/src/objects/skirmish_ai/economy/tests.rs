@@ -776,6 +776,7 @@ fn highest_priority_is_selected_before_lower_priority_and_caps_block_duplicates(
         recruitable: None,
         relations: Default::default(),
         player_relations: Default::default(),
+        state: String::new(),
     });
     assert!(w.select_authored_team(0));
     let id = w.ai_ref(0).build_queue[0].instance.unwrap();

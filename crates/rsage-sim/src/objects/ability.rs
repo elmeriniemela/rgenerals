@@ -1002,7 +1002,7 @@ impl World {
             Kind::Disguise => self.disguise_as(index, target),
             Kind::Tnt | Kind::TimedCharges | Kind::RemoteCharges | Kind::BoobyTrap => {
                 if let Some(charge) = self.create_special_object(index, a.slot, data) {
-                    self.init_sticky_bomb(charge, target, Some(id));
+                    self.init_sticky_bomb(charge, target, Some(id), None);
                 }
             }
             Kind::LaserMissiles => {
@@ -1217,8 +1217,15 @@ impl World {
         }
     }
     /// `StickyBombUpdate::initStickyBomb`: the charge names its target as producer and sits
-    /// at the bomber's feet on a structure, else on the target's roof.
-    fn init_sticky_bomb(&mut self, charge: u32, target: u32, bomber: Option<u32>) {
+    /// on the ground at a specific point (a script's booby trap), at the bomber's feet
+    /// on a structure, else on the target's roof.
+    pub(super) fn init_sticky_bomb(
+        &mut self,
+        charge: u32,
+        target: u32,
+        bomber: Option<u32>,
+        specific: Option<[f32; 3]>,
+    ) {
         let Some(ci) = self.index(charge) else {
             return;
         };
@@ -1227,6 +1234,10 @@ impl World {
         let immobile = self.templates[t.template].is_kind_of("IMMOBILE");
         let mut position = t.position;
         match bomber.and_then(|b| self.object(b)).filter(|_| immobile) {
+            _ if specific.is_some() => {
+                position = specific.unwrap();
+                position[2] = self.ground_height(position[0], position[1]);
+            }
             Some(b) => {
                 position = b.position;
                 position[2] = self.ground_height(position[0], position[1]);
@@ -1258,7 +1269,7 @@ impl World {
         let (die, since) = o.sticky_frames;
         Some((target, (die > 0).then_some(die), since))
     }
-    fn sticky_data(&self, index: usize) -> Option<StickyData> {
+    pub(super) fn sticky_data(&self, index: usize) -> Option<StickyData> {
         self.objects[index]
             .as_ref()?
             .modules

@@ -765,7 +765,7 @@ impl World {
     }
     /// `Object::doCommandButtonAtObject` with CMD_FROM_SCRIPT for a special power
     /// button: doSpecialPowerAtObject, forced; members without the power do nothing.
-    fn do_command_button_at_object(&mut self, id: u32, button: &Button, target: u32) {
+    pub(super) fn do_command_button_at_object(&mut self, id: u32, button: &Button, target: u32) {
         let Some(o) = self.object(id) else {
             return;
         };

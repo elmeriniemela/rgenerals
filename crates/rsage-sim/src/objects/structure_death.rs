@@ -165,7 +165,7 @@ impl World {
                 } else {
                     self.random.logic.real(0.0, 2.0 * PI)
                 };
-                state.direction = [cos(angle), sin(angle)];
+                state.direction = self.adjust_topple_direction(id, [cos(angle), sin(angle)]);
                 let geometry = self
                     .partition
                     .as_ref()

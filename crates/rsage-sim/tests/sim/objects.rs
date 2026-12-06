@@ -1470,13 +1470,22 @@ fn source_derived_slow_death_draw_order_and_mux_filters() {
         rng.int(1, d.weight(5.0, 5.0, 180.0)),
         1 + (rsage_compat::random::Random::new(11).next_u32() % 10) as i32
     );
-    let state = d.begin(100, &mut rng);
+    let state = d.begin(100, &mut rng, false);
     rng.int(0, d.fx[0].len() as i32 - 1); // INITIAL FX choice
     assert_eq!(
         (state.sink, state.midpoint, state.destruction),
         (190, 100 + midpoint as u32, 340)
     );
     assert_eq!(state.wake_delay, 90.min(midpoint as u32));
+    assert_eq!(rng, expected);
+    // SCRIPTING_OVERRIDE_HULK_LIFETIME: a hulk sinks at once, gone in a second,
+    // drawing nothing.
+    let hulk = d.begin(100, &mut rng, true);
+    assert_eq!(
+        (hulk.sink, hulk.midpoint, hulk.destruction),
+        (101, 116, 131)
+    );
+    assert_eq!(hulk.wake_delay, 1);
     assert_eq!(rng, expected);
     assert!(d.mux.applicable("NORMAL", "REGULAR", &[]));
     assert!(!d.mux.applicable("EXPLODED", "REGULAR", &[]));

@@ -262,10 +262,34 @@ pub enum Condition {
         unit: String,
     },
     /// SKIRMISH_PLAYER_HAS_UNITS_IN_AREA: a living, non-inert, non-projectile member
-    /// of the player's teams is inside the area.
+    /// of the player's teams is inside the area. SKIRMISH_PLAYER_IS_OUTSIDE_AREA
+    /// (`outside`) is its negation once the player and area exist.
     PlayerHasUnitsInArea {
         player: Side,
         area: String,
+        outside: bool,
+    },
+    /// NAMED_DYING: the named unit exists and is effectively dead.
+    NamedDying {
+        unit: String,
+    },
+    /// NAMED_TOTALLY_DEAD: the name once existed and no object holds it now.
+    NamedTotallyDead {
+        unit: String,
+    },
+    /// NAMED_CREATED (evaluateNamedCreated, really "exists").
+    NamedCreated {
+        unit: String,
+    },
+    /// NAMED_SELECTED: the local player's selection holds the named unit.
+    NamedSelected {
+        unit: String,
+    },
+    /// TEAM_STATE_IS and TEAM_STATE_IS_NOT (`not`): an existing team's Team::m_state.
+    TeamStateIs {
+        team: String,
+        state: String,
+        not: bool,
     },
     /// PLAYER_LOST_OBJECT_TYPE: the living count fell since the last evaluation.
     PlayerLostObjectType {
@@ -788,9 +812,73 @@ pub enum Action {
         team: String,
         waypoint: String,
     },
-    /// TEAM_DELETE (Team::deleteTeam without ignoring the dead).
+    /// TEAM_DELETE and TEAM_DELETE_LIVING (`living`: Team::deleteTeam ignoring
+    /// the effectively dead).
     TeamDelete {
         team: String,
+        living: bool,
+    },
+    /// TEAM_SET_STATE (doSetTeamState).
+    TeamSetState {
+        team: String,
+        state: String,
+    },
+    /// NAMED_FACE_WAYPOINT (doNamedFaceWaypoint).
+    NamedFaceWaypoint {
+        unit: String,
+        waypoint: String,
+    },
+    /// NAMED_GARRISON_SPECIFIC_BUILDING (doUnitGarrisonSpecificBuilding).
+    NamedGarrisonBuilding {
+        unit: String,
+        building: String,
+    },
+    /// NAMED_ATTACK_AREA (doNamedAttackArea).
+    NamedAttackArea {
+        unit: String,
+        area: String,
+    },
+    /// NAMED_STOP (doNamedStop: aiIdle).
+    NamedStop {
+        unit: String,
+    },
+    /// EXIT_SPECIFIC_BUILDING (doExitSpecificBuilding).
+    ExitSpecificBuilding {
+        building: String,
+    },
+    /// SCRIPTING_OVERRIDE_HULK_LIFETIME (doOverrideHulkLifetime): below zero turns
+    /// the override off.
+    HulkLifetime {
+        seconds: f32,
+    },
+    /// NAMED_SET_TOPPLE_DIRECTION (ScriptEngine::setToppleDirection).
+    NamedToppleDirection {
+        unit: String,
+        direction: [f32; 3],
+    },
+    /// ENABLE_SCORING and DISABLE_SCORING (GameLogic::enableScoring).
+    Scoring {
+        enabled: bool,
+    },
+    /// TEAM_SET_BOOBYTRAPPED (doTeamSetBoobytrapped).
+    TeamSetBoobyTrapped {
+        template: String,
+        team: String,
+    },
+    /// TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED (groupDoCommandButtonAtObject).
+    TeamUseCommandButtonOnNamed {
+        team: String,
+        ability: String,
+        target: String,
+    },
+    /// TEAM_WANDER_IN_PLACE (doTeamWanderInPlace).
+    TeamWanderInPlace {
+        team: String,
+    },
+    /// PLAYER_SELECT_SKILLSET (doAffectPlayerSkillset, one-based).
+    PlayerSelectSkillset {
+        player: Side,
+        skillset: i32,
     },
     /// CREATE_NAMED_ON_TEAM_AT_WAYPOINT (createUnitOnTeamAt): a new object of the
     /// template on the team (created and activated when missing), at the waypoint,

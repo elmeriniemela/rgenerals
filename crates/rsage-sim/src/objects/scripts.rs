@@ -22,7 +22,7 @@ enum Counted {
     Stale,
 }
 
-enum Eval {
+pub(super) enum Eval {
     Value(bool),
     /// The condition (or the unported part it reached), by name.
     Unported(String),
@@ -495,7 +495,7 @@ impl World {
             .and_then(|c| c.report.players.get(&player))
             .map_or((0, 0), |p| (p.output(), p.consumption))
     }
-    fn evaluate_condition(
+    pub(super) fn evaluate_condition(
         &mut self,
         engine: &mut Engine,
         current: u32,
@@ -879,20 +879,44 @@ impl World {
                 Some(o) => World::effectively_dead(o),
                 None => unit != THIS_OBJECT && this.named.iter().any(|(n, _)| n == unit),
             },
-            Condition::PlayerHasUnitsInArea { player: side, area } => {
-                match (this.qualified_trigger_area(current, area), player(side)) {
-                    (Some(area), Some(p)) => this.objects().any(|o| {
-                        let t = &this.templates[o.template];
-                        o.actor.player == p
-                            && o.team_instance.is_some()
-                            && o.triggers.inside(area)
-                            && !(World::effectively_dead(o)
-                                || t.is_kind_of("INERT")
-                                || t.is_kind_of("PROJECTILE"))
-                    }),
+            Condition::NamedDying { unit } => {
+                this.unit_named(unit).is_some_and(World::effectively_dead)
+            }
+            Condition::NamedTotallyDead { unit } => {
+                this.unit_named(unit).is_none()
+                    && unit != THIS_OBJECT
+                    && this.named.iter().any(|(n, _)| n == unit)
+            }
+            Condition::NamedCreated { unit } => this.unit_named(unit).is_some(),
+            Condition::NamedSelected { unit } => {
+                match (this.local_player(), this.unit_named(unit)) {
+                    (Some(p), Some(o)) => this.selection(p).contains(&o.actor.id),
                     _ => false,
                 }
             }
+            Condition::TeamStateIs { team, state, not } => this
+                .script_team(engine, team)
+                .and_then(|i| this.teams.as_ref()?.instances.get(i as usize))
+                .is_some_and(|t| (t.state == *state) != *not),
+            Condition::PlayerHasUnitsInArea {
+                player: side,
+                area,
+                outside,
+            } => match (this.qualified_trigger_area(current, area), player(side)) {
+                (Some(area), Some(p)) => {
+                    *outside
+                        != this.objects().any(|o| {
+                            let t = &this.templates[o.template];
+                            o.actor.player == p
+                                && o.team_instance.is_some()
+                                && o.triggers.inside(area)
+                                && !(World::effectively_dead(o)
+                                    || t.is_kind_of("INERT")
+                                    || t.is_kind_of("PROJECTILE"))
+                        })
+                }
+                _ => false,
+            },
             Condition::PlayerLostObjectType {
                 player: side,
                 types,
@@ -1008,7 +1032,9 @@ impl World {
             Condition::BuiltByPlayer { types, player } => (player, None, Some(types), false),
             Condition::PlayerHasObjects { player, .. } => (player, None, None, false),
             Condition::UnitTypeInArea { player, area, .. } => (player, Some(area), None, true),
-            Condition::PlayerHasUnitsInArea { player, area } => (player, Some(area), None, true),
+            Condition::PlayerHasUnitsInArea { player, area, .. } => {
+                (player, Some(area), None, true)
+            }
             Condition::ValueInArea { player, area, .. } => (player, Some(area), None, false),
             _ => return Counted::No,
         };
@@ -1604,7 +1630,62 @@ impl World {
                         self.team_guard(engine, team, Some(self.waypoint_location(w)));
                     }
                 }
-                Action::TeamDelete { team } => self.team_delete(engine, team),
+                Action::TeamDelete { team, living } => self.team_delete(engine, team, *living),
+                Action::TeamSetState { team, state } => {
+                    if let Some(i) = self.script_team(engine, team) {
+                        self.teams.as_mut().unwrap().instances[i as usize].state = state.clone();
+                    }
+                }
+                Action::NamedFaceWaypoint { unit, waypoint } => {
+                    self.named_face_waypoint(unit, waypoint)
+                }
+                Action::NamedGarrisonBuilding { unit, building } => {
+                    self.named_garrison_building(unit, building)
+                }
+                Action::NamedAttackArea { unit, area } => {
+                    self.named_attack_area(current, unit, area)
+                }
+                Action::NamedStop { unit } => self.named_stop(unit),
+                Action::ExitSpecificBuilding { building } => self.exit_specific_building(building),
+                // Real seconds to whole frames, truncated.
+                Action::HulkLifetime { seconds } => {
+                    self.hulk_lifetime = (*seconds >= 0.0)
+                        .then_some((*seconds * LOGICFRAMES_PER_SECOND as f32) as i32);
+                }
+                Action::NamedToppleDirection { unit, direction } => {
+                    if !unit.is_empty() {
+                        self.topple_directions.retain(|(n, _)| n != unit);
+                        self.topple_directions.insert(0, (unit.clone(), *direction));
+                    }
+                }
+                Action::Scoring { enabled } => self.scoring_disabled = !*enabled,
+                Action::TeamSetBoobyTrapped { template, team } => {
+                    self.team_set_booby_trapped(engine, template, team)
+                }
+                Action::TeamUseCommandButtonOnNamed {
+                    team,
+                    ability,
+                    target,
+                } => {
+                    let target = self.unit_named(target).map(|o| o.actor.id);
+                    let button = self.retained.command_buttons.get(ability).cloned();
+                    if let (Some(instance), Some(target), Some(button)) =
+                        (self.script_team(engine, team), target, button)
+                    {
+                        for id in self.team_group(instance) {
+                            self.do_command_button_at_object(id, &button, target);
+                        }
+                    }
+                }
+                Action::TeamWanderInPlace { team } => self.team_wander_in_place(engine, team),
+                Action::PlayerSelectSkillset {
+                    player: side,
+                    skillset,
+                } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.player_select_skillset(p, *skillset);
+                    }
+                }
                 Action::NamedExitAll { unit } => self.named_exit_all(unit),
                 Action::MoveCameraTo {
                     waypoint,

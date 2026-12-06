@@ -44,6 +44,7 @@ impl World {
                 recruitable: None,
                 relations: Default::default(),
                 player_relations: Default::default(),
+                state: String::new(),
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -271,6 +272,7 @@ impl World {
                 recruitable: None,
                 relations: Default::default(),
                 player_relations: Default::default(),
+                state: String::new(),
             });
             id
         };

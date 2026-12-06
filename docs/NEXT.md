@@ -1,23 +1,24 @@
-# Next: map borders and named unit orders
+# Next: map border switch, guards and special power countdowns
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
 The installed maps' scripts next most often reach these unported calls:
 MAP_SWITCH_BORDER (`TerrainLogic::setActiveBoundary` rebuilding the partition, shroud
-and radar with the stored fog), NAMED_FACE_WAYPOINT, NAMED_GARRISON_SPECIFIC_BUILDING,
-NAMED_ATTACK_AREA, NAMED_DYING, TEAM_DELETE_LIVING, SCRIPTING_OVERRIDE_HULK_LIFETIME,
-SKIRMISH_PLAYER_IS_OUTSIDE_AREA, EXIT_SPECIFIC_BUILDING, NAMED_SELECTED,
-NAMED_CREATED, NAMED_STOP, NAMED_SET_TOPPLE_DIRECTION, DISABLE/ENABLE_SCORING,
-TEAM_SET_BOOBYTRAPPED, TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED, TEAM_WANDER_IN_PLACE,
-NAMED_TOTALLY_DEAD, PLAYER_SELECT_SKILLSET and TEAM_STATE_IS. Port them beside the
-existing script calls, tracing the original call sites.
+and radar with the stored fog), NAMED_STOP/START_SPECIAL_POWER_COUNTDOWN,
+ADD_TO_MSEC_TIMER, UNIT_IDLE_FOR_FRAMECOUNT, TEAM_IDLE_FOR_FRAMECOUNT,
+TEAM_GUARD_OBJECT, SET_BASE_CONSTRUCTION_SPEED,
+NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH, TEAM_EXIT_ALL_BUILDINGS,
+NAMED_GUARD, SET_DEFAULT_ATTACK_PRIORITY, NAMED_FIRE_SPECIAL_POWER_AT_NAMED,
+SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_PARTIAL, PLAYER_PURCHASE_SCIENCE,
+TEAM_FACE_NAMED and TEAM_GUARD_SUPPLY_CENTER. Port them beside the existing script
+calls, tracing the original call sites.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Missions switch the map's active border and order, select, stop, garrison, face
-  and delete named units and teams as the original does.
+- Missions switch the map's active border, guard, idle and face with named units
+  and teams, and pause or fire their special powers as the original does.
 
 ## First reads
 

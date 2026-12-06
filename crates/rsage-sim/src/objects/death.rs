@@ -156,15 +156,22 @@ impl SlowDeath {
         };
         self.probability.wrapping_add(bonus).max(1)
     }
-    pub fn begin(&self, now: u32, rng: &mut Random) -> State {
-        // Even zero variance consumes an integer draw, as does a one-entry FX list.
-        let sink = self.sink_delay + rng.int(0, self.sink_variance as i32) as u32;
-        let destruction =
-            self.destruction_delay + rng.int(0, self.destruction_variance as i32) as u32;
-        let midpoint = rng.int(
-            (0.35 * destruction as f32) as i32,
-            (0.65 * destruction as f32) as i32,
-        ) as u32;
+    /// `SlowDeathBehavior::beginSlowDeath`'s timers. A HULK under the script's
+    /// hulk lifetime override (`hulk_override`) sinks at once and is gone in a second.
+    pub fn begin(&self, now: u32, rng: &mut Random, hulk_override: bool) -> State {
+        let (sink, midpoint, destruction) = if hulk_override {
+            (1, 30 / 2 + 1, 30 + 1)
+        } else {
+            // Even zero variance consumes an integer draw, as does a one-entry FX list.
+            let sink = self.sink_delay + rng.int(0, self.sink_variance as i32) as u32;
+            let destruction =
+                self.destruction_delay + rng.int(0, self.destruction_variance as i32) as u32;
+            let midpoint = rng.int(
+                (0.35 * destruction as f32) as i32,
+                (0.65 * destruction as f32) as i32,
+            ) as u32;
+            (sink, midpoint, destruction)
+        };
         State {
             sink: now + sink,
             midpoint: now + midpoint,

@@ -1,6 +1,7 @@
 //! `ScoreKeeper`: each player's built, lost, destroyed and captured counts for the
 //! score screen. Its money earned and spent are the construction report's `earned`
-//! and `spent`. See docs/OBJECTS.md#score.
+//! and `spent`. While scripts disable scoring (`GameLogic::enableScoring`) it counts
+//! nothing. See docs/OBJECTS.md#score.
 use super::*;
 
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
@@ -69,6 +70,9 @@ impl World {
     }
     /// `addObjectBuilt` (`add`) and `removeObjectBuilt` for the object's player.
     pub(super) fn score_built(&mut self, id: u32, add: bool) {
+        if self.scoring_disabled {
+            return;
+        }
         let Some(o) = self.object(id) else { return };
         let (player, template) = (o.actor.player, o.template);
         let Some(building) = self.score_class(template, "SCORE_CREATE") else {
@@ -105,7 +109,7 @@ impl World {
     pub(super) fn score_lost_and_destroyed(&mut self, victim: usize, killer: Option<u32>) {
         let v = self.objects[victim].as_ref().unwrap();
         let (id, player, template) = (v.actor.id, v.actor.player, v.template);
-        if self.under_construction_site(id) {
+        if self.scoring_disabled || self.under_construction_site(id) {
             return;
         }
         let Some(building) = self.score_class(template, "SCORE_DESTROY") else {
@@ -144,7 +148,9 @@ impl World {
                 .script_status
                 .unsellable = false;
         }
-        let Some(o) = self.object(id) else { return };
+        let Some(o) = self.object(id).filter(|_| !self.scoring_disabled) else {
+            return;
+        };
         let t = &self.templates[o.template];
         if !t.is_kind_of("STRUCTURE") {
             return;

@@ -723,6 +723,39 @@ The stock maps' other script calls:
   flags. The solo difficulty bonuses and the score screen read those flags only in a
   single-player game, which is not ported yet.
   Evidence: `panel_flags_building_counts_player_hunt_and_kill`.
+- **NAMED_FACE_WAYPOINT, NAMED_ATTACK_AREA, NAMED_STOP and
+  NAMED_GARRISON_SPECIFIC_BUILDING** put the unit on its normal locomotors and then
+  order it to face, attack the area, idle or enter. A building that another player
+  has entered refuses the garrison order. **EXIT_SPECIFIC_BUILDING** evacuates a
+  structure that has an AI and empties the container of one that has none.
+  **TEAM_WANDER_IN_PLACE** sets each member to its wander locomotors and orders it
+  into AI_WANDER_IN_PLACE. **TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED** presses the
+  button for every group member at the named object.
+- **TEAM_DELETE_LIVING** deletes only members that are not effectively dead.
+  **TEAM_SET_STATE** names the team's state, and **TEAM_STATE_IS(_NOT)** tests it
+  (false for a team that does not exist). **NAMED_DYING** is true while the unit
+  exists but is effectively dead. **NAMED_TOTALLY_DEAD** is true once a name that
+  existed has no object. **NAMED_CREATED** tests only that the unit exists, as the
+  original does. **NAMED_SELECTED** looks in the local player's selection.
+  **SKIRMISH_PLAYER_IS_OUTSIDE_AREA** negates the units-in-area test once the player
+  and area exist, and shares its cache.
+- **TEAM_SET_BOOBYTRAPPED** gives each member a new object of the template on the
+  member's team. When the object has a StickyBombUpdate, it sticks to the member:
+  - It lands on the ground at a random point of a box geometry's perimeter, rotated
+    by the member's angle (the center for other shapes).
+  - It booby-traps the member.
+- **SCRIPTING_OVERRIDE_HULK_LIFETIME** sets the time in whole frames; a negative value
+  turns it off. While it is set, a new HULK's LifetimeUpdate lasts exactly that
+  long, and a dying HULK's slow death sinks at once and ends after a second, with
+  no random draws.
+- **NAMED_SET_TOPPLE_DIRECTION** keeps a normalized direction for the name. Trees
+  and toppling structures fall that way; a structure's burst point keeps its
+  original angle. **DISABLE/ENABLE_SCORING** turn the ScoreKeeper's built, lost,
+  destroyed and captured counts off and on; money totals still count.
+  **PLAYER_SELECT_SKILLSET** picks the one-based skill set an AI player spends its
+  points on; a value out of range picks the first.
+  Evidence: `named_orders_team_states_booby_traps_and_overrides` and
+  `source_derived_slow_death_draw_order_and_mux_filters`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
   InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and

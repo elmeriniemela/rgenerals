@@ -3701,6 +3701,33 @@ impl Ai {
         });
         true
     }
+    /// privateWanderInPlace: AI_WANDER_IN_PLACE about where the unit stands.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wander_in_place<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world, id, false, source) || !mobile {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            AI_WANDER_IN_PLACE,
+            |_| {},
+        );
+        true
+    }
     /// privateHunt.
     #[allow(clippy::too_many_arguments)]
     pub fn hunt<W: World>(

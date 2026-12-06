@@ -92,7 +92,8 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
     let s = |i: usize| string(&c.parameters[i], qualify);
     let int = |i: usize| c.parameters[i].int;
     let comparison = |i: usize| Comparison::from_index(int(i));
-    match CONDITIONS[c.kind].value {
+    let name = CONDITIONS[c.kind].value;
+    match name {
         "CONDITION_TRUE" => Condition::True,
         "CAMERA_MOVEMENT_FINISHED" => Condition::CameraMovementFinished,
         "CONDITION_FALSE" => Condition::False,
@@ -336,6 +337,21 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
         "SKIRMISH_PLAYER_HAS_UNITS_IN_AREA" => Condition::PlayerHasUnitsInArea {
             player: s(0),
             area: s(1),
+            outside: false,
+        },
+        "SKIRMISH_PLAYER_IS_OUTSIDE_AREA" => Condition::PlayerHasUnitsInArea {
+            player: s(0),
+            area: s(1),
+            outside: true,
+        },
+        "NAMED_DYING" => Condition::NamedDying { unit: s(0) },
+        "NAMED_TOTALLY_DEAD" => Condition::NamedTotallyDead { unit: s(0) },
+        "NAMED_CREATED" => Condition::NamedCreated { unit: s(0) },
+        "NAMED_SELECTED" => Condition::NamedSelected { unit: s(0) },
+        "TEAM_STATE_IS" | "TEAM_STATE_IS_NOT" => Condition::TeamStateIs {
+            team: s(0),
+            state: s(1),
+            not: name == "TEAM_STATE_IS_NOT",
         },
         "PLAYER_LOST_OBJECT_TYPE" => Condition::PlayerLostObjectType {
             player: s(0),
@@ -735,7 +751,52 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             waypoint: s(1),
         },
-        "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
+        "TEAM_DELETE" | "TEAM_DELETE_LIVING" => Action::TeamDelete {
+            team: s(0),
+            living: name == "TEAM_DELETE_LIVING",
+        },
+        "TEAM_SET_STATE" => Action::TeamSetState {
+            team: s(0),
+            state: s(1),
+        },
+        "NAMED_FACE_WAYPOINT" => Action::NamedFaceWaypoint {
+            unit: s(0),
+            waypoint: s(1),
+        },
+        "NAMED_GARRISON_SPECIFIC_BUILDING" => Action::NamedGarrisonBuilding {
+            unit: s(0),
+            building: s(1),
+        },
+        "NAMED_ATTACK_AREA" => Action::NamedAttackArea {
+            unit: s(0),
+            area: s(1),
+        },
+        "NAMED_STOP" => Action::NamedStop { unit: s(0) },
+        "EXIT_SPECIFIC_BUILDING" => Action::ExitSpecificBuilding { building: s(0) },
+        "SCRIPTING_OVERRIDE_HULK_LIFETIME" => Action::HulkLifetime {
+            seconds: a.parameters[0].real,
+        },
+        "NAMED_SET_TOPPLE_DIRECTION" => Action::NamedToppleDirection {
+            unit: s(0),
+            direction: a.parameters[1].coord.unwrap_or_default(),
+        },
+        "ENABLE_SCORING" | "DISABLE_SCORING" => Action::Scoring {
+            enabled: name == "ENABLE_SCORING",
+        },
+        "TEAM_SET_BOOBYTRAPPED" => Action::TeamSetBoobyTrapped {
+            template: s(0),
+            team: s(1),
+        },
+        "TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED" => Action::TeamUseCommandButtonOnNamed {
+            team: s(0),
+            ability: s(1),
+            target: s(2),
+        },
+        "TEAM_WANDER_IN_PLACE" => Action::TeamWanderInPlace { team: s(0) },
+        "PLAYER_SELECT_SKILLSET" => Action::PlayerSelectSkillset {
+            player: s(0),
+            skillset: int(1),
+        },
         "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
         "MAP_REVEAL_ALL_PERM" => Action::MapRevealAllPermanently { player: s(0) },
         "MAP_REVEAL_ALL" | "MAP_REVEAL_ALL_UNDO_PERM" | "MAP_SHROUD_ALL" => Action::MapEntire {
@@ -1820,6 +1881,27 @@ mod tests {
             "SOUND_REMOVE_ALL_DISABLED",
             "SOUND_REMOVE_TYPE",
             "TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT",
+            "NAMED_FACE_WAYPOINT",
+            "NAMED_GARRISON_SPECIFIC_BUILDING",
+            "NAMED_ATTACK_AREA",
+            "NAMED_DYING",
+            "TEAM_DELETE_LIVING",
+            "SCRIPTING_OVERRIDE_HULK_LIFETIME",
+            "SKIRMISH_PLAYER_IS_OUTSIDE_AREA",
+            "EXIT_SPECIFIC_BUILDING",
+            "NAMED_SELECTED",
+            "NAMED_CREATED",
+            "NAMED_STOP",
+            "NAMED_SET_TOPPLE_DIRECTION",
+            "DISABLE_SCORING",
+            "ENABLE_SCORING",
+            "TEAM_SET_BOOBYTRAPPED",
+            "TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED",
+            "TEAM_WANDER_IN_PLACE",
+            "NAMED_TOTALLY_DEAD",
+            "PLAYER_SELECT_SKILLSET",
+            "TEAM_STATE_IS",
+            "TEAM_SET_STATE",
         ];
         let Some(profile) = profile::local() else {
             return;

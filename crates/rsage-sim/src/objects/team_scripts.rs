@@ -1725,7 +1725,7 @@ impl World {
     }
     /// Team::deleteTeam(FALSE): a player's default team first empties its containers
     /// (removeAllContained), then every member is destroyed.
-    pub(super) fn team_delete(&mut self, engine: &Engine, team: &str) {
+    pub(super) fn team_delete(&mut self, engine: &Engine, team: &str, living: bool) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
         };
@@ -1744,6 +1744,9 @@ impl World {
             }
         }
         for id in self.team_members(instance) {
+            if living && self.object(id).is_some_and(Self::effectively_dead) {
+                continue;
+            }
             self.queue_destroy(id);
         }
     }
@@ -1934,6 +1937,222 @@ impl World {
             },
         );
     }
+    /// doNamedFaceWaypoint: the unit, on its normal locomotors, turns to the waypoint.
+    pub(super) fn named_face_waypoint(&mut self, unit: &str, waypoint: &str) {
+        let Some(at) = self
+            .waypoint_named(waypoint)
+            .map(|w| self.waypoint_location(w))
+        else {
+            return;
+        };
+        if self.unit_named(unit).is_none() {
+            return;
+        }
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.face(view, id, rng, effects, ctx, Err(at), CommandSource::Script)
+            },
+        );
+    }
+    /// doUnitGarrisonSpecificBuilding: a container nobody (as a structure) or the
+    /// unit's own player entered takes the unit in.
+    pub(super) fn named_garrison_building(&mut self, unit: &str, building: &str) {
+        let Some(player) = self.unit_named(unit).map(|o| o.actor.player) else {
+            return;
+        };
+        let Some(target) = self.unit_named(building).map(|o| o.actor.id) else {
+            return;
+        };
+        if self.contain_max(target).is_none() {
+            return;
+        }
+        let o = self.object(target).unwrap();
+        let entered = self.player_who_entered(o);
+        let structure = self.templates[o.template].is_kind_of("STRUCTURE");
+        if !(structure && entered.is_none() || entered == Some(player)) {
+            return;
+        }
+        if let Some(id) = self.script_unit_normal(unit) {
+            self.group_enter(&[id], target);
+        }
+    }
+    /// doNamedAttackArea: the unit attacks whatever enters the area.
+    pub(super) fn named_attack_area(&mut self, current: u32, unit: &str, area: &str) {
+        if self.unit_named(unit).is_none() {
+            return;
+        }
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return;
+        };
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        let o = self.object(id).unwrap();
+        let (mobile, projectile) = (
+            self.is_mobile(o),
+            self.templates[o.template].is_kind_of("PROJECTILE"),
+        );
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.attack_area(view, id, rng, effects, ctx, area, mobile, projectile)
+            },
+        );
+    }
+    /// doNamedStop: aiIdle.
+    pub(super) fn named_stop(&mut self, unit: &str) {
+        let Some(o) = self.unit_named(unit).filter(|o| o.ai.is_some()) else {
+            return;
+        };
+        let (id, projectile) = (
+            o.actor.id,
+            self.templates[o.template].is_kind_of("PROJECTILE"),
+        );
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.idle(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    projectile,
+                    false,
+                    CommandSource::Script,
+                )
+            },
+        );
+    }
+    /// doExitSpecificBuilding: a structure with an AI evacuates; one without empties
+    /// its container.
+    pub(super) fn exit_specific_building(&mut self, building: &str) {
+        let Some(o) = self.unit_named(building) else {
+            return;
+        };
+        if !self.templates[o.template].is_kind_of("STRUCTURE") {
+            return;
+        }
+        let id = o.actor.id;
+        if o.ai.is_some() {
+            self.named_exit_all(building);
+            return;
+        }
+        for rider in self.riders(id) {
+            self.remove_from_contain(id, rider, false);
+        }
+    }
+    /// doTeamWanderInPlace: each member with an AI wanders about where it stands.
+    pub(super) fn team_wander_in_place(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_members(instance) {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            let o = self.objects[index].as_ref().unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let mobile = self.is_mobile(o);
+            if self.mover(index).is_some() {
+                let _ = self.choose_set(index, mob::LOCOMOTORSET_WANDER);
+            }
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.wander_in_place(view, id, rng, effects, ctx, mobile, CommandSource::Script)
+                },
+            );
+        }
+    }
+    /// doTeamSetBoobytrapped: each member gets a new booby trap of the template on
+    /// its own team, stuck at a random point of its box perimeter on the ground
+    /// (GeometryInfo::makeRandomOffsetOnPerimeter; other shapes use the center).
+    pub(super) fn team_set_booby_trapped(&mut self, engine: &Engine, template: &str, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        if self.template_index(template).is_none() {
+            return;
+        }
+        for id in self.team_members(instance) {
+            let Some(o) = self.object(id) else {
+                continue;
+            };
+            let (player, position, kind) = (o.actor.player, o.position, o.template);
+            let team_instance = o.team_instance;
+            let Some(trap) = self.new_payload_object(template, player, [0.0; 3], 0.0) else {
+                continue;
+            };
+            if let Some(t) = team_instance {
+                self.assign_team_instance(trap, t);
+            }
+            let Some(ti) = self.index(trap) else {
+                continue;
+            };
+            let sticky = self.sticky_data(ti).is_some();
+            if !sticky {
+                continue;
+            }
+            let geometry = self.retained.geometries.get(kind).cloned();
+            let (x, y) = match geometry {
+                Some(g) if g.shape == crate::partition::Shape::Box => {
+                    let rng = &mut self.random.logic;
+                    if rng.real(0.0, 1.0) < 0.5 {
+                        let x = rng.real(-g.major, g.major);
+                        let y = if rng.real(0.0, 1.0) < 0.5 {
+                            -g.minor
+                        } else {
+                            g.minor
+                        };
+                        (x, y)
+                    } else {
+                        let y = rng.real(-g.minor, g.minor);
+                        let x = if rng.real(0.0, 1.0) < 0.5 {
+                            -g.major
+                        } else {
+                            g.major
+                        };
+                        (x, y)
+                    }
+                }
+                _ => (0.0, 0.0),
+            };
+            let angle = self.partition_angle(id);
+            let (c, s) = (
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            );
+            let at = [
+                position[0] + x * c - y * s,
+                position[1] + x * s + y * c,
+                0.0,
+            ];
+            self.init_sticky_bomb(trap, id, None, Some(at));
+        }
+    }
+    /// doAffectPlayerSkillset (AIPlayer::selectSkillset): the AI player spends its
+    /// points on the one-based skill set; out of range means the first.
+    pub(super) fn player_select_skillset(&mut self, player: u32, skillset: i32) {
+        if let Some((choice, _)) = self.ai_skills.get_mut(&player) {
+            *choice = Some(
+                usize::try_from(skillset - 1)
+                    .ok()
+                    .filter(|&c| c < 5)
+                    .unwrap_or(0),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2065,6 +2284,25 @@ mod tests {
             },
             ThingTemplate {
                 name: "Rock".into(),
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Trap".into(),
+                kind_of: vec!["BOOBY_TRAP".into()],
+                modules: vec![ModuleSpec {
+                    data: ModuleData::StickyBomb {
+                        tag: "sticky".into(),
+                        data: super::ability::StickyData {
+                            offset_z: 10.0,
+                            weapon: None,
+                        },
+                    },
+                    interfaces: MODULEINTERFACE_UPDATE,
+                    phase: Phase::Initial,
+                    construct: vec![],
+                    created: vec![],
+                    helper: false,
+                }],
                 ..Default::default()
             },
         ];
@@ -2931,6 +3169,235 @@ mod tests {
         assert!(gone(&w, 1) && gone(&w, 3));
     }
 
+    /// Source-derived: ScriptConditions' named-unit, team-state and outside-area
+    /// tests, and ScriptActions' named orders, team states, booby traps, hulk
+    /// lifetime, topple direction, scoring and skill set selection.
+    #[test]
+    fn named_orders_team_states_booby_traps_and_overrides() {
+        use super::super::scripts::Eval;
+        let mut w = world(vec![], &[]);
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        w.terrain = Some(terrain.clone());
+        let water = crate::pathfinding::Water::new(vec![]).unwrap();
+        let grid = crate::pathfinding::GroundGrid::new(terrain, water).unwrap();
+        w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
+        w.retained.move_specs = vec![None; 3].into();
+        let geometry = |shape, major, minor| crate::partition::Geometry {
+            shape,
+            small: true,
+            major,
+            minor,
+        };
+        use crate::partition::Shape;
+        w.enable_partition(
+            40.0,
+            &[
+                geometry(Shape::Sphere, 1.0, 1.0),
+                geometry(Shape::Box, 4.0, 2.0),
+                geometry(Shape::Sphere, 1.0, 1.0),
+            ],
+        )
+        .unwrap();
+        w.named.push(("hero".into(), 1));
+        w.named.push(("rock".into(), 3));
+        w.named.push(("ghost".into(), 99));
+        w.enable_waypoints(vec![Waypoint {
+            position: [5.5, 40.0],
+            name: "north".into(),
+            labels: Default::default(),
+            links: vec![],
+        }]);
+        if let Some(registry) = w.players.as_mut() {
+            Arc::make_mut(registry).players[1].kind = Kind::Human;
+        }
+        w.selections.insert(2, vec![1]);
+        w.set_ai_skill_sets(2, vec![vec![]; 5]);
+        let mut engine = w.scripts.take().unwrap();
+        let mut key = 0;
+        let mut holds = |w: &mut World, engine: &mut Engine, c: Condition| {
+            key += 1;
+            matches!(
+                w.evaluate_condition(engine, 2, ("t", key, 0), &c),
+                Eval::Value(true)
+            )
+        };
+        let unit = |unit: &str| unit.to_string();
+        assert!(holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedCreated { unit: unit("hero") }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedCreated { unit: unit("none") }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedDying { unit: unit("hero") }
+        ));
+        assert!(holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedTotallyDead {
+                unit: unit("ghost")
+            }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedTotallyDead { unit: unit("hero") }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedTotallyDead { unit: unit("none") }
+        ));
+        assert!(holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedSelected { unit: unit("hero") }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedSelected { unit: unit("rock") }
+        ));
+        let outside = |area: &str| Condition::PlayerHasUnitsInArea {
+            player: "ai".into(),
+            area: area.into(),
+            outside: true,
+        };
+        assert!(!holds(&mut w, &mut engine, outside("zone")));
+        assert!(!holds(&mut w, &mut engine, outside("nowhere")));
+        let state = |team: &str, not| Condition::TeamStateIs {
+            team: team.into(),
+            state: "alpha".into(),
+            not,
+        };
+        assert!(!holds(&mut w, &mut engine, state("attackers", false)));
+        let ai_state = |w: &World| w.object(1).unwrap().ai.as_ref().unwrap().state();
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                Action::TeamSetState {
+                    team: "attackers".into(),
+                    state: "alpha".into(),
+                },
+                Action::NamedFaceWaypoint {
+                    unit: unit("hero"),
+                    waypoint: "north".into(),
+                },
+            ],
+        );
+        assert!(holds(&mut w, &mut engine, state("attackers", false)));
+        assert!(!holds(&mut w, &mut engine, state("attackers", true)));
+        assert!(!holds(&mut w, &mut engine, state("reserve", true)));
+        assert_eq!(ai_state(&w), Some(crate::ai::AI_FACE_POSITION));
+        let order = |w: &mut World, engine: &mut Engine, action| {
+            w.execute_actions(engine, 2, &[action]);
+            ai_state(w)
+        };
+        let attack = Action::NamedAttackArea {
+            unit: unit("hero"),
+            area: "zone".into(),
+        };
+        assert_eq!(
+            order(&mut w, &mut engine, attack),
+            Some(crate::ai::AI_ATTACK_AREA)
+        );
+        let stop = Action::NamedStop { unit: unit("hero") };
+        assert_eq!(order(&mut w, &mut engine, stop), Some(crate::ai::AI_IDLE));
+        let wander = Action::TeamWanderInPlace {
+            team: "attackers".into(),
+        };
+        // Without a locomotor the wander's move fails over to its paired state.
+        assert_eq!(
+            order(&mut w, &mut engine, wander),
+            Some(crate::ai::AI_MOVE_AWAY_FROM_REPULSORS)
+        );
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                Action::HulkLifetime { seconds: 2.5 },
+                Action::NamedToppleDirection {
+                    unit: unit("rock"),
+                    direction: [0.0, 2.0, 0.0],
+                },
+                Action::Scoring { enabled: false },
+                Action::PlayerSelectSkillset {
+                    player: "ai".into(),
+                    skillset: 3,
+                },
+                Action::TeamSetBoobyTrapped {
+                    template: "Trap".into(),
+                    team: "attackers".into(),
+                },
+            ],
+        );
+        assert_eq!(w.hulk_lifetime, Some(75));
+        assert_eq!(w.adjust_topple_direction(3, [1.0, 0.0]), [0.0, 1.0]);
+        assert_eq!(w.adjust_topple_direction(1, [1.0, 0.0]), [1.0, 0.0]);
+        assert!(w.scoring_disabled);
+        w.score_built(1, true);
+        assert!(w.scores.is_empty());
+        assert_eq!(w.ai_skills[&2].0, Some(2));
+        // The rock's trap sits on its box's perimeter on the ground; the hero's sphere
+        // puts it at the center, riding the roof.
+        let trap = |target| {
+            w.objects()
+                .find(|o| o.sticky_target == Some(target))
+                .map(|o| (o.position, o.team_instance))
+                .unwrap()
+        };
+        let ([x, y, z], team) = trap(3);
+        let (dx, dy) = ((x - 50.5).abs(), (y - 50.5).abs());
+        assert!(
+            (dx - 4.0).abs() < 1e-4 && dy <= 2.0 + 1e-4
+                || (dy - 2.0).abs() < 1e-4 && dx <= 4.0 + 1e-4
+        );
+        assert_eq!((z, team), (0.0, Some(2)));
+        assert_eq!(trap(1), ([5.5, 5.5, 0.0], Some(2)));
+        assert!(w.object(3).unwrap().booby_trapped && w.object(1).unwrap().booby_trapped);
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                Action::HulkLifetime { seconds: -1.0 },
+                Action::Scoring { enabled: true },
+                Action::PlayerSelectSkillset {
+                    player: "ai".into(),
+                    skillset: 9,
+                },
+                Action::TeamDelete {
+                    team: "attackers".into(),
+                    living: true,
+                },
+            ],
+        );
+        assert_eq!(w.hulk_lifetime, None);
+        assert!(!w.scoring_disabled);
+        assert_eq!(w.ai_skills[&2].0, Some(0));
+        w.step(|_| {});
+        assert!(w.object(1).is_none() && w.object(3).is_none());
+        assert!(holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedTotallyDead { unit: unit("hero") }
+        ));
+        assert!(!holds(
+            &mut w,
+            &mut engine,
+            Condition::NamedCreated { unit: unit("hero") }
+        ));
+    }
+
     #[test]
     fn closest_waypoint_matches_labels_without_case_and_keeps_the_first_tie() {
         let mut w = world(vec![], &[]);
@@ -2981,6 +3448,7 @@ mod tests {
                 vec![Condition::PlayerHasUnitsInArea {
                     player: "<This Player>".into(),
                     area: "zone".into(),
+                    outside: false,
                 }],
                 vec![
                     add(1),

@@ -74,6 +74,24 @@ impl World {
         });
         self.topple(j, [p[0] - q[0], p[1] - q[1]], speed, 0);
     }
+    /// `ScriptEngine::adjustToppleDirection`: a named object with a scripted topple
+    /// direction (NAMED_SET_TOPPLE_DIRECTION) falls that way instead.
+    pub(super) fn adjust_topple_direction(&self, id: u32, direction: [f32; 2]) -> [f32; 2] {
+        let Some((name, _)) = self.named.iter().find(|(_, o)| *o == id) else {
+            return direction;
+        };
+        match self.topple_directions.iter().find(|(n, _)| n == name) {
+            Some((_, [x, y, z])) => {
+                let length = (x * x + y * y + z * z).sqrt();
+                if length > 0.0 {
+                    [x / length, y / length]
+                } else {
+                    [*x, *y]
+                }
+            }
+            None => direction,
+        }
+    }
     /// `Object::topple` (an upright object only) and `applyTopplingForce`.
     pub(super) fn topple(&mut self, index: usize, direction: [f32; 2], speed: f32, options: u32) {
         let Some((slot, data)) = self.topple_data(index) else {
@@ -96,11 +114,12 @@ impl World {
             return;
         }
         let length = rsage_compat::numeric::hypot(direction[0], direction[1]);
-        let mut direction = if length > 0.0 {
+        let direction = if length > 0.0 {
             [direction[0] / length, direction[1] / length]
         } else {
             [0.0, 0.0]
         };
+        let mut direction = self.adjust_topple_direction(id, direction);
         let velocity = speed * data.initial_velocity;
         let current = normalize_angle(self.partition_angle(id));
         let mut topple_angle = normalize_angle(atan2(direction[1], direction[0]));
