@@ -207,6 +207,45 @@ impl World {
             .map(|p| p.id)
     }
     /// getPlayerFromAsciiString.
+    /// The players a vision call affects: the named player, or with none every
+    /// human player. (The original's waypoint calls AND an uninitialized mask with
+    /// the human players' masks; this takes the evident intent.)
+    fn vision_players(&self, current: u32, side: &str) -> Vec<u32> {
+        let named = (!side.is_empty())
+            .then(|| self.script_player(current, side))
+            .flatten();
+        match named {
+            Some(p) => vec![p],
+            None => self.players.as_ref().map_or_default(|r| {
+                r.players
+                    .iter()
+                    .filter(|p| p.kind == crate::players::Kind::Human)
+                    .map(|p| p.id)
+                    .collect()
+            }),
+        }
+    }
+    /// `doNamedMapReveal` / `undoNamedMapReveal`: a lasting look for the reveal's
+    /// player at its waypoint, if both still resolve.
+    fn named_reveal(&mut self, engine: &Engine, current: u32, name: &str, look: bool) {
+        let Some(r) = engine.named_reveals.iter().find(|r| r.name == name) else {
+            return;
+        };
+        let Some(w) = self.waypoint_named(&r.waypoint) else {
+            return;
+        };
+        let Some(player) = self.script_player(current, &r.player) else {
+            return;
+        };
+        let at = self.waypoints[w].position;
+        if let Some(shroud) = self.shroud.as_mut() {
+            if look {
+                shroud.reveal(at, r.radius, &[player]);
+            } else {
+                shroud.undo_reveal(at, r.radius, &[player]);
+            }
+        }
+    }
     fn script_player(&self, current: u32, side: &str) -> Option<u32> {
         let registry = self.players.as_ref()?;
         match side {
@@ -1211,23 +1250,68 @@ impl World {
                 }
                 Action::Camera { request } => engine.push_camera((self.steps(), *request)),
                 Action::MapRevealAllPermanently { player } => {
-                    let named = (!player.is_empty())
-                        .then(|| self.script_player(current, player))
-                        .flatten();
-                    let players: Vec<u32> = match named {
-                        Some(p) => vec![p],
-                        None => self.players.as_ref().map_or_default(|r| {
-                            r.players
-                                .iter()
-                                .filter(|p| p.kind == crate::players::Kind::Human)
-                                .map(|p| p.id)
-                                .collect()
-                        }),
-                    };
+                    let players = self.vision_players(current, player);
                     if let Some(shroud) = self.shroud.as_mut() {
                         for p in players {
                             shroud.reveal_map_permanently(p);
                         }
+                    }
+                }
+                Action::MapEntire { player, change } => {
+                    let players = self.vision_players(current, player);
+                    if let Some(shroud) = self.shroud.as_mut() {
+                        for p in players {
+                            match change {
+                                crate::scripts::MapChange::Reveal => shroud.reveal_map(p),
+                                crate::scripts::MapChange::UndoPermanentReveal => {
+                                    shroud.undo_reveal_map_permanently(p)
+                                }
+                                crate::scripts::MapChange::Shroud => shroud.shroud_map(p),
+                            }
+                        }
+                    }
+                }
+                Action::MapAtWaypoint {
+                    waypoint,
+                    radius,
+                    player,
+                    shroud: cover,
+                } => {
+                    let players = self.vision_players(current, player);
+                    let at = self
+                        .waypoint_named(waypoint)
+                        .map(|w| self.waypoints[w].position);
+                    if let (Some(at), Some(shroud)) = (at, self.shroud.as_mut()) {
+                        if *cover {
+                            shroud.cover_pulse(at, *radius, &players);
+                        } else {
+                            // A quick look, so a radar jammer still works.
+                            shroud.reveal(at, *radius, &players);
+                            shroud.undo_reveal(at, *radius, &players);
+                        }
+                    }
+                }
+                Action::MapRevealNamed {
+                    waypoint,
+                    radius,
+                    player,
+                    name,
+                } => {
+                    // createNamedMapReveal keeps an existing reveal of the name.
+                    if !engine.named_reveals.iter().any(|r| r.name == *name) {
+                        engine.named_reveals.push(crate::scripts::NamedReveal {
+                            name: name.clone(),
+                            waypoint: waypoint.clone(),
+                            radius: *radius,
+                            player: player.clone(),
+                        });
+                    }
+                    self.named_reveal(engine, current, name, true);
+                }
+                Action::MapUndoRevealNamed { name } => {
+                    self.named_reveal(engine, current, name, false);
+                    if let Some(i) = engine.named_reveals.iter().position(|r| r.name == *name) {
+                        engine.named_reveals.remove(i);
                     }
                 }
                 Action::CreateReinforcementTeam { team, waypoint } => {

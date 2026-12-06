@@ -22,6 +22,10 @@ fn script(name: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Scrip
     }
 }
 fn world() -> World {
+    world_on(None)
+}
+/// The synthetic world, on a flat 120 x 120 cell map when `terrain` is given.
+fn world_on(terrain: Option<std::sync::Arc<rsage_sim::terrain::Terrain>>) -> World {
     let player = |id, name: &str, default_team| Player {
         id,
         name: name.into(),
@@ -67,6 +71,10 @@ fn world() -> World {
             players: vec![player(1000, "", 0), player(1, "player0", 1)],
             teams: vec![team("team", 1000), team("teamplayer0", 1)],
         }),
+        terrain: terrain.as_ref().map(|_| rsage_sim::objects::TerrainSetup {
+            map: "synthetic.map".into(),
+            active_boundary: 0,
+        }),
         ..Default::default()
     };
     let rock = ThingTemplate {
@@ -89,7 +97,7 @@ fn world() -> World {
         }],
         ..Default::default()
     };
-    World::new(&s, vec![rock].into(), "synthetic").unwrap()
+    World::with_terrain(&s, vec![rock].into(), "synthetic", terrain).unwrap()
 }
 fn counter(e: &Engine, name: &str) -> i32 {
     e.counters
@@ -744,4 +752,154 @@ fn camera_freeze_holds_time_during_a_scripted_move() {
     let engine = w.script_engine().unwrap();
     assert!(engine.motion.finished() && !engine.motion.freeze);
     assert!(matches!(engine.camera[0].1, CameraRequest::MoveTo { .. }));
+}
+
+/// Source-derived ScriptActions map vision calls over PartitionManager's shroud: a
+/// waypoint reveal is a quick look that leaves fog, a named permanent reveal keeps
+/// its looker until its undo (redefining the name only looks again), a waypoint
+/// shroud pulse shrouds unlooked cells, and MAP_REVEAL_ALL fogs every shrouded
+/// cell. Synthetic local integration keeps the named reveal on save.
+#[test]
+fn map_vision_actions_reveal_and_shroud_cells() {
+    use rsage_sim::{
+        scripts::{MapChange, NamedReveal},
+        shroud::Status,
+        triggers::Waypoint,
+    };
+    let terrain = std::sync::Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0u8; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let mut w = world_on(Some(terrain));
+    let unit = rsage_sim::partition::Geometry {
+        shape: rsage_sim::partition::Shape::Cylinder,
+        small: true,
+        major: 7.0,
+        minor: 7.0,
+    };
+    w.enable_partition(40.0, &[unit]).unwrap();
+    w.enable_shroud(vec![(0.0, 0.0)], 30, &[]).unwrap();
+    let waypoint = |name: &str, position| Waypoint {
+        name: name.into(),
+        position,
+        links: vec![],
+        labels: Default::default(),
+    };
+    w.enable_waypoints(vec![
+        waypoint("look", [600.0, 600.0]),
+        waypoint("far", [1000.0, 1000.0]),
+    ]);
+    let player = || "player0".to_string();
+    let mut first = script(
+        "first",
+        vec![Condition::True],
+        vec![
+            Action::MapAtWaypoint {
+                waypoint: "look".into(),
+                radius: 100.0,
+                player: player(),
+                shroud: false,
+            },
+            Action::MapRevealNamed {
+                waypoint: "far".into(),
+                radius: 100.0,
+                player: player(),
+                name: "base".into(),
+            },
+            Action::MapRevealNamed {
+                waypoint: "look".into(),
+                radius: 100.0,
+                player: player(),
+                name: "base".into(),
+            },
+            Action::SetTimer {
+                counter: "next".into(),
+                frames: 1,
+            },
+        ],
+    );
+    first.one_shot = true;
+    let mut second = script(
+        "second",
+        vec![Condition::TimerExpired {
+            counter: "next".into(),
+        }],
+        vec![
+            Action::MapAtWaypoint {
+                waypoint: "far".into(),
+                radius: 100.0,
+                player: player(),
+                shroud: true,
+            },
+            Action::MapAtWaypoint {
+                waypoint: "look".into(),
+                radius: 100.0,
+                player: player(),
+                shroud: true,
+            },
+            Action::MapUndoRevealNamed {
+                name: "base".into(),
+            },
+            Action::SetTimer {
+                counter: "last".into(),
+                frames: 1,
+            },
+        ],
+    );
+    second.one_shot = true;
+    let mut last = script(
+        "last",
+        vec![Condition::TimerExpired {
+            counter: "last".into(),
+        }],
+        vec![Action::MapEntire {
+            player: player(),
+            change: MapChange::Reveal,
+        }],
+    );
+    last.one_shot = true;
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![first, second, last],
+        groups: vec![],
+    }])
+    .unwrap();
+    let status = |w: &World, at| w.shroud_status(1, at).unwrap();
+    w.step(|_| {});
+    assert_eq!(status(&w, [600.0, 600.0]), Status::Fogged);
+    assert_eq!(status(&w, [1000.0, 1000.0]), Status::Clear);
+    assert_eq!(status(&w, [200.0, 1000.0]), Status::Shrouded);
+    assert_eq!(
+        w.script_engine().unwrap().named_reveals,
+        [NamedReveal {
+            name: "base".into(),
+            waypoint: "far".into(),
+            radius: 100.0,
+            player: player(),
+        }]
+    );
+    let mut w = w.restore(&w.save()).unwrap();
+    assert_eq!(w.script_engine().unwrap().named_reveals.len(), 1);
+    while status(&w, [600.0, 600.0]) != Status::Shrouded {
+        assert!(w.tick() < 5);
+        w.step(|_| {});
+    }
+    // The ignored redefinition still looked again (doNamedMapReveal), so the one
+    // undo leaves a looker and the pulse cannot shroud the looked-at cells.
+    assert_eq!(status(&w, [1000.0, 1000.0]), Status::Clear);
+    assert!(w.script_engine().unwrap().named_reveals.is_empty());
+    while status(&w, [200.0, 1000.0]) == Status::Shrouded {
+        assert!(w.tick() < 8);
+        w.step(|_| {});
+    }
+    assert_eq!(status(&w, [600.0, 600.0]), Status::Fogged);
 }

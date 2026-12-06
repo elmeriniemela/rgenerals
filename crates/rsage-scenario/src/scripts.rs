@@ -4,8 +4,8 @@
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
 use rsage_sim::scripts::{
-    Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, Outcome, Script,
-    Setting, UiRequest,
+    Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, MapChange, Outcome,
+    Script, Setting, UiRequest,
 };
 
 /// Scripts.h THIS_TEAM.
@@ -350,6 +350,27 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_DELETE" => Action::TeamDelete { team: s(0) },
         "NAMED_EXIT_ALL" => Action::NamedExitAll { unit: s(0) },
         "MAP_REVEAL_ALL_PERM" => Action::MapRevealAllPermanently { player: s(0) },
+        "MAP_REVEAL_ALL" | "MAP_REVEAL_ALL_UNDO_PERM" | "MAP_SHROUD_ALL" => Action::MapEntire {
+            player: s(0),
+            change: match name {
+                "MAP_REVEAL_ALL" => MapChange::Reveal,
+                "MAP_REVEAL_ALL_UNDO_PERM" => MapChange::UndoPermanentReveal,
+                _ => MapChange::Shroud,
+            },
+        },
+        "MAP_REVEAL_AT_WAYPOINT" | "MAP_SHROUD_AT_WAYPOINT" => Action::MapAtWaypoint {
+            waypoint: s(0),
+            radius: a.parameters[1].real,
+            player: s(2),
+            shroud: name == "MAP_SHROUD_AT_WAYPOINT",
+        },
+        "MAP_REVEAL_PERMANENTLY_AT_WAYPOINT" => Action::MapRevealNamed {
+            waypoint: s(0),
+            radius: a.parameters[1].real,
+            player: s(2),
+            name: s(3),
+        },
+        "MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT" => Action::MapUndoRevealNamed { name: s(0) },
         "CAMERA_FOLLOW_NAMED" => Action::CameraLock {
             unit: s(0),
             snap: a.parameters.get(1).is_some_and(|p| p.int != 0),
@@ -1111,9 +1132,9 @@ mod tests {
     }
 
     /// Local integration: inventory both branches of stock map scripts, including
-    /// grouped and inactive calls, and decode paths, modifiers and locks headlessly.
+    /// grouped and inactive calls, and decode camera and map vision calls headlessly.
     #[test]
-    fn installed_map_camera_actions_decode_with_explicit_boundaries() {
+    fn installed_map_camera_and_vision_actions_decode_with_explicit_boundaries() {
         use rsage_assets::{map, profile, vfs::VirtualFileSystem};
         let Some(profile) = profile::local() else {
             return;
@@ -1148,7 +1169,8 @@ mod tests {
                     }
                     for call in script.actions.iter().chain(&script.false_actions) {
                         let name = ACTIONS[call.kind].value;
-                        if !name.contains("CAMERA") {
+                        let vision = name.starts_with("MAP_") && name != "MAP_SWITCH_BORDER";
+                        if !name.contains("CAMERA") && !vision {
                             continue;
                         }
                         *counts.entry(name.into()).or_default() += 1;
@@ -1185,7 +1207,8 @@ mod tests {
                                 | "CAMERA_MOTION_BLUR_JUMP"
                                 | "CAMERA_MOTION_BLUR_END_FOLLOW"
                                 | "CAMERA_MOD_FREEZE_TIME"
-                        ) {
+                        ) || vision
+                        {
                             assert!(
                                 !matches!(decoded, Action::NoOp | Action::Unported { .. }),
                                 "{name}: {}",
@@ -1214,15 +1237,90 @@ mod tests {
             "CAMERA_MOTION_BLUR_JUMP",
             "CAMERA_MOTION_BLUR_END_FOLLOW",
             "CAMERA_MOD_FREEZE_TIME",
+            "MAP_REVEAL_AT_WAYPOINT",
+            "MAP_REVEAL_PERMANENTLY_AT_WAYPOINT",
+            "MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT",
+            "MAP_REVEAL_ALL",
+            "MAP_SHROUD_ALL",
         ] {
             assert!(
                 !boundaries.contains_key(name),
                 "stock action unported: {name}"
             );
         }
-        println!("{maps} stock maps; camera calls: {counts:?}; boundaries: {boundaries:?}");
+        for name in [
+            "MAP_REVEAL_AT_WAYPOINT",
+            "MAP_REVEAL_PERMANENTLY_AT_WAYPOINT",
+        ] {
+            assert!(counts.contains_key(name), "{name}");
+        }
+        println!(
+            "{maps} stock maps; camera and vision calls: {counts:?}; boundaries: {boundaries:?}"
+        );
         assert!(counts.contains_key("CAMERA_MOVEMENT_FINISHED"));
         assert!(boundaries.is_empty(), "{boundaries:?}");
+    }
+    /// Source-derived: ScriptActions' map vision calls keep their waypoint, real
+    /// radius, side and reveal name (doRevealMapAtWaypoint and friends).
+    #[test]
+    fn map_vision_actions_keep_their_parameters() {
+        let text = parameter;
+        let mut radius = parameter("REAL", "");
+        radius.real = 150.0;
+        let call = |name: &str, parameters: Vec<Parameter>| Call {
+            kind: index(ACTIONS, name),
+            parameters,
+            invalid: false,
+        };
+        let at = |name: &str| {
+            call(
+                name,
+                vec![
+                    text("WAYPOINT", "Look"),
+                    radius.clone(),
+                    text("SIDE", "Player_1"),
+                ],
+            )
+        };
+        assert_eq!(
+            action(&at("MAP_SHROUD_AT_WAYPOINT"), None),
+            Action::MapAtWaypoint {
+                waypoint: "Look".into(),
+                radius: 150.0,
+                player: "Player_1".into(),
+                shroud: true,
+            }
+        );
+        let mut named = at("MAP_REVEAL_PERMANENTLY_AT_WAYPOINT");
+        named.parameters.push(text("REVEALNAME", "Base"));
+        assert_eq!(
+            action(&named, None),
+            Action::MapRevealNamed {
+                waypoint: "Look".into(),
+                radius: 150.0,
+                player: "Player_1".into(),
+                name: "Base".into(),
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT",
+                    vec![text("REVEALNAME", "Base")]
+                ),
+                None
+            ),
+            Action::MapUndoRevealNamed {
+                name: "Base".into()
+            }
+        );
+        assert_eq!(
+            action(&call("MAP_SHROUD_ALL", vec![text("SIDE", "")]), None),
+            Action::MapEntire {
+                player: String::new(),
+                change: MapChange::Shroud,
+            }
+        );
     }
     /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
     /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).

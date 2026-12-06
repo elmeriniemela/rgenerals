@@ -306,8 +306,19 @@ without a transport makes a new instance. Its units line up from the
 teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
 row of two radii per unit line. The team activates and, from an origin elsewhere,
 group-moves to the destination. Transports and team-starts-full report boundaries.
-MAP_REVEAL_ALL_PERM reveals the map permanently for the named player, else for every
-human player. The named-unit orders choose
+The map vision calls work on the [shroud](PARTITION.md#shroud-and-fog) for the named
+player, else for every human player (the original ANDs an uninitialized mask with
+the human masks; this takes the evident intent). MAP_REVEAL_ALL_PERM adds a lasting
+looker to every cell; MAP_REVEAL_ALL_UNDO_PERM runs the pending undos and removes one;
+MAP_REVEAL_ALL looks and releases (shroud to fog); MAP_SHROUD_ALL runs the pending
+undos and pulses a shrouder over every cell, so unlooked cells shroud again.
+MAP_REVEAL_AT_WAYPOINT is a quick look (`doShroudReveal` then `undoShroudReveal`) and
+MAP_SHROUD_AT_WAYPOINT a `doShroudCover`/`undoShroudCover` pulse at the waypoint.
+MAP_REVEAL_PERMANENTLY_AT_WAYPOINT creates a saved named reveal (a name in use keeps
+its first definition) and looks for its player; MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT
+removes that look and the name. A redefinition still looks again, so one undo then
+leaves a looker, as in the original. MAP_SWITCH_BORDER is not ported. Evidence:
+`scripts::map_vision_actions_reveal_and_shroud_cells`. The named-unit orders choose
 LOCOMOTORSET_NORMAL first, and all of them come from CMD_FROM_SCRIPT. Local
 integration: `skirmish::shell_map_keeps_its_sides_teams_and_scripts` (ShellMapMD).
 

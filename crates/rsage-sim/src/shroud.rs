@@ -124,7 +124,35 @@ impl Shroud {
             l[0] += 1;
         }
     }
+    /// `addShrouder`: more active shroud, and an unlooked fogged cell shrouds again.
+    fn add_shrouder(&mut self, player: u32, i: usize) {
+        let l = &mut self.cells(player)[i];
+        l[1] += 1;
+        if l[0] == 0 {
+            l[0] = 1;
+        }
+    }
+    /// `removeShrouder`: less active shroud, which never changes what shows.
+    fn remove_shrouder(&mut self, player: u32, i: usize) {
+        self.cells(player)[i][1] -= 1;
+    }
     fn draw(&mut self, center: [f32; 2], radius: f32, players: &[u32], add: bool) {
+        self.draw_with(center, radius, players, |s, player, i| {
+            if add {
+                s.add_looker(player, i);
+            } else {
+                s.remove_looker(player, i);
+            }
+        });
+    }
+    /// A DiscreteCircle of cells at least one cell in radius, for each player.
+    fn draw_with(
+        &mut self,
+        center: [f32; 2],
+        radius: f32,
+        players: &[u32],
+        mut each: impl FnMut(&mut Self, u32, usize),
+    ) {
         let c = self.to_cell(center);
         let r = self.to_cell_dist(radius).max(1);
         for (x1, x2, y) in circle(c[0], c[1], r) {
@@ -133,12 +161,7 @@ impl Shroud {
             }
             for &player in players {
                 for x in x1.max(0)..=x2.min(self.counts[0] - 1) {
-                    let i = (y * self.counts[0] + x) as usize;
-                    if add {
-                        self.add_looker(player, i);
-                    } else {
-                        self.remove_looker(player, i);
-                    }
+                    each(self, player, (y * self.counts[0] + x) as usize);
                 }
             }
         }
@@ -146,6 +169,16 @@ impl Shroud {
     /// `doShroudReveal`.
     pub fn reveal(&mut self, center: [f32; 2], radius: f32, players: &[u32]) {
         self.draw(center, radius, players, true);
+    }
+    /// `undoShroudReveal`.
+    pub fn undo_reveal(&mut self, center: [f32; 2], radius: f32, players: &[u32]) {
+        self.draw(center, radius, players, false);
+    }
+    /// `doShroudCover` then `undoShroudCover` (MAP_SHROUD_AT_WAYPOINT): unlooked cells
+    /// return to shroud.
+    pub fn cover_pulse(&mut self, center: [f32; 2], radius: f32, players: &[u32]) {
+        self.draw_with(center, radius, players, Self::add_shrouder);
+        self.draw_with(center, radius, players, Self::remove_shrouder);
     }
     /// `queueUndoShroudReveal`: undone UnlookPersistDuration frames later.
     pub fn queue_undo(&mut self, center: [f32; 2], radius: f32, players: Vec<u32>, now: u32) {
@@ -161,6 +194,29 @@ impl Shroud {
         while self.pending.front().is_some_and(|s| s.expires < now) {
             let s = self.pending.pop_front().unwrap();
             self.draw(s.center, s.radius, &s.players, false);
+        }
+    }
+    /// `processEntirePendingUndoShroudRevealQueue`.
+    pub fn process_all(&mut self) {
+        self.process(u32::MAX);
+    }
+    /// `undoRevealMapForPlayerPermanently`: the pending undos first, then a looker
+    /// off every cell (without a prior permanent reveal, owned sight can shroud).
+    pub fn undo_reveal_map_permanently(&mut self, player: u32) {
+        self.process_all();
+        let n = self.cells(player).len();
+        for i in 0..n {
+            self.remove_looker(player, i);
+        }
+    }
+    /// `shroudMapForPlayer`: the pending undos first, then a pulse of shroud on every
+    /// cell, so whatever no one is looking at becomes shrouded again.
+    pub fn shroud_map(&mut self, player: u32) {
+        self.process_all();
+        let n = self.cells(player).len();
+        for i in 0..n {
+            self.add_shrouder(player, i);
+            self.remove_shrouder(player, i);
         }
     }
     /// `revealMapForPlayer`: every cell looked at and released (passive shroud to fog).
@@ -220,5 +276,31 @@ mod tests {
     fn discrete_circle_radius_one() {
         let rows: Vec<i32> = circle(5, 5, 1).iter().map(|l| l.2).collect();
         assert_eq!(rows, vec![6, 4, 5]);
+    }
+
+    /// Source-derived PartitionCell: a reveal pulse explores cells as fog, a shroud
+    /// pulse returns unlooked cells to shroud but leaves looked ones clear, the
+    /// permanent reveal's undo releases its lookers, and shrouding the map first
+    /// processes every pending undo.
+    #[test]
+    fn script_reveal_and_shroud_pulses() {
+        let mut s = Shroud::new([8, 8], [0.0, 0.0], 0.1, 30);
+        let at = [35.0, 35.0];
+        s.reveal(at, 10.0, &[1]);
+        s.undo_reveal(at, 10.0, &[1]);
+        assert_eq!(s.status(1, [3, 3]), Status::Fogged);
+        assert_eq!(s.status(1, [7, 7]), Status::Shrouded);
+        s.reveal([75.0, 75.0], 5.0, &[1]);
+        s.cover_pulse(at, 50.0, &[1]);
+        assert_eq!(s.status(1, [3, 3]), Status::Shrouded);
+        assert_eq!(s.status(1, [7, 7]), Status::Clear);
+        s.reveal_map_permanently(2);
+        assert_eq!(s.status(2, [0, 0]), Status::Clear);
+        s.undo_reveal_map_permanently(2);
+        assert_eq!(s.status(2, [0, 0]), Status::Fogged);
+        // The look at [7, 7] ends through the queue before the shroud pulse.
+        s.queue_undo([75.0, 75.0], 5.0, vec![1], 0);
+        s.shroud_map(1);
+        assert_eq!(s.status(1, [7, 7]), Status::Shrouded);
     }
 }

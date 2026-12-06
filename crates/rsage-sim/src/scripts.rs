@@ -620,6 +620,33 @@ pub enum Action {
     MapRevealAllPermanently {
         player: String,
     },
+    /// MAP_REVEAL_ALL / MAP_REVEAL_ALL_UNDO_PERM / MAP_SHROUD_ALL
+    /// (`doRevealMapEntire`, `doRevealMapEntirePermanently(FALSE)`,
+    /// `doShroudMapEntire`), for the named or every human player.
+    MapEntire {
+        player: String,
+        change: MapChange,
+    },
+    /// MAP_REVEAL_AT_WAYPOINT / MAP_SHROUD_AT_WAYPOINT (`doRevealMapAtWaypoint`,
+    /// `doShroudMapAtWaypoint`): a quick look or a dollop of shroud.
+    MapAtWaypoint {
+        waypoint: String,
+        radius: f32,
+        player: String,
+        shroud: bool,
+    },
+    /// MAP_REVEAL_PERMANENTLY_AT_WAYPOINT (`createNamedMapReveal`, `doNamedMapReveal`).
+    MapRevealNamed {
+        waypoint: String,
+        radius: f32,
+        player: String,
+        name: String,
+    },
+    /// MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT (`undoNamedMapReveal`,
+    /// `removeNamedMapReveal`).
+    MapUndoRevealNamed {
+        name: String,
+    },
     /// NAMED_EXIT_ALL (doNamedExitAll): aiEvacuate.
     NamedExitAll {
         unit: String,
@@ -880,6 +907,9 @@ pub struct Engine {
     /// The CAMERA_FADE_* screen fade (`m_fade`), while it lasts.
     #[serde(default)]
     pub fade: Option<Fade>,
+    /// `m_namedReveals`, in creation order.
+    #[serde(default)]
+    pub named_reveals: Vec<NamedReveal>,
     /// `m_freezeByScript` (FREEZE_TIME).
     #[serde(default)]
     pub freeze_by_script: bool,
@@ -1146,6 +1176,25 @@ impl CameraMotion {
                 && self.zoom.is_none()
                 && self.pitch.is_none())
     }
+}
+
+/// The whole-map vision script calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapChange {
+    /// `revealMapForPlayer`.
+    Reveal,
+    /// `undoRevealMapForPlayerPermanently`.
+    UndoPermanentReveal,
+    /// `shroudMapForPlayer`.
+    Shroud,
+}
+/// One `NamedReveal` (`m_namedReveals`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamedReveal {
+    pub name: String,
+    pub waypoint: String,
+    pub radius: f32,
+    pub player: String,
 }
 
 /// A script's camera request (ScriptActions to TheTacticalView).
