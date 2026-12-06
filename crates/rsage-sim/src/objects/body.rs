@@ -70,6 +70,43 @@ impl World {
             self.objects[index].as_mut().unwrap().script_status = status;
         }
     }
+    /// ScriptActions::changeObjectPanelFlagForSingleObject: one of
+    /// TheObjectFlagsNames. Enabled and Powered set DISABLED_SCRIPT_DISABLED and
+    /// _UNDERPOWERED, with onDisabledEdge when the object's disabledness changes;
+    /// Indestructible holds only on an ActiveBody; AI Recruitable needs an AI.
+    pub(super) fn object_panel_flag(&mut self, id: u32, flag: &str, on: bool) {
+        let Some(index) = self.index(id) else {
+            return;
+        };
+        let now = self.tick;
+        let was = self.objects[index].as_ref().unwrap().disabled(now);
+        let o = self.objects[index].as_mut().unwrap();
+        match flag {
+            "Enabled" => o.script_status.disabled = !on,
+            "Powered" => o.script_status.unpowered = !on,
+            "Indestructible" => {
+                o.indestructible = on
+                    && o.modules
+                        .iter()
+                        .any(|m| matches!(m, ModuleData::ActiveBody { .. }));
+                self.mirror_indestructible(index);
+            }
+            "Unsellable" => o.script_status.unsellable = on,
+            "Selectable" => o.selectable = on,
+            "AI Recruitable" => {
+                if o.ai.is_some() {
+                    o.unrecruitable = !on;
+                }
+            }
+            "Player Targetable" => o.script_status.targetable = on,
+            _ => {}
+        }
+        let is = self.objects[index].as_ref().unwrap().disabled(now);
+        if was != is {
+            self.disabled_power_edge(index, is);
+            self.spy_vision_disabled_edge(index, is);
+        }
+    }
     /// `setInitialHealth` on a live object (an OCL creation's MinHealth/MaxHealth).
     pub(super) fn apply_initial_health(&mut self, index: usize, percent: i32) {
         let o = self.objects[index].as_ref().unwrap();

@@ -42,6 +42,8 @@ pub struct Timer {
     /// `m_hiddenByScience`: the power's RequiredScience was missing when it was added,
     /// and nothing clears it (as the original's comment admits).
     pub hidden: bool,
+    /// `m_hiddenByScript` (NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY).
+    pub script_hidden: bool,
     /// `m_timestamp` (-1 before the first draw) and `m_ready`.
     timestamp: i64,
     ready: bool,
@@ -451,6 +453,11 @@ impl InGameUi {
                         milliseconds,
                     } => self.military_subtitle(bar, label, *milliseconds, frame),
                     UiRequest::Message { label } => self.message(bar, label, frame),
+                    UiRequest::SuperweaponHidden { object, hidden } => {
+                        for t in self.timers.iter_mut().filter(|t| t.id == *object) {
+                            t.script_hidden = *hidden;
+                        }
+                    }
                     // popupMessage: x and y clamped to percent, the width to 50.
                     UiRequest::Popup {
                         label,
@@ -610,6 +617,7 @@ impl InGameUi {
                     power: power.to_owned(),
                     id: o.actor.id,
                     hidden: core.special_power_locked(o.actor.player, power),
+                    script_hidden: false,
                     timestamp: -1,
                     ready: false,
                     bold: false,
@@ -646,7 +654,10 @@ impl InGameUi {
         let mut shared_done: Option<(u32, String)> = None;
         for i in order {
             let t = &self.timers[i];
-            if t.hidden || shared_done.as_ref() == Some(&(t.player, t.power.clone())) {
+            if t.hidden
+                || t.script_hidden
+                || shared_done.as_ref() == Some(&(t.player, t.power.clone()))
+            {
                 continue;
             }
             let sites = core.construction_report().map(|r| &r.sites);

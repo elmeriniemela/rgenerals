@@ -694,6 +694,35 @@ The stock maps' other script calls:
   as in the original. Not ported: vision changes from crates, and statuses that no
   stock script tests.
   Evidence: `unit_sequences_sightings_statuses_ownership_and_stealth`.
+- **UNIT_AFFECT_OBJECT_PANEL_FLAGS and TEAM_AFFECT_OBJECT_PANEL_FLAGS** set one of
+  the object panel flags:
+  - Enabled and Powered: the script disabled and underpowered states, with the power
+    and spy vision edges when the object's disabledness changes.
+  - Indestructible: only on an ActiveBody.
+  - Unsellable, Selectable and Player Targetable.
+  - AI Recruitable: only on a unit with an AI; team recruitment skips such units.
+- **PLAYER_HUNT** sends every team member hunting except dozers, harvesters and
+  IGNORES_SELECT_ALL units. The player's hunt states then never finish. When a unit
+  finds no victim with its attack priority set, it searches again without the set.
+  **PLAYER_KILL** runs `Player::killPlayer`: containers empty, the objects die
+  (tech buildings turn neutral), OCLs stop spawning and the money is withdrawn.
+- **NAMED_SET_ATTITUDE** sets the unit's AI attitude. **PLAYER_AFFECT_RECEIVING_EXPERIENCE**
+  scales the player's later skill points by the modifier, rounded up.
+  **PLAYER_HAS_N_OR_FEWER_BUILDINGS** counts the player's STRUCTURE team members, and
+  the FACTION form counts only those that are also MP_COUNT_FOR_VICTORY.
+- **TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT** presses the button for every group
+  member at the waypoint.
+- **NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY** hide or show the unit's existing
+  superweapon timers. **SET_FPS_LIMIT** sets the logic frame rate the client runs;
+  0 restores the lobby's. **SOUND_ENABLE_ALL** clears every volume override.
+  **SOUND_REMOVE_TYPE** stops the playing events of a name, and
+  **SOUND_REMOVE_ALL_DISABLED** stops those at a volume of 0.
+- The viewer draws the whole terrain and culls models by their bounding spheres, so
+  **OVERSIZE_TERRAIN** and **RESIZE_VIEW_GUARDBAND** have nothing to widen.
+- **OBJECT_ALLOW_BONUSES** and **PLAYER_EXCLUDE_FROM_SCORE_SCREEN** keep their
+  flags. The solo difficulty bonuses and the score screen read those flags only in a
+  single-player game, which is not ported yet.
+  Evidence: `panel_flags_building_counts_player_hunt_and_kill`.
 - **SHOW_MILITARY_CAPTION, DISPLAY_TEXT and INGAME_POPUP_MESSAGE** queue their
   InGameUI calls for the client ([VIEWER](VIEWER.md#stock-interface)).
   **DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, their HIDE actions and

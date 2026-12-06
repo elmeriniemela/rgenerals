@@ -2,7 +2,7 @@
 //! the world: a condition this subset does not port stops that script for the frame
 //! (neither branch runs) and is reported; an unported action is reported and skipped.
 use super::*;
-use crate::scripts::{Action, Condition, Engine, List, NamedAreaTest};
+use crate::scripts::{Action, Condition, Engine, List, NamedAreaTest, UiRequest};
 
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
@@ -705,6 +705,24 @@ impl World {
                 }
                 _ => false,
             },
+            Condition::PlayerFewBuildings {
+                player: side,
+                count,
+                faction,
+            } => player(side).is_some_and(|p| {
+                let n = this
+                    .objects()
+                    .filter(|o| {
+                        let t = &this.templates[o.template];
+                        o.team
+                            .zip(registry)
+                            .is_some_and(|(t, r)| r.teams[t].owner == p)
+                            && t.is_kind_of("STRUCTURE")
+                            && (!*faction || t.is_kind_of("MP_COUNT_FOR_VICTORY"))
+                    })
+                    .count() as i32;
+                *count >= n
+            }),
             Condition::NamedHasStatus { unit, status } => this
                 .unit_named(unit)
                 .is_some_and(|o| this.has_status(o, *status)),
@@ -1970,6 +1988,73 @@ impl World {
                         }
                     }
                 }
+                Action::ExcludeFromScoreScreen { player: side } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.unlisted_players.insert(p);
+                    }
+                }
+                Action::ObjectPanelFlag {
+                    target,
+                    team,
+                    flag,
+                    on,
+                } => {
+                    let ids = if *team {
+                        self.script_team(engine, target)
+                            .map_or(vec![], |i| self.team_members(i))
+                    } else {
+                        self.unit_named(target).map_or(vec![], |o| vec![o.actor.id])
+                    };
+                    for id in ids {
+                        self.object_panel_flag(id, flag, *on);
+                    }
+                }
+                // friend_applyDifficultyBonusesForObject changes nothing outside a
+                // single-player game, so only the flag for new objects remains.
+                Action::AllowBonuses { on } => engine.no_difficulty_bonus = !*on,
+                Action::SkillPointsModifier {
+                    player: side,
+                    modifier,
+                } => {
+                    if let Some(p) = self.script_player(current, side)
+                        && let Some(rank) = self.ranks.get_mut(&p)
+                    {
+                        rank.skill_modifier = Some(*modifier);
+                    }
+                }
+                Action::NamedSetAttitude { unit, attitude } => {
+                    let id = self.unit_named(unit).map(|o| o.actor.id);
+                    if let Some(index) = id.and_then(|id| self.index(id))
+                        && let Some(ai) = self.objects[index].as_mut().unwrap().ai.as_mut()
+                    {
+                        ai.set_attitude(*attitude as i8);
+                    }
+                }
+                Action::PlayerHunt { player: side } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.player_hunt(p);
+                    }
+                }
+                Action::PlayerKill { player: side } => {
+                    if let Some(p) = self.script_player(current, side) {
+                        self.kill_player(p);
+                    }
+                }
+                Action::NamedSpecialPowerDisplay { unit, show } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        let request = UiRequest::SuperweaponHidden {
+                            object: id,
+                            hidden: !*show,
+                        };
+                        engine.ui.push((self.tick, request));
+                    }
+                }
+                Action::AudioRemove { event } => engine.audio_removals.push(event.clone()),
+                Action::TeamUseCommandButtonAtWaypoint {
+                    team,
+                    ability,
+                    waypoint,
+                } => self.team_use_command_button_at_waypoint(engine, team, ability, waypoint),
                 Action::UnitSequentialScript {
                     unit,
                     script,

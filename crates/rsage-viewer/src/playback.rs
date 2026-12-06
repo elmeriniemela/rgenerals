@@ -239,7 +239,11 @@ impl Playback {
             return;
         }
         let (numerator, denominator) = SPEEDS[self.speed];
-        let rate = self.fps.clamp(15, 60);
+        // SET_FPS_LIMIT replaces the lobby's limit; 0 restores it.
+        let script = (self.world.core().script_engine())
+            .and_then(|e| e.presentation.fps_limit)
+            .filter(|&f| f != 0);
+        let rate = script.unwrap_or(self.fps).clamp(15, 60);
         self.credit += elapsed.as_nanos() * u128::from(rate * numerator);
         let threshold = 1_000_000_000 * u128::from(denominator);
         // GameEngine::update runs one logic frame per rendered frame, so a slow

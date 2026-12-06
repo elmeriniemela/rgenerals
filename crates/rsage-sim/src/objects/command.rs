@@ -592,6 +592,31 @@ impl World {
             self.do_command_button_at_position(id, &button, at);
         }
     }
+    /// doTeamUseCommandButtonAbilityAtWaypoint: the team's group presses the button
+    /// at the waypoint (groupDoCommandButtonAtPosition).
+    pub(super) fn team_use_command_button_at_waypoint(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+        waypoint: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(at) = self
+            .waypoint_named(waypoint)
+            .map(|w| self.waypoint_location(w))
+        else {
+            return;
+        };
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            self.do_command_button_at_position(id, &button, at);
+        }
+    }
     /// `Object::doCommandButtonAtPosition` with CMD_FROM_SCRIPT: a special power
     /// button's doSpecialPowerAtLocation, forced. Disabled objects ignore it.
     fn do_command_button_at_position(&mut self, id: u32, button: &Button, at: [f32; 3]) {

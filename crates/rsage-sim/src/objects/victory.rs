@@ -266,7 +266,7 @@ impl World {
     /// neutral), and the money is withdrawn. A garrisoned civilian building returns to
     /// its owner as it empties, so it leaves the team and survives; its occupants die
     /// outside. Within the frame objects die in ID order, not the team member lists'.
-    fn kill_player(&mut self, player: u32) {
+    pub(super) fn kill_player(&mut self, player: u32) {
         // OpenContain::removeAllContained: no scatter while the container lives
         // (TunnelContain's shared list is not ported here).
         let full: Vec<u32> = self

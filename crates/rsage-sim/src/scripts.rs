@@ -208,6 +208,14 @@ pub enum Condition {
         status: ObjectStatus,
         all: bool,
     },
+    /// PLAYER_HAS_N_OR_FEWER_BUILDINGS (STRUCTURE) and
+    /// PLAYER_HAS_N_OR_FEWER_FACTION_BUILDINGS (STRUCTURE and MP_COUNT_FOR_VICTORY):
+    /// the player's team members of the kind number at most `count`.
+    PlayerFewBuildings {
+        player: Side,
+        count: i32,
+        faction: bool,
+    },
     /// SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER (Player::getAttackedBy).
     PlayerAttackedByPlayer {
         player: Side,
@@ -1057,6 +1065,57 @@ pub enum Action {
     NamedTimerDisplay {
         on: bool,
     },
+    /// PLAYER_EXCLUDE_FROM_SCORE_SCREEN (Player::setListInScoreScreen(FALSE)).
+    ExcludeFromScoreScreen {
+        player: Side,
+    },
+    /// UNIT_/TEAM_AFFECT_OBJECT_PANEL_FLAGS (changeObjectPanelFlagForSingleObject):
+    /// one of TheObjectFlagsNames on the unit or every team member.
+    ObjectPanelFlag {
+        target: String,
+        team: bool,
+        flag: String,
+        on: bool,
+    },
+    /// OBJECT_ALLOW_BONUSES (doEnableOrDisableObjectDifficultyBonuses).
+    AllowBonuses {
+        on: bool,
+    },
+    /// PLAYER_AFFECT_RECEIVING_EXPERIENCE (Player::setSkillPointsModifier).
+    SkillPointsModifier {
+        player: Side,
+        modifier: f32,
+    },
+    /// NAMED_SET_ATTITUDE (updateNamedSetAttitude).
+    NamedSetAttitude {
+        unit: String,
+        attitude: i32,
+    },
+    /// PLAYER_HUNT (Player::setUnitsShouldHunt(TRUE, CMD_FROM_SCRIPT)).
+    PlayerHunt {
+        player: Side,
+    },
+    /// PLAYER_KILL (Player::killPlayer).
+    PlayerKill {
+        player: Side,
+    },
+    /// NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY (InGameUI's
+    /// hide/showObjectSuperweaponDisplayByScript).
+    NamedSpecialPowerDisplay {
+        unit: String,
+        show: bool,
+    },
+    /// SOUND_REMOVE_TYPE (removeAudioEvent) and SOUND_REMOVE_ALL_DISABLED
+    /// (removeDisabledEvents, None).
+    AudioRemove {
+        event: Option<String>,
+    },
+    /// TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT (groupDoCommandButtonAtPosition).
+    TeamUseCommandButtonAtWaypoint {
+        team: String,
+        ability: String,
+        waypoint: String,
+    },
     /// UNIT_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) (doUnitStartSequentialScript).
     UnitSequentialScript {
         unit: String,
@@ -1287,6 +1346,13 @@ pub struct Engine {
     /// m_chooseVictimAlwaysUsesNormal (CHOOSE_VICTIM_ALWAYS_USES_NORMAL).
     #[serde(default)]
     pub choose_victim_always_normal: bool,
+    /// `!m_objectsShouldReceiveDifficultyBonus` (OBJECT_ALLOW_BONUSES off).
+    #[serde(default)]
+    pub no_difficulty_bonus: bool,
+    /// SOUND_REMOVE_TYPE (the event) and SOUND_REMOVE_ALL_DISABLED (None) requests
+    /// for the client's audio, in order.
+    #[serde(default)]
+    pub audio_removals: Vec<Option<String>>,
 }
 /// Where a RadarEvent action places its event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1315,6 +1381,10 @@ pub struct Presentation {
     pub draw_icon_ui: Option<bool>,
     /// OPTIONS_SET_PARTICLE_CAP_MODE (`setShowDynamicLOD`).
     pub dynamic_lod: Option<bool>,
+    /// SET_FPS_LIMIT: the logic frame rate (GameEngine runs one logic frame per
+    /// limited frame); 0 restores the lobby's.
+    #[serde(default)]
+    pub fps_limit: Option<u32>,
     /// GlobalData's infantry lighting override; None is the original -1 sentinel.
     #[serde(default)]
     pub infantry_light: Option<f32>,
@@ -1337,6 +1407,9 @@ pub enum UiRequest {
         width: i32,
         pause: bool,
     },
+    /// NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY: the object's superweapon timers'
+    /// m_hiddenByScript.
+    SuperweaponHidden { object: u32, hidden: bool },
 }
 /// One InGameUI named timer (`NamedTimerInfo`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1375,6 +1448,10 @@ pub enum Setting {
     DynamicLod {
         on: bool,
     },
+    /// SET_FPS_LIMIT (`setFramesPerSecondLimit`; 0 is GlobalData's, the lobby's).
+    FpsLimit {
+        fps: u32,
+    },
 }
 impl Presentation {
     pub fn apply(&mut self, setting: Setting) {
@@ -1390,6 +1467,7 @@ impl Presentation {
             Setting::BehindBuildingMarkers { on } => self.behind_building_markers = Some(on),
             Setting::DrawIconUi { on } => self.draw_icon_ui = Some(on),
             Setting::DynamicLod { on } => self.dynamic_lod = Some(on),
+            Setting::FpsLimit { fps } => self.fps_limit = Some(fps),
         }
     }
 }

@@ -130,6 +130,8 @@ pub struct Qualifiers {
     pub area: Option<usize>,
     /// IGNORE_INSIGNIFICANT_BUILDINGS when AIData AttackIgnoreInsignificantBuildings.
     pub ignore_insignificant: bool,
+    /// Search without the unit's attack priority set (a NULL AttackPriorityInfo).
+    pub no_attack_info: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -217,9 +219,14 @@ pub trait World {
     fn choose_victim_always_normal(&self) -> bool {
         false
     }
-    /// `AI::findClosestEnemy(9999.9, CAN_ATTACK)` as AIHuntState calls it.
+    /// `AI::findClosestEnemy(9999.9, CAN_ATTACK)` as AIHuntState calls it (again
+    /// without the attack priority set when the player hunts with everything).
     fn hunt_target(&self, _id: u32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
         None
+    }
+    /// The controlling player's `getUnitsShouldHunt` (PLAYER_HUNT).
+    fn units_should_hunt(&self, _id: u32) -> bool {
+        false
     }
     /// The same inside a trigger area, as AIAttackAreaState calls it.
     fn area_target(&self, _id: u32, _area: usize, _ctx: Option<&motion::Ctx>) -> Option<u32> {
@@ -1090,6 +1097,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             unfogged: called_by_ai && !self.world.ai_controlled(self.id),
             area: None,
             ignore_insignificant: true,
+            no_attack_info: false,
         };
         self.world
             .closest_enemy(self.id, range, qualifiers, self.ctx.as_deref())

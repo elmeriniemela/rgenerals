@@ -74,6 +74,9 @@ pub struct PlayerRank {
     pub disabled: BTreeSet<String>,
     #[serde(default)]
     pub hidden: BTreeSet<String>,
+    /// `m_skillPointsModifier` (PLAYER_AFFECT_RECEIVING_EXPERIENCE; None is 1).
+    #[serde(default)]
+    pub skill_modifier: Option<f32>,
 }
 impl PlayerRank {
     /// `resetRank`: rank one with its grants and the template's intrinsic sciences.
@@ -89,14 +92,20 @@ impl PlayerRank {
             sciences,
             disabled: BTreeSet::new(),
             hidden: BTreeSet::new(),
+            skill_modifier: None,
         }
     }
     pub fn has(&self, science: &str) -> bool {
         self.sciences.contains(science)
     }
-    /// `addSkillPoints` (modifier 1): the points stop at the lowest point of the
+    /// `addSkillPoints`: the points stop at the lowest point of the
     /// capped level, GameLogic's RankLevelLimit or the store's count.
     pub fn add_skill_points(&mut self, rules: &Rules, delta: i32, limit: i32) {
+        // REAL_TO_INT_CEIL(m_skillPointsModifier * delta).
+        let delta = match self.skill_modifier {
+            Some(m) => (m * delta as f32).ceil() as i32,
+            None => delta,
+        };
         if delta == 0 {
             return;
         }
@@ -261,5 +270,13 @@ mod tests {
             (1, rules.rank(1).unwrap().needed)
         );
         assert!(q.set_rank_level(&rules, 3, 1) && q.level == 1);
+        // PLAYER_AFFECT_RECEIVING_EXPERIENCE: the points scale, rounded up; 0 stops them.
+        let mut r = PlayerRank::new(&rules, &["Faction".into()], 0);
+        r.skill_modifier = Some(0.5);
+        r.add_skill_points(&rules, 3, 1000);
+        assert_eq!(r.skill_points, 2);
+        r.skill_modifier = Some(0.0);
+        r.add_skill_points(&rules, 50, 1000);
+        assert_eq!(r.skill_points, 2);
     }
 }

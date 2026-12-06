@@ -432,6 +432,7 @@ impl World {
         let teams = self.teams.as_ref();
         let Some((info, rules)) = me
             .attack_info
+            .filter(|_| !q.no_attack_info)
             .and_then(|i| teams.map(|t| (&t.attack_sets[i], &t.rules)))
         else {
             // No additional attack info, so just the closest one.

@@ -674,7 +674,8 @@ impl<W: World> Bound<'_, '_, W> {
             if idle(self) && victim.is_some() {
                 self.run_nest(Nest::Hunt, |m, b| m.set(AI_ATTACK_OBJECT, now, b).unwrap());
             }
-            if idle(self) && victim.is_none() {
+            // An all-hunt player's units keep hunting with nothing left to find.
+            if idle(self) && victim.is_none() && !self.world.units_should_hunt(self.id) {
                 return sm::SUCCESS; // we killed everything
             }
         }

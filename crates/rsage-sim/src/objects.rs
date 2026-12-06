@@ -1730,6 +1730,9 @@ pub struct Object {
     /// OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script forbids stealth.
     #[serde(default)]
     pub script_unstealthed: bool,
+    /// `!AIUpdateInterface::m_isRecruitable` (the "AI Recruitable" panel flag).
+    #[serde(default)]
+    pub unrecruitable: bool,
     /// The last recorded damage's `m_sourceTemplate`.
     #[serde(default)]
     last_damage_template: Option<usize>,
@@ -2589,6 +2592,12 @@ pub struct World {
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
+    /// Players with `!m_listInScoreScreen` (PLAYER_EXCLUDE_FROM_SCORE_SCREEN).
+    #[serde(default)]
+    unlisted_players: std::collections::BTreeSet<u32>,
+    /// Players with `m_unitsShouldHunt` (PLAYER_HUNT).
+    #[serde(default)]
+    hunting_players: std::collections::BTreeSet<u32>,
     /// Each player's TunnelTracker `m_curNemesisID` and `m_nemesisTimestamp`.
     #[serde(default)]
     tunnel_nemesis: BTreeMap<u32, (u32, u32)>,
@@ -2922,8 +2931,22 @@ impl ai::World for View<'_> {
             .is_some_and(|e| e.choose_victim_always_normal)
     }
     fn hunt_target(&self, id: u32, ctx: Option<&motion::Ctx>) -> Option<u32> {
+        let found = self
+            .0
+            .find_closest_enemy(id, 9999.9, ai::Qualifiers::default(), ctx);
+        if found.is_some() || !self.units_should_hunt(id) {
+            return found;
+        }
+        let q = ai::Qualifiers {
+            no_attack_info: true,
+            ..Default::default()
+        };
+        self.0.find_closest_enemy(id, 9999.9, q, ctx)
+    }
+    fn units_should_hunt(&self, id: u32) -> bool {
         self.0
-            .find_closest_enemy(id, 9999.9, ai::Qualifiers::default(), ctx)
+            .object(id)
+            .is_some_and(|o| self.0.hunting_players.contains(&o.actor.player))
     }
     fn area_target(&self, id: u32, area: usize, ctx: Option<&motion::Ctx>) -> Option<u32> {
         // getAttackInfo applies as in findClosestEnemy.
@@ -3587,6 +3610,8 @@ impl World {
             quiet_loads: false,
             victory: None,
             dead_players: Default::default(),
+            unlisted_players: Default::default(),
+            hunting_players: Default::default(),
             tunnel_nemesis: BTreeMap::new(),
             radar_forced: false,
             stub_updates: 0,
@@ -3855,6 +3880,7 @@ impl World {
             last_damage_template: None,
             custom_color: None,
             script_unstealthed: false,
+            unrecruitable: false,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),

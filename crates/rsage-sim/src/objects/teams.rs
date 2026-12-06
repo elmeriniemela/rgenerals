@@ -472,6 +472,7 @@ impl World {
                 || !old
                     .recruitable
                     .unwrap_or(old.prototype == default || old_spec.recruitable)
+                || (o.ai.is_some() && o.unrecruitable)
                 || o.held
                 || o.actor.health <= 0.0
             {

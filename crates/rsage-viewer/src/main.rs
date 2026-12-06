@@ -120,6 +120,7 @@ struct App<'a> {
     /// The scripts' PLAY_SOUND_EFFECT requests and volume overrides already applied.
     script_sounds: usize,
     script_sounds_at: usize,
+    audio_removals: usize,
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
     script_camera: script_camera::State,
@@ -353,6 +354,7 @@ impl App<'_> {
                 self.speech = 0;
                 self.script_sounds = 0;
                 self.script_sounds_at = 0;
+                self.audio_removals = 0;
                 self.script_camera = script_camera::State::default();
                 self.volume_overrides = 0;
                 player.restart();
@@ -648,6 +650,10 @@ impl App<'_> {
                 self.audio.add(&mut event, core);
             }
             self.script_sounds_at = engine.sounds_at.len();
+            for event in engine.audio_removals.iter().skip(self.audio_removals) {
+                self.audio.remove_matching(event.as_deref());
+            }
+            self.audio_removals = engine.audio_removals.len();
         }
         self.audio.music(core);
         let listener = self.listener();
@@ -3153,6 +3159,7 @@ impl<'a> Host<'a> {
             speech: 0,
             script_sounds: 0,
             script_sounds_at: 0,
+            audio_removals: 0,
             script_camera: script_camera::State::default(),
             volume_overrides: 0,
             volume_drag: None,

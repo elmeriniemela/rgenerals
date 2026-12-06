@@ -286,6 +286,13 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             unit: s(0),
             status: object_status(&s(1)).unwrap(),
         },
+        "PLAYER_HAS_N_OR_FEWER_BUILDINGS" | "PLAYER_HAS_N_OR_FEWER_FACTION_BUILDINGS" => {
+            Condition::PlayerFewBuildings {
+                player: s(0),
+                count: int(1),
+                faction: CONDITIONS[c.kind].value == "PLAYER_HAS_N_OR_FEWER_FACTION_BUILDINGS",
+            }
+        }
         "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER" => Condition::PlayerAttackedByPlayer {
             player: s(0),
             attacker: s(1),
@@ -447,6 +454,51 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             script: s(1),
             loops: int(2) - 1,
+        },
+        "PLAYER_EXCLUDE_FROM_SCORE_SCREEN" => Action::ExcludeFromScoreScreen { player: s(0) },
+        "SET_FPS_LIMIT" => set(Setting::FpsLimit {
+            fps: int(0).max(0) as u32,
+        }),
+        "UNIT_AFFECT_OBJECT_PANEL_FLAGS" | "TEAM_AFFECT_OBJECT_PANEL_FLAGS" => {
+            Action::ObjectPanelFlag {
+                target: s(0),
+                team: name == "TEAM_AFFECT_OBJECT_PANEL_FLAGS",
+                flag: s(1),
+                on: int(2) != 0,
+            }
+        }
+        // The client draws the whole terrain and culls models by their bounding
+        // spheres, so the drawn-terrain oversize and the guard band bias have nothing
+        // to widen.
+        "OVERSIZE_TERRAIN" | "RESIZE_VIEW_GUARDBAND" => Action::NoOp,
+        "OBJECT_ALLOW_BONUSES" => Action::AllowBonuses { on: int(0) != 0 },
+        "PLAYER_AFFECT_RECEIVING_EXPERIENCE" => Action::SkillPointsModifier {
+            player: s(0),
+            modifier: a.parameters[1].real,
+        },
+        "NAMED_SET_ATTITUDE" => Action::NamedSetAttitude {
+            unit: s(0),
+            attitude: int(1),
+        },
+        "PLAYER_HUNT" => Action::PlayerHunt { player: s(0) },
+        "PLAYER_KILL" => Action::PlayerKill { player: s(0) },
+        "NAMED_HIDE_SPECIAL_POWER_DISPLAY" | "NAMED_SHOW_SPECIAL_POWER_DISPLAY" => {
+            Action::NamedSpecialPowerDisplay {
+                unit: s(0),
+                show: name == "NAMED_SHOW_SPECIAL_POWER_DISPLAY",
+            }
+        }
+        // setAudioEventEnabled(empty, TRUE): every volume override goes.
+        "SOUND_ENABLE_ALL" => Action::AudioVolume {
+            event: String::new(),
+            percent: -100.0,
+        },
+        "SOUND_REMOVE_ALL_DISABLED" => Action::AudioRemove { event: None },
+        "SOUND_REMOVE_TYPE" => Action::AudioRemove { event: Some(s(0)) },
+        "TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT" => Action::TeamUseCommandButtonAtWaypoint {
+            team: s(0),
+            ability: s(1),
+            waypoint: s(2),
         },
         "UNIT_EXECUTE_SEQUENTIAL_SCRIPT" => Action::UnitSequentialScript {
             unit: s(0),
@@ -1749,6 +1801,25 @@ mod tests {
             "PLAYER_ALL_BUILDFACILITIES_DESTROYED",
             "NAMED_SET_STEALTH_ENABLED",
             "PLAYER_DESTROYED_N_BUILDINGS_PLAYER",
+            "PLAYER_EXCLUDE_FROM_SCORE_SCREEN",
+            "SET_FPS_LIMIT",
+            "UNIT_AFFECT_OBJECT_PANEL_FLAGS",
+            "TEAM_AFFECT_OBJECT_PANEL_FLAGS",
+            "OVERSIZE_TERRAIN",
+            "RESIZE_VIEW_GUARDBAND",
+            "OBJECT_ALLOW_BONUSES",
+            "PLAYER_AFFECT_RECEIVING_EXPERIENCE",
+            "PLAYER_HAS_N_OR_FEWER_FACTION_BUILDINGS",
+            "PLAYER_HAS_N_OR_FEWER_BUILDINGS",
+            "NAMED_HIDE_SPECIAL_POWER_DISPLAY",
+            "NAMED_SHOW_SPECIAL_POWER_DISPLAY",
+            "NAMED_SET_ATTITUDE",
+            "PLAYER_HUNT",
+            "PLAYER_KILL",
+            "SOUND_ENABLE_ALL",
+            "SOUND_REMOVE_ALL_DISABLED",
+            "SOUND_REMOVE_TYPE",
+            "TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT",
         ];
         let Some(profile) = profile::local() else {
             return;

@@ -38,6 +38,10 @@ impl World {
             .sum();
         s.units_built * 100 + earned + s.buildings_built * 100 + destroyed * 100
     }
+    /// `Player::getListInScoreScreen`: false after PLAYER_EXCLUDE_FROM_SCORE_SCREEN.
+    pub fn listed_in_score_screen(&self, player: u32) -> bool {
+        !self.unlisted_players.contains(&player)
+    }
     /// The player's ScoreKeeper, once anything scored.
     pub fn score(&self, player: u32) -> Option<&ScoreKeeper> {
         self.scores.get(&player)

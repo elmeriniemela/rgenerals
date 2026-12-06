@@ -923,6 +923,36 @@ impl World {
             self.update_upgrade_modules(index);
         }
     }
+    /// Player::setUnitsShouldHunt(TRUE, CMD_FROM_SCRIPT): every team member but
+    /// dozers, harvesters and IGNORES_SELECT_ALL units hunts; the player's hunt
+    /// states then keep going without victims and ignore attack priorities when
+    /// those find none.
+    pub(super) fn player_hunt(&mut self, player: u32) {
+        self.hunting_players.insert(player);
+        let Some(registry) = self.players.as_ref() else {
+            return;
+        };
+        let ids: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                let t = &self.templates[o.template];
+                o.team.is_some_and(|t| registry.teams[t].owner == player)
+                    && o.ai.is_some()
+                    && !["DOZER", "HARVESTER", "IGNORES_SELECT_ALL"]
+                        .iter()
+                        .any(|k| t.is_kind_of(k))
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        let source = CommandSource::Script;
+        for id in ids {
+            if !self.jet_gate(id, source, JetCommand::Hunt)
+                && !self.hack_gate(id, source, JetCommand::Hunt)
+            {
+                self.hunt_order(id, source);
+            }
+        }
+    }
     /// pointInTrigger for an object position.
     pub(super) fn point_in_area(&self, area: usize, p: [f32; 3]) -> bool {
         self.trigger_areas
@@ -2810,6 +2840,95 @@ mod tests {
         let before = counter(&w);
         w.step(|_| {});
         assert_eq!((counter(&w) - before) & (4 | 8 | 16), 16);
+    }
+
+    /// Source-derived object panel flags (changeObjectPanelFlagForSingleObject), the
+    /// building-count conditions, PLAYER_HUNT's all-hunt, PLAYER_KILL and the client
+    /// requests of the special power display, audio removal and FPS limit.
+    #[test]
+    fn panel_flags_building_counts_player_hunt_and_kill() {
+        use crate::scripts::{Setting, UiRequest};
+        let few = |count, faction| Condition::PlayerFewBuildings {
+            player: "ai".into(),
+            count,
+            faction,
+        };
+        let mut w = world(
+            vec![
+                script("none", vec![few(0, false)], vec![add(1)]),
+                script("faction", vec![few(0, true)], vec![add(2)]),
+            ],
+            &[],
+        );
+        w.named.push(("hero".into(), 1));
+        w.named.push(("rock".into(), 3));
+        w.step(|_| {});
+        assert_eq!(counter(&w), 3);
+        let flag = |target: &str, flag: &str, on| Action::ObjectPanelFlag {
+            target: target.into(),
+            team: false,
+            flag: flag.into(),
+            on,
+        };
+        let mut engine = w.scripts.take().unwrap();
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                flag("hero", "Enabled", false),
+                flag("hero", "Player Targetable", true),
+                flag("hero", "AI Recruitable", false),
+                flag("rock", "AI Recruitable", false),
+                flag("rock", "Indestructible", true),
+                flag("rock", "Unsellable", true),
+                Action::NamedSpecialPowerDisplay {
+                    unit: "hero".into(),
+                    show: false,
+                },
+                Action::AudioRemove { event: None },
+                Action::SetPresentation {
+                    setting: Setting::FpsLimit { fps: 45 },
+                },
+            ],
+        );
+        let hero = w.object(1).unwrap();
+        assert!(hero.script_status().disabled && hero.disabled(w.tick));
+        assert!(hero.script_status().targetable && hero.unrecruitable);
+        let rock = w.object(3).unwrap();
+        // No AI to mark, no ActiveBody to keep the flag.
+        assert!(!rock.unrecruitable && !rock.indestructible && rock.script_status().unsellable);
+        assert_eq!(
+            engine.ui.last().map(|r| &r.1),
+            Some(&UiRequest::SuperweaponHidden {
+                object: 1,
+                hidden: true
+            })
+        );
+        assert_eq!(engine.audio_removals, [None]);
+        assert_eq!(engine.presentation.fps_limit, Some(45));
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[
+                flag("hero", "Enabled", true),
+                Action::PlayerHunt {
+                    player: "ai".into(),
+                },
+            ],
+        );
+        let hero = w.object(1).unwrap();
+        assert!(!hero.disabled(w.tick));
+        assert_eq!(hero.ai.as_ref().unwrap().state(), Some(crate::ai::AI_HUNT));
+        assert!(w.hunting_players.contains(&2));
+        w.execute_actions(
+            &mut engine,
+            2,
+            &[Action::PlayerKill {
+                player: "ai".into(),
+            }],
+        );
+        let gone = |w: &World, id| w.object(id).is_none_or(|o| o.actor.health <= 0.0);
+        assert!(gone(&w, 1) && gone(&w, 3));
     }
 
     #[test]

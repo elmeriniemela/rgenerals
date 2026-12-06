@@ -867,6 +867,22 @@ impl<'a> Audio<'a> {
             self.requests.push(Request::Stop(handle));
         }
     }
+    /// `removePlayingAudio(name)`, or `removeAllDisabledAudio` (None): playing
+    /// events of the name, or with a volume of 0, stop.
+    pub fn remove_matching(&mut self, name: Option<&str>) {
+        let handles: Vec<u32> = (self.sounds.iter())
+            .chain(&self.sounds_3d)
+            .chain(&self.streams)
+            .filter(|p| match name {
+                Some(name) => p.event.name == name,
+                None => p.event.volume() == 0.0,
+            })
+            .map(|p| p.event.handle)
+            .collect();
+        for handle in handles {
+            self.requests.push(Request::Stop(handle));
+        }
+    }
     /// `isCurrentlyPlaying`: playing, or requested.
     pub fn is_playing(&self, handle: u32) -> bool {
         self.sounds
