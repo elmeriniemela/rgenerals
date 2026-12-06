@@ -118,6 +118,13 @@ impl Flags {
         (frame == now || frame == now.wrapping_sub(1))
             && self.infos.iter().any(|i| i.entered && i.area == area)
     }
+    /// Object::didExit: left the area, and the change happened this frame or the one
+    /// before.
+    pub fn exited(&self, area: usize, now: u32) -> bool {
+        let frame = self.entered_or_exited_frame;
+        (frame == now || frame == now.wrapping_sub(1))
+            && self.infos.iter().any(|i| i.exited && i.area == area)
+    }
     /// updateTriggerAreaFlags exactly as written: compaction stops at the first
     /// area the object has left, dropping it and every later one.
     fn update_flags(&mut self) {

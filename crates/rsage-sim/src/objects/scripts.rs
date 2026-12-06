@@ -2,7 +2,7 @@
 //! the world: a condition this subset does not port stops that script for the frame
 //! (neither branch runs) and is reported; an unported action is reported and skipped.
 use super::*;
-use crate::scripts::{Action, Condition, Engine, List};
+use crate::scripts::{Action, Condition, Engine, List, NamedAreaTest};
 
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
@@ -135,27 +135,76 @@ impl World {
             let frame = self.tick + script.delay_seconds as u32 * LOGICFRAMES_PER_SECOND;
             engine.script_mut(at).frame_to_evaluate = frame;
         }
-        // A script whose conditions name a team iterates its instances; that is not
-        // ported, so every script evaluates once without a condition team.
         let script = engine.script(at).clone();
         let saved = engine.condition_team.take();
-        if let Some(value) = self.evaluate_script_terms(engine, player, &script) {
+        let instances = self.condition_team_instances(&script);
+        if instances.is_empty()
+            && let Some(value) = self.evaluate_script_terms(engine, player, &script)
+        {
             if value {
-                if !script.actions.is_empty() {
-                    engine.fired.push((self.tick, player, script.name.clone()));
-                    self.execute_actions(engine, player, &script.actions);
-                }
-                if script.one_shot {
-                    engine.script_mut(at).active = false;
-                }
+                self.fire_script(engine, player, &script);
             } else if !script.false_actions.is_empty() {
                 self.execute_actions(engine, player, &script.false_actions);
-                if script.one_shot {
-                    engine.script_mut(at).active = false;
+            }
+            if script.one_shot && (value || !script.false_actions.is_empty()) {
+                engine.script_mut(at).active = false;
+            }
+        }
+        // Each instance of the condition team in turn; a one-shot script still runs
+        // for the rest, and its false actions never deactivate it here.
+        for instance in instances {
+            if self.teams.as_ref().unwrap().instances[instance as usize].removed {
+                continue;
+            }
+            engine.condition_team = Some(instance);
+            match self.evaluate_script_terms(engine, player, &script) {
+                Some(true) => {
+                    self.fire_script(engine, player, &script);
+                    if script.one_shot {
+                        engine.script_mut(at).active = false;
+                    }
                 }
+                Some(false) => self.execute_actions(engine, player, &script.false_actions),
+                None => {}
             }
         }
         engine.condition_team = saved;
+    }
+    fn fire_script(&mut self, engine: &mut Engine, player: u32, script: &crate::scripts::Script) {
+        if !script.actions.is_empty() {
+            engine.fired.push((self.tick, player, script.name.clone()));
+            self.execute_actions(engine, player, &script.actions);
+        }
+    }
+    /// checkConditionsForTeamNames: the conditions' last named singleton team (or one
+    /// with teamMaxInstances under 2), unless a team with more instances is named,
+    /// whose first such name wins. executeScript then evaluates the script once per
+    /// existing instance, newest first, as the condition team.
+    fn condition_team_instances(&self, script: &crate::scripts::Script) -> Vec<u32> {
+        let (Some(registry), Some(system)) = (self.players.as_ref(), self.teams.as_ref()) else {
+            return vec![];
+        };
+        let (mut single, mut multi) = (None, None);
+        for name in script.conditions.iter().flatten().filter_map(|c| c.team()) {
+            let Some(prototype) = registry.team(name) else {
+                continue;
+            };
+            if registry.teams[prototype].singleton || system.specs[prototype].max_instances < 2 {
+                single = Some(prototype);
+            } else if multi.is_none() {
+                multi = Some(prototype);
+            }
+        }
+        let Some(prototype) = multi.or(single) else {
+            return vec![];
+        };
+        (0..system.instances.len() as u32)
+            .rev()
+            .filter(|&i| {
+                let t = &system.instances[i as usize];
+                t.prototype == prototype && !t.removed
+            })
+            .collect()
     }
     pub(super) fn evaluate_script_terms(
         &mut self,
@@ -428,18 +477,65 @@ impl World {
         let value = match c {
             Condition::True => true,
             Condition::CameraMovementFinished => engine.motion.finished(),
-            Condition::TeamEnteredAreaEntirely {
+            Condition::TeamArea {
                 team,
                 area,
                 surfaces,
-            } => this.team_entered_area_entirely(engine, current, team, area, *surfaces),
-            // evaluateTeamOutsideAreaEntirely: !(inside entirely || inside partially);
-            // a team entirely inside is also partially inside.
-            Condition::TeamOutsideAreaEntirely {
-                team,
+                test,
+            } => this.team_area(engine, current, team, area, *surfaces, *test),
+            Condition::NamedArea { unit, area, test } => {
+                match (
+                    this.unit_named(unit),
+                    this.qualified_trigger_area(current, area),
+                ) {
+                    (Some(o), Some(a)) => {
+                        let inert = this.templates[o.template].is_kind_of("INERT");
+                        match test {
+                            // evaluateNamedInsideArea tests the truncated position.
+                            NamedAreaTest::Inside | NamedAreaTest::Outside => {
+                                let at = [o.position[0] as i32, o.position[1] as i32];
+                                let inside = this.trigger_areas.as_ref().unwrap()[a].contains(at);
+                                inside == (*test == NamedAreaTest::Inside)
+                            }
+                            NamedAreaTest::Entered => !inert && o.triggers.entered(a, this.tick),
+                            NamedAreaTest::Exited => !inert && o.triggers.exited(a, this.tick),
+                        }
+                    }
+                    // evaluateNamedOutsideArea negates evaluateNamedInsideArea.
+                    _ => *test == NamedAreaTest::Outside,
+                }
+            }
+            Condition::NamedOwnedBy { unit, player: side } => player(side)
+                .zip(this.unit_named(unit))
+                .is_some_and(|(p, o)| o.actor.player == p),
+            Condition::TeamOwnedBy { team, player: side } => player(side)
+                .zip(this.script_team(engine, team))
+                .is_some_and(|(p, i)| {
+                    let prototype = this.teams.as_ref().unwrap().instances[i as usize].prototype;
+                    registry.is_some_and(|r| r.teams[prototype].owner == p)
+                }),
+            Condition::UnitKindInArea {
+                player: side,
+                comparison,
+                count,
+                kind,
                 area,
-                surfaces,
-            } => !this.team_inside_area(engine, current, team, area, *surfaces),
+            } => match (this.qualified_trigger_area(current, area), player(side)) {
+                (Some(area), Some(p)) => {
+                    let n = this
+                        .objects()
+                        .filter(|o| o.actor.player == p && o.team_instance.is_some())
+                        .filter(|o| o.triggers.inside(area))
+                        .filter(|o| {
+                            let t = &this.templates[o.template];
+                            t.is_kind_of(kind)
+                                && !(World::effectively_dead(o) || t.is_kind_of("INERT"))
+                        })
+                        .count() as i32;
+                    comparison.test(n, *count)
+                }
+                _ => false,
+            },
             Condition::TeamSomeFiring { team } => this.team_some_firing(engine, team),
             Condition::False => false,
             Condition::Flag { flag, value } => *engine.flag(flag) == *value,
@@ -538,11 +634,6 @@ impl World {
                 };
                 comparison.test(ratio, *percent as f32 / 100.0)
             }),
-            Condition::TeamInsideAreaPartially {
-                team,
-                area,
-                surfaces,
-            } => this.team_inside_area(engine, current, team, area, *surfaces),
             Condition::UnitHealth {
                 unit,
                 comparison,
@@ -1057,6 +1148,14 @@ impl World {
                     self.named_follow_waypoints(unit, path)
                 }
                 Action::NamedMoveTo { unit, waypoint } => self.named_move_to(unit, waypoint),
+                Action::TeamMoveTo { team, waypoint } => {
+                    let goal = self
+                        .waypoint_named(waypoint)
+                        .map(|w| self.waypoint_location(w));
+                    if let (Some(instance), Some(goal)) = (self.script_team(engine, team), goal) {
+                        self.team_group_move(instance, goal);
+                    }
+                }
                 Action::NamedAttackNamed { unit, victim } => self.named_attack(unit, victim),
                 Action::NamedSetHeld { unit, held } => {
                     if let Some(index) = self.unit_named(unit).and_then(|o| self.index(o.actor.id))

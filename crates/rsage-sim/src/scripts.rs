@@ -116,26 +116,29 @@ pub enum Condition {
         comparison: Comparison,
         percent: i32,
     },
-    /// TEAM_INSIDE_AREA_PARTIALLY: some considered member is inside the area
-    /// (someInsideSomeOutside || allInside). `surfaces`: 1 ground, 2 air.
-    TeamInsideAreaPartially {
+    /// The TEAM_*_AREA_* conditions over the team's considered members (alive, not
+    /// inert, with a locomotor surface in `surfaces`: 1 ground, 2 air).
+    TeamArea {
         team: String,
         area: String,
         surfaces: i32,
+        test: TeamAreaTest,
     },
-    /// TEAM_ENTERED_AREA_ENTIRELY: Team::didAllEnter, some considered member entered
-    /// the area this frame or last and none is outside it.
-    TeamEnteredAreaEntirely {
-        team: String,
+    /// NAMED_INSIDE_AREA, NAMED_OUTSIDE_AREA, NAMED_ENTERED_AREA, NAMED_EXITED_AREA.
+    NamedArea {
+        unit: String,
         area: String,
-        surfaces: i32,
+        test: NamedAreaTest,
     },
-    /// TEAM_OUTSIDE_AREA_ENTIRELY: neither all nor some considered members inside
-    /// (a missing team or area counts as outside).
-    TeamOutsideAreaEntirely {
+    /// NAMED_OWNED_BY_PLAYER: the unit's controlling player is the player.
+    NamedOwnedBy {
+        unit: String,
+        player: Side,
+    },
+    /// TEAM_OWNED_BY_PLAYER: the team's controlling player is the player.
+    TeamOwnedBy {
         team: String,
-        area: String,
-        surfaces: i32,
+        player: Side,
     },
     /// TEAM_SOME_HAVE_OBJECT_STATUS with IS_FIRING_WEAPON: some member fires.
     TeamSomeFiring {
@@ -189,6 +192,15 @@ pub enum Condition {
         comparison: Comparison,
         count: i32,
         types: String,
+        area: String,
+    },
+    /// PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA: the player's living, not inert
+    /// team members of the KindOf in the area (recounted every evaluation).
+    UnitKindInArea {
+        player: Side,
+        comparison: Comparison,
+        count: i32,
+        kind: String,
         area: String,
     },
     /// PLAYER_ALL_DESTROYED: the player has no living objects but projectiles, inert
@@ -494,6 +506,11 @@ pub enum Action {
     NamedFollowWaypoints {
         unit: String,
         path: String,
+    },
+    /// MOVE_TEAM_TO (doMoveToWaypoint): groupMoveToPosition to the waypoint.
+    TeamMoveTo {
+        team: String,
+        waypoint: String,
     },
     /// MOVE_NAMED_UNIT_TO (doNamedMoveToWaypoint).
     NamedMoveTo {
@@ -1187,6 +1204,45 @@ pub enum MapChange {
     UndoPermanentReveal,
     /// `shroudMapForPlayer`.
     Shroud,
+}
+/// Which TEAM_*_AREA_* test a `Condition::TeamArea` makes (Team.cpp).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TeamAreaTest {
+    /// TEAM_INSIDE_AREA_PARTIALLY: someInsideSomeOutside || allInside.
+    InsidePartially,
+    /// TEAM_INSIDE_AREA_ENTIRELY: allInside.
+    InsideEntirely,
+    /// TEAM_OUTSIDE_AREA_ENTIRELY: neither (a missing team or area is outside).
+    OutsideEntirely,
+    /// TEAM_ENTERED_AREA_PARTIALLY: didPartialEnter.
+    EnteredPartially,
+    /// TEAM_ENTERED_AREA_ENTIRELY: didAllEnter.
+    EnteredEntirely,
+    /// TEAM_EXITED_AREA_PARTIALLY: didPartialExit.
+    ExitedPartially,
+    /// TEAM_EXITED_AREA_ENTIRELY: didAllExit.
+    ExitedEntirely,
+}
+/// Which NAMED_*_AREA test a `Condition::NamedArea` makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NamedAreaTest {
+    Inside,
+    Outside,
+    Entered,
+    Exited,
+}
+impl Condition {
+    /// The TEAM parameters checkConditionsForTeamNames reads.
+    pub fn team(&self) -> Option<&str> {
+        match self {
+            Condition::TeamArea { team, .. }
+            | Condition::TeamOwnedBy { team, .. }
+            | Condition::TeamSomeFiring { team }
+            | Condition::TeamHasUnits { team }
+            | Condition::TeamDestroyed { team } => Some(team),
+            _ => None,
+        }
+    }
 }
 /// One `NamedReveal` (`m_namedReveals`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

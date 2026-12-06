@@ -110,9 +110,15 @@ non-subroutine groups, with each player's difficulty, delay, one-shot, false act
 subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
 TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
 PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION,
-the three power checks, TEAM_INSIDE_AREA_PARTIALLY, TEAM_ENTERED_AREA_ENTIRELY (every
-considered member entered the area this or last frame, as `didEnter`),
-TEAM_OUTSIDE_AREA_ENTIRELY, TEAM_SOME_HAVE_OBJECT_STATUS for IS_FIRING_WEAPON (other
+the three power checks, the seven TEAM_*_AREA_* tests (Team.cpp `allInside`,
+`someInsideSomeOutside`, `didPartialEnter`, `didAllEnter`, `didPartialExit` and
+`didAllExit` over the considered members; enters and exits count this or last frame
+and need the team's m_enteredOrExited; an exit registers on the move after leaving,
+since `setTriggerAreaFlagsForChangeInPosition` tests the previous position),
+NAMED_INSIDE/OUTSIDE_AREA (the truncated position in the polygon) and
+NAMED_ENTERED/EXITED_AREA (`didEnter`/`didExit`, never for INERT),
+NAMED_OWNED_BY_PLAYER and TEAM_OWNED_BY_PLAYER (the controlling player),
+TEAM_SOME_HAVE_OBJECT_STATUS for IS_FIRING_WEAPON (other
 statuses are a boundary) and PLAYER_BUILT_UPGRADE (consumes the
 production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
@@ -125,7 +131,11 @@ recruits within the given radius, then activates). BUILD_TEAM dispatches by qual
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
-name. Scripts whose conditions name a team evaluate once, without a condition team.
+name. `checkConditionsForTeamNames` picks the conditions' condition team: the first
+team named with teamMaxInstances of two or more that is not a singleton, else the last
+other named team. A script with one runs once per existing instance, newest first, as
+the condition team; a one-shot still runs for the rest of the instances, and false
+actions there never deactivate it. Without one, or with no instance, it runs once.
 
 ## Skirmish AI base building
 
@@ -295,13 +305,15 @@ team attack-moves to its build sites.
 Map scripts also order named units and teams. TEAM_FOLLOW_WAYPOINTS starts from the
 path waypoint closest to the members' mean position, as a team or as individuals.
 NAMED_FOLLOW_WAYPOINTS starts from the waypoint closest to the unit, as an individual.
-MOVE_NAMED_UNIT_TO moves to a named waypoint. NAMED_ATTACK_NAMED force-attacks
+MOVE_NAMED_UNIT_TO moves to a named waypoint and MOVE_TEAM_TO group-moves the team's
+mobile AI members there. NAMED_ATTACK_NAMED force-attacks
 without a shot limit. NAMED_SET_HELD sets or clears DISABLED_HELD. TEAM_GUARD guards
 each member's own spot, and TEAM_GUARD_POSITION a waypoint, both GUARDMODE_NORMAL.
 TEAM_DELETE destroys the members; a player's default team first empties its
 containers. NAMED_EXIT_ALL evacuates. CREATE_NAMED_ON_TEAM_AT_WAYPOINT creates an
 object on the team at the waypoint, making and activating the team when it has no
-instance; it takes the name unless a living object holds it. CREATE_REINFORCEMENT_TEAM
+instance; it takes the name unless a living object holds it.
+CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT does the same without a name. CREATE_REINFORCEMENT_TEAM
 without a transport makes a new instance. Its units line up from the
 teamReinforcementOrigin waypoint (else the destination), 2.25 major radii apart, a
 row of two radii per unit line. The team activates and, from an origin elsewhere,
@@ -418,6 +430,9 @@ ported. PLAYER_LOST_OBJECT_TYPE caches each (player, type) living count;
 SUPPLY_SOURCE_SAFE holds its AI isSupplySourceSafe answer for two seconds;
 SKIRMISH_VALUE_IN_AREA sums BuildCost and
 PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area.
+PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA counts the player's living, not inert
+team members of the KindOf inside it; it stores the frame as custom data, not the
+custom frame, so it recounts on every evaluation.
 SKIRMISH_PLAYER_HAS_UNITS_IN_AREA checks for a living member of the player's teams
 inside the area, excluding INERT and PROJECTILE objects, with the same count cache.
 These area conditions, BUILT_BY_PLAYER and PLAYER_HAS_OBJECT_COMPARISON keep their answer in the

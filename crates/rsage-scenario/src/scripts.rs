@@ -4,8 +4,8 @@
 //! keeps its name and becomes a boundary when the engine reaches it.
 use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
 use rsage_sim::scripts::{
-    Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, MapChange, Outcome,
-    Script, Setting, UiRequest,
+    Action, CameraRequest, Comparison, Condition, Difficulty, Group, List, MapChange,
+    NamedAreaTest, Outcome, Script, Setting, TeamAreaTest, UiRequest,
 };
 
 /// Scripts.h THIS_TEAM.
@@ -165,21 +165,66 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             },
             None => Condition::False,
         },
-        "TEAM_INSIDE_AREA_PARTIALLY" => Condition::TeamInsideAreaPartially {
+        name @ ("TEAM_INSIDE_AREA_PARTIALLY"
+        | "TEAM_INSIDE_AREA_ENTIRELY"
+        | "TEAM_OUTSIDE_AREA_ENTIRELY"
+        | "TEAM_ENTERED_AREA_PARTIALLY"
+        | "TEAM_ENTERED_AREA_ENTIRELY"
+        | "TEAM_EXITED_AREA_PARTIALLY"
+        | "TEAM_EXITED_AREA_ENTIRELY") => Condition::TeamArea {
             team: s(0),
             area: s(1),
             surfaces: int(2),
+            test: match name {
+                "TEAM_INSIDE_AREA_PARTIALLY" => TeamAreaTest::InsidePartially,
+                "TEAM_INSIDE_AREA_ENTIRELY" => TeamAreaTest::InsideEntirely,
+                "TEAM_OUTSIDE_AREA_ENTIRELY" => TeamAreaTest::OutsideEntirely,
+                "TEAM_ENTERED_AREA_PARTIALLY" => TeamAreaTest::EnteredPartially,
+                "TEAM_ENTERED_AREA_ENTIRELY" => TeamAreaTest::EnteredEntirely,
+                "TEAM_EXITED_AREA_PARTIALLY" => TeamAreaTest::ExitedPartially,
+                _ => TeamAreaTest::ExitedEntirely,
+            },
         },
-        "TEAM_ENTERED_AREA_ENTIRELY" => Condition::TeamEnteredAreaEntirely {
-            team: s(0),
+        name @ ("NAMED_INSIDE_AREA" | "NAMED_OUTSIDE_AREA" | "NAMED_ENTERED_AREA"
+        | "NAMED_EXITED_AREA") => Condition::NamedArea {
+            unit: s(0),
             area: s(1),
-            surfaces: int(2),
+            test: match name {
+                "NAMED_INSIDE_AREA" => NamedAreaTest::Inside,
+                "NAMED_OUTSIDE_AREA" => NamedAreaTest::Outside,
+                "NAMED_ENTERED_AREA" => NamedAreaTest::Entered,
+                _ => NamedAreaTest::Exited,
+            },
         },
-        "TEAM_OUTSIDE_AREA_ENTIRELY" => Condition::TeamOutsideAreaEntirely {
+        "NAMED_OWNED_BY_PLAYER" => Condition::NamedOwnedBy {
+            unit: s(0),
+            player: s(1),
+        },
+        "TEAM_OWNED_BY_PLAYER" => Condition::TeamOwnedBy {
             team: s(0),
-            area: s(1),
-            surfaces: int(2),
+            player: s(1),
         },
+        // Fewer than five parameters evaluate false; the kind is a KindOf bit.
+        "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA" => {
+            let kinds = rsage_assets::data::table::names("KindOfMaskType::s_bitNameList");
+            let kind = (c.parameters.len() >= 5)
+                .then(|| usize::try_from(int(3)).ok())
+                .flatten()
+                .and_then(|k| kinds.and_then(|n| n.get(k)));
+            match (
+                kind,
+                (c.parameters.len() >= 5).then(|| comparison(1)).flatten(),
+            ) {
+                (Some(kind), Some(comparison)) => Condition::UnitKindInArea {
+                    player: s(0),
+                    comparison,
+                    count: int(2),
+                    kind: (*kind).into(),
+                    area: s(4),
+                },
+                _ => Condition::False,
+            }
+        }
         // The only object status stock scripts test.
         "TEAM_SOME_HAVE_OBJECT_STATUS" if s(1) == "IS_FIRING_WEAPON" => {
             Condition::TeamSomeFiring { team: s(0) }
@@ -329,6 +374,16 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "NAMED_FOLLOW_WAYPOINTS" => Action::NamedFollowWaypoints {
             unit: s(0),
             path: s(1),
+        },
+        "MOVE_TEAM_TO" => Action::TeamMoveTo {
+            team: s(0),
+            waypoint: s(1),
+        },
+        "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT" => Action::CreateNamedOnTeam {
+            unit: String::new(),
+            template: s(0),
+            team: s(1),
+            waypoint: s(2),
         },
         "MOVE_NAMED_UNIT_TO" => Action::NamedMoveTo {
             unit: s(0),
@@ -1260,6 +1315,79 @@ mod tests {
         assert!(counts.contains_key("CAMERA_MOVEMENT_FINISHED"));
         assert!(boundaries.is_empty(), "{boundaries:?}");
     }
+    /// Local integration: every stock map's mission calls listed here decode to a
+    /// ported action or condition, grouped and inactive scripts included; the rest
+    /// are printed as the remaining boundaries.
+    #[test]
+    fn installed_map_mission_calls_decode() {
+        use rsage_assets::{map, profile, vfs::VirtualFileSystem};
+        const PORTED: &[&str] = &[
+            "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT",
+            "MOVE_TEAM_TO",
+            "NAMED_OWNED_BY_PLAYER",
+            "TEAM_OWNED_BY_PLAYER",
+            "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA",
+            "TEAM_INSIDE_AREA_ENTIRELY",
+            "TEAM_ENTERED_AREA_PARTIALLY",
+            "TEAM_EXITED_AREA_PARTIALLY",
+            "TEAM_EXITED_AREA_ENTIRELY",
+            "NAMED_INSIDE_AREA",
+            "NAMED_OUTSIDE_AREA",
+            "NAMED_ENTERED_AREA",
+            "NAMED_EXITED_AREA",
+        ];
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let profile = profile::Profile::load(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut boundaries = std::collections::BTreeMap::<String, usize>::new();
+        for file in vfs.list("maps/").unwrap() {
+            if !file.path.ends_with(".map") {
+                continue;
+            }
+            let (map, _) = map::decode(&vfs.read(&file.path).unwrap()).unwrap();
+            let Some(sides) = map.world.sides else {
+                continue;
+            };
+            for list in sides.scripts {
+                for script in list
+                    .scripts
+                    .iter()
+                    .chain(list.groups.iter().flat_map(|g| &g.scripts))
+                {
+                    let conditions = script.conditions.iter().flatten().map(|c| {
+                        let unported = matches!(condition(c, None), Condition::Unported { .. });
+                        (CONDITIONS[c.kind].value, unported)
+                    });
+                    let actions = script.actions.iter().chain(&script.false_actions).map(|a| {
+                        (
+                            ACTIONS[a.kind].value,
+                            matches!(action(a, None), Action::Unported { .. }),
+                        )
+                    });
+                    for (name, unported) in conditions.chain(actions) {
+                        seen.insert(name);
+                        assert!(
+                            !(unported && PORTED.contains(&name)),
+                            "{name}: {}",
+                            file.path
+                        );
+                        if unported {
+                            *boundaries.entry(name.into()).or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for name in PORTED {
+            assert!(seen.contains(name), "{name} is not used by stock maps");
+        }
+        let mut boundaries: Vec<_> = boundaries.into_iter().collect();
+        boundaries.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        println!("remaining stock script boundaries: {boundaries:?}");
+    }
     /// Source-derived: ScriptActions' map vision calls keep their waypoint, real
     /// radius, side and reveal name (doRevealMapAtWaypoint and friends).
     #[test]
@@ -1321,6 +1449,63 @@ mod tests {
                 change: MapChange::Shroud,
             }
         );
+    }
+    /// Source-derived: CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT is createUnitOnTeamAt without
+    /// a name, and the kind-in-area condition names its KindOf bit.
+    #[test]
+    fn unnamed_creation_and_kind_in_area_decode() {
+        let call = |name: &str, parameters: Vec<Parameter>| Call {
+            kind: index(ACTIONS, name),
+            parameters,
+            invalid: false,
+        };
+        let created = call(
+            "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT",
+            vec![
+                parameter("OBJECT_TYPE", "Tank"),
+                parameter("TEAM", "attackers"),
+                parameter("WAYPOINT", "start"),
+            ],
+        );
+        assert_eq!(
+            action(&created, None),
+            Action::CreateNamedOnTeam {
+                unit: String::new(),
+                template: "Tank".into(),
+                team: "attackers".into(),
+                waypoint: "start".into(),
+            }
+        );
+        let int = |kind: &str, value: i32| Parameter {
+            int: value,
+            ..parameter(kind, "")
+        };
+        let mut kind = Call {
+            kind: index(
+                CONDITIONS,
+                "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA",
+            ),
+            parameters: vec![
+                parameter("SIDE", "Player_1"),
+                int("COMPARISON", 2),
+                int("INT", 3),
+                int("KIND_OF_PARAM", 8),
+                parameter("TRIGGER_AREA", "zone"),
+            ],
+            invalid: false,
+        };
+        assert_eq!(
+            condition(&kind, None),
+            Condition::UnitKindInArea {
+                player: "Player_1".into(),
+                comparison: Comparison::Equal,
+                count: 3,
+                kind: "INFANTRY".into(),
+                area: "zone".into(),
+            }
+        );
+        kind.parameters.pop();
+        assert_eq!(condition(&kind, None), Condition::False);
     }
     /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
     /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).

@@ -2,7 +2,7 @@
 //! (ScriptEngine::evaluateAndProgressAllSequentialScripts) and the team conditions
 //! and actions the stock attack sequences reach.
 use super::*;
-use crate::scripts::{Action, Engine, Sequential};
+use crate::scripts::{Action, Engine, Sequential, TeamAreaTest};
 
 /// ScriptEngine.cpp MAX_SPIN_COUNT.
 const MAX_SPIN_COUNT: u32 = 20;
@@ -283,78 +283,64 @@ impl World {
             engine.condition_team = None;
         }
     }
-    /// evaluateTeamInsideAreaPartially: someInsideSomeOutside || allInside, so some
-    /// considered member is inside. Dead and inert members and members whose
-    /// locomotor surfaces miss `surfaces` are not considered.
-    pub(super) fn team_inside_area(
+    /// The TEAM_*_AREA_* conditions (Team::allInside, someInsideSomeOutside,
+    /// didPartialEnter, didAllEnter, didPartialExit, didAllExit). Members considered
+    /// are alive, not inert, and have a locomotor surface in `surfaces` (an object
+    /// without an AI counts as ground). The enter and exit tests also need the team's
+    /// m_enteredOrExited since its last updateState. A missing team or area answers
+    /// false, so OUTSIDE_AREA_ENTIRELY is true.
+    pub(super) fn team_area(
         &self,
         engine: &Engine,
         current: u32,
         team: &str,
         area: &str,
         surfaces: i32,
+        test: TeamAreaTest,
     ) -> bool {
-        let Some(area) = self.qualified_trigger_area(current, area) else {
-            return false;
-        };
-        let Some(instance) = self.script_team(engine, team) else {
-            return false;
+        let found = self
+            .script_team(engine, team)
+            .zip(self.qualified_trigger_area(current, area));
+        let Some((instance, area)) = found else {
+            return test == TeamAreaTest::OutsideEntirely;
         };
         // locoSetMatches: bit 1 is ground, bit 2 becomes LOCOMOTORSURFACE_AIR.
         let wanted = (surfaces as u32 & 1) | ((surfaces as u32 & 2) << 2);
-        self.team_members(instance).into_iter().any(|id| {
-            let o = self.object(id).unwrap();
-            let valid = match &o.ai {
-                Some(ai) => ai.motion().map_or(0, |m| m.mover.surfaces),
-                None => crate::pathfinding::LOCOMOTORSURFACE_GROUND,
-            };
-            valid & wanted != 0
-                && !World::effectively_dead(o)
-                && !self.templates[o.template].is_kind_of("INERT")
-                && o.triggers.inside(area)
-        })
-    }
-    /// Team::didAllEnter: the team saw an enter or exit since its last updateState,
-    /// some considered member entered the area this frame or the one before, and no
-    /// considered member is outside it. Considered as in `team_inside_area`.
-    pub(super) fn team_entered_area_entirely(
-        &self,
-        engine: &Engine,
-        current: u32,
-        team: &str,
-        area: &str,
-        surfaces: i32,
-    ) -> bool {
-        let Some(instance) = self.script_team(engine, team) else {
-            return false;
-        };
-        let Some(area) = self.qualified_trigger_area(current, area) else {
-            return false;
-        };
-        if !self.teams.as_ref().unwrap().instances[instance as usize].entered_or_exited {
-            return false;
-        }
-        let wanted = (surfaces as u32 & 1) | ((surfaces as u32 & 2) << 2);
-        let (mut entered, mut outside) = (false, false);
-        for id in self.team_members(instance) {
-            let o = self.object(id).unwrap();
-            let valid = match &o.ai {
-                Some(ai) => ai.motion().map_or(0, |m| m.mover.surfaces),
-                None => crate::pathfinding::LOCOMOTORSURFACE_GROUND,
-            };
-            if valid & wanted == 0
-                || World::effectively_dead(o)
-                || self.templates[o.template].is_kind_of("INERT")
-            {
-                continue;
+        let members: Vec<&Object> = self
+            .team_members(instance)
+            .into_iter()
+            .map(|id| self.object(id).unwrap())
+            .filter(|o| {
+                let valid = match &o.ai {
+                    Some(ai) => ai.motion().map_or(0, |m| m.mover.surfaces),
+                    None => crate::pathfinding::LOCOMOTORSURFACE_GROUND,
+                };
+                valid & wanted != 0
+                    && !World::effectively_dead(o)
+                    && !self.templates[o.template].is_kind_of("INERT")
+            })
+            .collect();
+        let inside = |o: &&Object| o.triggers.inside(area);
+        let entered = |o: &&Object| o.triggers.entered(area, self.tick);
+        let exited = |o: &&Object| o.triggers.exited(area, self.tick);
+        let changed = self.teams.as_ref().unwrap().instances[instance as usize].entered_or_exited;
+        match test {
+            TeamAreaTest::InsidePartially => members.iter().any(inside),
+            TeamAreaTest::InsideEntirely => !members.is_empty() && members.iter().all(inside),
+            TeamAreaTest::OutsideEntirely => !members.iter().any(inside),
+            TeamAreaTest::EnteredPartially => changed && members.iter().any(entered),
+            TeamAreaTest::EnteredEntirely => {
+                changed
+                    && members.iter().any(entered)
+                    && members.iter().all(|o| entered(o) || inside(o))
             }
-            if o.triggers.entered(area, self.tick) {
-                entered = true;
-            } else if !o.triggers.inside(area) {
-                outside = true;
+            TeamAreaTest::ExitedPartially => changed && members.iter().any(exited),
+            TeamAreaTest::ExitedEntirely => {
+                changed
+                    && members.iter().any(exited)
+                    && !members.iter().any(|o| !exited(o) && inside(o))
             }
         }
-        entered && !outside
     }
     /// evaluateTeamHasObjectStatus(IS_FIRING_WEAPON, some): a member is firing.
     pub(super) fn team_some_firing(&self, engine: &Engine, team: &str) -> bool {
@@ -570,6 +556,10 @@ impl World {
             return;
         };
         let goal = self.waypoint_location(waypoint);
+        self.team_group_move(instance, goal);
+    }
+    /// getTeamAsAIGroup then groupMoveToPosition(CMD_FROM_SCRIPT).
+    pub(super) fn team_group_move(&mut self, instance: u32, goal: [f32; 3]) {
         // groupMoveToPosition skips immobile members and those without an AI.
         let group: Vec<u32> = self
             .team_group(instance)
@@ -1546,10 +1536,11 @@ mod tests {
         }
     }
     fn inside(surfaces: i32) -> Condition {
-        Condition::TeamInsideAreaPartially {
+        Condition::TeamArea {
             team: THIS_TEAM.into(),
             area: "zone".into(),
             surfaces,
+            test: TeamAreaTest::InsidePartially,
         }
     }
     /// Player 2 owns the singleton team "attackers" (prototype 2): AI unit 1 without a
@@ -1818,12 +1809,47 @@ mod tests {
         let mut w = world(vec![script("seq", vec![], vec![add(1)])], &[]);
         let mut engine = w.scripts.take().unwrap();
         engine.calling_team = Some(2);
-        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 3));
+        assert!(!w.team_area(
+            &engine,
+            2,
+            THIS_TEAM,
+            "zone",
+            3,
+            TeamAreaTest::InsidePartially
+        ));
         w.set_position(3, [5.5, 5.5, 0.0]).unwrap();
-        assert!(w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 1));
-        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 2));
-        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "missing", 3));
-        assert!(!w.team_inside_area(&engine, 2, "nobody", "zone", 3));
+        assert!(w.team_area(
+            &engine,
+            2,
+            THIS_TEAM,
+            "zone",
+            1,
+            TeamAreaTest::InsidePartially
+        ));
+        assert!(!w.team_area(
+            &engine,
+            2,
+            THIS_TEAM,
+            "zone",
+            2,
+            TeamAreaTest::InsidePartially
+        ));
+        assert!(!w.team_area(
+            &engine,
+            2,
+            THIS_TEAM,
+            "missing",
+            3,
+            TeamAreaTest::InsidePartially
+        ));
+        assert!(!w.team_area(
+            &engine,
+            2,
+            "nobody",
+            "zone",
+            3,
+            TeamAreaTest::InsidePartially
+        ));
         // A second sequence on the team waits behind the first; destruction drops both.
         w.team_start_sequential(&mut engine, THIS_TEAM, "seq", 0);
         w.team_start_sequential(&mut engine, "attackers", "seq", 0);
@@ -1840,6 +1866,143 @@ mod tests {
         w.update_sequential_scripts(&mut engine);
         assert!(engine.sequential.is_empty());
         assert_eq!(engine.counter("c").value, 1);
+    }
+
+    /// Source-derived Team.cpp area tests over the considered members (rock 3 only,
+    /// for ground): allInside, didPartialEnter/didAllEnter while the entry is this
+    /// frame or the last, then didPartialExit/didAllExit once the exit registers.
+    #[test]
+    fn team_area_tests_follow_entries_and_exits() {
+        let mut w = world(vec![], &[]);
+        let mut engine = w.scripts.take().unwrap();
+        engine.calling_team = Some(2);
+        let tests = |w: &World, engine: &Engine| {
+            use TeamAreaTest::*;
+            [
+                InsidePartially,
+                InsideEntirely,
+                OutsideEntirely,
+                EnteredPartially,
+                EnteredEntirely,
+                ExitedPartially,
+                ExitedEntirely,
+            ]
+            .map(|t| w.team_area(engine, 2, THIS_TEAM, "zone", 1, t))
+        };
+        assert_eq!(
+            tests(&w, &engine),
+            [false, false, true, false, false, false, false]
+        );
+        w.set_position(3, [5.5, 5.5, 0.0]).unwrap();
+        assert_eq!(
+            tests(&w, &engine),
+            [true, true, false, true, true, false, false]
+        );
+        // setTriggerAreaFlagsForChangeInPosition tests the previous position for
+        // exits, so leaving shows on the move after.
+        w.set_position(3, [50.5, 50.5, 0.0]).unwrap();
+        assert_eq!(
+            tests(&w, &engine),
+            [true, true, false, true, true, false, false]
+        );
+        // Within the same frame the entry flags stay set beside the exit.
+        w.set_position(3, [60.5, 60.5, 0.0]).unwrap();
+        assert_eq!(
+            tests(&w, &engine),
+            [false, false, true, true, true, true, true]
+        );
+        // A missing area: nothing is inside, so the team is entirely outside.
+        let missing = w.team_area(
+            &engine,
+            2,
+            THIS_TEAM,
+            "missing",
+            1,
+            TeamAreaTest::OutsideEntirely,
+        );
+        assert!(missing);
+    }
+
+    /// Source-derived ScriptConditions ownership, kind-in-area and named-area tests,
+    /// and executeScript running a script once per condition-team instance (a one-shot
+    /// still runs for the remaining instances).
+    #[test]
+    fn named_and_kind_conditions_and_condition_team_instances() {
+        let add_to = |counter: &str| Action::AddCounter {
+            counter: counter.into(),
+            value: 1,
+        };
+        let mut each = script(
+            "each",
+            vec![Condition::TeamOwnedBy {
+                team: "attackers".into(),
+                player: "ai".into(),
+            }],
+            vec![add_to("each")],
+        );
+        each.one_shot = true;
+        let mut w = world(
+            vec![
+                script(
+                    "owned",
+                    vec![Condition::NamedOwnedBy {
+                        unit: "rock".into(),
+                        player: "<This Player>".into(),
+                    }],
+                    vec![add_to("owned")],
+                ),
+                script(
+                    "kind",
+                    vec![Condition::UnitKindInArea {
+                        player: "ai".into(),
+                        comparison: crate::scripts::Comparison::Equal,
+                        count: 1,
+                        kind: "VEHICLE".into(),
+                        area: "zone".into(),
+                    }],
+                    vec![add_to("kind")],
+                ),
+                script(
+                    "inside",
+                    vec![Condition::NamedArea {
+                        unit: "rock".into(),
+                        area: "zone".into(),
+                        test: crate::scripts::NamedAreaTest::Inside,
+                    }],
+                    vec![add_to("inside")],
+                ),
+                script(
+                    "outside",
+                    vec![Condition::NamedArea {
+                        unit: "nobody".into(),
+                        area: "zone".into(),
+                        test: crate::scripts::NamedAreaTest::Outside,
+                    }],
+                    vec![add_to("outside")],
+                ),
+                each,
+            ],
+            &[],
+        );
+        w.name_object(3, "rock");
+        // A second instance of "attackers", made a multi-instance team.
+        Arc::make_mut(w.players.as_mut().unwrap()).teams[2].singleton = false;
+        let system = w.teams.as_mut().unwrap();
+        system.specs[2].max_instances = 2;
+        system.instances.push(system.instances[2].clone());
+        w.step(|_| {});
+        let e = w.script_engine().unwrap();
+        let value = |name: &str| {
+            e.counters
+                .iter()
+                .find(|c| c.name == name)
+                .map_or(0, |c| c.value)
+        };
+        assert_eq!(
+            ["owned", "kind", "inside", "outside", "each"].map(value),
+            [1, 1, 0, 1, 2]
+        );
+        assert!(!e.lists[0].scripts[4].active);
     }
 
     #[test]
