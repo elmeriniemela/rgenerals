@@ -183,6 +183,19 @@ impl Terrain {
     pub fn identity(&self) -> u32 {
         self.identity
     }
+    /// `TerrainLogic::setActiveBoundary`'s checks: a different stored boundary with
+    /// both sizes nonzero (a negative one is taken as stored). The load identity is
+    /// kept.
+    pub fn with_active_boundary(&self, index: usize) -> Option<Self> {
+        let b = self.boundaries.get(index)?;
+        if index == self.active_boundary || b[0] == 0 || b[1] == 0 {
+            return None;
+        }
+        Some(Self {
+            active_boundary: index,
+            ..self.clone()
+        })
+    }
     /// The raw height samples, `width` per row.
     pub fn samples(&self) -> &[u8] {
         &self.samples

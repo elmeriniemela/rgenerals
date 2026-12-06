@@ -949,6 +949,9 @@ impl ModelAnim {
 pub struct Fog {
     pub pixels: Vec<u8>,
     pub counts: [u32; 2],
+    /// The largest boundary's cell grid: the texture keeps this size so a scripted
+    /// border switch (MAP_SWITCH_BORDER) only changes which texels hold cells.
+    capacity: [u32; 2],
     /// World low corner and 1 / cell size.
     pub lo: [f32; 2],
     pub inv: f32,
@@ -967,6 +970,7 @@ impl Default for Fog {
         Self {
             pixels: vec![FOG_CLEAR],
             counts: [1, 1],
+            capacity: [1, 1],
             lo: [0.0, 0.0],
             inv: 0.0,
             border: FOG_SHROUDED,
@@ -1030,6 +1034,12 @@ pub struct View {
     pub occlusion: std::collections::HashMap<String, u32>,
     /// The radar's terrain image and map extent (None until the scenario prepares it).
     pub radar: Option<crate::radar::Radar>,
+    /// Water.ini's radar water color and the boundary the radar image was built for:
+    /// a scripted border switch (`ScriptActions::doBorderSwitch`) rebuilds it.
+    pub radar_water: [i32; 3],
+    pub radar_boundary: usize,
+    /// `art` changed since the renderer last uploaded it.
+    pub art_dirty: bool,
     /// Templates drawn with the shared (animated) model; None draws every actor.
     pub(crate) primary_units: Option<Vec<String>>,
     terrain_identity: Option<u32>,
@@ -1098,6 +1108,9 @@ impl View {
             static_models: vec![],
             art: Default::default(),
             radar: None,
+            radar_water: [140, 140, 255],
+            radar_boundary: 0,
+            art_dirty: false,
             stock_camera: None,
             display: Default::default(),
             house_colors: vec![],
@@ -1194,11 +1207,16 @@ impl View {
                 });
             }
         }
+        let capacity = core.terrain().map_or([0, 0], |t| {
+            let hi = t.info().maximum_pathfind_extent.hi;
+            [0, 1].map(|i| ((hi[i] - lo[i]) * inv).ceil().max(0.0) as u32)
+        });
         // DISABLE_BORDER_SHROUD: the border at GameData ClearAlpha.
         let border = (core.script_engine()).and_then(|e| e.presentation.border_shroud);
         self.fog = Fog {
             pixels,
             counts: [counts[0] as u32, counts[1] as u32],
+            capacity,
             lo,
             inv,
             border: if border == Some(false) {
@@ -1638,6 +1656,27 @@ impl View {
             self.pose_revisions[slot] = self.pose_epoch;
         }
     }
+    /// `ScriptActions::doBorderSwitch` after `TerrainLogic::setActiveBoundary`:
+    /// `Radar::newMap` rebuilds the radar terrain over the new extent, and the camera
+    /// constrains to the new border.
+    fn follow_border(&mut self, player: &crate::playback::Playback) {
+        let core = player.world.core();
+        let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
+        if boundary == self.radar_boundary {
+            return;
+        }
+        self.radar_boundary = boundary;
+        self.camera.set_terrain(core.terrain_arc());
+        let Some(radar) = self.radar.as_mut() else {
+            return;
+        };
+        match crate::radar::Radar::new(&self.map, boundary, self.radar_water) {
+            Ok(new) => *radar = new,
+            Err(e) => eprintln!("radar terrain: {e}"),
+        }
+        self.art.write(crate::radar::IMAGE, &radar.rgba);
+        self.art_dirty = true;
+    }
     pub fn update_actor_poses(
         &mut self,
         player: &crate::playback::Playback,
@@ -1647,6 +1686,7 @@ impl View {
         self.pose_revisions
             .resize(self.static_models.len(), self.pose_epoch);
         self.update_fog(player);
+        self.follow_border(player);
         self.laps.lap("fog");
         for vertices in self.frozen_vertices.values_mut() {
             vertices.clear();
@@ -3011,15 +3051,22 @@ impl View {
     }
 }
 
+impl Fog {
+    /// The texture's cell grid: the largest boundary's, at least the active one.
+    fn size(&self) -> [u32; 2] {
+        [0, 1].map(|i| self.capacity[i].max(self.counts[i]))
+    }
+}
 /// W3DShroud's video texture: the cells start at texel (1, 1), with a ring of
 /// border-level texels around them (`fillBorderShroudData`); clamped addressing
 /// spreads that level over the whole map border. Without a cell grid nothing darkens.
 fn padded_fog(fog: &Fog) -> Vec<u8> {
     let [w, h] = fog.counts.map(|c| c as usize);
+    let stride = fog.size()[0] as usize + 2;
     let border = if fog.inv > 0.0 { fog.border } else { FOG_CLEAR };
-    let mut out = vec![border; (w + 2) * (h + 2)];
+    let mut out = vec![border; stride * (fog.size()[1] as usize + 2)];
     for y in 0..h {
-        out[(y + 1) * (w + 2) + 1..][..w].copy_from_slice(&fog.pixels[y * w..][..w]);
+        out[(y + 1) * stride + 1..][..w].copy_from_slice(&fog.pixels[y * w..][..w]);
     }
     out
 }
@@ -3030,8 +3077,8 @@ fn fog_transform(fog: &Fog) -> [f32; 4] {
     [
         fog.lo[0] - cell,
         fog.lo[1] - cell,
-        fog.inv / (fog.counts[0] + 2) as f32,
-        fog.inv / (fog.counts[1] + 2) as f32,
+        fog.inv / (fog.size()[0] + 2) as f32,
+        fog.inv / (fog.size()[1] + 2) as f32,
     ]
 }
 fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
@@ -3040,8 +3087,8 @@ fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
         &padded_fog(fog),
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(fog.counts[0] + 2),
-            rows_per_image: Some(fog.counts[1] + 2),
+            bytes_per_row: Some(fog.size()[0] + 2),
+            rows_per_image: Some(fog.size()[1] + 2),
         },
         texture.size(),
     );
@@ -3499,8 +3546,8 @@ impl Gpu {
         let fog_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("local player shroud"),
             size: wgpu::Extent3d {
-                width: view.fog.counts[0] + 2,
-                height: view.fog.counts[1] + 2,
+                width: view.fog.size()[0] + 2,
+                height: view.fog.size()[1] + 2,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -4304,7 +4351,7 @@ impl Gpu {
                 &layout,
                 &view.particle_images,
             ),
-            fog_counts: view.fog.counts,
+            fog_counts: view.fog.size(),
             fog_revision: view.fog.revision,
             fog_texture,
             static_models: view
@@ -4548,7 +4595,7 @@ impl Gpu {
             self.terrain_identity = Some((t.revision, t.grid));
             self.show_grid = t.grid;
         }
-        if fog.revision != self.fog_revision && fog.counts == self.fog_counts {
+        if fog.revision != self.fog_revision && fog.size() == self.fog_counts {
             write_fog(queue, &self.fog_texture, fog);
             self.fog_revision = fog.revision;
         }
@@ -4855,6 +4902,18 @@ mod tests {
         let uv = |x: f32, y: f32| [(x - t[0]) * t[2], (y - t[1]) * t[3]];
         // The first cell's centre lands on texel (1, 1)'s centre.
         assert_eq!(uv(120.0, 220.0), [1.5 / 4.0, 1.5 / 3.0]);
+        // A smaller active grid inside the largest boundary's texture: the
+        // extra texels hold the border level.
+        let small = Fog {
+            capacity: [3, 1],
+            ..fog.clone()
+        };
+        assert_eq!(
+            padded_fog(&small),
+            [s, s, s, s, s, s, FOG_CLEAR, FOG_FOGGED, s, s, s, s, s, s, s]
+        );
+        let t = fog_transform(&small);
+        assert!(((120.0 - t[0]) * t[2] - 1.5 / 5.0).abs() < 1e-6);
         let empty = Fog::default();
         assert!(padded_fog(&empty).iter().all(|&p| p == FOG_CLEAR));
     }

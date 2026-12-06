@@ -1713,6 +1713,25 @@ impl World {
                         self.purchase_science(p, science);
                     }
                 }
+                // doBorderSwitch: the replay observer's permanent reveal is redone
+                // around the switch.
+                Action::MapSwitchBorder { index } => {
+                    let observer = self.players.as_ref().and_then(|r| {
+                        r.players
+                            .iter()
+                            .find(|p| p.key == "ReplayObserver")
+                            .map(|p| p.id)
+                    });
+                    if let (Some(p), Some(shroud)) = (observer, &mut self.shroud) {
+                        shroud.undo_reveal_map_permanently(p);
+                    }
+                    if let Ok(index) = usize::try_from(*index) {
+                        self.set_active_boundary(index);
+                    }
+                    if let (Some(p), Some(shroud)) = (observer, &mut self.shroud) {
+                        shroud.reveal_map_permanently(p);
+                    }
+                }
                 Action::TeamGuardSupplyCenter { team, supplies } => {
                     let enemy = self.skirmish_enemy(current);
                     if let Some(instance) = self.script_team(engine, team) {

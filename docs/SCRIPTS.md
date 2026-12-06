@@ -963,8 +963,19 @@ The stock maps' other script calls:
 - **NAMED_SET_REPULSOR and TEAM_SET_REPULSOR** set the REPULSOR flag.
 - **SET_CAVE_INDEX** does nothing on stock data, because no stock template has a
   CaveContain.
+- **MAP_SWITCH_BORDER** makes another of the map's boundaries active
+  (`TerrainLogic::setActiveBoundary`; out of range, zero-sized or the current one
+  changes nothing). The partition grid is rebuilt over the new extent. The shroud
+  keeps each player's state (`storeFoggedCells`/`restoreFoggedCells`): seen cells
+  become permanently revealed, fogged cells stay fogged and new cells start
+  shrouded. When the new grid is shorter, only the first player's cells are kept,
+  as in the original. Every object then looks again, and the observer's map reveal
+  is redone. In the viewer the radar terrain is rebuilt, the camera is limited to
+  the new border, and the fog texture keeps the largest boundary's size.
 
 The tooltip hiding during a fade is not ported. Evidence:
 - source-derived `scripts::camera_fade_rises_holds_and_falls`
 - source-derived `script_camera::tests` (viewer)
+- source-derived `shroud::tests::border_switch_carries_fog_and_sight_over` and
+  `team_scripts::tests::map_border_switch_rebuilds_partition_and_shroud`
 - local integration `movement::team_wanders_along_a_waypoint_path`

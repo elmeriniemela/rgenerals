@@ -817,6 +817,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             player: s(0),
             science: s(1),
         },
+        "MAP_SWITCH_BORDER" => Action::MapSwitchBorder { index: int(0) },
         "TEAM_GUARD_SUPPLY_CENTER" => Action::TeamGuardSupplyCenter {
             team: s(0),
             supplies: int(1),
@@ -1982,6 +1983,7 @@ mod tests {
             "NAMED_EXIT_BUILDING",
             "TEAM_FACE_WAYPOINT",
             "NAMED_FACE_NAMED",
+            "MAP_SWITCH_BORDER",
         ];
         let Some(profile) = profile::local() else {
             return;

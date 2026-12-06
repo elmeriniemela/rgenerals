@@ -901,6 +901,10 @@ pub enum Action {
         player: Side,
         science: String,
     },
+    /// MAP_SWITCH_BORDER (doBorderSwitch, TerrainLogic::setActiveBoundary).
+    MapSwitchBorder {
+        index: i32,
+    },
     /// TEAM_GUARD_SUPPLY_CENTER (AIPlayer::guardSupplyCenter).
     TeamGuardSupplyCenter {
         team: String,

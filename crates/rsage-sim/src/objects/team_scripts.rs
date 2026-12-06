@@ -3800,6 +3800,60 @@ mod tests {
         assert_eq!(step(&mut w), (30.0, Some(0)));
     }
 
+    /// Source-derived TerrainLogic::setActiveBoundary through MAP_SWITCH_BORDER: the
+    /// partition and shroud grids follow the new extent, units look again from it,
+    /// and a zero-sized or current boundary changes nothing.
+    #[test]
+    fn map_border_switch_rebuilds_partition_and_shroud() {
+        let mut w = world(vec![], &[]);
+        let terrain = crate::terrain::Terrain::new(
+            32,
+            32,
+            0,
+            vec![0; 32 * 32],
+            vec![0; 4 * 32],
+            vec![[10, 10], [0, 20], [30, 30]],
+            0,
+        )
+        .unwrap();
+        w.terrain = Some(Arc::new(terrain));
+        let geometry = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        w.enable_partition(40.0, &[geometry; 3]).unwrap();
+        w.enable_shroud(vec![(30.0, 0.0), (0.0, 0.0), (0.0, 0.0)], 30, &[])
+            .unwrap();
+        let counts = |w: &World| w.shroud().unwrap().grid().0;
+        assert_eq!(counts(&w), [3, 3]);
+        w.objects[w.lookup[1].unwrap() as usize]
+            .as_mut()
+            .unwrap()
+            .actor
+            .health = 100.0;
+        w.handle_shroud(1);
+        assert_eq!(
+            w.shroud().unwrap().status(2, [0, 0]),
+            crate::shroud::Status::Clear
+        );
+        let mut engine = w.scripts.take().unwrap();
+        let switch = |w: &mut World, engine: &mut Engine, index| {
+            w.execute_actions(engine, 2, &[Action::MapSwitchBorder { index }]);
+            w.terrain().unwrap().info().active_boundary
+        };
+        assert_eq!(switch(&mut w, &mut engine, 1), 0);
+        assert_eq!(switch(&mut w, &mut engine, 0), 0);
+        assert_eq!(switch(&mut w, &mut engine, 2), 2);
+        assert_eq!(counts(&w), [8, 8]);
+        assert_eq!(w.partition().unwrap().grid().0, [8, 8]);
+        // The hero still sees from its cell; a far cell is shrouded.
+        let shroud = w.shroud().unwrap();
+        assert_eq!(shroud.status(2, [0, 0]), crate::shroud::Status::Clear);
+        assert_eq!(shroud.status(2, [7, 7]), crate::shroud::Status::Shrouded);
+    }
+
     #[test]
     fn closest_waypoint_matches_labels_without_case_and_keeps_the_first_tie() {
         let mut w = world(vec![], &[]);

@@ -47,6 +47,65 @@ impl World {
         }
         Ok(())
     }
+    /// `TerrainLogic::setActiveBoundary` (MAP_SWITCH_BORDER): the partition is
+    /// rebuilt over the new extent with every object registered again; the shroud
+    /// carries its fog and what was in sight over (`Shroud::rebuild`), and every
+    /// object looks again from scratch. Objects outside the new extent count as off
+    /// the map through `off_map`. The pathfinder keeps the largest boundary.
+    pub(super) fn set_active_boundary(&mut self, index: usize) {
+        let Some(terrain) = self
+            .terrain
+            .as_ref()
+            .and_then(|t| t.with_active_boundary(index))
+        else {
+            return;
+        };
+        self.terrain = Some(Arc::new(terrain));
+        let Some(old) = self.partition.take() else {
+            return;
+        };
+        let extent = self.terrain.as_ref().unwrap().info().extent;
+        let partition = crate::partition::Partition::new(
+            [extent.lo[0], extent.lo[1]],
+            [extent.hi[0], extent.hi[1]],
+            self.partition_cell_size,
+        );
+        let mut partition = match partition {
+            Ok(p) => p,
+            Err(note) => {
+                self.partition = Some(old);
+                self.boundary(0, format!("map border switch: {note}"));
+                return;
+            }
+        };
+        let terrain = self.terrain.clone().unwrap();
+        partition.cache_terrain(|x, y| terrain.sample(x, y).map_or(0.0, |s| s.height));
+        for o in self.objects() {
+            let geometry = self.retained.geometries[o.template];
+            let immobile = self.templates[o.template].is_kind_of("IMMOBILE");
+            // A position the old partition took stays valid on the new one.
+            let _ = partition.register(o.actor.id, o.position, o.angle, geometry, immobile);
+        }
+        partition.update();
+        let (counts, lo, inv) = partition.grid();
+        self.partition = Some(partition);
+        let first = self
+            .players
+            .as_ref()
+            .and_then(|r| r.players.first())
+            .map(|p| p.id);
+        let Some(shroud) = &mut self.shroud else {
+            return;
+        };
+        shroud.rebuild(counts, lo, inv, first);
+        for o in self.objects.iter_mut().flatten() {
+            (o.last_look, o.last_reveal_all) = (None, None);
+        }
+        let ids: Vec<u32> = self.objects().map(|o| o.actor.id).collect();
+        for id in ids {
+            self.handle_shroud(id);
+        }
+    }
     /// Every player that can be in a look mask: the registry's and the objects' owners.
     fn shroud_players(&self) -> Vec<u32> {
         let mut players: Vec<u32> = self

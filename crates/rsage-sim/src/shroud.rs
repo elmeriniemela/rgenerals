@@ -200,6 +200,38 @@ impl Shroud {
     pub fn process_all(&mut self) {
         self.process(u32::MAX);
     }
+    /// `setActiveBoundary`'s shroud carry-over onto a new cell grid with the same
+    /// origin: the pending undos first; then, per player, a cell that was clear
+    /// keeps a looker forever (`storeFoggedCells`/`restoreFoggedCells` with
+    /// STORE_PERMANENTLY_REVEALED: what was in sight stays revealed), and a fogged
+    /// one is looked at and released. A grid with fewer rows restores only the first
+    /// player slot's rows (restoreFoggedCells returns from all players there).
+    pub fn rebuild(&mut self, counts: [i32; 2], lo: [f32; 2], inv: f32, first: Option<u32>) {
+        self.process_all();
+        let [width, height] = self.counts;
+        let old = std::mem::take(&mut self.levels);
+        *self = Self::new(counts, lo, inv, self.persist);
+        let shorter = height > counts[1];
+        for (player, cells) in old {
+            if shorter && Some(player) != first {
+                continue;
+            }
+            for fog in [false, true] {
+                for j in 0..height.min(counts[1]) {
+                    for i in 0..width.min(counts[0]) {
+                        let current = cells[(j * width + i) as usize][0];
+                        let k = (j * counts[0] + i) as usize;
+                        if fog && current == 0 {
+                            self.add_looker(player, k);
+                            self.remove_looker(player, k);
+                        } else if !fog && current < 0 {
+                            self.add_looker(player, k);
+                        }
+                    }
+                }
+            }
+        }
+    }
     /// `undoRevealMapForPlayerPermanently`: the pending undos first, then a looker
     /// off every cell (without a prior permanent reveal, owned sight can shroud).
     pub fn undo_reveal_map_permanently(&mut self, player: u32) {
@@ -302,5 +334,31 @@ mod tests {
         s.queue_undo([75.0, 75.0], 5.0, vec![1], 0);
         s.shroud_map(1);
         assert_eq!(s.status(1, [7, 7]), Status::Shrouded);
+    }
+
+    /// Source-derived storeFoggedCells/restoreFoggedCells around setActiveBoundary:
+    /// sight in progress becomes a permanent reveal, fog stays fog, new cells are
+    /// shrouded, and a shorter grid keeps only the first player slot's rows.
+    #[test]
+    fn border_switch_carries_fog_and_sight_over() {
+        let mut s = Shroud::new([4, 4], [0.0, 0.0], 0.1, 30);
+        s.reveal([5.0, 5.0], 1.0, &[1, 2]);
+        s.reveal([25.0, 5.0], 1.0, &[1]);
+        s.undo_reveal([25.0, 5.0], 1.0, &[1]);
+        s.queue_undo([5.0, 35.0], 1.0, vec![1], 0);
+        s.rebuild([6, 6], [0.0, 0.0], 0.1, Some(0));
+        assert_eq!(s.grid().0, [6, 6]);
+        assert_eq!(s.status(1, [0, 0]), Status::Clear);
+        assert_eq!(s.status(1, [2, 0]), Status::Fogged);
+        assert_eq!(s.status(1, [3, 3]), Status::Shrouded);
+        assert_eq!(s.status(1, [5, 5]), Status::Shrouded);
+        // The carried-over sight is a looker of its own: a later look and its undo
+        // leave the cell clear.
+        s.reveal([5.0, 5.0], 1.0, &[1]);
+        s.undo_reveal([5.0, 5.0], 1.0, &[1]);
+        assert_eq!(s.status(1, [0, 0]), Status::Clear);
+        s.rebuild([6, 2], [0.0, 0.0], 0.1, Some(2));
+        assert_eq!(s.status(2, [0, 0]), Status::Clear);
+        assert_eq!(s.status(1, [0, 0]), Status::Shrouded);
     }
 }

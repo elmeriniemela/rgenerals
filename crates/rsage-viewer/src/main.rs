@@ -1844,6 +1844,10 @@ impl ApplicationHandler for App<'_> {
                 self.laps.lap("ghost");
                 self.terrain.waypoint_mode = self.alt;
                 if let Some(renderer) = &mut self.renderer {
+                    if self.terrain.art_dirty {
+                        renderer.set_art(&self.terrain.art);
+                        self.terrain.art_dirty = false;
+                    }
                     let (instances, extra) =
                         self.terrain.frame_instances(&self.player, ghost.as_ref());
                     self.laps.lap("instances");
@@ -2276,6 +2280,7 @@ fn prepare_value(
     view.radar = radar::Radar::new(&view.map, boundary, water)
         .map_err(|e| eprintln!("radar terrain: {e}"))
         .ok();
+    (view.radar_water, view.radar_boundary) = (water, boundary);
     let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     let camera = player.control_bar.camera;
