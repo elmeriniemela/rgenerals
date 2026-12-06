@@ -1,36 +1,34 @@
-# Next: script time freezing and camera movement conditions
+# Next: script map reveal and shroud actions
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Port the cinematic timing calls the installed maps still lack: FREEZE_TIME,
-UNFREEZE_TIME, CAMERA_MOD_FREEZE_TIME and the CAMERA_MOVEMENT_FINISHED condition.
-The original reads these from the tactical view inside `GameLogic::update`; trace
-`W3DView::isCameraMovementFinished`, `m_freezeTimeForCameraMovement` and the early
-return before object updates, and give the simulation a deterministic movement
-record built from the script camera requests instead of client state.
+The installed maps' scripts still lack the vision actions missions lean on most:
+MAP_REVEAL_AT_WAYPOINT, MAP_REVEAL_PERMANENTLY_AT_WAYPOINT,
+MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT, MAP_REVEAL_ALL, MAP_REVEAL_ALL_UNDO_PERM,
+MAP_SHROUD_ALL and MAP_SHROUD_AT_WAYPOINT. Port them through the existing shroud
+and fog path, tracing the original's looker objects and partition calls.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Frozen frames run scripts but no object, terrain or production updates, and do not
-  advance the logic frame, as in the original; client effects (camera movement,
-  shakers, filters) keep running. CAMERA_MOVEMENT_FINISHED follows path, rotation,
-  pitch and zoom completion and the motion blur exception. Client-side camera
-  interruptions that the simulation cannot see stay explicit boundaries.
+- Temporary reveals clear at a waypoint for the player for the original duration;
+  permanent reveals and their named undo keep and release their lookers; reveal-all
+  and shroud-all change every cell for the named or every human player as the
+  original does. Saves keep the reveal state.
 
 ## First reads
 
-- [STATUS](STATUS.md), [PLAN](PLAN.md#milestones), [SCRIPTS](SCRIPTS.md#faction-script-calls)
-  and [WORKFLOW](WORKFLOW.md#verification).
-- `objects/scripts`, `sim/scripts` camera requests, `viewer/script_camera` timing and
-  the world step; original `GameLogic::update`, `ScriptEngine::doFreezeTime`,
-  `W3DView::cameraModFreezeTime`, `isCameraMovementFinished`, `moveAlongWaypointPath`
-  and `rotateCameraOneFrame` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [STATUS](STATUS.md), [PARTITION](PARTITION.md#shroud-and-fog),
+  [SCRIPTS](SCRIPTS.md) and [WORKFLOW](WORKFLOW.md#verification).
+- `objects/shroud`, `objects/scripts` (MAP_REVEAL_ALL_PERM); original
+  `ScriptActions::doRevealMapAtWaypoint`, `doRevealMapPermanentlyAtWaypoint`,
+  `doUndoRevealMapPermanentlyAtWaypoint`, `doRevealMapEntire`,
+  `doUndoRevealMapEntirePermanently`, `doShroudMapEntire`, `doShroudMapAtWaypoint`
+  and PartitionManager reveal/shroud helpers via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover frozen steps, unfreezing and movement
-  completion against the viewer's timing. Local integration decodes the installed
-  maps' actions and conditions headlessly with no camera boundary left. Saves keep
-  the frozen state. Relevant exact tests, formatting and Clippy pass.
+- Source-derived synthetic Rust tests cover each action's cells, duration and undo.
+  Local integration decodes the installed maps' reveal and shroud actions headlessly
+  with no boundary left. Relevant exact tests, formatting and Clippy pass.

@@ -632,3 +632,116 @@ fn ui_actions_queue_captions_and_keep_named_timers() {
     );
     assert!(engine.named_timers_hidden);
 }
+
+/// Source-derived GameLogic::update: FREEZE_TIME returns after the scripts, so timers
+/// and scripts keep running while the logic frame holds; world steps keep counting
+/// for the client's camera.
+#[test]
+fn script_freeze_holds_the_logic_frame_until_unfrozen() {
+    let mut w = world();
+    let mut freeze = script(
+        "freeze",
+        vec![Condition::True],
+        vec![
+            Action::FreezeTime { frozen: true },
+            Action::SetTimer {
+                counter: "thaw".into(),
+                frames: 3,
+            },
+        ],
+    );
+    freeze.one_shot = true;
+    let mut thaw = script(
+        "thaw",
+        vec![Condition::TimerExpired {
+            counter: "thaw".into(),
+        }],
+        vec![Action::FreezeTime { frozen: false }],
+    );
+    thaw.one_shot = true;
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![freeze, thaw],
+        groups: vec![],
+    }])
+    .unwrap();
+    let mut ticks = vec![];
+    for _ in 0..7 {
+        w.step(|_| {});
+        ticks.push((w.tick(), w.steps()));
+    }
+    // Frozen from the first update; the timer runs out on the fourth update.
+    assert_eq!(
+        ticks,
+        [(0, 1), (0, 2), (0, 3), (1, 4), (2, 5), (3, 6), (4, 7)]
+    );
+    let restored = w.restore(&w.save()).unwrap();
+    assert_eq!((restored.tick(), restored.steps()), (4, 7));
+}
+
+/// Source-derived W3DView::isCameraMovementFinished with cameraModFreezeTime: the
+/// frame holds while a scripted move runs and resumes once it ends; a later zoom
+/// alone does not freeze, and CAMERA_MOVEMENT_FINISHED follows the movement.
+#[test]
+fn camera_freeze_holds_time_during_a_scripted_move() {
+    use rsage_sim::{scripts::CameraRequest, triggers::Waypoint};
+    let mut w = world();
+    w.enable_waypoints(vec![Waypoint {
+        name: "there".into(),
+        position: [300.0, 400.0],
+        links: vec![],
+        labels: Default::default(),
+    }]);
+    let mut start = script(
+        "start",
+        vec![Condition::True],
+        vec![
+            Action::MoveCameraTo {
+                waypoint: "there".into(),
+                seconds: 0.1,
+                stutter: 0.0,
+                ease_in: 0.0,
+                ease_out: 0.0,
+            },
+            Action::CameraFreezeTime,
+        ],
+    );
+    start.one_shot = true;
+    let finished = script(
+        "finished",
+        vec![Condition::CameraMovementFinished],
+        vec![Action::SetFlag {
+            flag: "done".into(),
+            value: true,
+        }],
+    );
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![start, finished],
+        groups: vec![],
+    }])
+    .unwrap();
+    let mut ticks = vec![];
+    for _ in 0..6 {
+        w.step(|_| {});
+        let done = (w.script_engine().unwrap().flags.iter()).any(|(f, v)| f == "done" && *v);
+        ticks.push((w.tick(), done));
+    }
+    // The fourth 33 ms update passes 100 ms; the next frame's scripts see it.
+    assert_eq!(
+        ticks,
+        [
+            (0, false),
+            (0, false),
+            (0, false),
+            (0, false),
+            (1, true),
+            (2, true)
+        ]
+    );
+    let engine = w.script_engine().unwrap();
+    assert!(engine.motion.finished() && !engine.motion.freeze);
+    assert!(matches!(engine.camera[0].1, CameraRequest::MoveTo { .. }));
+}

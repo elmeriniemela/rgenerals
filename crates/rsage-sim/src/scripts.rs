@@ -48,6 +48,8 @@ pub type Side = String;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
+    /// CAMERA_MOVEMENT_FINISHED (`W3DView::isCameraMovementFinished`).
+    CameraMovementFinished,
     TeamHasUnits {
         team: String,
     },
@@ -718,6 +720,12 @@ pub enum Action {
         enabled: bool,
     },
     /// DRAW_SKYBOX_BEGIN / DRAW_SKYBOX_END: doSkyBoxSet.
+    /// FREEZE_TIME / UNFREEZE_TIME (`ScriptEngine::doFreezeTime`, `doUnfreezeTime`).
+    FreezeTime {
+        frozen: bool,
+    },
+    /// CAMERA_MOD_FREEZE_TIME (`W3DView::cameraModFreezeTime`).
+    CameraFreezeTime,
     DrawSkyBox {
         draw: bool,
     },
@@ -872,6 +880,12 @@ pub struct Engine {
     /// The CAMERA_FADE_* screen fade (`m_fade`), while it lasts.
     #[serde(default)]
     pub fade: Option<Fade>,
+    /// `m_freezeByScript` (FREEZE_TIME).
+    #[serde(default)]
+    pub freeze_by_script: bool,
+    /// The tactical view's movement as the scripts see it.
+    #[serde(default)]
+    pub motion: CameraMotion,
     /// TheTacticalView requests in order, for the client's camera: (frame, request).
     #[serde(default)]
     pub camera: Vec<(u32, CameraRequest)>,
@@ -985,6 +999,155 @@ impl Presentation {
         }
     }
 }
+impl Engine {
+    /// A camera request for the client at a world step, also applied to the scripts'
+    /// view of the camera's movement.
+    pub fn push_camera(&mut self, (step, request): (u32, CameraRequest)) {
+        self.motion.request(&request);
+        self.camera.push((step, request));
+    }
+}
+
+/// `W3DView`'s 33 ms a frame of scripted camera movement.
+const CAMERA_FRAME_MS: f32 = 33.0;
+/// Whole frames of a millisecond duration (at least one), as the client's tweens.
+fn camera_frames(ms: f32) -> i32 {
+    (ms.trunc().max(1.0) / CAMERA_FRAME_MS).floor().max(1.0) as i32
+}
+
+/// W3DView's movement flags (`m_doingMoveCameraOnWaypointPath`, `m_doingRotateCamera`,
+/// `m_doingPitchCamera`, `m_doingZoomCamera`) and `m_freezeTimeForCameraMovement`,
+/// kept by the simulation from the script requests with the client's timing: a
+/// path ends once its elapsed 33 ms frames pass its time, the frame tweens once
+/// their frame counts (plus a rotation's hold) are reached.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CameraMotion {
+    /// Elapsed and total milliseconds.
+    path: Option<[f32; 2]>,
+    /// Frame and last frame (frames plus hold).
+    rotation: Option<[i32; 2]>,
+    zoom: Option<[i32; 2]>,
+    pitch: Option<[i32; 2]>,
+    /// The locked object, which cancels paths each update.
+    lock: Option<u32>,
+    pub freeze: bool,
+    /// Steps left of a motion blur zoom (FM_VIEW_MB_IN/OUT modes), during which
+    /// the camera counts as finished.
+    blur: u32,
+}
+impl CameraMotion {
+    fn start_path(&mut self, ms: f32) {
+        self.path = Some([0.0, ms.trunc().max(1.0)]);
+        self.rotation = None;
+    }
+    /// `cameraModFinalZoom`/`cameraModFinalPitch`: the movement's remaining time.
+    fn final_scalar(&mut self, zoom: bool) {
+        let ms = match (self.rotation, self.path) {
+            (Some([frame, last]), _) => (last - frame) as f32 * CAMERA_FRAME_MS,
+            (None, Some([elapsed, total])) => total - elapsed,
+            (None, None) => return,
+        };
+        let tween = Some([0, camera_frames(ms)]);
+        if zoom {
+            self.zoom = tween;
+        } else {
+            self.pitch = tween;
+        }
+    }
+    pub fn request(&mut self, request: &CameraRequest) {
+        match *request {
+            CameraRequest::Lock { object, .. } => self.lock = Some(object),
+            CameraRequest::Unlock => self.lock = None,
+            CameraRequest::MoveTo { milliseconds, .. }
+            | CameraRequest::MoveAlongPath { milliseconds, .. } => self.start_path(milliseconds),
+            CameraRequest::Setup { .. } => {
+                self.start_path(0.0);
+                self.final_scalar(false);
+                self.final_scalar(true);
+            }
+            CameraRequest::Reset { milliseconds, .. } => {
+                self.start_path(milliseconds);
+                self.zoom = Some([0, camera_frames(milliseconds)]);
+                self.pitch = Some([0, camera_frames(milliseconds)]);
+            }
+            CameraRequest::Rotate { milliseconds, .. }
+            | CameraRequest::RotateToward { milliseconds, .. } => {
+                self.rotation = Some([0, camera_frames(milliseconds)]);
+                self.path = None;
+            }
+            CameraRequest::RotateTowardObject {
+                milliseconds, hold, ..
+            } => {
+                let hold = (hold.trunc().max(0.0) / CAMERA_FRAME_MS).floor() as i32;
+                self.rotation = Some([0, camera_frames(milliseconds) + hold]);
+                self.path = None;
+            }
+            CameraRequest::Zoom { milliseconds, .. } => {
+                self.zoom = Some([0, camera_frames(milliseconds)]);
+            }
+            CameraRequest::Pitch { milliseconds, .. } => {
+                self.pitch = Some([0, camera_frames(milliseconds)]);
+            }
+            CameraRequest::FinalZoom { .. } => self.final_scalar(true),
+            CameraRequest::FinalPitch { .. } => self.final_scalar(false),
+            // ScreenMotionBlurFilter steps 5 of 60 a frame: in or out takes 12 frames,
+            // a jump in and out 24.
+            CameraRequest::MotionBlur { jump, .. } => {
+                self.blur = if jump.is_some() { 24 } else { 12 };
+            }
+            CameraRequest::MotionBlurEndFollow => self.blur = 0,
+            CameraRequest::LookToward { .. }
+            | CameraRequest::FinalLookToward { .. }
+            | CameraRequest::FreezeAngle
+            | CameraRequest::RollingAverage { .. }
+            | CameraRequest::LetterBox { .. }
+            | CameraRequest::BlackWhite { .. }
+            | CameraRequest::Shaker { .. } => {}
+        }
+    }
+    /// One update of the view (`W3DView::update`): a lock (while its object exists)
+    /// cancels the path, then zoom, pitch, and rotation or path advance; a finished
+    /// rotation or path clears the freeze.
+    pub fn step(&mut self, object_exists: impl Fn(u32) -> bool) {
+        if let Some(object) = self.lock {
+            self.path = None;
+            if !object_exists(object) {
+                self.lock = None;
+            }
+        }
+        for tween in [&mut self.zoom, &mut self.pitch] {
+            if let Some([frame, last]) = tween {
+                *frame += 1;
+                if *frame >= *last {
+                    *tween = None;
+                }
+            }
+        }
+        if let Some([frame, last]) = &mut self.rotation {
+            *frame += 1;
+            if *frame >= *last {
+                self.rotation = None;
+                self.freeze = false;
+            }
+        } else if let Some([elapsed, total]) = &mut self.path {
+            *elapsed += CAMERA_FRAME_MS;
+            if *elapsed > *total {
+                self.path = None;
+                self.freeze = false;
+            }
+        }
+        self.blur = self.blur.saturating_sub(1);
+    }
+    /// `isCameraMovementFinished`.
+    pub fn finished(&self) -> bool {
+        self.blur > 0
+            || (self.path.is_none()
+                && self.rotation.is_none()
+                && self.zoom.is_none()
+                && self.pitch.is_none())
+    }
+}
+
 /// A script's camera request (ScriptActions to TheTacticalView).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

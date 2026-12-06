@@ -85,6 +85,7 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
     let comparison = |i: usize| Comparison::from_index(int(i));
     match CONDITIONS[c.kind].value {
         "CONDITION_TRUE" => Condition::True,
+        "CAMERA_MOVEMENT_FINISHED" => Condition::CameraMovementFinished,
         "CONDITION_FALSE" => Condition::False,
         "FLAG" => Condition::Flag {
             flag: s(0),
@@ -747,6 +748,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
                 enabled: !ACTIONS[a.kind].value.contains("DISABLE"),
             }
         }
+        "FREEZE_TIME" | "UNFREEZE_TIME" => Action::FreezeTime {
+            frozen: name == "FREEZE_TIME",
+        },
+        "CAMERA_MOD_FREEZE_TIME" => Action::CameraFreezeTime,
         "DRAW_SKYBOX_BEGIN" | "DRAW_SKYBOX_END" => Action::DrawSkyBox {
             draw: ACTIONS[a.kind].value.ends_with("BEGIN"),
         },
@@ -1135,6 +1140,12 @@ mod tests {
                     .iter()
                     .chain(list.groups.iter().flat_map(|g| &g.scripts))
                 {
+                    for c in script.conditions.iter().flatten() {
+                        if CONDITIONS[c.kind].value == "CAMERA_MOVEMENT_FINISHED" {
+                            assert_eq!(condition(c, None), Condition::CameraMovementFinished);
+                            *counts.entry("CAMERA_MOVEMENT_FINISHED".into()).or_default() += 1;
+                        }
+                    }
                     for call in script.actions.iter().chain(&script.false_actions) {
                         let name = ACTIONS[call.kind].value;
                         if !name.contains("CAMERA") {
@@ -1173,6 +1184,7 @@ mod tests {
                                 | "CAMERA_ADD_SHAKER_AT"
                                 | "CAMERA_MOTION_BLUR_JUMP"
                                 | "CAMERA_MOTION_BLUR_END_FOLLOW"
+                                | "CAMERA_MOD_FREEZE_TIME"
                         ) {
                             assert!(
                                 !matches!(decoded, Action::NoOp | Action::Unported { .. }),
@@ -1201,6 +1213,7 @@ mod tests {
             "CAMERA_ADD_SHAKER_AT",
             "CAMERA_MOTION_BLUR_JUMP",
             "CAMERA_MOTION_BLUR_END_FOLLOW",
+            "CAMERA_MOD_FREEZE_TIME",
         ] {
             assert!(
                 !boundaries.contains_key(name),
@@ -1208,6 +1221,8 @@ mod tests {
             );
         }
         println!("{maps} stock maps; camera calls: {counts:?}; boundaries: {boundaries:?}");
+        assert!(counts.contains_key("CAMERA_MOVEMENT_FINISHED"));
+        assert!(boundaries.is_empty(), "{boundaries:?}");
     }
     /// Source-derived: ScriptActions' DRAW_SKYBOX_BEGIN/END call doSkyBoxSet(1/0), and
     /// RADAR_FORCE_ENABLE/RADAR_REVERT_TO_NORMAL Radar::forceOn(true/false).

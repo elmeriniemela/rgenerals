@@ -388,6 +388,7 @@ impl World {
         let registry = self.players.as_ref();
         let value = match c {
             Condition::True => true,
+            Condition::CameraMovementFinished => engine.motion.finished(),
             Condition::TeamEnteredAreaEntirely {
                 team,
                 area,
@@ -1050,7 +1051,7 @@ impl World {
                             ease_in: ease_in * 1000.0,
                             ease_out: ease_out * 1000.0,
                         };
-                        engine.camera.push((self.tick, request));
+                        engine.push_camera((self.steps(), request));
                     }
                 }
                 Action::CameraShakerAt {
@@ -1067,7 +1068,7 @@ impl World {
                             seconds: *seconds,
                             degrees: *amplitude,
                         };
-                        engine.camera.push((self.tick, request));
+                        engine.push_camera((self.steps(), request));
                     }
                 }
                 Action::CameraMotionBlurJump { waypoint, saturate } => {
@@ -1077,14 +1078,14 @@ impl World {
                             saturate: *saturate,
                             jump: Some(self.waypoint_location(w)),
                         };
-                        engine.camera.push((self.tick, request));
+                        engine.push_camera((self.steps(), request));
                     }
                 }
                 Action::CameraLookToward { waypoint } => {
                     if let Some(w) = self.waypoint_named(waypoint) {
                         let at = self.waypoint_location(w);
                         let request = crate::scripts::CameraRequest::LookToward { at };
-                        engine.camera.push((self.tick, request));
+                        engine.push_camera((self.steps(), request));
                     }
                 }
                 Action::MoveCameraAlongPath {
@@ -1095,8 +1096,8 @@ impl World {
                     ease_out,
                 } => {
                     if let Some(first) = self.waypoint_named(waypoint) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::MoveAlongPath {
                                 first,
                                 milliseconds: (seconds * 1000.0).trunc(),
@@ -1117,8 +1118,8 @@ impl World {
                         self.waypoint_named(waypoint),
                         self.waypoint_named(look_toward),
                     ) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::Setup {
                                 destination: self.waypoint_location(w),
                                 look_toward: self.waypoint_location(at),
@@ -1135,8 +1136,8 @@ impl World {
                     ease_out,
                 } => {
                     if let Some(w) = self.waypoint_named(waypoint) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::Reset {
                                 destination: self.waypoint_location(w),
                                 milliseconds: (seconds * 1000.0).trunc(),
@@ -1148,8 +1149,8 @@ impl World {
                 }
                 Action::CameraFinalLookToward { waypoint } => {
                     if let Some(w) = self.waypoint_named(waypoint) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::FinalLookToward {
                                 at: self.waypoint_location(w),
                             },
@@ -1164,8 +1165,8 @@ impl World {
                     reverse,
                 } => {
                     if let Some(w) = self.waypoint_named(waypoint) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::RotateToward {
                                 at: self.waypoint_location(w),
                                 milliseconds: (seconds * 1000.0).trunc(),
@@ -1184,8 +1185,8 @@ impl World {
                     ease_out,
                 } => {
                     if let Some(o) = self.unit_named(unit) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::RotateTowardObject {
                                 object: o.actor.id,
                                 milliseconds: (seconds * 1000.0).trunc(),
@@ -1198,8 +1199,8 @@ impl World {
                 }
                 Action::CameraLock { unit, snap, tether } => {
                     if let Some(o) = self.unit_named(unit) {
-                        engine.camera.push((
-                            self.tick,
+                        engine.push_camera((
+                            self.steps(),
                             crate::scripts::CameraRequest::Lock {
                                 object: o.actor.id,
                                 snap: *snap,
@@ -1208,7 +1209,7 @@ impl World {
                         ));
                     }
                 }
-                Action::Camera { request } => engine.camera.push((self.tick, *request)),
+                Action::Camera { request } => engine.push_camera((self.steps(), *request)),
                 Action::MapRevealAllPermanently { player } => {
                     let named = (!player.is_empty())
                         .then(|| self.script_player(current, player))
@@ -1304,6 +1305,8 @@ impl World {
                     }
                 }
                 Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,
+                Action::FreezeTime { frozen } => engine.freeze_by_script = *frozen,
+                Action::CameraFreezeTime => engine.motion.freeze = true,
                 Action::RadarForce { on } => self.radar_forced = *on,
                 Action::ObjectSound { unit, enable } => {
                     if let Some(object) = self.unit_named(unit).map(|o| o.actor.id) {

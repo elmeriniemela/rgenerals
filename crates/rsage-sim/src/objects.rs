@@ -2467,6 +2467,10 @@ pub struct World {
     /// AI::m_nextGroupID (AIGroups are created per network message and selection).
     next_group_id: u32,
     tick: u32,
+    /// Steps whose time was frozen (`GameLogic::update`'s early return), which leave
+    /// the logic frame where it was.
+    #[serde(default)]
+    frozen_steps: u32,
     next_message: usize,
     config_crc: u32,
     terrain: Option<Arc<crate::terrain::Terrain>>,
@@ -3457,6 +3461,7 @@ impl World {
             selections: BTreeMap::new(),
             next_group_id: 0,
             tick: 0,
+            frozen_steps: 0,
             next_message: 0,
             config_crc: config.value(),
             terrain,
@@ -5857,6 +5862,11 @@ impl World {
     pub fn tick(&self) -> u32 {
         self.tick
     }
+    /// Every `step` so far, frozen or not: the client's clock for script camera
+    /// requests, which keep moving while time is frozen.
+    pub fn steps(&self) -> u32 {
+        self.tick + self.frozen_steps
+    }
     /// A saved game (GameState's snapshot, in rsage's own format): the world's live
     /// state between frames. The setup catalogs are not saved; `restore` takes them
     /// from a world freshly built from the same setup.
@@ -7120,6 +7130,22 @@ impl World {
         self.transitions.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
+        // A script freeze, or a camera movement under CAMERA_MOD_FREEZE_TIME, returns
+        // before the command list and every object, keeping the logic frame. The
+        // view still updates, as the client keeps drawing.
+        let exists = |w: &Self, id: u32| w.object(id).is_some();
+        let frozen = self
+            .scripts
+            .as_ref()
+            .is_some_and(|e| e.freeze_by_script || (e.motion.freeze && !e.motion.finished()));
+        if let Some(mut engine) = self.scripts.take() {
+            engine.motion.step(|id| exists(self, id));
+            self.scripts = Some(engine);
+        }
+        if frozen {
+            self.frozen_steps += 1;
+            return;
+        }
         while let Some(record) = self
             .messages
             .get(self.next_message)

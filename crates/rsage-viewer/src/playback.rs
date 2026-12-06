@@ -262,6 +262,7 @@ impl Playback {
             return;
         }
         let stepping = std::time::Instant::now();
+        let before = self.world.tick();
         self.world.step(|event| self.recent.push(event));
         let spent = stepping.elapsed();
         self.laps.add("sim", spent);
@@ -269,6 +270,11 @@ impl Playback {
         self.stepped += 1;
         self.worst_step = self.worst_step.max(spent);
         self.clouds.step();
+        // GameClient::update skips drawables and particle systems while time is
+        // frozen; the terrain visuals and the views keep updating.
+        if self.world.tick() == before {
+            return;
+        }
         // Player::update for the local player: on every whole second it posts
         // MSG_ENABLE_RETALIATION_MODE for the next frame while the option differs.
         let frame = self.world.tick() - 1;

@@ -835,7 +835,7 @@ impl State {
         }
     }
 }
-/// Consume requests at their logic tick, then advance 33 ms per logic frame. Paused
+/// Consume requests at their world step, then advance 33 ms per step. Paused
 /// clients consume same-tick requests without advancing effects. Locks still update
 /// once per client draw (also while paused), or per logic frame in a batched update.
 pub fn frame(
@@ -845,7 +845,8 @@ pub fn frame(
     tracking: Option<[f32; 2]>,
 ) -> bool {
     let engine = core.script_engine();
-    let now = core.tick();
+    // World steps, which keep counting while time is frozen (the view still moves).
+    let now = core.steps();
     let first = if now > state.tick { state.tick } else { now };
     let mut scripted = state.active();
     for tick in first..=now {

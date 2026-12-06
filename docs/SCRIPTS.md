@@ -672,6 +672,24 @@ The stock maps' other script calls:
     past 30 and by 60 at the peak). END_FOLLOW keeps the count and lowers it a frame
     until under 2; without a prior follow its pan has no direction, so the image
     draws unzoomed. Redraws inside a logic frame repeat its step.
+  - **FREEZE_TIME, UNFREEZE_TIME and CAMERA_MOD_FREEZE_TIME** freeze time as
+    `GameLogic::update` does: after the scripts run, a script freeze, or a camera
+    freeze while the camera is still moving, returns before the command list and
+    every object update, so the logic frame holds while timers and scripts keep
+    running and player commands wait. The client keeps moving the camera, shakers
+    and fades (it counts world steps, `World::steps`) but holds drawables, models
+    and particles. The camera freeze clears when a path or rotation ends, not a
+    zoom or pitch; set with nothing moving, it waits for the next such movement.
+  - **CAMERA_MOVEMENT_FINISHED** (`isCameraMovementFinished`) is true once no
+    path, rotation, zoom or pitch runs, and throughout a motion blur zoom. The
+    simulation keeps these movements from the requests with the client's timing
+    (`scripts::CameraMotion`): a path ends once its 33 ms steps pass its time
+    (setup's at once), the frame tweens once their frame counts and a rotation's
+    hold are reached, final modifiers take the remaining time, a lock cancels
+    paths while its object exists, and a blur counts 12 frames (24 for a jump).
+    Client-only interruptions (the player's lookAt, zoom or selection tracking, a
+    rotation toward a point under the camera, a linked path of near points) and a
+    path's segment walk ending a frame early are not seen.
   - **CAMERA_ADD_SHAKER_AT** adds a C3 shaker (CameraShakeSystemClass) at its
     waypoint (a missing one is skipped; the original dereferences null). Each
     client frame advances shakers 1/30 s, drops expired ones and sums, for a camera
@@ -686,7 +704,9 @@ The stock maps' other script calls:
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
   `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
   Synthetic script/save integration:
-  `scripts::camera_requests_resolve_targets_keep_order_and_survive_save`.
+  `scripts::camera_requests_resolve_targets_keep_order_and_survive_save`,
+  `scripts::script_freeze_holds_the_logic_frame_until_unfrozen` and
+  `scripts::camera_freeze_holds_time_during_a_scripted_move`.
   Local integration: `scripts::tests::installed_map_camera_actions_decode_with_explicit_boundaries`
   inventories both action branches of all installed map scripts, including groups;
   `installed_team_preparation::stock_shell_map_scripts_move_the_camera` executes
@@ -696,8 +716,7 @@ The stock maps' other script calls:
   order have source-derived synthetic checks in `script_camera::tests`; the map
   inventory includes both lock modes and both stop actions.
   Camera defaults/slaving/selection retargeting, freeze-time and
-  visual speed, movement-completion/waypoint-arrival conditions, freeze-time,
-  CAMERA_MOTION_BLUR_FOLLOW's pan, the red/green and cross-fade view filters, drawing a camera-locked object
+  visual speed, the waypoint-arrival condition, CAMERA_MOTION_BLUR_FOLLOW's pan, the red/green and cross-fade view filters, drawing a camera-locked object
   unfiltered over the black-and-white view, the real-zoom projection branch,
   DisableCameraMovement and client camera save/resume (letterbox and filter
   included) or cross-map lifetime remain unported.
