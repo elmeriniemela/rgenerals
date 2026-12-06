@@ -49,8 +49,10 @@ byte-identical to those from the previous hand-written reader.
 - Module data defaults and constructor values.
 - Name resolution between stores, such as weapon, armor and FX references. These
   stay as strings, and the original sometimes stores NULL silently.
-- `INI_LOAD_CREATE_OVERRIDES` (`map.ini`), `INI_LOAD_MULTIFILE`, string tables
-  (`.csf`) and the INI data CRC.
+- `INI_LOAD_CREATE_OVERRIDES` as such: a map's `map.ini` loads after the retail
+  files like a redefinition (`Catalog::load_map_overrides`), which an Object block
+  extends just as an override would; other blocks' override copies are not
+  separate. `INI_LOAD_MULTIFILE`, string tables (`.csf`) and the INI data CRC.
 - The `FilenameList` sort uses lowercase VFS paths rather than the original
   case-sensitive ones. The Locomotor quirk of writing into shared default AI
   module data is not reproduced.

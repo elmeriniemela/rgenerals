@@ -219,9 +219,14 @@ then `objectVeterancy` (setVeterancyLevel of a trainable object),
 `objectEnabled`/`objectPowered` (script disable bits),
 `objectUnsellable`/`objectTargetable` (selling and neutral targeting), `objectSelectable`
 (setSelectable: `m_isSelectable`, which otherwise is the template's SELECTABLE; group
-selection and the viewer's picking read `isSelectable`), negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
+selection and the viewer's picking read `isSelectable`), `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
-`skirmish::skirmish_start`); other values are rejected, and other property effects are recorded per object as boundaries.
+`skirmish::skirmish_start`), and, before the initial health, `objectMaxHPs`
+(setMaxHealth: the maximum and InitialHealth, the current health clipped to it),
+`objectRecruitableAI`, `objectStoppingDistance` (at least 0.5), `objectVisualRange`
+(script sighting and the mood's vision ranges), `objectShroudClearingDistance` and
+`objectGrantUpgrade0..` (giveUpgrade onto the object's own mask). Evidence:
+source-derived `body::tests`.
 `onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each
 placed object's team. TeamFactory creates other singletons inactive: only the players'
 default teams (`setDefaultTeam`) start active, so scripts cannot name an unused one. Every created object goes through `addObjectToPathfindMap` in

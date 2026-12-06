@@ -177,6 +177,22 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
     if map_sides && skirmish.is_some() {
         return Err(Error("map_sides and skirmish are exclusive".into()));
     }
+    // A single player game's difficulty (ScriptEngine::setGlobalDifficulty).
+    let difficulty: rsage_sim::scripts::Difficulty =
+        match header.as_object_mut().and_then(|o| o.remove("difficulty")) {
+            Some(_) if !map_sides => {
+                return Err(Error("a difficulty needs a map_sides game".into()));
+            }
+            Some(v) => serde_json::from_value(v)?,
+            None => Default::default(),
+        };
+    let rank_points: i32 = match header.as_object_mut().and_then(|o| o.remove("rank_points")) {
+        Some(_) if !map_sides => {
+            return Err(Error("rank points need a map_sides game".into()));
+        }
+        Some(v) => serde_json::from_value(v)?,
+        None => 0,
+    };
     // A single player game's props settings (a multiplayer game's otherwise).
     let map_props: map_objects::MapProps =
         match header.as_object_mut().and_then(|o| o.remove("map_props")) {
@@ -186,7 +202,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             Some(v) => serde_json::from_value(v)?,
             None => Default::default(),
         };
-    let mut store = templates::Store::new(vfs)?;
+    let mut store =
+        templates::Store::for_map(vfs, header.pointer("/terrain/map").and_then(|m| m.as_str()))?;
     // GameLogic::startNewGame: the lobby's random sides, colors and start spots.
     let seats = match &skirmish {
         Some(lobby) => {
@@ -280,6 +297,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         }
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
         let (mut map_health, mut map_veterancy, mut map_selectable) = (vec![], vec![], vec![]);
+        let mut map_properties = vec![];
         let mut map_ambients = vec![];
         let mut map_indestructible = vec![];
         let mut map_script_status = vec![];
@@ -294,7 +312,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             // VICTORY_NOBUILDINGS.
             source.victory = true;
             let map = &source.terrain.as_ref().unwrap().map;
-            let game = players::skirmish(vfs, map, &store, &seats)?;
+            let game = players::skirmish(vfs, map, &store, &seats, Default::default())?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
                 let (rules, build_list, gatherers, base_defense) =
                     store.skirmish_ai(&p.side, p.difficulty)?;
@@ -318,7 +336,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .as_ref()
                 .ok_or_else(|| Error("map sides need terrain".into()))?
                 .map;
-            let game = players::skirmish(vfs, map, &store, &[])?;
+            let game = players::skirmish(vfs, map, &store, &[], difficulty)?;
             if let Some(construction) = &mut source.construction {
                 for &(player, money) in &game.money {
                     if !construction.players.iter().any(|p| p.player == player) {
@@ -361,6 +379,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_indestructible = spawn.indestructible;
             map_script_status = spawn.script_status;
             map_selectable = spawn.selectable;
+            map_properties = spawn.properties;
             map_ambients = spawn.ambient;
             map_count = spawn.setups.len() as u32;
             // TerrainLogic loads every map's trigger areas and waypoints.
@@ -792,6 +811,14 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 initial.record_boundary(*id, note);
             }
         }
+        // updateObjValuesFromMapProperties: objectMaxHPs precedes objectInitialHealth.
+        for (id, properties) in ids.iter().zip(&map_properties) {
+            if *properties != Default::default() {
+                initial
+                    .apply_map_properties(*id, properties)
+                    .map_err(Error)?;
+            }
+        }
         for (id, name) in ids.iter().zip(&map_names) {
             if let Some(name) = name {
                 initial.name_object(*id, name);
@@ -1010,16 +1037,42 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         initial
             .enable_temp_weapons(store.temp_weapons())
             .map_err(Error)?;
-        let sciences: Vec<(u32, Vec<String>, i32)> = seats
-            .iter()
-            .map(|slot| {
-                let (intrinsic, points) = store.player_sciences(&slot.template);
-                (slot.player, intrinsic, points)
-            })
-            .collect();
+        // Player::initFromDict: every named player's PlayerTemplate sciences.
+        let sciences: Vec<(u32, Vec<String>, i32)> = match initial.players() {
+            Some(registry) => registry
+                .players
+                .iter()
+                .filter(|p| !p.faction.is_empty())
+                .map(|p| {
+                    let (intrinsic, points) = store.player_sciences(&p.faction);
+                    (p.id, intrinsic, points)
+                })
+                .collect(),
+            None => seats
+                .iter()
+                .map(|slot| {
+                    let (intrinsic, points) = store.player_sciences(&slot.template);
+                    (slot.player, intrinsic, points)
+                })
+                .collect(),
+        };
         initial
             .enable_sciences(store.science_rules(), sciences)
             .map_err(Error)?;
+        // startNewGame: a single player game's human players get the rank points
+        // carried over from the previous mission.
+        if rank_points != 0 {
+            let humans: Vec<u32> = initial
+                .players()
+                .iter()
+                .flat_map(|r| &r.players)
+                .filter(|p| p.kind == rsage_sim::players::Kind::Human)
+                .map(|p| p.id)
+                .collect();
+            for player in humans {
+                initial.add_rank_points(player, rank_points);
+            }
+        }
         if movement {
             let specs = templates
                 .iter()

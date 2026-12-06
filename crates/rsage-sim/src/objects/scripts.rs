@@ -351,7 +351,10 @@ impl World {
         types: Option<&[String]>,
     ) -> bool {
         use crate::players::Relationship;
-        let range = self.templates[o.template].vision_range * o.sight_scalar;
+        let range = o
+            .vision_range
+            .unwrap_or(self.templates[o.template].vision_range)
+            * o.sight_scalar;
         let off = self.off_map(o.position);
         self.objects().any(|them| {
             if them.actor.id == o.actor.id
@@ -467,6 +470,9 @@ impl World {
     }
     /// ActiveBody::getInitialHealth: the body's InitialHealth.
     pub(super) fn initial_health(&self, o: &Object) -> f32 {
+        if let Some(initial) = o.initial_health {
+            return initial;
+        }
         self.templates[o.template]
             .modules
             .iter()

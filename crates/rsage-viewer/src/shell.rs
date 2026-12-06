@@ -50,13 +50,15 @@ const HONOR: [f32; 2] = [40.0, 41.0];
 /// The combo box drop button's width (`GadgetComboBox` creation).
 const DROP: f32 = 21.0;
 /// The main menu buttons rsage does not port: they draw disabled.
-const UNPORTED: [&str; 6] = [
-    "ButtonUSA",
-    "ButtonGLA",
-    "ButtonChina",
-    "ButtonChallenge",
-    "ButtonOnline",
-    "ButtonNetwork",
+const UNPORTED: [&str; 3] = ["ButtonChallenge", "ButtonOnline", "ButtonNetwork"];
+/// The scenario a campaign mission start writes.
+const CAMPAIGN_SCENARIO: &str = "campaign.json";
+/// The single player faction buttons: Campaign.ini campaign, faction logo group and
+/// difficulty menu suffix (`showSide`).
+const CAMPAIGN_SIDES: [(&str, &str, &str); 3] = [
+    ("ButtonUSA", "USA", "US"),
+    ("ButtonGLA", "GLA", "GLA"),
+    ("ButtonChina", "China", "China"),
 ];
 
 /// What the shell asks of the host.
@@ -343,6 +345,11 @@ pub struct GameResult {
     pub replay: bool,
     /// `calculateAcademyAdvice`'s tip label for ListboxWarschoolAdvice.
     pub advice: Option<String>,
+    /// The script engine's VICTORY rather than DEFEAT ended the game
+    /// (`CampaignManager::SetVictorious`).
+    pub script_victory: bool,
+    /// The local player's skill points (`getSkillPoints`).
+    pub rank_points: i32,
 }
 /// The client-side AcademyStats counts of the local player: SelectionXlat's drag
 /// selections, `processSelectTeamGameMessage`'s control groups and CommandXlat's
@@ -543,6 +550,10 @@ struct MainMenu {
     campaign_selected: bool,
     /// showLogo's faction group.
     show_logo: Option<&'static str>,
+    /// `showSide`'s campaign: the difficulty menu suffix of the chosen faction.
+    side: Option<&'static str>,
+    /// `startGame`: the campaign starts once the transitions finish.
+    start_game: bool,
 }
 /// One battle honor image in the lobby's ListboxInfo.
 #[derive(Debug, Clone, PartialEq)]
@@ -630,6 +641,12 @@ pub struct Shell {
     /// Credits.ini as loaded, and the running CreditsManager.
     credits_data: Credits,
     credits: Option<Credits>,
+    /// TheCampaignManager, and whether the running game is its mission.
+    pub campaigns: crate::campaign::Manager,
+    campaign_game: bool,
+    /// The single player score screen's Continue ends the campaign
+    /// (`buttonIsFinishCampaign`).
+    finish_campaign: bool,
 }
 
 impl Shell {
@@ -689,6 +706,7 @@ impl Shell {
         );
         let prefs: Prefs = read_json(&dir.join(PREFS));
         let stats: Stats = read_json(&dir.join(STATS));
+        let campaigns = crate::campaign::Manager::load(store.catalog());
         let mut shell = Self {
             bar,
             art,
@@ -741,6 +759,9 @@ impl Shell {
             dir,
             credits_data,
             credits: None,
+            campaigns,
+            campaign_game: false,
+            finish_campaign: false,
         };
         shell.apply_prefs(&prefs);
         shell.enter_main(true);
@@ -873,6 +894,12 @@ impl Shell {
             self.set_group(group, false);
             self.main.show_logo = None;
         }
+        // MainMenuUpdate: startGame once the shell's animations and transitions end.
+        if self.main.start_game && self.handler.finished() {
+            self.main.start_game = false;
+            self.start_campaign_game();
+            return;
+        }
         if self.handler.finished() {
             match self.leaving {
                 Some(Next::Lobby) => self.enter_lobby(),
@@ -884,12 +911,15 @@ impl Shell {
             self.leaving = None;
         }
     }
-    /// GBM_MOUSE_ENTERING/LEAVING of Skirmish, the only enabled faction button.
+    /// GBM_MOUSE_ENTERING/LEAVING of the Skirmish and campaign faction buttons.
     fn main_hover(&mut self, name: &str, entering: bool) {
-        if name != "ButtonSkirmish" {
-            return;
-        }
-        let group = "MainMenuFactionSkirmish";
+        let group = match name {
+            "ButtonSkirmish" => "MainMenuFactionSkirmish",
+            "ButtonUSA" => "MainMenuFactionUS",
+            "ButtonGLA" => "MainMenuFactionGLA",
+            "ButtonChina" => "MainMenuFactionChina",
+            _ => return,
+        };
         let m = &mut self.main;
         if entering {
             if m.dont_allow && !m.campaign_selected {
@@ -998,6 +1028,54 @@ impl Shell {
                 self.remove("MainMenuFactionSkirmish");
                 self.reverse("MainMenuSinglePlayerMenuBackSkirmish");
                 self.leaving = Some(Next::Lobby);
+            }
+            "ButtonUSA" | "ButtonGLA" | "ButtonChina" => {
+                if self.main.campaign_selected || self.main.dont_allow {
+                    return;
+                }
+                let &(_, campaign, side) = CAMPAIGN_SIDES.iter().find(|s| s.0 == name).unwrap();
+                self.campaigns.set_campaign(campaign);
+                let logo = format!("MainMenuFaction{side}");
+                self.set_group(&logo, false);
+                self.handler.remove(&logo, true, &mut self.w);
+                self.hide(&format!("{MAIN}WinFaction{side}"), true);
+                self.reverse(&format!("MainMenuSinglePlayerMenuBack{side}"));
+                self.set_group(&format!("MainMenuDifficultyMenu{side}"), false);
+                self.main.campaign_selected = true;
+                self.main.show_logo = None;
+                self.main.side = Some(side);
+            }
+            "ButtonEasy" | "ButtonMedium" | "ButtonHard" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                // prepareCampaignGame: setGlobalDifficulty, then setupGameStart.
+                use rsage_sim::scripts::Difficulty;
+                self.campaigns.difficulty = match name {
+                    "ButtonEasy" => Difficulty::Easy,
+                    "ButtonMedium" => Difficulty::Normal,
+                    _ => Difficulty::Hard,
+                };
+                self.campaigns.rank_points = 0;
+                self.main.dont_allow = true;
+                self.main.button_pushed = false;
+                self.reverse("MainMenuDifficultyMenuBack");
+                self.main.start_game = true;
+                self.set_group("FadeWholeScreen", false);
+            }
+            "ButtonDiffBack" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.campaigns.set_campaign("");
+                // diffReverseSide.
+                if let Some(side) = self.main.side {
+                    let back = if side == "US" { "USA" } else { side };
+                    self.reverse(&format!("MainMenuDifficultyMenu{side}Back"));
+                    self.set_group(&format!("MainMenuSinglePlayer{back}MenuFromDiff"), false);
+                }
+                self.main.campaign_selected = false;
             }
             "ButtonCredits" => {
                 // TheShell->push of CreditsMenu.wnd once the main drop-down has gone.
@@ -1762,6 +1840,44 @@ impl Shell {
     /// A loaded save or a replay is not the lobby's game: no battle honors.
     pub fn forget_launch(&mut self) {
         self.launched = None;
+        self.campaign_game = false;
+    }
+    /// doGameStart / startNextCampaignGame: GAME_SINGLE_PLAYER on the current
+    /// mission's map at the campaign difficulty, with the carried rank points.
+    fn start_campaign_game(&mut self) {
+        let map = self.campaigns.current_map().to_owned();
+        if map.is_empty() {
+            return;
+        }
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_millis() as u32);
+        let scenario = serde_json::json!({
+            "schema_version": 2,
+            "rules": "zero_hour_1_04_source_subset_v1",
+            "content_fingerprint": self.fingerprint,
+            "seed": seed,
+            "terrain": { "map": map, "active_boundary": 0 },
+            "objects": [],
+            "map_objects": true,
+            "map_sides": true,
+            "difficulty": self.campaigns.difficulty,
+            "rank_points": self.campaigns.rank_points,
+            "tick_limit": 432000,
+            "messages": [],
+        });
+        let path = self.dir.join(CAMPAIGN_SCENARIO);
+        let written = std::fs::create_dir_all(&self.dir)
+            .and_then(|_| std::fs::write(&path, scenario.to_string()));
+        if let Err(error) = written {
+            eprintln!("Campaign scenario: {error}");
+            return;
+        }
+        self.campaign_game = true;
+        self.requests.push(Request::Start {
+            scenario: path,
+            fps: 30,
+        });
     }
     fn replay_dir(&self) -> PathBuf {
         self.dir.join("Replays")
@@ -2124,6 +2240,9 @@ impl Shell {
             }
             self.hide(&format!("{SCORE}GameWindowWinner{i}"), false);
         }
+        if self.campaign_game {
+            self.single_player_score(&result);
+        }
         if !result.music.is_empty() {
             self.requests.push(Request::Music(result.music.clone()));
         }
@@ -2131,6 +2250,34 @@ impl Shell {
         // The lobby's transitions ended with the shell; the score screen's play alone.
         self.set_group("", true);
         self.set_group("ScoreScreenShow", false);
+    }
+    /// initSinglePlayer and finishSinglePlayerInit: the rank points carry on; a won
+    /// mission moves on (Save & Continue, or End Campaign after the last), a lost one
+    /// offers Retry. Not ported: the mission save, the challenge win/loss portraits
+    /// and the final victory movie.
+    fn single_player_score(&mut self, result: &GameResult) {
+        self.campaigns.rank_points = result.rank_points;
+        self.finish_campaign = false;
+        let label = if result.script_victory {
+            self.campaigns.goto_next_mission();
+            if self.campaigns.current_map().is_empty() {
+                self.finish_campaign = true;
+                "GUI:EndCampaign"
+            } else {
+                "GUI:SaveAndContinue"
+            }
+        } else {
+            "GUI:Retry"
+        };
+        let continue_button = format!("{SCORE}ButtonContinue");
+        self.w.text.insert(
+            continue_button.clone(),
+            bar_label(&self.bar, label).to_owned(),
+        );
+        // A finished campaign hides both buttons.
+        self.hide(&continue_button, self.finish_campaign);
+        self.hide(&format!("{SCORE}ButtonOk"), self.finish_campaign);
+        self.hide(&format!("{SCORE}ButtonSaveReplay"), true);
     }
     fn score_row(&self, i: usize) -> Option<ScoreRow> {
         let result = self.score.as_ref()?;
@@ -3331,7 +3478,20 @@ impl Shell {
             SELECT => self.select_click(&short),
             SCORE if short == "ButtonOk" => {
                 self.sound("GUIClick");
+                self.campaign_game = false;
                 self.leave_score();
+            }
+            SCORE if short == "ButtonContinue" && self.campaign_game => {
+                // The next (or retried) mission, or the main menu past the last.
+                self.sound("GUIClick");
+                if self.campaigns.current_map().is_empty() {
+                    self.campaign_game = false;
+                    self.leave_score();
+                } else {
+                    self.remove("ScoreScreenShow");
+                    self.score = None;
+                    self.start_campaign_game();
+                }
             }
             SCORE if short == "ButtonSaveReplay" => {
                 self.sound("GUIClick");
@@ -3892,6 +4052,10 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
         frame: core.tick(),
         ..GameResult::default()
     };
+    result.script_victory = core
+        .script_engine()
+        .and_then(|e| e.ending.window)
+        .is_some_and(|(o, _)| o == rsage_sim::scripts::Outcome::Victory);
     let Some(registry) = core.players() else {
         return result;
     };
@@ -3900,6 +4064,10 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
         .iter()
         .filter(|p| p.start_index.is_some() && p.key != "ReplayObserver")
         .collect();
+    // grabSinglePlayerInfo: a single player game shows the local player alone.
+    if slots.is_empty() {
+        slots.extend(player.local.and_then(|l| registry.player(l)));
+    }
     slots.sort_by_key(|p| p.id);
     for p in slots {
         let s = core.score(p.id);
@@ -3946,6 +4114,7 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
             }
         }
         result.decided = result.victory.is_some() || core.player_defeated(local);
+        result.rank_points = core.rank_of(local).map_or(0, |r| r.skill_points);
         if let Some(p) = registry.player(local) {
             result.side = p.side.clone();
         }
@@ -4024,6 +4193,61 @@ mod tests {
         shell.mouse_move([x + width / 2.0, y + height / 2.0]);
         shell.press(false);
         shell.release();
+    }
+
+    /// Local integration: the USA campaign button opens the difficulty menu, and
+    /// Medium starts Campaign.ini's first USA mission at normal difficulty once the
+    /// transitions end; a won mission's Continue starts the next one.
+    #[test]
+    fn installed_campaign_starts_and_continues() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-campaign-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut shell = Shell::load(vfs, dir).unwrap();
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSinglePlayer"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonUSA"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonMedium"));
+        run(&mut shell, 3);
+        let Some(Request::Start { scenario, .. }) = shell
+            .requests
+            .iter()
+            .find(|r| matches!(r, Request::Start { .. }))
+            .cloned()
+        else {
+            panic!("no campaign start");
+        };
+        let source: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
+        assert_eq!(source["terrain"]["map"], "maps/md_usa01/md_usa01.map");
+        assert_eq!(source["difficulty"], "normal");
+        assert_eq!(source["map_sides"], true);
+        shell.requests.clear();
+        shell.show_score(GameResult {
+            script_victory: true,
+            rank_points: 300,
+            ..Default::default()
+        });
+        assert_eq!(shell.campaigns.current_map(), "maps/md_usa02/md_usa02.map");
+        click(&mut shell, &format!("{SCORE}ButtonContinue"));
+        let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
+            panic!("no next mission");
+        };
+        let source: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
+        assert_eq!(source["terrain"]["map"], "maps/md_usa02/md_usa02.map");
+        assert_eq!(source["rank_points"], 300);
     }
 
     /// Local integration: the stock shell's tooltips. A disabled campaign button and

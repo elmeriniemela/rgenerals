@@ -91,6 +91,7 @@ mod upgrade;
 mod veterancy;
 mod victory;
 pub mod water;
+pub use body::MapProperties;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
 pub use projectile::{Barrels, ProjectileSpec, System as ProjectileSystem};
@@ -1713,6 +1714,12 @@ pub struct Object {
     level: u8,
     /// ActiveBody::m_maxHealth (veterancy scales it).
     max_health: f32,
+    /// ActiveBody::m_initialHealth once setMaxHealth replaced the template's.
+    #[serde(default)]
+    initial_health: Option<f32>,
+    /// A map object's objectVisualRange over the template's VisionRange.
+    #[serde(default)]
+    vision_range: Option<f32>,
     /// W3DDebrisDraw model name of an OCL debris object.
     debris_model: Option<String>,
     /// W3DDebrisDraw's AnimationSet, when the creating nugget had any.
@@ -3923,6 +3930,8 @@ impl World {
             experience: 0,
             level: 0,
             max_health,
+            initial_health: None,
+            vision_range: None,
             dozer_idle_since: specs
                 .iter()
                 .any(|s| {

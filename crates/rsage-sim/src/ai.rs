@@ -2428,6 +2428,9 @@ impl Ai {
     pub fn set_mood(&mut self, mood: Option<Mood>) {
         self.s.mood = mood;
     }
+    pub fn mood_mut(&mut self) -> Option<&mut Mood> {
+        self.s.mood.as_mut()
+    }
     /// AIGroup::groupIdle for a player-stopped CAN_STEALTH unit that is neither
     /// stealthed nor detected: one that may not acquire while stealthed delays its
     /// next mood check until it can stealth again (`stealth_delay`), skewed by up to

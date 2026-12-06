@@ -210,6 +210,7 @@ pub fn skirmish(
     map_path: &str,
     store: &Store,
     slots: &[Slot],
+    global: rsage_sim::scripts::Difficulty,
 ) -> Result<Skirmish> {
     let (map, _) = map::decode(&vfs.read(map_path)?)?;
     let (triggers, map_waypoints) = triggers_and_waypoints(&map);
@@ -392,7 +393,7 @@ pub fn skirmish(
         base_side: String::new(),
         kind: Kind::Computer,
         skirmish: false,
-        difficulty: Default::default(),
+        difficulty: global,
         start_index: None,
         default_team: 0,
     }];
@@ -428,7 +429,7 @@ pub fn skirmish(
             difficulty: slots
                 .iter()
                 .find(|slot| slot.player == s.id && slot.ai)
-                .map_or_default(|slot| slot.difficulty.simulation()),
+                .map_or(global, |slot| slot.difficulty.simulation()),
             start_index: s.start,
             default_team: 0,
         };
@@ -440,7 +441,8 @@ pub fn skirmish(
         };
         if s.human || force_human {
             player.kind = Kind::Human;
-            player.difficulty = Default::default();
+            // Player::getPlayerDifficulty without an AI: the global difficulty.
+            player.difficulty = global;
             // A human player takes the civilian skirmish side's scripts (the first
             // human only: the skirmish side's list is consumed).
             if multiplayer

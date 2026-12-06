@@ -83,6 +83,8 @@ pub struct Spawn {
     pub script_status: Vec<rsage_sim::objects::ScriptStatus>,
     /// Per setup: its objectSelectable (Object::setSelectable).
     pub selectable: Vec<Option<bool>>,
+    /// Per setup: its other map properties.
+    pub properties: Vec<rsage_sim::objects::MapProperties>,
     /// Per setup: its ambient sound customization (presentation only).
     pub ambient: Vec<Option<MapAmbient>>,
     pub report: Report,
@@ -194,23 +196,23 @@ fn ambient(d: &Dict) -> Option<MapAmbient> {
     (a != MapAmbient::default()).then_some(a)
 }
 
-/// Ported Object::updateObjValuesFromMapProperties subset; other effects are notes.
-fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
-    if let Some(v) = d.int("objectMaxHPs")
-        && v >= 0
-    {
-        return Err(Error("map objectMaxHPs is not ported".into()));
+/// The rest of Object::updateObjValuesFromMapProperties.
+fn properties(d: &Dict) -> rsage_sim::objects::MapProperties {
+    let mut upgrades = vec![];
+    while let Some(name) = d.ascii(&format!("objectGrantUpgrade{}", upgrades.len())) {
+        if name.is_empty() {
+            break;
+        }
+        upgrades.push(name.to_owned());
     }
-    if d.get("objectVisualRange").is_some() || d.get("objectShroudClearingDistance").is_some() {
-        notes.push("map: vision/shroud overrides not ported");
+    rsage_sim::objects::MapProperties {
+        max_hps: d.int("objectMaxHPs"),
+        recruitable: d.boolean("objectRecruitableAI"),
+        stopping_distance: d.real("objectStoppingDistance"),
+        visual_range: d.int("objectVisualRange"),
+        shroud_clearing: d.int("objectShroudClearingDistance"),
+        upgrades,
     }
-    if d.get("objectStoppingDistance").is_some() {
-        notes.push("map: objectStoppingDistance not ported");
-    }
-    if d.0.iter().any(|(k, _)| k.starts_with("objectGrantUpgrade")) {
-        notes.push("map: objectGrantUpgrade not ported");
-    }
-    Ok(())
 }
 
 /// The map's named waypoints (TerrainLogic::findNamedWaypoint): name -> position.
@@ -273,6 +275,7 @@ pub fn spawn(
     let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
     let (mut attitudes, mut initial_health, mut veterancy) = (vec![], vec![], vec![]);
     let mut selectable = vec![];
+    let mut map_properties = vec![];
     let mut indestructible = vec![];
     let mut script_status = vec![];
     let mut ambients = vec![];
@@ -329,8 +332,7 @@ pub fn spawn(
             },
             None => (MAP_PLAYER_BASE + teams.validate(owner) as u32, None),
         };
-        let mut object_notes = vec![];
-        properties(&o.properties, &mut object_notes)?;
+        let object_notes: Vec<&'static str> = vec![];
         // onBuildComplete and team->setActive() run when the special power, supply,
         // upgrade and team systems are enabled (PreorderCreate is presentation only).
         let ground = terrain
@@ -368,6 +370,7 @@ pub fn spawn(
             targetable: flag("objectTargetable") == Some(true),
         });
         selectable.push(o.properties.boolean("objectSelectable"));
+        map_properties.push(properties(&o.properties));
         ambients.push(ambient(&o.properties));
     }
     report.spawned = setups.len();
@@ -381,6 +384,7 @@ pub fn spawn(
         indestructible,
         script_status,
         selectable,
+        properties: map_properties,
         ambient: ambients,
         report,
     })

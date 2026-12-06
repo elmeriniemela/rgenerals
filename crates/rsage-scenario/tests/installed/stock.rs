@@ -198,7 +198,8 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
     };
     let lobby = [slot(1, 1, false), slot(2, 2, true)];
     let map = "maps/tournament desert/tournament desert.map";
-    let game = rsage_scenario::players::skirmish(vfs, map, &store, &lobby).unwrap();
+    let game =
+        rsage_scenario::players::skirmish(vfs, map, &store, &lobby, Default::default()).unwrap();
     let r = &game.registry;
     let players: Vec<_> = r
         .players

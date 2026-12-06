@@ -1,5 +1,6 @@
 mod audio;
 mod camera;
+mod campaign;
 mod cinematic;
 mod credits;
 mod cursor;
@@ -2735,8 +2736,15 @@ fn present_value(
     scenario: serde_json::Value,
     name: &str,
 ) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
+    let map = scenario
+        .pointer("/terrain/map")
+        .and_then(|m| m.as_str())
+        .map(str::to_owned);
     let (mut player, mut terrain) = prepare_value(vfs, scenario, name, false)?;
-    let catalog = rsage_assets::data::Catalog::load(vfs)?;
+    let mut catalog = rsage_assets::data::Catalog::load(vfs)?;
+    if let Some(map) = &map {
+        catalog.load_map_overrides(vfs, map)?;
+    }
     let library = particles::Library::load(&catalog, &player.templates, vfs);
     terrain.particle_images = particles::load_textures(&library, vfs, &player.control_bar);
     terrain.scorch_image = rsage_assets::texture::load_mipmapped(vfs, scorch::TEXTURE)
@@ -3087,7 +3095,23 @@ impl<'a> Host<'a> {
     fn start_game(&mut self, start: Start, fps: u32) -> Result<(), Box<dyn Error>> {
         let (source, path, saved, recorder) = match start {
             Start::Scenario(path) => {
-                let source: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+                let mut source: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+                // A single player game's props follow the display settings, as the
+                // shell map's do.
+                if source.get("map_sides") == Some(&serde_json::Value::Bool(true))
+                    && source.get("map_props").is_none()
+                {
+                    let presets = (self.shell.as_ref())
+                        .map_or_else(Default::default, |s| display::Presets::load(&s.bar));
+                    let d = self.display.settings(&presets);
+                    source["map_props"] = serde_json::to_value(
+                        rsage_scenario::map_objects::MapProps::single_player(
+                            d.trees,
+                            d.level,
+                            d.shadow_volumes,
+                        ),
+                    )?;
+                }
                 let header = replay_header(&source);
                 (source, path, None, Recorder::Record(header))
             }

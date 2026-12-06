@@ -160,6 +160,10 @@ impl World {
             self.science_added(player, science);
         }
     }
+    /// `Player::addSkillPoints` at game start (a campaign's carried rank points).
+    pub fn add_rank_points(&mut self, player: u32, points: i32) {
+        self.add_skill_points_for_kill(player, points);
+    }
     /// `addSkillPointsForKill` of `Object::scoreTheKill`, at the victim's level.
     pub(super) fn add_skill_points_for_kill(&mut self, player: u32, value: i32) {
         let rules = self.retained.science.clone();

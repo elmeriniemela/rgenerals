@@ -234,6 +234,16 @@ impl Catalog {
         }
         Ok(c)
     }
+    /// GameLogic::startNewGame: the map.ini beside `map`, when present, loads over the
+    /// retail definitions (INI_LOAD_CREATE_OVERRIDES: an existing definition takes
+    /// the new fields, as a redefinition does).
+    pub fn load_map_overrides(&mut self, vfs: &VirtualFileSystem, map: &str) -> Result<()> {
+        let path = format!("{}/map.ini", map.rsplit_once('/').map_or("", |(d, _)| d));
+        match vfs.read(&path) {
+            Ok(bytes) => self.load_file(&bytes, &path),
+            Err(_) => Ok(()),
+        }
+    }
     /// INI::load with INI_LOAD_OVERWRITE.
     pub fn load_file(&mut self, bytes: &[u8], path: &str) -> Result<()> {
         let mut r = Reader::new(bytes, path)?;

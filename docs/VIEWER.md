@@ -339,8 +339,13 @@ instead. Evidence: local integration
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
   opens the options menu and Exit asks with QuitMessageBox.wnd. Load and Replay push
   their menus once the drop-down has gone (`MainMenuLoadReplayMenuBackTransition`).
-  Campaign USA/GLA/China, Challenge, Online and Network draw and slide but are
-  disabled.
+  USA, GLA and China (Campaign.ini's campaigns, `CampaignManager`) show their logos
+  on hover and slide in the difficulty menu; Easy, Medium or Hard sets the global
+  difficulty and, once the transitions end, starts the campaign's first mission as a
+  single player game (the map's own sides, teams and scripts, map.ini over the
+  definitions, `artifacts/campaign.json`); Back returns. Challenge, Online and Network
+  draw and slide but are disabled. Not ported: the mission intro movies, the single
+  player loading screen's briefing and the Recent Save/Load Game buttons.
 - **Credits** (CreditsMenu.wnd, `CreditsMenuInit`): pushed once the main drop-down has
   gone. It plays the Credits music over the CreditsScreen image and scrolls
   Credits.ini (`CreditsManager`) up the screen in display pixels: ScrollRate pixels
@@ -387,7 +392,13 @@ instead. Evidence: local integration
   disabled while empty), Save or Enter copies Last Replay under that name, asking
   `GUI:OverwriteReplay` (Ok/Cancel) over an existing file. Saving Last Replay onto
   itself does nothing. "Replay Saved" then shows for a second and closes the popup. A
-  replay or loaded save does not update the honors.
+  replay or loaded save does not update the honors. After a campaign mission
+  (`initSinglePlayer`) it shows the local player alone and keeps their skill points
+  for the next start; a script VICTORY moves to the next mission (Save & Continue
+  starts it, End Campaign after the last hides both buttons), anything else offers
+  Retry of the same mission. Not ported: the mission save, the campaign honors, the
+  final victory movie and the challenge portraits. Evidence: source-derived
+  `campaign::tests`, local integration `installed_campaign_starts_and_continues`.
 - **Tooltips** (`GameWindowManager::winProcessMouseEvent`, `Mouse::setCursorTooltip`):
   the deepest shown window under the cursor, enabled or not (so the disabled campaign
   buttons have theirs), sets the mouse tooltip, drawn as the in-game one. Its tooltip

@@ -332,6 +332,17 @@ impl Store {
         let catalog = Catalog::load(vfs)?;
         Self::from_catalog(catalog)
     }
+    /// The retail definitions with `map`'s map.ini over them.
+    pub fn for_map(vfs: &VirtualFileSystem, map: Option<&str>) -> Result<Self> {
+        let mut catalog = Catalog::load(vfs)?;
+        if let Some(map) = map {
+            catalog.load_map_overrides(vfs, map)?;
+        }
+        Self::from_catalog(catalog)
+    }
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
     pub fn from_catalog(catalog: Catalog) -> Result<Self> {
         let things = Things::build(&catalog)?;
         let globals = factory::Globals::new(&catalog);

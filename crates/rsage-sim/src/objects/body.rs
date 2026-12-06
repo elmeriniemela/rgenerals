@@ -31,7 +31,83 @@ impl Default for BodyRules {
     }
 }
 
+/// The rest of `Object::updateObjValuesFromMapProperties` for one map object.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapProperties {
+    /// objectMaxHPs (applied when at least 0).
+    pub max_hps: Option<i32>,
+    /// objectRecruitableAI.
+    pub recruitable: Option<bool>,
+    /// objectStoppingDistance.
+    pub stopping_distance: Option<f32>,
+    /// objectVisualRange and objectShroudClearingDistance (negatives become 0).
+    pub visual_range: Option<i32>,
+    pub shroud_clearing: Option<i32>,
+    /// objectGrantUpgrade0, 1, ... up to the first missing key.
+    pub upgrades: Vec<String>,
+}
+
 impl World {
+    /// `updateObjValuesFromMapProperties`' max health, recruitability, stopping
+    /// distance, vision, shroud clearing and granted upgrades (before the first frame;
+    /// the max health precedes objectInitialHealth).
+    pub fn apply_map_properties(&mut self, id: u32, p: &MapProperties) -> Result<(), String> {
+        let index = self
+            .index(id)
+            .ok_or("map properties of an unknown object")?;
+        if self.tick != 0 {
+            return Err("map properties are set before the first frame".into());
+        }
+        // ActiveBody::setMaxHealth(SAME_CURRENTHEALTH): InitialHealth follows, and a
+        // current health above the cap drops to it.
+        if let Some(max) = p.max_hps.filter(|&v| v >= 0)
+            && self.objects[index].as_ref().unwrap().has_body
+        {
+            let o = self.objects[index].as_mut().unwrap();
+            o.max_health = max as f32;
+            o.initial_health = Some(max as f32);
+            o.actor.health = o.actor.health.min(max as f32);
+        }
+        if let Some(on) = p.recruitable {
+            let o = self.objects[index].as_mut().unwrap();
+            if o.ai.is_some() {
+                o.unrecruitable = !on;
+            }
+        }
+        if let Some(distance) = p.stopping_distance {
+            self.set_stopping_distance(&[id], distance);
+        }
+        if let Some(range) = p.visual_range {
+            self.set_vision_range(index, range.max(0) as f32);
+        }
+        if let Some(range) = p.shroud_clearing {
+            self.set_shroud_clearing_range(id, range.max(0) as f32);
+        }
+        for name in &p.upgrades {
+            // Object::giveUpgrade: the object's own mask, whatever the upgrade's type.
+            if self.retained.upgrades.contains_key(name) {
+                let o = self.objects[index].as_mut().unwrap();
+                o.object_upgrades.insert(name.clone());
+                self.update_upgrade_modules(index);
+            }
+        }
+        Ok(())
+    }
+    /// Object `m_visionRange` overridden: script sight checks and the AI's mood
+    /// ranges (its AI player outer guard factor kept) use it.
+    fn set_vision_range(&mut self, index: usize, range: f32) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.vision_range = Some(range);
+        if let Some(mood) = o.ai.as_mut().and_then(|a| a.mood_mut()) {
+            let factor = if mood.vision_range > 0.0 {
+                mood.ai_vision_range / mood.vision_range
+            } else {
+                1.0
+            };
+            mood.vision_range = range;
+            mood.ai_vision_range = range * factor;
+        }
+    }
     pub fn set_body_rules(&mut self, rules: BodyRules) -> Result<(), String> {
         if self.tick != 0 || !(0.0..=1.0).contains(&rules.damaged) {
             return Err("body rules are set before the first frame".into());
@@ -223,5 +299,103 @@ impl World {
     pub(super) fn movement_damaged(&self, id: u32) -> bool {
         self.object(id)
             .is_some_and(|o| self.damage_state(o) >= self.body_rules.movement_penalty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source-derived Object::updateObjValuesFromMapProperties: objectMaxHPs replaces
+    /// the maximum and InitialHealth (setMaxHealth, SAME_CURRENTHEALTH clipped to the
+    /// cap) before objectInitialHealth takes its percentage of it; the upgrade lands
+    /// on the object whatever its type; a body-less object ignores the health.
+    #[test]
+    fn map_max_hps_precede_initial_health_and_upgrades_go_to_the_object() {
+        let body = ModuleSpec {
+            data: ModuleData::ActiveBody {
+                tag: "body".into(),
+                max_health: 100.0,
+                initial_health: 100.0,
+                hive: vec![],
+                swallow: vec![],
+                subdual: None,
+                life: Default::default(),
+            },
+            interfaces: MODULEINTERFACE_BODY,
+            phase: Phase::Normal,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        let setup = |id, unit: &str| Setup {
+            id: Some(id),
+            player: 1,
+            unit: unit.into(),
+            position: [10.0, 10.0, 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let scenario = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            tick_limit: 1,
+            objects: vec![setup(1, "tower"), setup(2, "rock")],
+            ..Default::default()
+        };
+        let templates = vec![
+            ThingTemplate {
+                name: "tower".into(),
+                modules: vec![body],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "rock".into(),
+                ..Default::default()
+            },
+        ];
+        let mut w = World::new(&scenario, templates.into(), "synthetic").unwrap();
+        w.enable_upgrades(vec![crate::upgrade::Template {
+            name: "Upgrade_Test".into(),
+            seconds: 0.0,
+            cost: 0,
+            player: true,
+            academy_radar: false,
+        }])
+        .unwrap();
+        let properties = MapProperties {
+            max_hps: Some(400),
+            upgrades: vec!["Upgrade_Test".into(), "Upgrade_Missing".into()],
+            ..Default::default()
+        };
+        w.apply_map_properties(1, &properties).unwrap();
+        let o = w.object(1).unwrap();
+        assert_eq!((o.max_health, o.actor.health), (400.0, 100.0));
+        assert!(o.object_upgrades.contains("Upgrade_Test"));
+        assert!(!o.object_upgrades.contains("Upgrade_Missing"));
+        w.set_initial_health(1, 50).unwrap();
+        assert_eq!(w.object(1).unwrap().actor.health, 200.0);
+        w.apply_map_properties(
+            1,
+            &MapProperties {
+                max_hps: Some(150),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            w.object(1).unwrap().actor.health,
+            150.0,
+            "clipped to the cap"
+        );
+        w.apply_map_properties(2, &properties).unwrap();
+        assert_eq!(w.object(2).unwrap().max_health, 0.0);
     }
 }

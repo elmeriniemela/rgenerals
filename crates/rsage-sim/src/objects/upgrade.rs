@@ -687,6 +687,7 @@ impl World {
         let previous = o.max_health;
         o.max_health += add;
         let maximum = o.max_health;
+        o.initial_health = Some(maximum);
         let mut health = o.actor.health;
         match change {
             1 => health += maximum * (health / previous) - health,

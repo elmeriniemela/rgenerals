@@ -1,32 +1,29 @@
-# Next: start a campaign mission
+# Next: campaign mission boundaries
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Every stock map script call decodes and mission computer players run the original
-AIPlayer, but no campaign mission can start: the shell's campaign buttons and
-`GameLogic::startNewGame` for GAME_SINGLE_PLAYER are not ported. Port the campaign
-start path for one Zero Hour mission first (milestone 8): `CampaignManager` reading
-`Campaign.ini`, the difficulty choice, the mission's map with its own sides, teams,
-scripts and starting money, the local human player, and the script-driven victory and
-defeat (`VICTORY`, `DEFEAT`) with the next-mission hand-off.
+The shell starts Zero Hour campaign missions (milestone 8), but the missions reach
+unported boundaries within their first 30 seconds (`rsage sim run` with `--notes` on
+each Campaign.ini map as a `map_sides` scenario): whole-player AutoHealBehavior,
+team sighted/unit-destroyed script hooks, CheckpointUpdate, BaikonurLaunchPower,
+FlightDeckBehavior, the RailedTransport modules, several special power and command
+button kinds, reinforcement transports, the toppled-tree pathfind removal and the
+training map's FactionAmericaSpecialForces. Port them from the original modules,
+most-reached first, then play further into the missions for the next ones.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- The shell starts a chosen Zero Hour campaign's first mission at a chosen difficulty,
-  it plays from its own scripts, and winning moves on to the next mission.
+- The Zero Hour campaign missions play without reaching unported boundaries.
 
 ## First reads
 
-- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), [VIEWER](VIEWER.md#game-shell) and
+- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), [OBJECTS](OBJECTS.md) and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage-scenario` (`map_sides`), `rsage-viewer` `shell.rs` and `main.rs` `shell_map`;
-  original `CampaignManager`, `GameLogic::startNewGame`, `ScoreScreen` and the shell's
-  campaign menus via [SOURCE_INDEX](SOURCE_INDEX.md).
+- The reached modules' original sources via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover the campaign data and mission hand-off;
-  a stock-data gameplay test starts the first mission. Relevant exact tests,
-  formatting and Clippy pass.
+- Source-derived synthetic Rust tests cover each ported module. Relevant exact
+  tests, formatting and Clippy pass.

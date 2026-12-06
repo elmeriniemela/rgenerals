@@ -242,12 +242,9 @@ pub fn sky_box(catalog: &Catalog, overrides: &Catalog, vfs: &VirtualFileSystem) 
 /// GameLogic::startNewGame's map.ini beside the map, loaded as INI overrides.
 pub fn map_overrides(vfs: &VirtualFileSystem, map: &str) -> Catalog {
     let mut out = Catalog::empty();
-    let path = format!("{}/map.ini", map.rsplit_once('/').map_or("", |(d, _)| d));
-    if let Ok(bytes) = vfs.read(&path) {
-        // A malformed override file leaves the retail values.
-        if out.load_file(&bytes, &path).is_err() {
-            out = Catalog::empty();
-        }
+    // A malformed override file leaves the retail values.
+    if out.load_map_overrides(vfs, map).is_err() {
+        out = Catalog::empty();
     }
     out
 }
