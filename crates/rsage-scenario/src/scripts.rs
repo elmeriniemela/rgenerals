@@ -400,6 +400,24 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             distance: c.parameters[1].real,
             area: s(2),
         },
+        "UNIT_EMPTIED" => Condition::UnitEmptied { unit: s(0) },
+        "NAMED_HAS_FREE_CONTAINER_SLOTS" => Condition::NamedHasFreeContainerSlots { unit: s(0) },
+        "PLAYER_EXCESS_POWER_COMPARE_VALUE" => match comparison(1) {
+            Some(comparison) => Condition::ExcessPower {
+                player: s(0),
+                comparison,
+                value: int(2),
+            },
+            None => Condition::False,
+        },
+        "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED" => match comparison(1) {
+            Some(comparison) => Condition::Garrisoned {
+                player: s(0),
+                comparison,
+                count: int(2),
+            },
+            None => Condition::False,
+        },
         name => Condition::Unported { name: name.into() },
     }
 }
@@ -818,6 +836,50 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             science: s(1),
         },
         "MAP_SWITCH_BORDER" => Action::MapSwitchBorder { index: int(0) },
+        "PLAYER_TRANSFER_OWNERSHIP_PLAYER" => Action::PlayerTransferOwnership {
+            from: s(0),
+            to: s(1),
+        },
+        "SET_TRAIN_HELD" => Action::SetTrainHeld {
+            unit: s(0),
+            held: int(1) != 0,
+        },
+        "NAMED_SET_UNMANNED_STATUS" | "TEAM_SET_UNMANNED_STATUS" => Action::SetUnmanned {
+            target: s(0),
+            team: name == "TEAM_SET_UNMANNED_STATUS",
+        },
+        "DELETE_ALL_UNMANNED" => Action::DeleteAllUnmanned,
+        "PLAYER_ADD_RANKLEVEL" => Action::AddRankLevel {
+            player: s(0),
+            delta: int(1),
+        },
+        "NAMED_SET_EVAC_LEFT_OR_RIGHT" => Action::NamedSetEvacDisposition {
+            unit: s(0),
+            disposition: int(1),
+        },
+        "NAMED_SET_STOPPING_DISTANCE" | "SET_STOPPING_DISTANCE" => Action::SetStoppingDistance {
+            target: s(0),
+            team: name == "SET_STOPPING_DISTANCE",
+            distance: a.parameters[1].real,
+        },
+        "UNIT_DESTROY_ALL_CONTAINED" => Action::DestroyAllContained { unit: s(0) },
+        "DAMAGE_MEMBERS_OF_TEAM" => Action::DamageTeamMembers {
+            team: s(0),
+            amount: a.parameters[1].real,
+        },
+        "NAMED_SET_BOOBYTRAPPED" => Action::NamedSetBoobyTrapped {
+            template: s(0),
+            unit: s(1),
+        },
+        "TEAM_REMOVE_ALL_OVERRIDE_RELATIONS" => {
+            Action::TeamRemoveAllOverrideRelations { team: s(0) }
+        }
+        "NAMED_GARRISON_NEAREST_BUILDING" => Action::NamedGarrisonNearest { unit: s(0) },
+        "UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE" => Action::UnitMoveTowardsNearest {
+            unit: s(0),
+            types: s(1),
+            area: s(2),
+        },
         "TEAM_GUARD_SUPPLY_CENTER" => Action::TeamGuardSupplyCenter {
             team: s(0),
             supplies: int(1),
@@ -1957,6 +2019,25 @@ mod tests {
             "DISABLE_SCORING",
             "ENABLE_SCORING",
             "TEAM_SET_BOOBYTRAPPED",
+            "PLAYER_TRANSFER_OWNERSHIP_PLAYER",
+            "SET_TRAIN_HELD",
+            "NAMED_SET_UNMANNED_STATUS",
+            "TEAM_SET_UNMANNED_STATUS",
+            "DELETE_ALL_UNMANNED",
+            "PLAYER_ADD_RANKLEVEL",
+            "NAMED_SET_EVAC_LEFT_OR_RIGHT",
+            "NAMED_SET_STOPPING_DISTANCE",
+            "SET_STOPPING_DISTANCE",
+            "UNIT_DESTROY_ALL_CONTAINED",
+            "DAMAGE_MEMBERS_OF_TEAM",
+            "NAMED_SET_BOOBYTRAPPED",
+            "TEAM_REMOVE_ALL_OVERRIDE_RELATIONS",
+            "NAMED_GARRISON_NEAREST_BUILDING",
+            "UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE",
+            "UNIT_EMPTIED",
+            "NAMED_HAS_FREE_CONTAINER_SLOTS",
+            "PLAYER_EXCESS_POWER_COMPARE_VALUE",
+            "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED",
             "TEAM_USE_COMMANDBUTTON_ABILITY_ON_NAMED",
             "TEAM_WANDER_IN_PLACE",
             "NAMED_TOTALLY_DEAD",

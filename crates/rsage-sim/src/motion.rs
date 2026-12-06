@@ -373,6 +373,10 @@ impl Motion {
         self.close_enough = distance;
         self.close_enough_3d = three_d;
     }
+    /// `Locomotor::setCloseEnoughDist` alone.
+    pub fn set_close_enough_dist(&mut self, distance: f32) {
+        self.close_enough = distance;
+    }
     pub fn set_close_enough_3d(&mut self, on: bool) {
         self.close_enough_3d = on;
     }

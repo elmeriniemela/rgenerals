@@ -1951,7 +1951,7 @@ impl World {
             }
         }
     }
-    /// GarrisonContain::exitObjectViaDoor (EVAC_BURST_FROM_CENTER).
+    /// GarrisonContain::exitObjectViaDoor (EVAC_BURST_FROM_CENTER, or to one side).
     fn garrison_exit(&mut self, ci: usize, ri: usize) {
         let container = self.objects[ci].as_ref().unwrap().actor.id;
         let rider = self.objects[ri].as_ref().unwrap().actor.id;
@@ -1985,15 +1985,44 @@ impl World {
                 }
             }
         }
-        start[2] = self.ground_height(start[0], start[1]);
-        // A non-enclosed rider walks away from its station instead.
-        if self.enclosing_container_for(container, rider) {
+        let c = self.objects[ci].as_ref().unwrap();
+        let (position, evac) = (c.position, c.evac);
+        let mut end;
+        if evac == 1 || evac == 2 {
+            // EVAC_TO_LEFT / EVAC_TO_RIGHT: out of a doorway pocket on that side,
+            // walking ten half-widths away.
+            let side = if evac == 1 { 1.0 } else { -1.0 };
+            let (length, width) = (major, self.retained.geometries[c.template].minor);
+            let rng = &mut self.random.logic;
+            let door = [
+                rng.real(-length / 4.0, length / 4.0),
+                rng.real(width / 2.0, width * 2.0) * side,
+            ];
+            let walk = [rng.real(-length, length), width * 10.0 * side];
+            let (cos, sin) = (
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            );
+            let place = |v: [f32; 2]| {
+                [
+                    position[0] + v[0] * cos - v[1] * sin,
+                    position[1] + v[0] * sin + v[1] * cos,
+                    position[2],
+                ]
+            };
+            (start, end) = (place(door), place(walk));
             self.set_position(rider, start).expect("garrison exit");
+        } else {
+            start[2] = self.ground_height(start[0], start[1]);
+            // A non-enclosed rider walks away from its station instead.
+            if self.enclosing_container_for(container, rider) {
+                self.set_position(rider, start).expect("garrison exit");
+            }
+            end = start;
         }
         self.set_orientation(rider, angle)
             .expect("garrison exit orientation");
         let mover = self.mover(ri);
-        let mut end = start;
         let now = self.tick;
         let mut finder = self.pathfinder.take().unwrap();
         if let Some(fp) = self.footprint(ri) {

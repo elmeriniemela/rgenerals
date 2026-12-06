@@ -972,10 +972,42 @@ The stock maps' other script calls:
   as in the original. Every object then looks again, and the observer's map reveal
   is redone. In the viewer the radar terrain is rebuilt, the camera is limited to
   the new border, and the fog texture keeps the largest boundary's size.
+- **NAMED_SET_UNMANNED_STATUS and TEAM_SET_UNMANNED_STATUS** make units
+  DISABLED_UNMANNED, idle and deselected on the neutral player's team, as a
+  neutron blast does. DELETE_ALL_UNMANNED destroys them. The script calls
+  `doNamedSetUnmanned`, `doTeamSetUnmanned` and `deleteAllUnmanned`.
+- **PLAYER_TRANSFER_OWNERSHIP_PLAYER** (`Player::transferAssetsFromThat`) moves
+  every object of one player to another's default team, then all of its money.
+  Beacons are skipped in the original; no offline object is one.
+- **SET_TRAIN_HELD** holds a RailroadBehavior train at its station.
+- **PLAYER_ADD_RANKLEVEL** raises the rank like PLAYER_SET_RANKLEVEL.
+- **Stopping distance**: NAMED_SET_STOPPING_DISTANCE and SET_STOPPING_DISTANCE set
+  the current locomotor's close-enough distance when it is at least 0.5. The team
+  version stops at the first member without an AI or locomotor.
+- **NAMED_SET_EVAC_LEFT_OR_RIGHT** makes a garrison's riders leave from a doorway
+  pocket on that side and walk ten half-widths away.
+- **Contained units**: UNIT_DESTROY_ALL_CONTAINED kills every rider.
+  NAMED_GARRISON_NEAREST_BUILDING enters the nearest structure the unit may
+  garrison. A hacker only enters an internet center, and nobody else does; a
+  building another player entered this frame is skipped.
+- **DAMAGE_MEMBERS_OF_TEAM** deals UNRESISTABLE damage to each living member, or
+  kills them when the amount is negative.
+- **NAMED_SET_BOOBYTRAPPED** is TEAM_SET_BOOBYTRAPPED for one unit.
+- **TEAM_REMOVE_ALL_OVERRIDE_RELATIONS** clears both of the team's override maps.
+- **UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE** sends the unit to the closest
+  object of the types inside the area.
+- **Container and power conditions**:
+  - UNIT_EMPTIED is true when the previous frame's check saw riders and none
+    remain. The original keeps this record in one list.
+  - NAMED_HAS_FREE_CONTAINER_SLOTS compares the rider count with the maximum.
+  - PLAYER_EXCESS_POWER_COMPARE_VALUE compares production minus consumption.
+  - SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED counts the player's occupied
+    garrisonable objects.
 
 The tooltip hiding during a fade is not ported. Evidence:
 - source-derived `scripts::camera_fade_rises_holds_and_falls`
 - source-derived `script_camera::tests` (viewer)
 - source-derived `shroud::tests::border_switch_carries_fog_and_sight_over` and
   `team_scripts::tests::map_border_switch_rebuilds_partition_and_shroud`
+- source-derived `team_scripts::tests::unmanned_units_emptied_transports_and_override_relations`
 - local integration `movement::team_wanders_along_a_waypoint_path`

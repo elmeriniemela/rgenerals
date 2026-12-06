@@ -964,7 +964,7 @@ impl World {
             .is_some_and(|a| a.contains([p[0] as i32, p[1] as i32]))
     }
     /// ContainModuleInterface::getContainMax() - getContainCount().
-    fn contain_free_slots(&self, id: u32) -> Option<usize> {
+    pub(super) fn contain_free_slots(&self, id: u32) -> Option<usize> {
         let o = self.object(id)?;
         let data = Self::transport_data_of(o)?;
         let count = o.contain.as_ref().map_or(0, |c| c.riders.len()) as i32;
@@ -2333,23 +2333,29 @@ impl World {
             return;
         }
         for id in self.team_members(instance) {
+            self.booby_trap(template, id);
+        }
+    }
+    /// One object's booby trap (doNamedSetBoobytrapped, doTeamSetBoobytrapped).
+    pub(super) fn booby_trap(&mut self, template: &str, id: u32) {
+        {
             let Some(o) = self.object(id) else {
-                continue;
+                return;
             };
             let (player, position, kind) = (o.actor.player, o.position, o.template);
             let team_instance = o.team_instance;
             let Some(trap) = self.new_payload_object(template, player, [0.0; 3], 0.0) else {
-                continue;
+                return;
             };
             if let Some(t) = team_instance {
                 self.assign_team_instance(trap, t);
             }
             let Some(ti) = self.index(trap) else {
-                continue;
+                return;
             };
             let sticky = self.sticky_data(ti).is_some();
             if !sticky {
-                continue;
+                return;
             }
             let geometry = self.retained.geometries.get(kind).cloned();
             let (x, y) = match geometry {
@@ -2387,6 +2393,177 @@ impl World {
             ];
             self.init_sticky_bomb(trap, id, None, Some(at));
         }
+    }
+    /// Player::transferAssetsFromThat: every object on `from`'s teams joins `to`'s
+    /// default team (beacons stay, but no offline object is one), then all of
+    /// `from`'s money moves over.
+    pub(super) fn transfer_assets(&mut self, from: u32, to: u32) {
+        if self.players.as_ref().and_then(|r| r.player(to)).is_none() {
+            return;
+        }
+        let ids: Vec<u32> = self
+            .objects()
+            .filter(|o| o.actor.player == from)
+            .map(|o| o.actor.id)
+            .collect();
+        for id in ids {
+            self.named_transfer(id, to);
+        }
+        if let Some(c) = self.construction.as_mut() {
+            let money = c
+                .report
+                .players
+                .get_mut(&from)
+                .map_or(0, |m| std::mem::take(&mut m.money));
+            if let Some(m) = c.report.players.get_mut(&to) {
+                m.money = m.money.saturating_add(money);
+            }
+        }
+    }
+    /// doNamedSetStoppingDistance / doSetStoppingDistance: the current locomotor's
+    /// setCloseEnoughDist when at least 0.5. The team action stops at the first
+    /// member without an AI or locomotor.
+    pub(super) fn set_stopping_distance(&mut self, ids: &[u32], distance: f32) {
+        for &id in ids {
+            let Some(index) = self.index(id) else { return };
+            let has_locomotor = self.locomotors.contains_key(&id);
+            let Some(motion) = self.objects[index]
+                .as_mut()
+                .unwrap()
+                .ai
+                .as_mut()
+                .and_then(Ai::motion_mut)
+                .filter(|_| has_locomotor)
+            else {
+                return;
+            };
+            if distance >= 0.5 {
+                motion.set_close_enough_dist(distance);
+            }
+        }
+    }
+    /// doUnitGarrisonNearestBuilding: the nearest structure (an internet center for
+    /// a hacker, never one otherwise) whose last entrant is nobody or the unit's
+    /// player, entered with the normal locomotor set.
+    pub(super) fn named_garrison_nearest(&mut self, unit: &str) {
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        let o = self.object(id).unwrap();
+        if o.ai.is_none() {
+            return;
+        }
+        let (from, player) = (o.position, o.actor.player);
+        let hacker = self.templates[o.template].is_kind_of("MONEY_HACKER");
+        let pass = self.tick + u32::from(self.scripts.is_some());
+        let building = self
+            .objects()
+            .filter(|b| {
+                let t = &self.templates[b.template];
+                t.is_kind_of("STRUCTURE")
+                    && t.is_kind_of("FS_INTERNET_CENTER") == hacker
+                    && b.actor.id != id
+                    && Self::transport_data_of(b).is_some()
+                    && b.contain
+                        .as_ref()
+                        .and_then(|c| c.entered)
+                        .is_none_or(|(p, at)| at != pass || p == player)
+            })
+            .map(|b| {
+                let d = (0..3)
+                    .map(|i| (b.position[i] - from[i]).powi(2))
+                    .sum::<f32>();
+                (d, b.actor.id)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, b)| b);
+        let Some(building) = building else { return };
+        let Some(id) = self.script_unit_normal(unit) else {
+            return;
+        };
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.enter_object(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    building,
+                    true,
+                    CommandSource::Script,
+                )
+            },
+        );
+    }
+    /// doMoveUnitTowardsNearest: aiMoveToObject on the closest object of the types
+    /// inside the trigger area, with the normal locomotor set.
+    pub(super) fn unit_move_towards_nearest(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        unit: &str,
+        types: &str,
+        area: &str,
+    ) {
+        let Some(o) = self.unit_named(unit).filter(|o| o.ai.is_some()) else {
+            return;
+        };
+        let (id, from) = (o.actor.id, o.position);
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return;
+        };
+        let names = engine.types(types);
+        let goal = self
+            .objects()
+            .filter(|o| names.iter().any(|n| *n == self.templates[o.template].name))
+            .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
+            .map(|o| {
+                let p = o.position;
+                (
+                    (p[0] - from[0]).powi(2) + (p[1] - from[1]).powi(2),
+                    o.actor.id,
+                )
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, target)| target);
+        let Some(goal) = goal else { return };
+        let Some(id) = self.script_unit_normal(unit).filter(|&u| u == id) else {
+            return;
+        };
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.move_to_object(view, id, rng, effects, ctx, goal, CommandSource::Script)
+            },
+        );
+    }
+    /// evaluateUnitHasEmptied: the first check records the riders; later checks are
+    /// true when the previous frame's check saw riders and none remain. A true
+    /// answer keeps the record, so every check that frame agrees.
+    pub(super) fn unit_emptied(&mut self, unit: &str) -> bool {
+        let Some(id) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return false;
+        };
+        let riders = self
+            .object(id)
+            .unwrap()
+            .contain
+            .as_ref()
+            .map_or(0, |c| c.riders.len());
+        let now = self.tick;
+        let Some(status) = self.transport_statuses.iter_mut().find(|s| s.0 == id) else {
+            self.transport_statuses.insert(0, (id, now, riders));
+            return false;
+        };
+        if status.1.wrapping_add(1) == now && status.2 > 0 && riders == 0 {
+            return true;
+        }
+        (status.1, status.2) = (now, riders);
+        false
     }
     /// doAffectPlayerSkillset (AIPlayer::selectSkillset): the AI player spends its
     /// points on the one-based skill set; out of range means the first.
@@ -3798,6 +3975,83 @@ mod tests {
         // Arrived: the next waypoint is the link back, and the beam turns there.
         assert_eq!(step(&mut w), (40.0, Some(0)));
         assert_eq!(step(&mut w), (30.0, Some(0)));
+    }
+
+    /// Source-derived doTeamSetUnmanned, evaluateSkirmishUnownedFactionUnitComparison,
+    /// deleteAllUnmanned, evaluateUnitHasEmptied's previous-frame record,
+    /// doTeamRemoveAllOverrideRelations and doSetStoppingDistance's early return.
+    #[test]
+    fn unmanned_units_emptied_transports_and_override_relations() {
+        use super::super::scripts::Eval;
+        let mut w = world(vec![], &[]);
+        w.named.push(("hero".into(), 1));
+        w.named.push(("rock".into(), 3));
+        let mut engine = w.scripts.take().unwrap();
+        let mut key = 0;
+        let mut holds = |w: &mut World, engine: &mut Engine, c: Condition| {
+            key += 1;
+            matches!(
+                w.evaluate_condition(engine, 2, ("t", key, 0), &c),
+                Eval::Value(true)
+            )
+        };
+        let unowned = |count| Condition::UnownedFactionUnits {
+            comparison: crate::scripts::Comparison::Equal,
+            count,
+        };
+        assert!(holds(&mut w, &mut engine, unowned(0)));
+        // A rider on the rock: the first check records it, an empty rock on the
+        // next frame has emptied, and every check that frame agrees.
+        let rock = w.index(3).unwrap();
+        w.objects[rock].as_mut().unwrap().contain = Some(crate::objects::contain::ContainState {
+            riders: vec![1],
+            ..Default::default()
+        });
+        let emptied = || Condition::UnitEmptied {
+            unit: "rock".into(),
+        };
+        assert!(!holds(&mut w, &mut engine, emptied()));
+        w.tick += 1;
+        w.objects[rock].as_mut().unwrap().contain = None;
+        assert!(holds(&mut w, &mut engine, emptied()));
+        assert!(holds(&mut w, &mut engine, emptied()));
+        w.tick += 1;
+        assert!(!holds(&mut w, &mut engine, emptied()));
+        // Override relations go.
+        let attackers = w.script_team(&engine, "attackers").unwrap();
+        let relations = |w: &mut World| {
+            let i = &mut w.teams.as_mut().unwrap().instances[attackers as usize];
+            (i.relations.len(), i.player_relations.len())
+        };
+        let i = &mut w.teams.as_mut().unwrap().instances[attackers as usize];
+        i.relations.insert(0, crate::players::Relationship::Allies);
+        i.player_relations
+            .insert(1000, crate::players::Relationship::Allies);
+        let remove = Action::TeamRemoveAllOverrideRelations {
+            team: "attackers".into(),
+        };
+        w.execute_actions(&mut engine, 2, &[remove]);
+        assert_eq!(relations(&mut w), (0, 0));
+        // The rock has no AI: the team action stops there without failing.
+        let stop = Action::SetStoppingDistance {
+            target: "attackers".into(),
+            team: true,
+            distance: 20.0,
+        };
+        w.execute_actions(&mut engine, 2, &[stop]);
+        // The team is unmanned onto the neutral player and then deleted.
+        let unman = Action::SetUnmanned {
+            target: "attackers".into(),
+            team: true,
+        };
+        w.execute_actions(&mut engine, 2, &[unman]);
+        assert!(
+            w.objects()
+                .all(|o| o.unmanned && o.actor.player == MAP_PLAYER_BASE)
+        );
+        assert!(holds(&mut w, &mut engine, unowned(2)));
+        w.execute_actions(&mut engine, 2, &[Action::DeleteAllUnmanned]);
+        assert_eq!(w.pending_destroy, vec![1, 3]);
     }
 
     /// Source-derived TerrainLogic::setActiveBoundary through MAP_SWITCH_BORDER: the

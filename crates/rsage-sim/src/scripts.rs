@@ -336,6 +336,28 @@ pub enum Condition {
         comparison: Comparison,
         count: i32,
     },
+    /// UNIT_EMPTIED (evaluateUnitHasEmptied): the unit held riders on the previous
+    /// frame's check and holds none now.
+    UnitEmptied {
+        unit: String,
+    },
+    /// NAMED_HAS_FREE_CONTAINER_SLOTS: getContainCount below getContainMax.
+    NamedHasFreeContainerSlots {
+        unit: String,
+    },
+    /// PLAYER_EXCESS_POWER_COMPARE_VALUE: production minus consumption.
+    ExcessPower {
+        player: Side,
+        comparison: Comparison,
+        value: i32,
+    },
+    /// SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED: the player's garrisonable objects
+    /// holding someone.
+    Garrisoned {
+        player: Side,
+        comparison: Comparison,
+        count: i32,
+    },
     /// SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE: a non-allied tech building within the
     /// area's radius plus `distance` (answered once, then cached).
     TechBuildingNear {
@@ -904,6 +926,71 @@ pub enum Action {
     /// MAP_SWITCH_BORDER (doBorderSwitch, TerrainLogic::setActiveBoundary).
     MapSwitchBorder {
         index: i32,
+    },
+    /// PLAYER_TRANSFER_OWNERSHIP_PLAYER (Player::transferAssetsFromThat): every
+    /// object and all the money of `from` go to `to`.
+    PlayerTransferOwnership {
+        from: Side,
+        to: Side,
+    },
+    /// SET_TRAIN_HELD (RailroadBehavior::setHeld).
+    SetTrainHeld {
+        unit: String,
+        held: bool,
+    },
+    /// NAMED_SET_UNMANNED_STATUS and TEAM_SET_UNMANNED_STATUS: DISABLED_UNMANNED,
+    /// deselected, on the neutral player's team.
+    SetUnmanned {
+        target: String,
+        team: bool,
+    },
+    /// DELETE_ALL_UNMANNED: every DISABLED_UNMANNED object is destroyed.
+    DeleteAllUnmanned,
+    /// PLAYER_ADD_RANKLEVEL (doPlayerAddRankLevels).
+    AddRankLevel {
+        player: Side,
+        delta: i32,
+    },
+    /// NAMED_SET_EVAC_LEFT_OR_RIGHT (ContainModuleInterface::setEvacDisposition).
+    NamedSetEvacDisposition {
+        unit: String,
+        disposition: i32,
+    },
+    /// NAMED_SET_STOPPING_DISTANCE and SET_STOPPING_DISTANCE (the team's):
+    /// Locomotor::setCloseEnoughDist of at least 0.5.
+    SetStoppingDistance {
+        target: String,
+        team: bool,
+        distance: f32,
+    },
+    /// UNIT_DESTROY_ALL_CONTAINED (doDestroyAllContained): every rider is killed.
+    DestroyAllContained {
+        unit: String,
+    },
+    /// DAMAGE_MEMBERS_OF_TEAM (Team::damageTeamMembers): UNRESISTABLE damage, or a
+    /// kill when negative.
+    DamageTeamMembers {
+        team: String,
+        amount: f32,
+    },
+    /// NAMED_SET_BOOBYTRAPPED (doNamedSetBoobytrapped).
+    NamedSetBoobyTrapped {
+        template: String,
+        unit: String,
+    },
+    /// TEAM_REMOVE_ALL_OVERRIDE_RELATIONS.
+    TeamRemoveAllOverrideRelations {
+        team: String,
+    },
+    /// NAMED_GARRISON_NEAREST_BUILDING (doUnitGarrisonNearestBuilding).
+    NamedGarrisonNearest {
+        unit: String,
+    },
+    /// UNIT_MOVE_TOWARDS_NEAREST_OBJECT_TYPE (doMoveUnitTowardsNearest).
+    UnitMoveTowardsNearest {
+        unit: String,
+        types: String,
+        area: String,
     },
     /// TEAM_GUARD_SUPPLY_CENTER (AIPlayer::guardSupplyCenter).
     TeamGuardSupplyCenter {

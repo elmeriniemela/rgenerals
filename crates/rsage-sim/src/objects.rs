@@ -1937,6 +1937,10 @@ pub struct Object {
     slave: slaved::State,
     drone_spotting: bool,
     unmanned: bool,
+    /// GarrisonContain::m_evacDisposition (NAMED_SET_EVAC_LEFT_OR_RIGHT): 1 left,
+    /// 2 right, anything else bursts from the center.
+    #[serde(default)]
+    evac: i32,
     /// OCLUpdate::m_nextCreationFrame.
     next_ocl: u32,
     /// OCLUpdate::m_timerStartedFrame.
@@ -2582,6 +2586,10 @@ pub struct World {
     /// GameLogic m_rankLevelLimit (PLAYER_SET_RANKLEVELLIMIT; 1000 each game).
     #[serde(default = "rank_level_limit")]
     rank_level_limit: i32,
+    /// ScriptConditions' s_transportStatuses for UNIT_EMPTIED: (object, frame of the
+    /// last check, riders then).
+    #[serde(default)]
+    transport_statuses: Vec<(u32, u32, usize)>,
     /// ScriptEngine's triggered and completed special power notes, taken once read.
     powers_triggered: Vec<(u32, String)>,
     powers_completed: Vec<(u32, String)>,
@@ -3616,6 +3624,7 @@ impl World {
             ai_skills: BTreeMap::new(),
             ranks: BTreeMap::new(),
             rank_level_limit: rank_level_limit(),
+            transport_statuses: vec![],
             powers_triggered: vec![],
             powers_completed: vec![],
             dying_from_crush: false,
@@ -4051,6 +4060,7 @@ impl World {
             slave: Default::default(),
             drone_spotting: false,
             unmanned: false,
+            evac: 0,
             next_ocl: 0,
             ocl_started: 0,
             ocl_faction: None,
@@ -7703,18 +7713,30 @@ impl World {
             }
         } else if o.actor.health > 0.0 {
             let maximum = o.max_health;
-            if let Some(hit) = self.hit(index, maximum, damage_type)
-                && hit.died
-            {
-                self.on_die(
-                    index,
-                    None,
-                    death,
-                    hit.damage,
-                    hit.before - hit.health,
-                    hit.maximum,
-                );
-            }
+            self.attempt_damage(id, maximum, damage_type, death);
+        }
+    }
+    /// `Object::attemptDamage` without a source: the body's damage, then its die
+    /// modules when it kills.
+    pub(super) fn attempt_damage(
+        &mut self,
+        id: u32,
+        amount: f32,
+        damage_type: crate::damage_types::DamageType,
+        death: &str,
+    ) {
+        let Some(index) = self.index(id) else { return };
+        if let Some(hit) = self.hit(index, amount, damage_type)
+            && hit.died
+        {
+            self.on_die(
+                index,
+                None,
+                death,
+                hit.damage,
+                hit.before - hit.health,
+                hit.maximum,
+            );
         }
     }
     fn update_physics(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {

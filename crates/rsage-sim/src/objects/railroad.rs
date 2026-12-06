@@ -99,7 +99,7 @@ pub struct State {
     wants_lead: i32,
     disembark: bool,
     in_tunnel: bool,
-    /// `m_held` (the script action that sets it is not ported).
+    /// `m_held` (SET_TRAIN_HELD): the train does not leave its station.
     held: bool,
     conductor_state: Conductor,
     anchor: Option<usize>,
@@ -232,6 +232,12 @@ impl World {
         })
     }
     /// The object's RailroadBehavior reports `isRailroad`.
+    /// `RailroadBehavior::setHeld`.
+    pub(super) fn set_train_held(&mut self, id: u32, held: bool) {
+        if let Some(s) = self.rail_mut(id) {
+            s.held = held;
+        }
+    }
     pub(super) fn is_railroad(&self, id: u32) -> bool {
         self.rail(id).is_some_and(State::is_railroad)
     }

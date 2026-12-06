@@ -509,6 +509,9 @@ impl World {
         {
             return Eval::Value(self.supply_source_safe(engine, current, key, side, *minimum));
         }
+        if let Condition::UnitEmptied { unit } = c {
+            return Eval::Value(self.unit_emptied(unit));
+        }
         if let Condition::SpecialPowerReady {
             player: side,
             power,
@@ -888,6 +891,33 @@ impl World {
                     && this.named.iter().any(|(n, _)| n == unit)
             }
             Condition::NamedCreated { unit } => this.unit_named(unit).is_some(),
+            Condition::NamedHasFreeContainerSlots { unit } => this
+                .unit_named(unit)
+                .and_then(|o| this.contain_free_slots(o.actor.id))
+                .is_some_and(|free| free > 0),
+            Condition::ExcessPower {
+                player: side,
+                comparison,
+                value,
+            } => player(side).is_some_and(|p| {
+                let (production, consumption) = this.player_energy(p);
+                comparison.test(production - consumption, *value)
+            }),
+            Condition::Garrisoned {
+                player: side,
+                comparison,
+                count,
+            } => player(side).is_some_and(|p| {
+                let n = this
+                    .objects()
+                    .filter(|o| {
+                        o.actor.player == p
+                            && this.garrisonable(o.actor.id)
+                            && o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
+                    })
+                    .count() as i32;
+                comparison.test(n, *count)
+            }),
             Condition::NamedSelected { unit } => {
                 match (this.local_player(), this.unit_named(unit)) {
                     (Some(p), Some(o)) => this.selection(p).contains(&o.actor.id),
@@ -980,12 +1010,18 @@ impl World {
                 }
                 _ => false,
             },
-            // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
-            // the neutral player's count is always zero.
             Condition::PlayerAllDestroyed { player: side } => {
                 player(side).is_none_or(|p| !self.player_has_any_objects(p))
             }
-            Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
+            // evaluateSkirmishUnownedFactionUnitComparison: the neutral player's
+            // DISABLED_UNMANNED team members.
+            Condition::UnownedFactionUnits { comparison, count } => {
+                let n = this
+                    .objects()
+                    .filter(|o| o.actor.player == MAP_PLAYER_BASE && o.unmanned)
+                    .count() as i32;
+                comparison.test(n, *count)
+            }
             Condition::TeamHasUnits { team } => this.team_has_units(engine, team),
             // evaluateIsDestroyed: a nonexistent team is not destroyed.
             Condition::TeamDestroyed { team } => this
@@ -998,7 +1034,8 @@ impl World {
             Condition::SpecialPowerUsed { .. }
             | Condition::SupplySourceSafe { .. }
             | Condition::TechBuildingNear { .. }
-            | Condition::SpecialPowerReady { .. } => {
+            | Condition::SpecialPowerReady { .. }
+            | Condition::UnitEmptied { .. } => {
                 unreachable!()
             }
             Condition::LocalAlliedVictory => this.local_victory_state()[0],
@@ -1712,6 +1749,120 @@ impl World {
                     {
                         self.purchase_science(p, science);
                     }
+                }
+                Action::PlayerTransferOwnership { from, to } => {
+                    if let (Some(from), Some(to)) = (
+                        self.script_player(current, from),
+                        self.script_player(current, to),
+                    ) {
+                        self.transfer_assets(from, to);
+                    }
+                }
+                Action::SetTrainHeld { unit, held } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        self.set_train_held(id, *held);
+                    }
+                }
+                Action::SetUnmanned { target, team } => {
+                    let ids = if *team {
+                        self.script_team(engine, target)
+                            .map_or(vec![], |i| self.team_members(i))
+                    } else {
+                        self.unit_named(target).map_or(vec![], |o| vec![o.actor.id])
+                    };
+                    for id in ids {
+                        self.make_unmanned(id);
+                    }
+                }
+                Action::DeleteAllUnmanned => {
+                    let ids: Vec<u32> = self
+                        .objects()
+                        .filter(|o| o.unmanned)
+                        .map(|o| o.actor.id)
+                        .collect();
+                    for id in ids {
+                        self.queue_destroy(id);
+                    }
+                }
+                Action::AddRankLevel { player, delta } => {
+                    let rules = self.retained.science.clone();
+                    if let Some(p) = self.script_player(current, player)
+                        && let Some(rank) = self.ranks.get_mut(&p)
+                    {
+                        let before = rank.sciences.clone();
+                        let level = rank.level + *delta;
+                        if !rank.set_rank_level(&rules, level, self.rank_level_limit) {
+                            self.script_boundary(engine, "action", "PLAYER_ADD_RANKLEVEL lowering");
+                        }
+                        self.rank_sciences_added(p, &before);
+                    }
+                }
+                Action::NamedSetEvacDisposition { unit, disposition } => {
+                    let id = self.unit_named(unit).map(|o| o.actor.id);
+                    if let Some(id) = id.filter(|&id| self.garrisonable(id))
+                        && let Some(index) = self.index(id)
+                    {
+                        self.objects[index].as_mut().unwrap().evac = *disposition;
+                    }
+                }
+                Action::SetStoppingDistance {
+                    target,
+                    team,
+                    distance,
+                } => {
+                    let ids = if *team {
+                        self.script_team(engine, target)
+                            .map_or(vec![], |i| self.team_members(i))
+                    } else {
+                        self.unit_named(target).map_or(vec![], |o| vec![o.actor.id])
+                    };
+                    self.set_stopping_distance(&ids, *distance);
+                }
+                Action::DestroyAllContained { unit } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        for rider in self.riders(id) {
+                            self.kill_object(rider);
+                        }
+                    }
+                }
+                Action::DamageTeamMembers { team, amount } => {
+                    if let Some(instance) = self.script_team(engine, team) {
+                        for id in self.team_members(instance) {
+                            if self.pending_destroy.contains(&id) {
+                                continue;
+                            }
+                            if *amount < 0.0 {
+                                self.kill_object(id);
+                            } else {
+                                self.attempt_damage(
+                                    id,
+                                    *amount,
+                                    crate::damage_types::DamageType::Unresistable,
+                                    "NORMAL",
+                                );
+                            }
+                        }
+                    }
+                }
+                Action::NamedSetBoobyTrapped { template, unit } => {
+                    if self.template_index(template).is_some()
+                        && let Some(id) = self.unit_named(unit).map(|o| o.actor.id)
+                    {
+                        self.booby_trap(template, id);
+                    }
+                }
+                Action::TeamRemoveAllOverrideRelations { team } => {
+                    if let Some(t) = self.script_team(engine, team)
+                        && let Some(system) = self.teams.as_mut()
+                    {
+                        let instance = &mut system.instances[t as usize];
+                        instance.relations.clear();
+                        instance.player_relations.clear();
+                    }
+                }
+                Action::NamedGarrisonNearest { unit } => self.named_garrison_nearest(unit),
+                Action::UnitMoveTowardsNearest { unit, types, area } => {
+                    self.unit_move_towards_nearest(engine, current, unit, types, area)
                 }
                 // doBorderSwitch: the replay observer's permanent reveal is redone
                 // around the switch.
