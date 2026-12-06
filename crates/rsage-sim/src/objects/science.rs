@@ -59,9 +59,14 @@ impl World {
             .get(science)
             .map_or(0, |s| s.cost)
     }
-    /// The skirmish AI's AISideInfo SkillSets.
+    /// The AI's AISideInfo SkillSets. A mission AI always takes the first
+    /// (`m_skillsetSelector = 0`); a skirmish AI picks one at random.
     pub fn set_ai_skill_sets(&mut self, player: u32, sets: Vec<Vec<String>>) {
-        self.ai_skills.insert(player, (None, sets));
+        let selector = self
+            .ai_index(player)
+            .filter(|&i| self.ai_ref(i).mission)
+            .map(|_| 0);
+        self.ai_skills.insert(player, (selector, sets));
     }
     /// `AIPlayer::doUpgradesAndSkills`: spend points on the chosen set, in order.
     pub(super) fn ai_do_upgrades_and_skills(&mut self, player: u32) {

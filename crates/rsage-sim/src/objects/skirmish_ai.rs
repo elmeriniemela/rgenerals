@@ -2,6 +2,9 @@
 //! rotated SkirmishBuildList and replaced command center, doBaseBuilding's timers,
 //! processBaseBuilding, buildStructureWithDozer's placement search, findDozer,
 //! isLocationSafe, buildSpecificAIBuilding, buildBySupplies and acquireEnemy.
+//! Mission computer players run the base AIPlayer on the same state (`mission`):
+//! newMap's factories, the one-per-pass processBaseBuilding, the smaller placement
+//! search, and no enemy, specific buildings or base defenses.
 //! Economy work orders run through production; base defenses and upgrades are in
 //! `defense`. Bridge repair and rebuild holes remain boundaries.
 use super::*;
@@ -44,6 +47,16 @@ pub struct Structure {
     pub angle: f32,
     pub initially_built: bool,
     pub automatic: bool,
+    /// A map build list's buildingName, initial health percent and unsellable flag.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "full_health")]
+    pub health: i32,
+    #[serde(default)]
+    pub unsellable: bool,
+}
+fn full_health() -> i32 {
+    100
 }
 /// One skirmish AI player: its side's build list and desired gatherers
 /// (SideInfo ResourceGatherers for its difficulty).
@@ -55,6 +68,9 @@ pub struct Setup {
     pub gatherers: i32,
     /// Its SideInfo's BaseDefenseStructure1 (None without a SideInfo).
     pub base_defense: Option<String>,
+    /// A mission computer player (AIPlayer) with its map side's build list.
+    #[serde(default)]
+    pub mission: bool,
 }
 /// BuildListInfo.
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
@@ -72,6 +88,12 @@ pub struct Entry {
     /// checkForSupplyCenter's desired gatherers (supply centers only).
     pub gatherers: Option<i32>,
     pub current_gatherers: i32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "full_health")]
+    pub health: i32,
+    #[serde(default)]
+    pub unsellable: bool,
 }
 impl Entry {
     fn buildable(&self) -> bool {
@@ -112,6 +134,9 @@ pub struct Player {
     /// AIPlayer's structure repair queue (PLAYER_REPAIR_NAMED_STRUCTURE).
     #[serde(default)]
     pub repair: repair::Repair,
+    /// AIPlayer rather than AISkirmishPlayer.
+    #[serde(default)]
+    pub mission: bool,
 }
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct System {
@@ -134,15 +159,17 @@ impl World {
     pub fn skirmish_ai(&self) -> Option<&System> {
         self.skirmish.as_deref()
     }
-    /// ThePlayerList->newMap for the skirmish AI players (after the starting
-    /// buildings): each takes its side's build list, rotated to its start, and
-    /// rebuilds its command center from it. `angles` are the templates'
-    /// PlacementViewAngle.
+    /// ThePlayerList->newMap for the AI players (after the starting buildings): a
+    /// skirmish AI takes its side's build list, rotated to its start, and rebuilds
+    /// its command center from it; a mission AI adds its factories to its map build
+    /// list. `angles` are the templates' PlacementViewAngle, `producers` whether
+    /// each template has a ProductionUpdate.
     pub fn enable_skirmish_ai(
         &mut self,
         rules: Rules,
         setups: Vec<Setup>,
         angles: Vec<f32>,
+        producers: Vec<bool>,
     ) -> Result<(), String> {
         let registry = self.players.clone().ok_or("skirmish AI needs players")?;
         if self.tick != 0
@@ -150,12 +177,16 @@ impl World {
             || self.construction.is_none()
             || self.pathfinder.is_none()
             || angles.len() != self.templates.len()
+            || producers.len() != self.templates.len()
         {
             return Err("skirmish AI requires a fresh construction world".into());
         }
         let mut players = vec![];
-        for p in registry.players.iter().filter(|p| p.skirmish) {
-            let Some(setup) = setups.iter().find(|s| s.player == p.id) else {
+        for p in &registry.players {
+            let Some(setup) = setups
+                .iter()
+                .find(|s| s.player == p.id && s.mission != p.skirmish)
+            else {
                 continue;
             };
             players.push(Player {
@@ -176,6 +207,9 @@ impl World {
                         under_construction: false,
                         gatherers: None,
                         current_gatherers: 0,
+                        name: s.name.clone(),
+                        health: s.health,
+                        unsellable: s.unsellable,
                     })
                     .collect(),
                 structure_timer: 2,
@@ -200,10 +234,11 @@ impl World {
                 base_defense: setup.base_defense.clone(),
                 defenses: Default::default(),
                 repair: Default::default(),
+                mission: setup.mission,
             });
         }
         if players.len() != setups.len() {
-            return Err("skirmish AI setup for a player that is not a skirmish AI".into());
+            return Err("AI setup for a player that is not of its kind".into());
         }
         self.skirmish = Some(Box::new(System {
             rules,
@@ -211,7 +246,11 @@ impl World {
             angles: angles.into(),
         }));
         for i in 0..self.skirmish.as_ref().unwrap().players.len() {
-            self.ai_new_map(i)?;
+            if self.ai_ref(i).mission {
+                self.ai_mission_new_map(i, &producers)?;
+            } else {
+                self.ai_new_map(i)?;
+            }
         }
         Ok(())
     }
@@ -245,7 +284,44 @@ impl World {
     fn ai_new_map(&mut self, i: usize) -> Result<(), String> {
         self.ai_adjust_build_list(i);
         self.ai_compute_base_center(i);
-        for k in 0..self.ai_ref(i).build_list.len() {
+        self.ai_initial_builds(i, 0)
+    }
+    /// AIPlayer::newMap: Player::addToBuildList prepends each of the player's
+    /// producers (unrebuildable, already standing; the object list runs newest
+    /// first, so the oldest ends up first), then only the map's own entries are
+    /// built or get their extra rebuild.
+    fn ai_mission_new_map(&mut self, i: usize, producers: &[bool]) -> Result<(), String> {
+        let player = self.ai_ref(i).player;
+        let added: Vec<Entry> = self
+            .objects()
+            .filter(|o| o.actor.player == player && producers[o.template])
+            .map(|o| Entry {
+                template: self.templates[o.template].name.clone(),
+                location: o.position,
+                angle: self.orientation(o.actor.id).unwrap_or(0.0),
+                rebuilds: 0,
+                initially_built: false,
+                automatic: true,
+                priority: false,
+                object: Some(o.actor.id),
+                timestamp: 0,
+                under_construction: false,
+                gatherers: None,
+                current_gatherers: 0,
+                name: String::new(),
+                health: 100,
+                unsellable: false,
+            })
+            .collect();
+        let start = added.len();
+        self.ai(i).build_list.splice(0..0, added);
+        self.ai_compute_base_center(i);
+        self.ai_initial_builds(i, start)
+    }
+    /// newMap's tail: build the initially built entries from `start` on; the others'
+    /// first build consumes a rebuild, so they gain one.
+    fn ai_initial_builds(&mut self, i: usize, start: usize) -> Result<(), String> {
+        for k in start..self.ai_ref(i).build_list.len() {
             let e = &self.ai_ref(i).build_list[k];
             if e.template.is_empty() || self.template_index(&e.template).is_none() {
                 continue;
@@ -382,6 +458,21 @@ impl World {
             self.ground(e.location[0], e.location[1]),
         ];
         let id = self.place_at(player, &(e.template.clone(), e.angle), at)?;
+        // The build list's object name, initial health and unsellable flag.
+        if !e.name.is_empty() {
+            self.name_object(id, &e.name);
+        }
+        if e.health != 100 {
+            self.set_initial_health(id, e.health)?;
+        }
+        if e.unsellable {
+            let index = self.index(id).unwrap();
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .script_status
+                .unsellable = true;
+        }
         let tick = self.tick;
         let entry = &mut self.ai(i).build_list[k];
         entry.object = Some(id);
@@ -471,7 +562,7 @@ impl World {
             self.update_academy(player);
         }
     }
-    /// AISkirmishPlayer::doBaseBuilding.
+    /// AISkirmishPlayer::doBaseBuilding (AIPlayer's lacks the three second cap).
     fn ai_do_base_building(&mut self, i: usize) {
         if !self.ai(i).can_build_base {
             return;
@@ -483,13 +574,15 @@ impl World {
                 ai.ready = true;
                 ai.build_delay = 0;
             }
-            if ai.structure_timer > 3 * LOGICFRAMES_PER_SECOND {
+            if !ai.mission && ai.structure_timer > 3 * LOGICFRAMES_PER_SECOND {
                 ai.structure_timer = 3 * LOGICFRAMES_PER_SECOND;
             }
         }
         ai.build_delay -= 1;
         if ai.build_delay < 1 {
-            if ai.ready {
+            if ai.ready && ai.mission {
+                self.ai_mission_process_base_building(i);
+            } else if ai.ready {
                 self.ai_process_base_building(i);
             }
             let ai = self.ai(i);
@@ -630,9 +723,14 @@ impl World {
         let Some((k, t)) = plan else {
             return;
         };
-        let Some(site) = self.ai_build_with_dozer(i, k, t) else {
-            return;
-        };
+        if let Some(site) = self.ai_build_with_dozer(i, k, t) {
+            self.ai_structure_started(i, k, site);
+        }
+    }
+    /// processBaseBuilding after a dozer took a build: the entry spends a rebuild and
+    /// the structure timer restarts, shortened when poor or wealthy.
+    fn ai_structure_started(&mut self, i: usize, k: usize, site: u32) {
+        let player = self.ai_ref(i).player;
         let money = self.money(player) as i32;
         let rules = self.skirmish.as_ref().unwrap().rules.clone();
         let tick = self.tick;
@@ -650,6 +748,73 @@ impl World {
             ai.structure_timer = (ai.structure_timer as f32 / rules.structures_wealthy_mod) as i32;
         }
         ai.frame_last_building_built = tick;
+    }
+    /// AIPlayer::processBaseBuilding (USE_DOZER): the first buildable missing entry
+    /// in list order goes to a dozer, one per pass, without the skirmish AI's
+    /// location safety, automatic, priority, power or canMakeUnit checks. A
+    /// structure whose builder died gets the nearest free dozer.
+    fn ai_mission_process_base_building(&mut self, i: usize) {
+        let player = self.ai_ref(i).player;
+        let rebuild_delay = self.skirmish.as_ref().unwrap().rules.rebuild_delay_seconds;
+        for k in 0..self.ai_ref(i).build_list.len() {
+            let e = self.ai_ref(i).build_list[k].clone();
+            if e.template.is_empty() {
+                continue;
+            }
+            let Some(t) = self.template_index(&e.template) else {
+                continue;
+            };
+            if let Some(id) = e.object {
+                match self.object(id).map(|o| o.actor.player) {
+                    None => {
+                        let tick = self.tick;
+                        let entry = &mut self.ai(i).build_list[k];
+                        entry.object = None;
+                        entry.timestamp = tick + 1;
+                        if let Some(hole) = self.hole_of_spawner(id) {
+                            self.ai(i).build_list[k].object = Some(hole);
+                        }
+                    }
+                    Some(owner) if owner == player => {
+                        if self.site_under_construction(id) {
+                            let builder =
+                                self.construction.as_ref().unwrap().report.sites[&id].builder;
+                            let dozer = match self.object(builder) {
+                                Some(d) => d.actor.id,
+                                None => {
+                                    let at = self.object(id).unwrap().position;
+                                    let Some(d) = self.ai_find_dozer(i, at) else {
+                                        continue;
+                                    };
+                                    d
+                                }
+                            };
+                            self.resume_construction(dozer, id, CommandSource::Ai);
+                        }
+                    }
+                    Some(_) => {
+                        let tick = self.tick;
+                        let entry = &mut self.ai(i).build_list[k];
+                        entry.object = None;
+                        entry.timestamp = tick + 1;
+                    }
+                }
+            }
+            let e = self.ai_ref(i).build_list[k].clone();
+            if e.object.is_none() && e.timestamp > 0 {
+                if e.timestamp + (rebuild_delay * LOGICFRAMES_PER_SECOND) as u32 > self.tick {
+                    continue;
+                }
+                self.ai(i).build_list[k].timestamp = 0;
+            }
+            if !e.buildable() || e.object.is_some_and(|id| self.object(id).is_some()) {
+                continue;
+            }
+            if let Some(site) = self.ai_build_with_dozer(i, k, t) {
+                self.ai_structure_started(i, k, site);
+                return;
+            }
+        }
     }
     /// BuildAssistant::canMakeUnit for a dozer: count limit, command set,
     /// prerequisites and money.
@@ -794,10 +959,12 @@ impl World {
                 && self.build_collision(p, spec.geometry, spec.height, angle, o)
         })
     }
-    /// The skirmish placement search around `p`: rings growing by four cells, every
-    /// other cell along each edge (buildStructureWithDozer's isSkirmishAI steps).
+    /// buildStructureWithDozer's placement search around `p`: a skirmish AI's rings
+    /// grow by four cells out to 120, testing every other cell along each edge
+    /// (its isSkirmishAI steps); a mission AI's grow by two out to ten, every cell.
     fn ai_spiral(
         &self,
+        mission: bool,
         player: u32,
         builder: Option<u32>,
         template: usize,
@@ -810,9 +977,10 @@ impl World {
                 .is_ok()
                 .then_some(q)
         };
-        let step = PATHFIND_CELL_SIZE;
+        let step = if mission { 0.0 } else { PATHFIND_CELL_SIZE };
+        let limit = if mission { 10.0 } else { 120.0 } * PATHFIND_CELL_SIZE;
         let mut ring = 0.0;
-        while ring < 120.0 * PATHFIND_CELL_SIZE {
+        while ring < limit {
             ring += 2.0 * step;
             let offset = ring / 2.0;
             let y = p[1] - offset;
@@ -856,7 +1024,8 @@ impl World {
             .legal_build(player, Some(dozer), template, pos, angle)
             .is_err()
         {
-            match self.ai_spiral(player, Some(dozer), template, pos, angle) {
+            let mission = self.ai_ref(i).mission;
+            match self.ai_spiral(mission, player, Some(dozer), template, pos, angle) {
                 Some(q) => pos = q,
                 None if self.ai_enemy_overlap(player, template, pos, angle) => return None,
                 None => {}
@@ -874,8 +1043,9 @@ impl World {
     }
     /// Player::buildSpecificBuilding -> AISkirmishPlayer::buildSpecificAIBuilding: the
     /// first unbuilt, unqueued build-list entry of the template becomes a priority build.
+    /// AIPlayer's only reports that the solo AI does not support it.
     pub(super) fn ai_build_specific(&mut self, player: u32, name: &str) {
-        let Some(i) = self.ai_index(player) else {
+        let Some(i) = self.ai_index(player).filter(|&i| !self.ai_ref(i).mission) else {
             return;
         };
         for k in 0..self.ai_ref(i).build_list.len() {
@@ -1046,8 +1216,11 @@ impl World {
             self.ai(i).enemy = best;
         }
     }
-    /// AISkirmishPlayer::getAiEnemy: reconsidered every five seconds.
+    /// AISkirmishPlayer::getAiEnemy: reconsidered every five seconds (AIPlayer has none).
     fn ai_get_enemy(&mut self, i: usize) -> Option<u32> {
+        if self.ai_ref(i).mission {
+            return None;
+        }
         if self.tick >= self.ai(i).frame_to_check_enemy {
             self.ai(i).frame_to_check_enemy = self.tick + 5 * LOGICFRAMES_PER_SECOND as u32;
             self.ai_acquire_enemy(i);
@@ -1185,6 +1358,9 @@ impl World {
                 under_construction: false,
                 gatherers: None,
                 current_gatherers: 0,
+                name: String::new(),
+                health: 100,
+                unsellable: false,
             },
         );
         ai.warehouse = Some(best);

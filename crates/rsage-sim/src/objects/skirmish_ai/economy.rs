@@ -354,7 +354,8 @@ impl World {
         if self.ai_ref(i).team_ready && self.select_authored_team(i) {
             self.pump_team_orders(i);
         }
-        self.ai(i).team_delay = 150;
+        // AISkirmishPlayer::doTeamBuilding checks again in two seconds, AIPlayer's in five.
+        self.ai(i).team_delay = if self.ai_ref(i).mission { 150 } else { 60 };
     }
 }
 

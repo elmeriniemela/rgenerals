@@ -304,8 +304,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     build_list,
                     gatherers,
                     base_defense,
+                    mission: false,
                 });
             }
+            mission_ai_setups(&store, &game, &mut ai_setups);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
@@ -326,10 +328,16 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     }
                 }
             }
+            mission_ai_setups(&store, &game, &mut ai_setups);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
             script_lists = game.lists;
+        }
+        // Player::setPlayerType gives every computer player an AIPlayer; it needs
+        // construction to build with.
+        if !ai_setups.is_empty() && source.construction.is_some() {
+            ai_rules = Some(store.ai_rules());
         }
         let mut map_count = 0;
         if source.map_objects {
@@ -902,14 +910,19 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .iter()
                 .map(|t| store.placement_view_angle(&t.name))
                 .collect::<Result<Vec<_>>>()?;
+            let producers = templates
+                .iter()
+                .map(|t| Ok(store.production_spec(vfs, &t.name)?.is_some()))
+                .collect::<Result<Vec<_>>>()?;
+            let ai_players: Vec<u32> = ai_setups.iter().map(|s| s.player).collect();
             initial
-                .enable_skirmish_ai(rules, ai_setups, angles)
+                .enable_skirmish_ai(rules, ai_setups, angles, producers)
                 .map_err(Error)?;
             let sides: Vec<(u32, String)> = initial
                 .players()
                 .iter()
                 .flat_map(|r| &r.players)
-                .filter(|p| p.skirmish)
+                .filter(|p| ai_players.contains(&p.id))
                 .map(|p| (p.id, p.side.clone()))
                 .collect();
             for (player, side) in sides {
@@ -1518,4 +1531,30 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         stub_updates: world.stub_updates(),
         checksum: world.checksum(),
     })
+}
+
+/// Player::setPlayerType: each named computer side that is not a skirmish slot gets
+/// an AIPlayer with its map build list (the neutral player gets none).
+fn mission_ai_setups(
+    store: &templates::Store,
+    game: &players::Skirmish,
+    setups: &mut Vec<rsage_sim::objects::skirmish_ai::Setup>,
+) {
+    for p in game.registry.players.iter().filter(|p| {
+        p.kind == rsage_sim::players::Kind::Computer && !p.skirmish && !p.name.is_empty()
+    }) {
+        let (gatherers, _) = store.ai_side_info(&p.side, p.difficulty);
+        setups.push(rsage_sim::objects::skirmish_ai::Setup {
+            player: p.id,
+            build_list: game
+                .build_lists
+                .iter()
+                .find(|(id, _)| *id == p.id)
+                .map(|(_, list)| list.clone())
+                .unwrap_or_default(),
+            gatherers,
+            base_defense: None,
+            mission: true,
+        });
+    }
 }

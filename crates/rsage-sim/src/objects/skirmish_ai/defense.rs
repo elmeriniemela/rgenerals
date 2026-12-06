@@ -85,7 +85,8 @@ impl World {
         name: &str,
         flank: bool,
     ) {
-        let Some(i) = self.ai_index(player) else {
+        // AIPlayer: the solo AI does not support it.
+        let Some(i) = self.ai_index(player).filter(|&i| !self.ai_ref(i).mission) else {
             return;
         };
         let Some(template) = self.template_index(name) else {
@@ -159,6 +160,9 @@ impl World {
                 under_construction: false,
                 gatherers: None,
                 current_gatherers: 0,
+                name: String::new(),
+                health: 100,
+                unsellable: false,
             },
         );
     }

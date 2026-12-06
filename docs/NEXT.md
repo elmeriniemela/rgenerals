@@ -1,29 +1,32 @@
-# Next: mission computer players' AIPlayer
+# Next: start a campaign mission
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-Every stock map script call now decodes. Mission computer players
-(PLAYER_COMPUTER sides that are not skirmish slots) still have no AIPlayer here:
-no base building from their map build lists, team building, upgrades,
-`AI_PLAYER_*` calls or structure repair. Give them the original AIPlayer
-(`Player::setPlayerType` creates it for a computer player; AISkirmishPlayer only
-overrides the skirmish parts), reusing the skirmish AI state, and trace
-`AIPlayer::update`'s call sites.
+Every stock map script call decodes and mission computer players run the original
+AIPlayer, but no campaign mission can start: the shell's campaign buttons and
+`GameLogic::startNewGame` for GAME_SINGLE_PLAYER are not ported. Port the campaign
+start path for one Zero Hour mission first (milestone 8): `CampaignManager` reading
+`Campaign.ini`, the difficulty choice, the mission's map with its own sides, teams,
+scripts and starting money, the local human player, and the script-driven victory and
+defeat (`VICTORY`, `DEFEAT`) with the next-mission hand-off.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## Outcome
 
-- Mission computer players build their bases and teams, run AI script calls and
-  repair structures as the original's AIPlayer does.
+- The shell starts a chosen Zero Hour campaign's first mission at a chosen difficulty,
+  it plays from its own scripts, and winning moves on to the next mission.
 
 ## First reads
 
-- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md) and [WORKFLOW](WORKFLOW.md#verification).
-- `objects/skirmish_ai`, `scenario/players`; original `AIPlayer`, `AISkirmishPlayer`
-  and `Player` via [SOURCE_INDEX](SOURCE_INDEX.md).
+- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), [VIEWER](VIEWER.md#game-shell) and
+  [WORKFLOW](WORKFLOW.md#verification).
+- `rsage-scenario` (`map_sides`), `rsage-viewer` `shell.rs` and `main.rs` `shell_map`;
+  original `CampaignManager`, `GameLogic::startNewGame`, `ScoreScreen` and the shell's
+  campaign menus via [SOURCE_INDEX](SOURCE_INDEX.md).
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover the AIPlayer paths that differ from
-  the skirmish AI. Relevant exact tests, formatting and Clippy pass.
+- Source-derived synthetic Rust tests cover the campaign data and mission hand-off;
+  a stock-data gameplay test starts the first mission. Relevant exact tests,
+  formatting and Clippy pass.

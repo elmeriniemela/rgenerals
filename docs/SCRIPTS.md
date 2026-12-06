@@ -183,6 +183,24 @@ build-list structure that can research it (TOW Missile at the war factory).
 Not ported: map-embedded player scripts' own behavior beyond the subset, rebuild holes,
 an unreachable build site's dozer teleport and object upgrades from scripts.
 
+### Mission computer players
+
+`Player::setPlayerType` gives every named computer side that is not a skirmish slot
+the base `AIPlayer` (the neutral player gets none), on the same state with `mission`
+set. It builds from its map side's build list (`PlayerList::newGame`'s
+setBuildList: buildingName, initial health and unsellable carry over, -1 rebuilds is
+unlimited). `AIPlayer::newMap` prepends the player's ProductionUpdate objects as
+unrebuildable entries (oldest first) and only builds or adds the extra rebuild to the
+map's own entries. Its `doBaseBuilding` has no three second structure timer cap and
+its `processBaseBuilding` hands the first buildable missing entry in list order to a
+dozer, one per pass, without the skirmish safety, automatic, priority, power and
+`canMakeUnit` checks; a dead builder's site goes to `findDozer`. The placement search
+steps every cell out to ten cells. `doTeamBuilding` has no team timer cap and checks
+every five seconds (two for a skirmish AI). The AI always takes SkillSet1;
+SKIRMISH_BUILD_BUILDING, the base defense calls and `getAiEnemy` do nothing.
+`economy::tests::mission_ai_prepends_factories_and_skips_the_skirmish_hooks` is
+source-derived. Not ported: the build list's object script attachment and rally offset.
+
 ## Economy production lifecycle
 
 The connected economy slice precedes authored combat teams: AIPlayer's queue and
@@ -191,7 +209,7 @@ Other SpawnBehavior modes remain explicit boundaries. Authored instances now sha
 the queue through the lifecycle below.
 Economy orders use the already-active default team; completed orders pass through the
 ready queue without new OnCreate actions. Polling follows ready → queued → production,
-with five-second retries shortcut by structure/unit completion. Cancellation retains
+with two-second retries (five for a mission AI) shortcut by structure/unit completion. Cancellation retains
 the work order while its factory exists, as `validateFactory` does in the source.
 Missing/captured factories clear on validation and retry on the following poll.
 

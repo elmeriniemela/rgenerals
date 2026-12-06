@@ -40,6 +40,9 @@ pub struct Skirmish {
     /// the PlayerTemplate's StartMoney, else DefaultStartingCash, plus the side's
     /// playerStartMoney). A skirmish sets the money from its lobby instead.
     pub money: Vec<(u32, u32)>,
+    /// Per map side's player ID: its SidesList build list (PlayerList::newGame's
+    /// setBuildList), which a mission computer player's AIPlayer builds from.
+    pub build_lists: Vec<(u32, Vec<rsage_sim::objects::skirmish_ai::Structure>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -649,7 +652,32 @@ pub fn skirmish(
             })
             .collect()
     };
+    let build_lists = sides_list
+        .sides
+        .iter()
+        .enumerate()
+        .map(|(i, side)| {
+            let list = side
+                .build_list
+                .iter()
+                .map(|b| rsage_sim::objects::skirmish_ai::Structure {
+                    template: b.template_name.clone(),
+                    location: [b.location[0], b.location[1]],
+                    // -1 is UNLIMITED_REBUILDS.
+                    rebuilds: b.num_rebuilds as u32,
+                    angle: b.angle,
+                    initially_built: b.initially_built,
+                    automatic: true,
+                    name: b.building_name.clone(),
+                    health: b.health,
+                    unsellable: b.unsellable,
+                })
+                .collect();
+            (MAP_PLAYER_BASE + i as u32, list)
+        })
+        .collect();
     Ok(Skirmish {
+        build_lists,
         money,
         registry,
         production,

@@ -371,7 +371,9 @@ impl World {
                 p.team_ready = true;
                 p.team_delay = 0;
             }
-            p.team_timer = p.team_timer.min(90); // AISkirmishPlayer override
+            if !p.mission {
+                p.team_timer = p.team_timer.min(90); // AISkirmishPlayer override
+            }
         }
     }
     pub(super) fn select_authored_team(&mut self, ai: usize) -> bool {

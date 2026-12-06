@@ -221,6 +221,9 @@ fn world() -> World {
         under_construction: false,
         gatherers: None,
         current_gatherers: 0,
+        name: String::new(),
+        health: 100,
+        unsellable: false,
     };
     w.skirmish = Some(Box::new(System {
         rules: Rules {
@@ -259,6 +262,7 @@ fn world() -> World {
             base_defense: None,
             defenses: Default::default(),
             repair: Default::default(),
+            mission: false,
         }],
         angles: vec![0.0; 2].into(),
     }));
@@ -918,4 +922,67 @@ fn repair_queue_takes_damaged_structures_and_the_next_dozer() {
         w.ai_update_repair(0);
     }
     assert_eq!(w.ai_ref(0).repair.queue, vec![20]);
+}
+
+/// Source-derived AIPlayer (mission computer player) paths: newMap prepends the
+/// player's producers as unrebuildable entries and only gives the map's own entries
+/// their extra rebuild; doBaseBuilding has no three second cap; doTeamBuilding waits
+/// five seconds; buildSpecificAIBuilding and getAiEnemy do nothing; and
+/// processBaseBuilding hands the first buildable missing entry to a dozer.
+#[test]
+fn mission_ai_prepends_factories_and_skips_the_skirmish_hooks() {
+    let mut w = world();
+    let map_entry = |at: f32| Entry {
+        template: "factory".into(),
+        location: [at, at, 0.0],
+        angle: 0.0,
+        rebuilds: 1,
+        initially_built: false,
+        automatic: false,
+        priority: false,
+        object: None,
+        timestamp: 0,
+        under_construction: false,
+        gatherers: None,
+        current_gatherers: 0,
+        name: String::new(),
+        health: 100,
+        unsellable: false,
+    };
+    w.ai(0).mission = true;
+    w.ai(0).build_list = vec![map_entry(90.0), map_entry(120.0)];
+    w.ai_mission_new_map(0, &[true, false]).unwrap();
+    let list = &w.ai_ref(0).build_list;
+    let summary: Vec<_> = list.iter().map(|e| (e.object, e.rebuilds)).collect();
+    assert_eq!(
+        summary,
+        vec![(Some(10), 0), (Some(20), 0), (None, 2), (None, 2)]
+    );
+
+    w.ai(0).can_build_base = true;
+    w.ai(0).structure_timer = 500;
+    w.ai(0).build_delay = 5;
+    w.ai_do_base_building(0);
+    assert_eq!(w.ai_ref(0).structure_timer, 499, "no 3 second cap");
+
+    w.ai_build_specific(1, "factory");
+    assert!(w.ai_ref(0).build_list.iter().all(|e| !e.priority));
+    w.ai(0).enemy = Some(2);
+    assert_eq!(w.ai_get_enemy(0), None);
+
+    w.ai(0).team_delay = 0;
+    w.ai_update_economy(0);
+    assert_eq!(w.ai_ref(0).team_delay, 150);
+
+    // A destroyed entry waits out RebuildDelayTimeSeconds; without a dozer nothing
+    // starts, and the pass moves on to the next entry.
+    w.ai(0).build_list[2].object = Some(999);
+    w.tick = 40;
+    w.ai_mission_process_base_building(0);
+    let list = &w.ai_ref(0).build_list;
+    assert_eq!(
+        (list[2].object, list[2].timestamp, list[2].rebuilds),
+        (None, 41, 2)
+    );
+    assert_eq!((list[3].object, list[3].timestamp), (None, 0));
 }

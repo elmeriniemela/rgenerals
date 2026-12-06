@@ -2469,9 +2469,57 @@ impl Store {
                 angle: real(fields, "Angle", 0.0),
                 initially_built: boolean(fields, "InitiallyBuilt", false),
                 automatic: boolean(fields, "AutomaticallyBuild", true),
+                name: String::new(),
+                health: 100,
+                unsellable: false,
             });
         }
-        let info = block("SideInfo");
+        let (gatherers, defense) = self.ai_side_info(side, difficulty);
+        Ok((self.ai_rules(), structures, gatherers, defense))
+    }
+    /// The AIData values every AIPlayer reads.
+    pub fn ai_rules(&self) -> rsage_sim::objects::skirmish_ai::Rules {
+        use factory::{boolean, int, real};
+        let ai: Vec<Entry> = self
+            .catalog
+            .of_kind("AIData")
+            .flat_map(|b| b.fields.iter().cloned())
+            .collect();
+        rsage_sim::objects::skirmish_ai::Rules {
+            structure_seconds: real(&ai, "StructureSeconds", 0.0),
+            resources_poor: int(&ai, "Poor", 0),
+            resources_wealthy: int(&ai, "Wealthy", 0),
+            structures_poor_mod: real(&ai, "StructuresPoorRate", 0.0),
+            structures_wealthy_mod: real(&ai, "StructuresWealthyRate", 0.0),
+            rebuild_delay_seconds: int(&ai, "RebuildDelayTimeSeconds", 10),
+            supply_center_safe_radius: real(&ai, "SupplyCenterSafeRadius", 250.0),
+            rotate_skirmish_bases: boolean(&ai, "RotateSkirmishBases", false),
+            base_defense_extra_distance: real(&ai, "SkirmishBaseDefenseExtraDistance", 0.0),
+        }
+    }
+    /// A side's AIData SideInfo: its ResourceGatherers for `difficulty` and its
+    /// BaseDefenseStructure1 (None without a SideInfo).
+    pub fn ai_side_info(
+        &self,
+        side: &str,
+        difficulty: rsage_sim::scripts::Difficulty,
+    ) -> (i32, Option<String>) {
+        use factory::int;
+        let info = self
+            .catalog
+            .of_kind("AIData")
+            .flat_map(|b| b.fields.iter())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .find_map(|e| match &e.value {
+                Value::Block { args, fields }
+                    if e.token == "SideInfo" && args.first().is_some_and(|a| a == side) =>
+                {
+                    Some(fields.clone())
+                }
+                _ => None,
+            });
         let field = match difficulty {
             rsage_sim::scripts::Difficulty::Easy => "ResourceGatherersEasy",
             rsage_sim::scripts::Difficulty::Normal => "ResourceGatherersNormal",
@@ -2483,18 +2531,7 @@ impl Store {
             Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
             _ => String::new(),
         });
-        let rules = rsage_sim::objects::skirmish_ai::Rules {
-            structure_seconds: real(&ai, "StructureSeconds", 0.0),
-            resources_poor: int(&ai, "Poor", 0),
-            resources_wealthy: int(&ai, "Wealthy", 0),
-            structures_poor_mod: real(&ai, "StructuresPoorRate", 0.0),
-            structures_wealthy_mod: real(&ai, "StructuresWealthyRate", 0.0),
-            rebuild_delay_seconds: int(&ai, "RebuildDelayTimeSeconds", 10),
-            supply_center_safe_radius: real(&ai, "SupplyCenterSafeRadius", 250.0),
-            rotate_skirmish_bases: boolean(&ai, "RotateSkirmishBases", false),
-            base_defense_extra_distance: real(&ai, "SkirmishBaseDefenseExtraDistance", 0.0),
-        };
-        Ok((rules, structures, gatherers, defense))
+        (gatherers, defense)
     }
     /// AISideInfo SkillSet1..5 of `side`.
     pub fn ai_skill_sets(&self, side: &str) -> Vec<Vec<String>> {
