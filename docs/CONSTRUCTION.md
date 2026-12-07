@@ -162,7 +162,10 @@ including rounding the requested duration up to milliseconds. At the zero crossi
 it clears PARTIALLY_CONSTRUCTED/ACTIVELY_BEING_CONSTRUCTED and sets SOLD, allowing
 the scaffold's keyed teardown to finish before its invisible default state.
 
-Not ported: a template `RefundValue` override and the AI sell of captured buildings.
+A completed sale pays the template's `RefundValue` when it has one, else SellPercentage of the
+player's current build cost (`calcCostToBuild`, with cost modifiers).
+
+Not ported: the AI sell of captured buildings.
 
 ## Dozer repair
 

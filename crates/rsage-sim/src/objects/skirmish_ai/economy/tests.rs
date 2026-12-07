@@ -114,6 +114,7 @@ fn world() -> World {
         link: None,
         exit_width: 0.0,
         bib_width: 0.0,
+        refund: 0,
     };
     w.construction = Some(c::System {
         specs: vec![spec.clone(), spec].into(),

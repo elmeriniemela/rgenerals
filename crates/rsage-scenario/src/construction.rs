@@ -105,6 +105,7 @@ impl Store {
                 .map(str::to_owned),
             exit_width: real("FactoryExitWidth", 0.0),
             bib_width: real("FactoryExtraBibWidth", 0.0),
+            refund: integer("RefundValue", 0).max(0) as u32,
         })
     }
     pub fn construction_rules(&self) -> Result<Rules> {

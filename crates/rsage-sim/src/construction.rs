@@ -41,6 +41,10 @@ pub struct Spec {
     pub link: Option<String>,
     pub exit_width: f32,
     pub bib_width: f32,
+    /// `RefundValue`: what selling pays instead of the SellPercentage of the cost
+    /// (0: no override).
+    #[serde(default)]
+    pub refund: u32,
 }
 #[derive(Debug, Clone, Serialize, Default, serde::Deserialize)]
 pub struct Rules {

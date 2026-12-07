@@ -117,9 +117,13 @@ impl World {
             if percent <= -50.0 {
                 let o = self.objects[index].as_ref().unwrap();
                 let (player, template) = (o.actor.player, o.template);
+                // A RefundValue overrides the SellPercentage of calcCostToBuild.
+                let cost = self.build_cost(player, template) as f32;
                 if let Some(c) = &mut self.construction {
-                    let cost = c.specs[template].cost.max(0) as f32;
-                    let value = (cost * c.rules.sell_percentage) as u32;
+                    let value = match c.specs[template].refund {
+                        0 => (cost * c.rules.sell_percentage) as u32,
+                        refund => refund,
+                    };
                     if let Some(p) = c.report.players.get_mut(&player) {
                         p.money = p.money.wrapping_add(value);
                     }

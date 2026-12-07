@@ -1500,7 +1500,6 @@ impl World {
             // Object::kill uses UNRESISTABLE/NORMAL and m_kill, so armor, damage
             // scaling and the regular fear draw cannot alter this health transition.
             self.on_die(index, None, "NORMAL", previous, previous, maximum);
-            self.boundary(id, "construction: death OCL/FX/script callbacks not ported");
         }
     }
     pub(super) fn remove_construction_power(&mut self, index: usize) {
