@@ -535,6 +535,8 @@ impl InGameUi {
                     position,
                     scatter,
                     stealth,
+                    color,
+                    lose,
                 } => {
                     // Skipped for a stealthed object the local player neither owns nor
                     // detects.
@@ -550,8 +552,12 @@ impl InGameUi {
                         at[0] += self.client_random(-major * 0.3, major * 0.3);
                         at[1] += self.client_random(-minor * 0.3, minor * 0.3);
                     }
-                    let line = format(text(bar, "GUI:AddCash"), &[Arg::Num(f64::from(*amount))]);
-                    let color = house(house_color(*player), 230);
+                    let label = if *lose { "GUI:LoseCash" } else { "GUI:AddCash" };
+                    let line = format(text(bar, label), &[Arg::Num(f64::from(*amount))]);
+                    let color = match color {
+                        Some([r, g, b]) => [*r, *g, *b, 255],
+                        None => house(house_color(*player), 230),
+                    };
                     self.add_floating_text(bar, line, at, color, frame);
                 }
                 // CrateCollide::onCollide's ExecuteAnimation (getDrawIconUI is on).
@@ -800,6 +806,58 @@ mod tests {
         assert!((w[0].position[2] - z - 119.0 * 0.5).abs() < 1e-3);
         player.single_step();
         assert!(player.in_game.world_animations.is_empty());
+    }
+
+    /// Local integration: a Black Lotus steals $1000 from a supply center. The
+    /// SPECIAL_BLACKLOTUS_STEAL_CASH_HACK trigger floats the green GUI:AddCash 20 above
+    /// her and the red GUI:LoseCash 30 above the center, both opaque.
+    #[test]
+    fn stock_lotus_cash_steal_floats_green_and_red_text() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [1600.0, y, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 700,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "ChinaInfantryBlackLotus", 1000.0),
+                object(2, 2, "AmericaSupplyCenter", 1350.0)],
+            "messages": [
+                message(73, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [1]})),
+                message(74, serde_json::json!({"type": "do_special_power_at_object", "power": "SpecialAbilityBlackLotusStealCashHack", "target": 2, "source": null})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 3000}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        while player.in_game.floating.len() < 2 && player.world.tick() < 700 {
+            player.single_step();
+        }
+        let core = player.world.core();
+        let at = |id| core.object(id).unwrap().position;
+        let floating = &player.in_game.floating;
+        assert_eq!(floating.len(), 2, "{floating:?}");
+        let (lotus, center) = (at(1), at(2));
+        // Newest first: the loss follows the gain.
+        assert_eq!(floating[1].color, [0, 255, 0, 255]);
+        assert_eq!(floating[1].position, [lotus[0], lotus[1], lotus[2] + 20.0]);
+        assert_eq!(floating[0].color, [255, 0, 0, 255]);
+        assert_eq!(
+            floating[0].position,
+            [center[0], center[1], center[2] + 30.0]
+        );
+        assert!(floating[0].text.contains("1000") && floating[1].text.contains("1000"));
+        assert_ne!(floating[0].text, floating[1].text);
     }
 
     fn bar() -> ControlBar {

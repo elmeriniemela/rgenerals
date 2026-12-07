@@ -457,8 +457,8 @@ and spark particles, and the black tint of a downed aircraft.
 at the victim, and then up to MoneyAmount of the victim owner's money moves to the
 firing player. That is the amount of the first UpgradeMoneyAmount science the player
 holds, if any. It counts as money earned. A disabled Command Center cannot fire it.
-Evidence `base::china_cash_hack_steals_from_the_enemy`. Not ported: the red GUI:LoseCash
-text at the victim (the green GUI:AddCash floats above the Command Center).
+The green GUI:AddCash floats 20 above the Command Center and the red GUI:LoseCash 30
+above the victim. Evidence `base::china_cash_hack_steals_from_the_enemy`.
 
 ## Battleship bombardment
 

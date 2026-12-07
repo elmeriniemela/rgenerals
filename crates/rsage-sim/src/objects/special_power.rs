@@ -663,16 +663,20 @@ impl World {
     /// earned).
     fn cash_hack(&mut self, id: u32, slot: usize, power: &str, victim: u32, amount: u32) {
         let Some(v) = self.object(victim) else { return };
-        let (theirs, at) = (v.actor.player, v.position);
+        let at = v.position;
         self.trigger_special_power(id, slot, power, Some(at));
-        self.steal_cash(id, theirs, amount);
+        self.steal_cash(id, victim, amount);
     }
-    /// Up to `amount` of `theirs`' money moves to the owner of `id` (counted as
-    /// earned) with the green GUI:AddCash above it; the red GUI:LoseCash at the victim
-    /// is not presented. Returns the cash moved.
-    pub(super) fn steal_cash(&mut self, id: u32, theirs: u32, amount: u32) -> u32 {
+    /// Up to `amount` of the money of `victim`'s owner moves to the owner of `id`
+    /// (counted as earned), with the green GUI:AddCash 20 above the thief and the red
+    /// GUI:LoseCash 30 above the victim. Returns the cash moved.
+    pub(super) fn steal_cash(&mut self, id: u32, victim: u32, amount: u32) -> u32 {
         let o = self.object(id).unwrap();
         let (ours, position) = (o.actor.player, o.position);
+        let Some(v) = self.object(victim) else {
+            return 0;
+        };
+        let (theirs, lost_at) = (v.actor.player, v.position);
         let Some(c) = self.construction.as_mut() else {
             return 0;
         };
@@ -697,6 +701,18 @@ impl World {
             position: [position[0], position[1], position[2] + 20.0],
             scatter: false,
             stealth: false,
+            color: Some([0, 255, 0]),
+            lose: false,
+        });
+        self.notices.push(Notice::Cash {
+            object: victim,
+            player: theirs,
+            amount: cash as i32,
+            position: [lost_at[0], lost_at[1], lost_at[2] + 30.0],
+            scatter: false,
+            stealth: false,
+            color: Some([255, 0, 0]),
+            lose: true,
         });
         cash
     }
@@ -1070,6 +1086,8 @@ impl World {
             position: [position[0], position[1], position[2] + 10.0],
             scatter: false,
             stealth: false,
+            color: Some([255, 255, 0]),
+            lose: false,
         });
     }
 }

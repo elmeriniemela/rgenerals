@@ -1311,7 +1311,7 @@ impl World {
                 message = None;
             }
             SabotageVictim::SupplyCenter => {
-                if self.steal_cash(id, theirs, steal) > 0 {
+                if self.steal_cash(id, other, steal) > 0 {
                     message = Some("CashStolen");
                 }
             }

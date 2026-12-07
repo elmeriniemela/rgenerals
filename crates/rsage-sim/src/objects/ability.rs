@@ -1134,20 +1134,14 @@ impl World {
                     self.recharge_ability(id, &data.power);
                 }
             }
+            // Steals a thousand (or the rest), counted as earned, with the cash
+            // texts at both ends and EVA_CashStolen for the victim.
             Kind::StealCash => {
-                let Some(c) = self.construction.as_mut() else {
-                    return;
-                };
-                let cash = c
-                    .report
-                    .players
-                    .get(&owner)
-                    .map_or(0, |p| p.money.min(1000));
-                if cash > 0 && c.report.players.contains_key(&player) {
-                    c.report.players.get_mut(&owner).unwrap().money -= cash;
-                    let p = c.report.players.get_mut(&player).unwrap();
-                    p.money = p.money.wrapping_add(cash);
-                    self.academy_income(player);
+                if self.steal_cash(id, target, 1000) > 0 {
+                    self.notices.push(Notice::Eva {
+                        player: owner,
+                        message: "CashStolen",
+                    });
                 }
             }
         }

@@ -287,6 +287,8 @@ impl World {
                 position: [at[0], at[1], z],
                 scatter: false,
                 stealth: true,
+                color: None,
+                lose: false,
             });
         }
         for id in effects.destroy.drain(..) {

@@ -77,6 +77,8 @@ impl World {
             position: [at[0], at[1], at[2] + 10.0],
             scatter: false,
             stealth: false,
+            color: None,
+            lose: false,
         });
     }
     /// `AutoDepositUpdate::update`: every period a complete, non-neutral object pays
@@ -135,6 +137,8 @@ impl World {
             position: [at[0], at[1], at[2] + 10.0],
             scatter,
             stealth: true,
+            color: None,
+            lose: false,
         });
         SLEEP_NONE
     }

@@ -2485,7 +2485,8 @@ pub enum Notice {
     /// Center paid for a docker's boxes (at the ground under the docker), or an
     /// AutoDepositUpdate paid its deposit or capture bonus (10 above the object;
     /// `scatter` structures jitter by 30% of their radii). With `stealth`, the client
-    /// skips it when `object` is stealthed, not its own and not detected.
+    /// skips it when `object` is stealthed, not its own and not detected. Other call
+    /// sites give a fixed opaque `color`; `lose` shows `GUI:LoseCash` instead.
     Cash {
         object: u32,
         player: u32,
@@ -2493,6 +2494,8 @@ pub enum Notice {
         position: [f32; 3],
         scatter: bool,
         stealth: bool,
+        color: Option<[u8; 3]>,
+        lose: bool,
     },
 }
 /// Where a call site's sound comes from; the client resolves the event name.

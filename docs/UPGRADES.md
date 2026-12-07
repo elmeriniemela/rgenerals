@@ -149,9 +149,9 @@ lowers it. This happens when its object is created and the player has the power'
 RequiredScience (`onObjectCreated`), when that science is granted or bought, and, as in
 the original, on every module when a SpecialPowerCreate building completes construction,
 whatever the sciences. Each enemy kill then pays that share of the victim's build cost,
-rounded up and counted as earned, with `GUI:AddCash` above the killer
+rounded up and counted as earned, with a yellow `GUI:AddCash` 10 above the killer
 (`Player::doBountyForKill`). Victims under construction pay nothing. Evidence
-`abilities::gla_cash_bounty`. Not ported: the floating text's yellow color.
+`abilities::gla_cash_bounty`.
 
 ## Upgraded sets
 

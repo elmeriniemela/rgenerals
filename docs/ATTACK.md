@@ -709,7 +709,10 @@ VoiceTaskComplete (the Black Lotus's own completion voices). With DoCaptureFX th
 the capturer's house color, saturated by SelectionFlashSaturationFactor (`flashAsSelected`, added
 to its lights and fading over four frames), with the DefectorTimerTickSound; the flashes speed up
 as the preparation runs out. When an infantry or Black Lotus capture starts, the local victim hears
-EVA BuildingBeingStolen. Any capture or hack started against the local player plays
+EVA BuildingBeingStolen. The Black Lotus's cash theft moves up to 1000 of the victim
+owner's money (counted as earned) with the green GUI:AddCash above her, the red
+GUI:LoseCash above the target and EVA CashStolen for the victim
+(`ingame::tests::stock_lotus_cash_steal_floats_green_and_red_text`). Any capture or hack started against the local player plays
 RadarNotifyInfiltrationSound (`tryInfiltrationEvent`), and a finished capture plays EVA
 BuildingStolen. Every `Object::defect` (captures, car bombs, defecting drones and parked
 aircraft) kicks a container's riders out unless it is a tunnel or an Overlord without a
@@ -734,14 +737,14 @@ power plant (FS_POWER) leaves its owner with no production for SabotagePowerDura
 AI see no power, and every energy change browns out until the frame after it). A
 command center or superweapon restarts each special power's recharge. A supply center
 moves up to StealCashAmount to the Saboteur's owner (counted as earned, with the green
-`GUI:AddCash`). A barracks, war factory or airfield (not a carrier) is hacked for
+`GUI:AddCash` above the Saboteur and the red `GUI:LoseCash` above the center). A barracks, war factory or airfield (not a carrier) is hacked for
 SabotageDuration. An Internet Center and its hackers are hacked, and each of the owner's
 Internet Centers loses its spy vision until then (`setDisabledUntilFrame`). A fake
 building takes unresistable damage of its maximum health (DETONATED). The victim flashes
 and plays MiscAudio SabotageShutDownBuilding, SabotageResetTimeBuilding or
 MoneyWithdrawSound, and the local victim hears RadarNotifyInfiltrationSound and EVA
 BuildingSabotaged (CashStolen after a theft). Evidence `abilities::gla_saboteurs`. Not
-ported: the red `GUI:LoseCash` and the unused SabotageSupplyDropzoneCrateCollide.
+ported: the unused SabotageSupplyDropzoneCrateCollide.
 
 ### Hijacking and car bombs
 
