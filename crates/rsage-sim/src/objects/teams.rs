@@ -639,21 +639,15 @@ impl World {
             return;
         }
         let now = self.tick;
-        let mut ready: Vec<u32> = self
-            .ai_ref(ai)
-            .ready_queue
-            .iter()
-            .filter_map(|o| o.instance)
-            .collect();
-        ready.dedup();
-        for id in ready {
-            let reinforcement = self
-                .ai_ref(ai)
-                .ready_queue
-                .iter()
-                .find(|o| o.instance == Some(id))
-                .filter(|o| o.reinforcement)
-                .map(|o| o.reinforcement_id);
+        // checkReadyTeams: each entry in queue order; a started one leaves the queue
+        // and the walk restarts from the front.
+        let mut k = 0;
+        while let Some(entry) = self.ai_ref(ai).ready_queue.get(k).cloned() {
+            let Some(id) = entry.instance else {
+                k += 1;
+                continue;
+            };
+            let reinforcement = entry.reinforcement.then_some(entry.reinforcement_id);
             let members = match reinforcement {
                 Some(unit) => unit
                     .into_iter()
@@ -675,25 +669,21 @@ impl World {
                     .as_ref()
                     .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
             });
-            let start = self
-                .ai_ref(ai)
-                .ready_queue
-                .iter()
-                .find(|o| o.instance == Some(id))
-                .unwrap()
-                .started;
             if all_idle
                 || (any_idle
                     && spec.execute_actions
                     && self.team_script_has_actions(&spec.condition))
-                || now > start.saturating_add(1800)
+                || now > entry.started.saturating_add(1800)
             {
-                self.ai(ai).ready_queue.retain(|o| o.instance != Some(id));
+                self.ai(ai).ready_queue.remove(k);
                 match reinforcement {
                     Some(Some(unit)) => self.reinforcement_join_team(unit),
                     Some(None) => {}
                     None => self.activate_instance(id),
                 }
+                k = 0;
+            } else {
+                k += 1;
             }
         }
         let mut queued: Vec<u32> = self

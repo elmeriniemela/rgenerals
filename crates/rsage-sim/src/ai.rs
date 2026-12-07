@@ -1272,14 +1272,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::FAILURE; // notifyVictimIsDead
         }
         self.ai.victim_player = self.world.player(victim);
+        // !isAbleToAttack (a passenger that may not fire, a sold or subdued unit, a
+        // carrier without aircraft): the original's attack machine ends with failure
+        // on its first update (cannotPossiblyAttackObject); this fails one frame
+        // sooner.
         if !self.world.can_attack(self.id) {
-            if self.ai.position_attack || self.world.unarmed(self.id) {
-                return sm::FAILURE;
-            }
-            self.effects
-                .boundaries
-                .push("attack: weapon not in ported subset");
-            return sm::FAILURE; // chooseWeapon would succeed in the original
+            return sm::FAILURE;
         }
         // chooseWeapon fails (no weapon can target the victim, or it is outside every
         // weapon's target pitch): STATE_FAILURE.
