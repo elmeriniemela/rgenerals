@@ -83,10 +83,11 @@ seconds after their last damage (`combat::elite_units_repair_themselves`).
 
 ### Not ported
 
-Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
-point parts of `scoreTheKill`, sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
+Sounds and level-up animations. Experience sinks (`ExperienceSinkForRider`) and
+`ExperienceScalarUpgrade` scale and redirect gains in `objects/veterancy.rs`. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
-Garrisoned bonus conditions have no provider yet; the solo difficulty conditions are in
+GarrisonContain and HelixContain set WEAPONBONUSCONDITION_GARRISONED on their riders
+(GameData: 133% range, 125% damage); the solo difficulty conditions are in
 [SCRIPTS](SCRIPTS.md#players-and-teams).
 
 ## Weapon bonuses

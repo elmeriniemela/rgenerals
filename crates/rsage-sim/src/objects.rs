@@ -3115,6 +3115,17 @@ impl ai::World for View<'_> {
         let o = self.0.object(id)?;
         o.team_instance.or_else(|| o.team.map(|t| t as u32))
     }
+    fn can_attack_object_from(&self, id: u32, target: u32, source: CommandSource) -> bool {
+        match (self.0.object(id), self.0.object(target)) {
+            (Some(me), Some(victim)) => {
+                id != target
+                    && !World::effectively_dead(me)
+                    && !World::effectively_dead(victim)
+                    && self.0.able_to_attack(me, victim, false, source).possible()
+            }
+            _ => false,
+        }
+    }
     fn able_to_attack_new(&self, id: u32, target: u32) -> bool {
         let (Some(me), Some(victim)) = (self.0.object(id), self.0.object(target)) else {
             return false;
@@ -9751,10 +9762,6 @@ impl World {
             .slot(slot)
             .expect("the current weapon slot fires");
         let damage_type = d.damage_type;
-        if position.is_some() && damage_type == crate::damage_types::DamageType::Deploy {
-            self.boundary(id, "assault: ground-position deployment not ported");
-            return;
-        }
         if damage_type == crate::damage_types::DamageType::Disarm {
             self.fire_disarm(index, slot, position.is_none().then_some(target));
             return;
@@ -9794,7 +9801,8 @@ impl World {
             delay_base
         };
         let delay = real_to_int_floor(delay_base as f32 / rate) as u32;
-        // Weapon::privateFireWeapon: a DEPLOY shot begins an assault transport's assault.
+        // Weapon::privateFireWeapon: a DEPLOY shot begins an assault transport's assault;
+        // at a position (`beginAssault(NULL)`) it is an ordinary shot.
         if damage_type == crate::damage_types::DamageType::Deploy && position.is_none() {
             self.begin_assault(index, target);
         }

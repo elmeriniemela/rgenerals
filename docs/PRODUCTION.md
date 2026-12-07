@@ -64,7 +64,7 @@ notifies the AI before exiting; paid production notifies after exiting. The spaw
 costs nothing and survives its parent's death; other SpawnBehavior modes remain
 stubs. Economy work orders and their tests: [SCRIPTS](SCRIPTS.md#economy-production-lifecycle).
 
-Not ported: the `SpawnPoint` exit module and `UseSpawnRallyPoint`, a produced Crusader drives (tread locomotor) and fires
+Not ported: a produced Crusader drives (tread locomotor) and fires
 its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, sold/disabled/special-power producers,
 `MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`'s
 academy stats (its script notification, AI callback and [score](OBJECTS.md#score) are

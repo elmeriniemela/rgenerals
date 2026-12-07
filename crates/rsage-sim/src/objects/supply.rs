@@ -405,10 +405,8 @@ impl World {
                 );
                 continue;
             }
-            if self.templates[self.object(id).unwrap().template].is_kind_of("AIRCRAFT") {
-                self.boundary(id, "repair: an aircraft without a jet or Chinook AI");
-                continue;
-            }
+            // Any other aircraft docks like a vehicle; an airfield has no DockUpdate, so
+            // AIDockState::onEnter fails and it goes idle.
             self.command(
                 id,
                 CommandSource::Player,

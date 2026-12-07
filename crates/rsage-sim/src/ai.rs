@@ -267,6 +267,11 @@ pub trait World {
     fn able_to_attack_new(&self, _id: u32, _target: u32) -> bool {
         false
     }
+    /// ActionManager::getCanAttackObject(ATTACK_NEW_TARGET) from `source` is POSSIBLE
+    /// or POSSIBLE_AFTER_MOVING.
+    fn can_attack_object_from(&self, _id: u32, _target: u32, _source: CommandSource) -> bool {
+        false
+    }
     /// TerrainLogic waypoint `index`: its snapped location and links in getLink order.
     fn waypoint(&self, _index: usize) -> Option<([f32; 3], Vec<usize>)> {
         None
@@ -722,6 +727,8 @@ pub struct Effects {
     /// The turret FIRE state's `preFireCurrentWeapon` / pre-attack reset, in order.
     pub weapon_calls: Vec<turret::Fire>,
     mood_target: Option<u32>,
+    /// AIEnterState::update's enemy-held goal: aiAttackObject from the last source.
+    enter_attack: Option<(u32, CommandSource)>,
     /// AIMoveToState::update's mood conversion: aiAttackMoveToPosition(CMD_FROM_AI).
     attack_move: Option<[f32; 3]>,
     /// AIFollowWaypointPathState::update's: aiAttackFollowWaypointPathAsTeam (true) or
@@ -1573,11 +1580,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         };
         self.ai.enter.goal = facts.position;
         if !self.world.can_enter(self.id, goal, true) {
-            // An enemy container is attacked instead (not reachable by own transports).
-            if self.world.enemies(self.id, goal) {
-                self.effects
-                    .boundaries
-                    .push("enter: attacking an enemy-held container not ported");
+            // An enemy container (say a building the enemy garrisoned first) is
+            // attacked instead; the state continues until the attack replaces it.
+            let source = self.last_source.unwrap_or(CommandSource::Ai);
+            if self.world.enemies(self.id, goal)
+                && self.world.can_attack_object_from(self.id, goal, source)
+            {
+                self.effects.enter_attack = Some((goal, source));
+                return sm::CONTINUE;
             }
             return sm::FAILURE;
         }
@@ -3125,6 +3135,19 @@ impl Ai {
                 false,
                 !world.held(id),
                 CommandSource::Ai,
+            );
+        }
+        if let Some((victim, source)) = effects.enter_attack.take() {
+            self.attack_object(
+                world,
+                id,
+                rng,
+                effects,
+                ctx.as_deref_mut(),
+                victim,
+                false,
+                false,
+                source,
             );
         }
         if let Some(victim) = effects.mood_target.take() {

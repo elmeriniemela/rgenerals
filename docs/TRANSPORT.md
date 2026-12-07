@@ -13,7 +13,7 @@ building its Humvee is ordered to attack.
 | Step | Source | Rust |
 |---|---|---|
 | Order | MSG_ENTER `groupEnter` -> `privateEnter` (`canEnterObject`, DONT_CHECK_CAPACITY) | `Message::Enter`, `Ai::enter_object` |
-| Approach | `AIEnterState`: AIInternalMoveToState to the container, `ignoreObstacle`, no destination adjustment; CHECK_CAPACITY each frame; HELD succeeds; close-enough forced entry | `ai.rs` AI_ENTER |
+| Approach | `AIEnterState`: AIInternalMoveToState to the container, `ignoreObstacle`, no destination adjustment; CHECK_CAPACITY each frame, and a goal turned enemy (a building the enemy garrisoned first) is attacked from the last command source instead (`getCanAttackObject`, `aiAttackObject`); HELD succeeds; close-enough forced entry | `ai.rs` AI_ENTER, `Effects::enter_attack` |
 | Contact | `processContactList` -> `OpenContain::onCollide` (enter target, `isValidContainerFor`) | `process_contacts` enter pairs, `contain_on_collide` |
 | Ride | `addToContain`: out of partition/pathfinder, `onContaining` (DISABLED_HELD, extra slots), `onContainedBy` (unselectable) | `add_to_contain` |
 | Regenerate | `TransportContain::update`: `HealthRegen%PerSec` of max health per frame via `attemptHealing` | `update_transport` |
@@ -104,7 +104,7 @@ boundary; no stock Helix with passengers has one) and the pips.
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
-redeploys, `PassengersInTurret`, ground entry into enemy-held containers and transport sounds.
+redeploys, `PassengersInTurret` and transport sounds.
 
 ## Chinook transport flight
 

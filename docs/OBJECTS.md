@@ -506,8 +506,9 @@ its SlowDeathBehavior sinks and removes it). The tilt is simulated but drawn yaw
 `ToppleLeftOrRightOnly` (campaign fences) topples only to whichever side of the
 object's facing is closer, and leaves the pathfinder at once, before it moves.
 Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ReorientToppledRubble`, the FX,
-sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
-`NeutronMissileSlowDeathUpdate`); avalanches topple shrubs as below.
+sway and shadow changes, and `WaveGuideUpdate`'s flood (only the unplaced civilian
+dam's DamDie creates it). Neutron blasts topple trees ([AIRCRAFT](AIRCRAFT.md)); avalanches
+topple shrubs as below.
 
 ## Avalanches
 
