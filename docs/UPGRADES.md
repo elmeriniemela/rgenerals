@@ -241,9 +241,11 @@ disabled object's radar does not count, and a brown-out disables every radar tha
 disable-proof (`Player::hasRadar`). Without radar the minimap is dark, and the local
 player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes.
 `ModelConditionUpgrade` sets its ConditionFlag on the object for good
-(`setModelConditionState`), and the viewer picks condition states with it. Not ported:
-RadarUpdate's extension animation and slaves'
-`giveSlavesStealthUpgrade`.
+(`setModelConditionState`), and the viewer picks condition states with it.
+`StealthUpgrade` on a SPAWNS_ARE_THE_WEAPONS object also gives its current spawn
+slaves CAN_STEALTH (`giveSlavesStealthUpgrade`; later replacements do not get it), and
+such an object stealths only while every slave may (`areAllSlavesStealthed`), else it
+marks them detected (`revealSlaves`). Not ported: RadarUpdate's extension animation.
 
 `SubObjectsUpgrade` appends all `ShowSubObjects` and `HideSubObjects` fields and,
 when triggered, applies shows before hides. The authoritative object retains the

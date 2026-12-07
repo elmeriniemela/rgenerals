@@ -327,6 +327,31 @@ fn gla_stinger_site_soldiers_stand_on_their_spawn_points() {
     }));
 }
 
+/// Camo Netting on a Stinger Site gives its current soldiers CAN_STEALTH too
+/// (StealthUpgrade's giveSlavesStealthUpgrade), and the site hides only while every
+/// soldier may (SpawnBehavior::areAllSlavesStealthed).
+#[test]
+fn gla_camo_netting_stealths_the_stinger_site_soldiers() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "GLAStingerSite", [1000, 1000, 40.0]],
+        ],
+        "messages": [
+            [40, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [41, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLACamoNetting"}],
+        ],
+        "expect": [
+            {"tick": 40, "object": 2, "see": "Without netting the soldiers stand in the open", "unit": "GLAInfantryStingerSoldier", "stealthed": false},
+            {"tick": 40, "object": 1, "see": "and so does the site", "stealthed": false},
+            {"tick": 600, "object": 1, "see": "Netted, the site hides", "stealthed": true},
+            {"tick": 600, "object": 2, "see": "and each soldier hides with it", "stealthed": true},
+            {"tick": 600, "object": 4, "see": "all three of them", "stealthed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// A Battle Bus "killed" the first time is thrown into the air with its passengers
 /// hurt, lands as a held hulk with its second life's health, and dies once it has
 /// been empty for a second (BattleBusSlowDeathBehavior through UndeadBody).

@@ -243,7 +243,55 @@ impl World {
         // OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script disabled stealth.
         !(forbidden & STEALTH_NOT_MOVING != 0 && moving) && !o.script_unstealthed
     }
-    /// `StealthUpgrade`: OBJECT_STATUS_CAN_STEALTH wakes the StealthUpdate.
+    /// The slaves of a SPAWNS_ARE_THE_WEAPONS object's SpawnBehavior
+    /// (`getSpawnBehaviorInterface`: the first one).
+    fn weapon_slaves(&self, index: usize) -> Vec<u32> {
+        let o = self.objects[index].as_ref().unwrap();
+        if !self.templates[o.template].is_kind_of("SPAWNS_ARE_THE_WEAPONS") {
+            return vec![];
+        }
+        let slot = o
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::Spawner { .. }));
+        slot.and_then(|slot| o.spawn_states.get(&slot))
+            .map(|s| s.members().to_vec())
+            .unwrap_or_default()
+    }
+    /// `SpawnBehavior::areAllSlavesStealthed` (each slave's own `allowedToStealth`;
+    /// one without a StealthUpdate never is), else `revealSlaves`.
+    fn slaves_may_stealth(&mut self, index: usize) -> bool {
+        let slaves: Vec<usize> = self
+            .weapon_slaves(index)
+            .into_iter()
+            .filter_map(|s| self.index(s))
+            .collect();
+        let all = slaves.iter().all(|&i| {
+            self.stealth_rules(i).is_some_and(|r| {
+                r.can_stealth
+                    && self.allowed_to_stealth(self.objects[i].as_ref().unwrap(), r.forbidden)
+            })
+        });
+        if !all {
+            for i in slaves {
+                if self.stealth_rules(i).is_some() {
+                    self.mark_detected(i);
+                }
+            }
+        }
+        all
+    }
+    /// `StealthUpgrade`: OBJECT_STATUS_CAN_STEALTH, and for a SPAWNS_ARE_THE_WEAPONS
+    /// object its current slaves' too (`giveSlavesStealthUpgrade`).
+    pub(super) fn stealth_upgrade(&mut self, index: usize) {
+        self.enable_stealth(index);
+        for slave in self.weapon_slaves(index) {
+            if let Some(i) = self.index(slave) {
+                self.enable_stealth(i);
+            }
+        }
+    }
+    /// OBJECT_STATUS_CAN_STEALTH wakes the StealthUpdate.
     pub(super) fn enable_stealth(&mut self, index: usize) {
         let o = self.objects[index].as_mut().unwrap();
         o.can_stealth = true;
@@ -296,10 +344,14 @@ impl World {
                 self.receive_grant(index, false, 0);
             }
         }
+        // allowedToStealth: a spawner whose slaves cannot all stealth reveals them
+        // and stays visible itself.
+        let slaves_hidden = self.slaves_may_stealth(index);
         let o = self.objects[index].as_ref().unwrap();
         // allowedToStealth also needs the stealth owner's OBJECT_STATUS_CAN_STEALTH.
         let rules = self.stealth_rules(index).unwrap();
-        let allowed = rules.can_stealth && self.allowed_to_stealth(o, rules.forbidden);
+        let allowed =
+            slaves_hidden && rules.can_stealth && self.allowed_to_stealth(o, rules.forbidden);
         let o = self.objects[index].as_mut().unwrap();
         if allowed {
             if o.stealth_allowed <= now {

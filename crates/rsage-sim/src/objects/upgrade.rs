@@ -491,7 +491,7 @@ impl World {
                 Effect::WeaponBonus => {
                     self.set_bonus_condition(index, super::bonus::PLAYER_UPGRADE, true);
                 }
-                Effect::Stealth => self.enable_stealth(index),
+                Effect::Stealth => self.stealth_upgrade(index),
                 Effect::LocomotorSet => self.upgrade_locomotor(index),
                 Effect::GrantScience { science } => {
                     let player = self.objects[index].as_ref().unwrap().actor.player;
