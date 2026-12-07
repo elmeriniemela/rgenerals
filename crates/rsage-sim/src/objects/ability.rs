@@ -1433,9 +1433,23 @@ impl World {
     /// produced.
     pub(super) fn capture_object(&mut self, target: u32, player: u32) {
         self.cancel_all_production(target);
+        let old = self.object(target).map(|o| o.actor.player);
         if self.set_object_team(target, player) {
             // onCapture: the new owner's score keeper.
             self.score_captured(target, player);
+            // "The skirmish ai doesn't know what to do with captured faction buildings
+            // except sell them."
+            let skirmish = self
+                .ai_index(player)
+                .is_some_and(|i| !self.ai_ref(i).mission);
+            if old != Some(player)
+                && skirmish
+                && self
+                    .object(target)
+                    .is_some_and(|o| self.faction_structure(o))
+            {
+                self.sell_object(target);
+            }
         }
         self.kick_out_on_capture(target);
         self.defect_all_parked_units(target, player);

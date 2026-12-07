@@ -164,8 +164,7 @@ the scaffold's keyed teardown to finish before its invisible default state.
 
 A completed sale pays the template's `RefundValue` when it has one, else SellPercentage of the
 player's current build cost (`calcCostToBuild`, with cost modifiers).
-
-Not ported: the AI sell of captured buildings.
+A skirmish AI player sells every faction structure it captures (`Object::onCapture`).
 
 ## Dozer repair
 

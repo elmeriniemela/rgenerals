@@ -893,7 +893,7 @@ impl World {
         }
         closest.map(|c| c.0).or(dozer)
     }
-    fn faction_structure(&self, o: &Object) -> bool {
+    pub(super) fn faction_structure(&self, o: &Object) -> bool {
         self.templates[o.template]
             .kind_of
             .iter()
