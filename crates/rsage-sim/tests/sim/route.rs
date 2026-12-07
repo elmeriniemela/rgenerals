@@ -167,12 +167,21 @@ fn bridge_layer_carries_a_path_over_a_trench() {
         finder.find_path(&mover, &units, from, to).is_none(),
         "the destroyed bridge carries no path"
     );
+    // findBrokenBridge: repairing layer 2 would join the plateaus; a point on the same
+    // plateau needs no bridge.
+    assert_eq!(finder.find_broken_bridge(mover.surfaces, from, to), Some(2));
+    assert!(!finder.quick_does_path_exist(mover.surfaces, from, to));
+    assert_eq!(
+        finder.find_broken_bridge(mover.surfaces, from, [50.0, 250.0, 40.0]),
+        None
+    );
     finder.change_bridge_state(2, true, 400);
     assert!(finder.recalculate_zones_if_needed(700).unwrap());
     assert!(
         finder.find_path(&mover, &units, from, to).is_some(),
         "the repaired bridge carries the path again"
     );
+    assert_eq!(finder.find_broken_bridge(mover.surfaces, from, to), None);
 }
 
 /// Source-derived Pathfinder::patchPath: a vehicle stuck behind an ally that parked on

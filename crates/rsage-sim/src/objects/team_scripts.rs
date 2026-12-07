@@ -718,7 +718,8 @@ impl World {
         }
     }
     /// doTeamFollowSkirmishApproachPath: the approach waypoint, then
-    /// groupFollowWaypointPathAsTeam(CMD_FROM_SCRIPT) for every member with an AI.
+    /// checkBridges and groupFollowWaypointPath(AsTeam)(CMD_FROM_SCRIPT) for every
+    /// member with an AI.
     pub(super) fn team_follow_approach_path(
         &mut self,
         engine: &Engine,
@@ -734,16 +735,8 @@ impl World {
             return;
         };
         let group = self.team_group(instance);
-        // AISkirmishPlayer::checkBridges repairs a broken bridge that separates the first
-        // member from a waypoint; maps with bridges are refused, so it never finds one.
-        if !as_team {
-            if let Some(&first) = group.first() {
-                self.boundary(
-                    first,
-                    "script: follow approach path as individuals not ported",
-                );
-            }
-            return;
+        if let Some(&first) = self.team_members(instance).first() {
+            self.check_bridges(current, first, waypoint);
         }
         for id in group {
             let o = self.object(id).unwrap();
@@ -763,13 +756,52 @@ impl World {
                         ctx,
                         waypoint,
                         false,
-                        true,
+                        as_team,
                         false,
                         mobile,
                         CommandSource::Script,
                     )
                 },
             );
+        }
+    }
+    /// AISkirmishPlayer::checkBridges (mission AIPlayers and humans find nothing): along
+    /// the path from `waypoint`, the first waypoint `unit` cannot reach on terrain
+    /// whose separation a destroyed bridge would join queues that bridge for repair
+    /// (repairStructure).
+    fn check_bridges(&mut self, current: u32, unit: u32, waypoint: usize) {
+        if self
+            .ai_index(current)
+            .is_none_or(|i| self.ai_ref(i).mission)
+        {
+            return;
+        }
+        let Some(mover) = self.index(unit).and_then(|i| self.mover(i)) else {
+            return;
+        };
+        let (Some(finder), Some(terrain)) = (&self.pathfinder, &self.terrain) else {
+            return;
+        };
+        let from = self.object(unit).unwrap().position;
+        let mut seen = vec![false; self.waypoints.len()];
+        let mut way = Some(waypoint);
+        while let Some(w) = way.filter(|&w| !std::mem::replace(&mut seen[w], true)) {
+            let to = self.waypoint_location(w);
+            way = self.waypoints[w].links.first().copied();
+            if finder.quick_does_path_exist(mover.surfaces, from, to) {
+                continue;
+            }
+            let Some(layer) = finder.find_broken_bridge(mover.surfaces, from, to) else {
+                continue;
+            };
+            let bridge = terrain
+                .bridges()
+                .iter()
+                .position(|b| b.layer == layer)
+                .and_then(|k| self.bridge_infos.get(k))
+                .map_or(0, |b| b.object);
+            self.ai_repair_structure(current, bridge);
+            return;
         }
     }
     /// ScriptEngine::setPriorityThing: the set (created on first use, at most 255

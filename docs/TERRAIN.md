@@ -629,7 +629,8 @@ change no stock play); bridge repair and its scaffolds (`BridgeScaffoldBehavior`
 repair transition sounds, FX and OCLs (no stock landmark entry has any); BridgeDie
 bone positions (only the campaign's Tsing Ma bridge uses them; they play at the
 bridge's position); `getBridgeAttackPoints` for attacking an attackable span;
-broken-bridge checks for the AI (`connectsZones`); and tread tracks on decks. The
+and tread tracks on decks. The skirmish AI's broken-bridge check is in
+[SCRIPTS](SCRIPTS.md). The
 BRIDGE_BROKEN and BRIDGE_REPAIRED conditions are in [SCRIPTS](SCRIPTS.md).
 
 ## Trains

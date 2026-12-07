@@ -449,9 +449,14 @@ dropped. A synthetic test covers the hunt and guard choices. Computer
 players' units acquire enemy buildings, and their mood scans ignore attack range
 (WITHIN_ATTACK_RANGE is for human players). In the playable skirmish the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
-at the path end; later waves take the Center and Flank paths. checkBridges never finds
-a broken bridge, because bridge destruction is not ported
-([TERRAIN](TERRAIN.md#bridges)). Boundaries: off-map waypoint goals, crates and as-individual follows.
+at the path end; later waves take the Center and Flank paths. Before the follow,
+`AISkirmishPlayer::checkBridges` walks the path from the approach waypoint and queues
+for repair (`repairStructure`) the first destroyed bridge whose repair would join the
+team's first member to a waypoint it cannot reach (`findBrokenBridge`,
+`PathfindLayer::connectsZones`); mission AIs skip it. Source-derived synthetic
+`route::bridge_layer_carries_a_path_over_a_trench` checks the broken-bridge search.
+The follow runs as a team or as individuals (`groupFollowWaypointPath`). Boundaries:
+off-map waypoint goals and crates.
 
 TEAM_ATTACK_AREA puts each mobile member in AI_ATTACK_AREA (AIAttackAreaState): the hunt's
 attack-then-idle machine, rescanning once a second for the closest enemy inside the trigger

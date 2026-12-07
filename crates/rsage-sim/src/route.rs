@@ -3602,6 +3602,45 @@ impl Pathfinder {
     }
 
     // ---- searches ---------------------------------------------------------
+    /// `Pathfinder::findBrokenBridge`: the first destroyed bridge layer whose repair
+    /// would join `from` and `to`, unless their terrain zones already connect. A
+    /// layer joins them when its ground entry cells (`connectsZones`, with crusher
+    /// zones) touch both ends' zones.
+    pub fn find_broken_bridge(&self, surfaces: u32, from: [f32; 3], to: [f32; 3]) -> Option<u8> {
+        let parent = self.get_clipped_cell_on(self.layer_for_destination(from), from);
+        let goal = self.get_clipped_cell_on(self.layer_for_destination(to), to);
+        let z = &self.zones;
+        let terrain = |cell: usize| {
+            let zone = z.effective_zone(surfaces, false, self.cells[cell].zone);
+            z.effective_zone(surfaces, false, z.effective_terrain_zone(zone))
+        };
+        let (z1, z2) = (terrain(parent), terrain(goal));
+        if z1 == z2 {
+            return None;
+        }
+        let mut layers: Vec<&Layer> = self.layers.iter().filter(|l| l.destroyed).collect();
+        layers.sort_by_key(|l| l.layer);
+        let connects = |l: &Layer| {
+            let (mut found1, mut found2) = (false, false);
+            for i in 0..l.size[0] {
+                for j in 0..l.size[1] {
+                    let c = l.base + (i * l.size[1] + j) as usize;
+                    if self.cells[c].connect != LAYER_GROUND {
+                        continue;
+                    }
+                    let Some(ground) = self.get_cell(i + l.origin[0], j + l.origin[1]) else {
+                        continue;
+                    };
+                    let zone = z.effective_zone(surfaces, true, self.cells[ground].zone);
+                    let zone = z.effective_terrain_zone(zone);
+                    found1 |= zone == z1;
+                    found2 |= zone == z2;
+                }
+            }
+            found1 && found2
+        };
+        layers.into_iter().find(|l| connects(l)).map(|l| l.layer)
+    }
     /// `clientSafeQuickDoesPathExist`: zone-equivalence screen.
     pub fn quick_does_path_exist(&self, surfaces: u32, from: [f32; 3], to: [f32; 3]) -> bool {
         let destination_layer = self.terrain.layer_for_destination(to);
