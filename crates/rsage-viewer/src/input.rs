@@ -28,6 +28,10 @@ pub enum Mode {
     },
     AttackMove,
     CombatDrop,
+    /// HIJACK_VEHICLE, CONVERT_TO_CARBOMB and SABOTAGE_BUILDING (the command): the next
+    /// click on an object a selected unit can do it to sends MSG_ENTER
+    /// (`createEnterMessage`).
+    Enter(String),
     Guard(u8),
     Rally(u32),
     /// A targeted special power: the next click at a location or on an object.
@@ -640,6 +644,13 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
         Pick::Actor(target) => {
             let o = core.object(target)?;
             let own = o.actor.player == local;
+            // Hijack, car bomb and sabotage come before entering and attacking.
+            if ["HIJACK_VEHICLE", "CONVERT_TO_CARBOMB", "SABOTAGE_BUILDING"]
+                .iter()
+                .any(|kind| any(&|m| core.can_do_enter_action(m.actor.id, target, kind)))
+            {
+                return Some(Message::Enter { target });
+            }
             if core.player_enemies(local, o.actor.player) {
                 return Some(Message::DoAttackObject { target });
             }
@@ -772,6 +783,19 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             _ => None,
         };
     }
+    if let Mode::Enter(kind) = mode {
+        let core = player.world.core();
+        return match pick? {
+            Pick::Actor(target)
+                if selection(player)
+                    .iter()
+                    .any(|&id| core.can_do_enter_action(id, target, kind)) =>
+            {
+                Some(Message::Enter { target })
+            }
+            _ => None,
+        };
+    }
     if *mode == Mode::CombatDrop {
         let core = player.world.core();
         return match pick? {
@@ -807,6 +831,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             position,
         }),
         Mode::CombatDrop
+        | Mode::Enter(_)
         | Mode::Normal
         | Mode::Place { .. }
         | Mode::Power { .. }
@@ -1328,6 +1353,9 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "TOGGLE_OVERCHARGE" => (Some(Message::ToggleOvercharge), None),
         "STOP" => (Some(Message::DoStop), None),
         "COMBATDROP" => (None, Some(Mode::CombatDrop)),
+        "HIJACK_VEHICLE" | "CONVERT_TO_CARBOMB" | "SABOTAGE_BUILDING" => {
+            (None, Some(Mode::Enter(button.command.clone())))
+        }
         "EVACUATE" => (Some(Message::Evacuate), None),
         "EXECUTE_RAILED_TRANSPORT" => (Some(Message::ExecuteRailedTransport), None),
         "HACK_INTERNET" => (Some(Message::InternetHack), None),

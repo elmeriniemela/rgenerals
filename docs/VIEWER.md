@@ -112,7 +112,12 @@ SelectionInfo's `contextCommandForNewSelection`: with your units selected it com
 instead of selecting when the object is an enemy, a friend or civilian with a context
 command, your own unit with one (not with Shift), or a garrisonable building for your
 infantry. A picked object with nothing specific to do is never a move target
-(`evaluateContextCommand`), so it is selected instead. An armed command fires on the left
+(`evaluateContextCommand`), so it is selected instead. A click a selected Hijacker,
+Terrorist or Saboteur could use to hijack, make a car bomb or sabotage
+(`ActionManager::canHijackVehicle`, `canConvertObjectToCarBomb`, `canSabotageBuilding`)
+sends MSG_ENTER before entering or attacking is considered. The HIJACK_VEHICLE,
+CONVERT_TO_CARBOMB and SABOTAGE_BUILDING buttons arm the same test for the next click.
+An armed command fires on the left
 button in both schemes (GUICommandTranslator), and the windows eat the right button except
 for the radar.
 

@@ -151,7 +151,7 @@ pub fn name<'a>(
         Mode::AttackMove => return "AttackMove",
         Mode::Rally(_) => return "SetRallyPoint",
         Mode::Guard(_) => return "Target",
-        Mode::CombatDrop => return "EnterAggressive",
+        Mode::CombatDrop | Mode::Enter(_) => return "EnterAggressive",
         Mode::Power { button, .. } => {
             // InGameUI MOUSEMODE_GUI_COMMAND: the pending button's CursorName for a
             // valid hint, else its InvalidCursorName; an unnamed cursor is CROSS.

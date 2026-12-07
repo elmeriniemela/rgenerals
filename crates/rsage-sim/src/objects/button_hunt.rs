@@ -233,6 +233,45 @@ impl World {
                 }
         })
     }
+    /// `ActionManager::canHijackVehicle`, `canConvertObjectToCarBomb` and
+    /// `canSabotageBuilding` (`kind` is the button command) for a player's click: the
+    /// target is alive and not in the clicker's black shroud; a hijack takes an enemy
+    /// ground vehicle (no aircraft or drone) and a sabotage an enemy; then a collide
+    /// module of that kind would like to collide with it.
+    pub fn can_do_enter_action(&self, id: u32, target: u32, kind: &str) -> bool {
+        let (Some(me), Some(o)) = (self.object(id), self.object(target)) else {
+            return false;
+        };
+        if Self::effectively_dead(o)
+            || self.shroud_status(me.actor.player, [o.position[0], o.position[1]])
+                == Some(crate::shroud::Status::Shrouded)
+        {
+            return false;
+        }
+        let t = &self.templates[o.template];
+        let enemies = self.player_enemies(me.actor.player, o.actor.player);
+        match kind {
+            "HIJACK_VEHICLE" => {
+                enemies
+                    && t.is_kind_of("VEHICLE")
+                    && !t.is_kind_of("AIRCRAFT")
+                    && !t.is_kind_of("DRONE")
+                    && self.would_like_to_collide_as(me, o, |k| {
+                        matches!(k, payload::CrateKind::Hijack)
+                    })
+            }
+            "SABOTAGE_BUILDING" => {
+                enemies
+                    && self.would_like_to_collide_as(me, o, |k| {
+                        matches!(k, payload::CrateKind::Sabotage { .. })
+                    })
+            }
+            "CONVERT_TO_CARBOMB" => {
+                self.would_like_to_collide_as(me, o, |k| matches!(k, payload::CrateKind::CarBomb))
+            }
+            _ => false,
+        }
+    }
     /// A collide module of the kind that would like to collide with `other`.
     fn would_like_to_collide_as(
         &self,
