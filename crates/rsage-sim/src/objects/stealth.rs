@@ -350,8 +350,8 @@ impl World {
                 });
             }
             // markAsDetected(updateRate + 1); a disguise falls.
-            let other = self.objects[i].as_mut().unwrap();
-            other.detected_until = other.detected_until.max(now + data.rate + 1);
+            self.mark_as_detected(i, data.rate + 1);
+            let other = self.objects[i].as_ref().unwrap();
             let (object, mine) = (
                 other.actor.id,
                 self.templates[other.template].is_kind_of("MINE"),
@@ -362,7 +362,6 @@ impl World {
                     owner_only: false,
                 });
             }
-            self.reveal_disguise(i);
         }
         data.rate.max(1)
     }
@@ -394,6 +393,7 @@ mod tests {
             reveal_distance: 0.0,
             friendly_opacity: 0.5,
             hint_firing: false,
+            order_idle_attack: false,
         };
         let template = |name: &str| ThingTemplate {
             name: name.into(),

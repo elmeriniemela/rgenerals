@@ -1222,15 +1222,58 @@ impl World {
     /// `StealthUpdate::markAsDetected()`: detected for the unit's StealthDelay; a disguise
     /// falls.
     pub(super) fn mark_detected(&mut self, index: usize) {
+        self.mark_as_detected(index, 0);
+    }
+    /// `StealthUpdate::markAsDetected(numFrames)`: a disguise falls; detection lasts
+    /// the StealthDelay (numFrames 0) or at least numFrames. With
+    /// OrderIdleEnemiesToAttackMeUponReveal, every idle unit of a player that sees
+    /// the owner as an enemy, within its vision range, checks its mood at once
+    /// (`setWakeupIfInRange`).
+    pub(super) fn mark_as_detected(&mut self, index: usize, frames: u32) {
         self.reveal_disguise(index);
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
-        let delay = o.modules.iter().find_map(|m| match m {
-            ModuleData::Stealth { delay, .. } => Some(*delay),
+        let found = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth {
+                delay,
+                order_idle_attack,
+                ..
+            } => Some((*delay, *order_idle_attack)),
             _ => None,
         });
-        if let Some(delay) = delay {
+        if found.is_none() && frames == 0 {
+            return;
+        }
+        let (delay, order) = found.unwrap_or((0, false));
+        if frames == 0 {
             o.detected_until = now + delay;
+        } else if o.detected_until < now + frames {
+            o.detected_until = now + frames;
+        }
+        if !order {
+            return;
+        }
+        let (owner, at) = (o.actor.player, o.position);
+        let woken: Vec<usize> = (0..self.objects.len())
+            .filter(|&i| {
+                self.objects[i].as_ref().is_some_and(|other| {
+                    other.ai.is_some() && self.player_enemies(other.actor.player, owner) && {
+                        let vision = other
+                            .vision_range
+                            .unwrap_or(self.templates[other.template].vision_range);
+                        let d = [
+                            other.position[0] - at[0],
+                            other.position[1] - at[1],
+                            other.position[2] - at[2],
+                        ];
+                        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() <= vision
+                    }
+                })
+            })
+            .collect();
+        for i in woken {
+            let ai = self.objects[i].as_mut().unwrap().ai.as_mut().unwrap();
+            ai.wake_up_and_attempt_to_target(now);
         }
     }
     /// `StickyBombUpdate::initStickyBomb`: the charge names its target as producer and sits

@@ -468,6 +468,9 @@ pub enum ModuleData {
         /// HintDetectableConditions holds IS_FIRING_WEAPON (the only stock status).
         #[serde(default)]
         hint_firing: bool,
+        /// OrderIdleEnemiesToAttackMeUponReveal.
+        #[serde(default)]
+        order_idle_attack: bool,
     },
     /// StealthDetectorUpdate.
     StealthDetector {

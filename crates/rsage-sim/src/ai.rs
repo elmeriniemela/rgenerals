@@ -2596,6 +2596,13 @@ impl Ai {
         self.state().is_none_or(|s| s == AI_IDLE)
             && self.s.chinook.as_ref().is_none_or(|c| c.pending.is_none())
     }
+    /// `wakeUpAndAttemptToTarget`: an idle AI checks its mood now, at a random offset.
+    pub fn wake_up_and_attempt_to_target(&mut self, now: u32) {
+        if self.is_idle() {
+            self.s.next_mood_check = now;
+            self.s.randomly_offset_mood = true;
+        }
+    }
     /// AIUpdateInterface::isBusy: the current state (not a temporary one) is AI_BUSY.
     pub fn is_busy(&self) -> bool {
         self.state() == Some(AI_BUSY)

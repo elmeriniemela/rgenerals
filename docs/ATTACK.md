@@ -519,7 +519,11 @@ its shadow, until the pass fades out (local integration
 takes the vehicle's template and player (or its disguise's) and stealths; neutrals and
 enemies see that model in that player's color instead of nothing (local integration
 `stock_disguised_bomb_truck_passes_for_the_copied_players_humvee`). Coming within RevealDistanceFromTarget of its victim, or any detection or
-markAsDetected, drops the disguise and its stealth. A STEALTHED unit (detected or not)
+markAsDetected, drops the disguise and its stealth. Detection lasts the StealthDelay, or a
+detector's scan interval plus one frame. With OrderIdleEnemiesToAttackMeUponReveal
+(Burton, Black Lotus, Jarmen Kell, the Rebels and most stealth units), every idle unit of a
+player hostile to the owner that has it within its VisionRange checks its mood at once
+(`setWakeupIfInRange`; `combat::spy_drone_reveals_burton_to_a_crusader`). A STEALTHED unit (detected or not)
 without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
 container whose passengers may fire (`getNextMoodTarget`;
 `combat::stealthed_burton_holds_idle_fire_and_stops`).
@@ -540,7 +544,7 @@ module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRa
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
 destroys itself. Not ported: rider stealth (the rider's own StealthUpdate), the grant's
 radius particles and selection flash, the disguise's opacity transitions and FX,
-ordering idle enemies to attack on reveal, garrisoned stealth units, the detector's IR
+garrisoned stealth units, the detector's IR
 beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
 
 ## Minefields

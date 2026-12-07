@@ -1942,6 +1942,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     )
                     .iter()
                     .any(|n| n == "IS_FIRING_WEAPON"),
+                    order_idle_attack: boolean(
+                        fields,
+                        "OrderIdleEnemiesToAttackMeUponReveal",
+                        false,
+                    ),
                 }
             }
             "StealthDetectorUpdate" => ModuleData::StealthDetector {
