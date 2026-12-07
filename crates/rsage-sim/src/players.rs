@@ -19,6 +19,9 @@ pub enum Kind {
     Human,
     Computer,
 }
+fn playable() -> bool {
+    true
+}
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Player {
@@ -38,6 +41,9 @@ pub struct Player {
     /// PlayerTemplate BaseSide (USA, China, GLA).
     #[serde(default)]
     pub base_side: String,
+    /// PlayerTemplate PlayableSide.
+    #[serde(default = "playable")]
+    pub playable: bool,
     pub kind: Kind,
     /// A skirmish AI (setPlayerType(PLAYER_COMPUTER, true)).
     #[serde(default)]
@@ -138,6 +144,7 @@ mod tests {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            playable: true,
             kind: Kind::Computer,
             skirmish: false,
             difficulty: Default::default(),

@@ -79,7 +79,7 @@ impl World {
         };
         let (player, victim) = (me.actor.player, v.actor.player);
         let range = self.shroud_range_of(me);
-        self.notices.push(Notice::Infiltration { target: other });
+        self.infiltration(other);
         self.notices.push(Notice::Eva {
             player: victim,
             message: "VehicleStolen",

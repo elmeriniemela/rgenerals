@@ -719,17 +719,18 @@ EVA BuildingBeingStolen. The Black Lotus's cash theft moves up to 1000 of the vi
 owner's money (counted as earned) with the green GUI:AddCash above her, the red
 GUI:LoseCash above the target and EVA CashStolen for the victim
 (`ingame::tests::stock_lotus_cash_steal_floats_green_and_red_text`). Any capture or hack started against the local player plays
-RadarNotifyInfiltrationSound (`tryInfiltrationEvent`), and a finished capture plays EVA
-BuildingStolen. Every `Object::defect` (captures, car bombs, defecting drones and parked
-aircraft) kicks a container's riders out unless it is a tunnel or an Overlord without a
+an infiltration radar event, `RADAR:Infiltration` and RadarNotifyInfiltrationSound
+(`tryInfiltrationEvent`), and a finished capture plays EVA BuildingStolen. Every
+`Object::defect` (captures, car bombs, defecting drones and parked aircraft) between
+playable sides (PlayerTemplate PlayableSide) raises the infiltration event again against
+the old owner for an object on the radar, then kicks a container's riders out unless it is a tunnel or an Overlord without a
 bunker, defects the airfield's parked aircraft (see [AIRCRAFT](AIRCRAFT.md)) and hands the
 structure's own mines to the new owner (synthetic
 `railed::tests::a_captured_transport_kicks_out_its_riders`).
 
 Not ported:
 the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), the lasers and data streams
-(visual special objects), charge pings and FX, the infiltration radar ping and its
-`RADAR:Infiltration` message, the capture's one-frame defection flash, splitting the completion time
+(visual special objects), charge pings and FX, the capture's one-frame defection flash, splitting the completion time
 over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
 percentage display.
 

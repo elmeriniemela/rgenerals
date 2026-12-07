@@ -2475,8 +2475,14 @@ pub enum Notice {
         power: String,
         location: Option<[f32; 3]>,
     },
-    /// `Radar::tryInfiltrationEvent` for the target.
-    Infiltration { target: u32 },
+    /// `Radar::tryInfiltrationEvent` for the target, against `player` (its owner when
+    /// called). `radar_data`: only when the target is on the radar
+    /// (`Object::defect`'s `friend_getRadarData` test).
+    Infiltration {
+        target: u32,
+        player: u32,
+        radar_data: bool,
+    },
     /// StealthDetectorUpdate found a stealthed enemy that was not detected yet: the
     /// detector's player discovers it and the target's player sees it neutralized.
     StealthDetected { detector: u32, target: u32 },

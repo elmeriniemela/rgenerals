@@ -426,6 +426,7 @@ fn game(
         faction: String::new(),
         side: String::new(),
         base_side: String::new(),
+        playable: false,
         kind: Kind::Computer,
         skirmish: false,
         difficulty: global,
@@ -459,6 +460,7 @@ fn game(
             faction: s.faction.clone(),
             side: side.clone(),
             base_side: store.player_base_side(&s.faction),
+            playable: store.player_playable(&s.faction),
             kind: Kind::Computer,
             skirmish: false,
             difficulty: slots

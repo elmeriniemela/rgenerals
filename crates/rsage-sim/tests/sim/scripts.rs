@@ -34,6 +34,7 @@ fn world_on(terrain: Option<std::sync::Arc<rsage_sim::terrain::Terrain>>) -> Wor
         faction: String::new(),
         side: String::new(),
         base_side: String::new(),
+        playable: true,
         kind: Kind::Computer,
         skirmish: false,
         difficulty: Default::default(),

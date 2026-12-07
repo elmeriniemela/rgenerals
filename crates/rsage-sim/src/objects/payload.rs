@@ -1285,7 +1285,7 @@ impl World {
         let (theirs, at, health) = (o.actor.player, o.position, o.max_health);
         let powers: Vec<String> = o.special_powers.iter().map(|t| t.power.clone()).collect();
         let until = self.tick + frames;
-        self.notices.push(Notice::Infiltration { target: other });
+        self.infiltration(other);
         let sound = match victim {
             SabotageVictim::FakeBuilding => None,
             SabotageVictim::CommandCenter | SabotageVictim::Superweapon => {

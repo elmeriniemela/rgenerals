@@ -858,12 +858,16 @@ impl Triggers {
                     }
                 }
             }
-            Notice::Infiltration { target } => {
+            Notice::Infiltration {
+                target,
+                player,
+                radar_data,
+            } => {
                 // Radar::tryInfiltrationEvent: only against the local player.
                 let Some(t) = world.object(target) else {
                     return;
                 };
-                if Some(t.actor.player) != local {
+                if Some(player) != local || (radar_data && !self.on_radar[t.template]) {
                     return;
                 }
                 self.radar.create(RADAR_INFILTRATION, frame, t.position);
@@ -2701,7 +2705,14 @@ End
         for message in ["BuildingBeingStolen", "BuildingStolen"] {
             assert!(notices.contains(&Notice::Eva { player: 2, message }));
         }
-        assert!(notices.contains(&Notice::Infiltration { target: 4 }));
+        // The capture's start pings the victim, and its defect again.
+        for radar_data in [false, true] {
+            assert!(notices.contains(&Notice::Infiltration {
+                target: 4,
+                player: 2,
+                radar_data
+            }));
+        }
         assert_eq!(player.world.core().object(4).unwrap().actor.player, 1);
     }
 

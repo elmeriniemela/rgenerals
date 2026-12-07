@@ -2475,6 +2475,13 @@ impl Store {
             .unwrap_or_default()
             .to_string()
     }
+    /// PlayerTemplate PlayableSide (`Player::isPlayableSide`; no template is not).
+    pub fn player_playable(&self, name: &str) -> bool {
+        matches!(
+            self.player_field(name, "PlayableSide").ok().flatten(),
+            Some(Value::Bool(true))
+        )
+    }
     /// PlayerTemplate StartingBuilding, the set StartingUnit0..9 and StartMoney.
     pub fn player_template(&self, name: &str) -> Result<(String, Vec<String>, u32)> {
         self.player_field(name, "Side")?;

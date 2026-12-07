@@ -963,6 +963,7 @@ mod tests {
                     faction: String::new(),
                     side: String::new(),
                     base_side: String::new(),
+                    playable: true,
                     kind: Kind::Human,
                     skirmish: false,
                     difficulty: Default::default(),

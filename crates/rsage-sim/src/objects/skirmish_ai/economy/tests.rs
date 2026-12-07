@@ -44,6 +44,7 @@ fn world() -> World {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            playable: true,
             kind: crate::players::Kind::Computer,
             skirmish: true,
             difficulty: Default::default(),

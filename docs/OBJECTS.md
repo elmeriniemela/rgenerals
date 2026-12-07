@@ -636,7 +636,7 @@ unburned, uncontained flammable object within SpreadTryRange (center distance) a
 `FireWeaponCollide` fires its weapon at whatever touches the object, each contact frame, when it
 has no RequiredStatus or is aflame; other status filters and FireOnce are not mapped. Evidence:
 `aircraft::particle_beam_lights_trees` (no stock test walks a unit into a burning tree, since
-pathing goes around it). Not ported: burned infantry panic.
+pathing goes around it).
 
 `BaseRegenerateUpdate` heals a structure GameData's BaseRegenHealthPercentPerSecond, three frames
 at a time, once BaseRegenDelay has passed since its last damage.

@@ -338,7 +338,8 @@ fn stock_aircraft_locomotors_carry_their_body_sway() {
 
 /// Source-derived GameLogic::startNewGame for a Generals' Challenge: the map keeps its
 /// sides (no AI slot, no prepareForMP_or_Skirmish), the human lobby slot is the local
-/// player and takes the placeholder ThePlayer's enemies.
+/// player and takes the placeholder ThePlayer's enemies; each side records its
+/// PlayerTemplate's PlayableSide.
 #[test]
 fn a_challenge_adds_the_local_slot_to_the_map_sides() {
     let Some(vfs) = vfs() else {
@@ -381,6 +382,20 @@ fn a_challenge_adds_the_local_slot_to_the_map_sides() {
     assert_eq!(r.relationship(1, 1003), Some(Enemies));
     assert_eq!(r.relationship(1003, 1), Some(Enemies));
     assert_eq!(r.relationship(1, 1001), Some(Neutral));
+    // PlayerTemplate PlayableSide: civilians and the neutral player are not, so
+    // Object::defect raises no infiltration event for them.
+    let playable: Vec<_> = r.players.iter().map(|p| (p.id, p.playable)).collect();
+    assert_eq!(
+        playable,
+        [
+            (1000, false),
+            (1001, false),
+            (1002, true),
+            (1003, true),
+            (1, true),
+            (1004, false)
+        ]
+    );
 }
 
 /// Source-derived Player::initFromDict: a mission map's players take their side's

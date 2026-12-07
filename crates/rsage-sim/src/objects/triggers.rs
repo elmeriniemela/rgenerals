@@ -277,6 +277,7 @@ mod tests {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            playable: true,
             kind: Kind::Computer,
             skirmish: true,
             difficulty: Default::default(),

@@ -926,7 +926,7 @@ impl World {
                         player: victim,
                         message: "BuildingBeingStolen",
                     });
-                    self.notices.push(Notice::Infiltration { target: t });
+                    self.infiltration(t);
                 }
             }
             Kind::HackerDisable | Kind::LotusCapture | Kind::VehicleHack | Kind::StealCash
@@ -947,7 +947,7 @@ impl World {
                             message: "BuildingBeingStolen",
                         });
                     }
-                    self.notices.push(Notice::Infiltration { target: t });
+                    self.infiltration(t);
                 }
             }
             _ => {}
@@ -1511,6 +1511,17 @@ impl World {
     /// produced.
     pub(super) fn capture_object(&mut self, target: u32, player: u32) {
         self.cancel_all_production(target);
+        // Before setTeam, against the old owner, between playable sides only.
+        if let Some(old) = self.object(target).map(|o| o.actor.player)
+            && self.playable_side(old)
+            && self.playable_side(player)
+        {
+            self.notices.push(Notice::Infiltration {
+                target,
+                player: old,
+                radar_data: true,
+            });
+        }
         let old = self.object(target).map(|o| o.actor.player);
         if self.set_object_team(target, player) {
             // onCapture: the new owner's score keeper.
@@ -1541,6 +1552,24 @@ impl World {
         for mine in mines {
             self.set_object_team(mine, player);
         }
+    }
+    /// `Radar::tryInfiltrationEvent` against the target's owner.
+    pub(super) fn infiltration(&mut self, target: u32) {
+        if let Some(player) = self.object(target).map(|o| o.actor.player) {
+            self.notices.push(Notice::Infiltration {
+                target,
+                player,
+                radar_data: false,
+            });
+        }
+    }
+    /// `Player::isPlayableSide` (PlayerTemplate PlayableSide); a scenario player
+    /// without a map side record plays a lobby faction.
+    pub(super) fn playable_side(&self, player: u32) -> bool {
+        self.players
+            .as_ref()
+            .and_then(|r| r.player(player))
+            .is_none_or(|p| p.playable)
     }
     /// `Object::defect`'s `isKickOutOnCapture` then `removeAllContained`: every
     /// container but a tunnel, cave or unredirected Overlord drops its riders (an
