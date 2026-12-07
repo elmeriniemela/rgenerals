@@ -1031,8 +1031,17 @@ impl World {
                 None => {}
             }
         }
-        // An unreachable spot teleports the dozer there (not ported: construct then
-        // reports the missing path).
+        // clientSafeQuickDoesPathExist fails: "Dozer unable to reach building.
+        // Teleporting." The dozer is set down on the build spot.
+        let unreachable = self.index(dozer).and_then(|d| {
+            let mover = self.mover(d)?;
+            let from = self.objects[d].as_ref()?.position;
+            let finder = self.pathfinder.as_ref()?;
+            Some(!finder.quick_does_path_exist(mover.surfaces, from, pos))
+        });
+        if unreachable == Some(true) {
+            let _ = self.set_position(dozer, pos);
+        }
         let site = self.construct(dozer, &self.templates[template].name.clone(), pos, angle)?;
         let tick = self.tick;
         let entry = &mut self.ai(i).build_list[k];

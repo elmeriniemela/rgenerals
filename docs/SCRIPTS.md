@@ -201,8 +201,11 @@ toward Backdoor2. AI_PLAYER_BUILD_UPGRADE (`AIPlayer::buildUpgrade`) queues an
 affordable player upgrade, neither queued nor complete, at the first finished, unsold
 build-list structure that can research it (TOW Missile at the war factory).
 
-Not ported: map-embedded player scripts' own behavior beyond the subset, rebuild holes,
-an unreachable build site's dozer teleport and object upgrades from scripts.
+A build site the dozer has no quick path to (`clientSafeQuickDoesPathExist`) teleports the
+dozer onto the spot before it starts building, as `buildStructureWithDozer` does.
+
+Not ported: map-embedded player scripts' own behavior beyond the subset, rebuild holes
+and object upgrades from scripts.
 
 ### Mission computer players
 
