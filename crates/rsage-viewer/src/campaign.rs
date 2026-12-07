@@ -25,6 +25,8 @@ pub struct Mission {
     pub next: String,
     /// `GeneralName`: a challenge mission's opponent, a persona's BioNameString.
     pub general: String,
+    /// `IntroMovie` (`m_movieLabel`): the load screen's Video.ini label.
+    pub movie: String,
 }
 /// One `Campaign`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -176,6 +178,7 @@ impl Manager {
                                 }
                                 "NextMission" => mission.next = s.to_ascii_lowercase(),
                                 "GeneralName" => mission.general = s.clone(),
+                                "IntroMovie" => mission.movie = s.clone(),
                                 _ => {}
                             }
                         }

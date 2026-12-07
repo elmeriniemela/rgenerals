@@ -16,6 +16,7 @@ mod log;
 mod look_at;
 mod mixer;
 mod model;
+mod movie;
 mod particles;
 mod perf;
 mod persist;
@@ -2958,7 +2959,12 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     // The original's `-file` starts straight in the game; otherwise the shell.
     match args.scenario {
         Some(path) => host.start_game(Start::Scenario(path), 30)?,
-        None => host.open_shell()?,
+        None => {
+            host.open_shell()?;
+            if let Some(shell) = &mut host.shell {
+                shell.play_intro(host.vfs);
+            }
+        }
     }
     EventLoop::new()?.run_app(&mut host)?;
     if let Some(app) = &mut host.app {
@@ -3436,6 +3442,11 @@ impl<'a> Host<'a> {
                         audio.remove_matching(Some(&name));
                     }
                 }
+                shell::Request::StopMovieAudio => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.stop_movie();
+                    }
+                }
                 shell::Request::Silence => {
                     if let Some(audio) = &mut self.audio {
                         audio.reset();
@@ -3492,6 +3503,10 @@ impl<'a> Host<'a> {
         shell.shell_map = self.backdrop.is_some();
         shell.advance(elapsed);
         shell.load_preview(self.vfs);
+        shell.load_movies(self.vfs);
+        if let (Some(pcm), Some(audio)) = (shell.movie_audio.take(), &mut self.audio) {
+            audio.play_movie(pcm);
+        }
         if let Some(renderer) = &mut self.renderer
             && shell.art_dirty
         {

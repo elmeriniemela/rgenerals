@@ -604,6 +604,8 @@ pub struct Audio<'a> {
     music_serial: Option<u32>,
     /// `m_adjustedVolumes`: script volume overrides by event name, newest first.
     adjusted_volumes: Vec<(String, f32)>,
+    /// The playing movie sound track's voice.
+    movie: Option<u64>,
 }
 
 impl<'a> Audio<'a> {
@@ -637,7 +639,20 @@ impl<'a> Audio<'a> {
             disallow_speech: false,
             music_serial: None,
             adjusted_volumes: vec![],
+            movie: None,
             bank,
+        }
+    }
+    /// BinkVideoPlayer::createStream's `BinkSetVolume`: a movie's sound track plays at
+    /// 80% of the speech volume, plus one percent (never silent).
+    pub fn play_movie(&mut self, pcm: Pcm) {
+        self.stop_movie();
+        let gain = ((self.volumes[2] * 0.8 * 100.0) as i32 + 1) as f32 / 100.0;
+        self.movie = Some(self.mixer.start(Clip::Pcm(Arc::new(pcm)), [gain; 2], 1.0));
+    }
+    pub fn stop_movie(&mut self) {
+        if let Some(id) = self.movie.take() {
+            self.mixer.stop(id);
         }
     }
     pub fn preferences(&self) -> [f32; 3] {

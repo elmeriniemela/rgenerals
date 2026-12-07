@@ -87,6 +87,8 @@ pub enum Request {
     Silence,
     /// `removeAudioEvent` of a playing event by name.
     StopSound(String),
+    /// `stopMovie` of the intro's sizzle: its sound track stops.
+    StopMovieAudio,
     /// The options menu opens: the host fills `Shell::options` with its values.
     Options,
     ApplyOptions(scene::Options),
@@ -545,11 +547,37 @@ struct LoadScreen {
     prefix: &'static str,
     request: Option<Request>,
     drawn: bool,
+    /// `GadgetProgressBarSetProgress` of ProgressLoad.
+    percent: i32,
     /// `winSetEnabledTextColors` of the player rows (house colors).
     colors: HashMap<String, [[u8; 4]; 2]>,
     /// The screen and windows a failed start returns to.
     back: (Screen, Windows),
 }
+/// The intro before the shell shows (`GameClient::update` with m_playIntro, then
+/// m_afterIntro): `playLogoMovie("EALogoMovie", 5000, 3000)`, then
+/// `playMovie("Sizzle")`, each over the whole screen (`W3DDisplay::draw`).
+struct Intro {
+    stream: crate::movie::Stream,
+    sizzle: bool,
+    /// Seconds since the movie opened, and since the logo's copyright showed.
+    elapsed: f32,
+    copyright: Option<f32>,
+}
+/// SinglePlayerLoadScreen::init's mission movie: `shiftedPercent` and the frames
+/// already counted for the progress bar.
+struct Briefing {
+    stream: crate::movie::Stream,
+    shifted: i32,
+    counted: usize,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MovieUse {
+    Sizzle,
+    Briefing,
+}
+/// FRAME_FUDGE_ADD.
+const FRAME_FUDGE_ADD: i32 = 30;
 /// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Next {
@@ -717,6 +745,14 @@ pub struct Shell {
     /// PlayerTemplate (`setCurrentPlayerTemplateNum`) for every mission after.
     personas: Vec<crate::campaign::Persona>,
     load_screen: Option<LoadScreen>,
+    /// TheVideoPlayer's Video.ini labels; the intro on the whole screen; a movie
+    /// label (and its use) waiting for `load_movies`; the single player load
+    /// screen's mission movie; a new movie's sound track for the host to play.
+    videos: crate::movie::Library,
+    intro: Option<Intro>,
+    pending_movie: Option<(String, MovieUse)>,
+    briefing: Option<Briefing>,
+    pub movie_audio: Option<crate::mixer::Pcm>,
     challenge: ChallengeMenu,
     challenge_template: Option<String>,
 }
@@ -868,6 +904,11 @@ impl Shell {
             challenge: ChallengeMenu::default(),
             challenge_template: None,
             load_screen: None,
+            videos: crate::movie::Library::load(vfs),
+            intro: None,
+            pending_movie: None,
+            briefing: None,
+            movie_audio: None,
         };
         shell.apply_prefs(&prefs);
         shell.enter_main(true);
@@ -2222,6 +2263,7 @@ impl Shell {
             prefix,
             request: Some(request),
             drawn: false,
+            percent: 0,
             colors: HashMap::new(),
             back,
         });
@@ -2438,9 +2480,10 @@ impl Shell {
             }
         }
     }
-    /// SinglePlayerLoadScreen::init without its mission movie (TheVideoPlayer is not
-    /// ported): the campaign's MissionLoad background and the bar at its start; the
-    /// percent, objectives, location and unit texts stay hidden.
+    /// SinglePlayerLoadScreen::init: the campaign's MissionLoad background and the bar
+    /// at its start, the mission's IntroMovie over them with the percent while it
+    /// plays (`load_movies`, `advance_briefing`); the objectives, location and unit
+    /// texts stay hidden.
     fn enter_single_load(&mut self, request: Request) {
         let background = match self.campaigns.current_campaign().map(|c| c.name.as_str()) {
             Some("usa") => Some("MissionLoad_USA"),
@@ -2457,6 +2500,11 @@ impl Shell {
         }
         for name in ["Percent", "ObjectivesWin", "StaticTextCameoText3"] {
             self.hide(&format!("{SP_LOAD}{name}"), true);
+        }
+        // TheVideoPlayer->open(m_movieLabel); without one the background shows at once.
+        let movie = self.campaigns.current_mission().map(|m| m.movie.clone());
+        if let Some(label) = movie.filter(|l| !l.is_empty()) {
+            self.pending_movie = Some((label, MovieUse::Briefing));
         }
     }
     fn replay_dir(&self) -> PathBuf {
@@ -2764,10 +2812,11 @@ impl Shell {
     /// MainMenuInit's `showShellMap(TRUE)`: every screen but the score screen, which
     /// shows over its own BlankWindow while the finished game is cleared.
     pub fn shows_shell_map(&self) -> bool {
-        !matches!(
-            self.screen,
-            Screen::Score | Screen::Credits | Screen::Loading
-        )
+        !self.in_intro()
+            && !matches!(
+                self.screen,
+                Screen::Score | Screen::Credits | Screen::Loading
+            )
     }
     pub fn show_score(&mut self, result: GameResult) {
         self.load_screen = None;
@@ -3132,21 +3181,136 @@ impl Shell {
 
     /// Runs the shell's 30 Hz frames for `elapsed` seconds.
     pub fn advance(&mut self, elapsed: f32) {
+        // GameClient::update returns early during the intro: no windows update.
+        if self.in_intro() {
+            self.advance_intro(elapsed);
+            return;
+        }
+        self.advance_briefing(elapsed);
         self.still = (self.still + elapsed).min(60.0);
         self.credit = (self.credit + elapsed).min(0.25);
         while self.credit >= FRAME {
             self.credit -= FRAME;
             self.update();
         }
-        // The load screen's game starts once a frame has drawn it.
+        // The load screen's game starts once a frame has drawn it and its movie
+        // has played.
+        let movie = self.briefing.is_some() || self.pending_movie.is_some();
         if let Some(load) = &mut self.load_screen
             && load.request.is_some()
+            && !movie
         {
             if load.drawn {
                 self.requests.extend(load.request.take());
             } else {
                 load.drawn = true;
             }
+        }
+    }
+    /// The first shell of the run plays the intro (m_playIntro), from the EA logo.
+    pub fn play_intro(&mut self, vfs: &VirtualFileSystem) {
+        self.intro = self.open_movie(vfs, "EALogoMovie").map(|stream| Intro {
+            stream,
+            sizzle: false,
+            elapsed: 0.0,
+            copyright: None,
+        });
+        if self.intro.is_none() {
+            self.pending_movie = Some(("Sizzle".into(), MovieUse::Sizzle));
+        }
+    }
+    fn in_intro(&self) -> bool {
+        self.intro.is_some()
+            || self
+                .pending_movie
+                .as_ref()
+                .is_some_and(|(_, u)| *u == MovieUse::Sizzle)
+    }
+    /// `TheVideoPlayer->open`, its sound track handed to the host.
+    fn open_movie(&mut self, vfs: &VirtualFileSystem, label: &str) -> Option<crate::movie::Stream> {
+        let mut stream = self.videos.open(vfs, label)?;
+        self.movie_audio = stream.take_audio();
+        Some(stream)
+    }
+    /// Opens the movie a screen asked for (the host calls this each frame).
+    pub fn load_movies(&mut self, vfs: &VirtualFileSystem) {
+        let Some((label, use_)) = self.pending_movie.take() else {
+            return;
+        };
+        let stream = self.open_movie(vfs, &label);
+        match (use_, stream) {
+            (MovieUse::Sizzle, stream) => {
+                self.intro = stream.map(|stream| Intro {
+                    stream,
+                    sizzle: true,
+                    elapsed: 0.0,
+                    copyright: None,
+                });
+            }
+            (MovieUse::Briefing, Some(stream)) => {
+                self.hide(&format!("{SP_LOAD}Percent"), false);
+                self.briefing = Some(Briefing {
+                    stream,
+                    shifted: -FRAME_FUDGE_ADD + 1,
+                    counted: 0,
+                });
+            }
+            (MovieUse::Briefing, None) => {}
+        }
+    }
+    /// `Display::update` for the intro: the logo's last frame shows GUI:EACopyright
+    /// and holds until five seconds since the logo opened and three since the
+    /// copyright showed; then the sizzle plays to its end and the shell shows.
+    fn advance_intro(&mut self, elapsed: f32) {
+        let Some(intro) = &mut self.intro else {
+            return;
+        };
+        intro.stream.advance(elapsed);
+        intro.elapsed += elapsed;
+        let last = intro.stream.frame_index() >= intro.stream.frame_count();
+        if intro.sizzle {
+            if intro.stream.finished() {
+                self.intro = None;
+            }
+        } else if last || intro.stream.finished() {
+            let shown = *intro.copyright.get_or_insert(intro.elapsed);
+            if intro.elapsed > 5.0 && intro.elapsed - shown > 3.0 {
+                self.intro = None;
+                // m_afterIntro with m_playSizzle.
+                self.pending_movie = Some(("Sizzle".into(), MovieUse::Sizzle));
+            }
+        }
+    }
+    /// SinglePlayerLoadScreen::init's movie loop: each frame after the first advances
+    /// the bar every frameCount / FRAME_FUDGE_ADD frames (`shiftedPercent`, shown
+    /// as `(shiftedPercent + FRAME_FUDGE_ADD) / 1.3`), until the second last frame;
+    /// then the percent hides and the background shows through.
+    fn advance_briefing(&mut self, elapsed: f32) {
+        let Some(b) = &mut self.briefing else { return };
+        b.stream.advance(elapsed);
+        let count = b.stream.frame_count();
+        let step = count / FRAME_FUDGE_ADD as usize;
+        let index = b.stream.frame_index().min(count.saturating_sub(1));
+        let mut percent = None;
+        for i in b.counted + 1..=index {
+            if step > 0 && i % step == 0 {
+                b.shifted = (b.shifted + 1).min(0);
+                percent = Some(((b.shifted + FRAME_FUDGE_ADD) as f64 / 1.3) as i32);
+            }
+        }
+        b.counted = b.counted.max(index);
+        let done = index + 1 >= count;
+        if let Some(percent) = percent {
+            self.w
+                .text
+                .insert(format!("{SP_LOAD}Percent"), format!("{percent}%"));
+            if let Some(load) = &mut self.load_screen {
+                load.percent = percent;
+            }
+        }
+        if done {
+            self.briefing = None;
+            self.hide(&format!("{SP_LOAD}Percent"), true);
         }
     }
     fn update(&mut self) {
@@ -3172,11 +3336,33 @@ impl Shell {
             self.sound(&sound);
         }
     }
+    /// `W3DDisplay::draw` during the intro: the movie over the whole screen, then the
+    /// copyright in black, centered 20 pixels above the bottom (CopyrightFont).
+    fn draw_intro(&self, c: &mut Canvas) {
+        let Some(intro) = &self.intro else { return };
+        c.video = Some(crate::render::VideoDraw {
+            rect: [0.0, 0.0, crate::render::WIDTH, crate::render::HEIGHT],
+            after: 0,
+            frame: intro.stream.frame.clone(),
+        });
+        if intro.copyright.is_some() {
+            let font = crate::scene::bar_language_font(&self.bar, "CopyrightFont", true);
+            let text = bar_label(&self.bar, "GUI:EACopyright");
+            let (width, height) = (crate::text::width(&font, text), crate::text::height(&font));
+            let x = crate::render::WIDTH / 2.0 - width / 2.0;
+            let y = crate::render::HEIGHT - height - 20.0 * crate::text::pixel()[1];
+            c.text(x, y, &font, text, [0.0, 0.0, 0.0, 1.0]);
+        }
+    }
     fn modal(&self) -> bool {
         self.message.is_some() || self.options.is_some()
     }
     pub fn draw(&self) -> Canvas {
         let mut c = Canvas::default();
+        if self.in_intro() {
+            self.draw_intro(&mut c);
+            return c;
+        }
         let cursor = if self.modal() || self.over_list(self.cursor) {
             [-1.0; 2]
         } else {
@@ -3502,6 +3688,9 @@ impl Shell {
             MP_LOAD | SP_LOAD | CHALLENGE_LOAD => {
                 let load = self.load_screen.as_ref()?;
                 look.colors = load.colors.get(&w.name).copied();
+                if short == "ProgressLoad" {
+                    look.value = load.percent as f32 / 100.0;
+                }
                 if let Some(i) = short
                     .strip_prefix("ButtonMapStartPosition")
                     .and_then(|d| d.parse::<usize>().ok())
@@ -3569,6 +3758,16 @@ impl Shell {
     ) -> bool {
         let state = gadget_state(skin, w, look, at);
         match (prefix, short) {
+            // The load screen window's video buffer replaces its image.
+            (SP_LOAD, "ParentSinglePlayerLoadScreen") if self.briefing.is_some() => {
+                let b = self.briefing.as_ref().unwrap();
+                c.video = Some(crate::render::VideoDraw {
+                    rect: at,
+                    after: c.vertices.len(),
+                    frame: b.stream.frame.clone(),
+                });
+                true
+            }
             (SCORE, "ParentScoreScreen") => {
                 // grabMultiPlayerInfo's MutiPlayer_ScoreScreen.
                 if let Some(r) = skin.art("MutiPlayer_ScoreScreen") {
@@ -4090,6 +4289,9 @@ impl Shell {
             self.still = 0.0;
         }
         self.cursor = at;
+        if self.in_intro() {
+            return;
+        }
         if let Some(i) = self.volume_drag
             && let Some(value) = scene::volume_at(&self.bar, i, at)
             && let Some(values) = &mut self.options
@@ -4143,6 +4345,9 @@ impl Shell {
         }
     }
     pub fn wheel(&mut self, lines: f32) {
+        if self.in_intro() {
+            return;
+        }
         let step = if lines > 0.0 { -1i32 } else { 1 };
         if let Some(d) = &self.dropped {
             let short = d.window.rsplit(':').next().unwrap_or_default().to_owned();
@@ -4170,6 +4375,9 @@ impl Shell {
         }
     }
     pub fn press(&mut self, right: bool) {
+        if self.in_intro() {
+            return;
+        }
         if !right {
             self.held = Some(self.cursor);
         }
@@ -4308,6 +4516,9 @@ impl Shell {
         }
     }
     pub fn release(&mut self) {
+        if self.in_intro() {
+            return;
+        }
         self.held = None;
         self.volume_drag = None;
     }
@@ -4464,6 +4675,14 @@ impl Shell {
     }
     /// A key press: `text` is its typed characters.
     pub fn key(&mut self, escape: bool, enter: bool, backspace: bool, text: Option<&str>) {
+        // WindowXlat: Esc stops a movie once m_allowExitOutOfMovies (the sizzle).
+        if self.in_intro() {
+            if escape && self.intro.as_ref().is_some_and(|i| i.sizzle) {
+                self.intro = None;
+                self.requests.push(Request::StopMovieAudio);
+            }
+            return;
+        }
         if self.message.is_some() {
             if escape || enter {
                 let then = self.message.take().map(|(_, t)| t);
@@ -4993,6 +5212,11 @@ mod tests {
             shell.advance(FRAME);
         }
     }
+    /// Ends a load screen's movie early (playing a whole briefing is slow in tests).
+    fn skip_movie(shell: &mut Shell) {
+        shell.pending_movie = None;
+        shell.briefing = None;
+    }
     /// Clicks a window of the current screen at its centre.
     fn click(shell: &mut Shell, name: &str) {
         let w = bar_window(&shell.bar, name).unwrap_or_else(|| panic!("{name}"));
@@ -5027,6 +5251,33 @@ mod tests {
         run(&mut shell, 3);
         click(&mut shell, &format!("{MAIN}ButtonMedium"));
         run(&mut shell, 3);
+        // The mission's IntroMovie (MD_USA01) plays over the load screen with its
+        // sound and the percent; the game waits for it.
+        assert!(
+            !shell
+                .requests
+                .iter()
+                .any(|r| matches!(r, Request::Start { .. }))
+        );
+        shell.load_movies(vfs);
+        assert!(shell.movie_audio.take().is_some());
+        run(&mut shell, 2);
+        let index = shell.briefing.as_ref().unwrap().stream.frame_index();
+        assert!((60..=61).contains(&index), "{index}");
+        assert!(!shell.w.hidden[&format!("{SP_LOAD}Percent")]);
+        let canvas = shell.draw();
+        assert_eq!(
+            canvas.video.as_ref().unwrap().rect,
+            [0.0, 0.0, 799.0, 599.0]
+        );
+        assert!(
+            !shell
+                .requests
+                .iter()
+                .any(|r| matches!(r, Request::Start { .. }))
+        );
+        skip_movie(&mut shell);
+        run(&mut shell, 1);
         let Some(Request::Start { scenario, .. }) = shell
             .requests
             .iter()
@@ -5053,6 +5304,7 @@ mod tests {
             shell.w.images[&format!("{SP_LOAD}ParentSinglePlayerLoadScreen")],
             "MissionLoad_USA"
         );
+        skip_movie(&mut shell);
         run(&mut shell, 1);
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no next mission");
@@ -5072,6 +5324,7 @@ mod tests {
         assert_eq!((state.campaign.as_str(), state.rank_points), ("usa", 300));
         let mut fresh = Shell::load(vfs, dir.clone()).unwrap();
         fresh.resume_campaign(&state, true);
+        skip_movie(&mut fresh);
         run(&mut fresh, 1);
         let Some(Request::Start { scenario, .. }) = fresh.requests.last().cloned() else {
             panic!("no mission save start");

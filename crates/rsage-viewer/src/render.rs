@@ -35,6 +35,14 @@ pub struct Canvas {
     pub fade: Option<(rsage_sim::scripts::FadeKind, f32)>,
     /// The tactical view's filter this frame, if on.
     pub view_filter: Option<crate::cinematic::ViewFilter>,
+    /// A movie frame (`drawVideoBuffer`), drawn after the first `after` vertices.
+    pub video: Option<VideoDraw>,
+}
+/// A movie's current frame stretched over a rectangle of the logical canvas.
+pub struct VideoDraw {
+    pub rect: [f32; 4],
+    pub after: usize,
+    pub frame: Arc<crate::movie::Frame>,
 }
 const WHITE_TEXEL: [f32; 2] = [
     0.5 / crate::ui_art::SIZE as f32,
@@ -301,6 +309,8 @@ pub struct Renderer {
     filter_target: Option<(wgpu::TextureView, wgpu::BindGroup, [u32; 2])>,
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
+    /// The last movie frame uploaded: its serial, texture and bind group.
+    video: Option<(u64, wgpu::Texture, wgpu::BindGroup)>,
     terrain: Option<crate::terrain::Gpu>,
     /// GPU frame time from timestamp queries, where the device supports them.
     timer: Option<GpuTimer>,
@@ -542,6 +552,7 @@ impl Renderer {
             blur,
             filter_target: None,
             hud_texture,
+            video: None,
             timer,
             adapter: adapter.get_info().name,
             capture: false,
@@ -897,7 +908,43 @@ impl Renderer {
                 pass.draw(0..quad.vertices.len() as u32, 0..1);
             }
         }
-        if !canvas.vertices.is_empty() {
+        let video = canvas.video.as_ref().map(|v| {
+            let f = &v.frame;
+            let fresh = self.video.as_ref().is_none_or(|(serial, texture, _)| {
+                *serial != f.serial || texture.width() != f.width || texture.height() != f.height
+            });
+            if fresh {
+                let reuse = self
+                    .video
+                    .take()
+                    .filter(|(_, t, _)| t.width() == f.width && t.height() == f.height);
+                let (texture, group) = match reuse {
+                    Some((_, texture, group)) => {
+                        write_rgba(&self.queue, &texture, &f.rgba);
+                        (texture, group)
+                    }
+                    None => upload_rgba(
+                        &self.device,
+                        &self.queue,
+                        &self.pipeline.get_bind_group_layout(0),
+                        [f.width, f.height],
+                        &f.rgba,
+                    ),
+                };
+                self.video = Some((f.serial, texture, group));
+            }
+            let mut quad = Canvas::default();
+            quad.quad(v.rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4], false);
+            let buffer = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("movie frame"),
+                    contents: bytemuck::cast_slice(&quad.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            (v.after.min(canvas.vertices.len()) as u32, buffer)
+        });
+        if !canvas.vertices.is_empty() || video.is_some() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -912,9 +959,23 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.hud_images, &[]);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..canvas.vertices.len() as u32, 0..1);
+            let count = canvas.vertices.len() as u32;
+            let after = video.as_ref().map_or(count, |(after, _)| *after);
+            if after > 0 {
+                pass.set_bind_group(0, &self.hud_images, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..after, 0..1);
+            }
+            if let (Some((_, quad)), Some((_, _, group))) = (&video, &self.video) {
+                pass.set_bind_group(0, group, &[]);
+                pass.set_vertex_buffer(0, quad.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+            if after < count {
+                pass.set_bind_group(0, &self.hud_images, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(after..count, 0..1);
+            }
         }
         if let (Some(timer), true) = (&self.timer, timed) {
             timer.end(&mut encoder);
@@ -999,12 +1060,34 @@ fn upload_art(
     layout: &wgpu::BindGroupLayout,
     art: &crate::ui_art::Art,
 ) -> (wgpu::Texture, wgpu::BindGroup) {
-    let size = crate::ui_art::SIZE;
+    let size = [crate::ui_art::SIZE, crate::ui_art::HEIGHT];
+    upload_rgba(device, queue, layout, size, &art.rgba)
+}
+fn write_rgba(queue: &wgpu::Queue, texture: &wgpu::Texture, rgba: &[u8]) {
+    queue.write_texture(
+        texture.as_image_copy(),
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(texture.width() * 4),
+            rows_per_image: Some(texture.height()),
+        },
+        texture.size(),
+    );
+}
+/// An RGBA image as a linearly filtered texture in the HUD layout's bind group.
+fn upload_rgba(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    [width, height]: [u32; 2],
+    rgba: &[u8],
+) -> (wgpu::Texture, wgpu::BindGroup) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("stock HUD atlas"),
+        label: Some("HUD image"),
         size: wgpu::Extent3d {
-            width: size,
-            height: crate::ui_art::HEIGHT,
+            width,
+            height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -1014,16 +1097,7 @@ fn upload_art(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    queue.write_texture(
-        texture.as_image_copy(),
-        &art.rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(size * 4),
-            rows_per_image: Some(crate::ui_art::HEIGHT),
-        },
-        texture.size(),
-    );
+    write_rgba(queue, &texture, rgba);
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,

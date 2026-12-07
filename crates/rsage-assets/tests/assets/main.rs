@@ -2,6 +2,7 @@
 mod content;
 mod definitions;
 mod installation;
+mod movies;
 mod scripts;
 mod terrain;
 mod w3d;

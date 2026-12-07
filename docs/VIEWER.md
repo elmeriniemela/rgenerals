@@ -345,6 +345,16 @@ instead. Evidence: local integration
 `installed_team_preparation::stock_shell_map_scripts_move_the_camera`. Its options, career statistics and last lobby scenario live in `artifacts/`
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
+- **Movies** (TheVideoPlayer, `BinkVideoPlayer`, Video.ini): a label's Bink file
+  comes from Data/English/Movies, else Data/Movies, decoded by `rsage_assets::bink`
+  (Bink 1 video and DCT audio, ported from FFmpeg's decoder and checked against its
+  output: local integration `movies::stock_movies_decode_like_ffmpeg`). Frames show
+  on the movie's own clock; its sound plays once at the speech volume
+  (`(speech x 0.8 x 100) + 1` percent). Without a scenario the viewer first plays
+  the intro (`GameClient::update`): EALogoMovie, holding its last frame with
+  GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
+  (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell. Not
+  ported: Bink's alpha plane, RDFT audio and revisions other than `i`.
 - **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits
   for a key or a mouse move before fading in; Single Player, Multiplayer and Load/Replay
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
@@ -356,8 +366,7 @@ instead. Evidence: local integration
   single player game (the map's own sides, teams and scripts, map.ini over the
   definitions, `artifacts/campaign.json`); Back returns. Online and Network draw and
   slide but are disabled. The factions' Recent Save and Load Game buttons stay
-  hidden (ZH only calls `showSelectiveButtons(SHOW_NONE)`). Not ported: the mission
-  movies (TheVideoPlayer).
+  hidden (ZH only calls `showSelectiveButtons(SHOW_NONE)`).
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
   a difficulty pushes the challenge menu, which fades in after two frames and plays
@@ -418,14 +427,17 @@ instead. Evidence: local integration
   no progress bar for AI) and the map preview with each slot's number on its start.
   Random sides, colors and starts outside the local team stay random
   (`getApparent*` with MultiplayerSettings' ShowRandom* on). A campaign mission's
-  SinglePlayerLoadScreen.wnd shows the campaign's MissionLoad background; its movie
-  (with ZH's briefing pulled from the mission disk) is not played. A failed start
+  SinglePlayerLoadScreen.wnd shows the campaign's MissionLoad background and plays the
+  mission's IntroMovie over it with its sound (`SinglePlayerLoadScreen::init`), not
+  skippable; the percent steps every thirtieth of the movie (`FRAME_FUDGE_ADD`,
+  starting at 0 and reaching 23 at the end) and the game starts once the movie's
+  last frame shows. A failed start
   returns to the screen it left. A challenge's ChallengeLoadScreen.wnd shows
   `activatePiecesMinSpec`'s end state: the player's general (the campaign's persona)
   and the mission's opponent with portraits, names, ranks and strategies, the reticle
   and versus backdrop, then the opponent's random TauntSound; its movies (the
   mission's and VSSmall) are not played. Not ported: a loaded save's load screen and
-  the progress bars' advance.
+  the multiplayer and challenge progress bars' advance.
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`.
 - **Score screen** (ScoreScreen.wnd, skirmish `ScoreScreenInit`): a row per player in
@@ -449,7 +461,8 @@ instead. Evidence: local integration
   last mission records SkirmishBattleHonors' campaign completion at the campaign
   difficulty (`USACampaign_%d`, `CHINACampaign_%d`, `GLACampaign_%d`,
   `ChallengeCampaign%d_%d`), which the honor list shows as a bronze, silver or gold
-  medal. Not ported: the final victory movie. Evidence: source-derived
+  medal. Zero Hour plays no final victory movie (`ScoreScreen` comments it out and
+  ZH's Video.ini drops the campaign victory labels). Evidence: source-derived
   `campaign::tests`, local integration `installed_campaign_starts_and_continues`.
 - **Tooltips** (`GameWindowManager::winProcessMouseEvent`, `Mouse::setCursorTooltip`):
   the deepest shown window under the cursor, enabled or not (so the disabled campaign
