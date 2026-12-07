@@ -2332,6 +2332,14 @@ pub enum Notice {
     },
     /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
     SpectreStrafe { object: u32, position: [f32; 3] },
+    /// FlightDeckBehavior fired runway `runway`'s catapult (CatapultFireDelay after a
+    /// launch): its Runway<n>CatapultSystem at the runway start, facing `angle`.
+    DeckCatapult {
+        object: u32,
+        runway: usize,
+        position: [f32; 3],
+        angle: f32,
+    },
     /// ProductionUpdate brought a unit out; `first` is the first object of its queue
     /// entry (a quantity entry makes several).
     Produced { object: u32, first: bool },

@@ -469,11 +469,19 @@ impl World {
                     d.lower_ramp_frame[i] = now + deck.lower_ramp_frames;
                 }
             }
-            let d = self.deck_state(producer);
-            // The catapult's steam is a particle system (presentation).
-            if d.catapult_frame[i] <= now {
-                d.catapult_frame[i] = FOREVER;
+            if self.deck_state(producer).catapult_frame[i] <= now {
+                self.deck_state(producer).catapult_frame[i] = FOREVER;
+                let runway = &deck.runways[i];
+                let position = self.deck_world(producer, runway.start);
+                let angle = self.deck_transform_angle(producer) + runway.start_angle;
+                self.notices.push(Notice::DeckCatapult {
+                    object: producer,
+                    runway: i,
+                    position,
+                    angle,
+                });
             }
+            let d = self.deck_state(producer);
             if d.ramp_up[i] && d.lower_ramp_frame[i] <= now {
                 d.ramp_up[i] = false;
                 d.ramp_door[i] = Some(false);
@@ -675,7 +683,7 @@ mod tests {
     const DECK: f32 = 45.0;
 
     /// A carrier at (100, 100) facing +x with two runways of two spaces each, and a
-    /// payload aircraft without AI.
+    /// payload aircraft with a plain (non-jet) AI.
     fn world() -> World {
         let spec = |data| ModuleSpec {
             data,
@@ -705,6 +713,11 @@ mod tests {
             railed: None,
             flight_deck: true,
         });
+        let mut aircraft_ai = carrier_ai.clone();
+        let ModuleData::AiUpdate { flight_deck, .. } = &mut aircraft_ai.data else {
+            unreachable!()
+        };
+        *flight_deck = false;
         let templates = vec![
             ThingTemplate {
                 name: "Carrier".into(),
@@ -719,6 +732,7 @@ mod tests {
             ThingTemplate {
                 name: "Raptor".into(),
                 kind_of: vec!["AIRCRAFT".into()],
+                modules: vec![aircraft_ai],
                 ..Default::default()
             },
         ];
@@ -821,6 +835,66 @@ mod tests {
             rally_surfaces: 0,
         });
         w
+    }
+
+    /// Source-derived defectAllParkedUnits: a captured airfield's occupant on the
+    /// ground defects with it, while one above the terrain keeps its owner but loses
+    /// its space and producer. A carrier's deck is above the terrain, so its parked
+    /// aircraft are freed rather than captured (isAboveTerrain ignores the deck).
+    #[test]
+    fn capture_defects_grounded_aircraft_and_frees_the_others() {
+        let mut w = world();
+        w.parking_state(1).unwrap();
+        let jets = occupants(&w);
+        let grounded = jets[0];
+        let index = w.index(grounded).unwrap();
+        w.objects[index].as_mut().unwrap().position[2] = 0.0;
+        w.capture_object(1, 1);
+        assert_eq!(w.object(1).unwrap().actor.player, 1);
+        assert_eq!(w.object(grounded).unwrap().actor.player, 1);
+        assert_eq!(occupants(&w), vec![grounded, 0, 0, 0]);
+        for &jet in &jets[1..] {
+            let o = w.object(jet).unwrap();
+            assert_eq!((o.actor.player, o.producer), (2, 0), "{jet}");
+        }
+    }
+
+    /// Source-derived FlightDeckBehavior::update: CatapultFireDelay after a front jet
+    /// is launched (LaunchRampDelay after the ramp rises), each runway fires its
+    /// catapult steam once, at the runway start. The frames start at 0, so the first
+    /// update fires both catapults too.
+    #[test]
+    fn launch_fires_each_runway_catapult_once() {
+        let mut w = world();
+        w.parking_state(1).unwrap();
+        w.guard_position_order(1, [70.0, 40.0, 0.0], 0, CommandSource::Player);
+        let start = w.tick;
+        let mut fired = vec![];
+        for t in start..start + 60 {
+            w.tick = t;
+            w.notices.clear();
+            w.update_deck(1);
+            for n in &w.notices {
+                if let Notice::DeckCatapult {
+                    object,
+                    runway,
+                    position,
+                    angle,
+                } = n
+                {
+                    fired.push((t - start, *object, *runway, *position, *angle));
+                }
+            }
+        }
+        assert_eq!(
+            fired,
+            vec![
+                (0, 1, 0, [120.0, 100.0, DECK], 0.0),
+                (0, 1, 1, [120.0, 110.0, DECK], 0.0),
+                (42, 1, 0, [120.0, 100.0, DECK], 0.0),
+                (42, 1, 1, [120.0, 110.0, DECK], 0.0),
+            ]
+        );
     }
 
     fn occupants(w: &World) -> Vec<u32> {

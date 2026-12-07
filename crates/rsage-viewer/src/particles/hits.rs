@@ -15,6 +15,8 @@ pub struct Library {
     aircraft: Vec<(String, String, [f32; 3], String)>,
     /// LeafletDropBehavior `LeafletFXParticleSystem` per template.
     leaflets: Vec<String>,
+    /// FlightDeckBehavior `Runway1CatapultSystem` and `Runway2CatapultSystem`.
+    catapults: Vec<[String; 2]>,
 }
 impl Library {
     pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
@@ -99,6 +101,13 @@ impl Library {
                     .unwrap_or_default()
                     .to_owned(),
             );
+            let deck = fields("FlightDeckBehavior");
+            out.catapults.push(std::array::from_fn(|i| {
+                last(deck, &format!("Runway{}CatapultSystem", i + 1))
+                    .and_then(text)
+                    .unwrap_or_default()
+                    .to_owned()
+            }));
             let heli = fields("HelicopterSlowDeathBehavior");
             let coord = last(heli, "AttachParticleLoc")
                 .map(reals)
@@ -230,6 +239,33 @@ impl Particles {
                     if let Some(id) = self.create(name, true) {
                         let i = self.index(id).unwrap();
                         self.systems[i].set_position(*position);
+                    }
+                }
+                // FlightDeckBehavior's catapult steam: setLocalTransform(startTransform)
+                // and setPosition(start).
+                Notice::DeckCatapult {
+                    object,
+                    runway,
+                    position,
+                    angle,
+                } => {
+                    let Some(o) = scene.core.object(*object) else {
+                        continue;
+                    };
+                    let Some(name) = lib
+                        .hits
+                        .catapults
+                        .get(o.template)
+                        .and_then(|c| c.get(*runway))
+                        .filter(|n| !n.is_empty())
+                    else {
+                        continue;
+                    };
+                    if let Some(id) = self.create(name, true) {
+                        let i = self.index(id).unwrap();
+                        self.systems[i].local =
+                            rsage_sim::matrix::Matrix::from_yaw(*position, *angle);
+                        self.systems[i].local_identity = false;
                     }
                 }
                 _ => {}

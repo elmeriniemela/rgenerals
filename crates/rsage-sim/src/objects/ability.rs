@@ -1412,12 +1412,55 @@ impl World {
     }
     /// `Object::defect` for a captured structure: its production is refunded, its power
     /// and team follow the new owner, and it looks for them.
+    /// Anything parked at it defects too (`defectAllParkedUnits`), as do the mines it
+    /// produced.
     pub(super) fn capture_object(&mut self, target: u32, player: u32) {
         self.cancel_all_production(target);
         if self.set_object_team(target, player) {
             // onCapture: the new owner's score keeper.
             self.score_captured(target, player);
         }
+        self.defect_all_parked_units(target, player);
+        let mines: Vec<u32> = self
+            .objects
+            .iter()
+            .flatten()
+            .filter(|m| m.producer == target && self.templates[m.template].is_kind_of("MINE"))
+            .map(|m| m.actor.id)
+            .collect();
+        for mine in mines {
+            self.set_object_team(mine, player);
+        }
+    }
+    /// `ParkingPlaceBehavior/FlightDeckBehavior::defectAllParkedUnits`: an aircraft
+    /// that is airborne (and not taking off or landing) loses its space and producer
+    /// to the new owner; every other living occupant defects with the airfield.
+    fn defect_all_parked_units(&mut self, airfield: u32, player: u32) {
+        let Some(p) = self.parking_state(airfield) else {
+            return;
+        };
+        let occupants: Vec<u32> = p.spaces.iter().map(|s| s.0).filter(|&o| o != 0).collect();
+        for occupant in occupants {
+            let Some(o) = self.object(occupant) else {
+                continue;
+            };
+            if Self::effectively_dead(o) {
+                continue;
+            }
+            let landing = o.ai.as_ref().is_some_and(|a| a.jet_takeoff_or_landing());
+            if self.height_above_terrain(o) > 0.0 && !landing {
+                if o.actor.player != player {
+                    let produced = o.producer == airfield;
+                    self.release_space(airfield, occupant);
+                    if produced && let Some(index) = self.index(occupant) {
+                        self.objects[index].as_mut().unwrap().producer = 0;
+                    }
+                }
+            } else {
+                self.defect(occupant, player);
+            }
+        }
+        self.parking_state(airfield);
     }
     /// `Object::setTeam` to `player`'s default team: power follows the owner
     /// (becomingTeamMember), a derrick may pay its capture bonus, and the object looks

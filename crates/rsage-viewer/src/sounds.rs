@@ -710,6 +710,7 @@ impl Triggers {
             Notice::HelicopterCrash { .. }
             | Notice::Scorch { .. }
             | Notice::SpectreStrafe { .. }
+            | Notice::DeckCatapult { .. }
             | Notice::ClearScenery { .. }
             | Notice::CaptureFlash { .. }
             | Notice::Cash { .. }

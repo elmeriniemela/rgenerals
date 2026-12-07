@@ -169,13 +169,16 @@ space 1, runway 2 space 1, runway 1 space 2, and so on.
 | Orders | `aiDoCommand`: a player or script attack, force attack, attack position, attack-move, guard position or stop becomes the designated order; it goes to every jet able to give up its space, through `JetAIUpdate::aiDoCommand` (a parked jet takes off first); the carrier never acts. A forced attack is replayed after takeoff unforced | `Ai::command`, `deck_command`, `deck_order_plane` |
 | Launch | Each runway's front jet, in position with a takeoff order, raises the ramp (DOOR_2/3 OPENING), launches after LaunchRampDelay and lowers it after LowerRampDelay; LaunchWaveDelay between waves; a lost attack target clears the order | `update_deck`, `deck_flags` |
 | No aircraft | NO_ATTACK while the deck is empty | `is_able_to_attack` |
+| Catapult | CatapultFireDelay after each launch, and once on the first update (the frames start at 0), Runway<n>CatapultSystem fires at the runway start (the viewer spawns it) | `Notice::DeckCatapult` |
 | Death | `killAllParkedUnits` (the carrier is immortal in stock data) | `kill_all_parked_units` |
+| Capture | `defectAllParkedUnits` for airfields and decks: grounded occupants defect, airborne ones lose their space and producer; deck height counts as airborne (`isAboveTerrain`); the captured structure's mines defect too | `defect_all_parked_units`, `capture_object` |
 
 Evidence: synthetic `flight_deck::tests::deck_builds_its_payload_and_serves_the_carrier_runways`,
 `deck_promotes_a_jet_into_a_freed_space_ahead` and
-`carrier_commands_designate_its_aircraft_order`; local integration: USA02's scripted
-carrier launches, strikes, lands and parks its Raptors. Not ported: `defectAllParkedUnits`
-on capture and the catapult steam particle systems.
+`carrier_commands_designate_its_aircraft_order` and
+`capture_defects_grounded_aircraft_and_frees_the_others` and
+`launch_fires_each_runway_catapult_once`; local integration: USA02's scripted carrier
+launches, strikes, lands and parks its Raptors.
 
 ## Shot down
 

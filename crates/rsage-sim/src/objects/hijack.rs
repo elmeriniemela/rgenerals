@@ -191,7 +191,7 @@ impl World {
     /// `Object::defect(team, 0)` of a unit: cancelled production, the new owner, no
     /// undetected-defector time, an idle AI, VoiceDefect and the defection flash with
     /// DefectorTimerTickSound. Contained, sold or unfinished objects stay.
-    fn defect(&mut self, id: u32, player: u32) {
+    pub(super) fn defect(&mut self, id: u32, player: u32) {
         let Some(o) = self.object(id) else { return };
         if o.contained_by.is_some()
             || o.actor.player == player
