@@ -448,8 +448,14 @@ DISABLED_EMP for DisabledDuration. A missed aircraft victim within the radius ch
 DISABLED_EMP and the Leaflet Drop run `onDisabledEdge` on both edges: a pulsed power plant
 loses its production and an Internet Center its spy vision until it recovers. The
 Superweapon general's Patriot pulses a Humvee from the first hit and keeps it there
-(`combat::emp_patriot_disables_a_humvee`). Not ported: the pulse's scale, tint, flash
-and spark particles, and the black tint of a downed aircraft.
+(`combat::emp_patriot_disables_a_humvee`). The pulse draws grow from StartScale 5% a
+frame toward a target drawn between TargetScaleMin and TargetScaleMax. Until
+StartFadeTime it holds StartColor's tint (saturated: color times 2, less 1), and then
+attacks toward EndColor (times 5, less 2.5) over the rest of its life. Each victim gets
+at least 15 DisableFXParticleSystem emitters, SparksPerCubicFoot of its footprint times
+its height (at most 10). Each is placed at random within the footprint under a dome as
+tall as the victim, waits 1..=100 frames and lives DisabledDuration less 30 frames. A
+downed aircraft takes the disabled tint (`particles::tests::stock_emp_pulse_scales_tints_and_sparks_its_victim`).
 
 ## Cash Hack
 

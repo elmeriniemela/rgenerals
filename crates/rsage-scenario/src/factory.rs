@@ -489,6 +489,13 @@ fn bridge_behavior(
         effects_height: roads.map_or(0.0, |b| real(&b.fields, "TransitionEffectsHeight", 0.0)),
     }
 }
+/// `INI::parseRGBColor`: the last value of `token` scaled to 0..=1.
+fn rgb(fields: &[Entry], token: &str, default: [f32; 3]) -> [f32; 3] {
+    match last(fields, token) {
+        Some(Value::Ints(c)) if c.len() == 3 => std::array::from_fn(|i| c[i] as f32 / 255.0),
+        _ => default,
+    }
+}
 /// The last value of `token` as one name.
 fn field_text(fields: &[Entry], token: &str) -> Option<String> {
     match last(fields, token) {
@@ -2511,6 +2518,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     spare_allies: matches!(last(fields, "DoesNotAffect"),
                         Some(Value::Flags(v)) if v.iter().any(|f| f == "ALLIES")),
                     spare_own_buildings: boolean(fields, "DoesNotAffectMyOwnBuildings", false),
+                    start_scale: real(fields, "StartScale", 1.0),
+                    start_color: rgb(fields, "StartColor", [1.0; 3]),
+                    end_color: rgb(fields, "EndColor", [0.0; 3]),
+                    sparks: field_text(fields, "DisableFXParticleSystem"),
+                    sparks_per_cubic_foot: real(fields, "SparksPerCubicFoot", 0.001),
                 },
             },
             "PowerPlantUpdate" => ModuleData::PowerPlant {

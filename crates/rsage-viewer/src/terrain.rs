@@ -2776,6 +2776,9 @@ impl View {
                 continue;
             };
             let template = &core.templates()[o.template];
+            // Drawable::setInstanceScale (EMPUpdate's pulse).
+            let scale = crate::presentation::instance_scale(core, actor.id);
+            let rotation = |m| view_rotation(m).map(|c: [f32; 3]| c.map(|v| v * scale));
             let tod = self
                 .map
                 .terrain
@@ -2943,7 +2946,7 @@ impl View {
                             model: Some(other),
                             hidden: 0,
                             position: [p[0], FOOT + p[2] - offset, p[1]],
-                            rotation: view_rotation(s.transform),
+                            rotation: rotation(s.transform),
                         });
                     }
                     if model.anim.is_some() || shown {
@@ -2953,7 +2956,7 @@ impl View {
                             } else {
                                 [p[0], PARKED, p[1]]
                             },
-                            rotation: view_rotation(s.transform),
+                            rotation: rotation(s.transform),
                             color,
                             effect_visible: 0.0,
                             house: s.house,
@@ -2968,7 +2971,7 @@ impl View {
             }
             let mut instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
-                rotation: view_rotation(s.transform),
+                rotation: rotation(s.transform),
                 color,
                 effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 house: s.house,

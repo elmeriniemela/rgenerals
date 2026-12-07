@@ -3661,6 +3661,93 @@ mod tests {
         assert_eq!(tints[35], tints[39]);
     }
 
+    /// Local integration: an EMP pulse sphere grows from StartScale toward its drawn
+    /// target of 3..4 (most of the way by its death) from its first update, holds its saturated StartColor tint, and at StartFadeTime disables the
+    /// Humvee beside it, attaching at least 15 EMPSparks emitters that wait their
+    /// initial delays, while its own tint attacks toward the saturated EndColor.
+    #[test]
+    fn stock_emp_pulse_scales_tints_and_sparks_its_victim() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "EMPPulseEffectSpheroid", 600.0),
+                object(2, "AmericaVehicleHumvee", 650.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut scales = vec![];
+        let mut sparks = None;
+        // Lifetime 90 frames, StartFadeTime 9.
+        let mut fading = None;
+        while player.world.tick() < 85 {
+            player.single_step();
+            let core = player.world.core();
+            scales.push(crate::presentation::instance_scale(core, 1));
+            if player.world.tick() == 40 {
+                fading = Some(player.tints.color(1));
+            }
+            if player.world.tick() == 5 {
+                let start = [32.0, 64.0, 255.0].map(|c: f32| c / 255.0 * 2.0 - 1.0);
+                let tint = player.tints.color(1);
+                assert!(
+                    (0..3).all(|i| (tint[i] - start[i]).abs() < 1e-4),
+                    "{tint:?}"
+                );
+            }
+            for n in core.notices() {
+                if let rsage_sim::objects::Notice::EmpSparks {
+                    object,
+                    emitters,
+                    lifetime,
+                    ..
+                } = n
+                {
+                    // DisabledDuration 30 s, less 30 frames.
+                    assert_eq!((*object, *lifetime), (2, 900 - 30));
+                    sparks = Some((core.tick(), emitters.len()));
+                }
+            }
+        }
+        assert!(
+            scales[1] < 0.2 && scales[1..].windows(2).all(|w| w[1] >= w[0]),
+            "{scales:?}"
+        );
+        let last = *scales.last().unwrap();
+        assert!((2.9..=4.0).contains(&last), "{last}");
+        let (_, count) = sparks.expect("the Humvee is sparked");
+        assert!(count >= 15, "{count}");
+        assert!(player.world.core().emp_disabled(2));
+        let attached = player
+            .particles
+            .as_ref()
+            .unwrap()
+            .systems
+            .iter()
+            .filter(|s| s.attached == Some(2))
+            .count();
+        assert!(attached >= 15, "{attached}");
+        // Thirty frames into the fade the tint has left the start color for black.
+        let tint = fading.unwrap();
+        assert!(tint[2] < 1.0 && tint[0] < -0.75, "{tint:?}");
+    }
+
     /// Local integration: the Dragon Tank's flame projectiles attach their six
     /// PristineParticleSystem trails at the origin (bone:NULL), and a Mogadishu tower
     /// resolves its rubble slots in its RUBBLE model.

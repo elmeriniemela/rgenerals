@@ -4,7 +4,7 @@
 use super::*;
 
 /// `EMPUpdateModuleData`'s simulation fields.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmpData {
     /// Lifetime, StartFadeTime and DisabledDuration in frames.
@@ -15,9 +15,50 @@ pub struct EmpData {
     /// DoesNotAffect holds ALLIES.
     pub spare_allies: bool,
     pub spare_own_buildings: bool,
+    /// StartScale, StartColor and EndColor (presentation: the drawable's instance
+    /// scale and tint).
+    #[serde(default)]
+    pub start_scale: f32,
+    #[serde(default)]
+    pub start_color: [f32; 3],
+    #[serde(default)]
+    pub end_color: [f32; 3],
+    /// DisableFXParticleSystem and SparksPerCubicFoot: the sparks on each victim.
+    #[serde(default)]
+    pub sparks: Option<String>,
+    #[serde(default)]
+    pub sparks_per_cubic_foot: f32,
+}
+
+/// What the client draws of a pulse: `EMPUpdate`'s scale and tint state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pulse<'a> {
+    /// The frame of the first update.
+    pub start: u32,
+    /// `m_targetScale`, drawn by the constructor.
+    pub target_scale: f32,
+    pub data: &'a EmpData,
 }
 
 impl World {
+    /// A pulse object's draw state, once it has updated.
+    pub fn emp_pulse(&self, id: u32) -> Option<Pulse<'_>> {
+        let o = self.object(id)?;
+        let data = o.modules.iter().find_map(|m| match m {
+            ModuleData::Emp { data, .. } => Some(data),
+            _ => None,
+        })?;
+        Some(Pulse {
+            start: o.emp_start?,
+            target_scale: o.emp_target_scale,
+            data,
+        })
+    }
+    /// An aircraft the pulse downed: `setTintStatus(TINT_STATUS_DISABLED)` on a dead
+    /// object, which nothing clears.
+    pub fn emp_downed(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.emp_downed)
+    }
     /// DISABLED_EMP now.
     pub fn emp_disabled(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.emp_until > self.tick)
@@ -98,10 +139,12 @@ impl World {
                 continue;
             }
             if t.is_kind_of("AIRCRAFT") && o.airborne_target {
-                // Downed outright (the original's @todo DEADSTICK); the black tint is
-                // presentation.
+                // Downed outright (the original's @todo DEADSTICK), painted black.
                 if !t.is_kind_of("EMP_HARDENED") {
                     self.kill_object(victim);
+                    if let Some(o) = self.objects[v].as_mut() {
+                        o.emp_downed = true;
+                    }
                 }
                 continue;
             }
@@ -114,6 +157,9 @@ impl World {
             }
             self.set_emp_until(v, until);
             processed |= intended == Some(victim);
+            if let Some(system) = &data.sparks {
+                self.emp_sparks(v, system, data);
+            }
         }
         // A missed aircraft victim close enough is disabled anyway (lengthSqr against
         // radius * 2, as the original compares).
@@ -135,5 +181,58 @@ impl World {
                 self.set_emp_until(v, until);
             }
         }
+    }
+    /// `doDisableAttack`'s sparks: at least 15 emitters, SparksPerCubicFoot of the
+    /// victim's footprint times its height (at most 10), each attached at a random
+    /// point within the footprint and a dome as tall as the victim, living
+    /// DisabledDuration - 30 frames after a 1..=100 frame delay.
+    fn emp_sparks(&mut self, index: usize, system: &str, data: &EmpData) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (object, template) = (o.actor.id, o.template);
+        let Some(&g) = self.retained.geometries.get(template) else {
+            return;
+        };
+        let height = self
+            .projectiles
+            .as_ref()
+            .map_or(0.0, |p| p.bounds[template].above);
+        let area = match g.shape {
+            crate::partition::Shape::Box => 4.0 * g.major * g.minor,
+            _ => std::f32::consts::PI * g.major * g.major,
+        };
+        let volume = area * height.min(10.0);
+        let count = 15.max((data.sparks_per_cubic_foot * volume).ceil() as i32);
+        let mut emitters = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            // GeometryInfo::makeRandomOffsetWithinFootprint.
+            let mut offset = match g.shape {
+                crate::partition::Shape::Box => [
+                    self.random.logic.real(-g.major, g.major),
+                    self.random.logic.real(-g.minor, g.minor),
+                    0.0,
+                ],
+                _ => loop {
+                    let x = self.random.logic.real(-g.major, g.major);
+                    let y = self.random.logic.real(-g.major, g.major);
+                    if x * x + y * y <= g.major * g.major {
+                        break [x, y, 0.0];
+                    }
+                },
+            };
+            offset[2] = self.random.logic.int(3, height as i32) as f32;
+            let length =
+                (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
+            if length > height {
+                offset[2] = offset[2] / length * height;
+            }
+            let delay = self.random.logic.int(1, 100) as u32;
+            emitters.push((offset, delay));
+        }
+        self.notices.push(Notice::EmpSparks {
+            object,
+            system: system.to_owned(),
+            lifetime: data.disabled.saturating_sub(30),
+            emitters,
+        });
     }
 }

@@ -1854,6 +1854,12 @@ pub struct Object {
     /// LeafletDropBehavior's `m_startFrame`; EMPUpdate's creation frame.
     leaflet_start: u32,
     emp_start: Option<u32>,
+    /// EMPUpdate's `m_targetScale` (the constructor's first draw).
+    #[serde(default)]
+    emp_target_scale: f32,
+    /// Killed in the air by an EMP pulse (painted black).
+    #[serde(default)]
+    emp_downed: bool,
     /// MissileLauncherBuildingUpdate's door.
     launcher: launcher::Launcher,
     /// `Object::m_formationID` (0 is NO_FORMATION_ID) and `m_formationOffset`.
@@ -2364,6 +2370,14 @@ pub enum Notice {
         position: [f32; 3],
         radius: f32,
         kind: i32,
+    },
+    /// EMPUpdate::doDisableAttack's DisableFXParticleSystem emitters on a victim: each
+    /// attached at its offset after its initial delay, living `lifetime` frames.
+    EmpSparks {
+        object: u32,
+        system: String,
+        lifetime: u32,
+        emitters: Vec<([f32; 3], u32)>,
     },
     /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
     SpectreStrafe { object: u32, position: [f32; 3] },
@@ -3986,6 +4000,7 @@ impl World {
         let now = self.tick;
         let mut handles = vec![];
         let mut para_rates = [0.0; 2];
+        let mut emp_target_scale = 1.0;
         let mut ai = None;
         for (slot, spec) in specs.iter().enumerate() {
             let handle = (spec.interfaces & MODULEINTERFACE_UPDATE != 0).then(|| {
@@ -4024,6 +4039,9 @@ impl World {
             }
             if matches!(spec.data, ModuleData::Parachute { .. }) && draws.len() == 2 {
                 para_rates = [draws[0], draws[1]];
+            }
+            if matches!(spec.data, ModuleData::Emp { .. }) && !draws.is_empty() {
+                emp_target_scale = draws[0];
             }
             if let ModuleData::AiUpdate {
                 force_idle_frames,
@@ -4160,6 +4178,8 @@ impl World {
             emp_until: 0,
             leaflet_start: 0,
             emp_start: None,
+            emp_target_scale,
+            emp_downed: false,
             launcher: Default::default(),
             formation_id: 0,
             formation_offset: [0.0; 2],
@@ -7819,7 +7839,10 @@ impl World {
                 ModuleData::Overcharge { data, .. } => self.update_overcharge(index, &data),
                 ModuleData::PowerPlant { .. } => self.update_power_plant(index),
                 ModuleData::ProjectileStream { .. } => self.update_projectile_stream(index),
-                ModuleData::Emp { data, .. } => self.update_emp(index, &data),
+                ModuleData::Emp { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_emp(index, &data)
+                }
                 ModuleData::MissileLauncher { ref data, .. } => {
                     let data = data.clone();
                     self.update_missile_launcher(index, &data)

@@ -226,6 +226,25 @@ impl Particles {
                         self.systems[i].set_position(local);
                     }
                 }
+                // EMPUpdate::doDisableAttack: attachToObject, setPosition,
+                // setSystemLifetime and setInitialDelay per emitter.
+                Notice::EmpSparks {
+                    object,
+                    system,
+                    lifetime,
+                    emitters,
+                } => {
+                    for &(offset, delay) in emitters {
+                        if let Some(id) = self.create(system, true) {
+                            let i = self.index(id).unwrap();
+                            let s = &mut self.systems[i];
+                            s.attached = Some(*object);
+                            s.set_position(offset);
+                            s.lifetime_left = *lifetime;
+                            s.delay_left = delay;
+                        }
+                    }
+                }
                 Notice::SpectreStrafe { object, position } => {
                     let Some(o) = scene.core.object(*object) else {
                         continue;

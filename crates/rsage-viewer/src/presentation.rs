@@ -228,6 +228,20 @@ impl TintEnvelope {
         self.affect.then_some(self.current)
     }
 }
+/// EMPUpdate's `saturateRGB`.
+fn saturate(color: [f32; 3], factor: f32) -> [f32; 3] {
+    color.map(|c| c * factor - factor * 0.5)
+}
+/// `EMPUpdate::update`'s instance scale after the pulse's updates so far: StartScale
+/// eased 5% a frame toward the target scale; 1 for every other drawable.
+pub fn instance_scale(core: &rsage_sim::objects::World, id: u32) -> f32 {
+    let Some(pulse) = core.emp_pulse(id) else {
+        return 1.0;
+    };
+    let updates = core.tick().saturating_sub(pulse.start).min(i32::MAX as u32) as i32;
+    let target = pulse.target_scale;
+    target - (target - pulse.data.start_scale) * 0.95f32.powi(updates)
+}
 /// `DARK_GRAY_DISABLED_COLOR`.
 const DISABLED_COLOR: [f32; 3] = [-0.5; 3];
 /// `SUBDUAL_DAMAGE_COLOR`.
@@ -279,7 +293,8 @@ impl Tints {
                 || d.hacked
                 || d.paralyzed
                 || d.emp
-                || d.subdued;
+                || d.subdued
+                || core.emp_downed(o.actor.id);
             let frenzy = core.frenzied(o.actor.id);
             let subdual = core.gaining_subdual(o.actor.id);
             let entry = self.0.entry(o.actor.id).or_default();
@@ -289,6 +304,21 @@ impl Tints {
             {
                 entry.1.play(*color, 0, 4, 0);
                 *count -= 1;
+            }
+            // EMPUpdate::update (logic, before updateDrawable): the saturated
+            // StartColor held until StartFadeTime, then a flash attacking toward the
+            // saturated EndColor over the rest of its life.
+            if let Some(pulse) = core.emp_pulse(o.actor.id) {
+                let frame = now.saturating_sub(1);
+                let fade = pulse.start + pulse.data.fade;
+                if frame < fade {
+                    entry.1.play(saturate(pulse.data.start_color, 2.0), 0, 0, 1);
+                } else if frame == fade {
+                    let attack = pulse.data.life.saturating_sub(pulse.data.fade);
+                    entry
+                        .1
+                        .play(saturate(pulse.data.end_color, 5.0), attack, 9999, 1);
+                }
             }
             if entry.0 != (disabled, subdual, frenzy) {
                 if disabled {
