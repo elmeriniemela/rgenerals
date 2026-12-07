@@ -463,16 +463,18 @@ impl World {
         spot.unwrap_or(position)
     }
     /// AIGroup::groupAttackPosition: forward to firing passengers before the
-    /// container. aiDoCommand handles runway takeoff and Hacker packing.
+    /// container. aiDoCommand handles runway takeoff and Hacker packing. Without a
+    /// position each member attacks its own location (MSG_DO_WEAPON).
     pub(super) fn group_attack_position(
         &mut self,
         members: &[u32],
-        position: [f32; 3],
+        position: Option<[f32; 3]>,
         source: CommandSource,
         max_shots: i32,
     ) {
         for &id in members {
             let Some(o) = self.object(id) else { continue };
+            let position = position.unwrap_or(o.position);
             if o.held || self.under_construction_site(id) {
                 continue;
             }

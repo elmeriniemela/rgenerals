@@ -269,8 +269,10 @@ slot holds a weapon (its reload clock is not shown). Evidence:
 `combat::ranger_flash_bang_stays_locked`, `combat::weapon_buttons` (Ranger flash-bangs,
 Comanche rocket pods). A USES_MINE_CLEARING_WEAPONSET button is available without a
 weapon in its slot while the unit lacks the mine-clearing set, and its press sends
-MSG_SET_MINE_CLEARING_DETAIL ([Mine clearing](#mine-clearing)). Not ported: the
-target-less MSG_DO_WEAPON and the mode voices.
+MSG_SET_MINE_CLEARING_DETAIL ([Mine clearing](#mine-clearing)). A button with no target
+option (the Bomb Truck's Detonate Now) sends MSG_DO_WEAPON with the press: the slot locks
+and every member attacks its own location (`groupAttackPosition(NULL)`;
+`abilities::bomb_truck_detonates_now`). Not ported: the mode voices.
 
 ### Damage-type integration
 

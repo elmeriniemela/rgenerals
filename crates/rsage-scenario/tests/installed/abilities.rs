@@ -529,6 +529,28 @@ fn bomb_truck_disguise() {
     }));
 }
 
+/// The Bomb Truck's Detonate Now button (a target-less FIRE_WEAPON, MSG_DO_WEAPON)
+/// attacks the truck's own location: it blows itself up and the Ranger beside it.
+#[test]
+fn bomb_truck_detonates_now() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1185, 800, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [10, 1, {"type": "do_weapon", "slot": 0, "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 9, "object": 1, "see": "The truck waits for the button", "health": 220.0},
+            {"tick": 120, "object": 1, "see": "Detonated, the truck is gone", "removed": true},
+            {"tick": 120, "object": 2, "see": "The blast killed and flung the Ranger beside it", "state": "AI_DEAD", "health": 0.0},
+        ],
+    }));
+}
+
 /// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE with an object list, as the GLA
 /// "Bomb Truck Attack" subroutines use it on their "Tanks": the truck disguises as
 /// the list's nearest enemy vehicle (each type's closest, the nearer kept).

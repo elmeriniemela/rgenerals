@@ -1569,6 +1569,9 @@ pub enum Message {
         target: u32,
         max_shots: i32,
     },
+    /// MSG_DO_WEAPON: a target-less FIRE_WEAPON button (the Bomb Truck's Detonate
+    /// Now): lock the slot, then each member attacks its own location.
+    DoWeapon { slot: usize, max_shots: i32 },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
@@ -7089,7 +7092,7 @@ impl World {
                 }
                 self.group_attack_position(
                     &members,
-                    position,
+                    Some(position),
                     CommandSource::Player,
                     ai::NO_MAX_SHOTS_LIMIT,
                 );
@@ -7162,10 +7165,16 @@ impl World {
                 if self.weapon_lock_for_group(&members, slot) {
                     self.group_attack_position(
                         &members,
-                        position,
+                        Some(position),
                         CommandSource::Player,
                         max_shots,
                     );
+                }
+            }
+            Message::DoWeapon { slot, max_shots } => {
+                let members = group.unwrap_or_default();
+                if self.weapon_lock_for_group(&members, slot) {
+                    self.group_attack_position(&members, None, CommandSource::Player, max_shots);
                 }
             }
             Message::DoWeaponAtObject {

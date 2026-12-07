@@ -637,6 +637,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("DO_WEAPON {slot} AT {:.0},{:.0}", position[0], position[1])
         }
         Message::DoWeaponAtObject { slot, target, .. } => format!("DO_WEAPON {slot} AT {target}"),
+        Message::DoWeapon { slot, .. } => format!("DO_WEAPON {slot}"),
         Message::Enter { target } => format!("ENTER #{target}"),
         Message::Evacuate => "EVACUATE".into(),
         Message::ExecuteRailedTransport => "EXECUTE_RAILED_TRANSPORT".into(),

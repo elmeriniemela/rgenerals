@@ -1292,7 +1292,23 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
             }),
             None,
         ),
-        // A target-less FIRE_WEAPON (MSG_DO_WEAPON) has no base-USA button.
+        // A target-less FIRE_WEAPON (the Bomb Truck's Detonate Now) sends MSG_DO_WEAPON
+        // with the press.
+        "FIRE_WEAPON"
+            if !button.has_option("NEED_TARGET_POS")
+                && !button.has_option("NEED_TARGET_ENEMY_OBJECT")
+                && !button.has_option("NEED_TARGET_NEUTRAL_OBJECT")
+                && !button.has_option("NEED_TARGET_ALLY_OBJECT")
+                && !button.has_option("USES_MINE_CLEARING_WEAPONSET") =>
+        {
+            (
+                Some(Message::DoWeapon {
+                    slot: button.weapon_slot,
+                    max_shots: button.max_shots,
+                }),
+                None,
+            )
+        }
         // MSG_SET_MINE_CLEARING_DETAIL goes out with the press.
         "FIRE_WEAPON" => (
             button
