@@ -232,11 +232,15 @@ impl TintEnvelope {
 fn saturate(color: [f32; 3], factor: f32) -> [f32; 3] {
     color.map(|c| c * factor - factor * 0.5)
 }
-/// `EMPUpdate::update`'s instance scale after the pulse's updates so far: StartScale
-/// eased 5% a frame toward the target scale; 1 for every other drawable.
+/// `Drawable::getInstanceScale`: the template's `Scale`, or `EMPUpdate::update`'s
+/// scale after the pulse's updates so far (StartScale eased 5% a frame toward the
+/// target scale).
 pub fn instance_scale(core: &rsage_sim::objects::World, id: u32) -> f32 {
     let Some(pulse) = core.emp_pulse(id) else {
-        return 1.0;
+        return core.object(id).map_or(1.0, |o| {
+            let t = &core.templates()[o.template];
+            t.draw.as_ref().map_or(1.0, |d| d.asset_scale)
+        });
     };
     let updates = core.tick().saturating_sub(pulse.start).min(i32::MAX as u32) as i32;
     let target = pulse.target_scale;

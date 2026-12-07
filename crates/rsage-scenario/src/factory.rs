@@ -3057,7 +3057,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::Strings(v)) => v.clone(),
             _ => vec![],
         },
-        draw: crate::templates::draw(thing)?,
+        draw: crate::templates::draw(thing)?.map(|draw| rsage_sim::objects::DrawData {
+            asset_scale: thing.field("Scale").and_then(Value::real).unwrap_or(1.0),
+            ..draw
+        }),
     })
 }
 

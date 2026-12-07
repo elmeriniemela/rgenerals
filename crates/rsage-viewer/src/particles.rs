@@ -3664,7 +3664,8 @@ mod tests {
     /// Local integration: an EMP pulse sphere grows from StartScale toward its drawn
     /// target of 3..4 (most of the way by its death) from its first update, holds its saturated StartColor tint, and at StartFadeTime disables the
     /// Humvee beside it, attaching at least 15 EMPSparks emitters that wait their
-    /// initial delays, while its own tint attacks toward the saturated EndColor.
+    /// initial delays, while its own tint attacks toward the saturated EndColor. The
+    /// Ox keeps its template Scale of 1.5.
     #[test]
     fn stock_emp_pulse_scales_tints_and_sparks_its_victim() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -3684,7 +3685,7 @@ mod tests {
             "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "EMPPulseEffectSpheroid", 600.0),
-                object(2, "AmericaVehicleHumvee", 650.0)],
+                object(2, "AmericaVehicleHumvee", 650.0), object(3, "Ox", 1500.0)],
             "messages": [],
             "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
         })).unwrap();
@@ -3731,6 +3732,10 @@ mod tests {
         );
         let last = *scales.last().unwrap();
         assert!((2.9..=4.0).contains(&last), "{last}");
+        // Other drawables keep their template's Scale.
+        let core = player.world.core();
+        let scale = |id| crate::presentation::instance_scale(core, id);
+        assert_eq!((scale(2), scale(3)), (1.0, 1.5));
         let (_, count) = sparks.expect("the Humvee is sparked");
         assert!(count >= 15, "{count}");
         assert!(player.world.core().emp_disabled(2));

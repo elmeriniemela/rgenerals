@@ -478,6 +478,14 @@ Completed stock power-plant draw groups and their required material/shader array
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
 meshes and cranes follow that feature's lifecycle inputs through the shared sampler.
 
+## Instance scale
+
+Each drawable starts at its template's `Scale` (`m_assetScale`; the
+InstanceScaleFuzziness term is commented out in the original). EMPUpdate replaces it
+with the pulse's own scale (see [AIRCRAFT.md](AIRCRAFT.md#emp)). The scale multiplies
+the instance's axes, so it also applies to picking. Shadows, decals and bone-attached
+effects are not scaled.
+
 ## Condition models
 
 The first W3DModelDraw keeps each ConditionState in source order, including alias

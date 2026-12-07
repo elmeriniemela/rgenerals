@@ -4069,6 +4069,7 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
                     .map(str::to_owned)
             })
             .flatten(),
+        asset_scale: 1.0,
     }))
 }
 /// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.

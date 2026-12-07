@@ -1102,6 +1102,13 @@ pub struct DrawData {
     /// W3DScienceModelDrawModuleData::m_requiredScience.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_science: Option<String>,
+    /// The template's `Scale` (ThingTemplate::m_assetScale), each drawable's initial
+    /// instance scale.
+    #[serde(default = "unit_scale")]
+    pub asset_scale: f32,
+}
+fn unit_scale() -> f32 {
+    1.0
 }
 fn draw_requires_power() -> bool {
     true
@@ -1173,6 +1180,7 @@ impl Default for DrawData {
             attach_bone: None,
             attach_to_bone: None,
             required_science: None,
+            asset_scale: 1.0,
         }
     }
 }
