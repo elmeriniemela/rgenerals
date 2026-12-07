@@ -658,6 +658,20 @@ the terrain's load-time `getFlipState` diagonals ([TERRAIN](TERRAIN.md#scorch-ma
 their model box's X plus Y extents, except while falling or down. Decals draw after the
 terrain passes and before trees and objects.
 
+Terrain decals (`W3DModelDraw::setTerrainDecal`) are SHADOW_ALPHA_DECALs of
+`TerrainDecalTextureName` drawn with `_PresetAlphaShader`, their opacity in the diffuse
+alpha. They use positive V, offsets in texture units, and the template's ShadowSize
+(the bounding box for a zero) unless `setTerrainDecalSize` overrides it. HordeUpdate
+gives horde members EXHorde (EXHorde_UP with NATIONALISM, EXHordeC_UP with FANATICISM
+as well), and vehicles EXHordeB/EXHordeB_UP at 3.5 times their major radius. The
+decal fades in by 0.03 a frame on joining the horde and out on leaving it. It is
+dropped while the scripts turn drawIconUI off, and not shown on a portable structure.
+ArmorUpgrade's Upgrade_AmericaChemicalSuits gives EXChemSuit. CreateCrateDie's crates
+get EXJunkCrate at 2.5 times their major radius, fading in. Death fades the decal out
+(sinking infantry at 0.2 a frame); a chem suit, whose fade target is already zero,
+keeps it on the corpse as in the original
+(`terrain_decal::tests::stock_red_guard_horde_fades_in_its_decal`).
+
 Source-derived synthetic `decal::tests` check the sample coverage, height, UVs at two
 facings, flipped cells and the size and offset storage. `stock_ranger_decal_and_tree_shadow_settings`
 checks the stock Ranger and dogwood settings and textures.

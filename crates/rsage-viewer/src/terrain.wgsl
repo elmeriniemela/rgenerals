@@ -136,6 +136,11 @@ struct Sway { waves: array<vec4<f32>, 11>, };
 @fragment fn fs_decal(in: Out) -> @location(0) vec4<f32> {
     return textureSample(terrain_texture, terrain_sampler, in.uv);
 }
+// SHADOW_ALPHA_DECAL: _PresetAlphaShader with the decal's opacity in the diffuse alpha.
+@fragment fn fs_alpha_decal(in: Out) -> @location(0) vec4<f32> {
+    let t = textureSample(terrain_texture, terrain_sampler, in.uv);
+    return vec4<f32>(t.rgb, t.a * in.blend_alpha);
+}
 // W3DShadowManager::getShadowColor.
 @group(2) @binding(14) var<uniform> shadow_color: vec4<f32>;
 // Shadow volume sides: position only, no color.

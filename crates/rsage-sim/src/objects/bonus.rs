@@ -118,6 +118,30 @@ impl World {
             self.scheduler.set_wake_delay(h, self.tick, duration);
         }
     }
+    /// HordeUpdate's `m_inHorde`; None without a HordeUpdate.
+    pub fn in_horde(&self, id: u32) -> Option<bool> {
+        let o = self.object(id)?;
+        o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::Horde { .. }))
+            .then_some(o.horde.in_horde)
+    }
+    /// The terrain decal a logic call site set on the object.
+    pub fn decal_mark(&self, id: u32) -> Option<DecalMark> {
+        self.object(id)?.decal_mark
+    }
+    /// SlowDeathBehavior::beginSlowDeath on infantry with a SinkRate, which fades its
+    /// terrain decal out fast.
+    pub fn sinking_infantry_death(&self, id: u32) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let Some((slot, _)) = &o.death else {
+            return false;
+        };
+        self.templates[o.template].is_kind_of("INFANTRY")
+            && matches!(&o.modules[*slot], ModuleData::SlowDeath { data, .. } if data.sink_rate != 0.0)
+    }
     /// TINT_STATUS_GAINING_SUBDUAL_DAMAGE: subdual damage arrived since the last
     /// heal step.
     pub fn gaining_subdual(&self, id: u32) -> bool {

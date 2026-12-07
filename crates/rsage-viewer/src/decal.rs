@@ -89,6 +89,43 @@ pub fn kinds(
         .collect()
 }
 
+/// Per ThingTemplate index: an infantry template's ShadowSizeX/Y (a zero falls back to
+/// the model's bounding box, as `addDecal` does) and ShadowOffsetX/Y, the terrain
+/// decal's default box. Other templates' decals are always resized (horde vehicles,
+/// crates).
+pub fn terrain_sizes(
+    catalog: &Catalog,
+    templates: &[rsage_sim::objects::ThingTemplate],
+    bounds: &mut dyn FnMut(&str) -> Option<[f32; 2]>,
+) -> Vec<Option<([f32; 2], [f32; 2])>> {
+    let things = rsage_assets::data::Things::build(catalog).ok();
+    templates
+        .iter()
+        .map(|t| {
+            if !t.is_kind_of("INFANTRY") {
+                return None;
+            }
+            let thing = things.as_ref()?.get(&t.name)?;
+            let field = |k: &str| thing.fields.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+            let real = |k: &str| {
+                field(k)
+                    .and_then(|v| crate::particles::reals(v).first().copied())
+                    .unwrap_or(0.0)
+            };
+            let mut size = [real("ShadowSizeX"), real("ShadowSizeY")];
+            if size.contains(&0.0) {
+                let b = t.draw.as_ref().and_then(|d| bounds(&d.model))?;
+                for k in 0..2 {
+                    if size[k] == 0.0 {
+                        size[k] = b[k];
+                    }
+                }
+            }
+            Some((size, [real("ShadowOffsetX"), real("ShadowOffsetY")]))
+        })
+        .collect()
+}
+
 /// One decal vertex in game space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {

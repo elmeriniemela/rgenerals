@@ -1944,6 +1944,9 @@ pub struct Object {
     bonus_condition: u32,
     temp_bonus: Option<u32>,
     horde: bonus::Horde,
+    /// The terrain decal a logic call site gave the drawable.
+    #[serde(default)]
+    decal_mark: Option<DecalMark>,
     propaganda: bonus::Propaganda,
     /// StealthUpdate `m_framesGranted`; GrantStealthBehavior `m_currentScanRadius`.
     stealth_granted: u32,
@@ -2510,6 +2513,14 @@ pub enum Notice {
         color: Option<[u8; 3]>,
         lose: bool,
     },
+}
+/// A terrain decal set by a logic call site (`Drawable::setTerrainDecal`): ArmorUpgrade's
+/// TERRAIN_DECAL_CHEMSUIT for Upgrade_AmericaChemicalSuits, CreateCrateDie's
+/// TERRAIN_DECAL_CRATE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DecalMark {
+    ChemSuit,
+    Crate,
 }
 /// Where a call site's sound comes from; the client resolves the event name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -4248,6 +4259,7 @@ impl World {
             bonus_condition: 0,
             temp_bonus: None,
             horde: Default::default(),
+            decal_mark: None,
             propaganda: Default::default(),
             stealth_granted: 0,
             grant_radius: None,
@@ -8927,7 +8939,11 @@ impl World {
         self.random.logic = rng;
         let spot = spot?;
         let angle = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
-        self.new_payload_object(&name, MAP_PLAYER_BASE, spot, angle)
+        let id = self.new_payload_object(&name, MAP_PLAYER_BASE, spot, angle)?;
+        if let Some(i) = self.index(id) {
+            self.objects[i].as_mut().unwrap().decal_mark = Some(DecalMark::Crate);
+        }
+        Some(id)
     }
     fn begin_slow_death(
         &mut self,

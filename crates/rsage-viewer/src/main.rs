@@ -36,6 +36,7 @@ mod shell;
 mod sounds;
 mod sway;
 mod terrain;
+mod terrain_decal;
 mod text;
 mod tracks;
 mod transition;
@@ -2835,6 +2836,15 @@ fn present_value(
             m.bounds_max[1] - m.bounds_min[1],
         ])
     });
+    terrain.terrain_decal_sizes = decal::terrain_sizes(&catalog, &player.templates, &mut |model| {
+        let m =
+            rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()))
+                .ok()?;
+        Some([
+            m.bounds_max[0] - m.bounds_min[0],
+            m.bounds_max[1] - m.bounds_min[1],
+        ])
+    });
     terrain.casters = shadow::casters(&catalog, &player.templates, &mut |model| {
         rsage_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
     });
@@ -2846,6 +2856,7 @@ fn present_value(
         .map(|d| d.texture.clone())
         .collect();
     names.push("shadow.tga".into());
+    names.extend(terrain_decal::Kind::ALL.map(|k| k.texture().to_owned()));
     for name in names {
         if let Ok(t) = rsage_assets::texture::load(vfs, &name) {
             terrain.decal_images.insert(name, t.image);

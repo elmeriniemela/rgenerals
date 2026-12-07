@@ -45,6 +45,8 @@ pub struct Playback {
     pub tints: crate::presentation::Tints,
     /// Stealth looks, pulses and heat vision (presentation only).
     pub stealth: crate::presentation::Stealth,
+    /// Terrain decals under units: horde rings, chem suits, crates (presentation only).
+    pub terrain_decals: crate::terrain_decal::TerrainDecals,
     /// The sound sources of the ticks since the host last took them (presentation
     /// only).
     pub sounds: crate::sounds::Pending,
@@ -122,6 +124,7 @@ impl Playback {
             cameo_flash: Default::default(),
             tints: Default::default(),
             stealth: Default::default(),
+            terrain_decals: Default::default(),
             world: prepared.initial.clone(),
             initial: prepared.initial,
             tick_limit: prepared.tick_limit,
@@ -231,6 +234,7 @@ impl Playback {
         self.sway.reset();
         self.tints.reset();
         self.stealth.reset();
+        self.terrain_decals.reset();
         self.flashes.clear();
         self.selected.clear();
         self.in_game.reset();
@@ -373,6 +377,7 @@ impl Playback {
             })
         });
         self.stealth.step(self.world.core(), self.local);
+        self.terrain_decals.step(self.world.core());
         let inputs = crate::draw_state::Inputs::new(&self.world, self.local, &self.sway);
         for (_, binding) in &mut self.model_states {
             binding.step(&self.world, &inputs);

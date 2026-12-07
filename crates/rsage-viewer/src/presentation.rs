@@ -1053,7 +1053,10 @@ mod tests {
             // envelope from its current color, so it hovers near the gray.
             if now == 800 {
                 let tint = player.tints.color(2);
-                assert!((0..3).all(|i| (tint[i] - DISABLED_COLOR[i]).abs() < 0.05), "{tint:?}");
+                assert!(
+                    (0..3).all(|i| (tint[i] - DISABLED_COLOR[i]).abs() < 0.05),
+                    "{tint:?}"
+                );
             }
         }
         let (gained, healed) = (gained.unwrap(), healed.unwrap());

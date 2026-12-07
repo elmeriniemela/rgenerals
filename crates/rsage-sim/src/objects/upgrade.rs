@@ -456,7 +456,15 @@ impl World {
                     true,
                 ),
                 Effect::ArmorSet => {
-                    self.set_armor_set_flag(index, crate::armor::ARMORSET_PLAYER_UPGRADE, true)
+                    self.set_armor_set_flag(index, crate::armor::ARMORSET_PLAYER_UPGRADE, true);
+                    if trigger
+                        .triggered_by
+                        .iter()
+                        .any(|t| t == "Upgrade_AmericaChemicalSuits")
+                    {
+                        self.objects[index].as_mut().unwrap().decal_mark =
+                            Some(DecalMark::ChemSuit);
+                    }
                 }
                 Effect::ObjectCreation { ocl } => {
                     self.create_ocl(&ocl, id);

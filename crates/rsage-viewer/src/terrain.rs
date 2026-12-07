@@ -1014,6 +1014,8 @@ pub struct View {
     pub bridges: Bridges,
     /// Per ThingTemplate index: its SHADOW_DECAL shadow.
     pub decals: Vec<Option<crate::decal::Decal>>,
+    /// Per ThingTemplate index: the terrain decal's default size and offset.
+    pub terrain_decal_sizes: Vec<Option<([f32; 2], [f32; 2])>>,
     /// Decal shadow textures by lowercase name (no mips: FILTER_TYPE_NONE).
     pub decal_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// Per ThingTemplate index: its SHADOW_VOLUME caster.
@@ -1115,6 +1117,7 @@ impl View {
             roads: Default::default(),
             track_images: Default::default(),
             decals: vec![],
+            terrain_decal_sizes: vec![],
             decal_images: Default::default(),
             casters: vec![],
             slot_casters: vec![],
@@ -2273,23 +2276,73 @@ impl View {
                 &mut g.1,
             );
         }
+        // W3DModelDraw's terrain decals (SHADOW_ALPHA_DECAL through addDecal: positive
+        // V, offsets in texture units), drawn and hidden with the object's shadow.
+        // Each texture's vertices, indices and per-vertex opacity.
+        type AlphaGroup = (Vec<crate::decal::Vertex>, Vec<u32>, Vec<f32>);
+        let mut alpha: std::collections::BTreeMap<String, AlphaGroup> = Default::default();
+        for (&id, s) in &player.terrain_decals.0 {
+            let (Some(kind), Some(o)) = (s.kind, core.object(id)) else {
+                continue;
+            };
+            let default = self.terrain_decal_sizes.get(o.template).copied().flatten();
+            let Some((size, offset)) = s.size.map(|z| (z, [0.0; 2])).or(default) else {
+                continue;
+            };
+            if s.shown <= 0.0
+                || size.contains(&0.0)
+                || !crate::presentation::presented(core, &o.actor)
+                || !crate::presentation::visible(player, self, o)
+                || player.stealth.shadowless(id)
+            {
+                continue;
+            }
+            let d = crate::decal::Decal {
+                texture: kind.texture().to_owned(),
+                size,
+                offset: [offset[0] / size[0], offset[1] / size[1]],
+            };
+            let angle = core
+                .partition()
+                .and_then(|p| p.entry(id))
+                .map_or(0.0, |e| e.angle);
+            let g = alpha.entry(d.texture.clone()).or_default();
+            crate::decal::queue(
+                map,
+                flips,
+                &d,
+                [o.position[0], o.position[1]],
+                angle,
+                &mut g.0,
+                &mut g.1,
+            );
+            g.2.resize(g.0.len(), s.shown);
+        }
         let (mut v, mut i, mut ranges) = (vec![], vec![], vec![]);
-        for (name, (gv, gi)) in groups {
+        let all = groups
+            .into_iter()
+            .map(|(name, (gv, gi))| (name, gv, gi, None))
+            .chain(
+                alpha
+                    .into_iter()
+                    .map(|(name, (gv, gi, a))| (name, gv, gi, Some(a))),
+            );
+        for (name, gv, gi, opacity) in all {
             if v.len() + gv.len() > DECAL_VERTICES || i.len() + gi.len() > DECAL_INDICES {
                 continue;
             }
             let (base, start) = (v.len() as u32, i.len() as u32);
-            v.extend(gv.iter().map(|p| Vertex {
+            v.extend(gv.iter().enumerate().map(|(k, p)| Vertex {
                 position: [p.position[0], p.position[2], p.position[1]],
                 normal: [0.0, 1.0, 0.0],
                 uv: p.uv,
                 blend_uv: p.uv,
-                blend_alpha: 1.0,
+                blend_alpha: opacity.as_ref().map_or(1.0, |a| a[k]),
                 classification: -1.0,
                 local_light: [0.0; 3],
             }));
             i.extend(gi.iter().map(|k| k + base));
-            ranges.push((name, start..i.len() as u32));
+            ranges.push((name, start..i.len() as u32, opacity.is_some()));
         }
         (v, i, ranges)
     }
@@ -3220,7 +3273,13 @@ fn write_changed<T: bytemuck::Pod>(
         last.extend_from_slice(new);
     }
 }
-type DecalMesh = (Vec<Vertex>, Vec<u32>, Vec<(String, std::ops::Range<u32>)>);
+/// Decal vertices, indices and each texture's range; `true` ranges are
+/// SHADOW_ALPHA_DECAL terrain decals, the rest multiplicative SHADOW_DECAL shadows.
+type DecalMesh = (
+    Vec<Vertex>,
+    Vec<u32>,
+    Vec<(String, std::ops::Range<u32>, bool)>,
+);
 /// The decal shadow buffer's size.
 const DECAL_VERTICES: usize = 65536;
 const DECAL_INDICES: usize = 3 * 65536;
@@ -3343,7 +3402,9 @@ pub struct Gpu {
     decal_vertices: wgpu::Buffer,
     decal_indices: wgpu::Buffer,
     decal_binds: std::collections::HashMap<String, wgpu::BindGroup>,
-    decal_draws: Vec<(String, std::ops::Range<u32>)>,
+    decal_draws: Vec<(String, std::ops::Range<u32>, bool)>,
+    /// `_PresetAlphaShader` for SHADOW_ALPHA_DECAL terrain decals.
+    alpha_decal_pipeline: wgpu::RenderPipeline,
     /// renderShadows' increment and decrement passes.
     volume_pipelines: [wgpu::RenderPipeline; 2],
     shadow_pipeline: wgpu::RenderPipeline,
@@ -4325,6 +4386,37 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
+        let alpha_decal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain decals"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_static"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&vertex_layout),
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::terrain::DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_alpha_decal"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         // drawTrees' detailAlphaShader: LEQUAL with depth writes, SRCALPHA/INVSRCALPHA
         // and alpha testing (in fs_tree), modulated by the shroud.
         let tree_layout = wgpu::VertexBufferLayout {
@@ -4479,6 +4571,7 @@ impl Gpu {
             track_draws: vec![],
             track_revision: None,
             decal_pipeline,
+            alpha_decal_pipeline,
             decal_vertices,
             decal_indices,
             decal_binds,
@@ -4758,11 +4851,15 @@ impl Gpu {
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         if !self.show_grid && !self.decal_draws.is_empty() {
-            pass.set_pipeline(&self.decal_pipeline);
             pass.set_vertex_buffer(0, self.decal_vertices.slice(..));
             pass.set_index_buffer(self.decal_indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (name, range) in &self.decal_draws {
+            for (name, range, alpha) in &self.decal_draws {
                 if let Some(bind) = self.decal_binds.get(name) {
+                    pass.set_pipeline(if *alpha {
+                        &self.alpha_decal_pipeline
+                    } else {
+                        &self.decal_pipeline
+                    });
                     pass.set_bind_group(2, bind, &[]);
                     pass.draw_indexed(range.clone(), 0, 0..1);
                 }

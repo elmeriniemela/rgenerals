@@ -120,8 +120,8 @@ local `combat::speaker_tower_inspires_and_heals_nearby_allies` and
 does not scan, as in the original. While a TempWeaponBonusHelper bonus runs (the Frenzy,
 WeaponBonusUpdate) the unit takes TINT_STATUS_FRENZY: FRENZY_COLOR, or the stronger red
 FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled and subdual tints
-(`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). Not ported:
-the horde decal and the tower's pulse FX.
+(`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). The horde
+decal is in [MODELS](MODELS.md#shadows). Not ported: the tower's pulse FX.
 
 ## Overcharge
 
