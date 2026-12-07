@@ -401,6 +401,7 @@ impl World {
             Some(None) => 1,
             None => max_shots,
         };
+        let position = self.contact_attack_spot(id, position);
         let goal = match source {
             CommandSource::Player => self.clip_goal_position(id, position),
             _ => position,
@@ -429,6 +430,38 @@ impl World {
         }
     }
 
+    /// privateAttackPosition: a contact weapon (attack range under a cell) that has no
+    /// quick path to the position attacks a spot within 100 it can reach instead
+    /// (`findPositionAround` for the attacker), so a mine-clearing dozer does not drive
+    /// through a building to its center point.
+    fn contact_attack_spot(&mut self, id: u32, position: [f32; 3]) -> [f32; 3] {
+        let Some(index) = self.index(id) else {
+            return position;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let contact = self
+            .current_range(o)
+            .is_some_and(|r| r.attack_range < crate::pathfinding::CELL_SIZE);
+        let from = o.position;
+        let (Some(mover), Some(finder)) = (self.mover(index), self.pathfinder.as_ref()) else {
+            return position;
+        };
+        if !contact || finder.quick_does_path_exist(mover.surfaces, from, position) {
+            return position;
+        }
+        let options = crate::supply::FindOptions {
+            min_radius: 0.0,
+            max_radius: 100.0,
+            ignore: 0,
+            source_to_path: id,
+            max_z_delta: 1e10,
+            ally_units_of: 0,
+        };
+        let mut rng = self.random.logic.clone();
+        let spot = self.find_position_around(position, &options, &mut rng, finder);
+        self.random.logic = rng;
+        spot.unwrap_or(position)
+    }
     /// AIGroup::groupAttackPosition: forward to firing passengers before the
     /// container. aiDoCommand handles runway takeoff and Hacker packing.
     pub(super) fn group_attack_position(

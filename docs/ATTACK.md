@@ -49,8 +49,9 @@ when `canAnyForceAttack` passes, which asks only the first selected unit
 or the ground anti mask and, for immobile units, range against the point; a Stinger Site
 asks its slave closest to the target, the Firebase its closest rider, and an unarmed
 container whose passengers may fire asks its riders); otherwise the click selects as
-usual. Not ported: the contact weapon's `findPositionAround` when the position cannot be
-pathed to, and the force-attack cursor hints.
+usual. A contact weapon (attack range under a cell) with no quick path to the position
+attacks the first spot within 100 that it can path to (`findPositionAround`). Not ported:
+the force-attack cursor hints.
 Ground-position DEPLOY weapons report an explicit unsupported boundary.
 
 ## Original path and implemented boundary
@@ -612,8 +613,7 @@ from the last command source (a player's order continues, an AI's does not reach
 An attack-position order with such a weapon searches the same way around the position,
 ignoring stealth, and attacks what it finds; with nothing there it fires one shot at the
 spot. Evidence: local `combat::dozers_disarm_china_cluster_mines`. Not ported: the
-academy's mines-cleared count (its advice is never given), and the contact weapon's
-`findPositionAround` when the position cannot be pathed to.
+academy's mines-cleared count (its advice is never given).
 
 ## Firestorms
 
