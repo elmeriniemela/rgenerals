@@ -133,9 +133,10 @@ transforms. Stock-data tests check the dock bones and boneless piles. No stock e
 
 Producing Chinooks, including the center's free one-shot spawn, is in
 PRODUCTION; AI gatherer assignment and replacements are in
-[SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: the floating cash text at the center
-(`SupplyCenterDockUpdate`'s `addFloatingText`), stealth grants, the depleted-supplies voice, drawable
-stock displays, sabotage, captured or destroyed centers (their
+[SCRIPTS](SCRIPTS.md#economy-production-lifecycle). The center's floating cash text
+(`SupplyCenterDockUpdate`'s `addFloatingText`), its GrantTemporaryStealth, the
+SuppliesDepletedVoice and the drawn stock (W3DSupplyDraw, the gatherer's CARRYING) are ported;
+sabotage is in [ATTACK](ATTACK.md). Not ported: captured or destroyed centers (their
 manager cleanup in the original is undefined), `findClosestByKindOf` order ties.
 Regroup orders use the AI's temporary move state when another task is running, and
 ignore dead trucks. `ImmortalBody` keeps at least one hit point.
