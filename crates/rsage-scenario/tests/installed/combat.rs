@@ -1580,6 +1580,30 @@ fn china_bunker_mines_go_off_under_an_enemy_ranger() {
     }));
 }
 
+/// The Nuke General's neutron mine (ChinaEMPMine) detonates NeutronMineWeapon, whose
+/// NeutronBlastObject has no projectile update: fireWeaponTemplate puts it on the
+/// mine, HeightDieUpdate kills it at once below its TargetHeight, and its
+/// NeutronBlastBehavior kills the infantry within 20.
+#[test]
+fn neutron_mine_kills_a_ranger_walking_over_it() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaEMPMine", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1000.0, 1150.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 2, {"type": "do_move_to", "position": [1000.0, 850.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 179, "object": 2, "see": "Stepping onto the mine's edge", "dead": false},
+            {"tick": 181, "object": 3, "see": "The blast object died on the mine's edge", "unit": "NeutronBlastObject", "dead": true, "near": [1000.6, 1030.0], "within": 1},
+            {"tick": 181, "object": 2, "see": "The neutron blast killed him", "dead": true},
+        ],
+    }));
+}
+
 /// Mine clearing: a bored USA Dozer (DozerPrimaryIdleState, findMine) takes up its
 /// MINE_CLEARING_DETAIL weapon set and disarms the closest China cluster mine it has
 /// detected (DAMAGE_DISARM destroys a mine that does not regenerate); limited to

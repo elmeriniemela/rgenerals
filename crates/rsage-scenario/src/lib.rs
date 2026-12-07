@@ -515,12 +515,16 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
             _ => queued_unit(m),
         }));
-        // A temp weapon's FireOCL creates its objects where it fires.
-        for list_name in store
-            .temp_weapons()
-            .values()
-            .filter_map(|w| w.fire_ocl.clone())
-        {
+        // A temp weapon's FireOCL creates its objects where it fires, and its
+        // ProjectileObject is the shell it launches.
+        let temp_weapons = store.temp_weapons();
+        wanted.extend(
+            temp_weapons
+                .values()
+                .filter_map(|w| w.projectile.clone())
+                .filter(|t| store.contains(t) && store.move_spec(t).is_ok()),
+        );
+        for list_name in temp_weapons.values().filter_map(|w| w.fire_ocl.clone()) {
             if let Some(mut list) = ocl::load(&store.catalog, &list_name)? {
                 store.prepare_deliveries(&mut list);
                 wanted.extend(

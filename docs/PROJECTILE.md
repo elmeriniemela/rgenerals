@@ -96,8 +96,13 @@ within BlastRadius (2D) is hit. Aircraft and airborne targets are skipped unless
 AffectAirborne, and allies unless AffectAllies. Infantry dies, every container's
 passengers die, and a vehicle that is not a drone loses its crew: a CLIFF_JUMPER dies,
 any other becomes DISABLED_UNMANNED, idles, is deselected and joins the neutral
-player. Evidence `combat::neutron_shell_kills_crews_and_leaves_tanks_neutral`. Not
-ported: removing the vehicle's terrain decal.
+player. A fired weapon's shell without a projectile update (`fireWeaponTemplate`
+without a ProjectileUpdateInterface), such as the neutron mine's NeutronBlastObject,
+is put at the target position, where its HeightDieUpdate kills it at once. Temp
+weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate remain a
+boundary. Evidence `combat::neutron_shell_kills_crews_and_leaves_tanks_neutral` and
+`combat::neutron_mine_kills_a_ranger_walking_over_it`. Not ported: removing the
+vehicle's terrain decal.
 
 ## Not ported
 

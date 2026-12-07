@@ -207,8 +207,9 @@ impl World {
     }
     /// `Weapon::fireWeaponTemplate`'s projectile branch for a temp weapon whose shell
     /// has NeutronMissileUpdate: the shell joins the source's team and
-    /// `projectileLaunchAtObjectOrPosition` aims it at the position. Other temp
-    /// projectile weapons are not ported.
+    /// `projectileLaunchAtObjectOrPosition` aims it at the position. A shell without a
+    /// projectile update is put at the position; temp weapons whose shell flies as a
+    /// DumbProjectileBehavior or MissileAIUpdate are not ported.
     pub(super) fn fire_temp_projectile(
         &mut self,
         source: u32,
@@ -220,20 +221,36 @@ impl World {
         else {
             return;
         };
-        let neutron = self
-            .templates
+        let Some(t) = self.templates.iter().find(|t| t.name == shell) else {
+            return;
+        };
+        let neutron = t
+            .modules
             .iter()
-            .find(|t| t.name == shell)
-            .is_some_and(|t| {
-                t.modules
-                    .iter()
-                    .any(|m| matches!(m.data, ModuleData::NeutronMissile { .. }))
-            });
-        if !neutron {
+            .any(|m| matches!(m.data, ModuleData::NeutronMissile { .. }));
+        // DumbProjectileBehavior and MissileAIUpdate are the other
+        // ProjectileUpdateInterfaces.
+        let other_update = t.modules.iter().any(|m| match &m.data {
+            ModuleData::Projectile { .. } | ModuleData::Missile { .. } => true,
+            ModuleData::Stub { name, .. } => {
+                name == "DumbProjectileBehavior" || name == "MissileAIUpdate"
+            }
+            _ => false,
+        });
+        if other_update {
             self.boundary(
                 source,
                 format!("weapon: temp projectile weapon {weapon} not ported"),
             );
+            return;
+        }
+        if !neutron {
+            // A projectile without a ProjectileUpdateInterface (a neutron mine's
+            // NeutronBlastObject) is just put at the destination.
+            if let Some(id) = self.new_payload_object(shell, player, at, 0.0) {
+                let index = self.index(id).unwrap();
+                self.objects[index].as_mut().unwrap().producer = source;
+            }
             return;
         }
         let Some(id) = self.new_payload_object(shell, player, position, 0.0) else {
