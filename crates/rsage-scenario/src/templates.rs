@@ -145,6 +145,9 @@ pub struct ControlBar {
     pub radar_priorities: BTreeMap<String, i32>,
     /// `WaterTransparency` `RadarWaterColor` (0-255).
     pub radar_water: Option<[i32; 3]>,
+    /// W3DRadar's color for each terrain bridge, in TerrainLogic order, and whether
+    /// it is a road bridge (always working: its GenericBridge object is immortal).
+    pub radar_bridges: Vec<([i32; 3], bool)>,
     /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
     /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
     pub camera: [f32; 3],

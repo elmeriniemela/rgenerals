@@ -35,14 +35,40 @@ fn interpolate(color: [f32; 3], height: f32, mut hi: f32, mid: f32, mut lo: f32)
     };
     std::array::from_fn(|i| (color[i] + (target[i] - color[i]) * t).clamp(0.0, 1.0))
 }
+/// `RADAR_QUEUE_TERRAIN_REFRESH_DELAY`: three seconds of logic frames.
+pub const REFRESH_DELAY: u32 = 90;
+/// The working terrain bridges (TerrainLogic order) with their radar colors:
+/// `buildTerrainTexture`'s findBridgeAt whose bridge object is not rubble. Road
+/// bridges always work (their GenericBridge objects are immortal).
+pub fn working_bridges(
+    core: &rsage_sim::objects::World,
+    radar: &[([i32; 3], bool)],
+) -> Vec<(rsage_sim::bridge::Bridge, [f32; 3])> {
+    let Some(terrain) = core.terrain() else {
+        return vec![];
+    };
+    terrain
+        .bridges()
+        .iter()
+        .zip(core.working_bridges())
+        .enumerate()
+        .filter(|(k, (_, working))| *working || radar.get(*k).is_some_and(|r| r.1))
+        .map(|(k, (b, _))| {
+            let c = radar.get(k).map_or([255; 3], |r| r.0);
+            (b.clone(), c.map(|v| v as f32 / 255.0))
+        })
+        .collect()
+}
 impl Radar {
-    /// `Radar::newMap` and `W3DRadar::buildTerrainTexture` (bridges are not ported).
-    /// `live` is the logic's water after script height changes (`refreshTerrain`).
+    /// `Radar::newMap` and `W3DRadar::buildTerrainTexture`. `live` is the logic's
+    /// water after script height changes (`refreshTerrain`); `bridges` the working
+    /// bridges with their colors ([working_bridges]).
     pub fn new(
         map: &LoadedMap,
         active_boundary: usize,
         water_color: [i32; 3],
         live: Option<&rsage_sim::pathfinding::Water>,
+        bridges: &[(rsage_sim::bridge::Bridge, [f32; 3])],
     ) -> Result<Self, String> {
         let mut grid = rsage_scenario::pathfinding::from_map(&map.terrain, active_boundary)
             .map_err(|e| e.to_string())?;
@@ -99,6 +125,21 @@ impl Radar {
         for y in 0..CELLS {
             for x in 0..CELLS {
                 let [wx, wy] = world(x, y);
+                let at = (((CELLS - 1 - y) * CELLS + x) * 4) as usize;
+                rgba[at + 3] = 255;
+                // findBridgeAt walks from the last added bridge. A working bridge
+                // colors every sample with its RadarColor at the deck's average corner
+                // height, so the average is that color.
+                if let Some((b, color)) = bridges.iter().rev().find(|(b, _)| b.contains([wx, wy])) {
+                    let i = &b.info;
+                    let z = (i.from_left[2] + i.from_right[2] + i.to_left[2] + i.to_right[2]) / 4.0;
+                    let color =
+                        interpolate(*color, z, terrain_average_z, extent.hi[2], extent.lo[2]);
+                    for c in 0..3 {
+                        rgba[at + c] = (color[c] * 255.0) as u8;
+                    }
+                    continue;
+                }
                 let center = water(wx, wy)?;
                 let (mut total, mut count) = ([0.0f32; 3], 0);
                 for j in (y - 1).max(0)..=(y + 1).min(CELLS - 1) {
@@ -126,11 +167,9 @@ impl Radar {
                         count += 1;
                     }
                 }
-                let at = (((CELLS - 1 - y) * CELLS + x) * 4) as usize;
                 for c in 0..3 {
                     rgba[at + c] = (total[c] / count.max(1) as f32 * 255.0) as u8;
                 }
-                rgba[at + 3] = 255;
             }
         }
         Ok(Self {
@@ -213,5 +252,59 @@ mod tests {
         let center = radar.local_pixel_to_world([100, 80], [200, 160]).unwrap();
         assert_eq!(center, [1000.0, 500.0]);
         assert_eq!(radar.local_pixel_to_world([100, 10], [200, 160]), None);
+    }
+    /// Local integration: Winding River's KandaharBridge is a working bridge, so
+    /// W3DRadar paints it in Roads.ini's RadarColor at its deck height, where the
+    /// image without it shows the river's water.
+    #[test]
+    fn stock_working_bridge_takes_its_radar_color() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map = "maps/winding river/winding river.map";
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1,
+            "terrain": {"map": map, "active_boundary": 0},
+            "objects": [], "messages": [], "map_objects": true,
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        }))
+        .unwrap();
+        let core = prepared.initial.core();
+        let bridges = super::working_bridges(core, &prepared.control_bar.radar_bridges);
+        assert!(!bridges.is_empty());
+        let at = [2060.0, 485.0];
+        let (bridge, color) = bridges.iter().find(|(b, _)| b.contains(at)).unwrap();
+        // KandaharBridge's RadarColor.
+        assert_eq!(color.map(|c| (c * 255.0).round() as i32), [192, 192, 192]);
+        let loaded = rsage_assets::map::load(vfs, map).unwrap();
+        let radar = super::Radar::new(&loaded, 0, [140, 140, 255], None, &bridges).unwrap();
+        let plain = super::Radar::new(&loaded, 0, [140, 140, 255], None, &[]).unwrap();
+        let [x, y] = radar.world_to_radar(at);
+        let pixel = |r: &super::Radar| {
+            let i = (((super::CELLS - 1 - y) * super::CELLS + x) * 4) as usize;
+            [r.rgba[i], r.rgba[i + 1], r.rgba[i + 2]]
+        };
+        // The bridge's own deck: the sample point lies on it.
+        let [wx, wy] = [
+            x as f32 * radar.size[0] / super::CELLS as f32,
+            y as f32 * radar.size[1] / super::CELLS as f32,
+        ];
+        assert!(bridge.contains([wx, wy]));
+        let i = &bridge.info;
+        let z = (i.from_left[2] + i.from_right[2] + i.to_left[2] + i.to_right[2]) / 4.0;
+        let terrain = core.terrain().unwrap().info().extent;
+        let expected = super::interpolate(
+            *color,
+            z,
+            radar.terrain_average_z,
+            terrain.hi[2],
+            terrain.lo[2],
+        )
+        .map(|c| (c * 255.0) as u8);
+        assert_eq!(pixel(&radar), expected);
+        assert_ne!(pixel(&plain), expected);
     }
 }

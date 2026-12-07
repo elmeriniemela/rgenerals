@@ -26,6 +26,8 @@ pub struct Template {
     /// BODY_PRISTINE, DAMAGED, REALLYDAMAGED and RUBBLE model and texture names.
     pub models: [String; 4],
     pub textures: [String; 4],
+    /// `RadarColor` (TerrainRoadType's default black).
+    pub radar_color: [i32; 3],
 }
 /// TheTerrainRoads->findBridge's list (exact names).
 pub fn templates(catalog: &Catalog) -> Vec<Template> {
@@ -53,6 +55,13 @@ pub fn templates(catalog: &Catalog) -> Vec<Template> {
                     "TextureDamaged" => t.textures[1] = text(),
                     "TextureReallyDamaged" => t.textures[2] = text(),
                     "TextureBroken" => t.textures[3] = text(),
+                    "RadarColor" => {
+                        if let Value::Ints(c) = &e.value
+                            && let [r, g, b, ..] = c[..]
+                        {
+                            t.radar_color = [r, g, b];
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -333,22 +342,32 @@ pub fn load(
 }
 
 /// TerrainLogic's bridge list for a map, in creation order: the road bridges
+/// A bridge's radar color and whether it is a road bridge.
+pub type RadarBridge = ([i32; 3], bool);
 /// `W3DBridgeBuffer::loadBridges` pairs at map load, then each landmark (IsBridge)
 /// map object's box (`GameLogic::startNewGame`, `addLandmarkBridgeToLogic`) when the
-/// world creates map objects.
+/// world creates map objects. Each comes with W3DRadar's color for it:
+/// `TheTerrainRoads->findBridge(getBridgeTemplateName())`'s RadarColor, white for a
+/// landmark, whose template name (its object's) names no Roads.ini bridge; and
+/// whether it is a road bridge, whose immortal GenericBridge object is not created.
 pub fn logical(
     store: &crate::templates::Store,
     vfs: &VirtualFileSystem,
     map: &str,
     terrain: &rsage_sim::terrain::Terrain,
     landmarks: bool,
-) -> rsage_assets::Result<Vec<rsage_sim::bridge::Bridge>> {
+) -> rsage_assets::Result<Vec<(rsage_sim::bridge::Bridge, RadarBridge)>> {
     let (decoded, _) = rsage_assets::map::decode(&vfs.read(map)?)?;
     let objects = &decoded.world.objects;
     let height = |x: f32, y: f32| terrain.sample(x, y).map_or(0.0, |s| s.height);
     let mut out: Vec<_> = load(&store.catalog, vfs, objects, &height)
         .into_iter()
-        .map(|(b, _)| rsage_sim::bridge::Bridge::new(b.info))
+        .map(|(b, _)| {
+            (
+                rsage_sim::bridge::Bridge::new(b.info),
+                (b.template.radar_color, true),
+            )
+        })
         .collect();
     let placed = if landmarks {
         self::landmarks(store, objects)?
@@ -363,9 +382,10 @@ pub fn logical(
             o.position[2] + height(o.position[0], o.position[1]),
         ];
         let angle = crate::map_objects::normalize_angle(o.angle);
-        out.push(rsage_sim::bridge::Bridge::new(Info::landmark(
-            pos, angle, g.major, g.minor,
-        )));
+        out.push((
+            rsage_sim::bridge::Bridge::new(Info::landmark(pos, angle, g.major, g.minor)),
+            ([255; 3], false),
+        ));
     }
     Ok(out)
 }

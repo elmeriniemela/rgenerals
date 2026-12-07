@@ -854,12 +854,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         }
         data.sort_by(|a, b| a.name.cmp(&b.name));
         let templates: Arc<[_]> = data.into();
+        let mut radar_bridges = vec![];
         let terrain = source
             .terrain
             .as_ref()
             .map(|s| {
                 let mut t = terrain::load(vfs, &s.map, s.active_boundary)?;
                 let bridges = bridge::logical(&store, vfs, &s.map, &t, source.map_objects)?;
+                let (bridges, colors) = bridges.into_iter().unzip();
+                radar_bridges = colors;
                 t.set_bridges(bridges);
                 if source.map_objects {
                     let (map, _) = rsage_assets::map::decode(&vfs.read(&s.map)?)?;
@@ -1167,6 +1170,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             .filter_map(|s| palette.get(s.color).map(|c| (s.player, c.rgb)))
             .collect();
         let mut control_bar = control_bar;
+        control_bar.radar_bridges = radar_bridges;
         // Every player's own color, then the lobby slots' colors over them.
         control_bar.house_colors = map_colors
             .into_iter()

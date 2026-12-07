@@ -75,6 +75,19 @@ impl World {
             .rev()
             .find(|&k| bridges[k].contains([p[0], p[1]]))
     }
+    /// For each terrain bridge, whether its bridge object lives and is not rubble
+    /// (W3DRadar::buildTerrainTexture's `workingBridge`).
+    pub fn working_bridges(&self) -> Vec<bool> {
+        let count = self.terrain.as_ref().map_or(0, |t| t.bridges().len());
+        (0..count)
+            .map(|k| {
+                self.bridge_infos
+                    .get(k)
+                    .and_then(|i| self.object(i.object))
+                    .is_some_and(|o| self.damage_state(o) != body::BodyDamage::Rubble)
+            })
+            .collect()
+    }
     /// `Bridge::Bridge(Object*)` for every landmark bridge object: TerrainLogic
     /// records the object, and `createTower` builds the Roads.ini towers on the
     /// bridge's team at the deck corners, pushed out across the bridge by each

@@ -1049,6 +1049,10 @@ pub struct View {
     pub radar_boundary: usize,
     /// The REFRESH_RADAR count the radar image was built at.
     radar_refreshes: u32,
+    /// Each terrain bridge's working state the radar image last saw, and the logic
+    /// frame of a bridge's queued refresh (`Radar::queueTerrainRefresh`).
+    pub radar_bridges: Vec<bool>,
+    radar_queued: Option<u32>,
     /// `art` changed since the renderer last uploaded it.
     pub art_dirty: bool,
     /// Templates drawn with the shared (animated) model; None draws every actor.
@@ -1122,6 +1126,8 @@ impl View {
             radar_water: [140, 140, 255],
             radar_boundary: 0,
             radar_refreshes: 0,
+            radar_bridges: vec![],
+            radar_queued: None,
             art_dirty: false,
             stock_camera: None,
             display: Default::default(),
@@ -1678,9 +1684,21 @@ impl View {
         let core = player.world.core();
         let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
         let refreshes = core.radar_refreshes();
-        if boundary == self.radar_boundary && refreshes == self.radar_refreshes {
+        // BridgeBehavior::onBodyDamageStateChange queues a refresh when a bridge
+        // turns to or from rubble; Radar::update refreshes once it is three seconds old.
+        let bridges = core.working_bridges();
+        let now = player.world.tick();
+        if bridges != self.radar_bridges {
+            self.radar_bridges = bridges;
+            self.radar_queued = Some(now);
+        }
+        let queued = self
+            .radar_queued
+            .is_some_and(|q| now.saturating_sub(q) > crate::radar::REFRESH_DELAY);
+        if boundary == self.radar_boundary && refreshes == self.radar_refreshes && !queued {
             return;
         }
+        self.radar_queued = None;
         if boundary != self.radar_boundary {
             self.camera.set_terrain(core.terrain_arc());
         }
@@ -1689,7 +1707,8 @@ impl View {
             return;
         };
         let water = core.pathfinder().map(|p| p.water());
-        match crate::radar::Radar::new(&self.map, boundary, self.radar_water, water) {
+        let bridges = crate::radar::working_bridges(core, &player.control_bar.radar_bridges);
+        match crate::radar::Radar::new(&self.map, boundary, self.radar_water, water, &bridges) {
             Ok(new) => *radar = new,
             Err(e) => eprintln!("radar terrain: {e}"),
         }

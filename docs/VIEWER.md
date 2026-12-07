@@ -725,7 +725,12 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
   defeat, for an observer, and after RADAR_FORCE_ENABLE until RADAR_REVERT_TO_NORMAL.
   RADAR_DISABLE hides the radar unless it is forced, and RADAR_ENABLE shows it
   again (`Radar::hide`). REFRESH_RADAR and a border switch rebuild the terrain image
-  using the logic's current water. Bridges and beacon pulses are not ported. Radar
+  using the logic's current water. A working bridge (its object not rubble; road
+  bridges always) is painted in its Roads.ini RadarColor at the deck's average
+  corner height, white for landmark bridges whose object names no Roads.ini bridge
+  (`radar::tests::stock_working_bridge_takes_its_radar_color`); a bridge turning to
+  or from rubble queues a refresh three seconds later (`queueTerrainRefresh`).
+  Beacon pulses are not ported. Radar
   events come from the sound triggers' call sites ([Audio](#audio)),
   including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
   BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color

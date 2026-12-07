@@ -2306,10 +2306,12 @@ fn prepare_value(
     let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
     // Water.h's default when Water.ini omits it.
     let water = player.control_bar.radar_water.unwrap_or([140, 140, 255]);
-    view.radar = radar::Radar::new(&view.map, boundary, water, None)
+    let bridges = radar::working_bridges(core, &player.control_bar.radar_bridges);
+    view.radar = radar::Radar::new(&view.map, boundary, water, None, &bridges)
         .map_err(|e| eprintln!("radar terrain: {e}"))
         .ok();
     (view.radar_water, view.radar_boundary) = (water, boundary);
+    view.radar_bridges = core.working_bridges();
     let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     let camera = player.control_bar.camera;
