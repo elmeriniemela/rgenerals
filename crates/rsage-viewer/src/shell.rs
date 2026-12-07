@@ -85,6 +85,8 @@ pub enum Request {
     Music(String),
     /// Stop every sound and the music.
     Silence,
+    /// `removeAudioEvent` of a playing event by name.
+    StopSound(String),
     /// The options menu opens: the host fills `Shell::options` with its values.
     Options,
     ApplyOptions(scene::Options),
@@ -1977,6 +1979,7 @@ impl Shell {
         self.challenge.typed = (self.challenge.typed + TELETYPE_SKIP).min(total);
         if self.leaving == Some(Next::Main) && self.handler.finished() {
             self.leaving = None;
+            self.stop_preview();
             self.enter_main(false);
         }
     }
@@ -2025,10 +2028,11 @@ impl Shell {
         let shown = self.challenge.typed.saturating_sub(before);
         self.challenge.bio[line].chars().take(shown).collect()
     }
-    /// GBM_SELECTED: a general becomes the one selection (its preview sound plays and
-    /// Play shows); Play starts its campaign; Back pops.
+    /// GBM_SELECTED: a general becomes the one selection (the last preview sound
+    /// stops and its own plays, and Play shows); Play starts its campaign; Back pops.
     fn challenge_click(&mut self, name: &str) {
         if let Some(i) = Self::general_index(name) {
+            self.stop_preview();
             let sound = self.personas[i].preview_sound.clone();
             self.sound(&sound);
             self.challenge.selected = Some(i);
@@ -2050,6 +2054,8 @@ impl Shell {
     /// ButtonPlay: setGeneralCampaign (the persona's campaign and PlayerTemplate),
     /// the challenge difficulty and a new single player game on its first map.
     fn play_challenge(&mut self) {
+        // ChallengeMenuShutdown removes the preview sound.
+        self.stop_preview();
         let Some(i) = self.challenge.selected.take() else {
             return;
         };
@@ -2057,6 +2063,13 @@ impl Shell {
         self.campaigns.set_campaign(&p.campaign);
         self.challenge_template = Some(p.template);
         self.start_campaign_game();
+    }
+    /// `removeAudioEvent(lastPreviewSound)`.
+    fn stop_preview(&mut self) {
+        if let Some(last) = self.challenge.selected {
+            let sound = self.personas[last].preview_sound.clone();
+            self.requests.push(Request::StopSound(sound));
+        }
     }
     /// ChallengeMenuShutdown: the fade reverses, then the main menu.
     fn leave_challenge(&mut self) {
@@ -5133,6 +5146,9 @@ mod tests {
         shell.release();
         assert!(shown(&shell, &format!("{CHALLENGE}ButtonPlay")));
         click(&mut shell, &format!("{CHALLENGE}ButtonPlay"));
+        // The shutdown stops the picked general's preview sound.
+        let preview = shell.personas[0].preview_sound.clone();
+        assert!(shell.requests.contains(&Request::StopSound(preview)));
         // ChallengeLoadScreen: the player's general against the first opponent.
         run(&mut shell, 1);
         assert_eq!(shell.screen, Screen::Loading);

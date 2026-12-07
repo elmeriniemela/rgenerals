@@ -3431,6 +3431,11 @@ impl<'a> Host<'a> {
                         audio.add_to(&mut audio::Event::new(&name), None);
                     }
                 }
+                shell::Request::StopSound(name) => {
+                    if let Some(audio) = &mut self.audio {
+                        audio.remove_matching(Some(&name));
+                    }
+                }
                 shell::Request::Silence => {
                     if let Some(audio) = &mut self.audio {
                         audio.reset();

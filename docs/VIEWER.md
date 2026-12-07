@@ -344,8 +344,9 @@ instead. Evidence: local integration
   difficulty and, once the transitions end, starts the campaign's first mission as a
   single player game (the map's own sides, teams and scripts, map.ini over the
   definitions, `artifacts/campaign.json`); Back returns. Online and Network draw and
-  slide but are disabled. Not ported: the mission movies (TheVideoPlayer) and the
-  Recent Save/Load Game buttons.
+  slide but are disabled. The factions' Recent Save and Load Game buttons stay
+  hidden (ZH only calls `showSelectiveButtons(SHOW_NONE)`). Not ported: the mission
+  movies (TheVideoPlayer).
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
   a difficulty pushes the challenge menu, which fades in after two frames and plays
@@ -359,9 +360,9 @@ instead. Evidence: local integration
   main menu. The score screen shows the mission's `GeneralName` opponent defeated or
   victorious over GeneralsChallengeWinLoss with GUI:ChallengeWinText or
   ChallengeLossText, the persona's remark and WinSound or LossSound, and Continue
-  plays the next opponent as the same persona. Not ported: the button reveal
-  sequence, stopping a previous preview sound, ChallengeLoadScreen's portraits and
-  movies, and the challenge honors. Evidence: local integration
+  plays the next opponent as the same persona. Picking another general, Play and
+  leaving stop the last PreviewSound. ZH's button reveal (`ChallengeButtonsIntro`)
+  is commented out, as in the original. Evidence: local integration
   `shell::tests::installed_challenge_picks_a_general_and_plays_the_ladder`.
 - **Credits** (CreditsMenu.wnd, `CreditsMenuInit`): pushed once the main drop-down has
   gone. It plays the Credits music over the CreditsScreen image and scrolls
