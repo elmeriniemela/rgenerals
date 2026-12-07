@@ -423,14 +423,26 @@ impl World {
             self.objects[j].as_ref().unwrap(),
             self.objects[k].as_ref().unwrap(),
         );
+        // A victim busy with its crusher as goal is not crushed while hijacking it or
+        // placing TNT on it.
+        if me.ai.as_ref().and_then(|a| a.goal_object()) == Some(crusher)
+            && (me
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Hijacker { .. }))
+                || self.placing_tnt(me))
+        {
+            return;
+        }
         let crushes = self
             .retained
             .move_specs
             .get(other.template)
             .and_then(|s| s.as_ref())
             .is_some_and(|s| s.crusher);
+        // Whether the crusher considers the victim an ally (not the usual direction).
         if !crushes
-            || other.actor.player == me.actor.player
+            || self.allied(other, me)
             || Self::effectively_dead(me)
             || Self::effectively_dead(other)
             || !me.modules.iter().any(|m| {
@@ -478,6 +490,10 @@ impl World {
         }
         if let Some(hit) = self.hit(j, 1_000_000.0, crate::damage_types::DamageType::Crush) {
             self.finish_hit(crusher, j, hit, "CRUSHED", emit);
+        }
+        // friend_setUndetectedDefector(FALSE): the secret is out.
+        if let Some(o) = self.objects[j].as_mut() {
+            o.defector_until = 0;
         }
     }
     /// `FlammableUpdate::onDamage` and `tryToIgnite`.

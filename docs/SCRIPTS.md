@@ -110,8 +110,8 @@ Player::getPlayerDifficulty to internal Easy/Normal/Hard; human and map players 
 global Normal. These select executeScript's easy/normal/hard flags and
 TeamPrototype's production conditions. The stock USA opening is power first on
 Easy/Medium and barracks first on Hard; an installed gameplay test checks all three.
-This is source-derived and local integration evidence. Squad chooseVictim's
-random/closest/first-member choices remain unported.
+This is source-derived and local integration evidence; the difficulty also picks
+squad victims (TEAM_ATTACK_TEAM below).
 
 A scenario naming a `difficulty` is a single-player game (GAME_SINGLE_PLAYER: a mission
 or a challenge; the shell map names none). Each object then takes its controlling
@@ -738,8 +738,10 @@ The stock maps' other script calls:
   with an AI. **TECHTREE_MODIFY_BUILDABILITY_OBJECT** overrides a template's
   Buildable status (Yes, Ignore_Prerequisites, No, Only_By_AI) for every build check.
 - **TEAM_ATTACK_TEAM and NAMED_ATTACK_TEAM** put each AI in AI_ATTACK_SQUAD against
-  the victim team's members (`AIAttackSquadState`). **CHOOSE_VICTIM_ALWAYS_USES_NORMAL**
-  makes the squad's victim choice use Normal difficulty.
+  the victim team's members (`AIAttackSquadState`). `chooseVictim` picks a random
+  live member on Easy, the closest on Normal and the first live one on Hard (a
+  player's command counts as Hard); **CHOOSE_VICTIM_ALWAYS_USES_NORMAL** makes it
+  use Normal.
   **NAMED_TRANSFER_OWNERSHIP_PLAYER** moves the unit to the player's default team
   and refreshes its upgrade modules. **NAMED_ENTER_NAMED** orders the unit, on its
   normal locomotor set, into the named container.

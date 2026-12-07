@@ -349,6 +349,13 @@ impl World {
         let completion = abilities.iter().filter_map(|a| a.completion).max();
         (!abilities.is_empty()).then_some((c, completion))
     }
+    /// `findSpecialAbilityUpdate(SPECIAL_TANKHUNTER_TNT_ATTACK)->isActive()`.
+    pub(super) fn placing_tnt(&self, o: &Object) -> bool {
+        o.abilities.iter().any(|a| {
+            matches!(&o.modules[a.slot], ModuleData::SpecialAbility { data, .. }
+                if kind_of(self.power_kind(&data.power)) == Some(Kind::Tnt))
+        })
+    }
     /// OBJECT_STATUS_IS_USING_ABILITY.
     pub(super) fn using_ability_status(o: &Object) -> bool {
         o.abilities.iter().any(|a| a.using)

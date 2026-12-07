@@ -605,9 +605,12 @@ beam is not presented.
 
 ## Crushing
 
-`SquishCollide::onCollide`: a crusher (locomotor `CrusherLevel`) of another side whose geometry
-reaches the victim's center while moving toward it kills it with DAMAGE_CRUSH. The TNT and
-hijacker exceptions and `CrushableLevel` comparison are not ported.
+`SquishCollide::onCollide`: a crusher (locomotor `CrusherLevel`) that does not consider the
+victim an ally, whose geometry reaches the victim's center while moving toward it, kills it
+with DAMAGE_CRUSH and exposes an undetected defector. A victim whose goal is the crusher is
+spared while it has a HijackerUpdate or an active TNT SpecialAbilityUpdate. Allies never
+reach it (`skirmish::a_crusader_does_not_crush_an_allied_ranger`); `canCrushOrSquish`
+compares `CrushableLevel` for crushing.
 
 `CrushDie` (civilian cars) runs only for a DAMAGE_CRUSH death: `crushLocationCheck`
 picks the uncrushed crush point (center, or front or back at half the major radius

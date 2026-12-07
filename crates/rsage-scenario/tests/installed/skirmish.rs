@@ -34,6 +34,32 @@ fn lobby_allies_share_vision_healing_and_victory() {
     }));
 }
 
+/// Source-derived SquishCollide::onCollide: a crusher does not crush what it considers
+/// an ally, even another player's infantry, as `crusader_crush` does an enemy's.
+#[test]
+fn a_crusader_does_not_crush_an_allied_ranger() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1}
+        ]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [1000.0, 1000.0, 40.0]],
+            [901, 2, "AmericaInfantryRanger", [1120.0, 932.0, 40.0]]
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [1, 1, {"type": "do_move_to", "position": [1300.0, 1000.0, 40.0]}],
+            [1, 2, {"type": "do_move_to", "position": [1120.0, 1200.0, 40.0]}]
+        ],
+        "expect": [
+            {"tick": 200, "object": 901, "see": "The allied Ranger walks on past the tracks", "dead": false, "health": 180.0}
+        ]
+    }));
+}
+
 /// Easy, Medium and Hard Army map to the original Easy/Normal/Hard script branches:
 /// Hard opens with a barracks, while Easy and Medium open with power.
 #[test]
