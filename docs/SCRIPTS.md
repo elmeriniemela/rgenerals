@@ -220,7 +220,9 @@ steps every cell out to ten cells. `doTeamBuilding` has no team timer cap and ch
 every five seconds (two for a skirmish AI). The AI always takes SkillSet1;
 SKIRMISH_BUILD_BUILDING, the base defense calls and `getAiEnemy` do nothing.
 `economy::tests::mission_ai_prepends_factories_and_skips_the_skirmish_hooks` is
-source-derived. Not ported: the build list's object script attachment and rally offset.
+source-derived. The build list's rally offset never applies in the original (`gotOffset` is
+never set). Not ported: the build list's object script (`runObjectScript` with the building
+as `<This Object>`), which no stock campaign or challenge map sets.
 
 ## Economy production lifecycle
 
