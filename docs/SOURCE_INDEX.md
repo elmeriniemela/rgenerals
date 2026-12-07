@@ -43,6 +43,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Drones | SlavedUpdate, AIUpdate, TurretAI | sim/objects/slaved, scenario/factory | [UPGRADES](UPGRADES.md#drones) |
 | Upgrades, veterancy | Upgrade, UpgradeModule, MaxHealthUpgrade, ExperienceScalarUpgrade, ExperienceTracker | sim/upgrade, veterancy, objects/upgrade, objects/veterancy | [UPGRADES](UPGRADES.md) |
 | Skirmish start, players | PlayerTemplate, Player, GameLogic (`startNewGame`) | sim/players, objects/start, scenario/players | [OBJECTS](OBJECTS.md#skirmish-start) |
+| Avalanches | TensileFormationUpdate, ActiveBody (`setDamageState`) | objects/tensile | [OBJECTS](OBJECTS.md#avalanches) |
 | Aircraft carriers | FlightDeckBehavior, JetAIUpdate (deck taxi, landing strip), PhysicsBehavior and Locomotor (DECK_HEIGHT_OFFSET) | objects/flight_deck, ai/jet, production | [AIRCRAFT](AIRCRAFT.md#aircraft-carriers) |
 | Railed transports | RailedTransportAIUpdate, RailedTransportDockUpdate, RailedTransportContain, DockUpdate, AIGroup (`groupExecuteRailedTransport`), ActionManager (`canDockAt`) | objects/railed, supply, ai/dock, objects/contain | [TRANSPORT](TRANSPORT.md#railed-transports) |
 | Checkpoint gates | CheckpointUpdate, AI (`findClosestEnemy`, `findClosestAlly`) | objects/checkpoint | [OBJECTS](OBJECTS.md#checkpoints) |

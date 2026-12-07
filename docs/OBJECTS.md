@@ -507,7 +507,26 @@ its SlowDeathBehavior sinks and removes it). The tilt is simulated but drawn yaw
 object's facing is closer, and leaves the pathfinder at once, before it moves.
 Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ReorientToppledRubble`, the FX,
 sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
-`NeutronMissileSlowDeathUpdate`, `TensileFormationUpdate`).
+`NeutronMissileSlowDeathUpdate`); avalanches topple shrubs as below.
+
+## Avalanches
+
+`TensileFormationUpdate` (the avalanche chunks) holds each chunk as a pathfinding wall.
+At its first update it links to formation members within 1000: walking them in partition
+order, each one closer than any before pushes the four-link list, which keeps the last
+four. It then turns to a random orientation. Until the chunk is DAMAGED or worse
+it sleeps 30 frames; then it starts sliding, leaves the pathfinder and plays CrackSound.
+Each sliding frame adds the ground normal's XY times 0.3 plus the steepness to its
+inertia, then applies friction 0.95. The chunk moves by the inertia onto the ground,
+topples the closest object within its radius when that is a shrub (no bounce), and is
+pulled 7% toward each living link's offset, never rising above its last elevation.
+Every 30th frame sets the members within 100 and its links DAMAGED
+(`ActiveBody::setDamageState`, one below the threshold), which starts them too. Its
+FireWeaponWhenDamagedBehavior AvalancheWeapon fires while it is damaged. After 300
+frames it turns to rubble (effectively dead) and becomes a wall again. POST_COLLAPSE,
+MOVING (the first 200 frames) and FREEFALL (a drop over 0.2 in the first 100) drive the
+mist. Evidence: synthetic
+`tensile::tests::damaged_chunk_slides_downhill_and_dislodges_its_formation`.
 
 ## Collapsing and toppling structures
 

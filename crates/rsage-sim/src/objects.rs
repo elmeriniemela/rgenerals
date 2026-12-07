@@ -36,6 +36,7 @@ pub mod hack;
 mod heal;
 pub mod hijack;
 pub mod railed;
+pub mod tensile;
 pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 pub mod academy;
@@ -376,6 +377,12 @@ pub enum ModuleData {
     FireWeaponWhenDamaged {
         tag: String,
         data: Box<damage_weapon::Data>,
+    },
+    /// TensileFormationUpdate: an avalanche chunk (`Enabled`; CrackSound is the
+    /// client's).
+    TensileFormation {
+        tag: String,
+        enabled: bool,
     },
     /// FloatUpdate: with `Enabled` (or an OCL's FLOATING disposition) the object
     /// sits on the water surface; the client sway is the viewer's.
@@ -896,6 +903,7 @@ impl ModuleData {
             | Self::Bridge { tag, .. }
             | Self::BridgeTower { tag }
             | Self::FireWeaponWhenDamaged { tag, .. }
+            | Self::TensileFormation { tag, .. }
             | Self::LeafletDrop { tag, .. }
             | Self::HeightDie { tag, .. }
             | Self::SpectreDeployment { tag, .. }
@@ -1998,6 +2006,9 @@ pub struct Object {
     /// FloatUpdate::m_enabled (None: the module data's).
     #[serde(default)]
     float_enabled: Option<bool>,
+    /// TensileFormationUpdate's state.
+    #[serde(default)]
+    tensile: tensile::State,
     /// RailroadBehavior's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rail: Option<Box<railroad::State>>,
@@ -4180,6 +4191,7 @@ impl World {
             ocl_started: 0,
             ocl_faction: None,
             float_enabled: None,
+            tensile: Default::default(),
             stealthed: false,
             repulsor: false,
             stealth_allowed: 0,
@@ -7653,6 +7665,7 @@ impl World {
                     }
                 }
                 ModuleData::Float { .. } => self.update_float(index),
+                ModuleData::TensileFormation { .. } => self.update_tensile(index),
                 ModuleData::Railroad { .. } => self.update_railroad(index),
                 ModuleData::Bridge { .. } => self.update_landmark(index),
                 ModuleData::FireWeaponWhenDamaged { .. } => self.update_damage_weapon(index, slot),
@@ -10929,6 +10942,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Lifetime { .. }
         | ModuleData::Deletion { .. }
         | ModuleData::Float { .. }
+        | ModuleData::TensileFormation { .. }
         | ModuleData::Railroad { .. }
         | ModuleData::Bridge { .. }
         | ModuleData::FireWeaponWhenDamaged { .. }

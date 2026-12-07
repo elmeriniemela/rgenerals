@@ -198,6 +198,7 @@ impl World {
         if o.conditions.launch_door_open {
             flags.push("DOOR_1_OPENING");
         }
+        flags.extend(Self::tensile_flags(o));
         // FlightDeckBehavior's catapult ramps.
         flags.extend(self.deck_flags(id));
         if let Some(flag) = o

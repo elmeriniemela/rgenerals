@@ -1424,6 +1424,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }),
                 }
             }
+            "TensileFormationUpdate" => ModuleData::TensileFormation {
+                tag,
+                enabled: boolean(fields, "Enabled", false),
+            },
             "FloatUpdate" => ModuleData::Float {
                 tag,
                 enabled: boolean(fields, "Enabled", false),

@@ -1496,6 +1496,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::CrushDie { .. } => ("CrushDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::Float { .. } => ("FloatUpdate", true),
+                ModuleData::TensileFormation { .. } => ("TensileFormationUpdate", true),
                 ModuleData::Railroad { .. } => ("RailroadBehavior", true),
                 ModuleData::Bridge { .. } => ("BridgeBehavior", true),
                 ModuleData::BridgeTower { .. } => ("BridgeTowerBehavior", true),
