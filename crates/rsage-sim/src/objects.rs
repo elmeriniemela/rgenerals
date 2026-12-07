@@ -30,6 +30,7 @@ pub mod death;
 pub mod demo_trap;
 pub mod deploy;
 mod deposit;
+pub mod flight_deck;
 mod group;
 pub mod hack;
 mod heal;
@@ -243,6 +244,9 @@ pub enum ModuleData {
         /// RailedTransportAIUpdate `PathPrefixName`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         railed: Option<String>,
+        /// FlightDeckBehavior: the carrier's AI only passes orders to its aircraft.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        flight_deck: bool,
     },
     SlowDeath {
         tag: String,
@@ -1876,6 +1880,14 @@ pub struct Object {
     /// RailedTransportAIUpdate's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     railed: Option<Box<railed::RailedAi>>,
+    /// OBJECT_STATUS_DECK_HEIGHT_OFFSET, OBJECT_STATUS_REASSIGN_PARKING and
+    /// OBJECT_STATUS_NO_ATTACK.
+    #[serde(default)]
+    on_deck: bool,
+    #[serde(default)]
+    reassign_parking: bool,
+    #[serde(default)]
+    no_attack: bool,
     unselectable: bool,
     /// `m_isSelectable`.
     selectable: bool,
@@ -2138,6 +2150,8 @@ pub(super) enum JetCommand {
     GetRepaired(u32),
     /// AICMD_GUARD_RETALIATE: the aggressor and the position to guard.
     GuardRetaliate(u32, [f32; 3]),
+    /// AICMD_ATTACKMOVE_TO_POSITION.
+    AttackMove([f32; 3]),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -3442,10 +3456,34 @@ impl ai::World for View<'_> {
                 .is_some_and(|s| s.completed.contains(upgrade))
         })
     }
-    fn runway_available(&self, id: u32, _landing: bool) -> bool {
-        self.0
-            .parking_airfield(self.producer(id))
-            .is_some_and(|p| self.0.runway_available(p, id))
+    fn runway_available(&self, id: u32, landing: bool) -> bool {
+        self.0.parking_airfield(self.producer(id)).is_some_and(|p| {
+            if self.0.deck_spec(p).is_some() {
+                self.0.deck_runway_available(p, id, landing)
+            } else {
+                self.0.runway_available(p, id)
+            }
+        })
+    }
+    fn on_deck(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| o.on_deck)
+    }
+    fn reassign_parking(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| o.reassign_parking)
+    }
+    fn deck_taxi(&self, id: u32) -> Option<Vec<[f32; 3]>> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        self.0.deck_taxi(producer, id)
+    }
+    fn deck_creation(&self, id: u32) -> Option<Vec<[f32; 3]>> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        self.0.deck_creation(producer, id)
+    }
+    fn deck_best_parking(&self, id: u32) -> Option<([f32; 3], bool)> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        self.0.deck_spec(producer)?;
+        let (pos, swap) = self.0.deck_best(producer, id)?;
+        Some((pos, swap.is_some()))
     }
     fn runway_takeoff_waiter(&self, id: u32) -> Option<u32> {
         let producer = self.0.parking_airfield(self.producer(id))?;
@@ -3903,6 +3941,12 @@ impl World {
                 {
                     module.set_railed();
                 }
+                if let ModuleData::AiUpdate {
+                    flight_deck: true, ..
+                } = spec.data
+                {
+                    module.set_deck();
+                }
                 if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
                     module.set_jet(j, helipad);
@@ -4078,6 +4122,9 @@ impl World {
             booby_trapped: false,
             hole: None,
             checkpoint: None,
+            on_deck: false,
+            reassign_parking: false,
+            no_attack: false,
             railed: specs.iter().find_map(|m| match &m.data {
                 ModuleData::AiUpdate {
                     railed: Some(prefix),
@@ -5505,6 +5552,7 @@ impl World {
             JetCommand::AppendWaypoint(position) => {
                 self.append_waypoint_order(id, position, source)
             }
+            JetCommand::AttackMove(position) => self.attack_move_order(id, position, source),
             JetCommand::Idle => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {
@@ -5571,6 +5619,31 @@ impl World {
                 });
             }
         }
+    }
+    /// aiAttackMoveToPosition for one unit.
+    pub(super) fn attack_move_order(&mut self, id: u32, position: [f32; 3], source: CommandSource) {
+        let Some(o) = self.object(id) else { return };
+        let mobile = self.is_mobile(o);
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.attack_move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                position,
+                mobile,
+                forbid_player_commands,
+                source,
+            )
+        });
     }
     /// aiFollowPathAppend for one unit (a held MSG_ADD_WAYPOINT).
     pub(super) fn append_waypoint_order(
@@ -5805,6 +5878,7 @@ impl World {
         let index = self.index(id).expect("locomotor object");
         let mover = self.mover(index);
         let damaged = self.movement_damaged(id);
+        let deck_offset = self.deck_ground_offset(id);
         let Some(loco) = self.locomotors.get_mut(&id) else {
             return false;
         };
@@ -5882,6 +5956,7 @@ impl World {
                         blocked,
                         stunned: false,
                         no_slow_down,
+                        deck_offset,
                     },
                     |p| {
                         mover.is_none_or(|m| {
@@ -7380,67 +7455,76 @@ impl World {
                     wander,
                     deliver,
                     ref railed,
+                    flight_deck,
                     ..
                 } => {
-                    let deploy = deploy.clone();
-                    let railed = railed.is_some();
-                    let id = self.objects[index].as_ref().unwrap().actor.id;
-                    if railed {
-                        self.railed_ai_load(id);
-                    }
-                    // DeliverPayloadAIUpdate::update: the delivery machine and the dive
-                    // run before AIUpdateInterface::update.
-                    if deliver {
-                        self.update_delivery(id, &mut emit);
-                    }
-                    if wander {
-                        self.wander(index);
-                    }
-                    if let Some(ratio) = assault {
-                        self.update_assault(index, ratio);
-                    }
-                    // DeployStyleAIUpdate::update runs before the AI update.
-                    if let Some(d) = &deploy {
-                        self.update_deploy(index, d);
-                    }
-                    let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
-                    // RailedTransportAIUpdate::update never sleeps either.
-                    if railed {
-                        self.railed_ai_update(id);
-                    }
-                    // JetAIUpdate::update: "for now, must not sleep".
-                    // AssaultTransportAIUpdate, DeployStyleAIUpdate, WanderAIUpdate and
-                    // DeliverPayloadAIUpdate never sleep either.
-                    let sleep = if jet.is_some()
-                        || assault.is_some()
-                        || deploy.is_some()
-                        || wander
-                        || deliver
-                        || railed
-                    {
+                    // FlightDeckBehavior::update replaces AIUpdateInterface::update
+                    // and never sleeps.
+                    if flight_deck {
+                        let id = self.objects[index].as_ref().unwrap().actor.id;
+                        self.update_deck(id);
                         SLEEP_NONE
                     } else {
-                        sleep
-                    };
-                    if let Some(bored) = dozer_bored_frames {
-                        // WorkerAIUpdate runs its dozer machine only in AS_DOZER.
-                        if !self.objects[index]
-                            .as_ref()
-                            .unwrap()
-                            .ai
-                            .as_ref()
-                            .is_some_and(|ai| ai.truck().is_some_and(|t| t.acting_as_truck))
-                        {
-                            self.update_construction(index);
-                            self.update_dozer_idle(
-                                index,
-                                bored,
-                                dozer.map_or(0.0, |d| d.bored_range),
-                            );
+                        let deploy = deploy.clone();
+                        let railed = railed.is_some();
+                        let id = self.objects[index].as_ref().unwrap().actor.id;
+                        if railed {
+                            self.railed_ai_load(id);
                         }
-                        SLEEP_NONE
-                    } else {
-                        sleep
+                        // DeliverPayloadAIUpdate::update: the delivery machine and the dive
+                        // run before AIUpdateInterface::update.
+                        if deliver {
+                            self.update_delivery(id, &mut emit);
+                        }
+                        if wander {
+                            self.wander(index);
+                        }
+                        if let Some(ratio) = assault {
+                            self.update_assault(index, ratio);
+                        }
+                        // DeployStyleAIUpdate::update runs before the AI update.
+                        if let Some(d) = &deploy {
+                            self.update_deploy(index, d);
+                        }
+                        let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
+                        // RailedTransportAIUpdate::update never sleeps either.
+                        if railed {
+                            self.railed_ai_update(id);
+                        }
+                        // JetAIUpdate::update: "for now, must not sleep".
+                        // AssaultTransportAIUpdate, DeployStyleAIUpdate, WanderAIUpdate and
+                        // DeliverPayloadAIUpdate never sleep either.
+                        let sleep = if jet.is_some()
+                            || assault.is_some()
+                            || deploy.is_some()
+                            || wander
+                            || deliver
+                            || railed
+                        {
+                            SLEEP_NONE
+                        } else {
+                            sleep
+                        };
+                        if let Some(bored) = dozer_bored_frames {
+                            // WorkerAIUpdate runs its dozer machine only in AS_DOZER.
+                            if !self.objects[index]
+                                .as_ref()
+                                .unwrap()
+                                .ai
+                                .as_ref()
+                                .is_some_and(|ai| ai.truck().is_some_and(|t| t.acting_as_truck))
+                            {
+                                self.update_construction(index);
+                                self.update_dozer_idle(
+                                    index,
+                                    bored,
+                                    dozer.map_or(0.0, |d| d.bored_range),
+                                );
+                            }
+                            SLEEP_NONE
+                        } else {
+                            sleep
+                        }
                     }
                 }
                 ModuleData::SlowDeath { ref data, .. } => {
@@ -7839,9 +7923,14 @@ impl World {
         };
         if let Some(l) = self.locomotors.get(&id) {
             inputs.stick_to_ground = l.definition().stick_to_ground;
-            inputs.friction_when_airborne = l.definition().airborne_friction;
+            // applyFrictionalForces: a jet taxiing on a carrier deck brakes as if
+            // grounded.
+            inputs.friction_when_airborne = l.definition().airborne_friction
+                || (o.on_deck && o.ai.is_some() && o.loco_set == LOCOMOTORSET_TAXIING);
             inputs.braking = self.physics[&id].1.locomotor_braking();
         }
+        // The deck's height lifts the ground of the jets parked on it.
+        let deck = self.deck_ground_offset(id);
         // PhysicsBehavior's ground is getLayerHeight on the object's layer.
         let layer = self
             .mover(index)
@@ -7857,7 +7946,7 @@ impl World {
             inputs,
             |x, y| {
                 terrain.sample(x, y).expect("finite core position");
-                terrain.layer_height(x, y, layer)
+                terrain.layer_height(x, y, layer) + deck
             },
         );
         if in_freefall && self.physics[&id].1.snapshot().was_airborne {
@@ -7954,16 +8043,18 @@ impl World {
         if let Some(jet) = self.objects[index].as_ref().unwrap().jet {
             let o = self.objects[index].as_ref().unwrap();
             let id = o.actor.id;
-            // The drawable's instance matrix lifts a jet on the ground, or in any jet
-            // state, to MinHeight above the terrain (no landing-deck offset: carriers
-            // are not ported).
-            let min_height = self.jet_data(index).map_or(0.0, |d| d.min_height);
+            // The drawable's instance matrix lifts a jet on the ground, in any jet
+            // state or on a carrier deck, to MinHeight plus its airfield's landing
+            // deck offset above the terrain.
+            let min_height =
+                self.jet_data(index).map_or(0.0, |d| d.min_height) + self.carrier_deck_height(id);
+            let on_deck = o.on_deck;
             let in_jet_state = o.ai.as_ref().and_then(|a| a.state()).is_some_and(|s| {
                 (ai::jet::TAXI_FROM_HANGAR..=ai::jet::CIRCLING_DEAD_AIRFIELD).contains(&s)
             });
             let above = self.height_above_terrain(o);
             let above_terrain = above > 0.0;
-            let lift = if in_jet_state || !above_terrain || !jet.allow_air_loco {
+            let lift = if in_jet_state || !above_terrain || !jet.allow_air_loco || on_deck {
                 let ht = if above_terrain { above } else { 0.0 };
                 if ht < min_height {
                     min_height - ht
@@ -8209,7 +8300,10 @@ impl World {
             let status = self.death_status(id);
             match module {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
-                ModuleData::ParkingPlace { .. } => self.kill_all_parked_units(id),
+                ModuleData::ParkingPlace { .. }
+                | ModuleData::AiUpdate {
+                    flight_deck: true, ..
+                } => self.kill_all_parked_units(id),
                 ModuleData::LeafletDrop { .. } => self.leaflet_disable_attack(index),
                 ModuleData::NeutronBlast { data, .. } => self.neutron_blast(index, &data),
                 ModuleData::HelixPortable { .. } => {
@@ -8411,12 +8505,14 @@ impl World {
                     handled = true;
                 }
                 // JetSlowDeathBehavior::onDie: a jet not significantly above the
-                // ground blows up at once, applicable or not (no carrier deck).
+                // ground, or on a carrier deck, blows up at once, applicable or not.
                 ModuleData::SlowDeath { data, .. }
                     if data.jet.is_some()
-                        && !self
-                            .significantly_above_terrain(self.objects[index].as_ref().unwrap()) =>
+                        && (!self.significantly_above_terrain(
+                            self.objects[index].as_ref().unwrap(),
+                        ) || self.objects[index].as_ref().unwrap().on_deck) =>
                 {
+                    self.objects[index].as_mut().unwrap().on_deck = false;
                     if let Some(ocl) = &data.jet.as_ref().unwrap().ocl_on_ground {
                         self.create_ocl(ocl, id);
                     }
@@ -9208,6 +9304,9 @@ impl World {
         if effects.railed_evacuate {
             self.railed_evacuate(id);
         }
+        if let Some(order) = effects.deck_order {
+            self.deck_command(id, order);
+        }
         if let Some(waypoint) = effects.team_waypoint {
             self.set_team_waypoint(id, waypoint);
         }
@@ -9339,6 +9438,12 @@ impl World {
             if effects.release_runway {
                 self.release_runway(producer, id);
             }
+            if effects.deck_promote {
+                self.deck_promote(producer, id);
+            }
+        }
+        if effects.clear_reassign {
+            self.objects[index].as_mut().unwrap().reassign_parking = false;
         }
         if let Some(on) = effects.ultra_accurate
             && let Some(loco) = self.locomotors.get_mut(&id)

@@ -178,10 +178,38 @@ impl<W: World> Bound<'_, '_, W> {
             return sm::SUCCESS; // no airfield? just skip this step.
         };
         let producer = self.world.producer(id);
+        let deck = self.world.on_deck(id);
+        let deck_points = if !deck {
+            None
+        } else if from_parking {
+            // A carrier's runway start, unless the space is already at it.
+            Some(if info.runway_start == info.runway_prep {
+                vec![]
+            } else {
+                vec![info.runway_start]
+            })
+        } else if self.world.reassign_parking(id) {
+            // Reassigned by FlightDeckBehavior::update: straight to the new space.
+            self.effects.clear_reassign = true;
+            Some(vec![info.runway_prep])
+        } else {
+            // The creation bones after the first (where the jet was made), then the
+            // space.
+            let Some(mut points) = self.world.deck_creation(id) else {
+                return sm::FAILURE;
+            };
+            if !points.is_empty() {
+                points.remove(0);
+            }
+            points.push(info.runway_prep);
+            Some(points)
+        };
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
-        let path = if from_parking {
+        let path = if let Some(points) = deck_points {
+            Path::preset(c.position, &points)
+        } else if from_parking {
             // FROM_PARKING: (the intermediate point,) the runway prep and start.
             let orient = rsage_compat::numeric::atan2(
                 info.runway_prep[1] - info.parking_space[1],
@@ -244,23 +272,35 @@ impl<W: World> Bound<'_, '_, W> {
                 set.works_when_dead,
             );
         }
-        let orient = rsage_compat::numeric::atan2(
-            info.runway_prep[1] - info.parking_space[1],
-            info.runway_prep[0] - info.parking_space[0],
-        );
-        let mut points = vec![info.runway_prep];
-        if crate::locomotor::normalize(orient - info.parking_orientation).abs()
-            > std::f32::consts::PI / 128.0
-            && let Some([x, y]) = intersect_infinite_lines(
-                [info.parking_space[0], info.parking_space[1]],
-                info.parking_orientation,
-                [info.runway_prep[0], info.runway_prep[1]],
-                info.parking_orientation + std::f32::consts::PI / 2.0,
-            )
-        {
-            points.push([x, y, (info.parking_space[2] + info.runway_prep[2]) * 0.5]);
-        }
-        points.push(info.parking_space);
+        let points = if self.world.on_deck(id) {
+            // A carrier: its taxi bones, then the best space forward so the jet
+            // does not stop at its first assignment.
+            let mut points = self.world.deck_taxi(id).unwrap_or_default();
+            if let Some((pos, promoted)) = self.world.deck_best_parking(id) {
+                self.effects.deck_promote = promoted;
+                points.push(pos);
+            }
+            points
+        } else {
+            let orient = rsage_compat::numeric::atan2(
+                info.runway_prep[1] - info.parking_space[1],
+                info.runway_prep[0] - info.parking_space[0],
+            );
+            let mut points = vec![info.runway_prep];
+            if crate::locomotor::normalize(orient - info.parking_orientation).abs()
+                > std::f32::consts::PI / 128.0
+                && let Some([x, y]) = intersect_infinite_lines(
+                    [info.parking_space[0], info.parking_space[1]],
+                    info.parking_orientation,
+                    [info.runway_prep[0], info.runway_prep[1]],
+                    info.parking_orientation + std::f32::consts::PI / 2.0,
+                )
+            {
+                points.push([x, y, (info.parking_space[2] + info.runway_prep[2]) * 0.5]);
+            }
+            points.push(info.parking_space);
+            points
+        };
         let path = Path::preset(c.position, &points);
         self.effects.ultra_accurate = Some(true);
         m.mover.ignored_obstacle = producer;
@@ -409,7 +449,13 @@ impl<W: World> Bound<'_, '_, W> {
         let Some(info) = self.world.parking_info(self.id) else {
             return sm::SUCCESS;
         };
-        let path = vec![info.runway_approach, info.runway_end, info.runway_start];
+        // A carrier lands on its separate strip; an airfield's landing strip is its
+        // runway in reverse.
+        let path = vec![
+            info.runway_approach,
+            info.runway_landing_start,
+            info.runway_landing_end,
+        ];
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
@@ -445,13 +491,23 @@ impl<W: World> Bound<'_, '_, W> {
     }
     /// JetOrHeliTaxiState::update (the base parking behavior never finds a better
     /// space).
-    pub(super) fn jet_taxi_update(&mut self) -> i32 {
+    pub(super) fn jet_taxi_update(&mut self, to_parking: bool) -> i32 {
         if self.world.effectively_dead(self.id) {
             return sm::FAILURE;
         }
+        // TO_PARKING and FROM_HANGAR keep moving up to a better deck space.
+        let best = if to_parking {
+            self.world.deck_best_parking(self.id)
+        } else {
+            None
+        };
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
+        if let Some((pos, true)) = best {
+            self.effects.deck_promote = true;
+            m.append_goal(pos);
+        }
         let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
         let code = m.update_out_of_the_way(&mut st, c);
         self.jet().taxi_move = st;
@@ -503,7 +559,13 @@ impl<W: World> Bound<'_, '_, W> {
             .ctx
             .as_deref()
             .map_or(info.parking_space[2], |c| c.position[2]);
-        self.effects.park_at = Some([info.parking_space[0], info.parking_space[1], z]);
+        // A carrier space parks at its prep bone.
+        let at = if self.world.on_deck(self.id) {
+            info.runway_prep
+        } else {
+            info.parking_space
+        };
+        self.effects.park_at = Some([at[0], at[1], z]);
         if let Some(m) = self.motion.as_deref_mut() {
             m.set_goal_orientation(info.parking_orientation);
         }
@@ -587,6 +649,27 @@ impl<W: World> Bound<'_, '_, W> {
         self.effects.reserve_runway = Some(false);
         if granted {
             return sm::SUCCESS;
+        }
+        // A carrier's takeoff waits for the front of its queue: move up whenever a
+        // better space frees.
+        if self.world.on_deck(self.id)
+            && let Some((_, true)) = self.world.deck_best_parking(self.id)
+        {
+            self.effects.deck_promote = true;
+            self.jet().taxi = true;
+            self.effects.jet_air_loco = Some(false);
+            if let Some(set) = self.world.locomotor_set(self.id, true)
+                && let Some(m) = self.motion.as_deref_mut()
+            {
+                m.set_locomotor(
+                    set.surfaces,
+                    set.downhill_only,
+                    set.close_enough,
+                    set.max_speed,
+                    set.works_when_dead,
+                );
+            }
+            self.effects.ultra_accurate = Some(true);
         }
         // can't get a runway? gotta wait.
         if let Some(m) = self.motion.as_deref_mut() {
@@ -707,7 +790,7 @@ impl<W: World> Bound<'_, '_, W> {
         };
         let mut end = info.runway_end;
         end[2] = info.runway_approach[2];
-        let path = vec![end, info.runway_approach];
+        let path = vec![end, info.runway_exit];
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };

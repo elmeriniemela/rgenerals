@@ -740,8 +740,12 @@ impl World {
             return false;
         }
         // An airborne aircraft may land at its own player's airfield where it holds a
-        // space, or (runway aircraft) finds a free one (carrier decks not ported).
+        // space, or (runway aircraft) finds a free one. One assigned to a carrier deck
+        // may not while its world height is at most the deck height.
         if ot.is_kind_of("AIRCRAFT") && tt.is_kind_of("FS_AIRFIELD") {
+            if o.on_deck && self.carrier_deck_height(id) >= o.position[2] {
+                return false;
+            }
             return self.height_above_terrain(o) > 0.0
                 && o.actor.player == t.actor.player
                 && self.parking_airfield(target).is_some()

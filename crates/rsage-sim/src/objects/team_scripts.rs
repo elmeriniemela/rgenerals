@@ -2850,6 +2850,7 @@ mod tests {
                 deliver: false,
                 script_delivery: None,
                 railed: None,
+                flight_deck: false,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

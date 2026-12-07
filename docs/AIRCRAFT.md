@@ -65,8 +65,9 @@ JetAIStateMachine states.
 
 `aircraft::raptor_takeoff` covers two Raptors filling spaces 1 and 2. Each JetAIUpdate
 update lifts the drawable (`setInstanceMatrix`) to MinHeight above the terrain while the
-jet is in a JetAIUpdate state, on the ground or without air locomotion, so parked and
-taxiing jets sit on the tarmac; the landing-deck offset (carriers) is not ported. Weapons with
+jet is in a JetAIUpdate state, on the ground, without air locomotion or on a carrier deck,
+so parked and taxiing jets sit on the tarmac; the airfield's landing-deck offset is
+added to MinHeight. Weapons with
 `AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
 
 ## Runway jets: takeoff and flight
@@ -149,6 +150,33 @@ of the helicopter landing spot.
 Evidence: `aircraft::raptor_rehomes_after_losing_its_airfield`,
 `raptor_without_an_airfield_circles_until_destroyed`, `parked_raptor_dies_with_its_airfield`.
 
+## Aircraft carriers
+
+`FlightDeckBehavior` replaces the carrier's AIUpdateInterface and parking place. Its
+bones come from the default model's pristine transforms; spaces are sorted runway 1
+space 1, runway 2 space 1, runway 1 space 2, and so on.
+
+| Step | Source | Rust |
+|---|---|---|
+| Payload | `buildInfo`: one PayloadTemplate aircraft per space at its bone, owned by the carrier's player, produced by it and marked DECK_HEIGHT_OFFSET | `deck_build_payload` |
+| Deck height | DECK_HEIGHT_OFFSET raises the jet's physics ground and the locomotor's airborne test by LandingDeckHeightOffset; friction applies while taxiing; the instance lift also applies on the deck; a deck jet dies its ground death even aloft; it cannot enter an airfield at or below the deck height | `deck_ground_offset`, `update_physics`, `run_locomotor`, `on_die`, `can_enter` |
+| PPInfo | `calcPPInfo`: the space is both prep and parking spot; the takeoff exit and landing approach lie 0.75 of each strip beyond it at ApproachHeight plus the deck height; the runway holder starts at its space | `deck_pp_info` |
+| Runways | `reserveRunway`: takeoff only from a front space, landing from any space of the runway | `deck_reserve_runway`, `deck_runway_available` |
+| Taxi | `JetOrHeliTaxiState` on a deck: from the hangar along the creation bones after the first (or straight to the new space when reassigned), to takeoff only if the runway start differs, after landing along the taxi bones to the best space; TO_PARKING and FROM_HANGAR keep appending a better space; a jet awaiting takeoff moves up when it can | `jet_taxi_enter`, `jet_taxi_to_parking_enter`, `jet_taxi_update`, `jet_await_runway_update` |
+| Best space | `calcBestParkingAssignment`: the first free space ahead on the jet's runway without a parked jet in between; the check purges pending landings of jets ahead that cannot give up their space | `deck_best`, `deck_promote` |
+| Cleanup | Every ParkingCleanupPeriod, one idle or reloading plane per runway moves up into the free space ahead (REASSIGN_PARKING, taxi from the hangar), then HumanFollowPeriod until the next | `update_deck` |
+| Replacement | An empty space queues a free PayloadTemplate (one at a time, ReplacementDelay plus DockAnimationDelay apart); it appears at the runway's first creation bone and taxis to the first empty space | `queue_unit_for_free`, `exit_deck` |
+| Orders | `aiDoCommand`: a player or script attack, force attack, attack position, attack-move, guard position or stop becomes the designated order; it goes to every jet able to give up its space, through `JetAIUpdate::aiDoCommand` (a parked jet takes off first); the carrier never acts. A forced attack is replayed after takeoff unforced | `Ai::command`, `deck_command`, `deck_order_plane` |
+| Launch | Each runway's front jet, in position with a takeoff order, raises the ramp (DOOR_2/3 OPENING), launches after LaunchRampDelay and lowers it after LowerRampDelay; LaunchWaveDelay between waves; a lost attack target clears the order | `update_deck`, `deck_flags` |
+| No aircraft | NO_ATTACK while the deck is empty | `is_able_to_attack` |
+| Death | `killAllParkedUnits` (the carrier is immortal in stock data) | `kill_all_parked_units` |
+
+Evidence: synthetic `flight_deck::tests::deck_builds_its_payload_and_serves_the_carrier_runways`,
+`deck_promotes_a_jet_into_a_freed_space_ahead` and
+`carrier_commands_designate_its_aircraft_order`; local integration: USA02's scripted
+carrier launches, strikes, lands and parks its Raptors. Not ported: `defectAllParkedUnits`
+on capture and the catapult steam particle systems.
+
 ## Shot down
 
 The Patriot's anti-air slot fires at hovering helicopters through the same per-slot
@@ -219,7 +247,7 @@ shrubbery crashes as if it had hit the ground (`hitATree`);
 
 ## Not ported
 
-Aircraft carriers (`FlightDeckBehavior`, the only `calcBestParkingAssignment`), lockon; in
+Lockon; in
 the death spiral the blade bone position (blade debris start at the copter), bridge
 layers, the smoke trail, FX lists and sounds. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn

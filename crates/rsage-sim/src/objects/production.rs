@@ -196,6 +196,35 @@ impl World {
                 exit_door,
             });
     }
+    /// ProductionUpdate::queueCreateUnit called by a module (FlightDeckBehavior's
+    /// replacements): no cost and no build checks; requestUniqueUnitID numbers it.
+    pub(super) fn queue_unit_for_free(&mut self, producer: u32, template: usize) -> bool {
+        let exit_door = self.reserve_door_for_exit(producer, template);
+        let Some(q) = self
+            .production
+            .as_mut()
+            .and_then(|s| s.queues.get_mut(&producer))
+        else {
+            return false;
+        };
+        let id = q
+            .entries
+            .iter()
+            .map(|e| e.id.wrapping_add(1))
+            .max()
+            .unwrap_or(1);
+        q.entries.push(Entry {
+            id,
+            template,
+            percent: 0.0,
+            frames: 0,
+            total: 1,
+            produced: 0,
+            upgrade: None,
+            exit_door,
+        });
+        true
+    }
     /// MSG_CANCEL_UNIT_CREATE: the first entry with the ID is refunded and removed.
     pub(super) fn cancel_unit(&mut self, player: u32, producer: u32, production_id: u32) {
         let Some(o) = self.object(producer) else {
@@ -511,7 +540,11 @@ impl World {
                 self.exit_helipad(producer, template, bone, rotation);
                 return None;
             }
-            self.exit_parking(producer, template, door);
+            if p.deck.is_some() {
+                self.exit_deck(producer, template);
+            } else {
+                self.exit_parking(producer, template, door);
+            }
             return None;
         }
         let o = self.object(producer).unwrap();
@@ -689,17 +722,40 @@ impl World {
         if let Some(p) = system.parking.get_mut(&producer) {
             p.healing.retain(|id| !dead_healees.contains(id));
         }
+        let mut built = false;
         if let std::collections::btree_map::Entry::Vacant(e) = system.parking.entry(producer) {
             if building {
                 return None;
             }
+            // FlightDeckBehavior::buildInfo: deck spaces and runways, then the payload.
+            let (spaces, runways) = match &spec.deck {
+                Some(d) => (d.spaces.len(), d.runways.len()),
+                None => (spec.spaces.len(), spec.runways.len()),
+            };
             e.insert(prod::Parking {
-                spaces: vec![(0, false); spec.spaces.len()],
-                runways: vec![(0, 0, false); spec.runways.len()],
+                spaces: vec![(0, false); spaces],
+                runways: vec![(0, 0, false); runways],
                 healing: vec![],
                 next_heal_frame: u32::MAX,
+                deck: spec.deck.as_ref().map(|_| {
+                    Box::new(prod::Deck {
+                        started_production: u32::MAX,
+                        next_launch_wave: vec![0; runways],
+                        ramp_up_frame: vec![0; runways],
+                        catapult_frame: vec![0; runways],
+                        lower_ramp_frame: vec![0; runways],
+                        ramp_up: vec![false; runways],
+                        ramp_door: vec![None; runways],
+                        ..Default::default()
+                    })
+                }),
             });
+            built = spec.deck.is_some();
         }
+        if built {
+            self.deck_build_payload(producer);
+        }
+        let system = self.production.as_mut()?;
         let mut released = vec![];
         let p = system.parking.get_mut(&producer)?;
         for (door, space) in p.spaces.iter_mut().enumerate() {
@@ -717,8 +773,10 @@ impl World {
                 r.1 = 0;
             }
         }
-        for door in released {
-            self.set_hold_door_open(producer, door, false);
+        if spec.deck.is_none() {
+            for door in released {
+                self.set_hold_door_open(producer, door, false);
+            }
         }
         self.production.as_mut()?.parking.get_mut(&producer)
     }
@@ -780,6 +838,10 @@ impl World {
     /// `ParkingPlaceBehavior::reserveDoorForExit` for a runway aircraft: the first
     /// empty space, reserved for exit (helipad aircraft need no door).
     pub(super) fn reserve_door_for_exit(&mut self, producer: u32, template: usize) -> i32 {
+        // FlightDeckBehavior uses DOOR_1 for all production.
+        if self.deck_spec(producer).is_some() {
+            return 0;
+        }
         if self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD") {
             return prod::DOOR_NONE_NEEDED;
         }
@@ -796,7 +858,7 @@ impl World {
     }
     /// `ParkingPlaceBehavior::unreserveDoorForExit`.
     pub(super) fn unreserve_door_for_exit(&mut self, producer: u32, door: i32) {
-        if door < 0 || self.parking_spec(producer).is_none() {
+        if door < 0 || self.parking_spec(producer).is_none() || self.deck_spec(producer).is_some() {
             return;
         }
         if let Some(p) = self
@@ -820,14 +882,21 @@ impl World {
             .and_then(|s| s.parking.get(&producer))
         else {
             let o = self.object(producer);
-            return o.is_some_and(|o| !o.conditions.constructing && !o.sold)
-                && !spec.spaces.is_empty();
+            let spaces = spec
+                .deck
+                .as_ref()
+                .map_or(spec.spaces.len(), |d| d.spaces.len());
+            return o.is_some_and(|o| !o.conditions.constructing && !o.sold) && spaces != 0;
         };
         let free = |occupant: u32| {
             occupant == 0 || self.object(occupant).is_none_or(Self::effectively_dead)
         };
+        // A deck reserves no spaces for exits.
+        let deck = spec.deck.is_some();
         p.spaces.iter().any(|s| s.0 == id)
-            || p.spaces.iter().any(|s| free(s.0) && (s.0 != 0 || !s.1))
+            || p.spaces
+                .iter()
+                .any(|s| free(s.0) && (deck || s.0 != 0 || !s.1))
     }
     /// `ParkingPlaceBehavior::hasReservedSpace`.
     pub(super) fn has_reserved_space(&self, producer: u32, id: u32) -> bool {
@@ -844,12 +913,33 @@ impl World {
         id: u32,
         offset: f32,
     ) -> Option<prod::PpInfo> {
+        let deck = self
+            .deck_spec(producer)
+            .map(|d| (d.deck_offset, d.spaces.clone()));
         let p = self.parking_state(producer)?;
         let i = match p.spaces.iter().position(|s| s.0 == id) {
             Some(i) => i,
-            None => p.spaces.iter().position(|s| s.0 == 0 && !s.1)?,
+            None => p
+                .spaces
+                .iter()
+                .position(|s| s.0 == 0 && (deck.is_some() || !s.1))?,
         };
         p.spaces[i] = (id, false);
+        // FlightDeckBehavior::reserveSpace: DECK_HEIGHT_OFFSET, no doors.
+        if let Some((deck_offset, spaces)) = deck {
+            if deck_offset != 0.0
+                && let Some(index) = self.index(id)
+            {
+                self.objects[index].as_mut().unwrap().on_deck = true;
+            }
+            let mut info = self.deck_pp_info(producer, id)?;
+            let angle = self.deck_transform_angle(producer) + spaces[i].angle;
+            if offset != 0.0 {
+                info.parking_space[0] += offset * rsage_compat::numeric::cos(angle);
+                info.parking_space[1] += offset * rsage_compat::numeric::sin(angle);
+            }
+            return Some(info);
+        }
         let mut info = self.pp_info(producer, id)?;
         let angle = self.space_world(producer, i).1;
         if offset != 0.0 {
@@ -862,6 +952,9 @@ impl World {
     /// `ParkingPlaceBehavior::reserveRunway`: the runway of the object's space; when
     /// busy, a taking-off jet queues as next in line.
     pub(super) fn reserve_runway(&mut self, producer: u32, id: u32, landing: bool) -> bool {
+        if self.deck_spec(producer).is_some() {
+            return self.deck_reserve_runway(producer, id, landing);
+        }
         let Some(p) = self.parking_state(producer) else {
             return false;
         };
@@ -916,6 +1009,10 @@ impl World {
     }
     /// `transferRunwayReservationToNextInLineForTakeoff`.
     pub(super) fn transfer_runway(&mut self, producer: u32, id: u32) {
+        // The aircraft carrier controls this with an iron fist.
+        if self.deck_spec(producer).is_some() {
+            return;
+        }
         let Some(p) = self.parking_state(producer) else {
             return;
         };
@@ -944,9 +1041,21 @@ impl World {
     }
     /// `ParkingPlaceBehavior::releaseSpace`.
     pub(super) fn release_space(&mut self, producer: u32, id: u32) {
+        let deck = self.deck_spec(producer).is_some();
         let Some(p) = self.parking_state(producer) else {
             return;
         };
+        if deck {
+            for s in &mut p.spaces {
+                if s.0 == id {
+                    s.0 = 0;
+                }
+            }
+            if let Some(index) = self.index(id) {
+                self.objects[index].as_mut().unwrap().on_deck = false;
+            }
+            return;
+        }
         let mut doors = vec![];
         for (i, s) in p.spaces.iter_mut().enumerate() {
             if s.0 == id {
@@ -976,6 +1085,9 @@ impl World {
     /// `ParkingPlaceBehavior::calcPPInfo` for the space `id` holds.
     pub(super) fn pp_info(&self, producer: u32, id: u32) -> Option<prod::PpInfo> {
         let spec = self.parking_spec(producer)?;
+        if spec.deck.is_some() {
+            return self.deck_pp_info(producer, id);
+        }
         let p = self.production.as_ref()?.parking.get(&producer)?;
         let i = p.spaces.iter().position(|s| s.0 == id)?;
         let o = self.object(producer)?;
@@ -1010,6 +1122,9 @@ impl World {
             runway_start: start,
             runway_end: end,
             runway_approach: approach,
+            runway_exit: approach,
+            runway_landing_start: end,
+            runway_landing_end: start,
             hangar_internal: world(space.hangar),
             hangar_internal_orient: angle + space.hangar_angle,
             runway_takeoff_dist: (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),

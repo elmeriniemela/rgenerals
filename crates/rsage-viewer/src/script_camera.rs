@@ -1025,6 +1025,7 @@ mod tests {
                         deliver: false,
                         script_delivery: None,
                         railed: None,
+                        flight_deck: false,
                     },
                     rsage_sim::objects::MODULEINTERFACE_UPDATE,
                     Phase::Initial,

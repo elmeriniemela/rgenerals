@@ -440,6 +440,9 @@ pub struct Inputs {
     pub blocked: bool,
     pub stunned: bool,
     pub no_slow_down: bool,
+    /// OBJECT_STATUS_DECK_HEIGHT_OFFSET's getCarrierDeckHeight: the airborne test
+    /// measures from the carrier deck.
+    pub deck_offset: f32,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Result {
@@ -691,7 +694,8 @@ impl Locomotor {
             }
             path_distance = distance;
         }
-        let airborne = position[2] - ground > -9.0 * physics.definition().gravity;
+        let airborne =
+            position[2] - ground - input.deck_offset > -9.0 * physics.definition().gravity;
         physics
             .apply_motive_force(
                 [0.0; 3],
@@ -1787,6 +1791,7 @@ impl Locomotor {
                     blocked: false,
                     stunned: false,
                     no_slow_down: false,
+                    deck_offset: 0.0,
                 };
                 angle = self.move_hover(now, position, angle, physics, input);
             }

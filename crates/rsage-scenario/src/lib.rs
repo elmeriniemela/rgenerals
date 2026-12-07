@@ -593,6 +593,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 wanted.extend(p.stream.filter(|s| store.contains(s)));
                 wanted.push(p.template);
             }
+            // A carrier's FlightDeckBehavior creates its payload aircraft.
+            if let Some(payload) = store.flight_deck_payload(&name)?
+                && store.contains(&payload)
+            {
+                wanted.push(payload);
+            }
             // A special power's trigger creates the SpecialPowerViewObject.
             if !store.special_power_spec(&name)?.modules.is_empty()
                 && let Some(view) = store.special_power_view_object()

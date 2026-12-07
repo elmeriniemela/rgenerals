@@ -2,11 +2,12 @@
 
 Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
 sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The shell starts Zero Hour campaign missions (milestone 8), but the missions reach
-unported boundaries within their first 30 seconds (`rsage sim run` with `--notes` on
-each Campaign.ini map as a `map_sides` scenario): FlightDeckBehavior (the aircraft
-carriers of GLA03 and USA02). Port it from the original module, then play further into the
-missions for the next ones.
+The shell starts Zero Hour campaign missions (milestone 8), but two missions reach
+unported boundaries within their first two minutes (`rsage sim run` with `--notes` on
+each Campaign.ini map as a `map_sides` scenario): a scripted command button at a
+position whose kind is not ported (CHI05, USA04) and an airborne team's
+`TEAM_EXIT_ALL` (USA04). Port them from the original sources, then play further into
+the missions for the next ones.
 Fix new play-test reports first, tracing original call sites
 (D32 in [DECISIONS](DECISIONS.md)).
 

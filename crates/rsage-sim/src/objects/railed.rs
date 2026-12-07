@@ -424,6 +424,7 @@ mod tests {
                 deliver: false,
                 script_delivery: None,
                 railed: Some("Ferry".into()),
+                flight_deck: false,
             }));
         }
         let templates = vec![

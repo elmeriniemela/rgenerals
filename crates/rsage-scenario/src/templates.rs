@@ -600,6 +600,13 @@ impl Store {
                 };
                 (Exit::Parking(Box::new(spec)), update)
             }
+            // FlightDeckBehavior as the exit (an aircraft carrier).
+            (None, None, None) if module("FlightDeckBehavior").is_some() => {
+                let Some(spec) = self.flight_deck_spec(vfs, name)? else {
+                    return Ok(None);
+                };
+                (Exit::Parking(Box::new(spec)), update)
+            }
             // Only upgrades can be researched here.
             (None, None, None) => (Exit::None, update),
             _ => return Ok(None),
@@ -2739,6 +2746,139 @@ impl Store {
             approach_height: real("ApproachHeight"),
             park_in_hangars: flag("ParkInHangars"),
             heal_amount: real("HealAmountPerSecond"),
+            deck: None,
+        }))
+    }
+    /// FlightDeckBehavior's PayloadTemplate, created on the carrier deck.
+    pub fn flight_deck_payload(&self, name: &str) -> Result<Option<String>> {
+        let thing = self.thing(name)?;
+        Ok(thing
+            .behaviors
+            .iter()
+            .filter(|m| m.module.name == "FlightDeckBehavior")
+            .flat_map(|m| m.module.fields.iter().rev())
+            .find_map(|e| match (&e.token[..], &e.value) {
+                ("PayloadTemplate", Value::Str(s)) => Some(s.clone()),
+                _ => None,
+            }))
+    }
+    /// `FlightDeckBehaviorModuleData` and the default model's logical bones
+    /// (`buildInfo`): an aircraft carrier's parking. None when a bone is missing.
+    pub fn flight_deck_spec(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<Option<rsage_sim::production::ParkingSpec>> {
+        use rsage_sim::production::{DeckRunway, DeckSpace, DeckSpec, ParkingSpec};
+        let thing = self.thing(name)?;
+        let Some(m) = thing
+            .behaviors
+            .iter()
+            .find(|m| m.module.name == "FlightDeckBehavior")
+        else {
+            return Ok(None);
+        };
+        let field = |token: &str| m.module.fields.iter().rev().find(|e| e.token == token);
+        let int = |token: &str| match field(token).map(|e| &e.value) {
+            Some(Value::Int(n)) => (*n).max(0) as usize,
+            _ => 0,
+        };
+        let frames = |token: &str| match field(token).map(|e| &e.value) {
+            Some(Value::UInt(n)) => *n,
+            _ => 0,
+        };
+        let real = |token: &str| field(token).and_then(|e| e.value.real()).unwrap_or(0.0);
+        let names = |token: &str| match field(token).map(|e| &e.value) {
+            Some(Value::Strings(v) | Value::Tokens(v)) => v.clone(),
+            _ => vec![],
+        };
+        let Some(model) = self.default_model(name)? else {
+            return Ok(None);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        // getSingleLogicalBonePosition and Matrix3D::Get_Z_Rotation.
+        let bone = |n: &str| {
+            let n = n.to_ascii_lowercase();
+            bones.iter().find(|(b, _)| *b == n).map(|(_, m)| {
+                (
+                    [m[0][3], m[1][3], m[2][3]],
+                    rsage_compat::numeric::atan2(m[1][0], m[0][0]),
+                )
+            })
+        };
+        let (rows, cols) = (int("NumSpacesPerRunway"), int("NumRunways").min(2));
+        let mut spaces = vec![];
+        for row in 0..rows {
+            for col in 0..cols {
+                let names = names(&format!("Runway{}Spaces", col + 1));
+                let Some((prep, angle)) = names.get(row).and_then(|n| bone(n)) else {
+                    return Ok(None);
+                };
+                spaces.push(DeckSpace {
+                    prep,
+                    angle,
+                    runway: col,
+                });
+            }
+        }
+        let mut runways = vec![];
+        for col in 1..=cols {
+            let strip = |kind: &str| {
+                let names = names(&format!("Runway{col}{kind}"));
+                Some((bone(names.first()?)?.0, bone(names.get(1)?)?.0))
+            };
+            let (Some((start, end)), Some((landing_start, landing_end))) =
+                (strip("Takeoff"), strip("Landing"))
+            else {
+                return Ok(None);
+            };
+            let list = |kind: &str| -> Option<Vec<([f32; 3], f32)>> {
+                names(&format!("Runway{col}{kind}"))
+                    .iter()
+                    .map(|n| bone(n))
+                    .collect()
+            };
+            let (Some(taxi), Some(creation)) = (list("Taxi"), list("Creation")) else {
+                return Ok(None);
+            };
+            runways.push(DeckRunway {
+                start,
+                end,
+                landing_start,
+                landing_end,
+                taxi: taxi.iter().map(|b| b.0).collect(),
+                start_angle: creation.first().map_or(0.0, |b| b.1),
+                creation: creation.iter().map(|b| b.0).collect(),
+            });
+        }
+        let payload = match field("PayloadTemplate").map(|e| &e.value) {
+            Some(Value::Str(s)) => s.clone(),
+            _ => String::new(),
+        };
+        Ok(Some(ParkingSpec {
+            heli_park: None,
+            spaces: vec![],
+            runways: vec![],
+            approach_height: real("ApproachHeight"),
+            park_in_hangars: false,
+            heal_amount: real("HealAmountPerSecond"),
+            deck: Some(Box::new(DeckSpec {
+                spaces,
+                runways,
+                payload,
+                deck_offset: real("LandingDeckHeightOffset"),
+                cleanup_frames: frames("ParkingCleanupPeriod"),
+                human_follow_frames: frames("HumanFollowPeriod"),
+                replacement_frames: frames("ReplacementDelay"),
+                dock_animation_frames: frames("DockAnimationDelay"),
+                launch_wave_frames: frames("LaunchWaveDelay"),
+                launch_ramp_frames: frames("LaunchRampDelay"),
+                lower_ramp_frames: frames("LowerRampDelay"),
+                catapult_fire_frames: frames("CatapultFireDelay"),
+            })),
         }))
     }
     /// `ParkingPlaceBehavior`'s HeliPark01 bone (pristine position and Z rotation of

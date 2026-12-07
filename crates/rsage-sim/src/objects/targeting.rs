@@ -87,6 +87,8 @@ impl World {
             && !o.sold
             && !o.subdued
             && !portable_disabled
+            // OBJECT_STATUS_NO_ATTACK: a carrier without aircraft.
+            && !o.no_attack
     }
     /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container,
     /// stealth detection or special-power cases).

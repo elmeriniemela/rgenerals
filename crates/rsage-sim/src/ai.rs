@@ -588,6 +588,26 @@ pub trait World {
             self.orientation(id),
         )
     }
+    /// OBJECT_STATUS_DECK_HEIGHT_OFFSET: parked on (or assigned to) a carrier deck.
+    fn on_deck(&self, _id: u32) -> bool {
+        false
+    }
+    /// OBJECT_STATUS_REASSIGN_PARKING.
+    fn reassign_parking(&self, _id: u32) -> bool {
+        false
+    }
+    /// FlightDeckBehavior::getTaxiLocations and getCreationLocations of the jet's
+    /// runway.
+    fn deck_taxi(&self, _id: u32) -> Option<Vec<[f32; 3]>> {
+        None
+    }
+    fn deck_creation(&self, _id: u32) -> Option<Vec<[f32; 3]>> {
+        None
+    }
+    /// calcBestParkingAssignment: where to park and whether a better space was found.
+    fn deck_best_parking(&self, _id: u32) -> Option<([f32; 3], bool)> {
+        None
+    }
     /// The movement inputs of a locomotor set (`taxi`: SET_TAXIING).
     fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
         None
@@ -684,6 +704,9 @@ pub struct Ai {
     /// RailedTransportAIUpdate: only its own commands come from the player.
     #[serde(default)]
     railed: bool,
+    /// FlightDeckBehavior: every command only designates its aircraft's order.
+    #[serde(default)]
+    deck: bool,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -726,6 +749,8 @@ pub struct Effects {
     pub railed_docking: Option<(u32, u32, f32)>,
     /// RailedTransportAIUpdate::privateEvacuate.
     pub railed_evacuate: bool,
+    /// FlightDeckBehavior::aiDoCommand's designated order.
+    pub deck_order: Option<crate::production::DeckOrder>,
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
     /// AITNGuardIdleState: `exitObjectInAHurry` from this tunnel.
@@ -764,6 +789,10 @@ pub struct Effects {
     /// ParkingPlaceBehavior runway calls: reserveRunway(landing),
     /// transferRunwayReservationToNextInLineForTakeoff, releaseRunway, releaseSpace.
     pub reserve_runway: Option<bool>,
+    /// calcBestParkingAssignment's swap into the better deck space.
+    pub deck_promote: bool,
+    /// clearStatus(OBJECT_STATUS_REASSIGN_PARKING).
+    pub clear_reassign: bool,
     pub transfer_runway: bool,
     pub release_runway: bool,
     pub release_space: bool,
@@ -2005,8 +2034,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_DOCK => dock::update(self),
             AI_ENTER => self.update_enter(),
             AI_EXIT => self.update_exit(),
-            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
-                self.jet_taxi_update()
+            s @ (jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING) => {
+                self.jet_taxi_update(s != jet::TAXI_TO_TAKEOFF)
             }
             jet::RETURNING_FOR_LANDING | jet::RETURN_TO_DEAD_AIRFIELD => self.jet_return_update(),
             jet::CIRCLING_DEAD_AIRFIELD => self.jet_circling_update(),
@@ -2339,6 +2368,7 @@ impl Ai {
             supply: None,
             turrets: vec![],
             railed: false,
+            deck: false,
         }
     }
     pub fn set_chinook(&mut self, data: chinook::Data) {
@@ -3269,6 +3299,10 @@ impl Ai {
     pub fn set_railed(&mut self) {
         self.railed = true;
     }
+    /// FlightDeckBehavior replaces aiDoCommand.
+    pub fn set_deck(&mut self) {
+        self.deck = true;
+    }
     /// The base gate of a railed transport's own commands.
     pub fn railed_allowed<W: World>(&self, world: &W, id: u32) -> bool {
         self.allowed(world, id, false, CommandSource::Ai)
@@ -3286,6 +3320,31 @@ impl Ai {
         state: u32,
         setup: impl FnOnce(&mut AiState),
     ) {
+        // FlightDeckBehavior::aiDoCommand: a non-AI attack, guard, attack-move or stop
+        // designates the order for the carrier's aircraft; nothing reaches its machine.
+        if self.deck {
+            use crate::production::DeckOrder;
+            if source == CommandSource::Ai {
+                return;
+            }
+            let mut scratch = self.s.clone();
+            scratch.guard.object = None;
+            scratch.guard.area = None;
+            setup(&mut scratch);
+            effects.deck_order = Some(match state {
+                AI_GUARD if scratch.guard.object.is_none() && scratch.guard.area.is_none() => {
+                    DeckOrder::Guard(scratch.goal_position)
+                }
+                AI_ATTACK_POSITION => DeckOrder::AttackPosition(scratch.goal_position),
+                AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT => scratch
+                    .goal_object
+                    .map_or(DeckOrder::None, DeckOrder::Attack),
+                AI_ATTACK_MOVE_TO => DeckOrder::AttackMove(scratch.goal_position),
+                AI_IDLE => DeckOrder::Idle,
+                _ => DeckOrder::None,
+            });
+            return;
+        }
         if self.locked || self.s.state_lock {
             return; // StateMachine::clear/setState ignore a locked machine
         }
@@ -3594,7 +3653,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world, id, forbid_player, source) || !mobile {
+        if !self.allowed(world, id, forbid_player, source) || (!mobile && !self.deck) {
             return false;
         }
         let early = self.guard_target_before_clear(guard::TARGET_LOCATION);
@@ -3733,7 +3792,7 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world, id, forbid_player, source) || !mobile {
+        if !self.allowed(world, id, forbid_player, source) || (!mobile && !self.deck) {
             return false;
         }
         let position = match source {

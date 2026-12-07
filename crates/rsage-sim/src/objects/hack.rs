@@ -196,6 +196,7 @@ impl World {
                             self.guard_object_order(id, t, mode, source)
                         }
                         JetCommand::AppendWaypoint(p) => self.append_waypoint_order(id, p, source),
+                        JetCommand::AttackMove(p) => self.attack_move_order(id, p, source),
                         // Stops and airfield landings are not held by the hacker.
                         JetCommand::Idle | JetCommand::Enter(_) | JetCommand::GetRepaired(_) => {}
                         JetCommand::Attack(t) => {

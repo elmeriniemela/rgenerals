@@ -1152,6 +1152,7 @@ fn ai_update(
             .then(|| Box::new(crate::ocl::module_delivery(fields))),
         railed: (m.module.name == "RailedTransportAIUpdate")
             .then(|| field_text(fields, "PathPrefixName").unwrap_or_default()),
+        flight_deck: m.module.name == "FlightDeckBehavior",
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -2892,6 +2893,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "WanderAIUpdate"
             | "DeliverPayloadAIUpdate"
             | "RailedTransportAIUpdate"
+            | "FlightDeckBehavior"
             | "AssaultTransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).

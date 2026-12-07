@@ -52,6 +52,75 @@ pub struct ParkingSpec {
     pub approach_height: f32,
     pub park_in_hangars: bool,
     pub heal_amount: f32,
+    /// FlightDeckBehavior (an aircraft carrier) instead of ParkingPlaceBehavior.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<Box<DeckSpec>>,
+}
+/// FlightDeckBehaviorModuleData with the carrier model's pristine bones (model space;
+/// angles are Z rotations); durations in frames.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct DeckSpec {
+    /// NumSpacesPerRunway x NumRunways spaces as buildInfo sorts them: runway 1
+    /// space 1, runway 2 space 1, runway 1 space 2, ...
+    pub spaces: Vec<DeckSpace>,
+    pub runways: Vec<DeckRunway>,
+    /// PayloadTemplate.
+    pub payload: String,
+    /// LandingDeckHeightOffset.
+    pub deck_offset: f32,
+    pub cleanup_frames: u32,
+    pub human_follow_frames: u32,
+    pub replacement_frames: u32,
+    pub dock_animation_frames: u32,
+    pub launch_wave_frames: u32,
+    pub launch_ramp_frames: u32,
+    pub lower_ramp_frames: u32,
+    pub catapult_fire_frames: u32,
+}
+/// One deck space: its `RunwayNSpaces` bone and runway.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct DeckSpace {
+    pub prep: [f32; 3],
+    pub angle: f32,
+    pub runway: usize,
+}
+/// One deck runway's takeoff and landing strips, taxi and creation bones, and the
+/// first creation bone's Z rotation.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct DeckRunway {
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    pub landing_start: [f32; 3],
+    pub landing_end: [f32; 3],
+    pub taxi: Vec<[f32; 3]>,
+    pub creation: Vec<[f32; 3]>,
+    pub start_angle: f32,
+}
+/// The order FlightDeckBehavior::aiDoCommand designates for its aircraft.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, serde::Deserialize)]
+pub enum DeckOrder {
+    #[default]
+    None,
+    Guard([f32; 3]),
+    AttackPosition([f32; 3]),
+    Attack(u32),
+    AttackMove([f32; 3]),
+    Idle,
+}
+/// FlightDeckBehavior's timers, ramps and designated order (per runway arrays).
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct Deck {
+    pub next_cleanup: u32,
+    pub started_production: u32,
+    pub next_allowed_production: u32,
+    pub next_launch_wave: Vec<u32>,
+    pub ramp_up_frame: Vec<u32>,
+    pub catapult_frame: Vec<u32>,
+    pub lower_ramp_frame: Vec<u32>,
+    pub ramp_up: Vec<bool>,
+    /// The DOOR_2.. animation each runway's ramp last set (true: opening).
+    pub ramp_door: Vec<Option<bool>>,
+    pub order: DeckOrder,
 }
 /// One parking space's bones: RunwayNParkMHan, RunwayNParkingM, RunwayNPrepM.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
@@ -74,6 +143,9 @@ pub struct Parking {
     pub healing: Vec<u32>,
     /// m_nextHealFrame (u32::MAX: FOREVER).
     pub next_heal_frame: u32,
+    /// A flight deck's state; its runways hold (takeoff, landing, unused).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<Box<Deck>>,
 }
 
 /// `ParkingPlaceBehaviorInterface::PPInfo` in world space.
@@ -85,6 +157,10 @@ pub struct PpInfo {
     pub runway_start: [f32; 3],
     pub runway_end: [f32; 3],
     pub runway_approach: [f32; 3],
+    /// runwayExit (an airfield's is its approach) and a carrier's landing strip.
+    pub runway_exit: [f32; 3],
+    pub runway_landing_start: [f32; 3],
+    pub runway_landing_end: [f32; 3],
     pub hangar_internal: [f32; 3],
     pub hangar_internal_orient: f32,
     pub runway_takeoff_dist: f32,
@@ -235,6 +311,37 @@ impl System {
             word(p.healing.len() as u32);
             p.healing.iter().copied().for_each(&mut word);
             word(p.next_heal_frame);
+            if let Some(d) = &p.deck {
+                [
+                    d.next_cleanup,
+                    d.started_production,
+                    d.next_allowed_production,
+                ]
+                .into_iter()
+                .for_each(&mut word);
+                for i in 0..d.ramp_up.len() {
+                    [
+                        d.next_launch_wave[i],
+                        d.ramp_up_frame[i],
+                        d.catapult_frame[i],
+                        d.lower_ramp_frame[i],
+                        u32::from(d.ramp_up[i]),
+                    ]
+                    .into_iter()
+                    .for_each(&mut word);
+                }
+                let (kind, a, b) = match d.order {
+                    DeckOrder::None => (0, 0, [0.0; 3]),
+                    DeckOrder::Guard(p) => (1, 0, p),
+                    DeckOrder::AttackPosition(p) => (2, 0, p),
+                    DeckOrder::Attack(t) => (3, t, [0.0; 3]),
+                    DeckOrder::AttackMove(p) => (4, 0, p),
+                    DeckOrder::Idle => (5, 0, [0.0; 3]),
+                };
+                word(kind);
+                word(a);
+                b.iter().for_each(|v| word(v.to_bits()));
+            }
         }
     }
 }
