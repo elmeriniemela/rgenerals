@@ -2347,6 +2347,9 @@ pub struct Effect {
     pub angle: Option<f32>,
     /// The object's controlling player for `doFXObj` (its sounds' player index).
     pub player: Option<u32>,
+    /// Players other than `player` see none of it while one of these objects is
+    /// stealthed and undetected (PropagandaTowerBehavior's `doFX`).
+    pub concealed_by: Vec<u32>,
 }
 /// One `onBodyDamageStateChange`, with the object's transform at the time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -9467,6 +9470,7 @@ impl World {
             position,
             angle: angle.filter(|_| orient),
             player: orient.then_some(player),
+            concealed_by: vec![],
         });
     }
     /// The weapon shots fired this frame.

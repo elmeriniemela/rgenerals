@@ -481,8 +481,14 @@ impl World {
         } else {
             &data.pulse_fx
         };
+        // Another player's pulse plays only while neither the tower nor the Overlord
+        // carrying it is stealthed and undetected.
         if let Some(fx) = pulse {
             self.death_fx(id, fx, true);
+            let concealed_by = std::iter::once(id).chain(self.contained_by(id)).collect();
+            if let Some(e) = self.effects.last_mut() {
+                e.concealed_by = concealed_by;
+            }
         }
         // The new list prepends, so it runs in encounter order reversed twice.
         let mut inside: Vec<u32> = self

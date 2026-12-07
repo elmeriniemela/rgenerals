@@ -452,6 +452,7 @@ impl World {
                 position: at,
                 angle: None,
                 player: None,
+                concealed_by: vec![],
             });
         }
         for ocl in data.die_ocl.iter().filter(|f| f.delay == elapsed) {

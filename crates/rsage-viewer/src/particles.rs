@@ -2073,6 +2073,11 @@ impl Particles {
         }
         // Death modules' FXList::doFXObj (the object's facing) or doFXPos.
         for e in core.effects() {
+            if scene.local != e.player
+                && e.concealed_by.iter().any(|&o| core.stealthed_undetected(o))
+            {
+                continue;
+            }
             let mut m = IDENTITY;
             if let Some(angle) = e.angle {
                 m.rotate_z(angle);

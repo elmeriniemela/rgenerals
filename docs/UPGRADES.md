@@ -124,8 +124,8 @@ FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled and subdua
 (`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). The horde
 decal is in [MODELS](MODELS.md#shadows). Each scan plays the tower's PulseFX
 (UpgradedPulseFX once the player has UpgradeRequired) at the tower
-(`presentation::tests::stock_speaker_tower_pulses_each_scan`). Not ported: suppressing
-another player's pulse while the tower or its Overlord is stealthed and undetected.
+(`presentation::tests::stock_speaker_tower_pulses_each_scan`). Other players do not see
+the pulse while the tower, or the Overlord carrying it, is stealthed and undetected.
 
 ## Overcharge
 

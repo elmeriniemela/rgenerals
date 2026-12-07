@@ -1131,6 +1131,8 @@ mod tests {
             for e in core.effects() {
                 if e.fx == "FX_PropagandaTowerPropagandaPulse" {
                     assert_eq!(e.object, Some(1));
+                    // Hidden from others only while the tower is stealthed.
+                    assert_eq!(e.concealed_by, [1]);
                     pulses.push(core.tick());
                 }
             }

@@ -104,6 +104,7 @@ impl World {
                 position,
                 angle: None,
                 player: None,
+                concealed_by: vec![],
             });
         }
     }
