@@ -245,7 +245,9 @@ player hears RadarNotifyOnlineSound or RadarNotifyOfflineSound when it changes.
 `StealthUpgrade` on a SPAWNS_ARE_THE_WEAPONS object also gives its current spawn
 slaves CAN_STEALTH (`giveSlavesStealthUpgrade`; later replacements do not get it), and
 such an object stealths only while every slave may (`areAllSlavesStealthed`), else it
-marks them detected (`revealSlaves`). Not ported: RadarUpdate's extension animation.
+marks them detected (`revealSlaves`). A fired `RadarUpgrade` runs the object's
+`RadarUpdate::extendRadar`: RADAR_EXTENDING until the frame after RadarExtendTime has
+passed, then RADAR_UPGRADED for good.
 
 `SubObjectsUpgrade` appends all `ShowSubObjects` and `HideSubObjects` fields and,
 when triggered, applies shows before hides. The authoritative object retains the

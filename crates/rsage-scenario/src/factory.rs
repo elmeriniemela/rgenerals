@@ -1044,7 +1044,8 @@ const DELEGATED: &[&str] = &[
 ];
 
 /// Modules whose original effects are drawable model conditions only:
-/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`) and PREORDER (`PreorderCreate`),
+/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`, run from the RadarUpgrade effect)
+/// and PREORDER (`PreorderCreate`),
 /// plus `RadiusDecalUpdate`, which only holds an OCL delivery's target decal, and
 /// `AnimationSteeringUpdate`'s CENTER_TO_LEFT/RIGHT turn conditions.
 const CLIENT_ONLY: &[&str] = &[
@@ -2668,6 +2669,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "LocomotorSetUpgrade" => rsage_sim::upgrade::Effect::LocomotorSet,
                     "RadarUpgrade" => rsage_sim::upgrade::Effect::Radar {
                         disable_proof: boolean(fields, "DisableProof", false),
+                        extend_time: thing
+                            .behaviors
+                            .iter()
+                            .find(|b| b.module.name == "RadarUpdate")
+                            .map(|b| real(&b.module.fields, "RadarExtendTime", 0.0)),
                     },
                     "GrantScienceUpgrade" => rsage_sim::upgrade::Effect::GrantScience {
                         science: field_text(fields, "GrantScience").unwrap_or_default(),

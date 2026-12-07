@@ -327,7 +327,8 @@ fn humvee_drone() {
 }
 
 /// A Command Center grants its owner the radar (GrantUpgradeCreate, RadarUpgrade); a
-/// player without one has a dark minimap.
+/// player without one has a dark minimap. The dish extends for RadarExtendTime
+/// (4 s, RadarUpdate) and then stays up.
 #[test]
 fn radar() {
     play(json!({
@@ -339,6 +340,8 @@ fn radar() {
         "expect": [
             {"tick": 5, "object": 1, "see": "The Command Center gives player 1 a radar", "radar": true},
             {"tick": 5, "object": 2, "see": "Player 2 has no radar", "radar": false},
+            {"tick": 120, "object": 1, "see": "The dish is still extending", "flags": ["RADAR_EXTENDING"]},
+            {"tick": 122, "object": 1, "see": "and is up from the frame after RadarExtendTime", "flags": ["RADAR_UPGRADED"]},
         ],
     }));
 }

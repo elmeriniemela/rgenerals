@@ -103,8 +103,13 @@ pub enum Effect {
     Stealth,
     /// `LocomotorSetUpgrade`: SET_NORMAL_UPGRADED takes over.
     LocomotorSet,
-    /// `RadarUpgrade`: `Player::addRadar` while the object lives.
-    Radar { disable_proof: bool },
+    /// `RadarUpgrade`: `Player::addRadar` while the object lives, and `extendRadar`
+    /// on the object's RadarUpdate (its RadarExtendTime in frames).
+    Radar {
+        disable_proof: bool,
+        #[serde(default)]
+        extend_time: Option<f32>,
+    },
     /// `GrantScienceUpgrade`.
     GrantScience { science: String },
     /// `CostModifierUpgrade`: `Player::addKindOfProductionCostChange` while the object lives.

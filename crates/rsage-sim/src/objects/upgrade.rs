@@ -532,6 +532,15 @@ impl World {
                         flags.push(flag);
                     }
                 }
+                // RadarUpdate::extendRadar: RADAR_EXTENDING until the frame after
+                // m_extendDoneFrame, then RADAR_UPGRADED.
+                Effect::Radar {
+                    extend_time: Some(time),
+                    ..
+                } => {
+                    let done = self.tick + time as u32;
+                    self.objects[index].as_mut().unwrap().radar_extend = Some(done);
+                }
                 // Read from the living objects (`has_radar`, `build_cost`).
                 Effect::Radar { .. } | Effect::CostModifier { .. } => {}
                 Effect::Unported { name } => {
@@ -708,7 +717,7 @@ impl World {
             }
             for &slot in &o.upgraded {
                 if let ModuleData::Upgrade {
-                    effect: Effect::Radar { disable_proof },
+                    effect: Effect::Radar { disable_proof, .. },
                     ..
                 } = o.modules[slot]
                 {

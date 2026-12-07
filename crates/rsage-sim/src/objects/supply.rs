@@ -192,6 +192,13 @@ impl World {
             None => {}
         }
         flags.extend(o.upgrade_conditions.iter().map(String::as_str));
+        if let Some(done) = o.radar_extend {
+            flags.push(if self.tick > done {
+                "RADAR_UPGRADED"
+            } else {
+                "RADAR_EXTENDING"
+            });
+        }
         if let Some(flag) = self.launcher_door(id).and_then(launcher::Door::flag) {
             flags.push(flag);
         }

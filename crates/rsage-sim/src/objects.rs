@@ -1824,6 +1824,8 @@ pub struct Object {
     subobject_visibility: Vec<(String, bool)>,
     /// Model condition flags ModelConditionUpgrades set (never cleared).
     upgrade_conditions: Vec<String>,
+    /// RadarUpdate's `m_extendDoneFrame` once `extendRadar` ran.
+    radar_extend: Option<u32>,
     /// `m_objectUpgradesCompleted`: OBJECT upgrades this object researched.
     object_upgrades: std::collections::BTreeSet<String>,
     /// One ready-frame state per special power module.
@@ -4374,6 +4376,7 @@ impl World {
             experience_scalar: 1.0,
             subobject_visibility: vec![],
             upgrade_conditions: vec![],
+            radar_extend: None,
             object_upgrades: Default::default(),
             special_powers: vec![],
             last_look: None,
