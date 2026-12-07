@@ -2884,6 +2884,21 @@ impl World {
                 }
             })
     }
+    /// `Player::getRelationship(that->getDefaultTeam())`: the player's override for
+    /// the other player's default team, else the players' relationship.
+    pub fn player_team_relationship(&self, from: u32, to: u32) -> crate::players::Relationship {
+        let team = self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(to))
+            .map(|p| p.default_team as u32);
+        self.teams
+            .as_ref()
+            .zip(team)
+            .and_then(|(system, team)| system.player_team_relations.get(&from)?.get(&team))
+            .copied()
+            .unwrap_or_else(|| self.player_relationship(from, to))
+    }
     pub fn player_allies(&self, from: u32, to: u32) -> bool {
         self.player_relationship(from, to) == crate::players::Relationship::Allies
     }

@@ -385,6 +385,9 @@ pub struct GameResult {
     pub script_victory: bool,
     /// The local player's skill points (`getSkillPoints`).
     pub rank_points: i32,
+    /// grabSinglePlayerInfo's side rows after the local player's, each with its
+    /// `GUI:<side>Allies`/`Enemies` label.
+    pub sides: Vec<(String, ScoreRow)>,
 }
 /// The client-side AcademyStats counts of the local player: SelectionXlat's drag
 /// selections, `processSelectTeamGameMessage`'s control groups and CommandXlat's
@@ -2971,17 +2974,7 @@ impl Shell {
                 self.hide(&format!("{SCORE}{prefix}{i}"), true);
             }
         }
-        let mut sorted: BTreeMap<i32, ScoreRow> = BTreeMap::new();
-        let mut adder = 1;
-        for row in &result.rows {
-            let mut score = row.score;
-            if sorted.contains_key(&score) {
-                score += adder;
-                adder += 1;
-            }
-            sorted.insert(score, row.clone());
-        }
-        for (i, row) in sorted.into_values().rev().enumerate().take(MAX_SLOTS) {
+        for (i, row) in self.ordered_rows(&result).into_iter().enumerate() {
             let name = format!("{SCORE}StaticTextPlayer{i}");
             self.w.text.insert(name.clone(), row.name.clone());
             self.hide(&name, false);
@@ -2990,7 +2983,12 @@ impl Shell {
                 self.w.text.insert(name.clone(), value.to_string());
                 self.hide(&name, false);
             }
-            self.hide(&format!("{SCORE}GameWindowWinner{i}"), false);
+            // populateSideInfo shows the marker only with a side image.
+            let side = i >= result.rows.len();
+            self.hide(
+                &format!("{SCORE}GameWindowWinner{i}"),
+                side && row.side_icon.is_empty(),
+            );
         }
         if self.campaign_game {
             self.single_player_score(&result);
@@ -3181,7 +3179,11 @@ impl Shell {
         self.sound(&sound);
     }
     fn score_row(&self, i: usize) -> Option<ScoreRow> {
-        let result = self.score.as_ref()?;
+        self.ordered_rows(self.score.as_ref()?).into_iter().nth(i)
+    }
+    /// The score screen's rows: the players in score order (`std::map` order with
+    /// its tie `adder`), then a single player game's side rows.
+    fn ordered_rows(&self, result: &GameResult) -> Vec<ScoreRow> {
         let mut sorted: BTreeMap<i32, &ScoreRow> = BTreeMap::new();
         let mut adder = 1;
         for row in &result.rows {
@@ -3192,7 +3194,13 @@ impl Shell {
             }
             sorted.insert(score, row);
         }
-        sorted.into_values().rev().nth(i).cloned()
+        let mut rows: Vec<ScoreRow> = sorted.into_values().rev().cloned().collect();
+        rows.extend(result.sides.iter().map(|(label, row)| ScoreRow {
+            name: bar_label(&self.bar, label).to_owned(),
+            ..row.clone()
+        }));
+        rows.truncate(MAX_SLOTS);
+        rows
     }
     /// updateSkirmishBattleHonors with the win, loss and streak counts before it.
     fn update_honors(&mut self, result: &GameResult, map: &str, slots: &[LobbySlot; MAX_SLOTS]) {
@@ -5257,16 +5265,11 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
         .iter()
         .filter(|p| p.start_index.is_some() && p.key != "ReplayObserver")
         .collect();
-    // grabSinglePlayerInfo: a single player game shows the local player alone.
-    if slots.is_empty() {
-        slots.extend(player.local.and_then(|l| registry.player(l)));
-    }
-    slots.sort_by_key(|p| p.id);
-    for p in slots {
+    let row = |p: &rsage_sim::players::Player| {
         let s = core.score(p.id);
         let sum = |m: Option<&BTreeMap<u32, i32>>| m.map_or(0, |m| m.values().sum());
         let [r, g, b] = crate::presentation::house(player, p.id).map(|v| (v * 255.0).round() as u8);
-        result.rows.push(ScoreRow {
+        ScoreRow {
             name: scene::player_name(core, bar, p.id).unwrap_or_else(|| p.name.clone()),
             color: [r, g, b, 255],
             score: core.calculate_score(p.id),
@@ -5283,7 +5286,45 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
                 .iter()
                 .find(|f| f.name == p.faction)
                 .map_or_else(String::new, |f| f.side_icon.clone()),
-        });
+        }
+    };
+    // grabSinglePlayerInfo: the local player, then the totals of the listed players
+    // allied with it per side (USA, China, GLA), then of its enemies.
+    if slots.is_empty()
+        && let Some(local) = player.local.and_then(|l| registry.player(l))
+    {
+        slots.push(local);
+        use rsage_sim::players::Relationship;
+        for (relation, suffix) in [
+            (Relationship::Allies, "Allies"),
+            (Relationship::Enemies, "Enemies"),
+        ] {
+            for side in ["USA", "China", "GLA"] {
+                let mut total: Option<ScoreRow> = None;
+                for p in registry.players.iter().filter(|p| {
+                    p.id != local.id
+                        && p.base_side == side
+                        && core.listed_in_score_screen(p.id)
+                        && core.player_team_relationship(local.id, p.id) == relation
+                }) {
+                    let r = row(p);
+                    let t = total.get_or_insert_with(ScoreRow::default);
+                    for (sum, count) in t.counts.iter_mut().zip(r.counts) {
+                        *sum += count;
+                    }
+                    // The last player's color and SideIconImage.
+                    t.color = r.color;
+                    t.side_icon = r.side_icon;
+                }
+                if let Some(total) = total {
+                    result.sides.push((format!("GUI:{side}{suffix}"), total));
+                }
+            }
+        }
+    }
+    slots.sort_by_key(|p| p.id);
+    for p in slots {
+        result.rows.push(row(p));
     }
     if let Some(local) = player.local {
         if let Some(s) = core.score(local) {
@@ -5456,11 +5497,37 @@ mod tests {
         assert_eq!(source["difficulty"], "normal");
         assert_eq!(source["map_sides"], true);
         shell.requests.clear();
+        // grabSinglePlayerInfo: the player, then the side totals in their order.
+        let side = |units, icon: &str| ScoreRow {
+            counts: [units, 0, 0, 0, 0, 0, 0],
+            side_icon: icon.into(),
+            ..Default::default()
+        };
         shell.show_score(GameResult {
             script_victory: true,
             rank_points: 300,
+            rows: vec![ScoreRow {
+                name: "Me".into(),
+                ..Default::default()
+            }],
+            sides: vec![
+                ("GUI:USAAllies".into(), side(4, "")),
+                ("GUI:GLAEnemies".into(), side(9, "SSGLAIcon")),
+            ],
             ..Default::default()
         });
+        // The ScoreScreenShow transitions count the numbers up.
+        run(&mut shell, 3);
+        let text = |shell: &Shell, name: &str| shell.w.text[&format!("{SCORE}{name}")].clone();
+        assert_eq!(text(&shell, "StaticTextPlayer0"), "Me");
+        assert_eq!(
+            text(&shell, "StaticTextPlayer2"),
+            bar_label(&shell.bar, "GUI:GLAEnemies")
+        );
+        assert_eq!(text(&shell, "StaticTextUnitsBuilt1"), "4");
+        assert!(shell.w.hidden[&format!("{SCORE}GameWindowWinner1")]);
+        assert!(!shell.w.hidden[&format!("{SCORE}GameWindowWinner2")]);
+        assert!(shell.w.hidden[&format!("{SCORE}StaticTextPlayer3")]);
         assert_eq!(shell.campaigns.current_map(), "maps/md_usa02/md_usa02.map");
         click(&mut shell, &format!("{SCORE}ButtonContinue"));
         // SinglePlayerLoadScreen with the USA background, then the next mission.

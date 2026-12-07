@@ -460,7 +460,11 @@ instead. Evidence: local integration
   `GUI:OverwriteReplay` (Ok/Cancel) over an existing file. Saving Last Replay onto
   itself does nothing. "Replay Saved" then shows for a second and closes the popup. A
   replay or loaded save does not update the honors. After a campaign mission
-  (`initSinglePlayer`) it shows the local player alone and keeps their skill points
+  (`initSinglePlayer`, `grabSinglePlayerInfo`) it shows the local player, then a
+  row per side (USA, China, GLA) totalling the listed players allied with them,
+  then per side those that are their enemies (`GUI:USAAllies` ... `GUI:GLAEnemies`,
+  in the last such player's color and side icon; PLAYER_EXCLUDE_FROM_SCORE_SCREEN
+  leaves a player out), and keeps their skill points
   for the next start; a script VICTORY moves to the next mission (Save & Continue
   starts it, End Campaign after the last hides both buttons), anything else offers
   Retry of the same mission. Save & Continue follows `GameState::missionSave`: a

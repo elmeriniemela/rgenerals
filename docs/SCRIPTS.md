@@ -793,8 +793,8 @@ The stock maps' other script calls:
 - The viewer draws the whole terrain and culls models by their bounding spheres, so
   **OVERSIZE_TERRAIN** and **RESIZE_VIEW_GUARDBAND** have nothing to widen.
 - **OBJECT_ALLOW_BONUSES** and **PLAYER_EXCLUDE_FROM_SCORE_SCREEN** keep their
-  flags. The solo difficulty bonuses and the score screen read those flags only in a
-  single-player game, which is not ported yet.
+  flags. A single-player game's solo difficulty bonuses and score screen side rows
+  ([VIEWER](VIEWER.md#game-shell)) read them.
   Evidence: `panel_flags_building_counts_player_hunt_and_kill`.
 - **NAMED_FACE_WAYPOINT, NAMED_ATTACK_AREA, NAMED_STOP and
   NAMED_GARRISON_SPECIFIC_BUILDING** put the unit on its normal locomotors and then
