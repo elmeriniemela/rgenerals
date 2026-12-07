@@ -2315,12 +2315,21 @@ fn prepare_value(
     let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     let camera = player.control_bar.camera;
-    view.house_colors = player
-        .control_bar
+    // Recolored texture layers: the stock multiplayer colors plus every color this
+    // game's players wear (map sides' own and night colors).
+    let bar = &player.control_bar;
+    view.house_colors = vec![];
+    for c in bar
         .multiplayer_colors
         .values()
-        .map(|c| c.map(|v| v as f32 / 255.0))
-        .collect();
+        .chain(bar.house_colors.values())
+        .chain(bar.night_house_colors.values())
+    {
+        let c = c.map(|v| v as f32 / 255.0);
+        if !view.house_colors.contains(&c) {
+            view.house_colors.push(c);
+        }
+    }
     view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
     load_auxiliary_models(vfs, &player, &mut view)?;
     view.inspect = inspect;
@@ -7157,7 +7166,20 @@ mod installed_team_preparation {
             player.control_bar.infantry_light,
             [100.0, 100.0, 200.0, 200.0]
         );
-        assert!(!view.house_colors.is_empty());
+        // Every color a player wears has a recolored ZHC layer, including the map
+        // players' white, which is no MultiplayerColor.
+        let bar = &player.control_bar;
+        for c in bar
+            .house_colors
+            .values()
+            .chain(bar.night_house_colors.values())
+        {
+            assert!(
+                view.house_colors.contains(&c.map(|v| v as f32 / 255.0)),
+                "{c:?}"
+            );
+        }
+        assert!(view.house_colors.contains(&[1.0; 3]));
         assert!(
             view.static_models
                 .iter()

@@ -680,7 +680,9 @@ wear the night color instead (getNightIndicatorColor): the side's playerNightCol
 else its color, and for a lobby slot its MultiplayerColor's RGBNightColor
 (`stock::a_lobby_slot_takes_its_colors_night_color`); tooltips keep the day color.
 Synthetic scenarios without map sides use stock `ColorBlue` locally and `ColorRed`
-for other players. `ZHC` palette textures are not remapped. A newly selected drawable
+for other players. `ZHCA`/`ZHCD` textures are recolored ([MODELS](MODELS.md)) for
+every color this game's players wear, the stock multiplayer colors plus map sides'
+own and night colors. A newly selected drawable
 flashes once (`Drawable::onSelected`'s flashAsSelected): white saturated by
 SelectionFlashSaturationFactor, decaying over four frames
 (`presentation::tests::stock_selection_flashes_white_once`). Selecting an Overlord or
