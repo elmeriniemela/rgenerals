@@ -717,9 +717,8 @@ impl World {
             return false;
         };
         if combat
-            && (t.subdued
-                || self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
-                    == Some(crate::shroud::Status::Shrouded))
+            && self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
+                == Some(crate::shroud::Status::Shrouded)
         {
             return false;
         }
@@ -736,8 +735,16 @@ impl World {
         {
             return false;
         }
+        // A microwave tank has soldered the doors shut.
+        if t.subdued {
+            return false;
+        }
         if ot.is_kind_of("STRUCTURE") || ot.is_kind_of("IMMOBILE") {
             return false;
+        }
+        // Any infantry may take over an unmanned vehicle, unless REJECT_UNMANNED.
+        if ot.is_kind_of("INFANTRY") && t.unmanned && !ot.is_kind_of("REJECT_UNMANNED") {
+            return true;
         }
         // An airborne aircraft may land at its own player's airfield where it holds a
         // space, or (runway aircraft) finds a free one. One assigned to a carrier deck

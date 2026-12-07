@@ -283,6 +283,12 @@ player, a moving bike (RiderChangeContain) is destroyed, and a stopped one drops
 rider, who dies. The kill is scored. A hero's KILL_PILOT weapon only counts as able to
 attack while it is not on PRIMARY (WeaponSet's "surgical fix" for Jarmen Kell), and
 CommandButton `WeaponSlot` selects the slot. `recordVehicleSniped` is not kept.
+Any infantry without REJECT_UNMANNED may enter an unmanned vehicle
+(`canEnterObject`'s special case). Touching the vehicle it was sent into
+(`PhysicsBehavior::onCollide` with its ignored obstacle) clears DISABLED_UNMANNED.
+The vehicle then defects to the infantry's team and takes over its script name,
+and the infantry is destroyed (`abilities::script_jarmen_kell_hunts_with_his_vehicle_snipe`).
+`canEnterObject` refuses every DISABLED_SUBDUED target.
 
 The generated `DamageType` bindings and ordered `ArmorTable` replace the scalar
 SMALL_ARMS projection. Damage is selected by the shooter's type and the victim's

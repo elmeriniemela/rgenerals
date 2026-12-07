@@ -720,7 +720,10 @@ fn script_hijacker_hunts_the_nearest_enemy_vehicle() {
 
 /// TEAM_HUNT_WITH_COMMAND_BUTTON with a weapon button, as the GLA's "Jarmen Kell
 /// Hunt": Kell hunts (huntWeapon's aiHunt while idle) with his SECONDARY slot, the
-/// vehicle snipe, locked; the Humvee he finds loses its driver, undamaged.
+/// vehicle snipe, locked; the Humvee he finds loses its driver, undamaged. A Rebel
+/// sent into it (canEnterObject's unmanned special case) becomes its new driver on
+/// touching it (PhysicsBehavior::onCollide): the Humvee is the GLA's and the Rebel
+/// is gone.
 #[test]
 fn script_jarmen_kell_hunts_with_his_vehicle_snipe() {
     let script = json!({
@@ -740,12 +743,19 @@ fn script_jarmen_kell_hunts_with_his_vehicle_snipe() {
         "objects": [
             [900, 1, "GLAInfantryJarmenKell", [1250.0, 700.0, 0.0]],
             [901, 2, "AmericaVehicleHumvee", [1450.0, 700.0, 0.0]],
+            [902, 1, "GLAInfantryRebel", [1300.0, 760.0, 0.0]],
         ],
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [301, 1, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [302, 1, {"type": "enter", "target": 901}],
+        ],
         "expect": [
             {"tick": 30, "object": 900, "see": "Kell hunts with the snipe slot locked", "slot": 1},
             {"tick": 300, "object": 900, "see": "One shot", "shots": 1},
             {"tick": 300, "object": 901, "see": "The Humvee lost its pilot (DAMAGE_KILLPILOT) and went neutral", "player": 1000, "health": 240.0},
+            {"tick": 600, "object": 902, "see": "The Rebel climbed in", "removed": true},
+            {"tick": 600, "object": 901, "see": "The Humvee is the GLA's now", "player": 1, "health": 240.0},
         ],
     }));
 }

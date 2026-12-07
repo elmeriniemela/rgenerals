@@ -238,7 +238,7 @@ impl World {
         let index = self.index(id)?;
         self.objects[index].as_mut()?.ai.as_mut()?.motion_mut()
     }
-    /// `Object::canCrushOrSquish` (no object becomes DISABLED_UNMANNED).
+    /// `Object::canCrushOrSquish`.
     pub(super) fn can_crush_or_squish(&self, id: u32, other: u32, test: CrushTest) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(other)) else {
             return false;
@@ -274,13 +274,19 @@ impl World {
         if parachuting && self.parachuting(other) {
             return;
         }
-        // An ignored obstacle (DISABLED_UNMANNED vehicles are never ignored ones).
         let ignored = |world: &World, a: u32, b: u32| {
             world
                 .motion_of(a)
                 .is_some_and(|m| m.mover.ignored_obstacle == b)
         };
-        if ignored(self, id, other) || ignored(self, other, id) {
+        if ignored(self, id, other) {
+            // Infantry touching the unmanned vehicle it ignores becomes its pilot.
+            if self.templates[o.template].is_kind_of("INFANTRY") && t.unmanned {
+                self.crew_unmanned(id, other);
+            }
+            return;
+        }
+        if ignored(self, other, id) {
             return;
         }
         // isIgnoringCollisionsWith: only OCL IgnorePrimaryObstacle (unused by stock

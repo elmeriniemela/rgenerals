@@ -86,6 +86,31 @@ impl World {
         }
         self.set_object_team(id, MAP_PLAYER_BASE);
     }
+    /// `PhysicsBehavior::onCollide`'s special case: an infantry colliding with the
+    /// unmanned vehicle it was sent into clears DISABLED_UNMANNED, the vehicle
+    /// defects to the infantry's team (`Object::defect`: VoiceDefect and the
+    /// defection flash) and takes over its script name, and the infantry goes.
+    pub(super) fn crew_unmanned(&mut self, infantry: u32, vehicle: u32) {
+        let Some(o) = self.object(infantry) else {
+            return;
+        };
+        let (player, team, instance) = (o.actor.player, o.team, o.team_instance);
+        let Some(index) = self.index(vehicle) else {
+            return;
+        };
+        self.objects[index].as_mut().unwrap().unmanned = false;
+        self.defect(vehicle, player);
+        if self
+            .object(vehicle)
+            .is_some_and(|v| v.actor.player == player)
+            && let Some(prototype) = team
+        {
+            self.join_team(index, prototype);
+            self.objects[index].as_mut().unwrap().team_instance = instance;
+        }
+        self.transfer_object_name(infantry, vehicle);
+        self.queue_destroy(infantry);
+    }
 }
 
 /// `NeutronMissileUpdateModuleData` (rates per frame, the turn rate in radians).
