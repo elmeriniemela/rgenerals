@@ -215,9 +215,12 @@ pub fn module_delivery(fields: &[Entry]) -> Delivery {
 }
 
 /// The named list (the last definition replaces earlier ones, as `ocl.clear()` does).
+/// An undefined name (stock ChemicalGeneral.ini's `Chem_PoisonFieldGammaLarge`
+/// SlowDeath OCL) is `INI::parseObjectCreationList`'s null list, which creates
+/// nothing: an empty list.
 pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
     let Some(block) = catalog.definitions("ObjectCreationList", name).pop() else {
-        return Ok(None);
+        return Ok(Some(Ocl::default()));
     };
     let mut nuggets = vec![];
     for e in &block.fields {
