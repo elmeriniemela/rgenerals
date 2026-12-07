@@ -222,6 +222,55 @@ impl World {
         self.academy_upgrade(player, name, false);
     }
     /// `Player::addUpgrade(COMPLETE)` or `Object::giveUpgrade`.
+    /// `ReplaceObjectUpgrade::upgradeImplementation`: the object leaves the pathfind
+    /// map and is destroyed; the replacement joins its team with its transform, runs
+    /// its create modules' onBuildComplete (SupplyCenterCreate, SpecialPowerCreate;
+    /// GrantUpgradeCreate and LockWeaponCreate already ran for an object created
+    /// built) and counts as a completed structure (`onStructureConstructionComplete`:
+    /// power, score and the AI player's notification).
+    fn replace_object(&mut self, index: usize, object: &str) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player, position, angle) = (o.actor.id, o.actor.player, o.position, o.angle);
+        let (team, instance) = (o.team, o.team_instance);
+        // Cell occupation is a flag: removing the old footprint first keeps the
+        // replacement's cells when the old object is finally destroyed.
+        self.classify_footprint(index, false);
+        self.queue_destroy(id);
+        let Some(new) = self.new_payload_object(object, player, position, angle) else {
+            return;
+        };
+        let j = self.index(new).unwrap();
+        if let Some(prototype) = team
+            && self.players.is_some()
+        {
+            self.join_team(j, prototype);
+            self.objects[j].as_mut().unwrap().team_instance = instance;
+        }
+        if self.supply_enabled {
+            if let Err(note) = self.attach_dock(j) {
+                self.boundary(new, note);
+            }
+            self.supply_build_complete(new);
+        }
+        self.special_power_build_complete(j);
+        let template = self.objects[j].as_ref().unwrap().template;
+        if let Some(c) = &mut self.construction
+            && let Some(p) = c.report.players.get_mut(&player)
+        {
+            let energy = c.specs[template].energy;
+            if energy > 0 {
+                p.production += energy;
+            } else {
+                p.consumption -= energy;
+            }
+            let brown_out = p.production < p.consumption;
+            if energy != 0 {
+                self.power_brown_out(player, brown_out);
+            }
+        }
+        self.score_structure_complete(new, false);
+        self.ai_structure_produced(new);
+    }
     pub(super) fn grant_upgrade(&mut self, player: u32, producer: u32, name: &str) {
         let Some(template) = self.retained.upgrades.get(name) else {
             return;
@@ -447,11 +496,8 @@ impl World {
                         .passengers_fire_upgrade = true;
                 }
                 Effect::ReplaceObject { object } => {
-                    let o = self.objects[index].as_ref().unwrap();
-                    let (player, position, angle) = (o.actor.player, o.position, o.angle);
                     self.objects[index].as_mut().unwrap().upgraded.push(slot);
-                    self.queue_destroy(id);
-                    self.new_payload_object(&object, player, position, angle);
+                    self.replace_object(index, &object);
                     return;
                 }
                 Effect::SubObjects { show, hide } => {

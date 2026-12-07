@@ -210,7 +210,12 @@ turret's machine stops, as does a packed `DeployStyleAIUpdate` unit's; evidence
 template's alternative sets), `WeaponBonusUpgrade`, `StealthUpgrade`, `LocomotorSetUpgrade`
 (SET_NORMAL_UPGRADED at once), `GrantScienceUpgrade`, `PassengersFireUpgrade`,
 `ReplaceObjectUpgrade` and `GrantUpgradeCreate` take effect when triggered; `RemovesUpgrades`
-forgets the upgrade and resets the modules it activated. `RadarUpgrade` and
+forgets the upgrade and resets the modules it activated. `ReplaceObjectUpgrade` (the Demo
+and Toxin generals' fake buildings made real) takes the old footprint off the pathfind map
+before the replacement joins the same team at the same transform; the replacement then runs
+its build-complete create modules (a supply stash becomes a working supply center) and counts
+as a completed structure: power, a built building on the score, the AI player notified.
+`RadarUpgrade` and
 `CostModifierUpgrade` are read from the player's living fired modules (`has_radar`, `build_cost`),
 so deletion and capture need no bookkeeping. As `Object::onDisabledEdge` counts it, a
 disabled object's radar does not count, and a brown-out disables every radar that is not

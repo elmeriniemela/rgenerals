@@ -461,7 +461,7 @@ SCORE_DESTROY, never under construction). A captured structure counts for its ne
 `calculateScore` is 100 for each unit and building built or destroyed (of other players)
 plus the money earned. Evidence: the `score` checks of
 `skirmish::usa_ai_destroys_an_idle_player` and `combat::elite_units_repair_themselves`.
-Not ported: `ReplaceObjectUpgrade`'s structure completion.
+A `ReplaceObjectUpgrade` replacement counts as built when it appears.
 
 ## War School advice
 
