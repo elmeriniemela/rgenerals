@@ -219,6 +219,19 @@ impl World {
         p: [f32; 3],
         a: f32,
     ) -> Result<(), &'static str> {
+        self.legal_build_ignoring(player, builder, template, p, a, false)
+    }
+    /// `legal_build` with IGNORE_STEALTHED: the placement preview (InGameUI) passes
+    /// over a non-allied object that is stealthed, undetected and not disguised.
+    pub(super) fn legal_build_ignoring(
+        &self,
+        player: u32,
+        builder: Option<u32>,
+        template: usize,
+        p: [f32; 3],
+        a: f32,
+        ignore_stealthed: bool,
+    ) -> Result<(), &'static str> {
         let c = self.construction.as_ref().unwrap();
         let spec = &c.specs[template];
         let terrain = self.terrain.as_ref().unwrap();
@@ -237,6 +250,13 @@ impl World {
                     Some(_) => self.player_relationship(player, other.actor.player),
                     None => Relationship::Neutral,
                 };
+                if ignore_stealthed
+                    && rel != Relationship::Allies
+                    && self.stealthed_undetected(other.actor.id)
+                    && other.disguise.is_none()
+                {
+                    continue;
+                }
                 // Patch 1.01: a busy ally (using an ability or AI_BUSY) is not moved.
                 if rel == Relationship::Allies
                     && (World::using_ability_status(other)

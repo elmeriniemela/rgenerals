@@ -215,9 +215,11 @@ every unit with an AI that the player does not see as an enemy (its own, allied 
 neutral units) to a random point around the structure, searching the template's box or a
 10-high box of its major radius. `isLocationClearOfObjects` makes the location illegal
 for immobile, disabled and (with a builder) enemy objects, and for a builder's ally that
-is using an ability (Patch 1.01). Without a builder, as for the AI's placement probes,
+is using an ability or AI_BUSY (Patch 1.01). Without a builder, as for the AI's placement probes,
 every object counts as neutral. Evidence: `base::construction_moves_neutral_units_off_the_footprint`.
-Not ported: the AI_BUSY half of the busy-ally test and IGNORE_STEALTHED.
+The placement ghost uses IGNORE_STEALTHED, so a non-allied stealthed, undetected and
+undisguised object does not turn it red. Placing there still fails like any other
+illegal spot (the logic and the click both count the object).
 
 ## GLA rebuild holes
 

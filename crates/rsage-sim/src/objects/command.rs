@@ -352,6 +352,37 @@ impl World {
                 .and_then(|_| self.legal_build(o.actor.player, Some(builder), template, p, angle))
                 .is_ok()
     }
+    /// The placement ghost's legality (`InGameUI` with IGNORE_STEALTHED): an unseen
+    /// stealthed enemy does not turn it red. Placing there still fails, without
+    /// telling why (FAIL_STEALTHED_WITHOUT_FEEDBACK).
+    pub fn placement_preview_legal(
+        &self,
+        builder: u32,
+        unit: &str,
+        p: [f32; 3],
+        angle: f32,
+    ) -> bool {
+        let Some(o) = self.object(builder) else {
+            return false;
+        };
+        let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
+            return false;
+        };
+        self.construction.is_some()
+            && self
+                .shroud_revealed(o.actor.player, p)
+                .and_then(|_| {
+                    self.legal_build_ignoring(
+                        o.actor.player,
+                        Some(builder),
+                        template,
+                        p,
+                        angle,
+                        true,
+                    )
+                })
+                .is_ok()
+    }
     /// `BuildAssistant::canMakeUnit` without side effects, in its order: the player's
     /// count limit, prerequisites, then `canQueueCreateUnit`'s queue room and runway
     /// parking for a producer, then money.

@@ -1867,7 +1867,7 @@ impl ApplicationHandler for App<'_> {
                             .player
                             .world
                             .core()
-                            .placement_legal(*builder, unit, *at, *angle),
+                            .placement_preview_legal(*builder, unit, *at, *angle),
                     });
                 self.laps.lap("ghost");
                 self.terrain.waypoint_mode = self.alt;
