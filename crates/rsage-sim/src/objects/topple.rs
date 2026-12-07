@@ -11,6 +11,10 @@ const ANGULAR_LIMIT: f32 = PI / 2.0 - PI / 64.0;
 const VELOCITY_BOUNCE_LIMIT: f32 = 0.01;
 /// `TOPPLE_OPTIONS_NO_BOUNCE`.
 pub const NO_BOUNCE: u32 = 1;
+/// `TOPPLE_OPTIONS_NO_FX`.
+pub const NO_FX: u32 = 2;
+/// `VELOCITY_BOUNCE_SOUND_LIMIT`: a slower bounce plays no BounceFX.
+const VELOCITY_BOUNCE_SOUND_LIMIT: f32 = 0.03;
 
 /// `ToppleUpdateModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -24,6 +28,14 @@ pub struct ToppleData {
     pub initial_velocity: f32,
     pub initial_accel: f32,
     pub bounce_velocity: f32,
+    /// ToppleFX and BounceFX.
+    #[serde(default)]
+    pub topple_fx: Option<String>,
+    #[serde(default)]
+    pub bounce_fx: Option<String>,
+    /// ReorientToppledRubble: the dead object stands up again at its fallen top.
+    #[serde(default)]
+    pub reorient: bool,
 }
 /// A falling or fallen object (`TOPPLE_FALLING` / `TOPPLE_DOWN`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -37,11 +49,21 @@ pub(super) struct Topple {
     options: u32,
     stump: Option<u32>,
     down: bool,
-    /// The object's transform, tilting as it falls (presented yaw-only).
+    /// The object's transform, tilting as it falls.
     transform: Matrix,
+}
+impl Topple {
+    /// `setTransformMatrix`'s rotation while falling or fallen.
+    pub(super) fn transform(&self) -> Matrix {
+        self.transform
+    }
 }
 
 impl World {
+    /// Falling or fallen: ToppleUpdate turned the drawable's sway and shadows off.
+    pub fn toppling(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.topple.is_some())
+    }
     fn topple_data(&self, index: usize) -> Option<(usize, ToppleData)> {
         let o = self.objects[index].as_ref()?;
         o.modules.iter().enumerate().find_map(|(slot, m)| match m {
@@ -159,6 +181,9 @@ impl World {
             down: false,
             transform,
         });
+        if let Some(fx) = &data.topple_fx {
+            self.death_fx(id, fx, true);
+        }
     }
     pub(super) fn partition_angle(&self, id: u32) -> f32 {
         self.partition
@@ -196,6 +221,7 @@ impl World {
         t.accumulation += step;
         let mut killed = false;
         let mut stump = None;
+        let mut bounced = false;
         if t.accumulation >= ANGULAR_LIMIT && t.velocity > 0.0 {
             t.velocity *= -data.bounce_velocity;
             if t.options & NO_BOUNCE != 0 || t.velocity.abs() < VELOCITY_BOUNCE_LIMIT {
@@ -203,6 +229,8 @@ impl World {
                 t.down = true;
                 killed = data.kill_when_toppled;
                 stump = t.stump.filter(|_| data.kill_stump);
+            } else if t.velocity.abs() >= VELOCITY_BOUNCE_SOUND_LIMIT {
+                bounced = t.options & NO_FX == 0;
             }
         } else {
             t.velocity += t.acceleration;
@@ -220,6 +248,29 @@ impl World {
                 crate::damage_types::DamageType::Unresistable,
                 "TOPPLED",
             );
+        }
+        // ReorientToppledRubble: upright again, centred on the fallen top.
+        if killed
+            && data.reorient
+            && let Some(o) = self.object(id)
+            && let Some(t) = o.topple.as_ref()
+        {
+            let height = self
+                .projectiles
+                .as_ref()
+                .map_or(0.0, |p| p.bounds[o.template].above);
+            let m = t.transform().0;
+            let top: [f32; 3] = std::array::from_fn(|i| m[i][2] * height + m[i][3]);
+            let angle = t.transform().z_rotation();
+            if let Some(i) = self.index(id)
+                && let Some(t) = self.objects[i].as_mut().unwrap().topple.as_mut()
+            {
+                t.transform = Matrix::from_yaw(top, angle);
+            }
+            let _ = self.set_position(id, top);
+        }
+        if bounced && let Some(fx) = &data.bounce_fx {
+            self.death_fx(id, fx, true);
         }
         if let Some(stump) = stump {
             self.damage_from(

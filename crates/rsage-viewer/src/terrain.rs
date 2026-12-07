@@ -2230,6 +2230,7 @@ impl View {
             if !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
                 || player.stealth.shadowless(o.actor.id)
+                || core.toppling(o.actor.id)
             {
                 continue;
             }
@@ -2387,6 +2388,7 @@ impl View {
                 || !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
                 || player.stealth.shadowless(o.actor.id)
+                || core.toppling(o.actor.id)
             {
                 continue;
             }

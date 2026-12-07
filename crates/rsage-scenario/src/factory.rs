@@ -2160,6 +2160,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     initial_velocity: real(fields, "InitialVelocityPercent", 0.2),
                     initial_accel: real(fields, "InitialAccelPercent", 0.01),
                     bounce_velocity: real(fields, "BounceVelocityPercent", 0.3),
+                    topple_fx: field_text(fields, "ToppleFX"),
+                    bounce_fx: field_text(fields, "BounceFX"),
+                    reorient: boolean(fields, "ReorientToppledRubble", false),
                 },
             },
             "SupplyWarehouseCripplingBehavior" => ModuleData::WarehouseCrippling {

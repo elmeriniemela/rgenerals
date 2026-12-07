@@ -502,11 +502,14 @@ its `StumpName` object (neutral) at once, tips over at `InitialVelocityPercent` 
 speed accelerating by `InitialAccelPercent` while turning its yaw across the fall
 direction, bounces back at `BounceVelocityPercent` at the angular limit (just short of 90
 degrees) until the rebound is below 0.01, then dies TOPPLED (unresistable, sourceless:
-its SlowDeathBehavior sinks and removes it). The tilt is simulated but drawn yaw-only.
+its SlowDeathBehavior sinks and removes it). The drawable follows the tilting transform.
+Toppling plays ToppleFX, and each bounce of at least 0.03 plays BounceFX unless the
+topple was told TOPPLE_OPTIONS_NO_FX. It also stops SwayClientUpdate's sway and the
+drawable's shadows. `ReorientToppledRubble` (statues and walls) stands the dead object
+upright again at its fallen top (`presentation::tests::stock_toppled_palm_draws_its_tilt`).
 `ToppleLeftOrRightOnly` (campaign fences) topples only to whichever side of the
 object's facing is closer, and leaves the pathfinder at once, before it moves.
-Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ReorientToppledRubble`, the FX,
-sway and shadow changes, and `WaveGuideUpdate`'s flood (only the unplaced civilian
+Evidence: `combat::a_tank_topples_a_tree`. Not ported: `WaveGuideUpdate`'s flood (only the unplaced civilian
 dam's DamDie creates it). Neutron blasts topple trees ([AIRCRAFT](AIRCRAFT.md)); avalanches
 topple shrubs as below.
 

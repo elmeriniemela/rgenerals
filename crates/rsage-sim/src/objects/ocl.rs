@@ -58,9 +58,14 @@ impl World {
     fn transform_of(&self, id: u32) -> Option<(Matrix, f32)> {
         let o = self.object(id)?;
         let angle = self.partition.as_ref()?.entry(id)?.angle;
-        let mut m = match self.physics.get(&id).and_then(|(_, p)| p.rotation()) {
-            Some(m) => *m,
-            None => Matrix::from_yaw(o.position, angle),
+        // ToppleUpdate sets the whole transform while the object falls.
+        let mut m = match (
+            o.topple.as_ref(),
+            self.physics.get(&id).and_then(|(_, p)| p.rotation()),
+        ) {
+            (Some(t), _) => t.transform(),
+            (None, Some(m)) => *m,
+            (None, None) => Matrix::from_yaw(o.position, angle),
         };
         m.0[0][3] = o.position[0];
         m.0[1][3] = o.position[1];

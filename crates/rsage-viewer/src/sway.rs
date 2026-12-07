@@ -117,6 +117,10 @@ impl Sway {
                     swaying: true,
                     instance: rsage_sim::matrix::IDENTITY,
                 });
+                // ToppleUpdate::applyTopplingForce stops the sway.
+                if core.toppling(id) {
+                    t.swaying = false;
+                }
                 tree_sway(t, core.burned(id), &mut self.random);
             }
             let Some(input) = core.client_physics(id) else {
@@ -128,6 +132,11 @@ impl Sway {
             let (info, xform) = self.states.entry(id).or_default();
             *xform = Some(calc(info, &input, &mut self.random));
         }
+    }
+    /// SwayClientUpdate's `m_swaying`.
+    #[cfg(test)]
+    pub fn swaying(&self, id: u32) -> bool {
+        self.trees.get(&id).is_some_and(|t| t.swaying)
     }
     /// `Drawable::getWheelInfo`: None until a calcPhysicsXform allocated the info.
     pub fn wheels(&self, id: u32) -> Option<WheelInfo> {

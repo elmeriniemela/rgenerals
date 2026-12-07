@@ -1139,4 +1139,89 @@ mod tests {
         let gaps: Vec<u32> = pulses.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(gaps.windows(2).all(|g| g[0] == g[1]), "{pulses:?}");
     }
+
+    /// Local integration: a palm the Crusader topples is drawn tipping over along its
+    /// ToppleUpdate transform, not just turning: it falls almost flat and bounces,
+    /// playing its ToppleFX and BounceFX, and stops swaying. A toppled statue
+    /// (ReorientToppledRubble) stands up again where its top fell.
+    #[test]
+    fn stock_toppled_palm_draws_its_tilt() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 550.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 2, "TreePalm1", 700.0), object(2, 1, "AmericaTankCrusader", 600.0),
+                serde_json::json!({"id": 3, "player": 1000, "unit": "StatueLenin",
+                    "position": [700.0, 750.0, 40.0], "module_tags": null,
+                    "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}),
+                serde_json::json!({"id": 4, "player": 1, "unit": "AmericaTankCrusader",
+                    "position": [600.0, 750.0, 40.0], "module_tags": null,
+                    "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})],
+            "messages": [
+                message(1, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [2]})),
+                message(2, serde_json::json!({"type": "do_move_to", "position": [800.0, 550.0, 0.0]})),
+                message(3, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [4]})),
+                message(4, serde_json::json!({"type": "do_move_to", "position": [800.0, 750.0, 0.0]})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut upright = vec![];
+        let mut fx = vec![];
+        while player.world.tick() < 110 {
+            player.single_step();
+            let core = player.world.core();
+            if let Some(m) = core.object_transform(1) {
+                upright.push(m.0[2][2]);
+            }
+            fx.extend(
+                core.effects()
+                    .iter()
+                    .filter(|e| e.object == Some(1))
+                    .map(|e| e.fx.clone()),
+            );
+            if core.toppling(1) {
+                assert!(!player.sway.swaying(1));
+            }
+        }
+        // ToppleFX once as it starts, BounceFX on its hard bounce.
+        assert_eq!(fx, ["FX_ToppleTree", "FX_TreeBounce"]);
+        // ReorientToppledRubble: the dead statue stands upright again, moved out to
+        // where its top fell.
+        while player.world.tick() < 300 {
+            player.single_step();
+        }
+        let core = player.world.core();
+        let statue = core.object(3).unwrap();
+        assert!(
+            core.toppling(3) && statue.actor.health <= 0.0,
+            "{} {} {:?}",
+            core.toppling(3),
+            statue.actor.health,
+            core.object(4).map(|o| o.position)
+        );
+        let moved = (statue.position[0] - 700.0).hypot(statue.position[1] - 750.0);
+        assert!(moved > 5.0, "{:?}", statue.position);
+        assert_eq!(core.object_transform(3).unwrap().0[2][2], 1.0);
+        assert_eq!(upright[0], 1.0);
+        // It falls to just short of flat, then bounces back up before settling.
+        let low = upright.iter().position(|&z| z < 0.15).expect("it falls");
+        assert!(upright[low + 1] > upright[low], "{upright:?}");
+    }
 }
