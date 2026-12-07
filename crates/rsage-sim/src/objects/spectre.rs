@@ -521,6 +521,7 @@ impl World {
                     && !Self::effectively_dead(o)
                     && self.off_map(me.position) == self.off_map(o.position)
                     && !(o.stealthed && self.tick >= o.detected_until)
+                    && !self.stealth_garrisoned_for(o, me.actor.player)
                     && self.clear_to(other, me.actor.player)
                     && self.able_to_attack(me, o, false, false).possible()
                     && ((o.position[0] - me.position[0]).powi(2)

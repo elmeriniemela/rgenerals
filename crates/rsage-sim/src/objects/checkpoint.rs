@@ -94,7 +94,7 @@ impl World {
                     return !structure && self.allied(me, target);
                 }
                 self.hostile(me, target)
-                    && !(structure && !computer && self.rejected_building(target))
+                    && !(structure && self.rejected_building(me, target, computer))
                     && !self.stealthed_undetected(other)
             },
         )

@@ -446,6 +446,71 @@ impl World {
         self.set_orientation(rider, angle).expect("tunnel exit yaw");
         self.group_move_to_position(&[rider], goal, CommandSource::Ai);
     }
+    /// `getContainCount` and OpenContain's `m_stealthUnitsContained` (riders of
+    /// KINDOF_STEALTH_GARRISON).
+    pub(super) fn stealth_garrison_counts(&self, id: u32) -> (usize, usize) {
+        let riders = self.riders(id);
+        let stealth = riders
+            .iter()
+            .filter(|&&r| {
+                self.object(r)
+                    .is_some_and(|o| self.templates[o.template].is_kind_of("STEALTH_GARRISON"))
+            })
+            .count();
+        (riders.len(), stealth)
+    }
+    /// GarrisonContain's `m_hideGarrisonedStateFromNonallies` as
+    /// `recalcApparentControllingPlayer` leaves it after every entry, exit and rider
+    /// detection change: all riders STEALTH_GARRISON and the first not DETECTED.
+    fn hides_garrison(&self, o: &Object) -> bool {
+        let id = o.actor.id;
+        let (count, stealth) = self.stealth_garrison_counts(id);
+        Self::transport_data_of(o).is_some_and(|d| d.garrison.is_some())
+            && count > 0
+            && stealth == count
+            && self
+                .riders(id)
+                .first()
+                .and_then(|&r| self.object(r))
+                .is_some_and(|r| self.tick >= r.detected_until)
+    }
+    /// `ContainModuleInterface::getApparentControllingPlayer`: a garrison that hides
+    /// its stealthy riders looks like its original owner to players its owner is not
+    /// allied with; other garrisons show their owner, other containers none.
+    pub(super) fn apparent_controller(&self, o: &Object, observer: u32) -> Option<u32> {
+        Self::transport_data_of(o)?.garrison.as_ref()?;
+        let owner = o.actor.player;
+        if self.hides_garrison(o)
+            && let Some(original) = o.contain.as_ref().and_then(|c| c.original_player)
+            && !self.player_allies(owner, observer)
+        {
+            return Some(original);
+        }
+        Some(owner)
+    }
+    /// ActionManager's `appearsToContainFriendlies`: the container's apparent owner
+    /// is not `observer`'s enemy.
+    pub(super) fn appears_to_contain_friendlies(&self, o: &Object, observer: u32) -> bool {
+        self.apparent_controller(o, observer)
+            .is_some_and(|apparent| !self.player_enemies(observer, apparent))
+    }
+    /// PartitionFilterStealthedAndUndetected's container case: an object whose riders
+    /// are all STEALTH_GARRISON, the first undetected, under an apparent owner that
+    /// is `observer`'s enemy, counts as stealthed.
+    pub(super) fn stealth_garrisoned_for(&self, o: &Object, observer: u32) -> bool {
+        let id = o.actor.id;
+        let (count, stealth) = self.stealth_garrison_counts(id);
+        count > 0
+            && stealth == count
+            && self
+                .riders(id)
+                .first()
+                .and_then(|&r| self.object(r))
+                .is_some_and(|r| self.tick >= r.detected_until)
+            && self
+                .apparent_controller(o, observer)
+                .is_some_and(|apparent| self.player_enemies(observer, apparent))
+    }
     /// A garrisoned structure clear-building attacks reach: occupied and not
     /// `ImmuneToClearBuildingAttacks` (`ActiveBody::estimateDamage`).
     pub(super) fn clearable_garrison(&self, id: u32) -> bool {
@@ -778,14 +843,16 @@ impl World {
         if combat {
             return !tt.kind_of.iter().any(|k| k.starts_with("FS_"));
         }
-        let riders = t.contain.as_ref().map_or(0, |c| c.riders.len());
         let mut check = check_capacity;
         if o.actor.player != t.actor.player {
-            // No stealth garrisons are contained: every rider is non-stealth.
-            if riders > 0 || tt.kind_of.iter().any(|k| k.starts_with("FS_")) {
+            let (count, stealth) = self.stealth_garrison_counts(target);
+            if count > stealth || tt.kind_of.iter().any(|k| k.starts_with("FS_")) {
                 return false;
             }
-            check = check_capacity;
+            // Stealth-garrisoned: the riders will be put out, so no capacity check.
+            if stealth > 0 {
+                check = false;
+            }
         }
         if check && ot.transport_slots == 0 {
             return false;
@@ -833,12 +900,44 @@ impl World {
         if o.ai.as_ref().and_then(Ai::enter_target) != Some(container) {
             return;
         }
-        // Riders of other players would be ordered out; own transports hold only
-        // their owner's riders.
+        // Riders of another player are put out (a stealth garrison exposed), so no
+        // two players share a container.
+        let player = o.actor.player;
+        for rider in self.riders(container) {
+            let Some(ri) = self.index(rider) else {
+                continue;
+            };
+            let r = self.objects[ri].as_ref().unwrap();
+            if r.actor.player == player {
+                continue;
+            }
+            let (stealthy, has_ai) = (
+                self.templates[r.template].is_kind_of("STEALTH_GARRISON"),
+                r.ai.is_some(),
+            );
+            if has_ai {
+                if stealthy {
+                    self.mark_detected(ri);
+                }
+                self.command(
+                    rider,
+                    CommandSource::Ai,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.exit_object(view, rider, rng, effects, ctx, container, CommandSource::Ai)
+                    },
+                );
+            } else {
+                // removeFromContain(rider, TRUE).
+                if stealthy {
+                    self.mark_detected(ri);
+                }
+                self.remove_from_contain(container, rider, false);
+            }
+        }
         if !self.valid_container_for(container, other, true) {
             return;
         }
-        if let Some(c) = self.object(container)
+        if let (Some(c), Some(o)) = (self.object(container), self.object(other))
             && self
                 .index(container)
                 .and_then(|i| self.mover(i))

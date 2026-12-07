@@ -222,6 +222,34 @@ fn garrison_bunker() {
     }));
 }
 
+/// Source-derived GarrisonContain::getApparentControllingPlayer and
+/// PartitionFilterRejectBuildings: a bunker held only by a STEALTH_GARRISON Pathfinder
+/// passes for its neutral owner, so an idle enemy Crusader in range leaves it alone;
+/// once a Ranger joins, the garrison shows and is shelled.
+#[test]
+fn a_stealth_garrison_passes_for_its_neutral_owner() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1000, "CivilianBunker01", [700.0, 600.0, 40.0]],
+            [1, "AmericaInfantryPathfinder", [600.0, 600.0, 40.0]],
+            [1, "AmericaInfantryRanger", [500.0, 600.0, 40.0]],
+            [2, "AmericaTankCrusader", [800.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [600, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [601, 1, {"type": "enter", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 2, "see": "The Pathfinder is inside", "inside": 1},
+            {"tick": 600, "object": 1, "see": "His bunker is untouched", "player": 1, "health": 2000.0},
+            {"tick": 1200, "object": 1, "see": "With the Ranger inside it is shelled", "player": 1, "health": 1700.0},
+        ],
+    }));
+}
+
 /// GarrisonContain::onSelling removes every occupant before the structure sinks.
 #[test]
 fn selling_garrison_releases_occupants() {

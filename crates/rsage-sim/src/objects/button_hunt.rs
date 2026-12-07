@@ -209,6 +209,7 @@ impl World {
             !Self::effectively_dead(o)
                 && self.off_map(o.position) == self.off_map(me.position)
                 && !self.stealthed_undetected(other)
+                && !self.stealth_garrisoned_for(o, me.actor.player)
                 && self.player_relationship(me.actor.player, o.actor.player) == relationship
                 && match kind {
                     "HIJACK_VEHICLE" => {
@@ -278,6 +279,7 @@ impl World {
             let o = self.object(other).unwrap();
             if Self::effectively_dead(o)
                 || self.stealthed_undetected(other)
+                || self.stealth_garrisoned_for(o, me.actor.player)
                 || (!capture && !self.hostile(me, o))
                 || (vehicle_hack && o.disabled(self.tick))
                 || (capture && o.actor.player == me.actor.player)

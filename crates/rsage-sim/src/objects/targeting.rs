@@ -122,6 +122,17 @@ impl World {
         {
             return CanAttack::NotPossible;
         }
+        // A player may not attack a container whose apparent owner is not an enemy
+        // (a stealth garrison passing for its original owner).
+        if !forced
+            && from_player
+            && self
+                .apparent_controller(victim, source.actor.player)
+                .is_some_and(|a| !self.player_enemies(source.actor.player, a))
+            && (!victim.script_status.targetable || self.allied(source, victim))
+        {
+            return CanAttack::NotPossible;
+        }
         self.able_to_use_weapon_against(source, victim)
     }
     /// `WeaponSet::getAbleToUseWeaponAgainstTarget` for an object victim.
@@ -293,17 +304,25 @@ impl World {
                     })
                     && self.hostile(me, target)
                     && self.able_to_attack(me, target, false, false).possible()
-                    && !(reject_buildings && !computer && self.rejected_building(target))
+                    && !(reject_buildings && self.rejected_building(me, target, computer))
             },
         )
     }
-    /// PartitionFilterRejectBuildings for a human player's (enemy) target: buildings
-    /// other than base defenses and garrisons that can attack.
-    pub(super) fn rejected_building(&self, target: &Object) -> bool {
+    /// PartitionFilterRejectBuildings: a structure whose apparent owner is not an
+    /// enemy is rejected; a computer player's units acquire the rest, a human's only
+    /// base defenses and garrisons that can attack.
+    pub(super) fn rejected_building(&self, me: &Object, target: &Object, computer: bool) -> bool {
         let t = &self.templates[target.template];
-        t.is_kind_of("STRUCTURE")
-            && !t.is_kind_of("FS_BASE_DEFENSE")
-            && !self.garrison_can_attack(target)
+        if !t.is_kind_of("STRUCTURE") {
+            return false;
+        }
+        let owner = self
+            .apparent_controller(target, me.actor.player)
+            .unwrap_or(target.actor.player);
+        if !self.player_enemies(me.actor.player, owner) {
+            return true;
+        }
+        !computer && !t.is_kind_of("FS_BASE_DEFENSE") && !self.garrison_can_attack(target)
     }
     /// PartitionFilterInsignificantBuildings(false, true) rejects: a civilian
     /// (non-faction) structure with a contain module that is not a garrison with
@@ -377,7 +396,7 @@ impl World {
             }
             // PartitionFilterRejectBuildings: a computer player's units acquire
             // enemy buildings.
-            if !q.attack_buildings && !computer && self.rejected_building(target) {
+            if !q.attack_buildings && self.rejected_building(me, target, computer) {
                 return false;
             }
             if q.ignore_insignificant
@@ -427,8 +446,10 @@ impl World {
                 }
             }
             // PartitionFilterPossibleToAttack (CMD_FROM_AI, new target) and the
-            // stealth filter (stealth-capable targets are never acquired).
-            self.able_to_attack(me, target, false, false).possible()
+            // stealth filter (stealth-capable targets are never acquired, nor a
+            // container hiding undetected stealth riders under an enemy owner).
+            !self.stealth_garrisoned_for(target, me.actor.player)
+                && self.able_to_attack(me, target, false, false).possible()
         };
         let partition = self.partition.as_ref()?;
         let teams = self.teams.as_ref();

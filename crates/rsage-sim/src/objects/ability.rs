@@ -179,7 +179,11 @@ impl World {
         let constructing = self.under_construction_site(target);
         match kind_of(self.power_kind(power)) {
             Some(Kind::HackerDisable) => {
-                kind("STRUCTURE") && enemies && kind("CAPTURABLE") && !kind("REBUILD_HOLE")
+                kind("STRUCTURE")
+                    && enemies
+                    && kind("CAPTURABLE")
+                    && !kind("REBUILD_HOLE")
+                    && !self.appears_to_contain_friendlies(t, o.actor.player)
             }
             // canCaptureBuilding.
             Some(Kind::InfantryCapture | Kind::LotusCapture) => {
@@ -189,7 +193,11 @@ impl World {
                     && !t.sold
                     && (enemies || (kind("CAPTURABLE") && !allies))
                     && !hidden
-                    && !(self.garrisonable(target) && !self.riders(target).is_empty())
+                    && !(self.garrisonable(target) && {
+                        let (count, stealth) = self.stealth_garrison_counts(target);
+                        count > stealth
+                    })
+                    && !self.appears_to_contain_friendlies(t, o.actor.player)
             }
             // canDisableVehicleViaHacking.
             Some(Kind::VehicleHack) => {
@@ -202,6 +210,7 @@ impl World {
                         .riders(target)
                         .iter()
                         .all(|&r| self.object(r).is_none_or(|r| self.hostile(o, r)))
+                    && !self.appears_to_contain_friendlies(t, o.actor.player)
             }
             // canStealCashViaHacking.
             Some(Kind::StealCash) => {
@@ -211,6 +220,7 @@ impl World {
                     && kind("CAPTURABLE")
                     && !kind("REBUILD_HOLE")
                     && !hidden
+                    && !self.appears_to_contain_friendlies(t, o.actor.player)
             }
             Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
             Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,

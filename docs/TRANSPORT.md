@@ -247,12 +247,23 @@ Ground-position commands are covered in [ATTACK](ATTACK.md#ground-position-attac
 The attacker's container obstacle never blocks its line of fire
 (`attackBlockedByObstacleCallback`).
 
+A garrison whose riders are all STEALTH_GARRISON (Pathfinders, Jarmen Kell, Hijackers),
+the first not DETECTED, passes for its original owner to players its owner is not
+allied with (`m_hideGarrisonedStateFromNonallies`, `getApparentControllingPlayer`):
+PartitionFilterRejectBuildings rejects it as a non-enemy structure, even for computer
+players; a player may not order an attack on it; capture and hacking refuse it
+(`appearsToContainFriendlies`); and the stealth filter of `findClosestEnemy`, the
+Spectre and command-button hunts treats a stealth-held container under an enemy
+apparent owner as stealthed. Another player's units may still enter a stealth-held
+building without a capacity check (`canEnterObject`), and on contact every rider of
+another player is detected and ordered out (`OpenContain::onCollide`). Evidence:
+`transport::a_stealth_garrison_passes_for_its_neutral_owner`.
+
 ### Not ported
 
-Garrison hit-kill weapons, stealth garrisons (`m_hideGarrisonedStateFromNonallies`),
-mobile garrisons (`MobileGarrison`), `InitialRoster`, immunity to
-clear-building attacks, model-condition flags and indicator colors in the viewer, and
-academy statistics.
+Mobile garrisons (`MobileGarrison`) and `InitialRoster` (only the unused
+CabooseFullOfTerrorists), the apparent owner's color on the radar and in the viewer,
+model-condition flags and indicator colors in the viewer, and academy statistics.
 
 ## Healing: Ambulance, AutoHealBehavior and heal pads
 
