@@ -117,6 +117,12 @@ Terrorist or Saboteur could use to hijack, make a car bomb or sabotage
 (`ActionManager::canHijackVehicle`, `canConvertObjectToCarBomb`, `canSabotageBuilding`)
 sends MSG_ENTER before entering or attacking is considered. The HIJACK_VEHICLE,
 CONVERT_TO_CARBOMB and SABOTAGE_BUILDING buttons arm the same test for the next click.
+An enemy that no selected unit can attack, or a neutral structure, is captured or hacked
+when a selected unit could do it now (ready, unshrouded; `canCaptureBuilding`,
+`canDisableVehicleViaHacking`, `canStealCashViaHacking`, then
+`canDisableBuildingViaHacking`). The click sends that kind's special power from the
+first selected unit, so a Black Lotus right-click captures, an upgraded Ranger takes an
+oil derrick, and a Hacker disables a building.
 An armed command fires on the left
 button in both schemes (GUICommandTranslator), and the windows eat the right button except
 for the radar.

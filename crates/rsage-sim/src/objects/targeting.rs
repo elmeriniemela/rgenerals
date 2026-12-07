@@ -590,6 +590,16 @@ impl World {
     /// whether a Ctrl+click on `victim` (or on the ground at `position`) is a force
     /// attack for this unit. A Stinger Site asks its slave closest to the target, the
     /// Firebase its closest rider.
+    /// `getAbleToAttackSpecificObject(ATTACK_NEW_TARGET)` from the player without
+    /// force: POSSIBLE or POSSIBLE_AFTER_MOVING (`getCanSelectedObjectsAttack`).
+    pub fn can_attack_object(&self, id: u32, target: u32) -> bool {
+        match (self.object(id), self.object(target)) {
+            (Some(o), Some(t)) => self
+                .able_to_attack(o, t, false, CommandSource::Player)
+                .possible(),
+            _ => false,
+        }
+    }
     pub fn can_force_attack(&self, id: u32, victim: Option<u32>, position: [f32; 3]) -> bool {
         let Some(o) = self.object(id) else {
             return false;

@@ -163,6 +163,51 @@ impl World {
             |m| matches!(m, ModuleData::SpecialAbility { data, .. } if data.power == power),
         )
     }
+    /// `evaluateContextCommand`'s special-ability clicks after attacking: building
+    /// capture, vehicle hacking, cash stealing and building disabling, in that order.
+    /// The first kind a selected unit could use now on `target` (ready, not shrouded,
+    /// `ActionManager`'s test) picks the power of that kind from the first selected
+    /// unit; none if it lacks one.
+    pub fn context_ability(&self, members: &[u32], target: u32) -> Option<String> {
+        let groups: [&[Kind]; 4] = [
+            &[Kind::InfantryCapture, Kind::LotusCapture],
+            &[Kind::VehicleHack],
+            &[Kind::StealCash],
+            &[Kind::HackerDisable],
+        ];
+        let t = self.object(target)?;
+        let powers_of = |id: u32, kinds: &[Kind]| -> Vec<String> {
+            self.object(id).map_or(vec![], |o| {
+                o.modules
+                    .iter()
+                    .filter_map(|m| match m {
+                        ModuleData::SpecialAbility { data, .. }
+                            if kind_of(self.power_kind(&data.power))
+                                .is_some_and(|k| kinds.contains(&k)) =>
+                        {
+                            Some(data.power.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+        };
+        for kinds in groups {
+            let able = members.iter().any(|&m| {
+                self.object(m).is_some_and(|o| {
+                    self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
+                        != Some(crate::shroud::Status::Shrouded)
+                }) && powers_of(m, kinds).iter().any(|power| {
+                    self.special_power_status(m, power).is_some_and(|s| s.0)
+                        && self.can_do_ability_at(m, power, target)
+                })
+            });
+            if able {
+                return powers_of(*members.first()?, kinds).into_iter().next();
+            }
+        }
+        None
+    }
     /// `ActionManager::canDoSpecialPowerAtObject` for the ported ability kinds (the
     /// source's readiness is checked by the caller; shroud is not checked).
     pub(super) fn can_do_ability_at(&self, id: u32, power: &str, target: u32) -> bool {

@@ -651,7 +651,21 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
             {
                 return Some(Message::Enter { target });
             }
+            let ability = |group: &[u32]| {
+                core.context_ability(group, target)
+                    .map(|power| Message::DoSpecialPowerAtObject {
+                        power,
+                        target,
+                        source: None,
+                    })
+            };
             if core.player_enemies(local, o.actor.player) {
+                // An enemy no selected unit can attack may still be captured or hacked.
+                if !any(&|m| core.can_attack_object(m.actor.id, target))
+                    && let Some(message) = ability(&group)
+                {
+                    return Some(message);
+                }
                 return Some(Message::DoAttackObject { target });
             }
             if any(&|m| core.truck_boxes(m.actor.id).is_some())
@@ -677,6 +691,10 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
             }
             if any(&|m| core.can_enter(m.actor.id, target)) {
                 return Some(Message::Enter { target });
+            }
+            // A capturable neutral structure (oil derricks, civilian buildings).
+            if let Some(message) = ability(&group) {
+                return Some(message);
             }
             (!structures).then_some(Message::DoMoveTo {
                 position: o.position,
