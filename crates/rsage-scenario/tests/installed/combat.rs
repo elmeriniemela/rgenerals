@@ -1804,3 +1804,23 @@ fn damaged_chemical_factory_leaks_poison() {
         ],
     }));
 }
+
+/// The Overlord's twin cannon fires each shell from the next barrel's numbered
+/// WeaponLaunchBone (Weapon::m_curBarrel, validateWeaponBarrelInfo), so its shells
+/// alternate between the left and right barrels.
+#[test]
+fn overlord_alternates_its_barrels() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [1180.0, 1000.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 6, "object": 3, "see": "The first shell leaves the right barrel", "unit": "OverlordTankShell", "near": [1037, 998], "within": 1},
+            {"tick": 16, "object": 4, "see": "the second the left one", "unit": "OverlordTankShell", "near": [1037, 1012], "within": 1},
+            {"tick": 76, "object": 6, "see": "and the next clip starts on the right again", "unit": "OverlordTankShell", "near": [1037, 998], "within": 1},
+        ],
+        "allowed_boundaries": [],
+    }));
+}

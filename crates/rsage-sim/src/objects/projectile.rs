@@ -327,6 +327,7 @@ impl World {
             let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
             let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
             let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
+            let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0 as usize;
             let specs = &self.projectiles.as_ref().unwrap().specs[template];
             let spec = if slot == 0 {
                 specs.launch.clone()
@@ -334,7 +335,7 @@ impl World {
                 specs.extra_launch[slot - 1].clone()
             }
             .expect("validated launch bone");
-            proj::launch_transform(&object, &spec, turret_angle, turret_pitch)
+            proj::launch_transform(&object, &spec, barrel, turret_angle, turret_pitch)
         };
         let launch = world.translation();
         self.set_position(pid, launch)

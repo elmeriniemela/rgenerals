@@ -105,12 +105,16 @@ pub struct Historic {
     pub weapon: String,
 }
 
-/// The drawable's pristine launch data for one weapon slot's first barrel.
+/// The drawable's pristine launch data for one weapon slot.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchSpec {
-    /// `m_projectileOffsetMtx`: the launch bone's pristine transform.
+    /// `m_projectileOffsetMtx`: the first barrel's launch bone's pristine transform.
     pub bone: Matrix,
+    /// With numbered barrels, each barrel's `m_projectileOffsetMtx` in order (identity
+    /// for a barrel without its numbered launch bone); empty for one barrel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barrels: Vec<Matrix>,
     /// Pristine position of the turret's angle bone (zero when absent).
     pub turret_position: P3,
     /// Pristine position of the turret's pitch bone (zero when absent).
@@ -121,13 +125,19 @@ pub struct LaunchSpec {
 
 /// `Weapon::calcProjectileLaunchPosition` for a launcher on a turret. Returns the
 /// world transform; its translation is the launch position.
+/// `barrel` is `m_curBarrel`; one past the drawable's barrels launches from the first
+/// (`getProjectileLaunchOffset`).
 pub fn launch_transform(
     object: &Matrix,
     spec: &LaunchSpec,
+    barrel: usize,
     turret_angle: f32,
     turret_pitch: f32,
 ) -> Matrix {
-    let mut attach = spec.bone;
+    let mut attach = match spec.barrels.first() {
+        Some(&first) => spec.barrels.get(barrel).copied().unwrap_or(first),
+        None => spec.bone,
+    };
     attach.pre_rotate_z(spec.art_angle);
     attach.pre_rotate_y(-spec.art_pitch);
     let [px, py, pz] = spec.pitch_position;

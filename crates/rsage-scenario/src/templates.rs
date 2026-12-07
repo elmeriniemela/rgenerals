@@ -3305,6 +3305,37 @@ impl Store {
             // model of the first state declaring it (the original reads the current,
             // animated state).
             let mut bone = find(&format!("{launch_bone}01")).or_else(|| find(&launch_bone));
+            // validateWeaponBarrelInfo's numbered barrels: one per index while any of
+            // the slot's fire FX, recoil, muzzle flash or launch bones has it, each
+            // launching from its own numbered launch bone (else the model origin).
+            let names: Vec<String> = [
+                "WeaponFireFXBone",
+                "WeaponRecoilBone",
+                "WeaponMuzzleFlash",
+                "WeaponLaunchBone",
+            ]
+            .iter()
+            .filter_map(|token| {
+                state.iter().rev().find_map(|e| match &e.value {
+                    Value::Tokens(t) if e.token == *token && t.len() == 2 && t[0] == slot_name => {
+                        Some(t[1].to_lowercase())
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+            let mut barrels: Vec<Matrix> = (1..=99)
+                .take_while(|i| names.iter().any(|n| find(&format!("{n}{i:02}")).is_some()))
+                .map(|i| {
+                    let m = (!launch_bone.is_empty())
+                        .then(|| find(&format!("{launch_bone}{i:02}")))
+                        .flatten();
+                    Matrix(m.unwrap_or(rsage_sim::matrix::IDENTITY.0))
+                })
+                .collect();
+            if barrels.len() < 2 {
+                barrels.clear();
+            }
             // The original reads the drawable's current, animated state: a firing
             // state (FIRING_<slot> or an alias of it) with its own model launches from
             // that model's bone at its MANUAL animation's start frame, as the Scud
@@ -3326,6 +3357,8 @@ impl Store {
                 bone = find(&format!("{launch_bone}01"))
                     .or_else(|| find(&launch_bone))
                     .or(bone);
+                // Its own model's barrels are not read: one launch bone.
+                barrels.clear();
             }
             let weaponless = !template
                 .weapon_sets
@@ -3354,6 +3387,7 @@ impl Store {
             let bone = bone.unwrap_or(rsage_sim::matrix::IDENTITY.0);
             Ok(Some(LaunchSpec {
                 bone: Matrix(bone),
+                barrels,
                 turret_position: position(turret_bone.clone())?,
                 pitch_position: position(pitch_bone.clone())?,
                 art_angle: angle("TurretArtAngle"),

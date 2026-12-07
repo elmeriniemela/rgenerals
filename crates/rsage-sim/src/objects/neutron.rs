@@ -368,7 +368,7 @@ impl World {
                 .as_ref()
                 .and_then(|p| p.specs[l.template].launch.as_ref())
             {
-                Some(spec) => crate::projectile::launch_transform(&object, spec, 0.0, 0.0),
+                Some(spec) => crate::projectile::launch_transform(&object, spec, 0, 0.0, 0.0),
                 None => object,
             };
             *position = world.translation();
