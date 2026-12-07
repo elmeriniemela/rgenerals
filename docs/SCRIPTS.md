@@ -514,7 +514,8 @@ frame, and both area counts also recount when one of the player's teams entered 
 a trigger area since its last `Team::updateState`. Ownership changes are not notified,
 so a captured object keeps counting for its old owner until the next stamp
 (`team_scripts::tests::object_count_conditions_cache_until_the_count_changes`). TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
-(groupEvacuate; airborne aircraft are a boundary) let the stock garrison teams occupy
+(groupEvacuate; an airborne aircraft moves to the ground below it on its highest
+layer and evacuates there, as `aiMoveToAndEvacuate`) let the stock garrison teams occupy
 the named neutral buildings. In the playable skirmish the safe supply
 center starts the base expansion (airfield, power, strategy center) and three teams
 garrison the bunker, industrial building and hangar. A synthetic test covers the
@@ -543,8 +544,13 @@ position in the original, so it records a boundary note. At an object
 position. `STOP` idles. `FIRE_WEAPON` needs an object-target button whose relationship
 options accept the object; it locks the slot temporarily and attacks the object (its
 position with ATTACK_OBJECTS_POSITION) with MaxShotsToFire. The hijack, car bomb and
-sabotage buttons enter the object. Every other kind, such as
-EXECUTE_RAILED_TRANSPORT, does nothing, as in the original. In the playable skirmish the default team presses Hold the Line at
+sabotage buttons enter the object. At a position (`doCommandButtonAtPosition`, the
+waypoint actions) `SPECIAL_POWER` runs at the spot, `ATTACK_MOVE` attack-moves there
+with MaxShotsToFire, `STOP` idles, `DOZER_CONSTRUCT` builds the button's object there
+(`buildObjectNow`; the scenario loads the objects of every button the scripts press)
+and a `NEED_TARGET_POS` `FIRE_WEAPON` locks its slot temporarily and attacks the
+position. Every other kind, such as EXECUTE_RAILED_TRANSPORT, does nothing, as in the
+original. In the playable skirmish the default team presses Hold the Line at
 frame 21773; an installed test runs the script on a Strategy Center.
 TEAM_HUNT_WITH_COMMAND_BUTTON (`doTeamHuntWithCommandButton`) takes object-target
 special powers, weapon and enter buttons. Each member with an AI whose current

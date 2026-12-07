@@ -1503,20 +1503,41 @@ impl World {
             );
         }
     }
-    /// doTeamExitAll: groupEvacuate, each member container's riders exit (an
-    /// airborne aircraft's move-and-evacuate is not ported).
+    /// doTeamExitAll: groupEvacuate, each member container's riders exit; an
+    /// airborne aircraft moves to the ground (its highest layer) below it and
+    /// evacuates there (aiMoveToAndEvacuate).
     pub(super) fn team_exit_all(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
         };
         for container in self.team_group(instance) {
             let o = self.object(container).unwrap();
-            let airborne =
-                o.ai.as_ref()
-                    .and_then(|a| a.motion())
-                    .is_some_and(|m| m.mover.airborne);
-            if airborne && self.templates[o.template].is_kind_of("AIRCRAFT") {
-                self.boundary(container, "script: airborne TEAM_EXIT_ALL not ported");
+            if o.ai.is_some()
+                && o.airborne_target
+                && self.templates[o.template].is_kind_of("AIRCRAFT")
+            {
+                let mut pos = o.position;
+                let mobile = self.is_mobile(o);
+                let terrain = self.terrain.as_ref().unwrap();
+                let layer = terrain.highest_layer_for_destination(pos);
+                pos[2] = terrain.layer_height(pos[0], pos[1], layer);
+                self.command(
+                    container,
+                    CommandSource::Script,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.move_to_and_evacuate(
+                            view,
+                            container,
+                            rng,
+                            effects,
+                            ctx,
+                            pos,
+                            false,
+                            mobile,
+                            CommandSource::Script,
+                        )
+                    },
+                );
                 continue;
             }
             for rider in self.riders(container) {
@@ -3016,8 +3037,9 @@ mod tests {
         assert_eq!(counter(&w), 1);
     }
 
-    /// Source-derived Object::doCommandButton(AtObject) from a script: STOP idles the
-    /// member, and the kinds the original leaves unimplemented do nothing.
+    /// Source-derived Object::doCommandButton(AtObject/AtPosition) from a script: STOP
+    /// idles the member, ATTACK_MOVE at a position attack-moves, and the kinds the
+    /// original leaves unimplemented do nothing.
     #[test]
     fn script_command_buttons_stop_and_ignore_unimplemented_kinds() {
         let mut w = world(vec![], &[]);
@@ -3040,9 +3062,20 @@ mod tests {
         set_state(&mut w, true);
         w.do_command_button_at_object(1, &button("STOP"), 3);
         assert_eq!(state(&w), Some(crate::ai::AI_IDLE));
+        set_state(&mut w, true);
+        let at = w.object(1).unwrap().position;
+        w.do_command_button_at_position(1, &button("STOP"), at);
+        assert_eq!(state(&w), Some(crate::ai::AI_IDLE));
+        // doCommandButtonAtPosition: an attack-move button attack-moves to the spot;
+        // a weapon button needs NEED_TARGET_POS to attack a position.
+        w.do_command_button_at_position(1, &button("FIRE_WEAPON"), at);
+        assert_eq!(state(&w), Some(crate::ai::AI_IDLE));
+        w.do_command_button_at_position(1, &button("ATTACK_MOVE"), at);
+        assert_eq!(state(&w), Some(crate::ai::AI_ATTACK_MOVE_TO));
         let notes = w.boundaries().len();
         w.do_command_button(1, &button("EXECUTE_RAILED_TRANSPORT"));
         w.do_command_button_at_object(1, &button("EVACUATE"), 3);
+        w.do_command_button_at_position(1, &button("SELL"), at);
         assert_eq!(w.boundaries().len(), notes);
     }
 

@@ -441,6 +441,16 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .into_iter()
                 .filter(|t| store.contains(t)),
         );
+        // The objects of the buttons the scripts press (a dozer's construction).
+        let abilities = scripts::abilities(&script_lists);
+        wanted.extend(
+            store
+                .command_buttons()
+                .into_iter()
+                .filter(|b| abilities.contains(&b.name))
+                .filter_map(|b| b.object)
+                .filter(|t| store.contains(t)),
+        );
         for s in &starts {
             wanted.push(s.building.0.clone());
             wanted.extend(s.units.iter().map(|u| u.0.clone()));

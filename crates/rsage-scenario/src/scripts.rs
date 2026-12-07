@@ -1607,6 +1607,34 @@ pub fn templates(lists: &[List]) -> Vec<String> {
     names
 }
 
+/// The command buttons the scripts press (a dozer button builds its Object).
+pub fn abilities(lists: &[List]) -> Vec<String> {
+    let mut names = vec![];
+    for l in lists {
+        let groups = l.groups.iter().flat_map(|g| &g.scripts);
+        for s in l.scripts.iter().chain(groups) {
+            for a in s.actions.iter().chain(&s.false_actions) {
+                match a {
+                    Action::TeamPartialUseCommandButton { ability, .. }
+                    | Action::NamedUseCommandButton { ability, .. }
+                    | Action::NamedUseCommandButtonOnNamed { ability, .. }
+                    | Action::NamedUseCommandButtonOnPath { ability, .. }
+                    | Action::TeamUseCommandButtonOnNamed { ability, .. }
+                    | Action::TeamUseCommandButton { ability, .. }
+                    | Action::TeamUseCommandButtonOnNearestType { ability, .. }
+                    | Action::TeamHuntWithButton { ability, .. }
+                    | Action::TeamUseCommandButtonAtWaypoint { ability, .. }
+                    | Action::NamedUseCommandButtonAtWaypoint { ability, .. } => {
+                        names.push(ability.clone())
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

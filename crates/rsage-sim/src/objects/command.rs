@@ -632,18 +632,40 @@ impl World {
         }
     }
     /// `Object::doCommandButtonAtPosition` with CMD_FROM_SCRIPT: a special power
-    /// button's doSpecialPowerAtLocation, forced. Disabled objects ignore it.
-    fn do_command_button_at_position(&mut self, id: u32, button: &Button, at: [f32; 3]) {
+    /// button's doSpecialPowerAtLocation (forced), attack-move, stop, dozer
+    /// construction or location-based weapon. Disabled objects ignore it.
+    pub(super) fn do_command_button_at_position(&mut self, id: u32, button: &Button, at: [f32; 3]) {
         if self.object(id).is_none_or(|o| o.disabled(self.tick)) {
             return;
         }
+        let has_ai = self.object(id).is_some_and(|o| o.ai.is_some());
         match (button.command.as_str(), &button.special_power) {
             ("SPECIAL_POWER", Some(power)) => {
                 let power = power.clone();
                 let target = crate::special_power::Target::At(at, 0.0);
                 self.do_special_power(id, &power, target, true);
             }
-            _ => self.boundary(id, "command button at position: kind not ported"),
+            ("ATTACK_MOVE", _) if has_ai => {
+                self.attack_move_order(id, at, CommandSource::Script);
+                self.set_max_shots_for_group(&[id], button.max_shots);
+            }
+            ("STOP", _) => self.script_button_stop(id),
+            // buildObjectNow: the dozer constructs the button's object at the spot.
+            ("DOZER_CONSTRUCT", _) => {
+                if let Some(unit) = button.object.clone() {
+                    self.construct(id, &unit, at, 0.0);
+                }
+            }
+            // A location-based weapon attacks the spot with its slot locked
+            // temporarily; any other weapon button cannot fire at a position.
+            ("FIRE_WEAPON", _) if has_ai && button.has_option("NEED_TARGET_POS") => {
+                let index = self.index(id).unwrap();
+                self.set_weapon_lock(index, button.weapon_slot, false);
+                self.attack_position_order(id, at, CommandSource::Script);
+                self.set_max_shots_for_group(&[id], button.max_shots);
+            }
+            // The other kinds (and these without an AI) do nothing.
+            _ => {}
         }
     }
     /// Whether the object's command set holds a button of the command kind.
