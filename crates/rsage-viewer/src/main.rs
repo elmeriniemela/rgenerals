@@ -721,50 +721,15 @@ impl App<'_> {
     /// `pickAndPlayUnitVoiceResponse` for an accepted command.
     fn voice(&mut self, message: &rsage_sim::objects::Message) {
         use rsage_sim::objects::Message;
-        use sounds::Voice;
-        let voice = match message {
-            Message::CreateSelectedGroup { .. } => Voice::Field("VoiceSelect"),
-            Message::DoMoveTo { .. }
-            | Message::DoAttackMoveTo { .. }
-            | Message::GetRepaired { .. }
-            | Message::GetHealed { .. } => Voice::Field("VoiceMove"),
-            // In waypoint mode units already on the move keep quiet.
-            Message::AddWaypoint { .. } => {
-                let core = self.player.world.core();
-                let quiet: Vec<u32> = input::selection(&self.player)
-                    .into_iter()
-                    .filter(|&id| {
-                        !core
-                            .object(id)
-                            .and_then(|o| o.ai())
-                            .is_some_and(rsage_sim::ai::Ai::effectively_moving)
-                    })
-                    .collect();
-                self.triggers
-                    .voice(&mut self.audio, core, &quiet, Voice::Field("VoiceMove"));
-                return;
-            }
-            Message::DoGuardPosition { .. } => Voice::Field("VoiceGuard"),
-            Message::DoAttackObject { .. } | Message::DoForceAttackObject { .. } => {
-                Voice::Field("VoiceAttack")
-            }
-            Message::DoForceAttackGround { .. } => Voice::Field("VoiceAttack"),
-            Message::Dock { .. } => Voice::PerUnit("VoiceSupply"),
-            Message::Evacuate => Voice::PerUnit("VoiceUnload"),
-            Message::DoRepair { .. } => Voice::PerUnit("VoiceRepair"),
-            Message::DozerConstruct { .. } | Message::ResumeConstruction { .. } => {
-                Voice::PerUnit("VoiceBuildResponse")
-            }
-            Message::Enter { .. } => Voice::PerUnit("VoiceEnter"),
-            _ => return,
-        };
         // A new group takes effect next tick; other commands go to the selection.
         let objects = match message {
             Message::CreateSelectedGroup { objects, .. } => objects.clone(),
             _ => input::selection(&self.player),
         };
+        let waypoint = matches!(message, Message::AddWaypoint { .. });
         let core = self.player.world.core();
-        self.triggers.voice(&mut self.audio, core, &objects, voice);
+        self.triggers
+            .respond(&mut self.audio, core, &objects, message, waypoint);
     }
     fn press_slot(&mut self, slot: &input::Slot) {
         let (message, mode) = input::press_slot(&mut self.player, slot);

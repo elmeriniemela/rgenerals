@@ -277,7 +277,8 @@ weapon in its slot while the unit lacks the mine-clearing set, and its press sen
 MSG_SET_MINE_CLEARING_DETAIL ([Mine clearing](#mine-clearing)). A button with no target
 option (the Bomb Truck's Detonate Now) sends MSG_DO_WEAPON with the press: the slot locks
 and every member attacks its own location (`groupAttackPosition(NULL)`;
-`abilities::bomb_truck_detonates_now`). Not ported: the mode voices.
+`abilities::bomb_truck_detonates_now`). The switch plays the unit's mode voice
+([VIEWER](VIEWER.md#audio)).
 
 ### Damage-type integration
 

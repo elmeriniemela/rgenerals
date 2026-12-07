@@ -2990,6 +2990,14 @@ impl World {
             && (self.undetected_defector(b)
                 || self.team_relationship(a, b) == crate::players::Relationship::Allies)
     }
+    /// `Object::getRelationship` between two objects is ALLIES.
+    pub fn objects_allied(&self, a: u32, b: u32) -> bool {
+        UnitsView(self).allies(a, b)
+    }
+    /// `Object::getRelationship` between two objects is ENEMIES.
+    pub fn objects_hostile(&self, a: u32, b: u32) -> bool {
+        UnitsView(self).enemies(a, b)
+    }
     /// `a->getRelationship(b) == ENEMIES`: an undetected defector is NEUTRAL to
     /// everyone and everyone's ally.
     pub(super) fn hostile(&self, a: &Object, b: &Object) -> bool {

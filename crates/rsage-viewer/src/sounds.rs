@@ -62,6 +62,14 @@ impl Pending {
     }
 }
 
+/// What `pickAndPlayUnitVoiceResponse` plays: a template voice, or a special power
+/// module's InitiateSound (`None`: the module has none).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Response {
+    Voice(Voice),
+    Initiate(Option<String>),
+}
+
 /// Which of a ThingTemplate's sounds a command answers with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Voice {
@@ -80,6 +88,9 @@ pub struct Triggers {
     /// plays nothing, so no fallback applies).
     silent: Vec<HashSet<String>>,
     per_unit: Vec<HashMap<String, String>>,
+    /// Per template index: each special power module's SpecialPowerTemplate and
+    /// InitiateSound, in module order.
+    initiates: Vec<Vec<(String, Option<String>)>>,
     /// Per template index: its contain module's EnterSound and ExitSound.
     contain: Vec<(Option<String>, Option<String>)>,
     modules: Vec<HashMap<(String, String), String>>,
@@ -331,6 +342,7 @@ impl Triggers {
         let mut contain = vec![];
         let mut modules = vec![];
         let mut per_unit = vec![];
+        let mut initiates = vec![];
         let mut fire = vec![];
         let mut on_radar = vec![];
         let mut stealth_eva = vec![];
@@ -379,6 +391,21 @@ impl Triggers {
                                         sound(Some(&e.value))?,
                                     ))
                                 })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            );
+            initiates.push(
+                thing
+                    .map(|th| {
+                        th.behaviors
+                            .iter()
+                            .filter_map(|m| {
+                                let f = &m.module.fields;
+                                let power = last(f, "SpecialPowerTemplate")?;
+                                let power = crate::audio::tokens(power).first()?.clone();
+                                Some((power, sound(last(f, "InitiateSound"))))
                             })
                             .collect()
                     })
@@ -480,6 +507,7 @@ impl Triggers {
             fields,
             silent,
             per_unit,
+            initiates,
             contain,
             modules,
             module_loops: HashMap::new(),
@@ -1615,25 +1643,256 @@ impl Triggers {
             self.looping.remove(&s.source);
         }
     }
-    /// `pickAndPlayUnitVoiceResponse` for the first of the selected objects that has
-    /// the voice.
-    pub fn voice(
+    /// `pickAndPlayUnitVoiceResponse` (CommandXlat) for a command the local player
+    /// gave `objects`: the chosen object speaks, and a car bomb adds MiscAudio's
+    /// TerroristInCar voice. `waypoint`: the Alt waypoint mode.
+    pub fn respond(
         &mut self,
         audio: &mut Audio,
-        world: &rsage_sim::objects::World,
+        world: &World,
         objects: &[u32],
-        voice: Voice,
+        message: &rsage_sim::objects::Message,
+        waypoint: bool,
     ) {
+        use rsage_sim::objects::Message as M;
+        let Some((id, template, sound)) = self.response(world, objects, message, waypoint) else {
+            return;
+        };
+        match sound {
+            Response::Voice(voice) => {
+                self.play(audio, world, template, voice, id);
+            }
+            Response::Initiate(Some(name)) => {
+                audio.add(&mut Event::object(&name, id), world);
+            }
+            Response::Initiate(None) => {}
+        }
+        if world.car_bomb(id) {
+            let field = match message {
+                M::DoForceAttackGround { .. }
+                | M::DoForceAttackObject { .. }
+                | M::DoAttackObject { .. } => "TerroristInCarAttackVoice",
+                M::DoMoveTo { .. }
+                | M::AddWaypoint { .. }
+                | M::DoAttackMoveTo { .. }
+                | M::GetRepaired { .. }
+                | M::GetHealed { .. } => "TerroristInCarMoveVoice",
+                M::CreateSelectedGroup { .. } => "TerroristInCarSelectVoice",
+                _ => return,
+            };
+            if let Some(mut event) = self.misc(field) {
+                event.owner = crate::audio::Owner::Object(id);
+                audio.add(&mut event, world);
+            }
+        }
+    }
+    /// The search of `pickAndPlayUnitVoiceResponse`: each object in turn may set the
+    /// response or raise a default one (a move becomes a worker's upgraded move); a
+    /// definite response stops the search. In waypoint mode units already on the
+    /// move keep quiet. Returns the speaker, its template and the response.
+    fn response(
+        &self,
+        world: &World,
+        objects: &[u32],
+        message: &rsage_sim::objects::Message,
+        waypoint: bool,
+    ) -> Option<(u32, usize, Response)> {
+        use Response as Sound;
+        use rsage_sim::damage_types::DamageType;
+        use rsage_sim::objects::Message as M;
+        let mut chosen: Option<(u32, usize, Sound)> = None;
         for &id in objects {
             let Some(o) = world.object(id) else {
                 continue;
             };
-            if world.templates()[o.template].is_kind_of("IGNORED_IN_GUI") {
+            let t = &world.templates()[o.template];
+            if t.is_kind_of("IGNORED_IN_GUI") {
                 continue;
             }
-            self.play(audio, world, o.template, voice, id);
-            return;
+            let template = o.template;
+            let voice = |v| Some((id, template, Sound::Voice(v)));
+            let has = |name: &'static str| self.sound(template, Voice::PerUnit(name)).is_some();
+            let mut skip = true;
+            match message {
+                M::CreateSelectedGroup { .. } => chosen = voice(Voice::Field("VoiceSelect")),
+                M::Dock { .. } => chosen = voice(Voice::PerUnit("VoiceSupply")),
+                M::Evacuate => chosen = voice(Voice::PerUnit("VoiceUnload")),
+                M::DoRepair { .. } => chosen = voice(Voice::PerUnit("VoiceRepair")),
+                M::CombatDrop { .. } => chosen = voice(Voice::PerUnit("VoiceCombatDrop")),
+                M::Enter { target } => {
+                    let to = *target;
+                    let kind = |k| {
+                        world
+                            .object(to)
+                            .is_some_and(|x| world.templates()[x.template].is_kind_of(k))
+                    };
+                    let name = if kind("HEAL_PAD") {
+                        "VoiceGetHealed"
+                    } else if kind("STRUCTURE") {
+                        if world.objects_hostile(id, to) {
+                            "VoiceEnterHostile"
+                        } else {
+                            "VoiceGarrison"
+                        }
+                    } else if world.object(to).is_some() && !world.objects_allied(id, to) {
+                        "VoiceEnterHostile"
+                    } else {
+                        "VoiceEnter"
+                    };
+                    chosen = voice(Voice::PerUnit(name));
+                }
+                M::DoMoveTo { .. }
+                | M::AddWaypoint { .. }
+                | M::DoAttackMoveTo { .. }
+                | M::GetRepaired { .. }
+                | M::GetHealed { .. } => {
+                    skip = false;
+                    let Some(ai) = o.ai() else {
+                        continue;
+                    };
+                    if waypoint && ai.effectively_moving() {
+                        continue;
+                    }
+                    if chosen.is_none() {
+                        chosen = voice(Voice::Field("VoiceMove"));
+                    }
+                    // Workers (INFANTRY, DOZER and HARVESTER) with the Worker Shoes.
+                    let shoes = world
+                        .upgrades_of(o.actor.player)
+                        .is_some_and(|u| u.completed.contains("Upgrade_GLAWorkerShoes"));
+                    if shoes
+                        && ["INFANTRY", "DOZER", "HARVESTER"]
+                            .iter()
+                            .all(|k| t.is_kind_of(k))
+                    {
+                        chosen = voice(Voice::PerUnit("VoiceMoveUpgraded"));
+                        skip = true;
+                    }
+                }
+                M::DozerConstruct { .. } | M::ResumeConstruction { .. } => {
+                    chosen = voice(Voice::PerUnit("VoiceBuildResponse"));
+                }
+                // An invalid VoiceBombard falls into MSG_SWITCH_WEAPONS without a slot:
+                // no voice, and the search still stops.
+                M::DoForceAttackGround { .. } => {
+                    chosen = has("VoiceBombard")
+                        .then(|| voice(Voice::PerUnit("VoiceBombard")))
+                        .flatten();
+                }
+                M::SwitchWeapons { slot } => {
+                    let names = [
+                        "VoicePrimaryWeaponMode",
+                        "VoiceSecondaryWeaponMode",
+                        "VoiceTertiaryWeaponMode",
+                    ];
+                    if let Some(name) = names.get(*slot) {
+                        chosen = voice(Voice::PerUnit(name));
+                    }
+                }
+                M::DoAttackObject { .. }
+                | M::DoForceAttackObject { .. }
+                | M::DoWeaponAtObject { .. } => {
+                    skip = false;
+                    // PickAndPlayInfo: only a plain attack names its target and
+                    // whether it flies; a weapon button names its slot.
+                    let (target, air, slot) = match message {
+                        M::DoAttackObject { target } => {
+                            (Some(*target), world.using_airborne_locomotor(*target), None)
+                        }
+                        M::DoWeaponAtObject { slot, .. } => (None, false, Some(*slot)),
+                        _ => (None, false, None),
+                    };
+                    let specialty = slot.is_some();
+                    if chosen.is_none() {
+                        let name = if air { "VoiceAttackAir" } else { "VoiceAttack" };
+                        chosen = voice(Voice::Field(name));
+                    }
+                    let weapon = t
+                        .weapons(o.weapon_set)
+                        .and_then(|d| d.weapon(slot.unwrap_or(o.current_slot())));
+                    match weapon.map(|w| w.damage_type) {
+                        Some(DamageType::Surrender) => {
+                            let structure = target.and_then(|x| world.object(x)).is_some_and(|x| {
+                                world.templates()[x.template].is_kind_of("STRUCTURE")
+                            });
+                            let name = if structure {
+                                "VoiceClearBuilding"
+                            } else {
+                                "VoiceSubdue"
+                            };
+                            chosen = voice(Voice::PerUnit(name));
+                            skip = true;
+                        }
+                        Some(DamageType::Disarm) => {
+                            chosen = voice(Voice::PerUnit("VoiceDisarm"));
+                            skip = true;
+                        }
+                        Some(DamageType::KillPilot) if specialty => {
+                            chosen = voice(Voice::PerUnit("VoiceSnipePilot"));
+                            skip = true;
+                        }
+                        Some(DamageType::Melee) if specialty => {
+                            chosen = voice(Voice::PerUnit("VoiceMelee"));
+                            skip = true;
+                        }
+                        _ => {}
+                    }
+                }
+                M::DoWeaponAtLocation { slot, .. } => {
+                    skip = false;
+                    if chosen.is_none() {
+                        chosen = voice(Voice::Field("VoiceAttack"));
+                    }
+                    let weapon = t.weapons(o.weapon_set).and_then(|d| d.weapon(*slot));
+                    match weapon.map(|w| (w.damage_type, w.weapon.as_str())) {
+                        Some((DamageType::Disarm, _)) => {
+                            chosen = voice(Voice::PerUnit("VoiceDisarm"));
+                        }
+                        // The toxin sprinkler and the firestorm wall: non-primary only.
+                        Some((DamageType::Flame, _)) if *slot != 0 => {
+                            chosen = voice(Voice::PerUnit("VoiceFlameLocation"));
+                        }
+                        Some((DamageType::Poison, _)) if *slot != 0 => {
+                            chosen = voice(Voice::PerUnit("VoicePoisonLocation"));
+                        }
+                        Some((
+                            DamageType::Surrender | DamageType::Flame | DamageType::Poison,
+                            _,
+                        )) => {}
+                        Some((_, "ComancheRocketPodWeapon")) => {
+                            chosen = voice(Voice::PerUnit("VoiceFireRocketPods"));
+                            skip = true;
+                        }
+                        _ => {}
+                    }
+                }
+                M::DoGuardPosition { .. } | M::DoGuardObject { .. } => {
+                    chosen = voice(Voice::Field("VoiceGuard"));
+                }
+                // findSpecialPowerModuleInterface: the first module of the power's type.
+                M::DoSpecialPower { power, .. }
+                | M::DoSpecialPowerAtLocation { power, .. }
+                | M::DoSpecialPowerAtObject { power, .. } => {
+                    let kind = |p: &str| self.powers.get(p).map(|p| p.kind.as_str());
+                    let module = self.initiates.get(template).and_then(|m| {
+                        m.iter()
+                            .find(|(p, _)| kind(p).is_some() && kind(p) == kind(power))
+                    });
+                    match module {
+                        Some((_, sound)) => {
+                            chosen = Some((id, template, Sound::Initiate(sound.clone())));
+                        }
+                        None => skip = false,
+                    }
+                }
+                M::InternetHack => chosen = voice(Voice::PerUnit("VoiceHackInternet")),
+                _ => skip = false,
+            }
+            if skip {
+                break;
+            }
         }
+        chosen
     }
     pub fn reset(&mut self) {
         self.looping.clear();
@@ -2642,5 +2901,112 @@ End
         audio.update(world, &listener);
         assert_eq!(audio.music_track(), Some("Game_USA_01"));
         assert_eq!(audio.counts()[2], 1);
+    }
+
+    /// Local integration: pickAndPlayUnitVoiceResponse over the stock Ranger. Enter
+    /// answers by target (VoiceEnter into its Humvee, VoiceGetHealed into its barracks,
+    /// a HEAL_PAD, VoiceGarrison into its power plant, VoiceEnterHostile into an enemy
+    /// bunker or tank); a mode switch takes
+    /// the slot's mode voice; a capture takes the SpecialAbility module's
+    /// InitiateSound; a force-attack on the ground without VoiceBombard says nothing;
+    /// a move takes the first selected unit's VoiceMove.
+    #[test]
+    fn stock_ranger_voice_responses_follow_the_command() {
+        use rsage_sim::objects::Message as M;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 10,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaInfantryRanger", 1000.0),
+                object(2, 1, "AmericaVehicleHumvee", 1050.0),
+                object(3, 2, "ChinaTankBattleMaster", 1400.0),
+                object(4, 2, "ChinaBunker", 1600.0),
+                object(5, 1, "AmericaBarracks", 800.0),
+                object(6, 1, "AmericaPowerPlant", 600.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        }))
+        .unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let triggers = Triggers::load(&catalog, &prepared.templates);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.single_step();
+        let world = player.world.core();
+        let ranger = world.object(1).unwrap().template;
+        let humvee = world.object(2).unwrap().template;
+        let say = |objects: &[u32], message: M| triggers.response(world, objects, &message, false);
+        let per_unit = |id, t, name| Some((id, t, Response::Voice(Voice::PerUnit(name))));
+        assert_eq!(
+            say(&[1], M::Enter { target: 2 }),
+            per_unit(1, ranger, "VoiceEnter")
+        );
+        assert_eq!(
+            say(&[1], M::Enter { target: 5 }),
+            per_unit(1, ranger, "VoiceGetHealed")
+        );
+        assert_eq!(
+            say(&[1], M::Enter { target: 6 }),
+            per_unit(1, ranger, "VoiceGarrison")
+        );
+        for target in [3, 4] {
+            assert_eq!(
+                say(&[1], M::Enter { target }),
+                per_unit(1, ranger, "VoiceEnterHostile")
+            );
+        }
+        assert_eq!(
+            say(&[1], M::SwitchWeapons { slot: 1 }),
+            per_unit(1, ranger, "VoiceSecondaryWeaponMode")
+        );
+        assert_eq!(
+            say(
+                &[1],
+                M::DoSpecialPowerAtObject {
+                    power: "SpecialAbilityRangerCaptureBuilding".into(),
+                    target: 4,
+                    source: None,
+                }
+            ),
+            Some((
+                1,
+                ranger,
+                Response::Initiate(Some("RangerVoiceCapture".into()))
+            ))
+        );
+        assert_eq!(
+            say(&[1], M::DoForceAttackGround { position: [0.0; 3] }),
+            None
+        );
+        assert_eq!(
+            say(&[1], M::DoAttackObject { target: 3 }),
+            Some((1, ranger, Response::Voice(Voice::Field("VoiceAttack"))))
+        );
+        assert_eq!(
+            say(&[2, 1], M::DoMoveTo { position: [0.0; 3] }),
+            Some((2, humvee, Response::Voice(Voice::Field("VoiceMove"))))
+        );
+        assert_eq!(
+            say(
+                &[1],
+                M::DoWeapon {
+                    slot: 1,
+                    max_shots: 1
+                }
+            ),
+            None
+        );
     }
 }

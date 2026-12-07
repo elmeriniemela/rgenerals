@@ -15,6 +15,10 @@ pub struct Hijack {
 }
 
 impl World {
+    /// OBJECT_STATUS_IS_CARBOMB.
+    pub fn car_bomb(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.car_bomb)
+    }
     /// `ConvertToCarBombCrateCollide::isValidToExecute` past the CrateCollide checks:
     /// no aircraft, boat or car bomb, and the vehicle has a CARBOMB weapon set that it
     /// does not use yet.
