@@ -30,6 +30,8 @@ pub struct Skirmish {
     /// its PlayerTemplate's PreferredColor, else the neutral player's white. A lobby
     /// slot's color replaces it.
     pub colors: Vec<(u32, [i32; 3])>,
+    /// m_nightColor: playerNightColor, else the color.
+    pub night_colors: Vec<(u32, [i32; 3])>,
     /// Per player ID: its script list's source.
     pub scripts: Vec<(u32, ScriptSource)>,
     /// The same lists, qualified for their players, as the sim runs them.
@@ -61,8 +63,9 @@ struct Side {
     allies: String,
     enemies: String,
     start_money: Option<i32>,
-    /// The side dict's playerColor (0xRRGGBB).
+    /// The side dict's playerColor and playerNightColor (0xRRGGBB).
     color: Option<i32>,
+    night_color: Option<i32>,
 }
 #[derive(Debug, Clone)]
 struct TeamInfo {
@@ -252,6 +255,7 @@ fn game(
         enemies: d.ascii("playerEnemies").unwrap_or_default().into(),
         start_money: d.int("playerStartMoney"),
         color: d.int("playerColor"),
+        night_color: d.int("playerNightColor"),
     };
     let map_list = |s: &Side| match &s.list {
         Some(ScriptSource::Map(i)) => sides_list.scripts.get(*i),
@@ -348,6 +352,7 @@ fn game(
             enemies: String::new(),
             start_money: None,
             color: None,
+            night_color: None,
         });
         add_team(&mut teams, &name);
     }
@@ -364,6 +369,7 @@ fn game(
         enemies: String::new(),
         start_money: None,
         color: None,
+        night_color: None,
     });
     add_team(&mut teams, "ReplayObserver");
 
@@ -382,6 +388,7 @@ fn game(
             enemies: String::new(),
             start_money: None,
             color: None,
+            night_color: None,
         });
         add_team(&mut teams, "");
     }
@@ -751,18 +758,25 @@ fn game(
             (MAP_PLAYER_BASE + i as u32, list)
         })
         .collect();
-    let colors = sides
+    let rgb = |c: i32| [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff];
+    let colors: Vec<(u32, [i32; 3])> = sides
         .iter()
         .map(|s| {
             let color = match s.color {
-                Some(c) => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff],
+                Some(c) => rgb(c),
                 None => store.player_color(&s.faction).unwrap_or([255; 3]),
             };
             (s.id, color)
         })
         .collect();
+    let night_colors = sides
+        .iter()
+        .zip(&colors)
+        .map(|(s, &(id, color))| (id, s.night_color.map_or(color, rgb)))
+        .collect();
     Ok(Skirmish {
         colors,
+        night_colors,
         build_lists,
         money,
         registry,

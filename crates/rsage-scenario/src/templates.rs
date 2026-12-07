@@ -158,6 +158,8 @@ pub struct ControlBar {
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
     /// Each lobby player's house color (its slot's `MultiplayerColor`).
     pub house_colors: BTreeMap<u32, [i32; 3]>,
+    /// Each player's night color (m_nightColor), which models wear on night maps.
+    pub night_house_colors: BTreeMap<u32, [i32; 3]>,
     /// GameData `MoveHintName`, the move order's ground marker model.
     pub move_hint: Option<String>,
     /// GameData `DownwindAngle` (GlobalData default -0.785): the rally flag's facing.

@@ -413,3 +413,32 @@ fn mission_players_take_their_side_or_template_colors() {
     // The side's playerColor 0x008000.
     assert_eq!(color("Shipped"), [0, 128, 0]);
 }
+
+/// Source-derived GameLogic::startNewGame: a lobby slot's player takes its
+/// MultiplayerColor as playerColor and the color's RGBNightColor as
+/// playerNightColor, which models wear on night maps.
+#[test]
+fn a_lobby_slot_takes_its_colors_night_color() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let prepared = rsage_scenario::load_value(
+        vfs,
+        serde_json::json!({
+            "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "map_objects": true,
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1, "color": 6},
+                {"player": 2, "template": "FactionChina", "start": 2, "color": 1, "ai": true},
+            ]},
+            "objects": [], "messages": [],
+        }),
+    )
+    .unwrap();
+    let bar = &prepared.control_bar;
+    assert_eq!(bar.house_colors[&1], [150, 0, 200]);
+    assert_eq!(bar.night_house_colors[&1], [223, 0, 156]);
+    assert_eq!(bar.night_house_colors[&2], [255, 0, 0]);
+}

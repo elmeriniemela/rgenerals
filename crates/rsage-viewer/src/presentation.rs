@@ -534,6 +534,14 @@ pub fn apparent_owner(player: &Playback, o: &rsage_sim::objects::Object) -> u32 
 pub fn house(player: &Playback, owner: u32) -> [f32; 3] {
     house_of(&player.control_bar, player.local, owner)
 }
+/// The house color a model wears (W3DModelDraw's m_hexColor): on a night map the
+/// player's night color (getNightIndicatorColor), else its color.
+pub fn model_house(player: &Playback, owner: u32, night: bool) -> [f32; 3] {
+    match player.control_bar.night_house_colors.get(&owner) {
+        Some(c) if night => c.map(|v| v as f32 / 255.0),
+        _ => house(player, owner),
+    }
+}
 pub fn house_of(
     bar: &rsage_scenario::templates::ControlBar,
     local: Option<u32>,

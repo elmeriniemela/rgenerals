@@ -44,6 +44,8 @@ impl Faction {
 pub struct Color {
     pub name: String,
     pub rgb: [i32; 3],
+    /// `RGBNightColor` (the RGBColor when absent).
+    pub night: Option<[i32; 3]>,
     /// `TooltipName`, a generals.csf label.
     pub tooltip: String,
 }
@@ -114,6 +116,7 @@ impl Store {
                 let mut color = Color {
                     name: b.name().to_owned(),
                     rgb: [0; 3],
+                    night: None,
                     tooltip: String::new(),
                 };
                 let mut found = false;
@@ -122,6 +125,9 @@ impl Store {
                         ("RGBColor", rsage_assets::data::Value::Ints(v)) if v.len() == 3 => {
                             color.rgb = [v[0], v[1], v[2]];
                             found = true;
+                        }
+                        ("RGBNightColor", rsage_assets::data::Value::Ints(v)) if v.len() == 3 => {
+                            color.night = Some([v[0], v[1], v[2]]);
                         }
                         ("TooltipName", v) => {
                             color.tooltip = v.str().unwrap_or_default().to_owned();

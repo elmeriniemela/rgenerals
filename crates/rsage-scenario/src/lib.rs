@@ -349,6 +349,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let mut team_specs = vec![];
         let mut triggers = None;
         let mut map_colors = vec![];
+        let mut map_night_colors = vec![];
         if skirmish.is_some() {
             // GameLogic::startNewGame: every multiplayer/skirmish game plays to
             // VICTORY_NOBUILDINGS.
@@ -369,6 +370,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             }
             mission_ai_setups(&store, &game, &mut ai_setups);
             map_colors = std::mem::take(&mut game.colors);
+            map_night_colors = std::mem::take(&mut game.night_colors);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
@@ -396,6 +398,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             }
             mission_ai_setups(&store, &game, &mut ai_setups);
             map_colors = std::mem::take(&mut game.colors);
+            map_night_colors = std::mem::take(&mut game.night_colors);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
@@ -1168,6 +1171,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         control_bar.house_colors = map_colors
             .into_iter()
             .chain(colors.iter().copied())
+            .collect();
+        // GameLogic::startNewGame's slot playerNightColor: the slot color's night one.
+        control_bar.night_house_colors = map_night_colors
+            .into_iter()
+            .chain(seats.iter().filter_map(|s| {
+                palette
+                    .get(s.color)
+                    .map(|c| (s.player, c.night.unwrap_or(c.rgb)))
+            }))
             .collect();
         Ok(Prepared {
             tick_limit,

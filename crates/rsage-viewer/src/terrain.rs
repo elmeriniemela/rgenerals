@@ -1263,9 +1263,10 @@ impl View {
                     max_health: 1.0,
                     sink: 0.0,
                     color: [1.0; 3],
-                    house: crate::presentation::house(
+                    house: crate::presentation::model_house(
                         player,
                         crate::presentation::apparent_owner(player, o),
+                        self.night(),
                     ),
                 });
             snapshot.draws = self.capture_draws(player, o, &snapshot);
@@ -1378,9 +1379,10 @@ impl View {
             max_health: player.world.max_health(actor.id),
             sink,
             color,
-            house: crate::presentation::house(
+            house: crate::presentation::model_house(
                 player,
                 crate::presentation::apparent_owner(player, o),
+                self.night(),
             ),
         })
     }
@@ -3000,7 +3002,7 @@ impl View {
                 color: [1.0; 3],
                 effect_visible: 0.0,
                 house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
-                    crate::presentation::house(player, p)
+                    crate::presentation::model_house(player, p, self.night())
                 }),
                 hidden: 0,
                 params: [1.0, 1.0, 0.0, 0.0],
@@ -3055,7 +3057,7 @@ impl View {
                 },
                 effect_visible: 0.0,
                 house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
-                    crate::presentation::house(player, p)
+                    crate::presentation::model_house(player, p, self.night())
                 }),
                 hidden: 0,
                 params: [1.0, 1.0, 0.0, 0.0],

@@ -675,10 +675,13 @@ multiplayer color. A map's players (every campaign and challenge side, and a
 skirmish's civilians) take their own color as `Player::initFromDict` sets it: the side's
 playerColor, else the PlayerTemplate's PreferredColor (USA blue, China red, GLA green,
 civilians white), the neutral player white
-(`stock::mission_players_take_their_side_or_template_colors`). Synthetic scenarios
-without map sides use stock `ColorBlue` locally and `ColorRed` for other players. Not
-ported: playerNightColor on night maps; `ZHC` palette textures are not remapped, and
-selection still brightens the whole model.
+(`stock::mission_players_take_their_side_or_template_colors`). On a night map models
+wear the night color instead (getNightIndicatorColor): the side's playerNightColor,
+else its color, and for a lobby slot its MultiplayerColor's RGBNightColor
+(`stock::a_lobby_slot_takes_its_colors_night_color`); tooltips keep the day color.
+Synthetic scenarios without map sides use stock `ColorBlue` locally and `ColorRed`
+for other players. `ZHC` palette textures are not remapped, and selection still
+brightens the whole model.
 The end-of-game scripts' windows draw over the game: Victorious.wnd, Defeat.wnd,
 LocalDefeat.wnd (the local player lost while others play on) or ObserverQuit.wnd
 ([SCRIPTS](SCRIPTS.md#victory-conditions)); while one shows, input is off
