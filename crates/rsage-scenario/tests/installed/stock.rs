@@ -382,3 +382,34 @@ fn a_challenge_adds_the_local_slot_to_the_map_sides() {
     assert_eq!(r.relationship(1003, 1), Some(Enemies));
     assert_eq!(r.relationship(1, 1001), Some(Neutral));
 }
+
+/// Source-derived Player::initFromDict: a mission map's players take their side's
+/// playerColor when it has one, else their PlayerTemplate's PreferredColor (USA blue,
+/// GLA green, civilians white); the neutral player is white.
+#[test]
+fn mission_players_take_their_side_or_template_colors() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let map = "maps/md_usa01/md_usa01.map";
+    let game =
+        rsage_scenario::players::skirmish(vfs, map, &store, &[], Default::default()).unwrap();
+    let color = |name: &str| {
+        let id = game
+            .registry
+            .players
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .id;
+        game.colors.iter().find(|c| c.0 == id).unwrap().1
+    };
+    assert_eq!(color(""), [255, 255, 255]);
+    assert_eq!(color("PlyrCivilian"), [255, 255, 255]);
+    assert_eq!(color("The_Player"), [0, 0, 255]);
+    assert_eq!(color("GLA_Forces"), [0, 255, 0]);
+    assert_eq!(color("PlyrChina"), [255, 0, 0]);
+    // The side's playerColor 0x008000.
+    assert_eq!(color("Shipped"), [0, 128, 0]);
+}

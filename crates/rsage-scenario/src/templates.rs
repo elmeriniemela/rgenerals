@@ -2423,6 +2423,13 @@ impl Store {
             .unwrap_or_default()
             .to_string())
     }
+    /// PlayerTemplate PreferredColor; None without the template.
+    pub fn player_color(&self, name: &str) -> Option<[i32; 3]> {
+        match self.player_field(name, "PreferredColor").ok()?? {
+            Value::Ints(v) if v.len() >= 3 => Some([v[0], v[1], v[2]]),
+            _ => None,
+        }
+    }
     /// PlayerTemplate BaseSide, empty for none.
     pub fn player_base_side(&self, name: &str) -> String {
         self.player_field(name, "BaseSide")

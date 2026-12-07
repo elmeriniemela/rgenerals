@@ -348,12 +348,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let mut ai_rules = None;
         let mut team_specs = vec![];
         let mut triggers = None;
+        let mut map_colors = vec![];
         if skirmish.is_some() {
             // GameLogic::startNewGame: every multiplayer/skirmish game plays to
             // VICTORY_NOBUILDINGS.
             source.victory = true;
             let map = &source.terrain.as_ref().unwrap().map;
-            let game = players::skirmish(vfs, map, &store, &seats, Default::default())?;
+            let mut game = players::skirmish(vfs, map, &store, &seats, Default::default())?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
                 let (rules, build_list, gatherers, base_defense) =
                     store.skirmish_ai(&p.side, p.difficulty)?;
@@ -367,6 +368,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 });
             }
             mission_ai_setups(&store, &game, &mut ai_setups);
+            map_colors = std::mem::take(&mut game.colors);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
@@ -393,6 +395,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 }
             }
             mission_ai_setups(&store, &game, &mut ai_setups);
+            map_colors = std::mem::take(&mut game.colors);
             team_specs = game.production;
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
@@ -1161,7 +1164,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             .filter_map(|s| palette.get(s.color).map(|c| (s.player, c.rgb)))
             .collect();
         let mut control_bar = control_bar;
-        control_bar.house_colors = colors.iter().copied().collect();
+        // Every player's own color, then the lobby slots' colors over them.
+        control_bar.house_colors = map_colors
+            .into_iter()
+            .chain(colors.iter().copied())
+            .collect();
         Ok(Prepared {
             tick_limit,
             initial,

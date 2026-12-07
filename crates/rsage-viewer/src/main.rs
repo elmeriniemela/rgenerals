@@ -7490,7 +7490,10 @@ mod installed_team_preparation {
                 .iter()
                 .any(|m| m.plan.batches.iter().any(|b| b.house))
         );
-        assert_eq!(player.control_bar.house_colors.len(), 2);
+        // Player::initFromDict: the map's players keep their own colors (the neutral
+        // player white); the lobby slots' colors replace theirs.
+        let neutral = player.world.core().players().unwrap().players[0].id;
+        assert_eq!(player.control_bar.house_colors[&neutral], [255; 3]);
         for owner in [1, 2] {
             let color = player.control_bar.house_colors[&owner].map(|v| v as f32 / 255.0);
             assert_eq!(crate::presentation::house(&player, owner), color);

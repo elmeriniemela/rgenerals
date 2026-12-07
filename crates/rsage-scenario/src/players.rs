@@ -26,6 +26,10 @@ pub enum ScriptSource {
 #[derive(Debug, Clone, Serialize)]
 pub struct Skirmish {
     pub registry: Registry,
+    /// Each player's color (`Player::initFromDict`): the side's playerColor, else
+    /// its PlayerTemplate's PreferredColor, else the neutral player's white. A lobby
+    /// slot's color replaces it.
+    pub colors: Vec<(u32, [i32; 3])>,
     /// Per player ID: its script list's source.
     pub scripts: Vec<(u32, ScriptSource)>,
     /// The same lists, qualified for their players, as the sim runs them.
@@ -57,6 +61,8 @@ struct Side {
     allies: String,
     enemies: String,
     start_money: Option<i32>,
+    /// The side dict's playerColor (0xRRGGBB).
+    color: Option<i32>,
 }
 #[derive(Debug, Clone)]
 struct TeamInfo {
@@ -245,6 +251,7 @@ fn game(
         allies: d.ascii("playerAllies").unwrap_or_default().into(),
         enemies: d.ascii("playerEnemies").unwrap_or_default().into(),
         start_money: d.int("playerStartMoney"),
+        color: d.int("playerColor"),
     };
     let map_list = |s: &Side| match &s.list {
         Some(ScriptSource::Map(i)) => sides_list.scripts.get(*i),
@@ -340,6 +347,7 @@ fn game(
             allies: String::new(),
             enemies: String::new(),
             start_money: None,
+            color: None,
         });
         add_team(&mut teams, &name);
     }
@@ -355,6 +363,7 @@ fn game(
         allies: String::new(),
         enemies: String::new(),
         start_money: None,
+        color: None,
     });
     add_team(&mut teams, "ReplayObserver");
 
@@ -372,6 +381,7 @@ fn game(
             allies: String::new(),
             enemies: String::new(),
             start_money: None,
+            color: None,
         });
         add_team(&mut teams, "");
     }
@@ -741,7 +751,18 @@ fn game(
             (MAP_PLAYER_BASE + i as u32, list)
         })
         .collect();
+    let colors = sides
+        .iter()
+        .map(|s| {
+            let color = match s.color {
+                Some(c) => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff],
+                None => store.player_color(&s.faction).unwrap_or([255; 3]),
+            };
+            (s.id, color)
+        })
+        .collect();
     Ok(Skirmish {
+        colors,
         build_lists,
         money,
         registry,
