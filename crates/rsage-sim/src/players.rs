@@ -74,6 +74,14 @@ pub struct Registry {
     /// retains the simple player-ID rules for synthetic worlds without lobby data.
     #[serde(default)]
     pub relationships: BTreeMap<u32, BTreeMap<u32, Relationship>>,
+    /// PlayerList::newGame's local player when a lobby slot names it
+    /// (`multiplayerIsLocal`); otherwise the first human player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<u32>,
+    /// A Generals' Challenge game (`Campaign::m_isChallengeCampaign`): scripts read
+    /// "ThePlayer" and "teamThePlayer" as the local player and its default team.
+    #[serde(default)]
+    pub challenge: bool,
 }
 impl Registry {
     pub fn relationship(&self, from: u32, to: u32) -> Option<Relationship> {
@@ -139,9 +147,9 @@ mod tests {
             attitude: 0,
         };
         Registry {
-            relationships: Default::default(),
             players: vec![player(1000, "", 0), player(1, "player0", 1)],
             teams: vec![team("team", 1000), team("teamplayer0", 1)],
+            ..Default::default()
         }
     }
     #[test]

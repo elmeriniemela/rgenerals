@@ -11,6 +11,9 @@ const THIS_PLAYER_ENEMY: &str = "<This Player's Enemy>";
 const THIS_OBJECT: &str = "<This Object>";
 /// Scripts.h LOCAL_PLAYER.
 const LOCAL_PLAYER: &str = "<Local Player>";
+/// Scripts.h THE_PLAYER and TEAM_THE_PLAYER.
+const THE_PLAYER: &str = "ThePlayer";
+pub(super) const TEAM_THE_PLAYER: &str = "teamThePlayer";
 
 enum Counted {
     /// Not a cached condition.
@@ -254,6 +257,9 @@ impl World {
     /// ThePlayerList->getLocalPlayer() when it plays (not the replay observer).
     pub fn local_player(&self) -> Option<u32> {
         let registry = self.players.as_ref()?;
+        if registry.local.is_some() {
+            return registry.local;
+        }
         registry
             .players
             .iter()
@@ -391,16 +397,13 @@ impl World {
             .and_then(|ai| ai.completed_waypoint())
             .is_some_and(|w| self.waypoints[w].labels.iter().any(|l| l == path))
     }
-    fn script_player(&self, current: u32, side: &str) -> Option<u32> {
+    pub(super) fn script_player(&self, current: u32, side: &str) -> Option<u32> {
         let registry = self.players.as_ref()?;
         match side {
             THIS_PLAYER => (current != 0).then_some(current),
-            // ThePlayerList->getLocalPlayer(): the human player.
-            LOCAL_PLAYER => registry
-                .players
-                .iter()
-                .find(|p| p.kind == crate::players::Kind::Human)
-                .map(|p| p.id),
+            // ThePlayerList->getLocalPlayer(); a challenge map's "ThePlayer" too.
+            LOCAL_PLAYER => self.local_player(),
+            THE_PLAYER if registry.challenge => self.local_player(),
             THIS_PLAYER_ENEMY => (current != 0)
                 .then(|| self.skirmish_enemy(current))
                 .flatten(),
@@ -412,7 +415,7 @@ impl World {
         }
     }
     /// ScriptEngine::getSkirmishEnemyPlayer: the AI's current enemy, else the first
-    /// human player.
+    /// human player (in a challenge, not the dummy "ThePlayer").
     pub(super) fn skirmish_enemy(&self, current: u32) -> Option<u32> {
         if let Some(enemy) = self.ai_enemy(current) {
             return Some(enemy);
@@ -421,6 +424,7 @@ impl World {
         registry
             .players
             .iter()
+            .filter(|p| !(registry.challenge && p.key == THE_PLAYER))
             .find(|p| p.kind == crate::players::Kind::Human)
             .map(|p| p.id)
     }

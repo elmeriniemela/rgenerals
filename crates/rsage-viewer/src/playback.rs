@@ -83,12 +83,22 @@ pub struct Playback {
 }
 impl Playback {
     pub fn new(prepared: Prepared, verify: bool) -> Self {
-        let local = prepared
-            .initial
-            .actors()
-            .iter()
-            .map(|a| a.player)
-            .find(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE);
+        // ThePlayerList->getLocalPlayer(): the lobby's local slot, else the map's first
+        // human side (a campaign's ThePlayer); a world without players takes its first
+        // scenario player.
+        let local = prepared.initial.core().local_player().or_else(|| {
+            prepared
+                .initial
+                .actors()
+                .iter()
+                .map(|a| a.player)
+                .find(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE)
+        });
+        let registry_template = local.and_then(|l| {
+            let registry = prepared.initial.core().players()?;
+            let p = registry.player(l)?;
+            (!p.faction.is_empty()).then(|| p.faction.clone())
+        });
         Self {
             academy: Default::default(),
             local,
@@ -96,7 +106,8 @@ impl Playback {
                 .player_templates
                 .iter()
                 .find(|(p, _)| Some(*p) == local)
-                .map(|(_, t)| t.clone()),
+                .map(|(_, t)| t.clone())
+                .or(registry_template),
             control_bar: prepared.control_bar,
             map_ambient: prepared.map_ambient,
             map_props: prepared.map_props,

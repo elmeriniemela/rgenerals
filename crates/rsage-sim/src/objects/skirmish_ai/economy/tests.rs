@@ -33,6 +33,8 @@ fn world() -> World {
     };
     let registry = crate::players::Registry {
         relationships: Default::default(),
+        local: None,
+        challenge: false,
         players: vec![crate::players::Player {
             id: 1,
             name: "ai".into(),

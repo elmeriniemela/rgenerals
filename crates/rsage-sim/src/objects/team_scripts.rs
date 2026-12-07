@@ -2842,6 +2842,8 @@ mod tests {
             objects: vec![setup(1, "Unit", 5.5), setup(3, "Rock", 50.5)],
             players: Some(Registry {
                 relationships: Default::default(),
+                local: None,
+                challenge: false,
                 players: vec![player(1000, "", 0), player(2, "ai", 1)],
                 teams: vec![
                     team("team", 1000),
@@ -4778,5 +4780,31 @@ mod tests {
         w.step(|_| {});
         w.step(|_| {});
         assert_eq!(counter(&w), 106, "the rock's loss fires onDestroyed once");
+    }
+
+    /// Source-derived ScriptEngine in a Generals' Challenge: "ThePlayer" and
+    /// "teamThePlayer" name the local player and its default team, and the skirmish
+    /// enemy skips the human placeholder ThePlayer. Elsewhere ThePlayer is itself.
+    #[test]
+    fn a_challenge_reads_the_player_as_the_local_player() {
+        let mut w = world(vec![], &[]);
+        let engine = w.scripts.take().unwrap();
+        let registry = Arc::make_mut(w.players.as_mut().unwrap());
+        let mut dummy = registry.players[1].clone();
+        dummy.id = 1002;
+        dummy.name = "ThePlayer".into();
+        dummy.key = "ThePlayer".into();
+        dummy.kind = Kind::Human;
+        registry.players.insert(1, dummy);
+        registry.players[2].kind = Kind::Human;
+        registry.local = Some(2);
+        assert_eq!(w.script_player(0, "ThePlayer"), Some(1002));
+        assert_eq!(w.skirmish_enemy(1000), Some(1002));
+        assert_eq!(w.script_team(&engine, "teamThePlayer"), None);
+        Arc::make_mut(w.players.as_mut().unwrap()).challenge = true;
+        assert_eq!(w.script_player(0, "ThePlayer"), Some(2));
+        assert_eq!(w.script_player(0, "<Local Player>"), Some(2));
+        assert_eq!(w.skirmish_enemy(1000), Some(2));
+        assert_eq!(w.script_team(&engine, "teamThePlayer"), Some(1));
     }
 }

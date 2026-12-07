@@ -335,3 +335,50 @@ fn stock_aircraft_locomotors_carry_their_body_sway() {
         [0.5, 0.1, -0.05, 0.1]
     );
 }
+
+/// Source-derived GameLogic::startNewGame for a Generals' Challenge: the map keeps its
+/// sides (no AI slot, no prepareForMP_or_Skirmish), the human lobby slot is the local
+/// player and takes the placeholder ThePlayer's enemies.
+#[test]
+fn a_challenge_adds_the_local_slot_to_the_map_sides() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let seat = rsage_scenario::Seat {
+        player: 1,
+        name: None,
+        template: "FactionAmericaAirForceGeneral".into(),
+        start: 1,
+        color: 0,
+        ai: false,
+        difficulty: Default::default(),
+        team: None,
+    };
+    let map = "maps/gc_tankgeneral/gc_tankgeneral.map";
+    let game =
+        rsage_scenario::players::challenge(vfs, map, &store, &[seat], Default::default()).unwrap();
+    let r = &game.registry;
+    use rsage_sim::players::{Kind::*, Relationship::*};
+    let players: Vec<_> = r
+        .players
+        .iter()
+        .map(|p| (p.id, p.name.as_str(), p.kind))
+        .collect();
+    assert_eq!(
+        players,
+        [
+            (1000, "", Computer),
+            (1001, "PlyrCivilian", Computer),
+            (1002, "ThePlayer", Human),
+            (1003, "AIOpponent", Computer),
+            (1, "player0", Human),
+            (1004, "ReplayObserver", Human),
+        ]
+    );
+    assert!(r.challenge);
+    assert_eq!(r.local, Some(1));
+    assert_eq!(r.relationship(1, 1003), Some(Enemies));
+    assert_eq!(r.relationship(1003, 1), Some(Enemies));
+    assert_eq!(r.relationship(1, 1001), Some(Neutral));
+}

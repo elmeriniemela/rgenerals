@@ -68,6 +68,8 @@ fn world_on(terrain: Option<std::sync::Arc<rsage_sim::terrain::Terrain>>) -> Wor
         }],
         players: Some(Registry {
             relationships: Default::default(),
+            local: None,
+            challenge: false,
             players: vec![player(1000, "", 0), player(1, "player0", 1)],
             teams: vec![team("team", 1000), team("teamplayer0", 1)],
         }),

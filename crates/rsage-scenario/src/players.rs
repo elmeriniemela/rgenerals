@@ -207,6 +207,27 @@ pub fn skirmish(
     slots: &[Slot],
     global: rsage_sim::scripts::Difficulty,
 ) -> Result<Skirmish> {
+    game(vfs, map_path, store, slots, global, false)
+}
+/// A Generals' Challenge game: TheChallengeGameInfo's one human slot joins the map's
+/// own sides (no AI slot, so no prepareForMP_or_Skirmish).
+pub fn challenge(
+    vfs: &VirtualFileSystem,
+    map_path: &str,
+    store: &Store,
+    slots: &[Slot],
+    global: rsage_sim::scripts::Difficulty,
+) -> Result<Skirmish> {
+    game(vfs, map_path, store, slots, global, true)
+}
+fn game(
+    vfs: &VirtualFileSystem,
+    map_path: &str,
+    store: &Store,
+    slots: &[Slot],
+    global: rsage_sim::scripts::Difficulty,
+    challenge: bool,
+) -> Result<Skirmish> {
     let (map, _) = map::decode(&vfs.read(map_path)?)?;
     let (triggers, map_waypoints) = triggers_and_waypoints(&map);
     let sides_list = map
@@ -242,7 +263,7 @@ pub fn skirmish(
         .ok_or_else(|| Error("map SidesList has no neutral side".into()))?;
 
     // prepareForMP_or_Skirmish: every side is a skirmish side; only civilian sides stay.
-    let multiplayer = !slots.is_empty();
+    let multiplayer = !slots.is_empty() && !challenge;
     let mut sides: Vec<Side> = sides_list
         .sides
         .iter()
@@ -516,7 +537,7 @@ pub fn skirmish(
     }
     // GameLogic::startNewGame's lobby teams and PlayerList::newGame's directed
     // relationships. Map side names use the unqualified playerNameKey.
-    let relationships = sides
+    let mut relationships: BTreeMap<u32, BTreeMap<u32, Relationship>> = sides
         .iter()
         .map(|side| {
             let mut row = BTreeMap::new();
@@ -552,10 +573,52 @@ pub fn skirmish(
             (side.id, row)
         })
         .collect();
+    // PlayerList::newGame: the human slot is `multiplayerIsLocal`.
+    let local = slots.iter().find(|s| !s.ai).map(|s| s.player);
+    if challenge && let Some(local) = local {
+        // startNewGame: the local player takes the placeholder "ThePlayer"'s enemies,
+        // or without one is the enemy of all but the neutral and PlyrCivilian players.
+        let the_player = players.iter().find(|p| p.key == "ThePlayer").map(|p| p.id);
+        let set = |rel: &mut BTreeMap<u32, BTreeMap<u32, Relationship>>, a, b, r| {
+            rel.entry(a).or_default().insert(b, r);
+        };
+        match the_player {
+            Some(the_player) => {
+                let enemies: Vec<u32> = players
+                    .iter()
+                    .map(|p| p.id)
+                    .filter(|&p| {
+                        p != the_player
+                            && relationships.get(&the_player).and_then(|row| row.get(&p))
+                                == Some(&Relationship::Enemies)
+                    })
+                    .collect();
+                for enemy in enemies {
+                    set(&mut relationships, enemy, local, Relationship::Enemies);
+                    set(&mut relationships, local, enemy, Relationship::Enemies);
+                }
+            }
+            None => {
+                for p in &players {
+                    let r = if p.id == local {
+                        Relationship::Allies
+                    } else if p.id != neutral_id && p.key != "PlyrCivilian" {
+                        Relationship::Enemies
+                    } else {
+                        Relationship::Neutral
+                    };
+                    set(&mut relationships, p.id, local, r);
+                    set(&mut relationships, local, p.id, r);
+                }
+            }
+        }
+    }
     let registry = Registry {
         players,
         teams: registry_teams,
         relationships,
+        local,
+        challenge,
     };
     registry.validate().map_err(Error)?;
     // Player::initFromDict: a skirmish list is copied with duplicateAndQualify.

@@ -171,6 +171,13 @@ impl World {
             return engine.calling_team.or(engine.condition_team);
         }
         let registry = self.players.as_ref()?;
+        // A challenge's "teamThePlayer" is the local player's default team.
+        if name == super::scripts::TEAM_THE_PLAYER && registry.challenge {
+            let local = self.local_player()?;
+            let team = registry.player(local)?.default_team;
+            let t = &self.teams.as_ref()?.instances[team];
+            return (t.active && !t.removed).then_some(team as u32);
+        }
         let system = self.teams.as_ref()?;
         for team in [engine.calling_team, engine.condition_team]
             .into_iter()
@@ -305,6 +312,8 @@ mod tests {
             objects: vec![setup(1, "Rock"), setup(2, "Shell")],
             players: Some(Registry {
                 relationships: Default::default(),
+                local: None,
+                challenge: false,
                 players: vec![player(1000, "", None, 0), player(2, "ai1", Some(1), 1)],
                 teams: vec![team("team", 1000), team("teamai1", 2)],
             }),

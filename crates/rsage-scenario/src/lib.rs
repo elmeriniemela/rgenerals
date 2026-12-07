@@ -102,6 +102,16 @@ pub struct Slot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<i32>,
 }
+/// A Generals' Challenge game (TheChallengeGameInfo): the persona's PlayerTemplate
+/// in the one human slot, on the map's own sides.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Challenge {
+    pub template: String,
+    /// A `MultiplayerColor` index; absent is the lobby's random color.
+    #[serde(default)]
+    pub color: Option<usize>,
+}
 /// A lobby slot with its random choices settled.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seat {
@@ -177,6 +187,14 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
     if map_sides && skirmish.is_some() {
         return Err(Error("map_sides and skirmish are exclusive".into()));
     }
+    let challenge: Option<Challenge> =
+        match header.as_object_mut().and_then(|o| o.remove("challenge")) {
+            Some(_) if !map_sides => {
+                return Err(Error("a challenge needs a map_sides game".into()));
+            }
+            Some(v) => Some(serde_json::from_value(v)?),
+            None => None,
+        };
     // A single player game's difficulty (ScriptEngine::setGlobalDifficulty).
     let difficulty: rsage_sim::scripts::Difficulty =
         match header.as_object_mut().and_then(|o| o.remove("difficulty")) {
@@ -205,8 +223,24 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
     let mut store =
         templates::Store::for_map(vfs, header.pointer("/terrain/map").and_then(|m| m.as_str()))?;
     // GameLogic::startNewGame: the lobby's random sides, colors and start spots.
-    let seats = match &skirmish {
-        Some(lobby) => {
+    let lobby_slots = match (&skirmish, &challenge) {
+        (Some(lobby), _) => Some(lobby.players.clone()),
+        // ChallengeMenu's setGeneralCampaign: slot 0, a human of the persona's
+        // template; its start and color stay random.
+        (None, Some(c)) => Some(vec![Slot {
+            player: 1,
+            name: None,
+            template: Some(c.template.clone()),
+            start: None,
+            color: c.color,
+            ai: false,
+            difficulty: Default::default(),
+            team: None,
+        }]),
+        (None, None) => None,
+    };
+    let seats = match &lobby_slots {
+        Some(lobby_slots) => {
             let map = header
                 .pointer("/terrain/map")
                 .and_then(|m| m.as_str())
@@ -219,8 +253,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .collect();
             let seed = header.get("seed").and_then(|s| s.as_u64()).unwrap_or(0) as u32;
             let colors = store.multiplayer_colors().len();
-            store.superweapon_restriction = u32::from(lobby.superweapon_limit);
-            lobby::resolve(&lobby.players, &store.factions(), colors, &starts, seed)?
+            if let Some(lobby) = &skirmish {
+                store.superweapon_restriction = u32::from(lobby.superweapon_limit);
+            }
+            lobby::resolve(lobby_slots, &store.factions(), colors, &starts, seed)?
         }
         None => vec![],
     };
@@ -240,7 +276,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         let mut starts = vec![];
         let mut start_money = vec![];
         for slot in &seats {
-            let lobby = skirmish.as_ref().unwrap().money;
+            // GameInfo::init: a challenge keeps DefaultStartingCash.
+            let lobby = skirmish
+                .as_ref()
+                .map_or_else(|| store.default_starting_cash(), |s| s.money);
             if slot.player == 0
                 || slot.player >= rsage_sim::objects::MAP_PLAYER_BASE
                 || start_money.iter().any(|&(p, _)| p == slot.player)
@@ -292,7 +331,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     .collect(),
                 // GameLogic::startNewGame: without UseShroud (stock: No) every skirmish
                 // slot gets revealMapForPlayer, so the map starts fogged, not shrouded.
-                shroud_disabled: skirmish.is_some() && !store.use_shroud(),
+                shroud_disabled: (skirmish.is_some() || challenge.is_some()) && !store.use_shroud(),
             });
         }
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
@@ -336,7 +375,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .as_ref()
                 .ok_or_else(|| Error("map sides need terrain".into()))?
                 .map;
-            let game = players::skirmish(vfs, map, &store, &[], difficulty)?;
+            let game = match &challenge {
+                Some(_) => players::challenge(vfs, map, &store, &seats, difficulty)?,
+                None => players::skirmish(vfs, map, &store, &[], difficulty)?,
+            };
             if let Some(construction) = &mut source.construction {
                 for &(player, money) in &game.money {
                     if !construction.players.iter().any(|p| p.player == player) {

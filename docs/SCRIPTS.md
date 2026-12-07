@@ -72,6 +72,18 @@ side the local player. Each player starts with its PlayerTemplate's StartMoney, 
 GameData DefaultStartingCash, plus the side's `playerStartMoney`. There is no
 skirmish victory rule. Evidence: `skirmish::shell_map_keeps_its_sides_teams_and_scripts`.
 
+A `map_sides` scenario with `"challenge": {"template", "color"}` is a Generals'
+Challenge game (TheChallengeGameInfo): one human lobby slot (`player0`, the
+persona's PlayerTemplate, random start and color) joins the map's own sides, with
+no `prepareForMP_or_Skirmish` because it has no AI slot. That slot is the local player
+(`multiplayerIsLocal`), gets its starting buildings, DefaultStartingCash (unless the
+template has StartMoney) and an unshrouded map. It takes the placeholder ThePlayer's
+enemies both ways. Without a ThePlayer, it is the enemy of every player except the neutral
+player and PlyrCivilian. Scripts read "ThePlayer" and "teamThePlayer" as the local
+player and its default team, and the skirmish enemy skips the human ThePlayer.
+Evidence: installed `a_challenge_adds_the_local_slot_to_the_map_sides` and synthetic
+`team_scripts::tests::a_challenge_reads_the_player_as_the_local_player`.
+
 Lobby slots accept `"team": N`: equal nonnegative teams are allied; omitted or
 negative teams are solo. GameLogic::startNewGame builds each slot's allies/enemies,
 and PlayerList::newGame resolves map-side `playerAllies`/`playerEnemies` by
