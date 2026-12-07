@@ -620,6 +620,10 @@ impl World {
     pub(super) fn add_power_bonus(&mut self, index: usize, sign: i32) {
         let o = self.objects[index].as_ref().unwrap();
         let (player, template) = (o.actor.player, o.template);
+        self.player_power_bonus(player, template, sign);
+    }
+    /// `addPowerBonus`/`removePowerBonus` on `player` for a plant of `template`.
+    fn player_power_bonus(&mut self, player: u32, template: usize, sign: i32) {
         let Some(c) = &mut self.construction else {
             return;
         };
@@ -631,10 +635,10 @@ impl World {
         let brown_out = p.production < p.consumption;
         self.power_brown_out(player, brown_out);
     }
-    /// `PowerPlantUpgrade::onDelete`: an upgraded plant's bonus leaves with it.
-    pub(super) fn remove_power_bonus(&mut self, index: usize) {
+    /// A PowerPlantUpgrade of the object has run (`isAlreadyUpgraded`).
+    fn power_plant_upgraded(&self, index: usize) -> bool {
         let o = self.objects[index].as_ref().unwrap();
-        let upgraded = o.upgraded.iter().any(|&slot| {
+        o.upgraded.iter().any(|&slot| {
             matches!(
                 o.modules[slot],
                 ModuleData::Upgrade {
@@ -642,10 +646,24 @@ impl World {
                     ..
                 }
             )
-        });
-        if upgraded {
+        })
+    }
+    /// `PowerPlantUpgrade::onDelete`: an upgraded plant's bonus leaves with it.
+    pub(super) fn remove_power_bonus(&mut self, index: usize) {
+        if self.power_plant_upgraded(index) {
             self.add_power_bonus(index, -1);
         }
+    }
+    /// `PowerPlantUpgrade::onCapture`: an upgraded plant that is not disabled takes its
+    /// bonus from the old owner to the new one.
+    pub(super) fn capture_power_bonus(&mut self, index: usize, old: u32, new: u32) {
+        let o = self.objects[index].as_ref().unwrap();
+        if !self.power_plant_upgraded(index) || o.disabled(self.tick) {
+            return;
+        }
+        let template = o.template;
+        self.player_power_bonus(old, template, -1);
+        self.player_power_bonus(new, template, 1);
     }
     /// `FireWeaponWhenDeadBehavior::onDie`: `isUpgradeActive` and no conflicting upgrade.
     pub(super) fn death_weapon_active(

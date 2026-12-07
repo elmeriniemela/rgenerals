@@ -43,10 +43,11 @@ Armor (+100 each, `ADD_CURRENT_HEALTH_TOO`), so both fire.
 The stock AI's Control Rods research in the playable skirmish is the object-upgrade
 and PowerPlantUpgrade evidence (the plant's `EnergyBonus` raises its owner's production).
 
-Not ported: `RemovesUpgrades`, removing object upgrades,
-PowerPlantUpgrade on capture, upgrade modules other than the three above (a boundary note when they would fire; modules that are also
-update modules stay stubs), upgrade FX/sounds and the unit-specific research
-bonuses.
+A module's `RemovesUpgrades` takes those object upgrades away when it fires. A captured
+plant that is not disabled carries its PowerPlantUpgrade bonus to the new owner
+(`PowerPlantUpgrade::onCapture`, `abilities::captured_control_rods_power_the_captor`).
+An upgrade module this document does not cover reports a boundary note when it would
+fire; modules that are also update modules stay stubs.
 
 ## Veterancy
 

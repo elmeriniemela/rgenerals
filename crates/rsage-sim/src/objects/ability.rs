@@ -1642,6 +1642,9 @@ impl World {
                 }
             }
         }
+        if old != player {
+            self.capture_power_bonus(index, old, player);
+        }
         self.award_capture_bonus(index, player);
         self.handle_shroud(target);
         // HelixContain::onCapture: so does its portable structure.

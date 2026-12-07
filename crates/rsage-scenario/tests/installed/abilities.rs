@@ -610,6 +610,37 @@ fn ranger_capture() {
     }));
 }
 
+/// A Ranger captures an enemy power plant with Advanced Control Rods: the rods' power
+/// bonus moves with the plant (PowerPlantUpgrade::onCapture), so the captor gains the
+/// plant's 5 and its bonus 5, and the old owner keeps none.
+#[test]
+fn captured_control_rods_power_the_captor() {
+    play(json!({
+        "money": [[1, 5000], [2, 5000]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [1000.0, 1300.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1300.0, 1000.0, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [1800.0, 1800.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}],
+            [1, 2, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaAdvancedControlRods"}],
+            [1700, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1701, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 1650, "object": 5, "see": "The enemy's rods double its plant", "power": 10},
+            {"tick": 1650, "object": 2, "see": "The Ranger's side has one plant", "power": 5},
+            {"tick": 2900, "object": 4, "see": "The captor gains the plant and its rods", "player": 1, "power": 15},
+            {"tick": 2900, "object": 5, "see": "The old owner keeps no power", "power": 0},
+        ],
+    }));
+}
+
 /// A Ranger captures a neutral oil derrick (AutoDepositUpdate): its first deposit period
 /// has passed, so the capture pays the $1000 InitialCaptureBonus at once and restarts
 /// the timer; then the derrick pays $200 every 12 seconds.
