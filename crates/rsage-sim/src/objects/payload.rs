@@ -1979,7 +1979,7 @@ impl World {
             return;
         }
         if !self.delivery_ai_dead(id) {
-            self.update_delivery_machine(id);
+            self.update_delivery_machine(id, emit);
         }
         if self.flights.contains_key(&id) && self.object(id).is_some() {
             self.update_dive(id, emit);
@@ -1987,7 +1987,7 @@ impl World {
     }
     /// `StateMachine::updateStateMachine`: the state's conditions, then its update; a
     /// success or failure moves to the defined next state at once.
-    fn update_delivery_machine(&mut self, id: u32) {
+    fn update_delivery_machine(&mut self, id: u32, emit: &mut impl FnMut(Event)) {
         let state = self.flights[&id].state;
         // ConsiderNewApproachState's only condition: isOffMap -> RECOVER_FROM_OFF_MAP.
         if state == State::ConsiderNewApproach
@@ -1999,7 +1999,7 @@ impl World {
         }
         let step = match state {
             State::Approach => self.approach_update(id),
-            State::Delivering => self.update_delivering(id),
+            State::Delivering => self.update_delivering(id, emit),
             State::ConsiderNewApproach => {
                 if self.delivery_ai_state(id) != Some(ai::AI_MOVE_TO) {
                     Step::Success
@@ -2319,7 +2319,7 @@ impl World {
         allowed * allowed > distance
     }
     /// `DeliveringState::update`: kick a dude out every so often.
-    fn update_delivering(&mut self, id: u32) -> Step {
+    fn update_delivering(&mut self, id: u32, emit: &mut impl FnMut(Event)) -> Step {
         let f = self.flights.get_mut(&id).unwrap();
         if f.drop_delay_left > 0 {
             f.drop_delay_left -= 1;
@@ -2338,7 +2338,17 @@ impl World {
         let (target, move_to) = (self.flights[&id].target, self.flights[&id].move_to);
         if let Some(&item) = riders.first() {
             if data.fire_weapon {
-                self.boundary(id, "payload: FireWeapon delivery not ported");
+                // Object::fireCurrentWeapon at the target plus DropOffset (only a
+                // READY_TO_FIRE weapon fires); the payload item is spent either way.
+                let mut at = target;
+                for (v, o) in at.iter_mut().zip(data.drop_offset) {
+                    *v += o;
+                }
+                let index = self.index(id).unwrap();
+                let o = self.objects[index].as_ref().unwrap();
+                if self.tick >= Self::ready_at(o) {
+                    self.fire_at(index, 0, Some(at), emit);
+                }
                 self.queue_destroy(item);
             } else {
                 // aiExit: the rider leaves at once (TransportContain's exit).

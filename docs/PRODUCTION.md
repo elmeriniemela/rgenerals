@@ -184,7 +184,8 @@ and a truck: the WorkerStateMachine enters AS_SUPPLY_TRUCK on a forced want or A
 once the truck machine is BUSY again and not wanted, and a dozer task pulls it straight back
 (`exitingSupplyTruckState`). The dozer machine only runs in AS_DOZER. `AIPlayer::findDozer` will
 not take a Worker that is ferrying. `getUpgradedSupplyBoost` pays the Chinook's Supply Lines and
-the Worker's Shoes boost per delivery. Not ported: the Worker's mine-clearing weapon set.
+the Worker's Shoes boost per delivery. A Worker ferrying supplies keeps its
+[mine-clearing](ATTACK.md#mine-clearing) weapon set on.
 
 ## Internet hacking
 

@@ -305,7 +305,9 @@ SlowDeathBehavior detonates. Evidence: `aircraft::fuel_air_bomb_detonates_over_i
 the transport is diving until DiveEndDistance (3D) with a precise Z position. While its
 physics velocity climbs under 5 it temporarily locks StrafingWeaponSlot and fires it
 when ready, at a point sweeping from the target ahead by the dive ratio (the A-10's
-Vulcan). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
+Vulcan). A `FireWeapon` delivery fires the transport's current weapon, when ready, at the
+target plus DropOffset for each payload item and destroys the item (`DeliveringState::update`;
+only the unreferenced SUPERWEAPON_NapalmStrike list sets it). Not ported:
 DestroyAttachedParticlesAtHeight, StrafeWeaponFX and
 UseSpawnRallyPoint (only a non-USA reinforcement pad sets it). Temp weapons deal blast
 damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (see
