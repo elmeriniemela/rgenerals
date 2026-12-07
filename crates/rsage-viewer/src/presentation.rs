@@ -230,6 +230,8 @@ impl TintEnvelope {
 }
 /// `DARK_GRAY_DISABLED_COLOR`.
 const DISABLED_COLOR: [f32; 3] = [-0.5; 3];
+/// `SUBDUAL_DAMAGE_COLOR`.
+const SUBDUAL_COLOR: [f32; 3] = [-0.2, -0.2, 0.8];
 /// `FRENZY_COLOR` and `FRENZY_COLOR_INFANTRY`.
 const FRENZY_COLOR: [f32; 3] = [0.2, -0.2, -0.2];
 const FRENZY_COLOR_INFANTRY: [f32; 3] = [0.0, -0.7, -0.7];
@@ -237,8 +239,9 @@ const FRENZY_COLOR_INFANTRY: [f32; 3] = [0.0, -0.7, -0.7];
 /// once a logic frame (`Drawable::updateDrawable`; presentation only).
 #[derive(Debug, Default)]
 pub struct Tints(
-    /// Each drawable's `m_prevTintStatus` (disabled, frenzied) and envelope.
-    std::collections::HashMap<u32, ((bool, bool), TintEnvelope)>,
+    /// Each drawable's `m_prevTintStatus` (disabled, gaining subdual damage,
+    /// frenzied) and envelope.
+    std::collections::HashMap<u32, ((bool, bool, bool), TintEnvelope)>,
     /// Each drawable's `m_flashCount` and `m_flashColor` (scripted flashes).
     std::collections::HashMap<u32, (i32, [f32; 3])>,
     /// The script flash requests already taken.
@@ -248,8 +251,10 @@ impl Tints {
     /// `Object::setDisabledUntil` sets TINT_STATUS_DISABLED for every disabled type but
     /// HELD, SCRIPT_DISABLED and UNMANNED, and `clearDisabled` clears it once none is
     /// left; TempWeaponBonusHelper sets TINT_STATUS_FRENZY while a temporary bonus
-    /// runs. A status edge plays DARK_GRAY_DISABLED_COLOR, else FRENZY_COLOR
-    /// (FRENZY_COLOR_INFANTRY for infantry), over 30 frames, or releases the tint.
+    /// runs, and notifySubdualDamage TINT_STATUS_GAINING_SUBDUAL_DAMAGE from a hit to
+    /// the next heal step. A status edge plays DARK_GRAY_DISABLED_COLOR over 30 frames,
+    /// else SUBDUAL_DAMAGE_COLOR over 150, else FRENZY_COLOR (FRENZY_COLOR_INFANTRY
+    /// for infantry) over 30, or releases the tint.
     /// NAMED/TEAM_FLASH set a drawable's flash count and color (white, or the object's
     /// indicator color); every DRAWABLE_FRAMES_PER_FLASH frames a counted flash plays
     /// `colorFlash` (no attack, four decay frames) on the same envelope.
@@ -276,6 +281,7 @@ impl Tints {
                 || d.emp
                 || d.subdued;
             let frenzy = core.frenzied(o.actor.id);
+            let subdual = core.gaining_subdual(o.actor.id);
             let entry = self.0.entry(o.actor.id).or_default();
             if let Some((count, color)) = self.1.get_mut(&o.actor.id)
                 && *count > 0
@@ -284,9 +290,11 @@ impl Tints {
                 entry.1.play(*color, 0, 4, 0);
                 *count -= 1;
             }
-            if entry.0 != (disabled, frenzy) {
+            if entry.0 != (disabled, subdual, frenzy) {
                 if disabled {
                     entry.1.play(DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+                } else if subdual {
+                    entry.1.play(SUBDUAL_COLOR, 150, 150, SUSTAIN_INDEFINITELY);
                 } else if frenzy {
                     let infantry = core.templates()[o.template].is_kind_of("INFANTRY");
                     let color = if infantry {
@@ -298,7 +306,7 @@ impl Tints {
                 } else {
                     entry.1.release();
                 }
-                entry.0 = (disabled, frenzy);
+                entry.0 = (disabled, subdual, frenzy);
             }
             entry.1.update();
         }
@@ -831,6 +839,7 @@ mod tint_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::DISABLED_COLOR;
     /// Local integration: selecting a Ranger flashes it white, saturated by GameData's
     /// SelectionFlashSaturationFactor, for the TintEnvelope's four decay frames, then
     /// leaves it unlit while it stays selected; reselecting does not flash again.
@@ -990,5 +999,65 @@ mod tests {
             "{tint:?}"
         );
         assert_eq!(player.tints.color(901), [0.0; 3]);
+    }
+
+    /// Local integration: Microwave Tanks' subdual hits set the Patriot's
+    /// TINT_STATUS_GAINING_SUBDUAL_DAMAGE until a heal step after they drive off
+    /// (SubdualDamageHelper's countdown restarts at each hit). Subdued, it is disabled,
+    /// so DARK_GRAY_DISABLED_COLOR takes precedence; recovered, the tint is released.
+    #[test]
+    fn stock_subdual_hits_tint_until_the_heal_starts() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, at: [f32; 2]| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [at[0], at[1], 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1800,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [
+                object(1, 2, "AmericaPowerPlant", [1000.0, 750.0]),
+                object(2, 2, "AmericaPatriotBattery", [800.0, 450.0]),
+                object(3, 1, "AmericaTankMicrowave", [500.0, 430.0]),
+                object(4, 1, "AmericaTankMicrowave", [500.0, 470.0]),
+            ],
+            "messages": [
+                message(0, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [3, 4]})),
+                message(1, serde_json::json!({"type": "do_attack_object", "target": 2})),
+                message(900, serde_json::json!({"type": "do_move_to", "position": [150.0, 450.0, 0.0]})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let (mut gained, mut healed) = (None, None);
+        while player.world.tick() < 1800 {
+            player.single_step();
+            let (core, now) = (player.world.core(), player.world.tick());
+            match (core.gaining_subdual(2), gained, healed) {
+                (true, None, _) => gained = Some(now),
+                (false, Some(_), None) => healed = Some(now),
+                _ => {}
+            }
+            // Each heal step and hit is a status edge that replays the disabled
+            // envelope from its current color, so it hovers near the gray.
+            if now == 800 {
+                let tint = player.tints.color(2);
+                assert!((0..3).all(|i| (tint[i] - DISABLED_COLOR[i]).abs() < 0.05), "{tint:?}");
+            }
+        }
+        let (gained, healed) = (gained.unwrap(), healed.unwrap());
+        assert!(gained < 300 && healed > 900, "{gained} {healed}");
+        assert_eq!(player.tints.color(2), [0.0; 3]);
     }
 }

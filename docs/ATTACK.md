@@ -245,7 +245,12 @@ changes no health: the first floor(amount) living riders are killed, each kill s
 for the shooter, and the emptied structure reverts to its owner. So the Microwave Tank
 clears a garrison one rider per shot with `MicrowaveTankBuildingClearer` and subdues
 other structures with `MicrowaveTankBuildingDisabler` until the body heals the subdual
-damage. Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
+damage. SubdualDamageHelper heals SubdualDamageHealAmount SubdualDamageHealRate frames
+after the last hit and every rate frames after that, unclamped below zero as in the
+original, so a fresh attack first climbs out of the overshoot. From a hit to the next heal
+step the target takes TINT_STATUS_GAINING_SUBDUAL_DAMAGE's blue (over 150 frames, below
+the disabled gray; `presentation::tests::stock_subdual_hits_tint_until_the_heal_starts`).
+Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
 Its MicrowaveDisableStream laser draws with every shot
 ([VIEWER](VIEWER.md#particles)), and FireSoundLoopTime loops its fire sound.
 Not ported: academy statistics.

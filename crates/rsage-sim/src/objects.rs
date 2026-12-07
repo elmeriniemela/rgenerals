@@ -2071,8 +2071,14 @@ pub struct Object {
     moved_to_base: bool,
     /// PoisonedBehavior state by module slot.
     poison: BTreeMap<usize, poison::Poison>,
-    /// `ActiveBody::m_currentSubdualDamage`.
+    /// `ActiveBody::m_currentSubdualDamage` (healing may leave it below zero).
     subdual_damage: f32,
+    /// SubdualDamageHelper's `m_healingStepCountdown`.
+    #[serde(default)]
+    subdual_countdown: u32,
+    /// TINT_STATUS_GAINING_SUBDUAL_DAMAGE: the last notifySubdualDamage was a gain.
+    #[serde(default)]
+    gaining_subdual: bool,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
     subdued: bool,
     /// ActiveBody::m_indestructible (the map's objectIndestructible).
@@ -4294,6 +4300,8 @@ impl World {
             structure_death: BTreeMap::new(),
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
+            subdual_countdown: 0,
+            gaining_subdual: false,
             subdued: false,
             indestructible: false,
             script_status: ScriptStatus::default(),

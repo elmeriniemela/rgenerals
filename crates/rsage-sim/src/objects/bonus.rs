@@ -118,6 +118,11 @@ impl World {
             self.scheduler.set_wake_delay(h, self.tick, duration);
         }
     }
+    /// TINT_STATUS_GAINING_SUBDUAL_DAMAGE: subdual damage arrived since the last
+    /// heal step.
+    pub fn gaining_subdual(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.gaining_subdual)
+    }
     /// TINT_STATUS_FRENZY: a TempWeaponBonusHelper bonus is running (any temporary
     /// bonus, as `doTempWeaponBonus` sets it).
     pub fn frenzied(&self, id: u32) -> bool {

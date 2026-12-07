@@ -119,7 +119,7 @@ local `combat::speaker_tower_inspires_and_heals_nearby_allies` and
 `combat::red_guards_horde_together`. A tower riding a vehicle that is itself contained
 does not scan, as in the original. While a TempWeaponBonusHelper bonus runs (the Frenzy,
 WeaponBonusUpdate) the unit takes TINT_STATUS_FRENZY: FRENZY_COLOR, or the stronger red
-FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled tint's precedence
+FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled and subdual tints
 (`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). Not ported:
 the horde decal and the tower's pulse FX.
 

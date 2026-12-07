@@ -357,7 +357,9 @@ impl World {
         Ok(())
     }
     /// `ActiveBody::internalAddSubdualDamage` and `onSubdualChange`: an object whose
-    /// maximum health is not above its subdual damage is DISABLED_SUBDUED.
+    /// maximum health is not above its subdual damage is DISABLED_SUBDUED. Then
+    /// `notifySubdualDamage`: the helper's heal countdown restarts at the body's
+    /// SubdualDamageHealRate and the drawable gains TINT_STATUS_GAINING_SUBDUAL_DAMAGE.
     pub(super) fn subdual_hit(
         &mut self,
         j: usize,
@@ -365,15 +367,17 @@ impl World {
         damage_type: crate::damage_types::DamageType,
     ) -> Hit {
         let o = self.objects[j].as_mut().unwrap();
-        let cap = o.modules.iter().find_map(|m| match m {
-            ModuleData::ActiveBody { subdual, .. } => subdual.map(|s| s.0),
+        let body = o.modules.iter().find_map(|m| match m {
+            ModuleData::ActiveBody { subdual, .. } => *subdual,
             _ => None,
         });
-        if let Some(cap) = cap
+        if let Some((cap, rate, _)) = body
             && damage > 0.0
         {
             o.subdual_damage = (o.subdual_damage + damage).min(cap);
             o.subdued = o.max_health <= o.subdual_damage;
+            o.subdual_countdown = rate;
+            o.gaining_subdual = true;
             let id = o.actor.id;
             if !self.subdual_healing.contains(&id) {
                 self.subdual_healing.push(id);
@@ -390,9 +394,11 @@ impl World {
             died: false,
         }
     }
-    /// SubdualDamageHelper: heal on the body's rate until no subdual damage is left.
+    /// SubdualDamageHelper::update: SubdualDamageHealRate frames after the last hit,
+    /// and every rate frames after that, the body takes SubdualDamageHealAmount of
+    /// negative DAMAGE_SUBDUAL_UNRESISTABLE (unclamped below, as in the original),
+    /// which clears the subdual tint; it sleeps once no subdual damage is left.
     pub(super) fn update_subdual_healing(&mut self) {
-        let now = self.tick;
         for id in std::mem::take(&mut self.subdual_healing) {
             let Some(index) = self.index(id) else {
                 continue;
@@ -404,9 +410,12 @@ impl World {
             }) else {
                 continue;
             };
-            if rate > 0 && now.is_multiple_of(rate) {
-                o.subdual_damage = (o.subdual_damage - amount).max(0.0);
+            o.subdual_countdown = o.subdual_countdown.saturating_sub(1);
+            if o.subdual_countdown == 0 {
+                o.subdual_countdown = rate;
+                o.subdual_damage -= amount;
                 o.subdued = o.max_health <= o.subdual_damage;
+                o.gaining_subdual = false;
             }
             if o.subdual_damage > 0.0 {
                 self.subdual_healing.push(id);
