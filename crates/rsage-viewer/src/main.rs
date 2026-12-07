@@ -4358,6 +4358,63 @@ mod installed_team_preparation {
         }
         assert!(player.world.core().riders(6).is_empty());
     }
+    /// Stock data, source-derived GarrisonContain::recalcApparentControllingPlayer: a
+    /// bunker held by a lone Pathfinder keeps the neutral look (no GARRISONED model,
+    /// the civilian color) for the enemy, while its owner sees it as theirs.
+    #[test]
+    fn stealth_garrison_keeps_its_neutral_look_for_enemies() {
+        use crate::input;
+        use rsage_sim::objects::Message;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, x: f32| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [x, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1000,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1000, "CivilianBunker01", 700.0),
+                object(2, 1, "AmericaInfantryPathfinder", 600.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![2],
+            },
+        )
+        .unwrap();
+        player.single_step();
+        input::send(&mut player, Message::Enter { target: 1 }).unwrap();
+        for _ in 0..300 {
+            player.single_step();
+        }
+        let core = player.world.core();
+        assert_eq!(core.riders(1), [2]);
+        assert_eq!(core.apparent_owner(1, Some(1)), Some(1));
+        assert_eq!(core.apparent_owner(1, Some(2)), Some(1000));
+        let bunker = core.object(1).unwrap();
+        let bar = &player.control_bar;
+        assert_eq!(
+            crate::presentation::indicator_color(core, bar, Some(2), bunker),
+            crate::presentation::house_of(bar, Some(2), 1000)
+        );
+        assert_ne!(
+            crate::presentation::indicator_color(core, bar, Some(1), bunker),
+            crate::presentation::house_of(bar, Some(1), 1000)
+        );
+    }
     /// Stock data, source-derived handleClientTurretPositioning: the battleship's
     /// AltTurret/AltTurretPitch bones (`m_turrets[1]`) pose with TURRET_ALT's angle
     /// and pitch, independently of the main turret's.

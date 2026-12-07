@@ -307,15 +307,23 @@ impl Tints {
         *self = Self::default();
     }
 }
-/// `Object::getIndicatorColor`: a script's custom color, else the owner's house color.
+/// `Object::getIndicatorColor`: a script's custom color, else the house color of the
+/// owner as the local player sees it (GarrisonContain's `setIndicatorColor` with
+/// `getApparentControllingPlayer`).
 pub fn indicator_color(
+    core: &rsage_sim::objects::World,
     bar: &rsage_scenario::templates::ControlBar,
     local: Option<u32>,
     o: &rsage_sim::objects::Object,
 ) -> [f32; 3] {
     match o.custom_color {
         Some(c) => [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0),
-        None => house_of(bar, local, o.actor.player),
+        None => {
+            let owner = core
+                .apparent_owner(o.actor.id, local)
+                .unwrap_or(o.actor.player);
+            house_of(bar, local, owner)
+        }
     }
 }
 /// `StealthLookType`.
@@ -513,9 +521,12 @@ pub fn sees_disguise(player: &Playback, o: &rsage_sim::objects::Object) -> bool 
 }
 /// The player whose color and name `o` shows the local player: a seen disguise's.
 pub fn apparent_owner(player: &Playback, o: &rsage_sim::objects::Object) -> u32 {
+    let core = player.world.core();
     sees_disguise(player, o)
-        .then(|| player.world.core().disguised_player(o.actor.id))
+        .then(|| core.disguised_player(o.actor.id))
         .flatten()
+        // A container's getApparentControllingPlayer (a hidden stealth garrison).
+        .or_else(|| core.apparent_owner(o.actor.id, player.local))
         .unwrap_or(o.actor.player)
 }
 /// The owner's resolved lobby color, falling back to local blue/opposed red for

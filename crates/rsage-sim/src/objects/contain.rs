@@ -488,6 +488,21 @@ impl World {
         }
         Some(owner)
     }
+    /// The player `observer` (None: an observer, who sees the owner) takes the
+    /// object's owner to be: a hidden stealth garrison's original owner.
+    pub fn apparent_owner(&self, id: u32, observer: Option<u32>) -> Option<u32> {
+        let o = self.object(id)?;
+        Some(
+            observer
+                .and_then(|p| self.apparent_controller(o, p))
+                .unwrap_or(o.actor.player),
+        )
+    }
+    /// OBJECT_STATUS_DETECTED.
+    pub fn detected(&self, id: u32) -> bool {
+        self.object(id)
+            .is_some_and(|o| self.tick < o.detected_until)
+    }
     /// ActionManager's `appearsToContainFriendlies`: the container's apparent owner
     /// is not `observer`'s enemy.
     pub(super) fn appears_to_contain_friendlies(&self, o: &Object, observer: u32) -> bool {

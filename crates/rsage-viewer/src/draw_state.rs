@@ -629,16 +629,15 @@ impl Binding {
                 flags.retain(|f| *f != "RUBBLE");
                 flags.push("POST_COLLAPSE");
             }
-            // GarrisonContain::setModelGarrisoned: a hidden, stealthed garrison
-            // only changes the model for its allies.
-            if core.garrisonable(actor.id) {
-                let riders = core.riders(actor.id);
-                if !riders.is_empty()
-                    && (local.is_none_or(|p| core.player_allies(p, actor.player))
-                        || riders.iter().any(|id| !core.stealthed_undetected(*id)))
-                {
-                    flags.push("GARRISONED");
-                }
+            // GarrisonContain::recalcApparentControllingPlayer: occupied, and its
+            // first rider detected or its apparent owner the real one (a hidden
+            // stealth garrison keeps the empty model for non-allies).
+            if core.garrisonable(actor.id)
+                && let Some(&first) = core.riders(actor.id).first()
+                && (core.detected(first)
+                    || core.apparent_owner(actor.id, *local) == Some(actor.player))
+            {
+                flags.push("GARRISONED");
             }
             if self.night {
                 flags.push("NIGHT");

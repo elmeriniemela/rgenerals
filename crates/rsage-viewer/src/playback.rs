@@ -343,7 +343,7 @@ impl Playback {
         let (core, bar, local) = (self.world.core(), &self.control_bar, self.local);
         self.tints.step(core, |id| {
             core.object(id).map_or([1.0; 3], |o| {
-                crate::presentation::indicator_color(bar, local, o)
+                crate::presentation::indicator_color(core, bar, local, o)
             })
         });
         self.stealth.step(self.world.core(), self.local);

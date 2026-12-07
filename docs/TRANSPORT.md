@@ -256,14 +256,16 @@ players; a player may not order an attack on it; capture and hacking refuse it
 Spectre and command-button hunts treats a stealth-held container under an enemy
 apparent owner as stealthed. Another player's units may still enter a stealth-held
 building without a capacity check (`canEnterObject`), and on contact every rider of
-another player is detected and ordered out (`OpenContain::onCollide`). Evidence:
-`transport::a_stealth_garrison_passes_for_its_neutral_owner`.
+another player is detected and ordered out (`OpenContain::onCollide`). The viewer
+draws such a building, on the radar too, in its apparent owner's color, and its
+GARRISONED model only for a detected first rider or the real owner's allies. Evidence:
+`transport::a_stealth_garrison_passes_for_its_neutral_owner` and the viewer's
+`stealth_garrison_keeps_its_neutral_look_for_enemies`.
 
 ### Not ported
 
 Mobile garrisons (`MobileGarrison`) and `InitialRoster` (only the unused
-CabooseFullOfTerrorists), the apparent owner's color on the radar and in the viewer,
-model-condition flags and indicator colors in the viewer, and academy statistics.
+CabooseFullOfTerrorists) and academy statistics.
 
 ## Healing: Ambulance, AutoHealBehavior and heal pads
 

@@ -4078,7 +4078,12 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
         // A script's custom indicator color comes first (getIndicatorColor).
         let owner = crate::presentation::apparent_owner(player, o);
         let [red, green, blue] = if o.custom_color.is_some() {
-            crate::presentation::indicator_color(&player.control_bar, player.local, o)
+            crate::presentation::indicator_color(
+                player.world.core(),
+                &player.control_bar,
+                player.local,
+                o,
+            )
         } else if owner >= rsage_sim::objects::MAP_PLAYER_BASE {
             [0.7, 0.7, 0.7]
         } else {
