@@ -84,8 +84,9 @@ original leaves `cellBounds.hi` uninitialized; the port starts both bounds at th
 object's cell. Local stock-data gameplay `movement::ranger_walks_around_a_fence`
 checks arrival beyond a ChainLinkFence barrier. Bridge and wall layers are described
 in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls); attack searches stay on
-the ground layer. Dynamic wall removal, crusher levels above zero and
-closest/patch/safe searches are not ported.
+the ground layer. Closest-path, patch-path and safe-path searches are ported
+(`find_closest_path`, `patch_path`, `find_safe_path`). Dynamic wall removal and
+crusher levels above zero are not ported.
 
 ## Inspection and viewing
 

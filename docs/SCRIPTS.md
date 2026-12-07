@@ -426,7 +426,7 @@ MAP_SHROUD_AT_WAYPOINT a `doShroudCover`/`undoShroudCover` pulse at the waypoint
 MAP_REVEAL_PERMANENTLY_AT_WAYPOINT creates a saved named reveal (a name in use keeps
 its first definition) and looks for its player; MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT
 removes that look and the name. A redefinition still looks again, so one undo then
-leaves a looker, as in the original. MAP_SWITCH_BORDER is not ported. Evidence:
+leaves a looker, as in the original. MAP_SWITCH_BORDER is described below. Evidence:
 `scripts::map_vision_actions_reveal_and_shroud_cells`. The named-unit orders choose
 LOCOMOTORSET_NORMAL first, and all of them come from CMD_FROM_SCRIPT. Local
 integration: `skirmish::shell_map_keeps_its_sides_teams_and_scripts` (ShellMapMD).

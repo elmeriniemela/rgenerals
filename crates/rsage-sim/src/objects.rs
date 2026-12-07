@@ -5220,7 +5220,11 @@ impl World {
         j.pending = None;
         j.resume = matches!(
             cmd,
-            JetCommand::GuardPosition(..) | JetCommand::GuardArea(..) | JetCommand::Hunt
+            JetCommand::GuardPosition(..)
+                | JetCommand::GuardObject(..)
+                | JetCommand::GuardArea(..)
+                | JetCommand::Hunt
+                | JetCommand::GuardRetaliate(..)
         )
         .then_some((cmd, source));
         false
