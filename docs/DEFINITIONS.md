@@ -51,8 +51,9 @@ byte-identical to those from the previous hand-written reader.
   stay as strings, and the original sometimes stores NULL silently.
 - `INI_LOAD_CREATE_OVERRIDES` as such: a map's `map.ini` loads after the retail
   files like a redefinition (`Catalog::load_map_overrides`), which an Object block
-  extends just as an override would; other blocks' override copies are not
-  separate. `INI_LOAD_MULTIFILE`, string tables (`.csf`) and the INI data CRC.
+  extends just as an override would. A redefined Weapon is the stock weapon with the
+  map's fields parsed over it (`weapon_fields`, as `WeaponStore::newOverride`); other
+  blocks' override copies are not separate. `INI_LOAD_MULTIFILE`, string tables (`.csf`) and the INI data CRC.
 - The `FilenameList` sort uses lowercase VFS paths rather than the original
   case-sensitive ones. The Locomotor quirk of writing into shared default AI
   module data is not reproduced.

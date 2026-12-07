@@ -138,10 +138,7 @@ pub fn load_weapon_set(
     named.sort_by_key(|(slot, _)| *slot);
     named.dedup_by_key(|(slot, _)| *slot);
     let one = |kind: &str, name: &str| -> Result<Vec<Entry>> {
-        match catalog.definitions(kind, name).as_slice() {
-            [block] => Ok(block.fields.clone()),
-            _ => Err(Error(format!("expected one {kind} {name}"))),
-        }
+        weapon_fields(catalog, name).ok_or_else(|| Error(format!("expected one {kind} {name}")))
     };
     // The lead slot (PRIMARY, else the first named slot) always fires: a weapon
     // outside the ported subset there leaves the whole set unported.
@@ -711,14 +708,21 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     Ok(())
 }
 
+/// A weapon's fields: WeaponStore::parseWeaponTemplateDefinition makes a redefinition
+/// (a map.ini's, INI_LOAD_CREATE_OVERRIDES) an override copied from the existing
+/// weapon and parsed over it, so later fields win.
+pub fn weapon_fields(catalog: &Catalog, name: &str) -> Option<Vec<Entry>> {
+    let blocks = catalog.definitions("Weapon", name);
+    (!blocks.is_empty()).then(|| blocks.iter().flat_map(|b| b.fields.clone()).collect())
+}
+
 /// A weapon fired by name, unless it launches a projectile or has unported data.
 pub fn temp_weapon(
     catalog: &Catalog,
     name: &str,
 ) -> Option<rsage_sim::objects::payload::TempWeapon> {
-    let blocks = catalog.definitions("Weapon", name);
-    let block = blocks.last()?;
-    let last = |token: &str| block.fields.iter().rev().find(|e| e.token == token);
+    let fields = weapon_fields(catalog, name)?;
+    let last = |token: &str| fields.iter().rev().find(|e| e.token == token);
     let real = |token: &str| last(token).and_then(|e| e.value.real()).unwrap_or(0.0);
     let frames = |token: &str| match last(token).map(|e| &e.value) {
         Some(Value::UInt(v)) => *v,
@@ -783,7 +787,7 @@ pub fn temp_weapon(
         },
         reload_frames: frames("ClipReloadTime"),
         attack_range: real("AttackRange"),
-        anti: block.fields.iter().fold(w::ANTI_GROUND, |anti, e| {
+        anti: fields.iter().fold(w::ANTI_GROUND, |anti, e| {
             let bit = match e.token.as_str() {
                 "AntiGround" => w::ANTI_GROUND,
                 "AntiAirborneVehicle" => w::ANTI_AIRBORNE_VEHICLE,
@@ -845,6 +849,22 @@ mod tests {
         let w = temp_weapon(&c, "trail").unwrap();
         assert_eq!(w.delay_frames, 8);
         assert_eq!(w.damage, 15.0);
+    }
+    /// Source-derived WeaponStore::parseWeaponTemplateDefinition: a map.ini's
+    /// redefinition overrides the stock weapon field by field (GLA04's HumveeGun).
+    #[test]
+    fn a_redefined_weapon_overrides_the_stock_fields() {
+        let mut c = Catalog::empty();
+        let stock =
+            "Weapon gun\nPrimaryDamage = 8.0\nAttackRange = 100\nDelayBetweenShots = 250\nEnd\n";
+        c.load_file(stock.as_bytes(), "data/ini/weapon.ini")
+            .unwrap();
+        let map = "Weapon gun\nPrimaryDamage = 12.0\nEnd\n";
+        c.load_file(map.as_bytes(), "maps/test/map.ini").unwrap();
+        let w = temp_weapon(&c, "gun").unwrap();
+        assert_eq!(w.damage, 12.0);
+        assert_eq!(w.delay_frames, 8);
+        assert_eq!(w.attack_range, 100.0);
     }
     #[test]
     fn projection_loads_all_coefficients_in_order_and_original_weapon_default() {

@@ -3381,9 +3381,9 @@ impl Store {
                 })
                 .map(|w| w.weapon.clone());
             barrels.shots = weapon
-                .and_then(|w| self.catalog.definitions("Weapon", &w).last().cloned())
-                .and_then(|b| {
-                    b.fields
+                .and_then(|w| crate::definitions::weapon_fields(&self.catalog, &w))
+                .and_then(|fields| {
+                    fields
                         .iter()
                         .rev()
                         .find(|e| e.token == "ShotsPerBarrel")
