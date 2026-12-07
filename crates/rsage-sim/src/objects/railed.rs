@@ -551,6 +551,20 @@ mod tests {
         assert_eq!(w.railed_dock_state(1).unwrap().1.unloading, NONE);
     }
 
+    /// Source-derived Object::defect: a captured transport (OpenContain's default
+    /// isKickOutOnCapture) drops its riders, which keep their owner.
+    #[test]
+    fn a_captured_transport_kicks_out_its_riders() {
+        let mut w = world(false);
+        w.add_to_contain(1, 2);
+        assert_eq!(w.contained_by(2), Some(1));
+        w.capture_object(1, 1);
+        assert_eq!(w.object(1).unwrap().actor.player, 1);
+        assert_eq!(w.contained_by(2), None);
+        assert!(w.riders(1).is_empty());
+        assert_eq!(w.object(2).unwrap().actor.player, 2);
+    }
+
     /// Source-derived RailedTransportAIUpdate: the first update loads the
     /// FerryStartNN/FerryEndNN pairs and heads for the closest end waypoint, a leg
     /// shuts the dock until it ends (here at once, as the immobile ferry stays idle),

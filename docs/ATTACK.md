@@ -650,7 +650,11 @@ to its lights and fading over four frames), with the DefectorTimerTickSound; the
 as the preparation runs out. When an infantry or Black Lotus capture starts, the local victim hears
 EVA BuildingBeingStolen. Any capture or hack started against the local player plays
 RadarNotifyInfiltrationSound (`tryInfiltrationEvent`), and a finished capture plays EVA
-BuildingStolen.
+BuildingStolen. Every `Object::defect` (captures, car bombs, defecting drones and parked
+aircraft) kicks a container's riders out unless it is a tunnel or an Overlord without a
+bunker, defects the airfield's parked aircraft (see [AIRCRAFT](AIRCRAFT.md)) and hands the
+structure's own mines to the new owner (synthetic
+`railed::tests::a_captured_transport_kicks_out_its_riders`).
 
 Not ported:
 the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), the lasers and data streams

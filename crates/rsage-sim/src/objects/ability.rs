@@ -1420,6 +1420,7 @@ impl World {
             // onCapture: the new owner's score keeper.
             self.score_captured(target, player);
         }
+        self.kick_out_on_capture(target);
         self.defect_all_parked_units(target, player);
         let mines: Vec<u32> = self
             .objects
@@ -1430,6 +1431,25 @@ impl World {
             .collect();
         for mine in mines {
             self.set_object_team(mine, player);
+        }
+    }
+    /// `Object::defect`'s `isKickOutOnCapture` then `removeAllContained`: every
+    /// container but a tunnel, cave or unredirected Overlord drops its riders (an
+    /// Overlord's bunker drops the bunker's). The Helix's outside portable stays.
+    fn kick_out_on_capture(&mut self, target: u32) {
+        let Some(data) = self.object(target).and_then(Self::transport_data_of) else {
+            return;
+        };
+        if data.tunnel.is_some()
+            || (data.overlord.is_some() && self.redirected_contain(target).is_none())
+        {
+            return;
+        }
+        let portable = self.object(target).and_then(|o| o.portable_rider);
+        for rider in self.riders(target) {
+            if Some(rider) != portable {
+                self.remove_from_contain(target, rider, false);
+            }
         }
     }
     /// `ParkingPlaceBehavior/FlightDeckBehavior::defectAllParkedUnits`: an aircraft
