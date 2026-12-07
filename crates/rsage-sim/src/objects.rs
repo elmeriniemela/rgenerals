@@ -249,6 +249,9 @@ pub enum ModuleData {
         /// FlightDeckBehavior: the carrier's AI only passes orders to its aircraft.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         flight_deck: bool,
+        /// TransportAIUpdate: direct attack orders also go to the passengers.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        transport: bool,
     },
     SlowDeath {
         tag: String,

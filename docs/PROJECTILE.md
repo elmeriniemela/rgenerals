@@ -101,11 +101,8 @@ ported: removing the vehicle's terrain decal.
 
 ## Not ported
 
-Veterancy, weapon bonuses, `Locomotor` pitch/roll,
-tumbling shells, the garrison hit FX, countermeasures, stream drawing, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
-weapon sets and their upgrade switches, draw-side recoil, airfield parking
-reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell
-animation and shell pitch are not presented. Main turret drawing is described in
+The damaged `AVLeopard_D` model's bones. Shell animation and shell pitch are not
+presented. Main turret drawing is described in
 [MODELS](MODELS.md#original-raw-idle-animation-subset).
 
 ## Guided missiles: Tomahawk
@@ -198,6 +195,4 @@ also rejects unfinished construction before weapon selection.
 
 ### Not ported
 
-Firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary),
-power sabotage, other disabled types,
-`StealthDetectorUpdate`, `BaseRegenerateUpdate`, flame and damage effects.
+Flame and damage effects.

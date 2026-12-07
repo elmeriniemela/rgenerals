@@ -19,7 +19,7 @@ building its Humvee is ordered to attack.
 | Regenerate | `TransportContain::update`: `HealthRegen%PerSec` of max health per frame via `attemptHealing` | `update_transport` |
 | Fire points | `redeployOccupants`/`putObjAtNextFirePoint` on entry and every container transform change: riders, last first, at the cycling FIREPOINTnn bones (else the container's position) | `redeploy_occupants`, `container_moved` |
 | Passengers fire | `isAbleToAttack`/`TransportContain::isPassengerAllowedToFire` (infantry, `PassengersAllowedToFire`, uncontained container); a held rider is not mobile, so it fights only in range, but its locomotor still turns it toward the victim (`AIAttackAimAtTargetState`), and an enclosed rider launches from its own transform (`calcProjectileLaunchPosition`) | `passenger_may_fire`, `attack_inputs`, `mobile()`, `turn_held`, `launch_projectile` |
-| Attack orders | `groupAttackObjectPrivate`/`TransportAIUpdate::privateAttackObject`: a player object attack on a container whose passengers may fire also orders each rider able to attack the victim; a held rider out of range drops it (`AIAttackAimAtTargetState`), and riders never auto-acquire structures | `Message::DoAttackObject`, `attack_object_order` |
+| Attack orders | `groupAttackObjectPrivate`: a player object attack on a container whose passengers may fire also orders each rider able to attack the victim; `TransportAIUpdate::privateAttackObject`, `privateForceAttackObject` and `privateAttackPosition` then pass any player or script order (a single unit's too) to every rider with an AI, skipping a hacked, EMP'd, subdued or paralyzed portable structure; a held rider out of range drops it (`AIAttackAimAtTargetState`), and riders never auto-acquire structures | `Message::DoAttackObject`, `attack_object_order` |
 | Held orders | `Object::isMobile` (not IMMOBILE, not disabled; DISABLED_HELD counts): a rider ignores move, attack-move, follow-path, hunt, guard, attack-area and enter orders, so a script wave's riders stay idle and its team goes idle with the transport | `is_mobile` |
 | Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `TransportContain::killRidersWhoAreNotFreeToExit`, `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `rider_free_to_exit`, `scatter_to_nearby_position` |
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
@@ -104,8 +104,7 @@ boundary; no stock Helix with passengers has one) and the pips.
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
-redeploys, `PassengersInTurret`, script attack orders passed to passengers (other than
-a Chinook's), ground entry into enemy-held containers and transport sounds.
+redeploys, `PassengersInTurret`, ground entry into enemy-held containers and transport sounds.
 
 ## Chinook transport flight
 

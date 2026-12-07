@@ -1153,6 +1153,7 @@ fn ai_update(
         railed: (m.module.name == "RailedTransportAIUpdate")
             .then(|| field_text(fields, "PathPrefixName").unwrap_or_default()),
         flight_deck: m.module.name == "FlightDeckBehavior",
+        transport: m.module.name == "TransportAIUpdate",
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),

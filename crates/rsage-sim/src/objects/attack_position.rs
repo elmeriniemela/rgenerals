@@ -125,7 +125,9 @@ impl World {
     /// ChinookAIUpdate::privateAttackObject, privateForceAttackObject and
     /// privateAttackPosition: a Chinook without KINDOF_CAN_ATTACK ignores the order
     /// (`Err`); a player or script order first goes to each infantry rider allowed to
-    /// fire. Any other object passes with no riders to order.
+    /// fire. TransportAIUpdate's versions pass a player or script order to every
+    /// rider with an AI when its contain lets passengers fire, except a disabled
+    /// portable structure. Any other object passes with no riders to order.
     pub(super) fn chinook_attack_riders(
         &self,
         id: u32,
@@ -134,6 +136,27 @@ impl World {
         let Some(o) = self.object(id) else {
             return Ok(vec![]);
         };
+        if self.transport_ai(o) {
+            if !matches!(source, CommandSource::Player | CommandSource::Script)
+                || !self.contain_allows_fire(id)
+            {
+                return Ok(vec![]);
+            }
+            let now = self.tick;
+            return Ok(self
+                .riders(id)
+                .into_iter()
+                .filter(|&r| {
+                    self.object(r).is_some_and(|r| {
+                        let d = r.disabled_types(now);
+                        let disabled = d.hacked || d.emp || d.subdued || d.paralyzed;
+                        r.ai.is_some()
+                            && !(self.templates[r.template].is_kind_of("PORTABLE_STRUCTURE")
+                                && disabled)
+                    })
+                })
+                .collect());
+        }
         if !o.ai.as_ref().is_some_and(Ai::is_chinook) {
             return Ok(vec![]);
         }
@@ -153,6 +176,46 @@ impl World {
                         .is_some_and(|o| self.templates[o.template].is_kind_of("INFANTRY"))
             })
             .collect())
+    }
+    /// The object's AI module is a TransportAIUpdate.
+    fn transport_ai(&self, o: &Object) -> bool {
+        o.modules.iter().any(|m| {
+            matches!(
+                m,
+                ModuleData::AiUpdate {
+                    transport: true,
+                    ..
+                }
+            )
+        })
+    }
+    /// The container's `isPassengerAllowedToFire()` without a passenger: an Overlord
+    /// never while contained, a transport riding an Overlord or Helix asks its
+    /// carrier, otherwise PassengersAllowedToFire or its upgrade, and then any
+    /// container holding it must allow it too (OpenContain).
+    fn contain_allows_fire(&self, id: u32) -> bool {
+        let Some(c) = self.object(id) else {
+            return false;
+        };
+        let Some(data) = Self::transport_data_of(c) else {
+            return false;
+        };
+        if data.overlord.is_some() && c.contained_by.is_some() {
+            return false;
+        }
+        if !data.helix
+            && data.overlord.is_none()
+            && let Some(carrier) = c.contained_by
+            && self
+                .object(carrier)
+                .and_then(Self::transport_data_of)
+                .is_some_and(|d| d.overlord.is_some() || d.helix)
+        {
+            return self.contain_allows_fire(carrier);
+        }
+        (data.passengers_fire || c.passengers_fire_upgrade)
+            && c.contained_by
+                .is_none_or(|carrier| self.contain_allows_fire(carrier))
     }
     /// ChinookAIUpdate::update every tenth frame: the passengers of a Chinook whose
     /// passengers may fire, attacking nothing, take on its victim (999 shots,

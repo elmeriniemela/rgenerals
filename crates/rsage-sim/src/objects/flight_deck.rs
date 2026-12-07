@@ -712,6 +712,7 @@ mod tests {
             script_delivery: None,
             railed: None,
             flight_deck: true,
+            transport: false,
         });
         let mut aircraft_ai = carrier_ai.clone();
         let ModuleData::AiUpdate { flight_deck, .. } = &mut aircraft_ai.data else {

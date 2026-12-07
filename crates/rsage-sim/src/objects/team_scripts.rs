@@ -2875,6 +2875,7 @@ mod tests {
                 script_delivery: None,
                 railed: None,
                 flight_deck: false,
+                transport: false,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

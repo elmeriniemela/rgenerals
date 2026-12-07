@@ -541,6 +541,7 @@ pub(crate) mod tests {
                         script_delivery: None,
                         railed: None,
                         flight_deck: false,
+                        transport: false,
                         tag: "ModuleTag_06".into(),
                         dozer_bored_frames: None,
                         dozer: None,

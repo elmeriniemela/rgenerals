@@ -43,6 +43,7 @@ fn ai() -> ModuleSpec {
             script_delivery: None,
             railed: None,
             flight_deck: false,
+            transport: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
