@@ -199,10 +199,10 @@ Evidence: `base::dozer_repair_interrupts_and_resumes_its_build`.
 | Checks | `ActionManager::canRepairObject`, `canAcceptNewRepair`, `getSoleHealingBenefactor` | `can_repair_object`, `sole_benefactor` |
 | Approach | `findGoodBuildOrRepairPosition`, `DozerActionPickActionPos/MoveToActionPos` | the construction task stages (`Task.repair`) |
 | Heal | `DozerActionDoActionState` (repair), `attemptHealingFromSoleBenefactor`, `ActiveBody::attemptHealing` | `heal_from_sole_benefactor` |
-| Bored repair | `DozerPrimaryIdleState::update`, `findObjectToRepair` | `update_dozer_idle`, `find_object_to_repair` |
+| Bored repair | `DozerPrimaryIdleState::update`, `findObjectToRepair`, `findMine` | `update_dozer_idle`, `find_object_to_repair`, `find_mine` ([mine clearing](ATTACK.md#mine-clearing)) |
 
-Not ported: bridges (their towers and scaffolds), the mine-clearing branch of the bored
-search, shroud checks, and the other dozer types' tasks.
+Not ported: bridges (their towers and scaffolds), shroud checks, and the other dozer
+types' tasks.
 
 ## Clearing the footprint
 

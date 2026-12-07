@@ -122,6 +122,72 @@ impl World {
     pub(super) fn attack_object_order(&mut self, id: u32, target: u32, forced: bool) {
         self.attack_object_from(id, target, forced, CommandSource::Player);
     }
+    /// ChinookAIUpdate::privateAttackObject, privateForceAttackObject and
+    /// privateAttackPosition: a Chinook without KINDOF_CAN_ATTACK ignores the order
+    /// (`Err`); a player or script order first goes to each infantry rider allowed to
+    /// fire. Any other object passes with no riders to order.
+    pub(super) fn chinook_attack_riders(
+        &self,
+        id: u32,
+        source: CommandSource,
+    ) -> Result<Vec<u32>, ()> {
+        let Some(o) = self.object(id) else {
+            return Ok(vec![]);
+        };
+        if !o.ai.as_ref().is_some_and(Ai::is_chinook) {
+            return Ok(vec![]);
+        }
+        if !self.templates[o.template].is_kind_of("CAN_ATTACK") {
+            return Err(());
+        }
+        if !matches!(source, CommandSource::Player | CommandSource::Script) {
+            return Ok(vec![]);
+        }
+        Ok(self
+            .riders(id)
+            .into_iter()
+            .filter(|&r| {
+                self.passenger_may_fire(r)
+                    && self
+                        .object(r)
+                        .is_some_and(|o| self.templates[o.template].is_kind_of("INFANTRY"))
+            })
+            .collect())
+    }
+    /// ChinookAIUpdate::update every tenth frame: the passengers of a Chinook whose
+    /// passengers may fire, attacking nothing, take on its victim (999 shots,
+    /// CMD_FROM_AI).
+    pub(super) fn chinook_share_victim(&mut self, index: usize) {
+        if self.tick % 10 != 1 {
+            return;
+        }
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(victim) =
+            o.ai.as_ref()
+                .filter(|a| a.is_chinook())
+                .and_then(Ai::current_victim)
+        else {
+            return;
+        };
+        let allowed = o.contained_by.is_none()
+            && (o.passengers_fire_upgrade
+                || self
+                    .transport_data(index)
+                    .is_some_and(|d| d.passengers_fire));
+        if !allowed || self.object(victim).is_none() {
+            return;
+        }
+        for rider in self.riders(o.actor.id) {
+            let idle = self
+                .object(rider)
+                .and_then(|r| r.ai.as_ref())
+                .is_some_and(|a| a.current_victim().is_none());
+            if idle {
+                self.attack_object_from(rider, victim, false, CommandSource::Ai);
+                self.set_max_shots_for_group(&[rider], 999);
+            }
+        }
+    }
     /// aiAttackObject / aiForceAttackObject without a shot limit from `source`.
     pub(super) fn attack_object_from(
         &mut self,
@@ -130,6 +196,12 @@ impl World {
         forced: bool,
         source: CommandSource,
     ) {
+        let Ok(riders) = self.chinook_attack_riders(id, source) else {
+            return;
+        };
+        for rider in riders {
+            self.attack_object_from(rider, target, forced, source);
+        }
         self.command(id, source, |ai, view, rng, effects, data, ctx| {
             let ModuleData::AiUpdate {
                 forbid_player_commands,
@@ -248,6 +320,12 @@ impl World {
     ) {
         if self.object(id).is_none() {
             return;
+        }
+        let Ok(riders) = self.chinook_attack_riders(id, source) else {
+            return;
+        };
+        for rider in riders {
+            self.attack_position_order(rider, position, source, max_shots);
         }
         let max_shots = match self.attack_position_victim(id, position, source) {
             Some(Some(victim)) => {

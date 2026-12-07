@@ -104,9 +104,8 @@ boundary; no stock Helix with passengers has one) and the pips.
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
-redeploys, `PassengersInTurret`, script attack orders passed to passengers,
-stealth garrisons, ground entry into enemy-held
-containers and transport sounds.
+redeploys, `PassengersInTurret`, script attack orders passed to passengers (other than
+a Chinook's), ground entry into enemy-held containers and transport sounds.
 
 ## Chinook transport flight
 
@@ -139,9 +138,15 @@ with RIDER8 set, without destination adjustment and allowed off the map. Its
 ChinookHeadOffMapState hands over to AI_MOVE_TO at once, so it is never destroyed,
 and RIDER8 is never cleared. Both are original quirks.
 
-Not ported: healing at airfields,
-Chinook passenger attack forwarding and Combat Chinook behavior, bridge landing
-layers and rotor presentation. Landing currently uses ground terrain.
+A Chinook without KINDOF_CAN_ATTACK ignores attack orders (ChinookAIUpdate's
+privateAttackObject, privateForceAttackObject and privateAttackPosition). The Air Force
+general's Combat Chinook (CAN_ATTACK, PassengersAllowedToFire) passes a player's or
+script's attack order on to each infantry rider allowed to fire before attacking itself.
+Every tenth frame (`frame % 10 == 1`) its riders attacking nothing take on its own victim
+(999 shots, CMD_FROM_AI). Its armed riders give it a dummy weapon
+(ArmedRidersUpgradeMyWeaponSet), so it acquires victims of its own. Evidence: none
+decisive yet (the existing Chinook tests still pass). Not ported: bridge landing layers
+and rotor presentation. Landing currently uses ground terrain.
 
 ### Combat drop
 

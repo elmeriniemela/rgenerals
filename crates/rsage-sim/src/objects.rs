@@ -6860,6 +6860,7 @@ impl World {
         if effects.clear_leech {
             self.objects[index].as_mut().unwrap().leech = [false; 3];
         }
+        self.chinook_share_victim(index);
         self.apply_motion(index, outcome);
         if notified {
             // friend_notifyStateMachineChanged -> wakeUpNow on the AI update module.
