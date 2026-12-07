@@ -1827,6 +1827,9 @@ pub struct Object {
     last_collidee: Option<u32>,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// `Object::m_isReceivingDifficultyBonus`.
+    #[serde(default)]
+    difficulty_bonus: bool,
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
@@ -2653,6 +2656,9 @@ pub struct World {
     ai_skills: BTreeMap<u32, (Option<usize>, Vec<Vec<String>>)>,
     /// `Player` rank and sciences by player.
     ranks: BTreeMap<u32, crate::science::PlayerRank>,
+    /// `!ScriptEngine::m_objectsShouldReceiveDifficultyBonus` (OBJECT_ALLOW_BONUSES off).
+    #[serde(default)]
+    no_difficulty_bonus: bool,
     /// GameLogic m_rankLevelLimit (PLAYER_SET_RANKLEVELLIMIT; 1000 each game).
     #[serde(default = "rank_level_limit")]
     rank_level_limit: i32,
@@ -3732,6 +3738,7 @@ impl World {
             battle_plans: BTreeMap::new(),
             ai_skills: BTreeMap::new(),
             ranks: BTreeMap::new(),
+            no_difficulty_bonus: false,
             rank_level_limit: rank_level_limit(),
             transport_statuses: vec![],
             powers_triggered: vec![],
@@ -4071,6 +4078,7 @@ impl World {
             scatter_unused: Default::default(),
             last_collidee: None,
             underpowered: false,
+            difficulty_bonus: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
             emp_until: 0,
@@ -4294,6 +4302,10 @@ impl World {
             for step in &spec.created {
                 self.apply_step(step, None, now);
             }
+        }
+        // Object::initObject: the difficulty bonus, then the battle plan bonuses.
+        if !self.no_difficulty_bonus {
+            self.set_receiving_difficulty_bonus(index as usize, true);
         }
         self.battle_plan_new_object(index as usize);
         if self.objects[index as usize]

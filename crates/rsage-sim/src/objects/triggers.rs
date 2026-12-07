@@ -314,6 +314,7 @@ mod tests {
                 relationships: Default::default(),
                 local: None,
                 challenge: false,
+                single_player: false,
                 players: vec![player(1000, "", None, 0), player(2, "ai1", Some(1), 1)],
                 teams: vec![team("team", 1000), team("teamai1", 2)],
             }),

@@ -86,7 +86,8 @@ seconds after their last damage (`combat::elite_units_repair_themselves`).
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
 point parts of `scoreTheKill`, sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
-Garrisoned and solo-AI bonus conditions have no provider yet.
+Garrisoned bonus conditions have no provider yet; the solo difficulty conditions are in
+[SCRIPTS](SCRIPTS.md#players-and-teams).
 
 ## Weapon bonuses
 

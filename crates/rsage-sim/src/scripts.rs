@@ -1660,9 +1660,6 @@ pub struct Engine {
     /// m_chooseVictimAlwaysUsesNormal (CHOOSE_VICTIM_ALWAYS_USES_NORMAL).
     #[serde(default)]
     pub choose_victim_always_normal: bool,
-    /// `!m_objectsShouldReceiveDifficultyBonus` (OBJECT_ALLOW_BONUSES off).
-    #[serde(default)]
-    pub no_difficulty_bonus: bool,
     /// SOUND_REMOVE_TYPE (the event) and SOUND_REMOVE_ALL_DISABLED (None) requests
     /// for the client's audio, in order.
     #[serde(default)]

@@ -21,6 +21,12 @@ impl World {
                 .iter()
                 .any(|b| b.0.iter().any(|v| !v.is_finite() || *v <= 0.0))
             || rules.health.iter().any(|v| !v.is_finite() || *v <= 0.0)
+            || rules
+                .solo_health
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || *v <= 0.0)
+            || rules.solo_bits.iter().flatten().any(|&b| b >= 32)
         {
             return Err("veterancy must be prepared once with finite positive data".into());
         }
@@ -30,6 +36,17 @@ impl World {
         identity.update(&serde_json::to_vec(&rules).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
         self.veterancy = Some(rules);
+        // The world's initial objects took their difficulty bonus flag before the
+        // GameData factors were known; initObject applies them at once.
+        for index in 0..self.objects.len() {
+            if self.objects[index]
+                .as_ref()
+                .is_some_and(|o| o.difficulty_bonus)
+            {
+                self.objects[index].as_mut().unwrap().difficulty_bonus = false;
+                self.set_receiving_difficulty_bonus(index, true);
+            }
+        }
         Ok(())
     }
     pub fn veterancy_rules(&self) -> Option<&Rules> {
@@ -219,6 +236,13 @@ impl World {
         };
         // ActiveBody::onVeterancyLevelChanged: scale the maximum, preserving the ratio.
         let multiplier = rules.health[usize::from(new)] / rules.health[usize::from(old)];
+        self.scale_max_health(index, multiplier);
+        if rules.flags(old) != rules.flags(new) {
+            self.on_weapon_bonus_change(index);
+        }
+    }
+    /// `ActiveBody::setMaxHealth(max * multiplier, PRESERVE_RATIO)`.
+    fn scale_max_health(&mut self, index: usize, multiplier: f32) {
         let o = self.objects[index].as_mut().unwrap();
         let previous_maximum = o.max_health;
         o.max_health *= multiplier;
@@ -226,9 +250,39 @@ impl World {
         let ratio = o.actor.health / previous_maximum;
         let delta = maximum * ratio - o.actor.health;
         o.actor.health = (o.actor.health + delta).clamp(0.0, maximum);
-        if rules.flags(old) != rules.flags(new) {
-            self.on_weapon_bonus_change(index);
+    }
+    /// `Object::setReceivingDifficultyBonus` through
+    /// `Player::friend_applyDifficultyBonusesForObject`: in a single-player game the
+    /// controlling player's type and difficulty pick a maximum-health factor
+    /// (ratio preserved; removing divides) and a SOLO_HUMAN_*/SOLO_AI_* weapon bonus
+    /// condition. Elsewhere only the flag changes.
+    pub(super) fn set_receiving_difficulty_bonus(&mut self, index: usize, receive: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        if o.difficulty_bonus == receive {
+            return;
         }
+        o.difficulty_bonus = receive;
+        let player = o.actor.player;
+        let Some(p) = self
+            .players
+            .as_ref()
+            .filter(|r| r.single_player)
+            .and_then(|r| r.player(player))
+        else {
+            return;
+        };
+        let (kind, difficulty) = (p.kind as usize, p.difficulty as usize);
+        let Some(rules) = &self.veterancy else {
+            return;
+        };
+        let (factor, bit) = (
+            rules.solo_health[kind][difficulty],
+            rules.solo_bits[kind][difficulty],
+        );
+        if factor != 1.0 {
+            self.scale_max_health(index, if receive { factor } else { 1.0 / factor });
+        }
+        self.set_bonus_condition(index, bit, receive);
     }
     /// FiringTracker::shotFired: shooting at a FAERIE_FIRE victim sets
     /// TARGET_FAERIE_FIRE; any other shot (or a ground shot) clears it.

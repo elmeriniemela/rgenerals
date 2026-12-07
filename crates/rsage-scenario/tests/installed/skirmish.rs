@@ -985,6 +985,26 @@ maps/md_usa05/md_usa05.map
 maps/training01/training01.map
 ";
 
+/// Source-derived Player::friend_applyDifficultyBonusesForObject in a single-player
+/// game: on Easy the human's objects gain HumanSoloPlayerHealthBonus_Easy (150%,
+/// ratio kept) and SOLO_HUMAN_EASY, the computer's SOLO_AI_EASY (80% rate of fire).
+/// The mission's scripts are replaced, since its intro cinematic turns the bonuses
+/// off (OBJECT_ALLOW_BONUSES) until it ends.
+#[test]
+fn campaign_easy_difficulty_bonuses() {
+    play(json!({
+        "terrain": {"map": "maps/md_usa01/md_usa01.map", "active_boundary": 0},
+        "map_objects": true,
+        "map_sides": true,
+        "difficulty": "easy",
+        "scripts": [],
+        "expect": [
+            {"tick": 2, "object": 803, "see": "A Humvee has half again its health", "player": 1002, "health": 360.0, "bonuses": ["SOLO_HUMAN_EASY"]},
+            {"tick": 2, "object": 35, "see": "and the computer's objects fire slower", "player": 1003, "bonuses": ["SOLO_AI_EASY"]},
+        ],
+    }));
+}
+
 /// Source-derived GameLogic::startNewGame outside a skirmish (the shell map): no
 /// prepareForMP_or_Skirmish, so the map's sides keep their own teams and script lists,
 /// and each player starts with DefaultStartingCash for lack of a StartMoney. Its

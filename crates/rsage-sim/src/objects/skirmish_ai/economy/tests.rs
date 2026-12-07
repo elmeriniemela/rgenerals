@@ -35,6 +35,7 @@ fn world() -> World {
         relationships: Default::default(),
         local: None,
         challenge: false,
+        single_player: false,
         players: vec![crate::players::Player {
             id: 1,
             name: "ai".into(),

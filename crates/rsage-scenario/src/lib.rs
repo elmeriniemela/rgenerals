@@ -195,7 +195,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             Some(v) => Some(serde_json::from_value(v)?),
             None => None,
         };
-    // A single player game's difficulty (ScriptEngine::setGlobalDifficulty).
+    // A single player game's difficulty (ScriptEngine::setGlobalDifficulty); the
+    // shell map's GAME_SHELL game names none.
+    let single_player = header.get("difficulty").is_some();
     let difficulty: rsage_sim::scripts::Difficulty =
         match header.as_object_mut().and_then(|o| o.remove("difficulty")) {
             Some(_) if !map_sides => {
@@ -375,10 +377,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .as_ref()
                 .ok_or_else(|| Error("map sides need terrain".into()))?
                 .map;
-            let game = match &challenge {
+            let mut game = match &challenge {
                 Some(_) => players::challenge(vfs, map, &store, &seats, difficulty)?,
                 None => players::skirmish(vfs, map, &store, &[], difficulty)?,
             };
+            // A mission or challenge is a GAME_SINGLE_PLAYER game.
+            game.registry.single_player = single_player;
             if let Some(construction) = &mut source.construction {
                 for &(player, money) in &game.money {
                     if !construction.players.iter().any(|p| p.player == player) {

@@ -111,8 +111,17 @@ global Normal. These select executeScript's easy/normal/hard flags and
 TeamPrototype's production conditions. The stock USA opening is power first on
 Easy/Medium and barracks first on Hard; an installed gameplay test checks all three.
 This is source-derived and local integration evidence. Squad chooseVictim's
-random/closest/first-member choices remain unported; campaign difficulty health and
-weapon bonuses are outside this skirmish path.
+random/closest/first-member choices remain unported.
+
+A scenario naming a `difficulty` is a single-player game (GAME_SINGLE_PLAYER: a mission
+or a challenge; the shell map names none). Each object then takes its controlling
+player's difficulty bonus when created (`Object::initObject`,
+`Player::friend_applyDifficultyBonusesForObject`): GameData's
+`HumanSoloPlayerHealthBonus_*`/`AISoloPlayerHealthBonus_*` scale its maximum health
+with the ratio kept, and it holds the SOLO_HUMAN_* or SOLO_AI_* weapon bonus condition
+(stock: the human has 150%/100%/80% health, the computer 80%/100%/120% rate of fire).
+OBJECT_ALLOW_BONUSES removes or reapplies it on every object and sets it for new ones
+(`campaign_easy_difficulty_bonuses`, local integration).
 
 ## Engine
 

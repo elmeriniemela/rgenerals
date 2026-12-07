@@ -619,6 +619,7 @@ fn game(
         relationships,
         local,
         challenge,
+        single_player: false,
     };
     registry.validate().map_err(Error)?;
     // Player::initFromDict: a skirmish list is copied with duplicateAndQualify.

@@ -3209,5 +3209,21 @@ pub fn veterancy_rules(catalog: &Catalog) -> Result<rsage_sim::veterancy::Rules>
             real(&game, "HealthBonus_Elite", 1.0),
             real(&game, "HealthBonus_Heroic", 1.0),
         ],
+        solo_health: ["Human", "AI"].map(|who| {
+            ["Easy", "Normal", "Hard"]
+                .map(|d| real(&game, &format!("{who}SoloPlayerHealthBonus_{d}"), 1.0))
+        }),
+        solo_bits: [
+            [
+                bit("SOLO_HUMAN_EASY")?,
+                bit("SOLO_HUMAN_NORMAL")?,
+                bit("SOLO_HUMAN_HARD")?,
+            ],
+            [
+                bit("SOLO_AI_EASY")?,
+                bit("SOLO_AI_NORMAL")?,
+                bit("SOLO_AI_HARD")?,
+            ],
+        ],
     })
 }

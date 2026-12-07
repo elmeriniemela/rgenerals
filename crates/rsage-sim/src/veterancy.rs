@@ -59,6 +59,11 @@ pub struct Rules {
     pub condition_bits: [u32; 3],
     /// `m_healthBonus` by level (regular is 1.0).
     pub health: [f32; LEVEL_COUNT],
+    /// `m_soloPlayerHealthBonusForDifficulty` ([human, computer][easy, normal, hard]):
+    /// GameData `HumanSoloPlayerHealthBonus_*` and `AISoloPlayerHealthBonus_*`.
+    pub solo_health: [[f32; 3]; 2],
+    /// Bit positions of the SOLO_HUMAN_* and SOLO_AI_* conditions, in that order.
+    pub solo_bits: [[u32; 3]; 2],
 }
 impl Rules {
     /// Weapon bonus condition flags an object of `level` holds.
@@ -120,6 +125,8 @@ mod tests {
             weapon_bonus: BonusSet(vec![Bonus::default(), veteran]),
             condition_bits: [1, 1, 1],
             health: [1.0, 1.2, 1.3, 1.5],
+            solo_health: [[1.0; 3]; 2],
+            solo_bits: [[0; 3]; 2],
         };
         let bonus = rules.compute(rules.flags(1), None);
         assert_eq!(bonus.field(RATE_OF_FIRE), 1.0 + (1.2 - 1.0));

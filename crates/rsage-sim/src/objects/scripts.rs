@@ -2410,9 +2410,16 @@ impl World {
                         self.object_panel_flag(id, flag, *on);
                     }
                 }
-                // friend_applyDifficultyBonusesForObject changes nothing outside a
-                // single-player game, so only the flag for new objects remains.
-                Action::AllowBonuses { on } => engine.no_difficulty_bonus = !*on,
+                // doEnableOrDisableObjectDifficultyBonuses: every object, then the
+                // flag for new objects.
+                Action::AllowBonuses { on } => {
+                    for index in 0..self.objects.len() {
+                        if self.objects[index].is_some() {
+                            self.set_receiving_difficulty_bonus(index, *on);
+                        }
+                    }
+                    self.no_difficulty_bonus = !*on;
+                }
                 Action::SkillPointsModifier {
                     player: side,
                     modifier,

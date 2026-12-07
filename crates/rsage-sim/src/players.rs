@@ -82,6 +82,10 @@ pub struct Registry {
     /// "ThePlayer" and "teamThePlayer" as the local player and its default team.
     #[serde(default)]
     pub challenge: bool,
+    /// A single-player game (`GameLogic::isInSinglePlayerGame`): a campaign mission
+    /// or a challenge, which apply the solo difficulty bonuses.
+    #[serde(default)]
+    pub single_player: bool,
 }
 impl Registry {
     pub fn relationship(&self, from: u32, to: u32) -> Option<Relationship> {

@@ -1737,6 +1737,8 @@ fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
             weapon_bonus: BonusSet(vec![Bonus::default(), veteran]),
             condition_bits: [1, 1, 1],
             health: [1.0, 1.2, 1.3, 1.5],
+            solo_health: [[1.0; 3]; 2],
+            solo_bits: [[0; 3]; 2],
         }
     };
     let mut world = World::new(&s, t.clone(), "synthetic").unwrap();
