@@ -43,9 +43,9 @@ neutrals are attacked like enemies. `combat::crusader_force_attacks_its_own_powe
 A jet's queued force attack resumes as a plain attack (JetCommand::Attack).
 
 A weapon with a ContinueAttackRange attacks the closest object it may attack near the
-position instead (see [Mine clearing](#mine-clearing)). Not ported: finite shot limits,
-the contact weapon's `findPositionAround` when the position cannot be pathed to,
-SpawnBehavior's slave forwarding and `canAnyForceAttack`'s client-side
+position instead (see [Mine clearing](#mine-clearing)). Not ported: the contact weapon's
+`findPositionAround` when the position cannot be pathed to and `canAnyForceAttack`'s
+client-side
 ATTACK_NEW_TARGET_FORCED test (every Ctrl+click pick other than the lone selected unit
 is sent, even when no selected unit could attack it).
 Ground-position DEPLOY weapons report an explicit unsupported boundary.

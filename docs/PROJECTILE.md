@@ -157,8 +157,8 @@ Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 
 ### Not ported
 
-Jamming scatter,
-bridge layers, water surface
+Jamming scatter (`projectileNowJammed` on a subdued missile; no stock weapon deals
+subdual damage), bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack. The World records each step's weapon detonations for
 the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
