@@ -474,6 +474,9 @@ pub enum ModuleData {
         /// OrderIdleEnemiesToAttackMeUponReveal.
         #[serde(default)]
         order_idle_attack: bool,
+        /// UseRiderStealth: the first rider's stealth rules decide (`calcStealthOwner`).
+        #[serde(default)]
+        use_rider_stealth: bool,
     },
     /// StealthDetectorUpdate.
     StealthDetector {
@@ -4346,6 +4349,16 @@ impl World {
             });
         if let Some(data) = trap {
             self.create_demo_trap(index as usize, &data);
+        }
+        // StealthUpdate's constructor: m_stealthAllowedFrame = frame + StealthDelay
+        // (unsigned: the UINT_MAX default wraps to the frame before).
+        let tick = self.tick;
+        let o = self.objects[index as usize].as_mut().unwrap();
+        if let Some(delay) = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth { delay, .. } => Some(*delay),
+            _ => None,
+        }) {
+            o.stealth_allowed = tick.wrapping_add(delay);
         }
         self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.

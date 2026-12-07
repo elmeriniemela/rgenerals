@@ -1928,7 +1928,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     .fold(0, |bits, bit| bits | (1 << bit));
                 ModuleData::Stealth {
                     tag,
-                    delay: uint(fields, "StealthDelay", u32::MAX / 2),
+                    delay: uint(fields, "StealthDelay", u32::MAX),
                     forbidden,
                     innate: boolean(fields, "InnateStealth", true)
                         && !boolean(fields, "DisguisesAsTeam", false),
@@ -1948,6 +1948,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         "OrderIdleEnemiesToAttackMeUponReveal",
                         false,
                     ),
+                    use_rider_stealth: boolean(fields, "UseRiderStealth", false),
                 }
             }
             "StealthDetectorUpdate" => ModuleData::StealthDetector {

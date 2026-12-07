@@ -523,7 +523,14 @@ markAsDetected, drops the disguise and its stealth. Detection lasts the StealthD
 detector's scan interval plus one frame. With OrderIdleEnemiesToAttackMeUponReveal
 (Burton, Black Lotus, Jarmen Kell, the Rebels and most stealth units), every idle unit of a
 player hostile to the owner that has it within its VisionRange checks its mood at once
-(`setWakeupIfInRange`; `combat::spy_drone_reveals_burton_to_a_crusader`). A STEALTHED unit (detected or not)
+(`setWakeupIfInRange`, source-derived). A new object first stealths StealthDelay frames
+after its creation, and again StealthDelay frames after the last frame it was not allowed
+to. The delay is added as an unsigned frame, so the UINT_MAX default (only the Combat
+Cycles leave it) wraps to the frame before and stealths at once.
+Nothing contained in a non-garrison container stealths. A Combat Cycle (`UseRiderStealth`)
+takes its first rider's StealthDelay, forbidden conditions, reveal order and
+CAN_STEALTH (`calcStealthOwner`): it stealths with Jarmen Kell or a camouflaged Rebel
+aboard, not with a rider that cannot stealth. A STEALTHED unit (detected or not)
 without AutoAcquireEnemiesWhenIdle `Stealthed` acquires nothing while idle unless it rides a
 container whose passengers may fire (`getNextMoodTarget`;
 `combat::stealthed_burton_holds_idle_fire_and_stops`).
@@ -542,7 +549,7 @@ unless it is already on a temporary grant. No stock gatherer of the Stealth gene
 StealthUpdate, so stock data grants nothing; the original would dereference a missing
 module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRate each
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
-destroys itself. Not ported: rider stealth (the rider's own StealthUpdate), the grant's
+destroys itself. Not ported: the grant's
 radius particles and selection flash, the disguise's opacity transitions and FX,
 garrisoned stealth units, the detector's IR
 beacon and grid particles (no USA detector names them), and the Avenger/IR effects.

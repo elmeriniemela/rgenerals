@@ -1232,21 +1232,17 @@ impl World {
     pub(super) fn mark_as_detected(&mut self, index: usize, frames: u32) {
         self.reveal_disguise(index);
         let now = self.tick;
-        let o = self.objects[index].as_mut().unwrap();
-        let found = o.modules.iter().find_map(|m| match m {
-            ModuleData::Stealth {
-                delay,
-                order_idle_attack,
-                ..
-            } => Some((*delay, *order_idle_attack)),
-            _ => None,
-        });
+        let found = self
+            .stealth_rules(index)
+            .map(|r| (r.delay, r.order_idle_attack));
         if found.is_none() && frames == 0 {
             return;
         }
         let (delay, order) = found.unwrap_or((0, false));
+        let o = self.objects[index].as_mut().unwrap();
         if frames == 0 {
-            o.detected_until = now + delay;
+            // Unsigned: the UINT_MAX default delay wraps to the frame before.
+            o.detected_until = now.wrapping_add(delay);
         } else if o.detected_until < now + frames {
             o.detected_until = now + frames;
         }

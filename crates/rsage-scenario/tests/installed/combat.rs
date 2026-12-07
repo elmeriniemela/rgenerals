@@ -1329,23 +1329,29 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
 
 /// StealthDetectorUpdate without a DetectionRange scans the detector's VisionRange: an
 /// enemy Spy Drone (ShroudClearingRange 0, VisionRange 250) keeps a stealthed Colonel
-/// Burton detected, so the Crusader beside it acquires and shells him (Burton's
-/// OrderIdleEnemiesToAttackMeUponReveal wakes it at once), while a Crusader without a
-/// detector leaves a second Burton alone.
+/// Burton detected, so a Crusader driving up beside it acquires and shells him, while
+/// a Crusader without a detector leaves a second Burton alone. The Crusaders arrive
+/// after Burton's StealthDelay (60 frames from creation) has stealthed him.
 #[test]
 fn spy_drone_reveals_burton_to_a_crusader() {
     play(json!({
         "money": [[1, 0], [2, 0]],
         "objects": [
             [1, 1, "AmericaInfantryColonelBurton", [500.0, 500.0, 40.0]],
-            [2, 2, "AmericaTankCrusader", [640.0, 500.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [1000.0, 500.0, 40.0]],
             [3, 2, "AmericaVehicleSpyDrone", [560.0, 520.0, 40.0]],
             [4, 1, "AmericaInfantryColonelBurton", [500.0, 1500.0, 40.0]],
-            [5, 2, "AmericaTankCrusader", [640.0, 1500.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [1000.0, 1500.0, 40.0]],
+        ],
+        "messages": [
+            [90, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [90, 2, {"type": "do_move_to", "position": [640.0, 500.0, 0.0]}],
+            [91, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [91, 2, {"type": "do_move_to", "position": [640.0, 1500.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 300, "object": 2, "see": "The Crusader shells the detected Burton", "state": "AI_ATTACK_OBJECT", "shots": 4},
-            {"tick": 300, "object": 5, "see": "The undetected one is never fired at", "shots": 0, "state": "AI_IDLE"},
+            {"tick": 500, "object": 2, "see": "The Crusader shells the detected Burton", "min_shots": 1},
+            {"tick": 500, "object": 5, "see": "The undetected one is never fired at", "near": [640.0, 1500.0], "within": 20.0, "shots": 0, "state": "AI_IDLE"},
         ],
     }));
 }

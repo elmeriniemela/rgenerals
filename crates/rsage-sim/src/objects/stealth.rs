@@ -42,6 +42,15 @@ pub struct GrantData {
     pub kind_of: Vec<String>,
 }
 
+/// The stealth owner's rules (`calcStealthOwner`).
+#[derive(Clone, Copy)]
+pub(super) struct StealthRules {
+    pub delay: u32,
+    pub forbidden: u32,
+    pub can_stealth: bool,
+    pub order_idle_attack: bool,
+}
+
 impl World {
     /// `StealthUpdate::receiveGrant`: on, stealth starts at once (and for `frames`
     /// frames when nonzero); off, it ends. A disguiser refuses; a RiderChangeContain
@@ -172,6 +181,43 @@ impl World {
     pub fn stealthed(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.stealthed)
     }
+    /// `calcStealthOwner` and the rules it supplies: with UseRiderStealth the first
+    /// rider's StealthDelay, forbidden conditions, OrderIdleEnemiesToAttackMeUponReveal
+    /// and OBJECT_STATUS_CAN_STEALTH decide; otherwise the object's own. A rider
+    /// without a StealthUpdate cannot stealth (its delay and conditions stay ours).
+    pub(super) fn stealth_rules(&self, index: usize) -> Option<StealthRules> {
+        let o = self.objects[index].as_ref()?;
+        let own = |o: &Object| {
+            o.modules.iter().find_map(|m| match *m {
+                ModuleData::Stealth {
+                    delay,
+                    forbidden,
+                    innate,
+                    order_idle_attack,
+                    use_rider_stealth,
+                    ..
+                } => Some((
+                    StealthRules {
+                        delay,
+                        forbidden,
+                        can_stealth: innate || o.can_stealth,
+                        order_idle_attack,
+                    },
+                    use_rider_stealth,
+                )),
+                _ => None,
+            })
+        };
+        let (mut rules, use_rider) = own(o)?;
+        if use_rider && let Some(rider) = self.riders(o.actor.id).first().copied() {
+            let rider = self.object(rider)?;
+            match own(rider) {
+                Some((r, _)) => rules = r,
+                None => rules.can_stealth = false,
+            }
+        }
+        Some(rules)
+    }
     /// `StealthUpdate::allowedToStealth`.
     fn allowed_to_stealth(&self, o: &Object, forbidden: u32) -> bool {
         if forbidden & STEALTH_NOT_ATTACKING != 0 && o.conditions.attacking {
@@ -190,6 +236,10 @@ impl World {
             o.ai.as_ref()
                 .and_then(|ai| ai.motion())
                 .is_some_and(|m| m.is_moving());
+        // Inside a container that is not a garrison nothing stealths.
+        if o.contained_by.is_some_and(|c| !self.garrisonable(c)) {
+            return false;
+        }
         // OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script disabled stealth.
         !(forbidden & STEALTH_NOT_MOVING != 0 && moving) && !o.script_unstealthed
     }
@@ -210,8 +260,6 @@ impl World {
         let now = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         let ModuleData::Stealth {
-            delay,
-            forbidden,
             innate,
             reveal_distance,
             hint_firing,
@@ -249,15 +297,17 @@ impl World {
             }
         }
         let o = self.objects[index].as_ref().unwrap();
-        // allowedToStealth also needs OBJECT_STATUS_CAN_STEALTH.
-        let allowed = (innate || o.can_stealth) && self.allowed_to_stealth(o, forbidden);
+        // allowedToStealth also needs the stealth owner's OBJECT_STATUS_CAN_STEALTH.
+        let rules = self.stealth_rules(index).unwrap();
+        let allowed = rules.can_stealth && self.allowed_to_stealth(o, rules.forbidden);
         let o = self.objects[index].as_mut().unwrap();
         if allowed {
             if o.stealth_allowed <= now {
                 o.stealthed = true;
             }
         } else {
-            o.stealth_allowed = now + delay;
+            // Unsigned: the UINT_MAX default delay wraps to the frame before.
+            o.stealth_allowed = now.wrapping_add(rules.delay);
             o.stealthed = false;
             // hintDetectableWhileUnstealthed.
             if hint_firing && o.ai.as_ref().is_some_and(Ai::firing) {
@@ -394,6 +444,7 @@ mod tests {
             friendly_opacity: 0.5,
             hint_firing: false,
             order_idle_attack: false,
+            use_rider_stealth: false,
         };
         let template = |name: &str| ThingTemplate {
             name: name.into(),
