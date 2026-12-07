@@ -140,7 +140,14 @@ the player's color: the name, the side's DisplayName, the team and the status, g
 alive or red defeated. An AI slot is named by its difficulty and has team `Team:AI`.
 The human slot shows the lobby's player name (`Player::m_playerDisplayName`), else the
 scenario's. Mute buttons stay hidden: the local player and AI players cannot be muted. As
-without GameSpy, both page buttons hide. The buddy page is not ported.
+without GameSpy, both page buttons hide. The buddy page is not ported. A campaign
+mission or challenge (`RecorderClass::isMultiplayer` false) shows the solo page instead:
+ListboxSolo lists the mission briefing history (`UpdateDiplomacyBriefingText`), every
+military subtitle and popup message label once in the order the scripts showed them,
+word wrapped and colored by `getMessageColor` of the entry's index, scrolled to its end
+(AUTOSCROLL). The history comes from the script engine's saved UI requests, so a loaded
+save keeps it. Source-derived `scene::tests::briefing_history_keeps_each_caption_and_popup_once`.
+Not ported: scrolling the solo list back.
 
 The quit, diplomacy and options menus draw from their WND data as
 `GameWindowManager::drawWindow` does: windows in file order, hidden windows skipping
@@ -777,7 +784,7 @@ Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_aroun
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 beacon button only draws; script-disabled and script-hidden sciences; the mouse
 tooltip's garrison-owner and night colors; the military subtitle's
-tooltip suppression and the diplomacy briefing history; observer windows and chat
+tooltip suppression; observer windows and chat
 are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
 for the video panel's).
 `Drawable::drawIconUI` draws,

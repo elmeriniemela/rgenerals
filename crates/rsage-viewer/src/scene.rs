@@ -1323,53 +1323,111 @@ pub(crate) fn player_name(
     let p = core.players()?.player(id)?;
     p.start_index.is_some().then(|| slot_name(bar, p))
 }
-/// Diplomacy.wnd's in-game page (`ShowDiplomacy`): the column titles and a row per
-/// slot. Mute buttons stay hidden (the local player and AI players cannot be muted);
-/// the buddy page is not ported.
+/// The in-game mission briefing history (`UpdateDiplomacyBriefingText`): the labels
+/// of the scripts' military subtitles and popup messages in the order they came,
+/// each once, empty ones skipped. It belongs to the game, so a loaded save keeps it.
+pub fn briefing_history(ui: &[(u32, rsage_sim::scripts::UiRequest)]) -> Vec<&str> {
+    let mut labels: Vec<&str> = vec![];
+    for (_, request) in ui {
+        let label = match request {
+            rsage_sim::scripts::UiRequest::Caption { label, .. }
+            | rsage_sim::scripts::UiRequest::Popup { label, .. } => label.as_str(),
+            _ => continue,
+        };
+        if !label.is_empty() && !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+/// Diplomacy.wnd (`ShowDiplomacy`). A multiplayer or skirmish game shows the in-game
+/// page: the column titles and a row per slot. Mute buttons stay hidden (the local
+/// player and AI players cannot be muted); the buddy page is not ported. A
+/// single-player game (`RecorderClass::isMultiplayer` false) shows the solo page
+/// instead: ListboxSolo's briefing history, each entry word wrapped in
+/// `getMessageColor` by its index and the list scrolled to its end (AUTOSCROLL).
 fn diplomacy(c: &mut Canvas, hud: &Hud) {
-    let rows = diplomacy_rows(hud.player);
+    let core = hud.player.world.core();
+    let solo = core.players().is_some_and(|r| r.single_player);
+    let rows = if solo {
+        vec![]
+    } else {
+        diplomacy_rows(hud.player)
+    };
     let black = [0, 0, 0, 255];
-    draw_layout(c, &hud.skin(), DIPLOMACY, |name, _| {
-        // Without GameSpy both page buttons and the solo and buddy pages hide.
-        if matches!(
-            name,
-            "SoloParent" | "BuddiesParent" | "RadioButtonInGame" | "RadioButtonBuddies"
-        ) || name.starts_with("ButtonMute")
-            || name.starts_with("ButtonUnMute")
-        {
-            return None;
-        }
-        for column in ["Player", "Side", "Team", "Status"] {
-            let Some(i) = name
-                .strip_prefix("StaticText")
-                .and_then(|n| n.strip_prefix(column))
-                .and_then(|n| n.parse::<usize>().ok())
-            else {
-                continue;
-            };
-            let row = rows.get(i)?;
-            let color = match column {
-                "Status" if row.alive => [0, 255, 0, 255],
-                "Status" => [255, 0, 0, 255],
+    let skin = hud.skin();
+    let bar = skin.bar;
+    draw_layout_with(
+        c,
+        bar,
+        DIPLOMACY,
+        |w| {
+            let name = w.name.strip_prefix(DIPLOMACY).unwrap_or_default();
+            match name {
+                "SoloParent" => !solo,
+                "InGameParent" => solo,
+                // Without GameSpy both page buttons and the buddy page hide.
+                "BuddiesParent" | "RadioButtonInGame" | "RadioButtonBuddies" => true,
                 _ => {
-                    let [r, g, b] = row.color.map(|v| (v * 255.0).round() as u8);
-                    [r, g, b, 255]
+                    w.has("HIDDEN")
+                        || name.starts_with("ButtonMute")
+                        || name.starts_with("ButtonUnMute")
                 }
-            };
-            let text = match column {
-                "Player" => &row.name,
-                "Side" => &row.side,
-                "Team" => &row.team,
-                _ => &row.status,
-            };
-            return Some(Look {
-                text: Some(text.clone()),
-                colors: Some([color, black]),
-                ..Look::default()
-            });
-        }
-        Some(Look::default())
-    });
+            }
+        },
+        |c, name, w| {
+            if name == "ListboxSolo" {
+                let font = bar_font(bar, w);
+                let width = rect(w)[2] - crate::shell::scroll_width(&skin, w) - 5.0;
+                let colors = bar.in_game_ui.message_colors;
+                let mut lines: Vec<crate::saveload::Row> = vec![];
+                let ui = core.script_engine().map_or(&[][..], |e| &e.ui[..]);
+                for (i, label) in briefing_history(ui).into_iter().enumerate() {
+                    let text = bar_label(bar, label);
+                    for line in crate::text::wrap(&font, text, width) {
+                        lines.push((vec![line], colors[i % 2]));
+                    }
+                }
+                let top = lines.len().saturating_sub(crate::saveload::visible(bar, w));
+                crate::saveload::draw_list(c, &skin, w, &lines, None, top, false);
+                return Some(());
+            }
+            let mut look = Look::default();
+            for column in ["Player", "Side", "Team", "Status"] {
+                let Some(i) = name
+                    .strip_prefix("StaticText")
+                    .and_then(|n| n.strip_prefix(column))
+                    .and_then(|n| n.parse::<usize>().ok())
+                else {
+                    continue;
+                };
+                let row = rows.get(i)?;
+                let color = match column {
+                    "Status" if row.alive => [0, 255, 0, 255],
+                    "Status" => [255, 0, 0, 255],
+                    _ => {
+                        let [r, g, b] = row.color.map(|v| (v * 255.0).round() as u8);
+                        [r, g, b, 255]
+                    }
+                };
+                let text = match column {
+                    "Player" => &row.name,
+                    "Side" => &row.side,
+                    "Team" => &row.team,
+                    _ => &row.status,
+                };
+                look = Look {
+                    text: Some(text.clone()),
+                    colors: Some([color, black]),
+                    ..Look::default()
+                };
+            }
+            if !w.has("SEE_THRU") {
+                draw_window(c, &skin, w, &look);
+            }
+            Some(())
+        },
+    );
 }
 /// Diplomacy's ButtonHide closes it; the rest of its parent keeps clicks.
 pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action> {
@@ -4253,6 +4311,43 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived UpdateDiplomacyBriefingText: military subtitles and popup
+    /// messages join the briefing history once each, in order; empty labels and
+    /// DISPLAY_TEXT messages do not.
+    #[test]
+    fn briefing_history_keeps_each_caption_and_popup_once() {
+        use rsage_sim::scripts::UiRequest;
+        let caption = |label: &str| UiRequest::Caption {
+            label: label.into(),
+            milliseconds: 3000,
+        };
+        let ui = vec![
+            (1, caption("SCRIPT:Objective1")),
+            (
+                2,
+                UiRequest::Message {
+                    label: "SCRIPT:Status".into(),
+                },
+            ),
+            (3, caption("")),
+            (
+                4,
+                UiRequest::Popup {
+                    label: "SCRIPT:Hint".into(),
+                    x: 50,
+                    y: 50,
+                    width: 300,
+                    pause: true,
+                },
+            ),
+            (5, caption("SCRIPT:Objective1")),
+            (6, caption("SCRIPT:Objective2")),
+        ];
+        assert_eq!(
+            crate::scene::briefing_history(&ui),
+            ["SCRIPT:Objective1", "SCRIPT:Hint", "SCRIPT:Objective2"]
+        );
+    }
     /// Source-derived Mouse::createStreamMessages and drawTooltip with the stock
     /// Mouse.ini: nothing for 800 ms of stillness, then the text sweeps out over its
     /// width in 250 ms.
