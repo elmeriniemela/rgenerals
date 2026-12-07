@@ -865,64 +865,73 @@ struct PoseKey {
     revision: u32,
     animation: Option<usize>,
     frame: u32,
-    angle: u32,
-    pitch: u32,
+    aims: [[u32; 2]; 2],
 }
 impl PoseKey {
-    fn new(track: &crate::draw_state::Track, angle: f32, pitch: f32) -> Self {
+    fn new(track: &crate::draw_state::Track, aims: [(f32, f32); 2]) -> Self {
         Self {
             id: track.id,
             revision: track.revision,
             animation: track.animation,
             frame: track.frame.to_bits(),
-            angle: angle.to_bits(),
-            pitch: pitch.to_bits(),
+            aims: aims.map(|(a, p)| [a.to_bits(), p.to_bits()]),
         }
     }
 }
-/// A turret's pivots in the model hierarchy (0: none) and its art angles.
+/// One turret's pivots in the model hierarchy (0: none) and its art angles.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TurretPose {
+pub struct TurretBones {
     pub angle_pivot: usize,
     pub pitch_pivot: usize,
     pub art_angle: f32,
     pub art_pitch: f32,
 }
+/// A condition state's TURRET_MAIN and TURRET_ALT bones (`m_turrets`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TurretPose(pub [Option<TurretBones>; 2]);
 impl TurretPose {
-    /// A state's turret bones on `model`; None without either bone.
+    /// A state's turret bones on `model`; None without any.
     pub fn new(
-        turret: &rsage_sim::objects::DrawTurret,
+        state: &rsage_sim::objects::ConditionModel,
         model: &rsage_assets::w3d::LoadedModel,
     ) -> Option<Self> {
         let pivot = |b: &Option<String>| {
             b.as_deref()
                 .map_or(0, |b| rsage_assets::w3d::animation::bone_index(model, b))
         };
-        let pose = Self {
-            angle_pivot: pivot(&turret.angle_bone),
-            pitch_pivot: pivot(&turret.pitch_bone),
-            art_angle: turret.art_angle,
-            art_pitch: turret.art_pitch,
+        let bones = |turret: &rsage_sim::objects::DrawTurret| {
+            let bones = TurretBones {
+                angle_pivot: pivot(&turret.angle_bone),
+                pitch_pivot: pivot(&turret.pitch_bone),
+                art_angle: turret.art_angle,
+                art_pitch: turret.art_pitch,
+            };
+            (bones.angle_pivot != 0 || bones.pitch_pivot != 0).then_some(bones)
         };
-        (pose.angle_pivot != 0 || pose.pitch_pivot != 0).then_some(pose)
+        let pose = Self([bones(&state.turret), bones(&state.alt_turret)]);
+        pose.0.iter().any(Option::is_some).then_some(pose)
     }
-    /// `Control_Bone` transforms: Rotate_Z(angle + art) on the turret and
+    /// handleClientTurretPositioning's `Control_Bone` transforms for each turret's
+    /// `getTurretRotAndPitch`: Rotate_Z(angle + art) on the turret and
     /// Rotate_Y(-(pitch + art)) on its pitch bone.
-    pub fn controls(&self, angle: f32, pitch: f32) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
+    pub fn controls(&self, aims: [(f32, f32); 2]) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
         let mut out = vec![];
-        if self.angle_pivot != 0 {
-            let (s, c) = (angle + self.art_angle).sin_cos();
-            out.push((
-                self.angle_pivot,
-                [[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
-            ));
-        }
-        if self.pitch_pivot != 0 {
-            let (s, c) = (-(pitch + self.art_pitch)).sin_cos();
-            out.push((
-                self.pitch_pivot,
-                [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]],
-            ));
+        for (bones, (angle, pitch)) in self.0.iter().zip(aims) {
+            let Some(t) = bones else { continue };
+            if t.angle_pivot != 0 {
+                let (s, c) = (angle + t.art_angle).sin_cos();
+                out.push((
+                    t.angle_pivot,
+                    [[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+                ));
+            }
+            if t.pitch_pivot != 0 {
+                let (s, c) = (-(pitch + t.art_pitch)).sin_cos();
+                out.push((
+                    t.pitch_pivot,
+                    [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]],
+                ));
+            }
         }
         out
     }
@@ -1819,9 +1828,8 @@ impl View {
                 }
                 // AIUpdateInterface::getTurretRotAndPitch.
                 let ai = core.object(track.id).and_then(|o| o.ai());
-                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
-                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
-                let key = PoseKey::new(track, angle, pitch);
+                let aims = ai.map_or([(0.0, 0.0); 2], |a| a.turret_aims());
+                let key = PoseKey::new(track, aims);
                 if anim.keys[index] == Some(key) {
                     continue;
                 }
@@ -1832,7 +1840,7 @@ impl View {
                 let mut controls = track
                     .current
                     .and_then(|i| anim.turrets.get(i).copied().flatten())
-                    .map(|t| t.controls(angle, pitch))
+                    .map(|t| t.controls(aims))
                     .unwrap_or_default();
                 if let Some(barrels) = binding.barrels(track, &m.model) {
                     controls.extend(track.recoil_controls(&barrels));
@@ -1908,9 +1916,8 @@ impl View {
             }
             for (index, (binding, track)) in tracks.into_iter().enumerate() {
                 let ai = core.object(track.id).and_then(|o| o.ai());
-                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
-                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
-                let key = PoseKey::new(track, angle, pitch);
+                let aims = ai.map_or([(0.0, 0.0); 2], |a| a.turret_aims());
+                let key = PoseKey::new(track, aims);
                 if anim.keys[index] == Some(key) {
                     continue;
                 }
@@ -1919,7 +1926,7 @@ impl View {
                 let mut controls = track
                     .current
                     .and_then(|i| anim.turrets.get(i).copied().flatten())
-                    .map(|t| t.controls(angle, pitch))
+                    .map(|t| t.controls(aims))
                     .unwrap_or_default();
                 if let Some(barrels) = binding.barrels(track, model) {
                     controls.extend(track.recoil_controls(&barrels));

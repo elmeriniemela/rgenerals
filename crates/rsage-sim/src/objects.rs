@@ -1284,6 +1284,9 @@ pub struct ConditionModel {
     /// (`ModelConditionInfo::m_turrets[0]`), inherited from the default state.
     #[serde(default, skip_serializing_if = "DrawTurret::is_none")]
     pub turret: DrawTurret,
+    /// AltTurret, AltTurretPitch and their art angles (`m_turrets[1]`, TURRET_ALT).
+    #[serde(default, skip_serializing_if = "DrawTurret::is_none")]
+    pub alt_turret: DrawTurret,
 }
 impl Default for ConditionModel {
     fn default() -> Self {
@@ -1305,6 +1308,7 @@ impl Default for ConditionModel {
             finish_key: None,
             transition: None,
             turret: DrawTurret::default(),
+            alt_turret: DrawTurret::default(),
         }
     }
 }

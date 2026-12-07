@@ -2662,6 +2662,15 @@ impl Ai {
     pub fn turret_angle(&self) -> Option<f32> {
         self.turrets.first().map(|t| t.snapshot().angle)
     }
+    /// `getTurretRotAndPitch` of TURRET_MAIN and TURRET_ALT (zero without that turret).
+    pub fn turret_aims(&self) -> [(f32, f32); 2] {
+        std::array::from_fn(|i| {
+            self.turrets.get(i).map_or((0.0, 0.0), |t| {
+                let s = t.snapshot();
+                (s.angle, s.pitch)
+            })
+        })
+    }
     /// `TurretAI::getTurretPitch` of TURRET_MAIN, when present.
     pub fn turret_pitch(&self) -> Option<f32> {
         self.turrets.first().map(|t| t.snapshot().pitch)

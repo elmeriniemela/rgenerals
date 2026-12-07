@@ -887,4 +887,5 @@ target by `TurretFireAngleSweep`, at `TurretSweepSpeedModifier` times its turn r
 counts as aligned within the sweep (`TurretAIAimTurretState`; synthetic
 `turret::tests::a_firing_turret_sweeps_across_its_target`, as no USA unit sweeps).
 
-Not ported: the alt turret's drawn pose and the second life's slow death presentation.
+The alt turret's drawn pose is in [MODELS](MODELS.md). Not ported: the second life's slow
+death presentation.

@@ -3663,21 +3663,32 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
                         state.speed_factor = [*lo, *hi];
                     }
                 }
-                // parseLowercaseNameKey bones; angles already in radians.
-                "Turret" | "TurretPitch" => {
+                // parseBoneNameKey bones, m_turrets[0] and AltTurret's m_turrets[1];
+                // angles already in radians.
+                "Turret" | "TurretPitch" | "AltTurret" | "AltTurretPitch" => {
                     let bone = token(&f.value).map(str::to_owned);
-                    if f.token == "Turret" {
-                        state.turret.angle_bone = bone;
+                    let turret = if f.token.starts_with("Alt") {
+                        &mut state.alt_turret
                     } else {
-                        state.turret.pitch_bone = bone;
+                        &mut state.turret
+                    };
+                    if f.token.ends_with("Pitch") {
+                        turret.pitch_bone = bone;
+                    } else {
+                        turret.angle_bone = bone;
                     }
                 }
-                "TurretArtAngle" | "TurretArtPitch" => {
+                "TurretArtAngle" | "TurretArtPitch" | "AltTurretArtAngle" | "AltTurretArtPitch" => {
                     let angle = f.value.real().unwrap_or(0.0);
-                    if f.token == "TurretArtAngle" {
-                        state.turret.art_angle = angle;
+                    let turret = if f.token.starts_with("Alt") {
+                        &mut state.alt_turret
                     } else {
-                        state.turret.art_pitch = angle;
+                        &mut state.turret
+                    };
+                    if f.token.ends_with("Pitch") {
+                        turret.art_pitch = angle;
+                    } else {
+                        turret.art_angle = angle;
                     }
                 }
                 "TransitionKey" | "WaitForStateToFinishIfPossible" => {

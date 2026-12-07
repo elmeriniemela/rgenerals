@@ -158,12 +158,9 @@ impl Particles {
                     continue;
                 };
                 let mut controls = vec![];
-                if let Some(t) = crate::terrain::TurretPose::new(&state.turret, &asset.model) {
-                    let ai = o.ai();
-                    controls.extend(t.controls(
-                        ai.and_then(|a| a.turret_angle()).unwrap_or(0.0),
-                        ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0),
-                    ));
+                if let Some(t) = crate::terrain::TurretPose::new(state, &asset.model) {
+                    controls
+                        .extend(t.controls(o.ai().map_or([(0.0, 0.0); 2], |a| a.turret_aims())));
                 }
                 let barrels = binding.barrels(track, &asset.model);
                 if let Some(barrels) = &barrels {

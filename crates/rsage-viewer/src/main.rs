@@ -2604,7 +2604,7 @@ fn prepare_model_anim(
         .condition_models
         .iter()
         .chain(&draw.transitions)
-        .map(|s| terrain::TurretPose::new(&s.turret, model))
+        .map(|s| terrain::TurretPose::new(s, model))
         .collect();
     // A bind-pose model with visibility also needs one vertex region per actor.
     // W3DSupplyDraw's crate piles have more meshes than an instance hide mask.
@@ -4358,6 +4358,59 @@ mod installed_team_preparation {
         }
         assert!(player.world.core().riders(6).is_empty());
     }
+    /// Stock data, source-derived handleClientTurretPositioning: the battleship's
+    /// AltTurret/AltTurretPitch bones (`m_turrets[1]`) pose with TURRET_ALT's angle
+    /// and pitch, independently of the main turret's.
+    #[test]
+    fn battleship_alt_turret_poses_with_its_own_aim() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleBattleShip",
+                "position": [600.0, 600.0, 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let player = crate::playback::Playback::new(prepared, false);
+        let ship = player
+            .templates
+            .iter()
+            .find(|t| t.name == "AmericaVehicleBattleShip")
+            .unwrap();
+        let draw = ship.draw.clone().unwrap();
+        let state = &draw.condition_models[0];
+        assert_eq!(
+            (
+                state.alt_turret.angle_bone.as_deref(),
+                state.alt_turret.pitch_bone.as_deref()
+            ),
+            (Some("Turret02"), Some("TurretEL02"))
+        );
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/avbattlesh.w3d").unwrap();
+        let anim =
+            super::prepare_model_anim(vfs, &model, &draw, &mut Default::default(), false).unwrap();
+        let pose = anim.turrets[0].unwrap();
+        let [main, alt] = pose.0.map(Option::unwrap);
+        assert_eq!(
+            alt.angle_pivot,
+            rsage_assets::w3d::animation::bone_index(&model, "turret02")
+        );
+        assert_ne!(main.angle_pivot, alt.angle_pivot);
+        let controls = pose.controls([(0.0, 0.0), (1.0, 0.25)]);
+        let rotation = |pivot| controls.iter().find(|(p, _)| *p == pivot).unwrap().1;
+        // TurretArtAngle 180 turns the main turret; the alt turret takes its own aim.
+        assert!((rotation(main.angle_pivot)[0][0] + 1.0).abs() < 1e-5);
+        assert!((rotation(alt.angle_pivot)[0][0] - 1.0f32.cos()).abs() < 1e-5);
+        assert!((rotation(alt.pitch_pivot)[0][0] - 0.25f32.cos()).abs() < 1e-5);
+    }
     /// Stock data: the Strategy Center's gun is an auxiliary W3DModelDraw
     /// (ABStrategy_A8) whose default state names Turret01/TurretEL, so it poses with
     /// the TurretAI angle and pitch like a body turret.
@@ -4391,7 +4444,7 @@ mod installed_team_preparation {
         let model = rsage_assets::w3d::load(vfs, "art/w3d/abstrategy_a8.w3d").unwrap();
         let anim =
             super::prepare_model_anim(vfs, &model, gun, &mut Default::default(), false).unwrap();
-        let pose = anim.turrets[0].unwrap();
+        let pose = anim.turrets[0].unwrap().0[0].unwrap();
         assert!(pose.angle_pivot != 0 && pose.pitch_pivot != 0);
     }
     /// Local integration: the shell map, a GAME_SHELL game, takes the detail settings'
@@ -6916,8 +6969,8 @@ mod installed_team_preparation {
         assert_eq!(tow.turret.angle_bone.as_deref(), Some("TurretUp01"));
         let turrets = &m.anim.as_ref().unwrap().turrets;
         let up = rsage_assets::w3d::animation::bone_index(&m.model, "TurretUp01");
-        assert_eq!(turrets[i].unwrap().angle_pivot, up);
-        assert_ne!(turrets[0].unwrap().angle_pivot, up);
+        assert_eq!(turrets[i].unwrap().0[0].unwrap().angle_pivot, up);
+        assert_ne!(turrets[0].unwrap().0[0].unwrap().angle_pivot, up);
     }
 
     /// Stock data with source-derived PowerPlantUpdate: Advanced Control Rods set
