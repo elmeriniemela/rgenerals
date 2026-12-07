@@ -902,7 +902,29 @@ impl World {
             self.objects[i].as_mut().unwrap().conditions.constructing = false;
         }
     }
+    /// DozerAIUpdate::update and its action state: the mine-clearing weapon set
+    /// while there is no task, none while a task's action goes on, back again once
+    /// it completes.
     pub(super) fn update_construction(&mut self, index: usize) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let task = |w: &Self| {
+            w.construction
+                .as_ref()
+                .and_then(|c| c.report.tasks.get(&id).map(|t| t.stage))
+        };
+        if task(self).is_none() {
+            self.set_mine_clearing_detail(index, true);
+            return;
+        }
+        self.update_construction_task(index);
+        let Some(index) = self.index(id) else { return };
+        match task(self) {
+            None => self.set_mine_clearing_detail(index, true),
+            Some(Stage::Action) => self.set_mine_clearing_detail(index, false),
+            Some(_) => {}
+        }
+    }
+    fn update_construction_task(&mut self, index: usize) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let Some(task) = self
             .construction

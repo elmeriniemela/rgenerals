@@ -103,6 +103,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
                 leech_range: false,
                 scatter_targets: vec![],
                 request_assist_range: 0.0,
+                continue_attack_range: 0.0,
                 death_type: "NORMAL".into(),
                 projectile: None,
                 bonus: None,

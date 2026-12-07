@@ -625,6 +625,10 @@ impl Binding {
                 rsage_sim::objects::body::BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
                 rsage_sim::objects::body::BodyDamage::Rubble => flags.push("RUBBLE"),
             }
+            // MinefieldBehavior: an empty mine shows its RUBBLE state.
+            if core.mine_masked(actor.id) && !flags.contains(&"RUBBLE") {
+                flags.push("RUBBLE");
+            }
             if core.post_collapse(actor.id) {
                 flags.retain(|f| *f != "RUBBLE");
                 flags.push("POST_COLLAPSE");

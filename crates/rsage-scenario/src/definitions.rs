@@ -341,6 +341,7 @@ fn blank_weapon(name: &str) -> SlotWeapon {
         leech_range: false,
         scatter_targets: vec![],
         request_assist_range: 0.0,
+        continue_attack_range: 0.0,
         death_type: "NORMAL".into(),
         projectile: None,
         blast: None,
@@ -617,7 +618,6 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             | "FireSoundLoopTime"
             | "LaserName"
             | "LaserBoneName"
-            | "ContinueAttackRange"
             | "MinWeaponSpeed"
             | "ScaleWeaponSpeed"
             | "HitStoredTarget"
@@ -637,6 +637,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             "ScatterTargetScalar" => scatter_target_scalar = finite(&e.token, v.real())?,
             "LeechRangeWeapon" => d.leech_range = matches!(v, Value::Bool(true)),
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
+            "ContinueAttackRange" => d.continue_attack_range = finite(&e.token, v.real())?,
             "AllowAttackGarrisonedBldgs" => d.attack_garrisoned = matches!(v, Value::Bool(true)),
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }

@@ -91,7 +91,9 @@ impl World {
                 them.actor.player == player || self.player_allies(player, them.actor.player);
             if friend
                 && self.should_retaliate(them)
-                && self.able_to_attack(them, damager, false, false).possible()
+                && self
+                    .able_to_attack(them, damager, false, CommandSource::Ai)
+                    .possible()
             {
                 helpers.push((id, them.position));
             }

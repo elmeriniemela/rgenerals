@@ -176,6 +176,13 @@ fn line_points(start: [f32; 3], end: [f32; 3], mine_radius: f32) -> Vec<[f32; 2]
 }
 
 impl World {
+    /// The object's MinefieldBehavior (a LandMineInterface).
+    pub(super) fn mine_data_of<'a>(&self, o: &'a Object) -> Option<&'a MineData> {
+        o.modules.iter().find_map(|m| match m {
+            ModuleData::Minefield { data, .. } => Some(data),
+            _ => None,
+        })
+    }
     fn mine_data(&self, index: usize) -> Option<(usize, MineData)> {
         let o = self.objects[index].as_ref()?;
         o.modules.iter().enumerate().find_map(|(slot, m)| match m {
@@ -191,6 +198,12 @@ impl World {
             .get_or_insert_with(|| Mine::new(data))
     }
     /// The mine's state, created as its constructor would.
+    /// MinefieldBehavior's MODELCONDITION_RUBBLE: no virtual mines left.
+    pub fn mine_masked(&self, id: u32) -> bool {
+        self.object(id)
+            .and_then(|o| o.mine.as_ref())
+            .is_some_and(|m| m.masked)
+    }
     pub fn mine_state(&self, id: u32) -> Option<Mine> {
         let index = self.index(id)?;
         let (_, data) = self.mine_data(index)?;
@@ -313,6 +326,33 @@ impl World {
             && o.weapons(&self.templates)
                 .and_then(|d| d.weapon(o.current_slot.get()))
                 .is_some_and(|w| w.anti & crate::weapon_set::ANTI_MINE != 0)
+    }
+    /// `MinefieldBehavior::disarm`: a mine that does not regenerate is destroyed; one
+    /// that does drops to MIN_HEALTH without detonating, with no virtual mines left
+    /// (MODELCONDITION_RUBBLE, OBJECT_STATUS_MASKED) until it heals.
+    pub(super) fn disarm_mine(&mut self, index: usize) {
+        let Some((_, data)) = self.mine_data(index) else {
+            return;
+        };
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if !self.mine_mut(index, &data).regenerates {
+            self.queue_destroy(id);
+            return;
+        }
+        let amount = self.objects[index].as_ref().unwrap().actor.health - MIN_HEALTH;
+        self.mine_mut(index, &data).ignore_damage = true;
+        self.damage_from(
+            id,
+            id,
+            amount,
+            crate::damage_types::DamageType::Unresistable,
+            "NONE",
+        );
+        let Some(index) = self.index(id) else { return };
+        let mine = self.mine_mut(index, &data);
+        mine.ignore_damage = false;
+        mine.remaining = 0;
+        mine.masked = true;
     }
     /// `MinefieldBehavior::onCollide`.
     pub(super) fn mine_collide(&mut self, id: u32, other: u32) {

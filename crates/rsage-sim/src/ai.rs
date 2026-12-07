@@ -146,6 +146,9 @@ pub enum CommandSource {
     /// CMD_FROM_SCRIPT.
     Script,
     Ai,
+    /// CMD_FROM_DOZER: a bored dozer going after a mine (mines are not attackable
+    /// from the AI).
+    Dozer,
 }
 
 /// Team::getTeamTargetObject for the object's team; a target that fails its checks
@@ -804,6 +807,9 @@ pub struct Effects {
     pub reset_max_shots: Vec<usize>,
     /// AIAttackState::onExit's `clearLeechRangeModeForAllWeapons`.
     pub clear_leech: bool,
+    /// OBJECT_STATUS_IGNORING_STEALTH: set by AIAttackState::onEnter (for a weapon
+    /// with a ContinueAttackRange), cleared by onExit.
+    pub ignoring_stealth: Option<bool>,
     /// AIIdleState::update's `setState(AI_MOVE_AWAY_FROM_REPULSORS)`.
     repulsed: bool,
     /// `chooseLocomotorSet` from a state's onEnter (SET_PANIC, SET_WANDER).
@@ -874,6 +880,9 @@ struct AiState {
     position_attack: bool,
     /// AIAttackState::m_victimTeam.
     victim_player: Option<u32>,
+    /// AIAttackState::m_originalVictimPos.
+    #[serde(default)]
+    original_victim_pos: Option<[f32; 3]>,
     /// AIAttackState::m_lockedWeaponOnEnter.
     locked_on_enter: Option<usize>,
     /// AIAttackApproachTargetState/PursueTargetState m_isInitialApproach, and the
@@ -1277,6 +1286,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::FAILURE;
         }
         self.effects.reset_max_shots.push(slot);
+        // m_originalVictimPos, and IGNORING_STEALTH for a ContinueAttackRange (the
+        // world applies it only to such a weapon).
+        self.ai.original_victim_pos = if self.ai.position_attack {
+            Some(self.ai.goal_position)
+        } else {
+            self.world.object_position(victim)
+        };
+        self.effects.ignoring_stealth = Some(true);
         self.ai.locked_on_enter = self.world.weapon_lock(self.id).filter(|&s| s == slot);
         // A new AttackStateMachine: its approach is the initial one.
         self.ai.initial_approach = true;
@@ -1485,6 +1502,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.effects.weapon_calls.push(fire);
         }
         self.effects.clear_leech = true;
+        self.effects.ignoring_stealth = Some(false);
         self.ai.attacking = false;
         self.ai.position_attack = false;
         self.ai.current_victim = None;
@@ -2314,6 +2332,7 @@ impl Ai {
                 attacking: false,
                 position_attack: false,
                 victim_player: None,
+                original_victim_pos: None,
                 locked_on_enter: None,
                 initial_approach: false,
                 temporary_target: None,
@@ -2495,6 +2514,10 @@ impl Ai {
             }
         }
         calls
+    }
+    /// AIAttackState's `getOriginalVictimPos`.
+    pub fn original_victim_pos(&self) -> Option<[f32; 3]> {
+        self.s.original_victim_pos
     }
     /// `getCurrentVictim`.
     pub fn current_victim(&self) -> Option<u32> {

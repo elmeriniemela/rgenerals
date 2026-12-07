@@ -422,6 +422,7 @@ impl World {
                                 gunner,
                                 run.gunner_target,
                                 CommandSource::Ai,
+                                ai::NO_MAX_SHOTS_LIMIT,
                             );
                         }
                     }
@@ -523,7 +524,9 @@ impl World {
                     && !(o.stealthed && self.tick >= o.detected_until)
                     && !self.stealth_garrisoned_for(o, me.actor.player)
                     && self.clear_to(other, me.actor.player)
-                    && self.able_to_attack(me, o, false, false).possible()
+                    && self
+                        .able_to_attack(me, o, false, CommandSource::Ai)
+                        .possible()
                     && ((o.position[0] - me.position[0]).powi(2)
                         + (o.position[1] - me.position[1]).powi(2))
                     .sqrt()

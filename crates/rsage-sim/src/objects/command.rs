@@ -279,11 +279,19 @@ impl World {
             }
             // The weapon in the button's slot: SWITCH_WEAPON shows active while it is
             // current; FIRE_WEAPON needs an AI (the ready-to-fire clock is not shown).
+            // A mine-clearing button without the mine-clearing weapon set is
+            // available: the press switches sets.
             "SWITCH_WEAPON" | "FIRE_WEAPON" => {
                 let exists = o
                     .weapons(&self.templates)
                     .is_some_and(|d| d.slot(button.weapon_slot).is_some());
-                if !exists || (button.command == "FIRE_WEAPON" && o.ai.is_none()) {
+                let switches = button.has_option("USES_MINE_CLEARING_WEAPONSET")
+                    && o.weapon_set_flags
+                        & (1 << crate::weapon_set::WEAPONSET_MINE_CLEARING_DETAIL)
+                        == 0;
+                if !exists && switches && o.ai.is_some() {
+                    Availability::Ready
+                } else if !exists || (button.command == "FIRE_WEAPON" && o.ai.is_none()) {
                     Availability::Restricted
                 } else if button.command == "SWITCH_WEAPON"
                     && o.current_slot.get() == button.weapon_slot
@@ -661,7 +669,7 @@ impl World {
             ("FIRE_WEAPON", _) if has_ai && button.has_option("NEED_TARGET_POS") => {
                 let index = self.index(id).unwrap();
                 self.set_weapon_lock(index, button.weapon_slot, false);
-                self.attack_position_order(id, at, CommandSource::Script);
+                self.attack_position_order(id, at, CommandSource::Script, ai::NO_MAX_SHOTS_LIMIT);
                 self.set_max_shots_for_group(&[id], button.max_shots);
             }
             // The other kinds (and these without an AI) do nothing.
@@ -867,7 +875,12 @@ impl World {
                 let position = victim.position;
                 self.set_weapon_lock(index, button.weapon_slot, false);
                 if button.has_option("ATTACK_OBJECTS_POSITION") {
-                    self.attack_position_order(id, position, CommandSource::Script);
+                    self.attack_position_order(
+                        id,
+                        position,
+                        CommandSource::Script,
+                        ai::NO_MAX_SHOTS_LIMIT,
+                    );
                 } else {
                     self.attack_object_from(id, target, false, CommandSource::Script);
                 }

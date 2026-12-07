@@ -22,6 +22,8 @@ pub const WEAPONSET_HERO: u32 = 2;
 pub const WEAPONSET_PLAYER_UPGRADE: u32 = 3;
 pub const WEAPONSET_CRATEUPGRADE_ONE: u32 = 4;
 pub const WEAPONSET_CRATEUPGRADE_TWO: u32 = 5;
+pub const WEAPONSET_CARBOMB: u32 = 7;
+pub const WEAPONSET_MINE_CLEARING_DETAIL: u32 = 8;
 pub const WEAPONSET_RIDER1: u32 = 9;
 
 /// `TheWeaponSetTypeToModelConditionTypeMap`: the model condition each weapon set
@@ -110,6 +112,7 @@ fn is_every_source(v: &u32) -> bool {
 pub const FROM_PLAYER: u32 = 0;
 pub const FROM_SCRIPT: u32 = 1;
 pub const FROM_AI: u32 = 2;
+pub const FROM_DOZER: u32 = 3;
 /// `CMD_DEFAULT_SWITCH_WEAPON` (4) is tested as a mask, which is the FROM_AI bit.
 const DEFAULT_SWITCH_AS_MASK: u32 = 4;
 

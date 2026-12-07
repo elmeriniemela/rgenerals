@@ -180,7 +180,9 @@ impl World {
                 self.objects[index].as_mut().unwrap().hacking = None;
                 if let Some((cmd, source)) = h.pending {
                     match cmd {
-                        JetCommand::AttackPosition(p) => self.attack_position_order(id, p, source),
+                        JetCommand::AttackPosition(p) => {
+                            self.attack_position_order(id, p, source, ai::NO_MAX_SHOTS_LIMIT)
+                        }
                         JetCommand::MoveTo(p) => self.group_move_to_position(&[id], p, source),
                         JetCommand::GuardPosition(p, mode) => {
                             self.guard_position_order(id, p, mode, source)

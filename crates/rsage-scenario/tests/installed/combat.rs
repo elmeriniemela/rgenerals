@@ -1573,6 +1573,43 @@ fn china_bunker_mines_go_off_under_an_enemy_ranger() {
     }));
 }
 
+/// Mine clearing: a bored USA Dozer (DozerPrimaryIdleState, findMine) takes up its
+/// MINE_CLEARING_DETAIL weapon set and disarms the closest China cluster mine it has
+/// detected (DAMAGE_DISARM destroys a mine that does not regenerate); limited to
+/// that one shot, it takes the next only once bored again. A second Dozer ordered
+/// to clear mines at a spot (MSG_SET_MINE_CLEARING_DETAIL, privateAttackPosition)
+/// disarms the mine there and goes straight on to the next within its
+/// ContinueAttackRange.
+#[test]
+fn dozers_disarm_china_cluster_mines() {
+    play(json!({
+        "objects": [
+            [1, 2, "AmericaVehicleDozer", [1000.0, 1130.0, 40.0]],
+            [2, 2, "AmericaVehicleDozer", [700.0, 1150.0, 40.0]],
+            [3, 1, "ChinaClusterMine", [1000.0, 1000.0, 40.0]],
+            [4, 1, "ChinaClusterMine", [1060.0, 1000.0, 40.0]],
+            [5, 1, "ChinaClusterMine", [700.0, 1000.0, 40.0]],
+            [6, 1, "ChinaClusterMine", [620.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [40, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [41, 2, {"type": "set_mine_clearing_detail"}],
+            [42, 2, {"type": "do_weapon_at_location", "slot": 0, "position": [720.0, 980.0, 40.0], "max_shots": 2147483647}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 100, "object": 3, "see": "Not bored yet", "removed": false},
+            {"tick": 400, "object": 3, "see": "Bored, the first dozer disarms the closest mine", "removed": true},
+            {"tick": 400, "object": 4, "see": "but only that one", "removed": false},
+            {"tick": 250, "object": 5, "see": "Sent to the spot, the second dozer goes round the hill", "removed": false},
+            {"tick": 270, "object": 5, "see": "and disarms the mine there", "removed": true},
+            {"tick": 400, "object": 6, "see": "then waits out its clip reload and scoops", "removed": false},
+            {"tick": 420, "object": 6, "see": "the next one", "removed": true},
+            {"tick": 900, "object": 4, "see": "Bored again, the first dozer disarms the other mine", "removed": true},
+        ],
+    }));
+}
+
 /// Weapon::newProjectileFired: a Dragon Tank's first flame creates its
 /// FlamethrowerProjectileStream, which tracks the flames in the air
 /// (ProjectileStreamUpdate) and deletes itself once they and the tank are gone.

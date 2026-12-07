@@ -606,11 +606,15 @@ impl World {
                     return;
                 }
                 match target {
-                    Target::At(p, _) => self.attack_position_order(id, p, CommandSource::Ai),
-                    Target::Object(t) => self.attack_object_order(id, t, false),
-                    Target::None => return,
+                    Target::At(p, _) => {
+                        self.attack_position_order(id, p, CommandSource::Ai, max_shots)
+                    }
+                    Target::Object(t) => {
+                        self.attack_object_order(id, t, false);
+                        self.set_max_shots_for_group(&[id], max_shots);
+                    }
+                    Target::None => {}
                 }
-                self.set_max_shots_for_group(&[id], max_shots);
             }
             Some(Kind::CashHack { amount, upgrades }) => {
                 if let Target::Object(victim) = target {

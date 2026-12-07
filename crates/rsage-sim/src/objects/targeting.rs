@@ -97,15 +97,23 @@ impl World {
         source: &Object,
         victim: &Object,
         forced: bool,
-        from_player: bool,
+        command: CommandSource,
     ) -> CanAttack {
+        let from_player = command == CommandSource::Player;
         let victim_template = &self.templates[victim.template];
         if source.actor.id == victim.actor.id
             || Self::effectively_dead(source)
             || Self::effectively_dead(victim)
+            // isDestroyed.
+            || self.pending_destroy.contains(&victim.actor.id)
+            // OBJECT_STATUS_MASKED: a mine with no virtual mines left.
+            || victim.mine.as_ref().is_some_and(|m| m.masked)
             || victim_template.is_kind_of("UNATTACKABLE")
-            // A stealthed, undetected victim is not a valid target.
-            || (victim.stealthed && self.tick >= victim.detected_until)
+            // MinefieldBehavior's OBJECT_STATUS_NO_ATTACK_FROM_AI.
+            || (command == CommandSource::Ai && self.mine_data_of(victim).is_some())
+            // A stealthed, undetected victim is not a valid target, unless the source
+            // is OBJECT_STATUS_IGNORING_STEALTH.
+            || (victim.stealthed && self.tick >= victim.detected_until && !source.ignoring_stealth)
         {
             return CanAttack::NotPossible;
         }
@@ -233,8 +241,16 @@ impl World {
             },
         };
         // WeaponTemplate::estimateWeaponTemplateDamage: shrubbery only burns.
-        if self.templates[victim.template].is_kind_of("SHRUBBERY") {
+        let t = &self.templates[victim.template];
+        if t.is_kind_of("SHRUBBERY") {
             return 0.0;
+        }
+        // DISARM only "damages" mines, booby traps and demo traps.
+        if damage_type == crate::damage_types::DamageType::Disarm {
+            let trap = ["MINE", "BOOBY_TRAP", "DEMOTRAP"]
+                .iter()
+                .any(|k| t.is_kind_of(k));
+            return if trap { 1.0 } else { 0.0 };
         }
         // InactiveBody::estimateDamage: no damage but UNRESISTABLE.
         if victim
@@ -303,7 +319,9 @@ impl World {
                         a.contains([target.position[0] as i32, target.position[1] as i32])
                     })
                     && self.hostile(me, target)
-                    && self.able_to_attack(me, target, false, false).possible()
+                    && self
+                        .able_to_attack(me, target, false, CommandSource::Ai)
+                        .possible()
                     && !(reject_buildings && self.rejected_building(me, target, computer))
             },
         )
@@ -351,7 +369,7 @@ impl World {
         {
             return None;
         }
-        self.able_to_attack(me, target, false, false)
+        self.able_to_attack(me, target, false, CommandSource::Ai)
             .possible()
             .then_some(source)
     }
@@ -449,7 +467,9 @@ impl World {
             // stealth filter (stealth-capable targets are never acquired, nor a
             // container hiding undetected stealth riders under an enemy owner).
             !self.stealth_garrisoned_for(target, me.actor.player)
-                && self.able_to_attack(me, target, false, false).possible()
+                && self
+                    .able_to_attack(me, target, false, CommandSource::Ai)
+                    .possible()
         };
         let partition = self.partition.as_ref()?;
         let teams = self.teams.as_ref();

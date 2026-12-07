@@ -479,6 +479,7 @@ pub(crate) mod tests {
                     leech_range: false,
                     scatter_targets: vec![],
                     request_assist_range: 0.0,
+                    continue_attack_range: 0.0,
                     death_type: "NORMAL".into(),
                     auto_reload_when_idle: 0,
                     aim_delta: 0.0,

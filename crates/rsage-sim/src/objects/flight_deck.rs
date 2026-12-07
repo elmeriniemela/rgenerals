@@ -553,7 +553,7 @@ impl World {
             }
             DeckOrder::AttackPosition(position) => {
                 if !self.jet_gate(jet, source, JetCommand::AttackPosition(position)) {
-                    self.attack_position_order(jet, position, source);
+                    self.attack_position_order(jet, position, source, ai::NO_MAX_SHOTS_LIMIT);
                 }
             }
             // aiForceAttackObject(CMD_FROM_PLAYER); a parked jet replays it after
@@ -977,7 +977,12 @@ mod tests {
         let mut w = world();
         w.parking_state(1).unwrap();
         let order = |w: &mut World| w.deck_state(1).order;
-        w.attack_position_order(1, [60.0, 30.0, 0.0], CommandSource::Player);
+        w.attack_position_order(
+            1,
+            [60.0, 30.0, 0.0],
+            CommandSource::Player,
+            ai::NO_MAX_SHOTS_LIMIT,
+        );
         assert_eq!(order(&mut w), DeckOrder::AttackPosition([60.0, 30.0, 0.0]));
         assert!(w.object(1).unwrap().ai.as_ref().unwrap().is_idle());
         w.command(
@@ -1000,7 +1005,12 @@ mod tests {
         w.guard_position_order(1, [70.0, 40.0, 0.0], 0, CommandSource::Player);
         assert_eq!(order(&mut w), DeckOrder::Guard([70.0, 40.0, 0.0]));
         // The carrier's own AI commands are ignored.
-        w.attack_position_order(1, [60.0, 30.0, 0.0], CommandSource::Ai);
+        w.attack_position_order(
+            1,
+            [60.0, 30.0, 0.0],
+            CommandSource::Ai,
+            ai::NO_MAX_SHOTS_LIMIT,
+        );
         assert_eq!(order(&mut w), DeckOrder::Guard([70.0, 40.0, 0.0]));
         assert!(w.object(1).unwrap().ai.as_ref().unwrap().is_idle());
     }

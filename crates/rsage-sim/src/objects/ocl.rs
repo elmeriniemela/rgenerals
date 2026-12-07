@@ -186,8 +186,7 @@ impl World {
             return;
         }
         self.set_weapon_lock(index, slot, false);
-        self.attack_position_order(source, position, CommandSource::Ai);
-        self.set_max_shots_for_group(&[source], shots);
+        self.attack_position_order(source, position, CommandSource::Ai, shots);
     }
     fn create_generic(
         &mut self,

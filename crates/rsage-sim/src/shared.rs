@@ -44,6 +44,10 @@ pub struct SlotWeapon {
     #[serde(default)]
     pub scatter_targets: Vec<[f32; 2]>,
     pub request_assist_range: f32,
+    /// `ContinueAttackRange`: a disarming weapon moves on to the next mine within
+    /// this distance of the first.
+    #[serde(default)]
+    pub continue_attack_range: f32,
     pub death_type: String,
     pub projectile: Option<crate::projectile::Weapon>,
     pub blast: Option<crate::projectile::Weapon>,

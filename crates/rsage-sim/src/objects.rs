@@ -53,6 +53,7 @@ mod height_die;
 pub mod landmark;
 pub mod launcher;
 mod leaflet;
+mod mine_clearing;
 pub mod minefield;
 mod missile;
 pub mod mob;
@@ -1544,6 +1545,9 @@ pub enum Message {
     Exit { object: u32 },
     /// MSG_SWITCH_WEAPONS: the selected group locks a weapon slot until switched again.
     SwitchWeapons { slot: usize },
+    /// MSG_SET_MINE_CLEARING_DETAIL: a USES_MINE_CLEARING_WEAPONSET button gives the
+    /// selected group its mine-clearing weapon set.
+    SetMineClearingDetail,
     /// MSG_DO_WEAPON_AT_LOCATION / MSG_DO_WEAPON_AT_OBJECT: lock a slot until the attack
     /// ends, then attack with at most `max_shots` shots.
     DoWeaponAtLocation {
@@ -1912,6 +1916,9 @@ pub struct Object {
     /// set (`m_curWeaponTemplateSet`).
     pub weapon_set_flags: u32,
     pub weapon_set: Option<usize>,
+    /// OBJECT_STATUS_IGNORING_STEALTH: a disarming attack may target stealthed mines.
+    #[serde(default)]
+    ignoring_stealth: bool,
     /// The body's `m_curArmorSetFlags` (ARMORSET_* bits) and current armor set.
     armor_set_flags: u32,
     armor_set: Option<usize>,
@@ -3100,7 +3107,9 @@ impl ai::World for View<'_> {
         let (Some(me), Some(victim)) = (self.0.object(id), self.0.object(target)) else {
             return false;
         };
-        self.0.able_to_attack(me, victim, false, false).possible()
+        self.0
+            .able_to_attack(me, victim, false, CommandSource::Ai)
+            .possible()
     }
     fn waypoint(&self, index: usize) -> Option<([f32; 3], Vec<usize>)> {
         let w = self.0.waypoints.get(index)?;
@@ -3292,8 +3301,10 @@ impl ai::World for View<'_> {
             return None;
         }
         let (me, attacker) = (w.object(id)?, w.object(source)?);
-        (w.hostile(me, attacker) && w.able_to_attack(me, attacker, false, false).possible())
-            .then_some(source)
+        (w.hostile(me, attacker)
+            && w.able_to_attack(me, attacker, false, CommandSource::Ai)
+                .possible())
+        .then_some(source)
     }
     fn transport_wanters(&self, id: u32) -> bool {
         self.0.objects.iter().flatten().any(|o| {
@@ -4263,6 +4274,7 @@ impl World {
             slots: SlotState::loaded(weapons),
             weapon_set_flags: 0,
             weapon_set,
+            ignoring_stealth: false,
             armor_set_flags: 0,
             armor_set,
             force_reload_at: 0,
@@ -5574,7 +5586,7 @@ impl World {
         let mobile = true;
         match cmd {
             JetCommand::AttackPosition(position) => {
-                self.attack_position_order(id, position, source)
+                self.attack_position_order(id, position, source, ai::NO_MAX_SHOTS_LIMIT)
             }
             JetCommand::GuardPosition(position, mode) => {
                 self.guard_position_order(id, position, mode, source)
@@ -6388,6 +6400,7 @@ impl World {
             ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
             ai::CommandSource::Script => crate::weapon_set::FROM_SCRIPT,
             ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
+            ai::CommandSource::Dozer => crate::weapon_set::FROM_DOZER,
         };
         // A locked weapon stays the current one.
         if let Some((slot, _)) = owner
@@ -7054,7 +7067,12 @@ impl World {
                         }
                     }
                 }
-                self.group_attack_position(&members, position, CommandSource::Player);
+                self.group_attack_position(
+                    &members,
+                    position,
+                    CommandSource::Player,
+                    ai::NO_MAX_SHOTS_LIMIT,
+                );
                 if busy {
                     for id in members {
                         if let Some(i) = self.index(id) {
@@ -7108,6 +7126,13 @@ impl World {
                     }
                 }
             }
+            Message::SetMineClearingDetail => {
+                for id in group.unwrap_or_default() {
+                    if let Some(index) = self.index(id) {
+                        self.set_mine_clearing_detail(index, true);
+                    }
+                }
+            }
             Message::DoWeaponAtLocation {
                 slot,
                 position,
@@ -7115,8 +7140,12 @@ impl World {
             } => {
                 let members = group.unwrap_or_default();
                 if self.weapon_lock_for_group(&members, slot) {
-                    self.group_attack_position(&members, position, CommandSource::Player);
-                    self.set_max_shots_for_group(&members, max_shots);
+                    self.group_attack_position(
+                        &members,
+                        position,
+                        CommandSource::Player,
+                        max_shots,
+                    );
                 }
             }
             Message::DoWeaponAtObject {
@@ -7560,6 +7589,9 @@ impl World {
                                     bored,
                                     dozer.map_or(0.0, |d| d.bored_range),
                                 );
+                            } else if self.objects[index].is_some() {
+                                // "If we are harvesting, we can be diverted to clear mines."
+                                self.set_mine_clearing_detail(index, true);
                             }
                             SLEEP_NONE
                         } else {
@@ -8164,11 +8196,21 @@ impl World {
         for note in effects.boundaries {
             self.boundary(id, note);
         }
+        if let Some(on) = effects.ignoring_stealth {
+            let on = on && self.continue_attack_range(self.objects[index].as_ref().unwrap()) > 0.0;
+            self.objects[index].as_mut().unwrap().ignoring_stealth = on;
+        }
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
+            if self.objects[index].is_some() {
+                self.continue_attack(index, target);
+            }
         }
         if let Some(position) = effects.fired_position {
             self.fire_at(index, 0, Some(position), emit);
+            if let Some(o) = self.objects[index].as_mut() {
+                o.ignoring_stealth = false;
+            }
         }
         for call in effects.weapon_calls {
             self.weapon_call(index, call);
@@ -8307,9 +8349,15 @@ impl World {
         {
             *since = self.tick;
             let id = o.actor.id;
-            // findObjectToRepair; mine clearing is not ported.
             if let Some(target) = self.find_object_to_repair(id, bored_range) {
                 self.repair_object(id, target, CommandSource::Ai);
+            } else {
+                // findMine, then aiAttackObject(mine, 1, CMD_FROM_DOZER).
+                self.set_mine_clearing_detail(index, true);
+                if let Some(mine) = self.find_mine(id, bored_range) {
+                    self.attack_object_from(id, mine, false, CommandSource::Dozer);
+                    self.set_max_shots_for_group(&[id], 1);
+                }
             }
         }
     }
@@ -9665,6 +9713,10 @@ impl World {
         let damage_type = d.damage_type;
         if position.is_some() && damage_type == crate::damage_types::DamageType::Deploy {
             self.boundary(id, "assault: ground-position deployment not ported");
+            return;
+        }
+        if damage_type == crate::damage_types::DamageType::Disarm {
+            self.fire_disarm(index, slot, position.is_none().then_some(target));
             return;
         }
         let template = o.template;

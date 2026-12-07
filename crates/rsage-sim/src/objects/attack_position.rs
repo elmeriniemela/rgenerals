@@ -174,14 +174,11 @@ impl World {
             })
             .collect();
         ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let from_player = source == CommandSource::Player;
         for (_, id) in ordered {
             for rider in self.riders(id) {
                 let able = self.passenger_may_fire(rider)
                     && match (self.object(rider), self.object(target)) {
-                        (Some(r), Some(v)) => {
-                            self.able_to_attack(r, v, forced, from_player).possible()
-                        }
+                        (Some(r), Some(v)) => self.able_to_attack(r, v, forced, source).possible(),
                         _ => false,
                     };
                 if able {
@@ -239,15 +236,30 @@ impl World {
             self.closest_edge_point(position)
         }
     }
+    /// aiAttackPosition with at most `max_shots` shots: privateAttackPosition sends a
+    /// weapon with a ContinueAttackRange after the closest object it may attack
+    /// near the position, or limits it to one shot there.
     pub(super) fn attack_position_order(
         &mut self,
         id: u32,
         position: [f32; 3],
         source: CommandSource,
+        max_shots: i32,
     ) {
         if self.object(id).is_none() {
             return;
         }
+        let max_shots = match self.attack_position_victim(id, position, source) {
+            Some(Some(victim)) => {
+                self.attack_object_from(id, victim, false, source);
+                if max_shots != ai::NO_MAX_SHOTS_LIMIT {
+                    self.set_max_shots_for_group(&[id], max_shots);
+                }
+                return;
+            }
+            Some(None) => 1,
+            None => max_shots,
+        };
         let goal = match source {
             CommandSource::Player => self.clip_goal_position(id, position),
             _ => position,
@@ -271,6 +283,9 @@ impl World {
                 source,
             )
         });
+        if max_shots != ai::NO_MAX_SHOTS_LIMIT {
+            self.set_max_shots_for_group(&[id], max_shots);
+        }
     }
 
     /// AIGroup::groupAttackPosition: forward to firing passengers before the
@@ -280,6 +295,7 @@ impl World {
         members: &[u32],
         position: [f32; 3],
         source: CommandSource,
+        max_shots: i32,
     ) {
         for &id in members {
             let Some(o) = self.object(id) else { continue };
@@ -288,7 +304,7 @@ impl World {
             }
             for rider in self.riders(id) {
                 if self.passenger_can_attack_position(rider, position) {
-                    self.attack_position_order(rider, position, source);
+                    self.attack_position_order(rider, position, source, max_shots);
                 }
             }
             self.order_slaves(id, mob::SlaveOrder::AttackPosition(position), source);
@@ -297,7 +313,7 @@ impl World {
             {
                 continue;
             }
-            self.attack_position_order(id, position, source);
+            self.attack_position_order(id, position, source, max_shots);
         }
     }
 }

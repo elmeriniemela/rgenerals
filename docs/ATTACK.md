@@ -42,7 +42,9 @@ reorders CANNOT_ATTACK, which the port passes for any living target, so friends 
 neutrals are attacked like enemies. `combat::crusader_force_attacks_its_own_power_plant` covers it.
 A jet's queued force attack resumes as a plain attack (JetCommand::Attack).
 
-Not ported: finite shot limits, contact/mine-clearing position attacks,
+A weapon with a ContinueAttackRange attacks the closest object it may attack near the
+position instead (see [Mine clearing](#mine-clearing)). Not ported: finite shot limits,
+the contact weapon's `findPositionAround` when the position cannot be pathed to,
 SpawnBehavior's slave forwarding and `canAnyForceAttack`'s client-side
 ATTACK_NEW_TARGET_FORCED test (every Ctrl+click pick other than the lone selected unit
 is sent, even when no selected unit could attack it).
@@ -139,7 +141,7 @@ locomotor's no-slow-down flag set until the locomotor changes. In-range contact
 approaches succeed without the view test, `outOfWeaponRangeObject` skips it, and
 an auto-acquired human contact attacker still approaches.
 `combat::burton_knife_attack` covers the knife button on stock data. Contact
-attack-path paths to positions (mine clearing) remain unported.
+attack-path paths to positions remain unported.
 
 `combat::ranger_move_attack` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.
@@ -261,8 +263,10 @@ temporary locks first), give the attack-position or attack-object order and set
 `MaxShotsToFire`; emptying the clip releases the lock. The button is available while the
 slot holds a weapon (its reload clock is not shown). Evidence:
 `combat::ranger_flash_bang_stays_locked`, `combat::weapon_buttons` (Ranger flash-bangs,
-Comanche rocket pods). Not ported: the target-less MSG_DO_WEAPON, mine clearing
-(USES_MINE_CLEARING_WEAPONSET) and the mode voices.
+Comanche rocket pods). A USES_MINE_CLEARING_WEAPONSET button is available without a
+weapon in its slot while the unit lacks the mine-clearing set, and its press sends
+MSG_SET_MINE_CLEARING_DETAIL ([Mine clearing](#mine-clearing)). Not ported: the
+target-less MSG_DO_WEAPON and the mode voices.
 
 ### Damage-type integration
 
@@ -558,9 +562,40 @@ a mine drains (StopsRegenAfterCreatorDies) and its AutoHeal stops. ScootFromStar
 moves a new mine out from its creator's centre with gravity. Evidence: synthetic
 `objects::minefield::tests::smart_circular_border_lays_rings_of_touching_mines`, local
 `combat::china_bunker_mines_go_off_under_an_enemy_ranger`. Not ported: footprint-filling
-minefields (reported as a boundary), DISARM damage
-(`LandMineInterface::disarm`), the GenerationFX, mines on bridge layers and the
+minefields (reported as a boundary), the GenerationFX, mines on bridge layers and the
 original's own water test.
+
+A mine is not attackable from CMD_FROM_AI (OBJECT_STATUS_NO_ATTACK_FROM_AI), nor at all
+while masked (OBJECT_STATUS_MASKED, drawn in its RUBBLE state).
+
+### Mine clearing
+
+`objects/mine_clearing.rs` ports the WEAPONSET_MINE_CLEARING_DETAIL weapon set and the
+DISARM weapons. DozerAIUpdate gives a dozer (or a worker acting as one) the set whenever it
+has no task, and takes it away while a task's action goes on; a worker gathering supplies
+keeps it. MSG_SET_MINE_CLEARING_DETAIL (the USES_MINE_CLEARING_WEAPONSET button) gives it to
+the selected group. A dozer bored with nothing to repair looks for a mine (`findMine`: the
+closest enemy or neutral object within BoredRange it may attack from CMD_FROM_DOZER, which
+the dozer's mine-only StealthDetectorUpdate must have revealed) and attacks it with one
+shot. A DAMAGE_DISARM shot (`Weapon::privateFireWeapon`) disarms a land mine
+(`MinefieldBehavior::disarm`: destroyed if it does not regenerate, otherwise left at 0.1
+health with no charges, masked, without detonating) and destroys any other mine, booby
+trap or demo trap (the original's operator precedence also destroys a land mine that is a
+booby trap or demo trap), each with the FireFX at the victim. It spends only ammunition:
+no delay between shots, the clip reload once empty. Its damage estimate is 1 against a
+mine, booby trap or demo trap and 0 against anything else.
+
+A weapon with a ContinueAttackRange sets OBJECT_STATUS_IGNORING_STEALTH from
+AIAttackState::onEnter until the first shot or the end of the attack, so the victim may be
+stealthed (the approach still stops at an undetected one). After a shot whose victim is
+destroyed, dead or a masked mine, the attack moves on to the closest object of that
+victim's player within the range of the original victim position that may be attacked
+from the last command source (a player's order continues, an AI's does not reach mines).
+An attack-position order with such a weapon searches the same way around the position,
+ignoring stealth, and attacks what it finds; with nothing there it fires one shot at the
+spot. Evidence: local `combat::dozers_disarm_china_cluster_mines`. Not ported: the
+academy's mines-cleared count (its advice is never given), and the contact weapon's
+`findPositionAround` when the position cannot be pathed to.
 
 ## Firestorms
 

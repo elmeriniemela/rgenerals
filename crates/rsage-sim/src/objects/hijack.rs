@@ -4,8 +4,7 @@
 //! docs/ATTACK.md#hijacking-and-car-bombs.
 use super::*;
 
-/// `WeaponSetType` WEAPONSET_CARBOMB.
-const WEAPONSET_CARBOMB: u32 = 7;
+use crate::weapon_set::WEAPONSET_CARBOMB;
 
 /// HijackerUpdate's m_targetID, m_wasTargetAirborne and m_ejectPos while in a vehicle.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

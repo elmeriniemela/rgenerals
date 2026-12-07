@@ -1290,8 +1290,11 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
             None,
         ),
         // A target-less FIRE_WEAPON (MSG_DO_WEAPON) has no base-USA button.
+        // MSG_SET_MINE_CLEARING_DETAIL goes out with the press.
         "FIRE_WEAPON" => (
-            None,
+            button
+                .has_option("USES_MINE_CLEARING_WEAPONSET")
+                .then_some(Message::SetMineClearingDetail),
             Some(Mode::Weapon {
                 button: button.name.clone(),
                 slot: button.weapon_slot,

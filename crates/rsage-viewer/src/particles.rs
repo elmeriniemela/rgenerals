@@ -2287,6 +2287,9 @@ impl Particles {
             Some(BodyDamage::Rubble) => flags.push("RUBBLE"),
             _ => {}
         }
+        if core.mine_masked(id) && !flags.contains(&"RUBBLE") {
+            flags.push("RUBBLE");
+        }
         if let Some(site) = core
             .construction_report()
             .and_then(|r| r.sites.get(&id))
