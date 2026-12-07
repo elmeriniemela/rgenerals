@@ -354,8 +354,9 @@ instead. Evidence: local integration
   the intro (`GameClient::update`): EALogoMovie, holding its last frame with
   GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
   (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell. Not
-  ported: Bink's alpha plane, RDFT audio and revisions other than `i`, and the load
-  screens' LoadScreenAmbient loop.
+  ported: Bink's alpha plane, RDFT audio and revisions other than `i`. The load
+  screens' LoadScreenAmbient loop is silent in Zero Hour (INIZH.big comments out
+  its sounds).
 - **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits
   for a key or a mouse move before fading in; Single Player, Multiplayer and Load/Replay
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
