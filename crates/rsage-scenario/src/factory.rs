@@ -2533,6 +2533,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     upgraded_heal: real(fields, "UpgradedHealPercentEachSecond", 0.02),
                     upgrade: field_text(fields, "UpgradeRequired"),
                     affects_self: boolean(fields, "AffectsSelf", false),
+                    pulse_fx: field_text(fields, "PulseFX"),
+                    upgraded_pulse_fx: field_text(fields, "UpgradedPulseFX"),
                 },
             },
             "GrantStealthBehavior" => {

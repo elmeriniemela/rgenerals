@@ -54,6 +54,11 @@ pub struct PropagandaData {
     pub upgraded_heal: f32,
     pub upgrade: Option<String>,
     pub affects_self: bool,
+    /// PulseFX and UpgradedPulseFX, played at each scan.
+    #[serde(default)]
+    pub pulse_fx: Option<String>,
+    #[serde(default)]
+    pub upgraded_pulse_fx: Option<String>,
 }
 
 /// HordeUpdate's `m_inHorde`, `m_trueHordeMember` and `m_lastHordeRefreshFrame`.
@@ -464,6 +469,20 @@ impl World {
             if self.contained_by(overlord).is_some() {
                 return;
             }
+        }
+        // doScan's pulse: the upgraded one once the player has UpgradeRequired.
+        let upgraded = data.upgrade.as_ref().is_some_and(|u| {
+            self.player_upgrades
+                .get(&self.objects[index].as_ref().unwrap().actor.player)
+                .is_some_and(|s| s.completed.contains(u))
+        });
+        let pulse = if upgraded {
+            &data.upgraded_pulse_fx
+        } else {
+            &data.pulse_fx
+        };
+        if let Some(fx) = pulse {
+            self.death_fx(id, fx, true);
         }
         // The new list prepends, so it runs in encounter order reversed twice.
         let mut inside: Vec<u32> = self

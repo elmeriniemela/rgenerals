@@ -121,7 +121,10 @@ does not scan, as in the original. While a TempWeaponBonusHelper bonus runs (the
 WeaponBonusUpdate) the unit takes TINT_STATUS_FRENZY: FRENZY_COLOR, or the stronger red
 FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled and subdual tints
 (`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). The horde
-decal is in [MODELS](MODELS.md#shadows). Not ported: the tower's pulse FX.
+decal is in [MODELS](MODELS.md#shadows). Each scan plays the tower's PulseFX
+(UpgradedPulseFX once the player has UpgradeRequired) at the tower
+(`presentation::tests::stock_speaker_tower_pulses_each_scan`). Not ported: suppressing
+another player's pulse while the tower or its Overlord is stealthed and undetected.
 
 ## Overcharge
 

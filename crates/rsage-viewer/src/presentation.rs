@@ -1063,4 +1063,46 @@ mod tests {
         assert!(gained < 300 && healed > 900, "{gained} {healed}");
         assert_eq!(player.tints.color(2), [0.0; 3]);
     }
+
+    /// Local integration: PropagandaTowerBehavior::doScan plays the Speaker Tower's
+    /// PulseFX at the tower once per DelayBetweenUpdates.
+    #[test]
+    fn stock_speaker_tower_pulses_each_scan() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, y| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [1000.0, y, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "ChinaSpeakerTower", 1000.0), object(2, "ChinaPowerPlant", 700.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut pulses = vec![];
+        while player.world.tick() < 400 {
+            player.single_step();
+            let core = player.world.core();
+            for e in core.effects() {
+                if e.fx == "FX_PropagandaTowerPropagandaPulse" {
+                    assert_eq!(e.object, Some(1));
+                    pulses.push(core.tick());
+                }
+            }
+        }
+        assert!(pulses.len() >= 2, "{pulses:?}");
+        let gaps: Vec<u32> = pulses.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.windows(2).all(|g| g[0] == g[1]), "{pulses:?}");
+    }
 }
