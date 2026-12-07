@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// backdrops and faction logos need more than a square); `text` glyphs take the
 /// rows below.
 pub const SIZE: u32 = 2048;
-pub const IMAGES: u32 = 6144;
+pub const IMAGES: u32 = 7680;
 pub const HEIGHT: u32 = IMAGES + crate::text::ROWS;
 /// Mapped images the stock control bar draws besides button and portrait art
 /// (`W3DPowerDraw`, `W3DCommandBarGenExpDraw`, overlay states, veterancy overlays,

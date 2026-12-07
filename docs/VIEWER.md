@@ -344,8 +344,8 @@ instead. Evidence: local integration
   difficulty and, once the transitions end, starts the campaign's first mission as a
   single player game (the map's own sides, teams and scripts, map.ini over the
   definitions, `artifacts/campaign.json`); Back returns. Online and Network draw and
-  slide but are disabled. Not ported: the mission intro movies, the single player
-  loading screen's briefing and the Recent Save/Load Game buttons.
+  slide but are disabled. Not ported: the mission movies (TheVideoPlayer) and the
+  Recent Save/Load Game buttons.
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
   a difficulty pushes the challenge menu, which fades in after two frames and plays
@@ -398,6 +398,20 @@ instead. Evidence: local integration
   as a skirmish scenario whose Random choices `lobby::resolve` settles with the seed.
   A scenario the loader cannot prepare (the GLA Stealth general's supply stash grants
   unported temporary stealth) stays in the lobby with `GUI:ErrorStartingGame`.
+- **Load screens** (LoadScreen.cpp, `GameLogic::getLoadScreen`): a started game
+  first shows its load screen, drawn for a frame before the game loads. A skirmish's
+  MultiplayerLoadScreen.wnd has the local general's portrait (the persona's
+  BioPortraitLarge, else the side's large logo), `Features` and name, the side's
+  `LoadScreenMusic`, a row per occupied slot (name, side and team in the house color;
+  no progress bar for AI) and the map preview with each slot's number on its start.
+  Random sides, colors and starts outside the local team stay random
+  (`getApparent*` with MultiplayerSettings' ShowRandom* on). A campaign mission's
+  SinglePlayerLoadScreen.wnd shows the campaign's MissionLoad background; its movie
+  (with ZH's briefing pulled from the mission disk) is not played. A failed start
+  returns to the screen it left. Not ported: ChallengeLoadScreen (a challenge starts
+  without one), a loaded save's load screen and the progress bars' advance.
+  Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
+  `installed_campaign_starts_and_continues`.
 - **Score screen** (ScoreScreen.wnd, skirmish `ScoreScreenInit`): a row per player in
   score order (`std::map` order, with its tie `adder`) with units, buildings and money
   counts, the side's score music, and the career `updateSkirmishBattleHonors`: wins,

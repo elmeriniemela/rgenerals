@@ -62,6 +62,8 @@ pub struct Persona {
     /// ChallengeMenu's repurposed bio windows type out.
     pub bio: [String; 4],
     pub portrait_small: String,
+    /// BioPortraitLarge: MultiplayerLoadScreen's LocalGeneralPortrait.
+    pub portrait_large: String,
     pub defeated_image: String,
     pub victorious_image: String,
     pub defeated: String,
@@ -106,6 +108,7 @@ pub fn personas(catalog: &Catalog) -> Vec<Persona> {
                     "BioBranchString" => p.bio[2] = s,
                     "BioStrategyString" => p.bio[3] = s,
                     "BioPortraitSmall" => p.portrait_small = s,
+                    "BioPortraitLarge" => p.portrait_large = s,
                     "DefeatedImage" => p.defeated_image = s,
                     "VictoriousImage" => p.victorious_image = s,
                     "DefeatedString" => p.defeated = s,

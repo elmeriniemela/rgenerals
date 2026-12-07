@@ -26,6 +26,10 @@ pub struct Faction {
     pub locked: bool,
     /// `MedallionRegular`, `MedallionHilite` and `MedallionSelect` (ChallengeMenu).
     pub medallions: [String; 3],
+    /// `Features` (`getGeneralFeatures`, MultiplayerLoadScreen's LocalGeneralFeatures).
+    pub features: String,
+    /// `LoadScreenMusic`.
+    pub load_music: String,
 }
 impl Faction {
     /// GUIUtil PopulatePlayerTemplateComboBox and populateRandomSideAndColor's
@@ -97,6 +101,8 @@ impl Store {
                     locked: locked.iter().any(|l| l == name),
                     medallions: ["MedallionRegular", "MedallionHilite", "MedallionSelect"]
                         .map(|key| field(&blocks, key)),
+                    features: field(&blocks, "Features"),
+                    load_music: field(&blocks, "LoadScreenMusic"),
                 }
             })
             .collect()
@@ -327,6 +333,8 @@ mod tests {
             tooltip: String::new(),
             locked,
             medallions: Default::default(),
+            features: String::new(),
+            load_music: String::new(),
         }
     }
     fn slot(player: u32, start: Option<u32>, team: Option<i32>) -> Slot {

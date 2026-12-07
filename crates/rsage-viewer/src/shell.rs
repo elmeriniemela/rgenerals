@@ -18,7 +18,7 @@ use rsage_assets::vfs::VirtualFileSystem;
 use rsage_assets::wnd::Window;
 use rsage_scenario::lobby::{Color, Faction, MAX_SLOTS};
 use rsage_scenario::templates::ControlBar;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 /// The raw picture region the selected map's preview is written into.
@@ -34,6 +34,8 @@ const REPLAYS: &str = "ReplayMenu.wnd:";
 const POPUP_REPLAY: &str = "PopupReplay.wnd:";
 const CREDITS: &str = "CreditsMenu.wnd:";
 const CHALLENGE: &str = "ChallengeMenu.wnd:";
+const MP_LOAD: &str = "MultiplayerLoadScreen.wnd:";
+const SP_LOAD: &str = "SinglePlayerLoadScreen.wnd:";
 /// ChallengeMenu's `TELETYPE_SKIP`: bio characters typed a frame.
 const TELETYPE_SKIP: usize = 2;
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
@@ -530,6 +532,20 @@ enum Screen {
     Credits,
     /// ChallengeMenu.wnd.
     Challenge,
+    /// GameLogic::startNewGame's load screen, up until the game starts.
+    Loading,
+}
+/// The load screen (`getLoadScreen`): MultiplayerLoadScreen for a skirmish,
+/// SinglePlayerLoadScreen for a campaign mission. The game starts on the frame after
+/// the screen is first drawn, as the original draws it before loading.
+struct LoadScreen {
+    prefix: &'static str,
+    request: Option<Request>,
+    drawn: bool,
+    /// `winSetEnabledTextColors` of the player rows (house colors).
+    colors: HashMap<String, [[u8; 4]; 2]>,
+    /// The screen and windows a failed start returns to.
+    back: (Screen, Windows),
 }
 /// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -697,6 +713,7 @@ pub struct Shell {
     /// TheChallengeGenerals' personas, the menu, and the chosen persona's
     /// PlayerTemplate (`setCurrentPlayerTemplateNum`) for every mission after.
     personas: Vec<crate::campaign::Persona>,
+    load_screen: Option<LoadScreen>,
     challenge: ChallengeMenu,
     challenge_template: Option<String>,
 }
@@ -751,6 +768,21 @@ impl Shell {
                 persona_art.extend(f.medallions.iter().cloned());
             }
         }
+        // The load screens' portraits, logos and campaign backgrounds.
+        for p in &personas {
+            persona_art.push(p.portrait_large.clone());
+        }
+        persona_art.extend(
+            [
+                "SAFactionLogoLg_US",
+                "SUFactionLogoLg_GLA",
+                "SNFactionLogoLg_China",
+                "MissionLoad_USA",
+                "MissionLoad_GLA",
+                "MissionLoad_China",
+            ]
+            .map(String::from),
+        );
         extra.extend(persona_art.iter().map(String::as_str));
         let blank = vec![0u8; (PREVIEW_SIZE * PREVIEW_SIZE * 4) as usize];
         let art = Art::load_with(
@@ -832,6 +864,7 @@ impl Shell {
             personas,
             challenge: ChallengeMenu::default(),
             challenge_template: None,
+            load_screen: None,
         };
         shell.apply_prefs(&prefs);
         shell.enter_main(true);
@@ -1536,7 +1569,7 @@ impl Shell {
         }
         write_json(&self.dir, PREFS, &self.prefs());
         match self.write_scenario(&map) {
-            Ok(path) => {
+            Ok((path, seed)) => {
                 // reallyDoStart: the slider's FPS limit, none past 60, at least 15.
                 let fps = if self.fps > NO_FPS_LIMIT {
                     1000
@@ -1544,10 +1577,11 @@ impl Shell {
                     self.fps.max(15)
                 };
                 self.launched = Some((map.key.clone(), self.slots));
-                self.requests.push(Request::Start {
+                let request = Request::Start {
                     scenario: path,
                     fps: fps as u32,
-                });
+                };
+                self.enter_multiplayer_load(request, &map, seed);
             }
             Err(error) => eprintln!("Skirmish scenario: {error}"),
         }
@@ -1557,13 +1591,16 @@ impl Shell {
     /// message box.
     pub fn start_failed(&mut self, error: &str) {
         self.launched = None;
+        if let Some(load) = self.load_screen.take() {
+            (self.screen, self.w) = load.back;
+        }
         let mut message = MessageBox::new(&self.bar, false, "GUI:ErrorStartingGame", "", false);
         message.message = error.to_owned();
         self.message = Some((message, Then::Close));
     }
     /// The lobby as a skirmish scenario (GameInfo for GameLogic::startNewGame), the
     /// random choices left for the loader's `lobby::resolve`.
-    fn write_scenario(&self, map: &MapInfo) -> Result<PathBuf, String> {
+    fn write_scenario(&self, map: &MapInfo) -> Result<(PathBuf, u32), String> {
         let players: Vec<rsage_scenario::Slot> = self
             .slots
             .iter()
@@ -1606,18 +1643,13 @@ impl Shell {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec_pretty(&scenario).map_err(|e| e.to_string())?;
         std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        Ok(path)
+        Ok((path, seed))
     }
     /// positionStartSpots/positionStartSpotControls: the map's start buttons at their
     /// map positions (relative to MapWindow; the overlap nudge compares them with the
     /// earlier buttons' screen positions, as the original does).
-    fn start_rects(&self, map_window: &str) -> Vec<Option<[f32; 4]>> {
-        let prefix = if map_window == "WinMapPreview" {
-            SELECT
-        } else {
-            LOBBY
-        };
-        let map = if map_window == "WinMapPreview" {
+    fn start_rects(&self, prefix: &str, map_window: &str) -> Vec<Option<[f32; 4]>> {
+        let map = if prefix == SELECT {
             self.select_map()
         } else {
             self.map_info()
@@ -2121,10 +2153,11 @@ impl Shell {
         if map.is_empty() {
             return;
         }
-        let challenge = self
+        let challenge_game = self
             .campaigns
             .current_campaign()
-            .is_some_and(|c| c.challenge)
+            .is_some_and(|c| c.challenge);
+        let challenge = challenge_game
             .then(|| self.challenge_template.clone())
             .flatten();
         let seed = std::time::SystemTime::now()
@@ -2156,10 +2189,200 @@ impl Shell {
             return;
         }
         self.campaign_game = true;
-        self.requests.push(Request::Start {
+        let request = Request::Start {
             scenario: path,
             fps: 30,
+        };
+        // A challenge's ChallengeLoadScreen is not ported.
+        if challenge_game {
+            self.requests.push(request);
+        } else {
+            self.enter_single_load(request);
+        }
+    }
+    /// The load screen replaces the shell's screen until its request starts the game.
+    fn enter_load_screen(&mut self, prefix: &'static str, request: Request) {
+        let back = (self.screen, std::mem::take(&mut self.w));
+        self.screen = Screen::Loading;
+        self.dropped = None;
+        self.load_screen = Some(LoadScreen {
+            prefix,
+            request: Some(request),
+            drawn: false,
+            colors: HashMap::new(),
+            back,
         });
+    }
+    /// MultiPlayerLoadScreen::init over the lobby: the local general's portrait
+    /// (its persona's BioPortraitLarge, else the faction's large logo), Features and
+    /// name, the side's LoadScreenMusic, one row per occupied slot in slot order
+    /// (name, side and team in the apparent house color; AI rows without a progress
+    /// bar) and the map preview with each slot's number on its apparent start. A
+    /// random side, color or start shows as such outside the local player's team
+    /// (MultiplayerSettings' ShowRandom* are on).
+    fn enter_multiplayer_load(&mut self, request: Request, map: &MapInfo, seed: u32) {
+        let slots: Vec<(usize, LobbySlot)> = self
+            .slots
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, s)| s.occupied())
+            .collect();
+        let lobby: Vec<rsage_scenario::Slot> = slots
+            .iter()
+            .map(|&(i, s)| rsage_scenario::Slot {
+                player: i as u32 + 1,
+                name: None,
+                template: (s.template >= 0)
+                    .then(|| self.factions[s.template as usize].name.clone()),
+                start: (s.start >= 0).then(|| s.start as u32 + 1),
+                color: (s.color >= 0).then_some(s.color as usize),
+                ai: s.ai(),
+                difficulty: s.difficulty(),
+                team: (s.team >= 0).then_some(s.team),
+            })
+            .collect();
+        let starts: Vec<Option<[f32; 2]>> = map.starts.iter().map(|&p| Some(p)).collect();
+        let seats = rsage_scenario::lobby::resolve(
+            &lobby,
+            &self.factions,
+            self.colors.len(),
+            &starts,
+            seed,
+        )
+        .unwrap_or_default();
+        self.enter_load_screen(MP_LOAD, request);
+        let label = |key: &str| bar_label(&self.bar, key).to_owned();
+        let seat = |i: usize| seats.iter().find(|s| s.player == i as u32 + 1);
+        let local_team = self.slots[0].team;
+        let ally = |i: usize| i == 0 || (local_team >= 0 && self.slots[i].team == local_team);
+        // The local general.
+        let local = seat(0).map(|s| s.template.clone()).unwrap_or_default();
+        let faction = self.factions.iter().find(|f| f.name == local).cloned();
+        let persona = self.personas.iter().find(|p| p.template == local).cloned();
+        let (portrait, name) = match &persona {
+            Some(p) => (p.portrait_large.clone(), label(&p.bio[0])),
+            None => (
+                match local.as_str() {
+                    "FactionAmerica" => "SAFactionLogoLg_US",
+                    "FactionGLA" => "SUFactionLogoLg_GLA",
+                    _ => "SNFactionLogoLg_China",
+                }
+                .to_owned(),
+                faction
+                    .as_ref()
+                    .map(|f| label(&f.display))
+                    .unwrap_or_default(),
+            ),
+        };
+        let mut w = Windows::default();
+        w.images
+            .insert(format!("{MP_LOAD}LocalGeneralPortrait"), portrait);
+        let features = faction
+            .as_ref()
+            .map(|f| f.features.clone())
+            .filter(|f| !f.is_empty())
+            .unwrap_or_else(|| "GUI:PlayerObserver".into());
+        w.text
+            .insert(format!("{MP_LOAD}LocalGeneralFeatures"), label(&features));
+        w.text.insert(format!("{MP_LOAD}LocalGeneralName"), name);
+        if let Some(music) = faction.map(|f| f.load_music).filter(|m| !m.is_empty()) {
+            self.requests.push(Request::Silence);
+            self.requests.push(Request::Music(music));
+        }
+        let mut colors = HashMap::new();
+        for (row, &(i, slot)) in slots.iter().enumerate() {
+            let seat = seat(i);
+            let color = match (ally(i), seat) {
+                (true, Some(s)) => Some(s.color),
+                _ => usize::try_from(slot.color).ok(),
+            };
+            // MultiplayerSettings::getColor of PLAYERTEMPLATE_RANDOM is white.
+            let rgb = color
+                .and_then(|c| self.colors.get(c))
+                .map_or([255; 3], |c| c.rgb.map(|v| v.clamp(0, 255) as u8));
+            let house = [rgb[0], rgb[1], rgb[2], 255];
+            let name = if i == 0 {
+                self.name.clone()
+            } else {
+                label(match slot.state {
+                    SlotState::EasyAi => "GUI:EasyAI",
+                    SlotState::HardAi => "GUI:HardAI",
+                    _ => "GUI:MediumAI",
+                })
+            };
+            let side = if slot.template < 0 && !ally(i) {
+                label("GUI:Random")
+            } else {
+                seat.and_then(|s| self.factions.iter().find(|f| f.name == s.template))
+                    .map_or_else(|| label("GUI:Random"), |f| label(&f.display))
+            };
+            let team = label(&format!("Team:{}", slot.team + 1));
+            for (window, text) in [
+                (format!("{MP_LOAD}StaticTextPlayer{row}"), name),
+                (format!("{MP_LOAD}StaticTextSide{row}"), side),
+                (format!("{MP_LOAD}StaticTextTeam{row}"), team),
+            ] {
+                let border =
+                    bar_window(&self.bar, &window).map_or([0, 0, 0, 255], |w| w.text_colors[1]);
+                colors.insert(window.clone(), [house, border]);
+                w.text.insert(window, text);
+            }
+            if slot.ai() {
+                w.hide(&format!("{MP_LOAD}ProgressLoad{row}"), true);
+            }
+            // updateMapStartSpots(onLoadScreen): the apparent start's number.
+            let start = match (ally(i), seat) {
+                (true, Some(s)) => s.start as i32 - 1,
+                _ => slot.start,
+            };
+            if start >= 0 && (start as usize) < map.players {
+                w.text.insert(
+                    format!("{MP_LOAD}ButtonMapStartPosition{start}"),
+                    label(&format!("NUMBER:{}", i + 1)),
+                );
+            }
+        }
+        for row in slots.len()..MAX_SLOTS {
+            for name in [
+                "ProgressLoad",
+                "StaticTextPlayer",
+                "StaticTextSide",
+                "StaticTextTeam",
+            ] {
+                w.hide(&format!("{MP_LOAD}{name}{row}"), true);
+            }
+        }
+        for i in 0..MAX_SLOTS {
+            w.text
+                .entry(format!("{MP_LOAD}ButtonMapStartPosition{i}"))
+                .or_default();
+        }
+        self.w = w;
+        if let Some(load) = &mut self.load_screen {
+            load.colors = colors;
+        }
+    }
+    /// SinglePlayerLoadScreen::init without its mission movie (TheVideoPlayer is not
+    /// ported): the campaign's MissionLoad background and the bar at its start; the
+    /// percent, objectives, location and unit texts stay hidden.
+    fn enter_single_load(&mut self, request: Request) {
+        let background = match self.campaigns.current_campaign().map(|c| c.name.as_str()) {
+            Some("usa") => Some("MissionLoad_USA"),
+            Some("gla") => Some("MissionLoad_GLA"),
+            Some("china") => Some("MissionLoad_China"),
+            _ => None,
+        };
+        self.enter_load_screen(SP_LOAD, request);
+        if let Some(image) = background {
+            self.w.images.insert(
+                format!("{SP_LOAD}ParentSinglePlayerLoadScreen"),
+                image.to_owned(),
+            );
+        }
+        for name in ["Percent", "ObjectivesWin", "StaticTextCameoText3"] {
+            self.hide(&format!("{SP_LOAD}{name}"), true);
+        }
     }
     fn replay_dir(&self) -> PathBuf {
         self.dir.join("Replays")
@@ -2466,9 +2689,13 @@ impl Shell {
     /// MainMenuInit's `showShellMap(TRUE)`: every screen but the score screen, which
     /// shows over its own BlankWindow while the finished game is cleared.
     pub fn shows_shell_map(&self) -> bool {
-        !matches!(self.screen, Screen::Score | Screen::Credits)
+        !matches!(
+            self.screen,
+            Screen::Score | Screen::Credits | Screen::Loading
+        )
     }
     pub fn show_score(&mut self, result: GameResult) {
+        self.load_screen = None;
         self.screen = Screen::Score;
         self.w = Windows::default();
         self.message = None;
@@ -2836,6 +3063,16 @@ impl Shell {
             self.credit -= FRAME;
             self.update();
         }
+        // The load screen's game starts once a frame has drawn it.
+        if let Some(load) = &mut self.load_screen
+            && load.request.is_some()
+        {
+            if load.drawn {
+                self.requests.extend(load.request.take());
+            } else {
+                load.drawn = true;
+            }
+        }
     }
     fn update(&mut self) {
         self.frame += 1;
@@ -2846,6 +3083,7 @@ impl Shell {
             Screen::SaveLoad | Screen::Replays => self.menu_update(),
             Screen::Credits => self.credits_update(),
             Screen::Challenge => self.challenge_update(),
+            Screen::Loading => {}
             Screen::Score => {
                 // PopupReplayUpdate: "Replay Saved" closes the popup after a second.
                 if let Some(at) = self.replay_popup.as_ref().and_then(|p| p.saved_at)
@@ -2875,6 +3113,11 @@ impl Shell {
         }
         match self.screen {
             Screen::Main => self.layout(&mut c, &skin, MAIN),
+            Screen::Loading => {
+                if let Some(load) = &self.load_screen {
+                    self.layout(&mut c, &skin, load.prefix);
+                }
+            }
             Screen::Lobby => {
                 self.layout(&mut c, &skin, LOBBY);
                 if self.select {
@@ -2971,7 +3214,7 @@ impl Shell {
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
             Screen::Challenge => &[CHALLENGE],
-            Screen::SaveLoad | Screen::Credits => &[],
+            Screen::SaveLoad | Screen::Credits | Screen::Loading => &[],
         };
         for &prefix in prefixes {
             let place = |short: &str, w: &Window| {
@@ -3103,7 +3346,7 @@ impl Shell {
                 }
                 if short.starts_with("ButtonMapStartPosition") {
                     let i = digit?;
-                    let rects = self.start_rects("MapWindow");
+                    let rects = self.start_rects(LOBBY, "MapWindow");
                     look.rect = Some(rects.get(i).copied().flatten()?);
                     // updateMapStartSpots: the slot number on its start.
                     look.text = Some(
@@ -3145,7 +3388,7 @@ impl Shell {
                 if short.starts_with("ButtonMapStartPosition") {
                     let i = short.chars().last()?.to_digit(10)? as usize;
                     look.rect = Some(
-                        self.start_rects("WinMapPreview")
+                        self.start_rects(SELECT, "WinMapPreview")
                             .get(i)
                             .copied()
                             .flatten()?,
@@ -3181,6 +3424,17 @@ impl Shell {
                 }
             }
             CHALLENGE => self.challenge_look(short, w, &mut look),
+            MP_LOAD | SP_LOAD => {
+                let load = self.load_screen.as_ref()?;
+                look.colors = load.colors.get(&w.name).copied();
+                if let Some(i) = short
+                    .strip_prefix("ButtonMapStartPosition")
+                    .and_then(|d| d.parse::<usize>().ok())
+                {
+                    let rects = self.start_rects(MP_LOAD, "WinMapPreview");
+                    look.rect = Some(rects.get(i).copied().flatten()?);
+                }
+            }
             POPUP_REPLAY => {
                 let popup = self.replay_popup.as_ref()?;
                 if short == "PopupReplaySaved" {
@@ -3256,6 +3510,14 @@ impl Shell {
             }
             (LOBBY, "MapWindow") | (SELECT, "WinMapPreview") => {
                 self.map_preview(c, skin, at);
+                true
+            }
+            (MP_LOAD, "WinMapPreview") => {
+                // getMapPreviewImage as the window's image, else its plain draw.
+                match skin.art(PREVIEW).filter(|_| self.preview_found) {
+                    Some(r) => c.image(at, r.uv, [1.0; 3]),
+                    None => scene::draw_window(c, skin, w, look),
+                }
                 true
             }
             (LOBBY, "ListboxInfo") => {
@@ -3708,7 +3970,7 @@ impl Shell {
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
             Screen::Challenge => &[CHALLENGE],
-            Screen::SaveLoad | Screen::Credits => &[],
+            Screen::SaveLoad | Screen::Credits | Screen::Loading => &[],
         };
         for &prefix in prefixes {
             for (i, w) in self.bar.windows.iter().enumerate().rev() {
@@ -4210,7 +4472,7 @@ impl Shell {
             Screen::Credits => self.leave_credits(),
             // ChallengeMenuInput's KEY_ESC presses Back.
             Screen::Challenge => self.leave_challenge(),
-            Screen::Main | Screen::SaveLoad => {}
+            Screen::Main | Screen::SaveLoad | Screen::Loading => {}
         }
     }
 }
@@ -4711,6 +4973,12 @@ mod tests {
         });
         assert_eq!(shell.campaigns.current_map(), "maps/md_usa02/md_usa02.map");
         click(&mut shell, &format!("{SCORE}ButtonContinue"));
+        // SinglePlayerLoadScreen with the USA background, then the next mission.
+        assert_eq!(
+            shell.w.images[&format!("{SP_LOAD}ParentSinglePlayerLoadScreen")],
+            "MissionLoad_USA"
+        );
+        run(&mut shell, 1);
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no next mission");
         };
@@ -4729,6 +4997,7 @@ mod tests {
         assert_eq!((state.campaign.as_str(), state.rank_points), ("usa", 300));
         let mut fresh = Shell::load(vfs, dir.clone()).unwrap();
         fresh.resume_campaign(&state, true);
+        run(&mut fresh, 1);
         let Some(Request::Start { scenario, .. }) = fresh.requests.last().cloned() else {
             panic!("no mission save start");
         };
@@ -4900,7 +5169,7 @@ mod tests {
         );
         let start = shell.slots[0].start;
         if start >= 0 {
-            let rects = shell.start_rects("MapWindow");
+            let rects = shell.start_rects(LOBBY, "MapWindow");
             let [x, y, w, h] = rects[start as usize].unwrap();
             shell.mouse_move([x + w / 2.0, y + h / 2.0]);
             assert!(shell.tooltip().unwrap().text.contains('1'));
@@ -4993,6 +5262,45 @@ mod tests {
         }
         shell.draw();
         click(&mut shell, &format!("{LOBBY}ButtonStart"));
+        // MultiPlayerLoadScreen: the local American general's logo, name and
+        // features, both rows, and the load music; the game starts the frame after.
+        assert_eq!(shell.screen, Screen::Loading);
+        assert!(
+            !shell
+                .requests
+                .iter()
+                .any(|r| matches!(r, Request::Start { .. }))
+        );
+        assert!(shell.requests.contains(&Request::Music("Load_USA".into())));
+        assert_eq!(
+            shell.w.images[&format!("{MP_LOAD}LocalGeneralPortrait")],
+            "SAFactionLogoLg_US"
+        );
+        let america = &shell.factions[usa.unwrap()];
+        assert_eq!(
+            shell.w.text[&format!("{MP_LOAD}LocalGeneralFeatures")],
+            bar_label(&shell.bar, &america.features)
+        );
+        assert_eq!(
+            shell.w.text[&format!("{MP_LOAD}StaticTextPlayer0")],
+            shell.name
+        );
+        assert_eq!(
+            shell.w.text[&format!("{MP_LOAD}StaticTextPlayer1")],
+            bar_label(&shell.bar, "GUI:MediumAI")
+        );
+        assert!(shell.w.hidden[&format!("{MP_LOAD}ProgressLoad1")]);
+        assert!(shell.w.hidden[&format!("{MP_LOAD}StaticTextPlayer2")]);
+        shell.draw();
+        shell.advance(FRAME);
+        assert!(
+            shell
+                .requests
+                .iter()
+                .all(|r| !matches!(r, Request::Start { .. }))
+        );
+        shell.draw();
+        shell.advance(FRAME);
         let Some(Request::Start { scenario, fps }) = shell
             .requests
             .iter()
@@ -5011,6 +5319,7 @@ mod tests {
         assert!(prepared.seats[1].ai && !prepared.seats[0].ai);
         assert_ne!(prepared.seats[0].start, prepared.seats[1].start);
         shell.start_failed("unported");
+        assert_eq!(shell.screen, Screen::Lobby);
         assert_eq!(
             shell.message.as_ref().map(|(m, _)| m.message.as_str()),
             Some("unported")
