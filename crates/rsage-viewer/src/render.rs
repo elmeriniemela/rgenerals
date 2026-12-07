@@ -35,8 +35,9 @@ pub struct Canvas {
     pub fade: Option<(rsage_sim::scripts::FadeKind, f32)>,
     /// The tactical view's filter this frame, if on.
     pub view_filter: Option<crate::cinematic::ViewFilter>,
-    /// A movie frame (`drawVideoBuffer`), drawn after the first `after` vertices.
-    pub video: Option<VideoDraw>,
+    /// Movie frames (`drawVideoBuffer`), each drawn after the first `after` vertices,
+    /// in ascending `after`.
+    pub videos: Vec<VideoDraw>,
 }
 /// A movie's current frame stretched over a rectangle of the logical canvas.
 pub struct VideoDraw {
@@ -310,7 +311,8 @@ pub struct Renderer {
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
     /// The last movie frame uploaded: its serial, texture and bind group.
-    video: Option<(u64, wgpu::Texture, wgpu::BindGroup)>,
+    /// A texture per video slot, rewritten when its frame's serial changes.
+    videos: Vec<(u64, wgpu::Texture, wgpu::BindGroup)>,
     terrain: Option<crate::terrain::Gpu>,
     /// GPU frame time from timestamp queries, where the device supports them.
     timer: Option<GpuTimer>,
@@ -552,7 +554,7 @@ impl Renderer {
             blur,
             filter_target: None,
             hud_texture,
-            video: None,
+            videos: Vec::new(),
             timer,
             adapter: adapter.get_info().name,
             capture: false,
@@ -908,18 +910,21 @@ impl Renderer {
                 pass.draw(0..quad.vertices.len() as u32, 0..1);
             }
         }
-        let video = canvas.video.as_ref().map(|v| {
+        self.videos.truncate(canvas.videos.len());
+        let mut videos = Vec::new();
+        for (slot, v) in canvas.videos.iter().enumerate() {
             let f = &v.frame;
-            let fresh = self.video.as_ref().is_none_or(|(serial, texture, _)| {
-                *serial != f.serial || texture.width() != f.width || texture.height() != f.height
+            let current = self.videos.get(slot).is_some_and(|(serial, texture, _)| {
+                *serial == f.serial && texture.width() == f.width && texture.height() == f.height
             });
-            if fresh {
+            if !current {
                 let reuse = self
-                    .video
-                    .take()
-                    .filter(|(_, t, _)| t.width() == f.width && t.height() == f.height);
+                    .videos
+                    .get(slot)
+                    .filter(|(_, t, _)| t.width() == f.width && t.height() == f.height)
+                    .map(|(_, t, g)| (t.clone(), g.clone()));
                 let (texture, group) = match reuse {
-                    Some((_, texture, group)) => {
+                    Some((texture, group)) => {
                         write_rgba(&self.queue, &texture, &f.rgba);
                         (texture, group)
                     }
@@ -931,7 +936,11 @@ impl Renderer {
                         &f.rgba,
                     ),
                 };
-                self.video = Some((f.serial, texture, group));
+                let entry = (f.serial, texture, group);
+                match self.videos.get_mut(slot) {
+                    Some(old) => *old = entry,
+                    None => self.videos.push(entry),
+                }
             }
             let mut quad = Canvas::default();
             quad.quad(v.rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4], false);
@@ -942,9 +951,9 @@ impl Renderer {
                     contents: bytemuck::cast_slice(&quad.vertices),
                     usage: wgpu::BufferUsages::VERTEX,
                 });
-            (v.after.min(canvas.vertices.len()) as u32, buffer)
-        });
-        if !canvas.vertices.is_empty() || video.is_some() {
+            videos.push((v.after.min(canvas.vertices.len()) as u32, buffer));
+        }
+        if !canvas.vertices.is_empty() || !videos.is_empty() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("viewer"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -960,21 +969,23 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             let count = canvas.vertices.len() as u32;
-            let after = video.as_ref().map_or(count, |(after, _)| *after);
-            if after > 0 {
-                pass.set_bind_group(0, &self.hud_images, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..after, 0..1);
-            }
-            if let (Some((_, quad)), Some((_, _, group))) = (&video, &self.video) {
+            let mut drawn = 0;
+            for ((after, quad), (_, _, group)) in videos.iter().zip(&self.videos) {
+                let after = (*after).max(drawn);
+                if after > drawn {
+                    pass.set_bind_group(0, &self.hud_images, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(drawn..after, 0..1);
+                    drawn = after;
+                }
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, quad.slice(..));
                 pass.draw(0..6, 0..1);
             }
-            if after < count {
+            if drawn < count {
                 pass.set_bind_group(0, &self.hud_images, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(after..count, 0..1);
+                pass.draw(drawn..count, 0..1);
             }
         }
         if let (Some(timer), true) = (&self.timer, timed) {

@@ -124,6 +124,11 @@ impl Stream {
     pub fn frame_count(&self) -> usize {
         self.movie.frames()
     }
+    /// Seconds per frame.
+    pub fn frame_period(&self) -> f32 {
+        let (num, den) = self.movie.fps;
+        den as f32 / num as f32
+    }
     pub fn frame_index(&self) -> usize {
         self.index
     }

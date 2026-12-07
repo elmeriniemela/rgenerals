@@ -76,6 +76,10 @@ pub struct Persona {
     /// TauntSound1-3 (`getRandomTauntSound`).
     pub taunts: [String; 3],
     pub campaign: String,
+    /// PortraitMovieLeftName, PortraitMovieRightName and NameSound: ChallengeLoadScreen's
+    /// portrait movies and announcer line.
+    pub portrait_movies: [String; 2],
+    pub name_sound: String,
 }
 /// `NUM_GENERALS`.
 pub const GENERALS: usize = 12;
@@ -124,6 +128,9 @@ pub fn personas(catalog: &Catalog) -> Vec<Persona> {
                     "WinSound" => p.win_sound = s,
                     "LossSound" => p.loss_sound = s,
                     "Campaign" => p.campaign = s,
+                    "PortraitMovieLeftName" => p.portrait_movies[0] = s,
+                    "PortraitMovieRightName" => p.portrait_movies[1] = s,
+                    "NameSound" => p.name_sound = s,
                     _ => {}
                 }
             }

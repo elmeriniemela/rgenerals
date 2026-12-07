@@ -354,7 +354,8 @@ instead. Evidence: local integration
   the intro (`GameClient::update`): EALogoMovie, holding its last frame with
   GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
   (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell. Not
-  ported: Bink's alpha plane, RDFT audio and revisions other than `i`.
+  ported: Bink's alpha plane, RDFT audio and revisions other than `i`, and the load
+  screens' LoadScreenAmbient loop.
 - **Main menu** (MainMenu.wnd, `MainMenuInit`/`MainMenuUpdate`): the first run waits
   for a key or a mouse move before fading in; Single Player, Multiplayer and Load/Replay
   slide their sub-menus in and out, Skirmish's hover shows its faction logo, Options
@@ -432,14 +433,21 @@ instead. Evidence: local integration
   skippable; the percent steps every thirtieth of the movie (`FRAME_FUDGE_ADD`,
   starting at 0 and reaching 23 at the end) and the game starts once the movie's
   last frame shows. A failed start
-  returns to the screen it left. A challenge's ChallengeLoadScreen.wnd shows
-  `activatePiecesMinSpec`'s end state: the player's general (the campaign's persona)
-  and the mission's opponent with portraits, names, ranks and strategies, the reticle
-  and versus backdrop, then the opponent's random TauntSound; its movies (the
-  mission's and VSSmall) are not played. Not ported: a loaded save's load screen and
-  the multiplayer and challenge progress bars' advance.
+  returns to the screen it left. A challenge's ChallengeLoadScreen.wnd plays the
+  mission's IntroMovie (GeneralsChallengeBackground) with its sound, stepping the bar
+  the same way, while `activatePieces` reveals the player's general (the campaign's
+  persona) and the mission's opponent by movie frame: titles at 20, the bio texts
+  typed a character every other frame from 24, the PortraitMovieLeft/RightName
+  movies and the player's NameSound at 35, the reticle at 63 and 74, the versus
+  backdrop at 80, VSSmall and Taunts_GCAnnouncer12 at 98 and the opponent's NameSound
+  at 140. Window movies (WindowVideoManager, WINDOW_PLAY_MOVIE_SHOW_LAST_FRAME) keep
+  their last frame, as does the background, and the opponent's random TauntSound
+  plays as the game starts. Without the movie it shows `activatePiecesMinSpec`'s end
+  state with the large portraits. Not ported: a loaded save's load screen and
+  the progress bars' advance with the map load (`LoadScreen::update`).
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
-  `installed_campaign_starts_and_continues`.
+  `installed_campaign_starts_and_continues`,
+  `installed_challenge_picks_a_general_and_plays_the_ladder`.
 - **Score screen** (ScoreScreen.wnd, skirmish `ScoreScreenInit`): a row per player in
   score order (`std::map` order, with its tie `adder`) with units, buildings and money
   counts, the side's score music, and the career `updateSkirmishBattleHonors`: wins,

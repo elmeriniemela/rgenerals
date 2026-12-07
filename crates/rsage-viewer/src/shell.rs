@@ -564,13 +564,31 @@ struct Intro {
     elapsed: f32,
     copyright: Option<f32>,
 }
-/// SinglePlayerLoadScreen::init's mission movie: `shiftedPercent` and the frames
-/// already counted for the progress bar.
+/// SinglePlayerLoadScreen::init's and ChallengeLoadScreen::init's mission movie:
+/// `shiftedPercent` and the frames already counted for the progress bar.
 struct Briefing {
     stream: crate::movie::Stream,
     shifted: i32,
     counted: usize,
+    /// The loop has reached the second last frame; a challenge keeps its last frame.
+    done: bool,
 }
+/// ChallengeLoadScreen's generals: the player's (the campaign's persona) and the
+/// mission's opponent.
+struct Generals {
+    player: crate::campaign::Persona,
+    opponent: crate::campaign::Persona,
+}
+/// ChallengeLoadScreen's `activatePieces` frames.
+const FRAME_TITLES_START: usize = 20;
+const FRAME_TELETYPE_START: usize = 24;
+const FRAME_PORTRAITS_START: usize = 35;
+const FRAME_OUTER_CIRCLE_ALPHA_SHOW: usize = 63;
+const FRAME_INNER_CIRCLE_ALPHA_SHOW: usize = 74;
+const FRAME_INNER_BACKDROP_ALPHA_SHOW: usize = 80;
+const FRAME_VS_ANIM_START: usize = 98;
+const FRAME_RIGHT_VOICE: usize = 140;
+const TELETYPE_UPDATE_FREQ: usize = 2;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum MovieUse {
     Sizzle,
@@ -752,6 +770,11 @@ pub struct Shell {
     intro: Option<Intro>,
     pending_movie: Option<(String, MovieUse)>,
     briefing: Option<Briefing>,
+    generals: Option<Box<Generals>>,
+    /// WindowVideoManager: movies playing in windows (WINDOW_PLAY_MOVIE_SHOW_LAST_FRAME),
+    /// and those asked for until the host opens them.
+    window_movies: Vec<(String, crate::movie::Stream)>,
+    pending_windows: Vec<(String, String)>,
     pub movie_audio: Option<crate::mixer::Pcm>,
     challenge: ChallengeMenu,
     challenge_template: Option<String>,
@@ -908,6 +931,9 @@ impl Shell {
             intro: None,
             pending_movie: None,
             briefing: None,
+            generals: None,
+            window_movies: Vec::new(),
+            pending_windows: Vec::new(),
             movie_audio: None,
         };
         shell.apply_prefs(&prefs);
@@ -2259,6 +2285,9 @@ impl Shell {
         let back = (self.screen, std::mem::take(&mut self.w));
         self.screen = Screen::Loading;
         self.dropped = None;
+        self.generals = None;
+        self.window_movies.clear();
+        self.pending_windows.clear();
         self.load_screen = Some(LoadScreen {
             prefix,
             request: Some(request),
@@ -2418,11 +2447,10 @@ impl Shell {
             load.colors = colors;
         }
     }
-    /// ChallengeLoadScreen::init's min-spec end state (activatePiecesMinSpec)
-    /// without its mission and VS movies: the player's general (the campaign's
-    /// persona) on the left and the mission's opponent (`GeneralName`) on the right,
-    /// each with portrait, big name, name, rank and strategy, the reticle and
-    /// versus backdrop, then the opponent's random TauntSound.
+    /// ChallengeLoadScreen::init: the player's general (the campaign's persona) on
+    /// the left and the mission's opponent (`GeneralName`) on the right, revealed by
+    /// `activatePieces` as the mission's IntroMovie plays (`advance_briefing`); without
+    /// the movie, `activatePiecesMinSpec`'s end state.
     fn enter_challenge_load(&mut self, request: Request) {
         let campaign = self
             .campaigns
@@ -2443,20 +2471,43 @@ impl Shell {
             .find(|p| p.bio[0].eq_ignore_ascii_case(&general))
             .cloned();
         self.enter_load_screen(CHALLENGE_LOAD, request);
-        for (side, persona) in [("Left", player), ("Right", opponent.clone())] {
-            let Some(p) = persona else { continue };
-            let entries = [
+        let (Some(player), Some(opponent)) = (player, opponent) else {
+            return;
+        };
+        self.generals = Some(Box::new(Generals { player, opponent }));
+        let movie = self.campaigns.current_mission().map(|m| m.movie.clone());
+        match movie.filter(|l| !l.is_empty()) {
+            Some(label) => self.pending_movie = Some((label, MovieUse::Briefing)),
+            None => self.challenge_min_spec(),
+        }
+    }
+    /// The bio texts of both generals: `(window, label)` per side.
+    fn challenge_entries_of(g: &Generals) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (side, p) in [("Left", &g.player), ("Right", &g.opponent)] {
+            for (name, label) in [
                 ("BigNameEntry", &p.bio[0]),
                 ("BioNameEntry", &p.bio[0]),
                 ("BioBirthplaceEntry", &p.bio[1]),
                 ("BioStrategyEntry", &p.bio[3]),
-            ];
-            for (name, label) in entries {
-                let window = format!("{CHALLENGE_LOAD}{name}{side}");
-                let text = bar_label(&self.bar, label).to_owned();
-                self.w.text.insert(window.clone(), text);
-                self.hide(&window, false);
+            ] {
+                out.push((format!("{CHALLENGE_LOAD}{name}{side}"), label.clone()));
             }
+        }
+        out
+    }
+    /// `activatePiecesMinSpec`: everything at once with the large portraits, the VS
+    /// movie, then the opponent's taunt.
+    fn challenge_min_spec(&mut self) {
+        let Some(g) = self.generals.take() else {
+            return;
+        };
+        for (window, label) in Self::challenge_entries_of(&g) {
+            let text = bar_label(&self.bar, &label).to_owned();
+            self.w.text.insert(window.clone(), text);
+            self.hide(&window, false);
+        }
+        for (side, p) in [("Left", &g.player), ("Right", &g.opponent)] {
             for name in ["BioName", "BioBirthplace", "BioStrategy", "Portrait"] {
                 self.hide(&format!("{CHALLENGE_LOAD}{name}{side}"), false);
             }
@@ -2465,20 +2516,88 @@ impl Shell {
                 p.portrait_large.clone(),
             );
         }
-        for name in ["CircleAlphaOuter", "CircleAlphaInner", "VersusBackdrop"] {
+        for name in [
+            "CircleAlphaOuter",
+            "CircleAlphaInner",
+            "VersusBackdrop",
+            "OverlayVs",
+        ] {
             self.hide(&format!("{CHALLENGE_LOAD}{name}"), false);
         }
-        // rand() % 3 with the host's clock.
-        if let Some(p) = opponent {
-            let i = (std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos())
-                % 3) as usize;
-            let taunt = p.taunts[i].clone();
-            if !taunt.is_empty() {
-                self.sound(&taunt);
+        self.pending_windows
+            .push((format!("{CHALLENGE_LOAD}OverlayVs"), "VSSmall".into()));
+        self.generals = Some(g);
+        self.challenge_taunt();
+    }
+    /// The end of ChallengeLoadScreen::init: the opponent's random TauntSound
+    /// (`rand() % 3`, here from the host's clock).
+    fn challenge_taunt(&mut self) {
+        let Some(g) = self.generals.take() else {
+            return;
+        };
+        let i = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos())
+            % 3) as usize;
+        let taunt = &g.opponent.taunts[i];
+        if !taunt.is_empty() {
+            self.sound(taunt);
+        }
+    }
+    /// `activatePieces` for one movie frame.
+    fn activate_pieces(&mut self, frame: usize) {
+        let Some(g) = self.generals.take() else {
+            return;
+        };
+        let load = |name: &str| format!("{CHALLENGE_LOAD}{name}");
+        match frame {
+            FRAME_TITLES_START => {
+                for side in ["Left", "Right"] {
+                    for name in ["BioName", "BioBirthplace", "BioStrategy"] {
+                        self.hide(&load(&format!("{name}{side}")), false);
+                    }
+                }
+            }
+            FRAME_TELETYPE_START => {
+                for (window, _) in Self::challenge_entries_of(&g) {
+                    self.w.text.insert(window.clone(), String::new());
+                    self.hide(&window, false);
+                }
+            }
+            FRAME_PORTRAITS_START => {
+                for (side, movie) in [
+                    ("Left", &g.player.portrait_movies[0]),
+                    ("Right", &g.opponent.portrait_movies[1]),
+                ] {
+                    let window = load(&format!("PortraitMovie{side}"));
+                    self.pending_windows.push((window.clone(), movie.clone()));
+                    self.hide(&window, false);
+                }
+                self.sound(&g.player.name_sound);
+            }
+            FRAME_OUTER_CIRCLE_ALPHA_SHOW => self.hide(&load("CircleAlphaOuter"), false),
+            FRAME_INNER_CIRCLE_ALPHA_SHOW => self.hide(&load("CircleAlphaInner"), false),
+            FRAME_INNER_BACKDROP_ALPHA_SHOW => self.hide(&load("VersusBackdrop"), false),
+            FRAME_VS_ANIM_START => {
+                self.hide(&load("VersusBackdrop"), false);
+                self.hide(&load("OverlayVs"), false);
+                self.pending_windows
+                    .push((load("OverlayVs"), "VSSmall".into()));
+                // "Versus".
+                self.sound("Taunts_GCAnnouncer12");
+            }
+            FRAME_RIGHT_VOICE => self.sound(&g.opponent.name_sound),
+            _ => {}
+        }
+        // The teletype readout: a character more of each text every other frame.
+        if frame > FRAME_TELETYPE_START && frame.is_multiple_of(TELETYPE_UPDATE_FREQ) {
+            let shown = (frame - FRAME_TELETYPE_START) / TELETYPE_UPDATE_FREQ;
+            for (window, label) in Self::challenge_entries_of(&g) {
+                let text: String = bar_label(&self.bar, &label).chars().take(shown).collect();
+                self.w.text.insert(window, text);
             }
         }
+        self.generals = Some(g);
     }
     /// SinglePlayerLoadScreen::init: the campaign's MissionLoad background and the bar
     /// at its start, the mission's IntroMovie over them with the percent while it
@@ -3195,7 +3314,7 @@ impl Shell {
         }
         // The load screen's game starts once a frame has drawn it and its movie
         // has played.
-        let movie = self.briefing.is_some() || self.pending_movie.is_some();
+        let movie = self.briefing.as_ref().is_some_and(|b| !b.done) || self.pending_movie.is_some();
         if let Some(load) = &mut self.load_screen
             && load.request.is_some()
             && !movie
@@ -3234,6 +3353,13 @@ impl Shell {
     }
     /// Opens the movie a screen asked for (the host calls this each frame).
     pub fn load_movies(&mut self, vfs: &VirtualFileSystem) {
+        // WindowVideoManager::playMovie replaces the window's movie.
+        for (window, label) in std::mem::take(&mut self.pending_windows) {
+            self.window_movies.retain(|(w, _)| *w != window);
+            if let Some(stream) = self.videos.open(vfs, &label) {
+                self.window_movies.push((window, stream));
+            }
+        }
         let Some((label, use_)) = self.pending_movie.take() else {
             return;
         };
@@ -3248,14 +3374,17 @@ impl Shell {
                 });
             }
             (MovieUse::Briefing, Some(stream)) => {
-                self.hide(&format!("{SP_LOAD}Percent"), false);
+                if self.generals.is_none() {
+                    self.hide(&format!("{SP_LOAD}Percent"), false);
+                }
                 self.briefing = Some(Briefing {
                     stream,
                     shifted: -FRAME_FUDGE_ADD + 1,
                     counted: 0,
+                    done: false,
                 });
             }
-            (MovieUse::Briefing, None) => {}
+            (MovieUse::Briefing, None) => self.challenge_min_spec(),
         }
     }
     /// `Display::update` for the intro: the logo's last frame shows GUI:EACopyright
@@ -3281,18 +3410,25 @@ impl Shell {
             }
         }
     }
-    /// SinglePlayerLoadScreen::init's movie loop: each frame after the first advances
-    /// the bar every frameCount / FRAME_FUDGE_ADD frames (`shiftedPercent`, shown
-    /// as `(shiftedPercent + FRAME_FUDGE_ADD) / 1.3`), until the second last frame;
-    /// then the percent hides and the background shows through.
+    /// The load screens' movie loop: each frame after the first advances the bar
+    /// every frameCount / FRAME_FUDGE_ADD frames (`shiftedPercent`, shown as
+    /// `(shiftedPercent + FRAME_FUDGE_ADD) / 1.3`), until the second last frame. A
+    /// challenge then runs `activatePieces` and steps its window movies
+    /// (`WindowVideoManager::update`) each frame, keeps the movie's last frame and
+    /// plays the taunt; a single player mission hides the percent and lets the
+    /// background show through.
     fn advance_briefing(&mut self, elapsed: f32) {
         let Some(b) = &mut self.briefing else { return };
+        if b.done {
+            return;
+        }
         b.stream.advance(elapsed);
         let count = b.stream.frame_count();
         let step = count / FRAME_FUDGE_ADD as usize;
         let index = b.stream.frame_index().min(count.saturating_sub(1));
+        let (from, period) = (b.counted + 1, b.stream.frame_period());
         let mut percent = None;
-        for i in b.counted + 1..=index {
+        for i in from..=index {
             if step > 0 && i % step == 0 {
                 b.shifted = (b.shifted + 1).min(0);
                 percent = Some(((b.shifted + FRAME_FUDGE_ADD) as f64 / 1.3) as i32);
@@ -3300,15 +3436,28 @@ impl Shell {
         }
         b.counted = b.counted.max(index);
         let done = index + 1 >= count;
+        b.done = done;
         if let Some(percent) = percent {
-            self.w
-                .text
-                .insert(format!("{SP_LOAD}Percent"), format!("{percent}%"));
             if let Some(load) = &mut self.load_screen {
                 load.percent = percent;
             }
+            if self.generals.is_none() {
+                self.w
+                    .text
+                    .insert(format!("{SP_LOAD}Percent"), format!("{percent}%"));
+            }
         }
-        if done {
+        if self.generals.is_some() {
+            for frame in from..=index {
+                self.activate_pieces(frame);
+                for (_, stream) in &mut self.window_movies {
+                    stream.advance(period);
+                }
+            }
+            if done {
+                self.challenge_taunt();
+            }
+        } else if done {
             self.briefing = None;
             self.hide(&format!("{SP_LOAD}Percent"), true);
         }
@@ -3340,7 +3489,7 @@ impl Shell {
     /// copyright in black, centered 20 pixels above the bottom (CopyrightFont).
     fn draw_intro(&self, c: &mut Canvas) {
         let Some(intro) = &self.intro else { return };
-        c.video = Some(crate::render::VideoDraw {
+        c.videos.push(crate::render::VideoDraw {
             rect: [0.0, 0.0, crate::render::WIDTH, crate::render::HEIGHT],
             after: 0,
             frame: intro.stream.frame.clone(),
@@ -3740,9 +3889,37 @@ impl Shell {
                 if !w.has("SEE_THRU") {
                     scene::draw_window(c, skin, w, &look);
                 }
+                // W3DGameWinDefaultDraw: the window's video buffer over its image.
+                if let Some(frame) = self.window_video(prefix, short, w) {
+                    c.videos.push(crate::render::VideoDraw {
+                        rect: at,
+                        after: c.vertices.len(),
+                        frame,
+                    });
+                }
                 Some(())
             },
         );
+    }
+    /// A window's video buffer: the load screens' mission movie on their parent
+    /// window, and WindowVideoManager's movies.
+    fn window_video(
+        &self,
+        prefix: &str,
+        short: &str,
+        w: &Window,
+    ) -> Option<std::sync::Arc<crate::movie::Frame>> {
+        match (prefix, short) {
+            (SP_LOAD, "ParentSinglePlayerLoadScreen")
+            | (CHALLENGE_LOAD, "ParentChallengeLoadScreen") => {
+                self.briefing.as_ref().map(|b| b.stream.frame.clone())
+            }
+            _ => self
+                .window_movies
+                .iter()
+                .find(|(name, _)| *name == w.name)
+                .map(|(_, stream)| stream.frame.clone()),
+        }
     }
     /// The gadgets `scene::draw_window` does not draw; true when drawn here.
     #[allow(clippy::too_many_arguments)]
@@ -3758,16 +3935,6 @@ impl Shell {
     ) -> bool {
         let state = gadget_state(skin, w, look, at);
         match (prefix, short) {
-            // The load screen window's video buffer replaces its image.
-            (SP_LOAD, "ParentSinglePlayerLoadScreen") if self.briefing.is_some() => {
-                let b = self.briefing.as_ref().unwrap();
-                c.video = Some(crate::render::VideoDraw {
-                    rect: at,
-                    after: c.vertices.len(),
-                    frame: b.stream.frame.clone(),
-                });
-                true
-            }
             (SCORE, "ParentScoreScreen") => {
                 // grabMultiPlayerInfo's MutiPlayer_ScoreScreen.
                 if let Some(r) = skin.art("MutiPlayer_ScoreScreen") {
@@ -5266,10 +5433,7 @@ mod tests {
         assert!((60..=61).contains(&index), "{index}");
         assert!(!shell.w.hidden[&format!("{SP_LOAD}Percent")]);
         let canvas = shell.draw();
-        assert_eq!(
-            canvas.video.as_ref().unwrap().rect,
-            [0.0, 0.0, 799.0, 599.0]
-        );
+        assert_eq!(canvas.videos[0].rect, [0.0, 0.0, 799.0, 599.0]);
         assert!(
             !shell
                 .requests
@@ -5402,20 +5566,84 @@ mod tests {
         // The shutdown stops the picked general's preview sound.
         let preview = shell.personas[0].preview_sound.clone();
         assert!(shell.requests.contains(&Request::StopSound(preview)));
-        // ChallengeLoadScreen: the player's general against the first opponent.
+        // ChallengeLoadScreen: the player's general against the first opponent,
+        // revealed over GeneralsChallengeBackground (180 frames) by activatePieces.
         run(&mut shell, 1);
         assert_eq!(shell.screen, Screen::Loading);
-        let p = &shell.personas;
+        shell.requests.clear();
+        let piece = |shell: &Shell, name: &str| {
+            shell.w.hidden.get(&format!("{CHALLENGE_LOAD}{name}")) == Some(&false)
+        };
+        let air = shell
+            .personas
+            .iter()
+            .find(|p| p.template == "FactionAmericaAirForceGeneral")
+            .unwrap()
+            .clone();
+        let opponent = shell.personas[1].clone();
+        let name = bar_label(&shell.bar, &opponent.bio[0]).to_owned();
+        let mut frame = 0;
+        let mut step = |shell: &mut Shell, to: usize| {
+            while frame < to {
+                shell.load_movies(vfs);
+                shell.advance(FRAME);
+                frame += 1;
+            }
+            shell.load_movies(vfs);
+            shell.briefing.as_ref().unwrap().stream.frame_index()
+        };
+        assert_eq!(step(&mut shell, 20), 21);
+        assert!(piece(&shell, "BioNameLeft") && !piece(&shell, "BigNameEntryRight"));
+        step(&mut shell, 30);
+        assert!(piece(&shell, "BigNameEntryRight"));
+        // Frames 26, 28 and 30 each typed one more character.
+        let typed: String = name.chars().take(3).collect();
         assert_eq!(
-            shell.w.images[&format!("{CHALLENGE_LOAD}PortraitLeft")],
-            p.iter()
-                .find(|p| p.template == "FactionAmericaAirForceGeneral")
-                .unwrap()
-                .portrait_large
+            shell.w.text[&format!("{CHALLENGE_LOAD}BigNameEntryRight")],
+            typed
+        );
+        step(&mut shell, 40);
+        assert!(piece(&shell, "PortraitMovieLeft") && !piece(&shell, "PortraitLeft"));
+        assert_eq!(shell.window_movies.len(), 2);
+        assert!(
+            shell
+                .requests
+                .contains(&Request::Sound(air.name_sound.clone()))
+        );
+        assert!(!piece(&shell, "OverlayVs"));
+        let canvas = shell.draw();
+        assert_eq!(canvas.videos.len(), 3);
+        step(&mut shell, 100);
+        assert!(piece(&shell, "VersusBackdrop") && piece(&shell, "OverlayVs"));
+        assert!(
+            shell
+                .requests
+                .contains(&Request::Sound("Taunts_GCAnnouncer12".into()))
+        );
+        assert!(
+            !shell
+                .requests
+                .iter()
+                .any(|r| matches!(r, Request::Start { .. }))
+        );
+        step(&mut shell, 182);
+        assert!(
+            shell
+                .requests
+                .contains(&Request::Sound(opponent.name_sound.clone()))
         );
         assert_eq!(
             shell.w.text[&format!("{CHALLENGE_LOAD}BigNameEntryRight")],
-            bar_label(&shell.bar, &p[1].bio[0])
+            name
+        );
+        assert_eq!(shell.load_screen.as_ref().unwrap().percent, 23);
+        // The last frame stays up with the window movies' last frames.
+        assert_eq!(shell.draw().videos.len(), 4);
+        assert!(
+            opponent
+                .taunts
+                .iter()
+                .any(|t| shell.requests.contains(&Request::Sound(t.clone())))
         );
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no challenge start");
@@ -5442,6 +5670,8 @@ mod tests {
             shell.personas[1].defeated_image
         );
         click(&mut shell, &format!("{SCORE}ButtonContinue"));
+        run(&mut shell, 1);
+        skip_movie(&mut shell);
         run(&mut shell, 1);
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no next opponent");
