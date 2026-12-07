@@ -193,10 +193,10 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             FIRE => *self.firing = false,
             CHASE if self.immobile => {}
             CHASE | APPROACH => {
-                let m = self
-                    .mobile
-                    .as_deref_mut()
-                    .expect("movement exits need movement");
+                // Without a locomotor there is no move to end.
+                let Some(m) = self.mobile.as_deref_mut() else {
+                    return;
+                };
                 if state == CHASE {
                     // AIAttackPursueTargetState::onExit -> AIInternalMoveToState::onExit.
                     m.motion.ending_move_from_state();

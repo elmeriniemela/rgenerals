@@ -1047,6 +1047,31 @@ fn mobile<'x, 'c, W: World>(
     })
 }
 
+/// Attack inputs for a victim or weapon that no longer exists, read by no exit.
+fn gone_target(id: u32, victim: u32) -> motion::AttackTarget {
+    motion::AttackTarget {
+        victim,
+        exists: false,
+        query: crate::route::AttackQuery {
+            shooter: id,
+            attack_range: 0.0,
+            minimum_range: 0.0,
+            shooter_radius: 0.0,
+            shooter_height: 0.0,
+            line_of_sight: false,
+            victim: None,
+            victim_pos: [0.0; 3],
+            container: 0,
+        },
+        within_range: false,
+        leech: false,
+        center: [0.0; 3],
+        orientation: 0.0,
+        victim_immobile: false,
+        turn_in_place: true,
+    }
+}
+
 impl<'c, W: World> Bound<'_, 'c, W> {
     /// Run `f` on the nested AIAttackMoveStateMachine with its own goal object.
     fn nested_run<R>(&mut self, f: impl FnOnce(&mut Machine, &mut Self) -> R) -> R {
@@ -1310,16 +1335,31 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             position: self.ai.position_attack.then_some(self.ai.goal_position),
             out_of_range: self.fixed_out_of_range(victim),
         };
-        let mut mobile = mobile(
+        // Leaving a move state needs only the locomotor, so a victim or weapon that
+        // is already gone still lets the chase end its move.
+        let position = self.ai.position_attack.then_some(self.ai.goal_position);
+        let target = match position {
+            Some(p) => self.world.position_attack_target(self.id, p),
+            None => self.world.attack_target(self.id, victim),
+        }
+        .unwrap_or_else(|| gone_target(self.id, victim));
+        let from_ai =
+            self.chase_source() == Some(CommandSource::Ai) && !self.world.ai_controlled(self.id);
+        let held = self.world.held(self.id);
+        let mut mobile = match (
             self.attack.is_mobile(),
-            self.world,
-            self.id,
-            victim,
-            self.ai.position_attack.then_some(self.ai.goal_position),
-            self.chase_source(),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
-        );
+        ) {
+            (true, Some(motion), Some(ctx)) => Some(attack::Mobile {
+                motion,
+                ctx,
+                target,
+                from_ai,
+                held,
+            }),
+            _ => None,
+        };
         let firing = self.attack.snapshot().firing;
         let status = self.attack.begin(now, &context, mobile.as_mut());
         self.fire_entered(firing, victim);
