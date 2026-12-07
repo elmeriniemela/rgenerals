@@ -36,6 +36,7 @@ const CREDITS: &str = "CreditsMenu.wnd:";
 const CHALLENGE: &str = "ChallengeMenu.wnd:";
 const MP_LOAD: &str = "MultiplayerLoadScreen.wnd:";
 const SP_LOAD: &str = "SinglePlayerLoadScreen.wnd:";
+const CHALLENGE_LOAD: &str = "ChallengeLoadScreen.wnd:";
 /// ChallengeMenu's `TELETYPE_SKIP`: bio characters typed a frame.
 const TELETYPE_SKIP: usize = 2;
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
@@ -2193,9 +2194,8 @@ impl Shell {
             scenario: path,
             fps: 30,
         };
-        // A challenge's ChallengeLoadScreen is not ported.
         if challenge_game {
-            self.requests.push(request);
+            self.enter_challenge_load(request);
         } else {
             self.enter_single_load(request);
         }
@@ -2361,6 +2361,68 @@ impl Shell {
         self.w = w;
         if let Some(load) = &mut self.load_screen {
             load.colors = colors;
+        }
+    }
+    /// ChallengeLoadScreen::init's min-spec end state (activatePiecesMinSpec)
+    /// without its mission and VS movies: the player's general (the campaign's
+    /// persona) on the left and the mission's opponent (`GeneralName`) on the right,
+    /// each with portrait, big name, name, rank and strategy, the reticle and
+    /// versus backdrop, then the opponent's random TauntSound.
+    fn enter_challenge_load(&mut self, request: Request) {
+        let campaign = self
+            .campaigns
+            .current_campaign()
+            .map_or_else(String::new, |c| c.name.clone());
+        let general = self
+            .campaigns
+            .current_mission()
+            .map_or_else(String::new, |m| m.general.clone());
+        let player = self
+            .personas
+            .iter()
+            .find(|p| p.campaign.eq_ignore_ascii_case(&campaign))
+            .cloned();
+        let opponent = self
+            .personas
+            .iter()
+            .find(|p| p.bio[0].eq_ignore_ascii_case(&general))
+            .cloned();
+        self.enter_load_screen(CHALLENGE_LOAD, request);
+        for (side, persona) in [("Left", player), ("Right", opponent.clone())] {
+            let Some(p) = persona else { continue };
+            let entries = [
+                ("BigNameEntry", &p.bio[0]),
+                ("BioNameEntry", &p.bio[0]),
+                ("BioBirthplaceEntry", &p.bio[1]),
+                ("BioStrategyEntry", &p.bio[3]),
+            ];
+            for (name, label) in entries {
+                let window = format!("{CHALLENGE_LOAD}{name}{side}");
+                let text = bar_label(&self.bar, label).to_owned();
+                self.w.text.insert(window.clone(), text);
+                self.hide(&window, false);
+            }
+            for name in ["BioName", "BioBirthplace", "BioStrategy", "Portrait"] {
+                self.hide(&format!("{CHALLENGE_LOAD}{name}{side}"), false);
+            }
+            self.w.images.insert(
+                format!("{CHALLENGE_LOAD}Portrait{side}"),
+                p.portrait_large.clone(),
+            );
+        }
+        for name in ["CircleAlphaOuter", "CircleAlphaInner", "VersusBackdrop"] {
+            self.hide(&format!("{CHALLENGE_LOAD}{name}"), false);
+        }
+        // rand() % 3 with the host's clock.
+        if let Some(p) = opponent {
+            let i = (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos())
+                % 3) as usize;
+            let taunt = p.taunts[i].clone();
+            if !taunt.is_empty() {
+                self.sound(&taunt);
+            }
         }
     }
     /// SinglePlayerLoadScreen::init without its mission movie (TheVideoPlayer is not
@@ -3424,7 +3486,7 @@ impl Shell {
                 }
             }
             CHALLENGE => self.challenge_look(short, w, &mut look),
-            MP_LOAD | SP_LOAD => {
+            MP_LOAD | SP_LOAD | CHALLENGE_LOAD => {
                 let load = self.load_screen.as_ref()?;
                 look.colors = load.colors.get(&w.name).copied();
                 if let Some(i) = short
@@ -5071,6 +5133,21 @@ mod tests {
         shell.release();
         assert!(shown(&shell, &format!("{CHALLENGE}ButtonPlay")));
         click(&mut shell, &format!("{CHALLENGE}ButtonPlay"));
+        // ChallengeLoadScreen: the player's general against the first opponent.
+        run(&mut shell, 1);
+        assert_eq!(shell.screen, Screen::Loading);
+        let p = &shell.personas;
+        assert_eq!(
+            shell.w.images[&format!("{CHALLENGE_LOAD}PortraitLeft")],
+            p.iter()
+                .find(|p| p.template == "FactionAmericaAirForceGeneral")
+                .unwrap()
+                .portrait_large
+        );
+        assert_eq!(
+            shell.w.text[&format!("{CHALLENGE_LOAD}BigNameEntryRight")],
+            bar_label(&shell.bar, &p[1].bio[0])
+        );
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no challenge start");
         };
@@ -5096,6 +5173,7 @@ mod tests {
             shell.personas[1].defeated_image
         );
         click(&mut shell, &format!("{SCORE}ButtonContinue"));
+        run(&mut shell, 1);
         let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
             panic!("no next opponent");
         };

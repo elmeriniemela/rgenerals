@@ -408,8 +408,12 @@ instead. Evidence: local integration
   (`getApparent*` with MultiplayerSettings' ShowRandom* on). A campaign mission's
   SinglePlayerLoadScreen.wnd shows the campaign's MissionLoad background; its movie
   (with ZH's briefing pulled from the mission disk) is not played. A failed start
-  returns to the screen it left. Not ported: ChallengeLoadScreen (a challenge starts
-  without one), a loaded save's load screen and the progress bars' advance.
+  returns to the screen it left. A challenge's ChallengeLoadScreen.wnd shows
+  `activatePiecesMinSpec`'s end state: the player's general (the campaign's persona)
+  and the mission's opponent with portraits, names, ranks and strategies, the reticle
+  and versus backdrop, then the opponent's random TauntSound; its movies (the
+  mission's and VSSmall) are not played. Not ported: a loaded save's load screen and
+  the progress bars' advance.
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`.
 - **Score screen** (ScoreScreen.wnd, skirmish `ScoreScreenInit`): a row per player in

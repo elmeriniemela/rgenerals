@@ -71,6 +71,8 @@ pub struct Persona {
     pub preview_sound: String,
     pub win_sound: String,
     pub loss_sound: String,
+    /// TauntSound1-3 (`getRandomTauntSound`).
+    pub taunts: [String; 3],
     pub campaign: String,
 }
 /// `NUM_GENERALS`.
@@ -109,6 +111,9 @@ pub fn personas(catalog: &Catalog) -> Vec<Persona> {
                     "BioStrategyString" => p.bio[3] = s,
                     "BioPortraitSmall" => p.portrait_small = s,
                     "BioPortraitLarge" => p.portrait_large = s,
+                    "TauntSound1" => p.taunts[0] = s,
+                    "TauntSound2" => p.taunts[1] = s,
+                    "TauntSound3" => p.taunts[2] = s,
                     "DefeatedImage" => p.defeated_image = s,
                     "VictoriousImage" => p.victorious_image = s,
                     "DefeatedString" => p.defeated = s,
