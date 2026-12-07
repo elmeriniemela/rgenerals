@@ -67,6 +67,13 @@ pub struct SaveInfo {
     /// The map's leaf file name (`GameState::xfer`'s fallback; the world dict's
     /// `mapName` is not read).
     pub map_label: String,
+    /// CampaignManager's block: the campaign game the save belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<crate::campaign::State>,
+    /// `missionMapName` of a SAVE_FILE_TYPE_MISSION save (GameState::missionSave):
+    /// loading it starts this map's mission afresh; empty for a normal save.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mission_map: String,
 }
 /// One AvailableGameInfo.
 #[derive(Clone, Debug, PartialEq)]
@@ -270,6 +277,7 @@ mod tests {
             description: description.into(),
             date: date(minute),
             map_label: "tournament desert.map".into(),
+            ..Default::default()
         };
         let scenario = serde_json::json!({"terrain": {"map": "maps/a/a.map"}});
         let first = write_save(&dir, None, &info("old", 1), &scenario, "{}").unwrap();

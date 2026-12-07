@@ -1,6 +1,20 @@
 //! CampaignManager (CampaignManager.cpp): Campaign.ini's campaigns and missions, the
 //! current mission and the hand-off to the next one.
 use rsage_assets::data::{Catalog, Value};
+use serde::{Deserialize, Serialize};
+
+/// CampaignManager::xfer (version 5) as a save keeps it: the campaign and mission
+/// names, the rank points, the difficulty and, for a challenge, the chosen general's
+/// PlayerTemplate (TheChallengeGameInfo's slot and `getCurrentPlayerTemplateNum`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub campaign: String,
+    pub mission: String,
+    pub rank_points: i32,
+    pub difficulty: rsage_sim::scripts::Difficulty,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge_template: Option<String>,
+}
 
 /// One `Mission` of a campaign (names lowercased, as `newMission` stores them).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -20,6 +34,8 @@ pub struct Campaign {
     pub missions: Vec<Mission>,
     /// `IsChallengeCampaign`.
     pub challenge: bool,
+    /// `CampaignNameLabel`: the mission save description's campaign name.
+    pub label: String,
 }
 impl Campaign {
     /// Campaign::getNextMission: the first mission without one, else the current
@@ -132,6 +148,7 @@ impl Manager {
                 match (e.token.as_str(), &e.value) {
                     ("FirstMission", Value::Str(s)) => campaign.first = s.to_ascii_lowercase(),
                     ("IsChallengeCampaign", Value::Bool(b)) => campaign.challenge = *b,
+                    ("CampaignNameLabel", Value::Str(s)) => campaign.label = s.clone(),
                     ("Mission", Value::Block { args, fields }) => {
                         let name = args
                             .first()
@@ -193,6 +210,38 @@ impl Manager {
     pub fn current_map(&self) -> &str {
         self.current_mission().map_or("", |m| m.map.as_str())
     }
+    /// The xfer of a save: None outside a campaign.
+    pub fn state(&self, challenge_template: Option<String>) -> Option<State> {
+        let c = self.current_campaign()?;
+        Some(State {
+            campaign: c.name.clone(),
+            mission: self
+                .current_mission()
+                .map_or_else(String::new, |m| m.name.clone()),
+            rank_points: self.rank_points,
+            difficulty: self.difficulty,
+            challenge_template: challenge_template.filter(|_| c.challenge),
+        })
+    }
+    /// The xfer's load: setCampaignAndMission (setCampaign without a mission; an
+    /// unknown campaign leaves the current one), the rank points and difficulty.
+    pub fn restore(&mut self, state: &State) {
+        self.rank_points = state.rank_points;
+        self.difficulty = state.difficulty;
+        if state.mission.is_empty() {
+            self.set_campaign(&state.campaign);
+            return;
+        }
+        let name = state.campaign.to_ascii_lowercase();
+        if let Some(c) = self.campaigns.iter().position(|c| c.name == name) {
+            let mission = state.mission.to_ascii_lowercase();
+            self.campaign = Some(c);
+            self.mission = self.campaigns[c]
+                .missions
+                .iter()
+                .position(|m| m.name == mission);
+        }
+    }
     /// gotoNextMission.
     pub fn goto_next_mission(&mut self) {
         let (Some(c), Some(m)) = (self.campaign, self.mission) else {
@@ -227,5 +276,32 @@ mod tests {
         assert_eq!(manager.current_map(), "");
         manager.set_campaign("nope");
         assert!(manager.current_campaign().is_none());
+    }
+
+    /// Source-derived CampaignManager::xfer: a save's campaign, mission, rank points
+    /// and difficulty come back through setCampaignAndMission.
+    #[test]
+    fn a_saved_campaign_state_restores_its_mission() {
+        let mut catalog = Catalog::empty();
+        catalog
+            .load_file(
+                b"Campaign USA\n  FirstMission M1\n  Mission M1\n    Map Maps\\A\\A.map\n    NextMission M2\n  END\n  Mission M2\n    Map Maps\\B\\B.map\n  END\nEND\n",
+                "data/ini/campaign.ini",
+            )
+            .unwrap();
+        let mut manager = Manager::load(&catalog);
+        assert_eq!(manager.state(None), None);
+        manager.set_campaign("usa");
+        manager.goto_next_mission();
+        manager.rank_points = 120;
+        manager.difficulty = rsage_sim::scripts::Difficulty::Hard;
+        let state = manager.state(Some("FactionAmerica".into())).unwrap();
+        assert_eq!(state.mission, "m2");
+        assert_eq!(state.challenge_template, None);
+        let mut loaded = Manager::load(&catalog);
+        loaded.restore(&state);
+        assert_eq!(loaded.current_map(), "maps/b/b.map");
+        assert_eq!(loaded.rank_points, 120);
+        assert_eq!(loaded.state(None), Some(state));
     }
 }

@@ -413,8 +413,13 @@ instead. Evidence: local integration
   (`initSinglePlayer`) it shows the local player alone and keeps their skill points
   for the next start; a script VICTORY moves to the next mission (Save & Continue
   starts it, End Campaign after the last hides both buttons), anything else offers
-  Retry of the same mission. Not ported: the mission save, the campaign honors and the
-  final victory movie. Evidence: source-derived
+  Retry of the same mission. Save & Continue follows `GameState::missionSave`: a
+  mission save of the next mission (`GUI:MissionSave` with the campaign's
+  `CampaignNameLabel` and mission number) and StaticTextGameSaveComplete. Winning the
+  last mission records SkirmishBattleHonors' campaign completion at the campaign
+  difficulty (`USACampaign_%d`, `CHINACampaign_%d`, `GLACampaign_%d`,
+  `ChallengeCampaign%d_%d`), which the honor list shows as a bronze, silver or gold
+  medal. Not ported: the final victory movie. Evidence: source-derived
   `campaign::tests`, local integration `installed_campaign_starts_and_continues`.
 - **Tooltips** (`GameWindowManager::winProcessMouseEvent`, `Mouse::setCursorTooltip`):
   the deepest shown window under the cursor, enabled or not (so the disabled campaign
@@ -479,7 +484,11 @@ first, alternately tinted, with their time and date. Load and Delete need a save
 selected. Save of the new row asks for a description, defaulting to the map's file name
 (`setEditDescription`); of a saved row it asks to overwrite it, keeping its description.
 Load asks before loading and Delete before deleting; Back or Escape closes the menu. A
-save shows `GUI:GameSaveComplete`. A load (`doLoadGame`) replaces the game with a
+save shows `GUI:GameSaveComplete`. A campaign or challenge game's save also keeps
+CampaignManager's block (campaign, mission, rank points, difficulty and the challenge
+general), so its score screen goes on with the campaign; a mission save
+(SAVE_FILE_TYPE_MISSION) holds only that block and its map, and loading it starts the
+mission afresh. A load (`doLoadGame`) replaces the game with a
 fresh one of the save's setup that restores the world; presentation (particles,
 tracks, sway, sounds) starts over from the loaded state, and Restart goes back to the
 setup's start. A save that fails to load leaves the main menu with

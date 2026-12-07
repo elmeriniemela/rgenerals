@@ -168,6 +168,8 @@ struct App<'a> {
     source: serde_json::Value,
     /// TheRecorder's mode for this game.
     recorder: Recorder,
+    /// TheCampaignManager's state when the game is a campaign mission (saved with it).
+    campaign: Option<campaign::State>,
     /// PopupSaveLoad.wnd over the quit menu.
     save_load: Option<saveload::Menu>,
     /// The interface's 30 Hz frames (the save description's caret).
@@ -222,6 +224,8 @@ impl App<'_> {
             description,
             date: persist::SaveDate::now(),
             map_label: persist::map_leaf(&persist::scenario_map(&self.source)).to_owned(),
+            campaign: self.campaign.clone(),
+            mission_map: String::new(),
         };
         let dir = std::path::Path::new(persist::SAVE_DIR);
         let world = self.player.world.core().save();
@@ -3252,6 +3256,7 @@ impl<'a> Host<'a> {
             guard_hint: None,
             source,
             recorder,
+            campaign: None,
             save_load: None,
             ui_frame: 0,
             next: None,
@@ -3326,11 +3331,31 @@ impl<'a> Host<'a> {
         let path = match &start {
             Start::Scenario(p) | Start::Save(p) | Start::Replay(p) => p.clone(),
         };
+        // CampaignManager::xfer's load; a mission save (GameState::loadGame) then
+        // starts its mission's map anew, as MSG_NEW_GAME at the saved difficulty and
+        // rank points.
+        let info = match &start {
+            Start::Save(p) => persist::read_save_info(p).ok(),
+            _ => None,
+        };
+        if let Some(info) = &info
+            && let Some(state) = &info.campaign
+            && let Some(shell) = &mut self.shell
+        {
+            shell.resume_campaign(state, !info.mission_map.is_empty());
+            if !info.mission_map.is_empty() {
+                self.last = Instant::now();
+                return Ok(());
+            }
+        }
         if let Err(error) = self.start_game(start, 30) {
             eprintln!("Loading {}: {error}", path.display());
             if let Some(shell) = &mut self.shell {
+                shell.forget_launch();
                 shell.load_failed(&path.display().to_string());
             }
+        } else if let Some(app) = &mut self.app {
+            app.campaign = info.and_then(|i| i.campaign);
         }
         self.last = Instant::now();
         Ok(())
@@ -3383,12 +3408,15 @@ impl<'a> Host<'a> {
                     return;
                 }
                 shell::Request::Start { scenario, fps } => {
+                    let campaign = self.shell.as_ref().and_then(|s| s.campaign_state());
                     if let Err(error) = self.start_game(Start::Scenario(scenario), fps) {
                         eprintln!("Starting the skirmish: {error}");
                         if let Some(shell) = &mut self.shell {
                             shell.requests.clear();
                             shell.start_failed(&error.to_string());
                         }
+                    } else if let Some(app) = &mut self.app {
+                        app.campaign = campaign;
                     }
                     return;
                 }

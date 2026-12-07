@@ -312,6 +312,9 @@ pub struct Stats {
     pub endurance: BTreeMap<String, [i32; 3]>,
     pub last_general: String,
     pub games_loyal: i32,
+    /// `USACampaign_%d`, `CHINACampaign_%d`, `GLACampaign_%d` and
+    /// `ChallengeCampaign%d_%d` by GameDifficulty: campaigns completed.
+    pub campaigns: BTreeMap<String, i32>,
 }
 pub const HONOR_STREAK: u32 = 0x0002;
 pub const HONOR_BATTLE_TANK: u32 = 0x0020;
@@ -322,6 +325,28 @@ pub const HONOR_BLITZ10: u32 = 0x1000;
 impl Stats {
     fn endurance(&self, map: &str, index: usize) -> i32 {
         self.endurance.get(map).map_or(0, |e| e[index])
+    }
+    fn campaign_complete(&self, key: &str, difficulty: usize) -> bool {
+        self.campaigns
+            .get(&format!("{key}_{difficulty}"))
+            .is_some_and(|&v| v != 0)
+    }
+    /// The gold, silver or bronze medal of the hardest completion, else a greyed
+    /// bronze.
+    fn campaign_medal(&self, keys: &[String], images: [&'static str; 3]) -> (&'static str, bool) {
+        (0..3)
+            .rev()
+            .find(|&d| keys.iter().any(|k| self.campaign_complete(k, d)))
+            .map_or((images[0], false), |d| (images[d], true))
+    }
+}
+/// GameDifficulty's value (DIFFICULTY_EASY 0, NORMAL 1, HARD 2).
+fn difficulty_index(d: rsage_sim::scripts::Difficulty) -> usize {
+    use rsage_sim::scripts::Difficulty;
+    match d {
+        Difficulty::Easy => 0,
+        Difficulty::Normal => 1,
+        Difficulty::Hard => 2,
     }
 }
 
@@ -2517,9 +2542,9 @@ impl Shell {
         }
     }
     /// initSinglePlayer and finishSinglePlayerInit: the rank points carry on; a won
-    /// mission moves on (Save & Continue, or End Campaign after the last), a lost one
-    /// offers Retry. Not ported: the mission save, the challenge win/loss portraits
-    /// and the final victory movie.
+    /// mission moves on (Save & Continue with the automatic mission save, or End
+    /// Campaign after the last, which records the campaign's completion at its
+    /// difficulty), a lost one offers Retry. Not ported: the final victory movie.
     fn single_player_score(&mut self, result: &GameResult) {
         self.campaigns.rank_points = result.rank_points;
         self.finish_campaign = false;
@@ -2531,11 +2556,16 @@ impl Shell {
             self.challenge_win_loss(result.script_victory);
         }
         let label = if result.script_victory {
+            let finished = self.campaigns.current_campaign().map(|c| c.name.clone());
             self.campaigns.goto_next_mission();
             if self.campaigns.current_map().is_empty() {
                 self.finish_campaign = true;
+                if let Some(name) = finished {
+                    self.complete_campaign(&name);
+                }
                 "GUI:EndCampaign"
             } else {
+                self.mission_save();
                 "GUI:SaveAndContinue"
             }
         } else {
@@ -2550,6 +2580,77 @@ impl Shell {
         self.hide(&continue_button, self.finish_campaign);
         self.hide(&format!("{SCORE}ButtonOk"), self.finish_campaign);
         self.hide(&format!("{SCORE}ButtonSaveReplay"), true);
+    }
+    /// The last mission won: SkirmishBattleHonors' setUSACampaignComplete (China,
+    /// GLA) or setChallengeCampaignComplete of a `CHALLENGE_%d` campaign at the
+    /// campaign difficulty, with its honor bit.
+    fn complete_campaign(&mut self, name: &str) {
+        let key = match name.to_ascii_lowercase().as_str() {
+            "usa" => "USACampaign".to_owned(),
+            "china" => "CHINACampaign".to_owned(),
+            "gla" => "GLACampaign".to_owned(),
+            other => match other
+                .strip_prefix("challenge_")
+                .and_then(|i| i.parse::<usize>().ok())
+                .filter(|&i| i < crate::campaign::GENERALS)
+            {
+                Some(i) => format!("ChallengeCampaign{i}"),
+                None => return,
+            },
+        };
+        let difficulty = difficulty_index(self.campaigns.difficulty);
+        self.stats
+            .campaigns
+            .insert(format!("{key}_{difficulty}"), 1);
+        write_json(&self.dir, STATS, &self.stats);
+    }
+    /// GameState::missionSave after gotoNextMission: a SAVE_FILE_TYPE_MISSION save of
+    /// the next mission, described by GUI:MissionSave with the campaign's name label
+    /// and the mission number, then StaticTextGameSaveComplete.
+    fn mission_save(&mut self) {
+        let Some(campaign) = self.campaigns.current_campaign() else {
+            return;
+        };
+        let number = self.campaigns.mission.map_or(0, |m| m + 1);
+        let name = bar_label(&self.bar, &campaign.label).to_owned();
+        let description = bar_label(&self.bar, "GUI:MissionSave")
+            .replacen("%ls", &name, 1)
+            .replacen("%s", &name, 1)
+            .replacen("%d", &number.to_string(), 1);
+        let map = self.campaigns.current_map().to_owned();
+        let info = persist::SaveInfo {
+            description,
+            date: persist::SaveDate::now(),
+            map_label: persist::map_leaf(&map).to_owned(),
+            campaign: self.campaigns.state(self.challenge_template.clone()),
+            mission_map: map,
+        };
+        match persist::write_save(
+            &self.dir.join("Save"),
+            None,
+            &info,
+            &serde_json::Value::Null,
+            "{}",
+        ) {
+            Ok(_) => self.hide(&format!("{SCORE}StaticTextGameSaveComplete"), false),
+            Err(error) => eprintln!("Mission save: {error}"),
+        }
+    }
+    /// The running game's campaign state for its saves.
+    pub fn campaign_state(&self) -> Option<crate::campaign::State> {
+        self.campaign_game
+            .then(|| self.campaigns.state(self.challenge_template.clone()))
+            .flatten()
+    }
+    /// A loaded save's campaign block: the score screen continues its campaign; a
+    /// mission save starts its mission.
+    pub fn resume_campaign(&mut self, state: &crate::campaign::State, mission: bool) {
+        self.campaigns.restore(state);
+        self.challenge_template = state.challenge_template.clone();
+        self.campaign_game = true;
+        if mission {
+            self.start_campaign_game();
+        }
     }
     /// finishSinglePlayerInit's displayChallengeWinLoss: the mission's opponent
     /// (`GeneralName`) defeated or victorious over GeneralsChallengeWinLoss, with
@@ -3369,13 +3470,33 @@ impl Shell {
         let fixed = |(image, enabled): (&'static str, bool), tip: &str| {
             (image, enabled, format!("TOOLTIP:BattleHonor{tip}"))
         };
-        // Campaign and challenge honors are never won: their games are not ported.
+        let campaign = |key: &str, side: &'static str| match side {
+            "China" => s.campaign_medal(
+                &[key.into()],
+                ["ChinaCampaign_B", "ChinaCampaign_S", "ChinaCampaign_G"],
+            ),
+            "GLA" => s.campaign_medal(
+                &[key.into()],
+                ["GLACampaign_B", "GLACampaign_S", "GLACampaign_G"],
+            ),
+            _ => s.campaign_medal(
+                &[key.into()],
+                ["USACampaign_B", "USACampaign_S", "USACampaign_G"],
+            ),
+        };
+        let challenges: Vec<String> = (0..crate::campaign::GENERALS)
+            .map(|i| format!("ChallengeCampaign{i}"))
+            .collect();
+        let challenge = s.campaign_medal(
+            &challenges,
+            ["Challenge_Bronz", "Challenge_Silver", "Challenge_Gold"],
+        );
         let rows: [[(&str, bool, String); 6]; 2] = [
             [
-                gained(("ChinaCampaign_B", false), "CampaignChina"),
-                gained(("GLACampaign_B", false), "CampaignGLA"),
-                gained(("USACampaign_B", false), "CampaignUSA"),
-                gained(("Challenge_Bronz", false), "CampaignChallenge"),
+                gained(campaign("CHINACampaign", "China"), "CampaignChina"),
+                gained(campaign("GLACampaign", "GLA"), "CampaignGLA"),
+                gained(campaign("USACampaign", "USA"), "CampaignUSA"),
+                gained(challenge, "CampaignChallenge"),
                 gained(("HonorAirWing", has(HONOR_AIR_WING)), "AirWing"),
                 gained(("HonorBattleTank", has(HONOR_BATTLE_TANK)), "BattleTank"),
             ],
@@ -4559,7 +4680,7 @@ mod tests {
             "/../../target/shell-campaign-test"
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut shell = Shell::load(vfs, dir).unwrap();
+        let mut shell = Shell::load(vfs, dir.clone()).unwrap();
         run(&mut shell, 1);
         shell.key(false, false, false, Some("x"));
         run(&mut shell, 3);
@@ -4597,6 +4718,45 @@ mod tests {
             serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
         assert_eq!(source["terrain"]["map"], "maps/md_usa02/md_usa02.map");
         assert_eq!(source["rank_points"], 300);
+        // The won mission left a mission save of the next one; loading it in a fresh
+        // shell starts that mission with the campaign's difficulty and rank points.
+        let saves = persist::saves(&dir.join("Save"));
+        assert_eq!(saves.len(), 1);
+        let info = &saves[0].info;
+        assert_eq!(info.mission_map, "maps/md_usa02/md_usa02.map");
+        assert!(info.description.contains('2'), "{}", info.description);
+        let state = info.campaign.clone().unwrap();
+        assert_eq!((state.campaign.as_str(), state.rank_points), ("usa", 300));
+        let mut fresh = Shell::load(vfs, dir.clone()).unwrap();
+        fresh.resume_campaign(&state, true);
+        let Some(Request::Start { scenario, .. }) = fresh.requests.last().cloned() else {
+            panic!("no mission save start");
+        };
+        let source: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
+        assert_eq!(source["terrain"]["map"], "maps/md_usa02/md_usa02.map");
+        assert_eq!(source["difficulty"], "normal");
+        assert_eq!(fresh.campaign_state(), Some(state));
+        // Winning the campaign's last mission records the silver USA medal.
+        while !shell.campaigns.current_campaign().unwrap().missions
+            [shell.campaigns.mission.unwrap()]
+        .next
+        .is_empty()
+        {
+            shell.campaigns.goto_next_mission();
+        }
+        shell.show_score(GameResult {
+            script_victory: true,
+            ..Default::default()
+        });
+        assert!(shell.finish_campaign);
+        assert_eq!(
+            shell.stats.campaign_medal(
+                &["USACampaign".into()],
+                ["USACampaign_B", "USACampaign_S", "USACampaign_G"]
+            ),
+            ("USACampaign_S", true)
+        );
     }
 
     /// Local integration: the main menu's Challenge button opens the difficulty menu
