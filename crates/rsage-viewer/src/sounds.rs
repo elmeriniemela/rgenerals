@@ -119,7 +119,7 @@ pub struct Triggers {
     /// The script radar events already created.
     script_radar: usize,
     /// `InGameUI::message` labels from the radar's call sites, for the host.
-    pub messages: Vec<&'static str>,
+    pub messages: Vec<String>,
     seen: Seen,
     /// Per object: its drawable, move state and turret sounds.
     units: HashMap<u32, Unit>,
@@ -774,11 +774,33 @@ impl Triggers {
                     self.eva.set(message);
                 }
             }
-            Notice::BattlePlan { object } => {
+            Notice::BattlePlan { object, plan } => {
                 if let Some(o) = world.object(object) {
                     self.radar.create(RADAR_BATTLE_PLAN, frame, o.position);
                     let last = self.radar.last.unwrap();
                     self.radar.events[last].owner = Some(o.actor.player);
+                    // "display a message to *all* users".
+                    let field = match plan {
+                        1 => "BombardmentMessageLabel",
+                        2 => "HoldTheLineMessageLabel",
+                        _ => "SearchAndDestroyMessageLabel",
+                    };
+                    let label = self
+                        .modules
+                        .get(o.template)
+                        .and_then(|m| m.get(&("BattlePlanUpdate".to_owned(), field.to_owned())));
+                    if let Some(label) = label {
+                        self.messages.push(label.clone());
+                    }
+                }
+            }
+            // OverchargeBehavior::update: the owner's message and information event.
+            Notice::Information { object, label } => {
+                if let Some(o) = world.object(object)
+                    && Some(o.actor.player) == local
+                {
+                    self.radar.create(RADAR_INFORMATION, frame, o.position);
+                    self.messages.push(label.into());
                 }
             }
             Notice::StealthDetected { detector, target } => {
@@ -804,7 +826,7 @@ impl Triggers {
                             e.player = Some(local);
                         });
                     }
-                    self.messages.push("MESSAGE:StealthDiscovered");
+                    self.messages.push("MESSAGE:StealthDiscovered".into());
                     if let Some(m) = eva_enemy {
                         self.eva.set(&m);
                     }
@@ -829,7 +851,7 @@ impl Triggers {
                                 e.player = Some(local);
                             });
                         }
-                        self.messages.push("MESSAGE:StealthNeutralized");
+                        self.messages.push("MESSAGE:StealthNeutralized".into());
                         if let Some(m) = eva_own {
                             self.eva.set(&m);
                         }
@@ -845,7 +867,7 @@ impl Triggers {
                     return;
                 }
                 self.radar.create(RADAR_INFILTRATION, frame, t.position);
-                self.messages.push("RADAR:Infiltration");
+                self.messages.push("RADAR:Infiltration".into());
                 if let Some(name) = self.misc.get("RadarNotifyInfiltrationSound").cloned() {
                     self.statically(audio, world, "infiltrationWarningSound", &name, |e| {
                         e.player = local;
@@ -1139,7 +1161,7 @@ impl Triggers {
             } else {
                 (structure, "RADAR:UnitUnderAttack")
             };
-            self.messages.push(label);
+            self.messages.push(label.into());
             if let Some(mut e) = self.misc(field) {
                 e.player = local;
                 audio.add(&mut e, world);
@@ -1148,10 +1170,10 @@ impl Triggers {
         }
         let site = if t.is_kind_of("STRUCTURE") && t.is_kind_of("MP_COUNT_FOR_VICTORY") {
             self.eva.set("BaseUnderAttack");
-            self.messages.push("RADAR:StructureUnderAttack");
+            self.messages.push("RADAR:StructureUnderAttack".into());
             "structureAttackSound"
         } else {
-            self.messages.push("RADAR:UnderAttack");
+            self.messages.push("RADAR:UnderAttack".into());
             "underAttackSound"
         };
         if let Some(name) = self.misc.get(structure).cloned() {
@@ -2056,7 +2078,7 @@ End
         triggers.frame(
             &mut audio,
             world,
-            pending(vec![Notice::BattlePlan { object: 7 }]),
+            pending(vec![Notice::BattlePlan { object: 7, plan: 1 }]),
             Some(1),
         );
         let event = triggers.radar.events[0];
@@ -3008,5 +3030,71 @@ End
             ),
             None
         );
+    }
+
+    /// Local integration: a Strategy Center's new plan shows its message label to
+    /// every player (BattlePlanUpdate), and an exhausted overcharge tells its owner
+    /// alone, with an information radar event (OverchargeBehavior).
+    #[test]
+    fn stock_plan_and_overcharge_messages_reach_their_players() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 10,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaStrategyCenter", 800.0),
+                object(2, "ChinaPowerPlant", 1200.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true}
+        }))
+        .unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let player = crate::playback::Playback::new(prepared, false);
+        let world = player.world.core();
+        let notices = vec![
+            Notice::BattlePlan { object: 1, plan: 2 },
+            Notice::Information {
+                object: 2,
+                label: "GUI:OverchargeExhausted",
+            },
+        ];
+        for local in [1, 2] {
+            let mut triggers = Triggers::load(&catalog, &player.templates);
+            let mut audio = crate::audio::tests::toned(vfs, crate::audio::Bank::load(&catalog));
+            let pending = Pending {
+                notices: notices.clone(),
+                ..Default::default()
+            };
+            triggers.frame(&mut audio, world, pending, Some(local));
+            let kinds: Vec<u8> = triggers.radar.events.iter().map(|e| e.kind).collect();
+            if local == 1 {
+                assert_eq!(
+                    triggers.messages,
+                    [
+                        "MESSAGE:BattlePlanHoldTheLineInitiated",
+                        "GUI:OverchargeExhausted"
+                    ]
+                );
+                assert_eq!(kinds, [RADAR_BATTLE_PLAN, RADAR_INFORMATION]);
+            } else {
+                assert_eq!(
+                    triggers.messages,
+                    ["MESSAGE:BattlePlanHoldTheLineInitiated"]
+                );
+                assert_eq!(kinds, [RADAR_BATTLE_PLAN]);
+            }
+        }
     }
 }

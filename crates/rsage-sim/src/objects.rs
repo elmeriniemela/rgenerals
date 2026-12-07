@@ -2479,8 +2479,12 @@ pub enum Notice {
     /// detector's player discovers it and the target's player sees it neutralized.
     StealthDetected { detector: u32, target: u32 },
     /// BattlePlanUpdate::setStatus(TRANSITIONSTATUS_UNPACKING): the plan's radar
-    /// event in its player's color (`createPlayerEvent`).
-    BattlePlan { object: u32 },
+    /// event in its player's color (`createPlayerEvent`) and its message label to
+    /// every player (`plan`: 1 bombardment, 2 hold the line, 3 search and destroy).
+    BattlePlan { object: u32, plan: u8 },
+    /// A message and RADAR_EVENT_INFORMATION at the object for its owner alone
+    /// (OverchargeBehavior's GUI:OverchargeExhausted).
+    Information { object: u32, label: &'static str },
     /// `doEnableObjectSound`: the object's drawable `enableAmbientSoundFromScript`.
     ObjectSound { object: u32, enable: bool },
     /// `CrateCollide::onCollide`: `picker` picked up the crate (its template and

@@ -138,8 +138,9 @@ as PENALTY damage. Below NotAllowedWhenHealthBelowPercent it switches itself off
 Stock data gives 0%, so a reactor left on burns down. Disabling the reactor takes the
 bonus away with its production (`onDisabledEdge`), and capture moves it to the new
 owner. Evidence `base::china_reactor_overcharge_adds_power_and_drains_health`. It also
-extends the rods ([MODELS](MODELS.md#condition-models)). Not ported: the exhausted
-message and its radar event.
+extends the rods ([MODELS](MODELS.md#condition-models)). Switching itself off tells the
+owner GUI:OverchargeExhausted with an information radar event at the reactor
+(`sounds::tests::stock_plan_and_overcharge_messages_reach_their_players`).
 
 ## Generals' promotions
 
@@ -220,7 +221,7 @@ is locked as its weapon from creation and its turret (InitiallyDisabled) works o
 unpacks; leaving Bombardment idles the center and recenters the turret, packing only once it is
 centered, so a target in range (reacquired by the idle center) keeps the plan up. A disabled
 turret's machine stops, as does a packed `DeployStyleAIUpdate` unit's; evidence
-`base::bombardment_gun`. Not ported: the announcements. The center's `SpecialAbility` module has no recharge here.
+`base::bombardment_gun`. A new plan shows its MessageLabel to every player. The center's `SpecialAbility` module has no recharge here.
 
 ## Other upgrade modules
 

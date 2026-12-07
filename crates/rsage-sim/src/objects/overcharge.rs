@@ -45,8 +45,7 @@ impl World {
         }
     }
     /// `OverchargeBehavior::update`: PENALTY damage of the drain per frame; below the
-    /// floor it switches itself off (the exhausted message and radar event are
-    /// presentation).
+    /// floor it switches itself off and tells its owner it is exhausted.
     pub(super) fn update_overcharge(&mut self, index: usize, data: &OverchargeData) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         if o.overcharge {
@@ -66,6 +65,10 @@ impl World {
             let o = self.objects[index].as_ref().unwrap();
             if o.actor.health < o.max_health * data.floor {
                 self.enable_overcharge(index, false);
+                self.notices.push(Notice::Information {
+                    object: id,
+                    label: "GUI:OverchargeExhausted",
+                });
             }
         }
         SLEEP_NONE

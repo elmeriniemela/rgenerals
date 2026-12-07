@@ -286,7 +286,7 @@ impl World {
         }
         match new {
             Status::Unpacking => {
-                self.notices.push(Notice::BattlePlan { object: id });
+                self.notices.push(Notice::BattlePlan { object: id, plan });
                 self.sound_loop(id, SoundSource::module(M, unpack), true);
                 let at = self.object(id).map(|o| o.position);
                 self.sound(id, SoundSource::module(M, announce), at, None);

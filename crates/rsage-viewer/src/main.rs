@@ -628,7 +628,7 @@ impl App<'_> {
         self.audio.set_local(local);
         self.triggers.frame(&mut self.audio, core, pending, local);
         for label in std::mem::take(&mut self.triggers.messages) {
-            self.message(label);
+            self.message(&label);
         }
         for name in std::mem::take(&mut self.player.in_game.sounds) {
             self.ui(name);
