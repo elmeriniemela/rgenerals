@@ -166,6 +166,9 @@ pub struct ControlBar {
     pub downwind_angle: f32,
     /// GameData `SelectionFlashSaturationFactor` (GlobalData default 0.5).
     pub selection_flash_saturation: f32,
+    /// GameData `SelectionFlashHouseColor`: selection flashes the owner's color
+    /// instead of white.
+    pub selection_flash_house_color: bool,
     /// Button name -> `CursorName` and `InvalidCursorName`.
     pub button_cursors: BTreeMap<String, (String, String)>,
     /// Stock `Animation` (Anim2DTemplate) definitions, retained as presentation-only
@@ -1431,6 +1434,13 @@ impl Store {
             .last()
             .and_then(|e| e.value.real())
             .unwrap_or(0.5);
+        bar.selection_flash_house_color = self
+            .catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "SelectionFlashHouseColor")
+            .last()
+            .is_some_and(|e| matches!(e.value, Value::Bool(true)));
         bar.downwind_angle = self
             .catalog
             .of_kind("GameData")

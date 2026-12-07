@@ -480,8 +480,8 @@ impl Stealth {
 /// `Drawable::getSelectionColor` of a `flashAsSelected`: TintEnvelope::play(color,
 /// 0, 4) reaches the saturated color on its first update, holds one more while
 /// switching to decay, then loses a quarter per frame. A capture flashes the
-/// capturer's house color; a selection flashes white (GameData's
-/// SelectionFlashHouseColor is No in stock data).
+/// capturer's house color; a selection flashes white, or the owner's house color
+/// with GameData's SelectionFlashHouseColor (No in stock data).
 pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
     let Some(&(tick, capturer)) = player.flashes.get(&id) else {
         return [0.0; 3];
@@ -843,6 +843,7 @@ mod tests {
         })).unwrap();
         let mut player = crate::playback::Playback::new(prepared, false);
         assert_eq!(player.control_bar.selection_flash_saturation, 0.5);
+        assert!(!player.control_bar.selection_flash_house_color);
         let mut lit = vec![];
         while player.world.tick() < 30 {
             player.single_step();

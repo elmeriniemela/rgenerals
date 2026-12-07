@@ -327,13 +327,21 @@ impl Playback {
             }
         }
         if let Some(local) = self.local {
-            let selection = self.world.core().selection(local);
+            let core = self.world.core();
+            let selection = core.selection(local);
+            // flashAsSelected: white, or getIndicatorColor with SelectionFlashHouseColor.
+            let color = |id: u32| {
+                self.control_bar
+                    .selection_flash_house_color
+                    .then(|| core.object(id).map(|o| o.actor.player))
+                    .flatten()
+            };
             for &id in selection {
                 if !self.selected.contains(&id) {
-                    self.flashes.insert(id, (now, None));
+                    self.flashes.insert(id, (now, color(id)));
                     // Drawable::onSelected's clientVisibleContainedFlashAsSelected.
-                    for rider in self.world.core().flashed_riders(id) {
-                        self.flashes.insert(rider, (now, None));
+                    for rider in core.flashed_riders(id) {
+                        self.flashes.insert(rider, (now, color(rider)));
                     }
                 }
             }

@@ -688,8 +688,8 @@ Helix also flashes the portable structure it carries
 (`clientVisibleContainedFlashAsSelected`,
 `presentation::tests::stock_selected_overlord_flashes_its_bunker`); other contains
 flash nothing, and the garrison hint flashes nothing because MSG_ENTER's first
-argument is the empty team. The house-colored SelectionFlashHouseColor option is not
-ported.
+argument is the empty team. With GameData's SelectionFlashHouseColor (No in stock
+data) the flash takes the owner's house color instead of white.
 The end-of-game scripts' windows draw over the game: Victorious.wnd, Defeat.wnd,
 LocalDefeat.wnd (the local player lost while others play on) or ObserverQuit.wnd
 ([SCRIPTS](SCRIPTS.md#victory-conditions)); while one shows, input is off
