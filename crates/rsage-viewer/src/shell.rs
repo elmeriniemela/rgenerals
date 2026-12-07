@@ -36,6 +36,7 @@ const CREDITS: &str = "CreditsMenu.wnd:";
 const CHALLENGE: &str = "ChallengeMenu.wnd:";
 const MP_LOAD: &str = "MultiplayerLoadScreen.wnd:";
 const SP_LOAD: &str = "SinglePlayerLoadScreen.wnd:";
+const SHELL_LOAD: &str = "ShellGameLoadScreen.wnd:";
 const CHALLENGE_LOAD: &str = "ChallengeLoadScreen.wnd:";
 /// ChallengeMenu's `TELETYPE_SKIP`: bio characters typed a frame.
 const TELETYPE_SKIP: usize = 2;
@@ -774,6 +775,9 @@ pub struct Shell {
     pending_movie: Option<(String, MovieUse)>,
     briefing: Option<Briefing>,
     generals: Option<Box<Generals>>,
+    /// ShellGameLoadScreen's first load (`firstLoad`): seconds the TitleScreen with
+    /// its legal text has held after the intro.
+    title: Option<f32>,
     /// WindowVideoManager: movies playing in windows (WINDOW_PLAY_MOVIE_SHOW_LAST_FRAME),
     /// and those asked for until the host opens them.
     window_movies: Vec<(String, crate::movie::Stream)>,
@@ -935,6 +939,7 @@ impl Shell {
             pending_movie: None,
             briefing: None,
             generals: None,
+            title: None,
             window_movies: Vec::new(),
             pending_windows: Vec::new(),
             movie_audio: None,
@@ -2208,13 +2213,14 @@ impl Shell {
                 // processLoadButtonPress in the shell: closeSaveMenu, doLoadGame.
                 self.launched = None;
                 self.save_load = None;
-                self.requests.push(Request::Load(path));
+                self.enter_load_screen(SHELL_LOAD, Request::Load(path));
             }
             saveload::Outcome::Save { .. } => {}
         }
     }
     /// GameState::loadGame's failure: the main menu with GUI:ErrorLoadingGame.
     pub fn load_failed(&mut self, path: &str) {
+        self.load_screen = None;
         self.save_load = None;
         self.replay_popup = None;
         self.leaving = None;
@@ -2730,7 +2736,7 @@ impl Shell {
                     .ok_cancel();
                     self.message = Some((message, Then::LoadReplay));
                 } else {
-                    self.requests.push(Request::Replay(path));
+                    self.enter_load_screen(SHELL_LOAD, Request::Replay(path));
                 }
             }
             "ButtonBack" => {
@@ -2768,7 +2774,7 @@ impl Shell {
                         self.replays.selected = Some(row);
                         if again && let Some(entry) = self.selected_replay() {
                             let path = persist::replay_path(&self.replay_dir(), &entry.name);
-                            self.requests.push(Request::Replay(path));
+                            self.enter_load_screen(SHELL_LOAD, Request::Replay(path));
                         }
                     }
                     Some(click) => {
@@ -2790,7 +2796,7 @@ impl Shell {
             Then::Close => {}
             Then::LoadReplay => {
                 if let Some(path) = pending {
-                    self.requests.push(Request::Replay(path));
+                    self.enter_load_screen(SHELL_LOAD, Request::Replay(path));
                 }
             }
             Then::DeleteReplay => {
@@ -3310,7 +3316,19 @@ impl Shell {
     pub fn advance(&mut self, elapsed: f32) {
         // GameClient::update returns early during the intro: no windows update.
         if self.in_intro() {
-            self.advance_intro(elapsed);
+            if self.intro.is_some() || self.pending_movie.is_some() {
+                self.advance_intro(elapsed);
+            } else if let Some(title) = &mut self.title {
+                // ShellGameLoadScreen::init holds the title for three seconds before
+                // the shell map loads.
+                *title += elapsed;
+                if *title + 1e-3 >= 3.0 {
+                    self.title = None;
+                    self.w
+                        .hidden
+                        .remove(&format!("{SHELL_LOAD}StaticTextLegal"));
+                }
+            }
             return;
         }
         self.advance_briefing(elapsed);
@@ -3336,6 +3354,8 @@ impl Shell {
     }
     /// The first shell of the run plays the intro (m_playIntro), from the EA logo.
     pub fn play_intro(&mut self, vfs: &VirtualFileSystem) {
+        self.title = Some(0.0);
+        self.hide(&format!("{SHELL_LOAD}StaticTextLegal"), false);
         self.intro = self.open_movie(vfs, "EALogoMovie").map(|stream| Intro {
             stream,
             sizzle: false,
@@ -3348,6 +3368,7 @@ impl Shell {
     }
     fn in_intro(&self) -> bool {
         self.intro.is_some()
+            || self.title.is_some()
             || self
                 .pending_movie
                 .as_ref()
@@ -3496,7 +3517,13 @@ impl Shell {
     /// `W3DDisplay::draw` during the intro: the movie over the whole screen, then the
     /// copyright in black, centered 20 pixels above the bottom (CopyrightFont).
     fn draw_intro(&self, c: &mut Canvas) {
-        let Some(intro) = &self.intro else { return };
+        let Some(intro) = &self.intro else {
+            if self.title.is_some() && self.pending_movie.is_none() {
+                let skin = self.skin([-1.0; 2]);
+                self.layout(c, &skin, SHELL_LOAD);
+            }
+            return;
+        };
         c.videos.push(crate::render::VideoDraw {
             rect: [0.0, 0.0, crate::render::WIDTH, crate::render::HEIGHT],
             after: 0,
@@ -3842,7 +3869,15 @@ impl Shell {
                 }
             }
             CHALLENGE => self.challenge_look(short, w, &mut look),
-            MP_LOAD | SP_LOAD | CHALLENGE_LOAD => {
+            SHELL_LOAD if self.title.is_some() => {
+                // The first load: TitleScreen with the legal text, no progress bar.
+                match short {
+                    "ParentShellGameLoadScreen" => look.image = Some("TitleScreen".into()),
+                    "ProgressLoad" => return None,
+                    _ => {}
+                }
+            }
+            MP_LOAD | SP_LOAD | CHALLENGE_LOAD | SHELL_LOAD => {
                 let load = self.load_screen.as_ref()?;
                 look.colors = load.colors.get(&w.name).copied();
                 if short == "ProgressLoad" {
@@ -5420,6 +5455,37 @@ mod tests {
             shell.advance(FRAME);
         }
     }
+    /// Local integration: the intro plays EALogoMovie, then (Escape skipping the
+    /// Sizzle) ShellGameLoadScreen's TitleScreen with the legal text holds three
+    /// seconds before the shell map and menus.
+    #[test]
+    fn installed_intro_ends_on_the_title_screen() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-intro-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut shell = Shell::load(vfs, dir).unwrap();
+        shell.play_intro(vfs);
+        assert!(shell.intro.is_some() && !shell.shows_shell_map());
+        shell.intro = None;
+        shell.pending_movie = Some(("Sizzle".into(), MovieUse::Sizzle));
+        shell.load_movies(vfs);
+        shell.key(true, false, false, None);
+        assert!(shell.intro.is_none());
+        let canvas = shell.draw();
+        assert!(canvas.videos.is_empty() && !canvas.vertices.is_empty());
+        run(&mut shell, 2);
+        assert!(!shell.shows_shell_map());
+        run(&mut shell, 1);
+        assert!(shell.shows_shell_map());
+        assert_eq!(shell.screen, Screen::Main);
+    }
     /// Ends a load screen's movie early (playing a whole briefing is slow in tests).
     fn skip_movie(shell: &mut Shell) {
         shell.pending_movie = None;
@@ -6046,6 +6112,11 @@ mod tests {
         assert_eq!(shell.screen, Screen::SaveLoad);
         shell.draw();
         click(&mut shell, &format!("{SAVE_LOAD}ButtonLoad"));
+        // ShellGameLoadScreen draws once with its bar before the load.
+        assert_eq!(shell.screen, Screen::Loading);
+        assert!(!shell.requests.contains(&Request::Load(save.clone())));
+        shell.draw();
+        run(&mut shell, 1);
         assert_eq!(shell.requests.last(), Some(&Request::Load(save.clone())));
         // A save that fails to load leaves the main menu with the error box.
         shell.load_failed("x.sav");
@@ -6062,6 +6133,7 @@ mod tests {
         assert_eq!(rows[0].1, [255; 4]);
         shell.draw();
         click(&mut shell, &format!("{REPLAYS}ButtonLoadReplay"));
+        run(&mut shell, 1);
         assert_eq!(shell.requests.last(), Some(&Request::Replay(last.clone())));
 
         // The score screen saves Last Replay as "mine"; a replay's has no button.

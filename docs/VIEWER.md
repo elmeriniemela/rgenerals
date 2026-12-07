@@ -353,7 +353,9 @@ instead. Evidence: local integration
   (`(speech x 0.8 x 100) + 1` percent). Without a scenario the viewer first plays
   the intro (`GameClient::update`): EALogoMovie, holding its last frame with
   GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
-  (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell. Not
+  (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell map's
+  first load, ShellGameLoadScreen.wnd with TitleScreen and the legal text
+  (`GUI:EACopyright`) and no bar, holds three seconds (`firstLoad`) before the menus. Not
   ported: Bink's alpha plane, RDFT audio and revisions other than `i`. The load
   screens' LoadScreenAmbient loop is silent in Zero Hour (INIZH.big comments out
   its sounds).
@@ -444,8 +446,10 @@ instead. Evidence: local integration
   at 140. Window movies (WindowVideoManager, WINDOW_PLAY_MOVIE_SHOW_LAST_FRAME) keep
   their last frame, as does the background, and the opponent's random TauntSound
   plays as the game starts. Without the movie it shows `activatePiecesMinSpec`'s end
-  state with the large portraits. Not ported: a loaded save's load screen and
-  the progress bars' advance with the map load (`LoadScreen::update`).
+  state with the large portraits. A save or replay loaded from the shell draws
+  ShellGameLoadScreen.wnd (LoadPageHuge with the bar) first. Not ported: a skirmish
+  save's MultiplayerLoadScreen, the in-game load's screen and the progress bars'
+  advance with the map load (`LoadScreen::update`).
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`,
   `installed_challenge_picks_a_general_and_plays_the_ladder`.
