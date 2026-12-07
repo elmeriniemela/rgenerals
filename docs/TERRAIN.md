@@ -380,6 +380,14 @@ shroud maps the unswayed position. `detailAlphaShader` draws after the scorches:
 texture times color, alpha tested at 0x60, alpha blended with depth writes and
 less-or-equal depth, times the shroud. Back faces are drawn.
 
+The logic trees with a `SwayClientUpdate` (GenericTree, TreeFir01B and the cherry
+blossoms) sway on their own under the same breeze. Their first frame rolls the limit,
+step and lean within the randomness. Each frame then advances the phase and turns the
+drawable's instance matrix (`In_Place_Pre_Rotate_X/Y`) by the change of
+cos(phase) · limit + lean along the breeze direction. A burned tree stops swaying.
+Not ported: SET_TREE_SWAY (no stock map uses it) and skipping hidden drawables.
+Evidence: synthetic `sway::tests::a_tree_sways_with_the_breeze_until_it_burns`.
+
 Units disturb the trees as the client does. `Object::setTriggerAreaFlagsForChangeInPosition`
 notifies the terrain whenever an infantry or vehicle (not a projectile, inert or
 immobile object) changes integer x/y position. `W3DTreeBuffer::unitMoved` then takes

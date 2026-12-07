@@ -2753,6 +2753,20 @@ fn present_value(
     let mut particles = particles::Particles::new(Arc::new(library));
     particles.prepare_models(vfs, &player.model_states);
     player.particles = Some(particles);
+    // The templates whose drawables carry a SwayClientUpdate.
+    if let Ok(things) = rsage_assets::data::Things::build(&catalog) {
+        player.sway.swaying = player
+            .templates
+            .iter()
+            .map(|t| {
+                things.get(&t.name).is_some_and(|t| {
+                    t.client_updates
+                        .iter()
+                        .any(|m| m.module.name == "SwayClientUpdate")
+                })
+            })
+            .collect();
+    }
     let core = player.world.core();
     let ground = |x: f32, y: f32| {
         core.terrain()

@@ -56,6 +56,23 @@ pub struct Sway {
     random: u32,
     /// FloatUpdate's instance matrix of each floating drawable: yaw and pitch.
     floats: BTreeMap<u32, [f32; 2]>,
+    /// The templates with a SwayClientUpdate, and each such drawable's sway.
+    pub swaying: Vec<bool>,
+    trees: BTreeMap<u32, TreeSway>,
+}
+/// SwayClientUpdate: the sway phase, its step, the current, limit and lean angles,
+/// the breeze version it follows, whether it still sways, and the instance matrix
+/// its rotations accumulate in.
+#[derive(Debug, Clone, Copy)]
+struct TreeSway {
+    value: f32,
+    delta: f32,
+    angle: f32,
+    limit: f32,
+    lean: f32,
+    version: Option<u32>,
+    swaying: bool,
+    instance: rsage_sim::matrix::Matrix,
 }
 impl Default for Sway {
     fn default() -> Self {
@@ -63,6 +80,8 @@ impl Default for Sway {
             states: BTreeMap::new(),
             random: SEED,
             floats: BTreeMap::new(),
+            swaying: vec![],
+            trees: BTreeMap::new(),
         }
     }
 }
@@ -72,6 +91,7 @@ impl Sway {
         self.states.clear();
         self.random = SEED;
         self.floats.clear();
+        self.trees.clear();
     }
     /// One client frame after the logic frame.
     pub fn step(&mut self, core: &rsage_sim::objects::World) {
@@ -80,10 +100,24 @@ impl Sway {
         // FloatUpdate::update: the logic frame's sway, Rotate_Y(yaw) then Rotate_X(pitch).
         let angle = core.tick() as f32;
         let sway = [(angle * 0.0291).sin() * 0.05, (angle * 0.0515).sin() * 0.05];
+        self.trees.retain(|&id, _| core.object(id).is_some());
         for o in core.objects() {
             let id = o.actor.id;
             if core.floats(id) {
                 self.floats.insert(id, sway);
+            }
+            if self.swaying.get(o.template).copied().unwrap_or(false) {
+                let t = self.trees.entry(id).or_insert(TreeSway {
+                    value: 0.0,
+                    delta: 0.0,
+                    angle: 0.0,
+                    limit: 0.0,
+                    lean: 0.0,
+                    version: None,
+                    swaying: true,
+                    instance: rsage_sim::matrix::IDENTITY,
+                });
+                tree_sway(t, core.burned(id), &mut self.random);
             }
             let Some(input) = core.client_physics(id) else {
                 if let Some((_, xform)) = self.states.get_mut(&id) {
@@ -112,7 +146,44 @@ impl Sway {
             m.rotate_y(yaw);
             m.rotate_x(pitch);
         }
+        if let Some(t) = self.trees.get(&id) {
+            m.post_mul(&t.instance);
+        }
         m
+    }
+}
+/// SwayClientUpdate::clientUpdate under ScriptEngine's default BreezeInfo (version 0;
+/// SET_TREE_SWAY is not ported): a new breeze rolls the limit, step and lean within
+/// the randomness; each frame the phase steps and the instance matrix turns by the
+/// angle's change against the breeze direction. A burned tree stops for good.
+fn tree_sway(t: &mut TreeSway, burned: bool, random: &mut u32) {
+    if !t.swaying {
+        return;
+    }
+    let info = crate::tree::Breeze::default();
+    if t.version != Some(0) {
+        // updateSway.
+        if info.randomness == 0.0 {
+            t.value = 0.0;
+        }
+        let delta = info.randomness * 0.5;
+        t.limit = info.intensity * random_real(random, 1.0 - delta, 1.0 + delta);
+        t.delta = 2.0 * PI / info.period as f32 * random_real(random, 1.0 - delta, 1.0 + delta);
+        t.lean = info.lean * random_real(random, 1.0 - delta, 1.0 + delta);
+        t.version = Some(0);
+    }
+    t.value += t.delta;
+    if t.value > 2.0 * PI {
+        t.value -= 2.0 * PI;
+    }
+    let target = t.value.cos() * t.limit + t.lean;
+    let change = target - t.angle;
+    let (dx, dy) = (info.direction.sin(), info.direction.cos());
+    t.instance.in_place_pre_rotate_x(-change * dx);
+    t.instance.in_place_pre_rotate_y(change * dy);
+    t.angle = target;
+    if burned {
+        t.swaying = false;
     }
 }
 /// `calcPhysicsXform` plus its denormal hotfix.
@@ -890,5 +961,45 @@ mod tests {
             pitches.push((x.pitch * 100.0).round() as i32);
         }
         assert_eq!(pitches, [5, 10, 15, 20, 10, 0, -10, -15]);
+    }
+
+    /// Source-derived SwayClientUpdate: the first frame rolls the sway within the
+    /// default breeze's randomness, each frame the angle follows cos(phase) * limit +
+    /// lean and the instance matrix leans the treetop along the breeze direction; a
+    /// burned tree freezes where it is.
+    #[test]
+    fn a_tree_sways_with_the_breeze_until_it_burns() {
+        let mut t = TreeSway {
+            value: 0.0,
+            delta: 0.0,
+            angle: 0.0,
+            limit: 0.0,
+            lean: 0.0,
+            version: None,
+            swaying: true,
+            instance: rsage_sim::matrix::IDENTITY,
+        };
+        let mut random = SEED;
+        let info = crate::tree::Breeze::default();
+        tree_sway(&mut t, false, &mut random);
+        assert!((t.limit / info.intensity - 1.0).abs() <= 0.1 + 1e-6);
+        assert!((t.delta * info.period as f32 / (2.0 * PI) - 1.0).abs() <= 0.1 + 1e-6);
+        let expected = t.delta.cos() * t.limit + t.lean;
+        assert!((t.angle - expected).abs() < 1e-6);
+        // The top leans away from straight up by the current angle.
+        let up = t.instance.rotate_vector([0.0, 0.0, 1.0]);
+        assert!((up[2] - t.angle.cos()).abs() < 1e-4, "{up:?}");
+        for _ in 0..10 {
+            tree_sway(&mut t, false, &mut random);
+        }
+        let phase = t.value;
+        tree_sway(&mut t, true, &mut random);
+        assert!(!t.swaying);
+        let (angle, instance) = (t.angle, t.instance);
+        tree_sway(&mut t, false, &mut random);
+        assert_eq!(
+            (t.angle, t.instance, t.value),
+            (angle, instance, phase + t.delta)
+        );
     }
 }

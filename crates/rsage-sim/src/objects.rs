@@ -4481,6 +4481,10 @@ impl World {
             .flatten()
             .map(|i| i as usize)
     }
+    /// OBJECT_STATUS_BURNED.
+    pub fn burned(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.flame.burned)
+    }
     pub fn object(&self, id: u32) -> Option<&Object> {
         self.objects[self.index(id)?].as_ref()
     }
