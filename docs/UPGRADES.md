@@ -117,8 +117,11 @@ restarts running shot delays (`onWeaponBonusChange`).
 Evidence: synthetic `objects::bonus::tests::temporary_bonus_expires_and_a_different_one_replaces_it`,
 local `combat::speaker_tower_inspires_and_heals_nearby_allies` and
 `combat::red_guards_horde_together`. A tower riding a vehicle that is itself contained
-does not scan, as in the original. Not ported: the frenzy tint, the horde decal and the
-tower's pulse FX.
+does not scan, as in the original. While a TempWeaponBonusHelper bonus runs (the Frenzy,
+WeaponBonusUpdate) the unit takes TINT_STATUS_FRENZY: FRENZY_COLOR, or the stronger red
+FRENZY_COLOR_INFANTRY on infantry, over 30 frames, below the disabled tint's precedence
+(`presentation::tests::stock_frenzied_battlemaster_takes_the_frenzy_tint`). Not ported:
+the horde decal and the tower's pulse FX.
 
 ## Overcharge
 

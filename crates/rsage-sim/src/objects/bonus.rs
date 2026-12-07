@@ -118,6 +118,11 @@ impl World {
             self.scheduler.set_wake_delay(h, self.tick, duration);
         }
     }
+    /// TINT_STATUS_FRENZY: a TempWeaponBonusHelper bonus is running (any temporary
+    /// bonus, as `doTempWeaponBonus` sets it).
+    pub fn frenzied(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.temp_bonus.is_some())
+    }
     /// `TempWeaponBonusHelper::clearTempWeaponBonus`; its sleep-driven update.
     pub(super) fn clear_temp_weapon_bonus(&mut self, index: usize) {
         if let Some(bit) = self.objects[index].as_mut().unwrap().temp_bonus.take() {

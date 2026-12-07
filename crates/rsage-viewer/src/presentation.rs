@@ -230,11 +230,15 @@ impl TintEnvelope {
 }
 /// `DARK_GRAY_DISABLED_COLOR`.
 const DISABLED_COLOR: [f32; 3] = [-0.5; 3];
+/// `FRENZY_COLOR` and `FRENZY_COLOR_INFANTRY`.
+const FRENZY_COLOR: [f32; 3] = [0.2, -0.2, -0.2];
+const FRENZY_COLOR_INFANTRY: [f32; 3] = [0.0, -0.7, -0.7];
 /// Each drawable's `m_colorTintEnvelope` with its TINT_STATUS_DISABLED edge, stepped
 /// once a logic frame (`Drawable::updateDrawable`; presentation only).
 #[derive(Debug, Default)]
 pub struct Tints(
-    std::collections::HashMap<u32, (bool, TintEnvelope)>,
+    /// Each drawable's `m_prevTintStatus` (disabled, frenzied) and envelope.
+    std::collections::HashMap<u32, ((bool, bool), TintEnvelope)>,
     /// Each drawable's `m_flashCount` and `m_flashColor` (scripted flashes).
     std::collections::HashMap<u32, (i32, [f32; 3])>,
     /// The script flash requests already taken.
@@ -243,7 +247,9 @@ pub struct Tints(
 impl Tints {
     /// `Object::setDisabledUntil` sets TINT_STATUS_DISABLED for every disabled type but
     /// HELD, SCRIPT_DISABLED and UNMANNED, and `clearDisabled` clears it once none is
-    /// left; the edge plays DARK_GRAY_DISABLED_COLOR over 30 frames or releases it.
+    /// left; TempWeaponBonusHelper sets TINT_STATUS_FRENZY while a temporary bonus
+    /// runs. A status edge plays DARK_GRAY_DISABLED_COLOR, else FRENZY_COLOR
+    /// (FRENZY_COLOR_INFANTRY for infantry), over 30 frames, or releases the tint.
     /// NAMED/TEAM_FLASH set a drawable's flash count and color (white, or the object's
     /// indicator color); every DRAWABLE_FRAMES_PER_FLASH frames a counted flash plays
     /// `colorFlash` (no attack, four decay frames) on the same envelope.
@@ -269,6 +275,7 @@ impl Tints {
                 || d.paralyzed
                 || d.emp
                 || d.subdued;
+            let frenzy = core.frenzied(o.actor.id);
             let entry = self.0.entry(o.actor.id).or_default();
             if let Some((count, color)) = self.1.get_mut(&o.actor.id)
                 && *count > 0
@@ -277,13 +284,21 @@ impl Tints {
                 entry.1.play(*color, 0, 4, 0);
                 *count -= 1;
             }
-            if entry.0 != disabled {
+            if entry.0 != (disabled, frenzy) {
                 if disabled {
                     entry.1.play(DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+                } else if frenzy {
+                    let infantry = core.templates()[o.template].is_kind_of("INFANTRY");
+                    let color = if infantry {
+                        FRENZY_COLOR_INFANTRY
+                    } else {
+                        FRENZY_COLOR
+                    };
+                    entry.1.play(color, 30, 30, SUSTAIN_INDEFINITELY);
                 } else {
                     entry.1.release();
                 }
-                entry.0 = disabled;
+                entry.0 = (disabled, frenzy);
             }
             entry.1.update();
         }
@@ -913,5 +928,67 @@ mod tests {
             .collect();
         assert_eq!(bunker.len(), 1);
         assert_eq!(flashed, bunker);
+    }
+
+    /// Local integration: the Tank general's Frenzy puts a temporary FRENZY_ONE bonus
+    /// on a Battlemaster, so TINT_STATUS_FRENZY tints it FRENZY_COLOR, reached over the
+    /// envelope's 30 attack frames; the far Battlemaster stays untinted.
+    #[test]
+    fn stock_frenzied_battlemaster_takes_the_frenzy_tint() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, at: [f32; 2]| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": "Tank_ChinaTankBattleMaster",
+                "position": [at[0], at[1], 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(900, [1100.0, 700.0]), object(901, [1900.0, 1100.0])],
+            "messages": [], "map_objects": true,
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionChinaTankGeneral", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        }))
+        .unwrap();
+        let script = serde_json::json!([{"player": 1, "difficulty": "normal", "groups": [],
+        "scripts": [{
+            "name": "China Frenzy Fire", "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[{"type": "true"}]],
+            "actions": [{"type": "team_use_command_button_on_nearest_type",
+                "team": "teamplayer0", "ability": "Command_Frenzy",
+                "object_type": "Tank_ChinaTankBattleMaster"}],
+            "false_actions": [],
+        }]}]);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player
+            .world
+            .core_mut()
+            .enable_scripts(serde_json::from_value(script).unwrap())
+            .unwrap();
+        let mut first = None;
+        while player.world.tick() < 150 {
+            player.single_step();
+            if first.is_none() && player.world.core().frenzied(900) {
+                first = Some(player.world.tick());
+            }
+        }
+        let first = first.expect("the near Battlemaster is frenzied");
+        assert!(first + 31 < 150);
+        let tint = player.tints.color(900);
+        let expected = [0.2, -0.2, -0.2];
+        assert!(
+            (0..3).all(|i| (tint[i] - expected[i]).abs() < 1e-4),
+            "{tint:?}"
+        );
+        assert_eq!(player.tints.color(901), [0.0; 3]);
     }
 }
