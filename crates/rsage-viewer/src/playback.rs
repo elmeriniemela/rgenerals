@@ -59,9 +59,12 @@ pub struct Playback {
     pub tracks: crate::tracks::Tracks,
     /// Jet and helicopter body sway (presentation only).
     pub sway: crate::sway::Sway,
-    /// The latest `flashAsSelected` of each capture target: logic frame and the
-    /// capturing player (presentation only).
-    pub flashes: std::collections::HashMap<u32, (u32, u32)>,
+    /// The latest `flashAsSelected` of each drawable: logic frame and, for a capture
+    /// target, the capturing player (presentation only).
+    pub flashes: std::collections::HashMap<u32, (u32, Option<u32>)>,
+    /// The local selection last frame, so newly selected drawables flash
+    /// (`Drawable::friend_setSelected`'s onSelected).
+    pub selected: Vec<u32>,
     /// InGameUI's messages, superweapon timers and floating text (presentation only).
     pub in_game: crate::ingame::InGameUi,
     /// The interactive client's retaliation option (`m_clientRetaliationModeEnabled`);
@@ -132,6 +135,7 @@ impl Playback {
             tracks: Default::default(),
             sway: Default::default(),
             flashes: Default::default(),
+            selected: vec![],
             in_game: Default::default(),
             retaliation: None,
             laps: Default::default(),
@@ -228,6 +232,7 @@ impl Playback {
         self.tints.reset();
         self.stealth.reset();
         self.flashes.clear();
+        self.selected.clear();
         self.in_game.reset();
         self.in_game.skip_requests(self.world.core());
         self.academy = Default::default();
@@ -316,10 +321,19 @@ impl Playback {
                     self.props.clear(notice);
                 }
                 rsage_sim::objects::Notice::CaptureFlash { target, player } => {
-                    self.flashes.insert(target, (now, player));
+                    self.flashes.insert(target, (now, Some(player)));
                 }
                 _ => {}
             }
+        }
+        if let Some(local) = self.local {
+            let selection = self.world.core().selection(local);
+            for &id in selection {
+                if !self.selected.contains(&id) {
+                    self.flashes.insert(id, (now, None));
+                }
+            }
+            self.selected = selection.to_vec();
         }
         self.flashes
             .retain(|_, (tick, _)| now.saturating_sub(*tick) < 8);

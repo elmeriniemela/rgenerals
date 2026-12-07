@@ -138,15 +138,6 @@ pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
     }
     actors.iter().map(|a| a.position).collect()
 }
-/// Object worlds tint the textured model by side (local player blue, others red)
-/// and brighten the local selection; probes keep the plain texture.
-pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
-    let core = player.world.core();
-    let selected = player
-        .local
-        .is_some_and(|p| core.selection(p).contains(&actor.id));
-    [if selected { 1.35 } else { 1.0 }; 3]
-}
 /// `TintEnvelope`: a color added to every light, attacking toward a peak, sustaining
 /// and decaying back to rest.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -486,9 +477,11 @@ impl Stealth {
         self.0.clear();
     }
 }
-/// `Drawable::getSelectionColor` of a capture flash: TintEnvelope::play(color, 0, 4)
-/// reaches the saturated house color on its first update, holds one more while
-/// switching to decay, then loses a quarter per frame.
+/// `Drawable::getSelectionColor` of a `flashAsSelected`: TintEnvelope::play(color,
+/// 0, 4) reaches the saturated color on its first update, holds one more while
+/// switching to decay, then loses a quarter per frame. A capture flashes the
+/// capturer's house color; a selection flashes white (GameData's
+/// SelectionFlashHouseColor is No in stock data).
 pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
     let Some(&(tick, capturer)) = player.flashes.get(&id) else {
         return [0.0; 3];
@@ -500,13 +493,16 @@ pub fn selection_tint(player: &Playback, id: u32) -> [f32; 3] {
         4 => 0.25,
         _ => return [0.0; 3],
     };
-    let house = house(player, capturer);
-    if house == crate::ghost::NO_HOUSE {
+    let color = match capturer {
+        Some(capturer) => house(player, capturer),
+        None => [1.0; 3],
+    };
+    if color == crate::ghost::NO_HOUSE {
         return [0.0; 3];
     }
     // Drawable::saturateRGB.
     let factor = player.control_bar.selection_flash_saturation;
-    house.map(|c| (c * factor - factor * 0.5) * scale)
+    color.map(|c| (c * factor - factor * 0.5) * scale)
 }
 /// Whether the local player sees `o`'s disguise: neutrals and enemies of its owner
 /// while still active (`changeVisualDisguise`, InGameUI's mouse-over).
@@ -815,5 +811,51 @@ mod tint_tests {
             e.update();
         }
         assert_eq!(e.color(), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Local integration: selecting a Ranger flashes it white, saturated by GameData's
+    /// SelectionFlashSaturationFactor, for the TintEnvelope's four decay frames, then
+    /// leaves it unlit while it stays selected; reselecting does not flash again.
+    #[test]
+    fn stock_selection_flashes_white_once() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 40,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{
+                "id": 1, "player": 1, "unit": "AmericaInfantryRanger", "position": [1000.0, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            }],
+            "messages": [
+                {"tick": 10, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 20, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        assert_eq!(player.control_bar.selection_flash_saturation, 0.5);
+        let mut lit = vec![];
+        while player.world.tick() < 30 {
+            player.single_step();
+            let tint = super::selection_tint(&player, 1);
+            assert!(tint[0] == tint[1] && tint[1] == tint[2]);
+            if tint[0] != 0.0 {
+                lit.push((player.world.tick(), tint[0]));
+            }
+        }
+        // White saturated by 0.5: 1 * 0.5 - 0.25.
+        let ticks: Vec<_> = lit.iter().map(|l| l.0).collect();
+        let levels: Vec<_> = lit.iter().map(|l| l.1).collect();
+        assert_eq!(levels, [0.25, 0.25, 0.1875, 0.125, 0.0625], "{lit:?}");
+        assert!(ticks.windows(2).all(|w| w[1] == w[0] + 1) && ticks[0] <= 12);
     }
 }

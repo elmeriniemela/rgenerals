@@ -1364,7 +1364,7 @@ impl View {
         let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)
         } else {
-            crate::presentation::tint(player, actor)
+            [1.0; 3]
         };
         let (p, transform) = match self.attached(player, o) {
             Some((_, at, m)) => (at, m),
