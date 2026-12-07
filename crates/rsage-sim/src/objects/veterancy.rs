@@ -213,8 +213,15 @@ impl World {
     }
     /// `Object::onVeterancyLevelChanged`.
     fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
-        let id = self.objects[index].as_ref().unwrap().actor.id;
-        let player = self.objects[index].as_ref().unwrap().actor.player;
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player) = (o.actor.id, o.actor.player);
+        if new > old && new > 0 && !self.templates[o.template].is_kind_of("IGNORED_IN_GUI") {
+            let position = std::array::from_fn(|i| o.position[i] + o.health_box_offset[i]);
+            self.notices.push(Notice::LevelGained {
+                object: id,
+                position,
+            });
+        }
         // findVeterancyUpgrade: the new level's object upgrade (none for REGULAR).
         self.update_upgrade_modules(index);
         if let Some(level) = ["VETERAN", "ELITE", "HEROIC"].get(usize::from(new).wrapping_sub(1)) {

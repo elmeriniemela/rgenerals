@@ -81,9 +81,19 @@ conditioned on a level take over. Every object inherits the default
 `AutoHealBehavior` they trigger: ELITE and HEROIC units repair 10 health a second, 5
 seconds after their last damage (`combat::elite_units_repair_themselves`).
 
-### Not ported
+### Level gain feedback
 
-Sounds and level-up animations. Experience sinks (`ExperienceSinkForRider`) and
+Gaining a level above REGULAR (`Object::onVeterancyLevelChanged`) on an object not
+IGNORED_IN_GUI adds GameData's LevelGainAnimationName (LevelGainedAnimation) as an
+InGameUI world animation at the object's position plus its health box offset, shown for
+LevelGainAnimationTime and rising LevelGainAnimationZRise a second, and plays MiscAudio
+UnitPromoted on the object. Both are skipped while GameLogic's drawIconUI is off, and for
+another player's stealthed, undetected and undisguised object
+(`ingame::tests::stock_promoted_crusader_shows_the_level_gain_animation`).
+
+### Experience routing
+
+Experience sinks (`ExperienceSinkForRider`) and
 `ExperienceScalarUpgrade` scale and redirect gains in `objects/veterancy.rs`. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
 GarrisonContain and HelixContain set WEAPONBONUSCONDITION_GARRISONED on their riders

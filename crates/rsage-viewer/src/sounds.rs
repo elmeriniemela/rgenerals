@@ -729,6 +729,14 @@ impl Triggers {
                 }
             }
             Notice::CrateCollected { sound: None, .. } => {}
+            // onVeterancyLevelChanged: MiscAudio UnitPromoted on the object.
+            Notice::LevelGained { object, .. } => {
+                if crate::ingame::level_feedback(world, object, local)
+                    && let Some(name) = self.misc.get("UnitPromoted")
+                {
+                    audio.add(&mut Event::object(name, object), world);
+                }
+            }
             Notice::ObjectSound { object, enable } => {
                 self.enable_from_script(audio, world, object, enable);
             }

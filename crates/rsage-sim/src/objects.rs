@@ -2478,6 +2478,11 @@ pub enum Notice {
         position: [f32; 3],
         set: bool,
     },
+    /// `Object::onVeterancyLevelChanged` gained a level above REGULAR on an object not
+    /// IGNORED_IN_GUI: GameData's LevelGainAnimation at the object plus its health
+    /// box offset, and MiscAudio UnitPromoted. The client skips both for another
+    /// player's stealthed, undetected and undisguised object, or with drawIconUI off.
+    LevelGained { object: u32, position: [f32; 3] },
     /// DozerAIUpdate's repair task found its target at full health. The original
     /// shows `DOZER:RepairComplete` whoever owns the dozer.
     RepairComplete { dozer: u32 },

@@ -180,6 +180,9 @@ pub struct ControlBar {
     /// Template name -> its CrateCollide ExecuteAnimation, ExecuteAnimationTime
     /// (seconds) and ExecuteAnimationZRise (per second).
     pub crate_animations: BTreeMap<String, (String, f32, f32)>,
+    /// GameData LevelGainAnimationName, LevelGainAnimationTime (seconds) and
+    /// LevelGainAnimationZRise.
+    pub level_gain_animation: Option<(String, f32, f32)>,
     /// The textures of the logic's RadiusDecalTemplates: SpectreGunshipUpdate's
     /// AttackAreaDecal and TargetingReticleDecal, and DeliverPayload's DeliveryDecal.
     pub decal_textures: std::collections::BTreeSet<String>,
@@ -1437,6 +1440,24 @@ impl Store {
             .last()
             .and_then(|e| e.value.real())
             .unwrap_or(0.5);
+        let game_data = |key: &str| {
+            self.catalog
+                .of_kind("GameData")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .map(|e| e.value.clone())
+        };
+        if let Some(Value::Str(name)) = game_data("LevelGainAnimationName")
+            && !name.is_empty()
+        {
+            let real = |key| game_data(key).and_then(|v| v.real()).unwrap_or(0.0);
+            bar.level_gain_animation = Some((
+                name,
+                real("LevelGainAnimationTime"),
+                real("LevelGainAnimationZRise"),
+            ));
+        }
         bar.selection_flash_house_color = self
             .catalog
             .of_kind("GameData")

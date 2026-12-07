@@ -203,6 +203,21 @@ fn house(rgb: [f32; 3], alpha: u8) -> [u8; 4] {
     [r, g, b, alpha]
 }
 
+/// `onVeterancyLevelChanged`'s feedback test: GameLogic's drawIconUI is on and the
+/// object is not another player's stealthed, undetected, undisguised object.
+pub fn level_feedback(core: &World, id: u32, local: Option<u32>) -> bool {
+    let icons = core
+        .script_engine()
+        .and_then(|e| e.presentation.draw_icon_ui)
+        != Some(false);
+    let hidden = core
+        .object(id)
+        .is_some_and(|o| Some(o.actor.player) != local)
+        && core.stealthed_undetected(id)
+        && core.disguised_as(id).is_none();
+    icons && !hidden
+}
+
 impl InGameUi {
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -566,6 +581,22 @@ impl InGameUi {
                     };
                     self.add_floating_text(bar, line, at, color, frame);
                 }
+                Notice::LevelGained { object, position } => {
+                    if let Some((animation, seconds, rise)) = &bar.level_gain_animation
+                        && level_feedback(core, *object, local)
+                    {
+                        self.world_animations.insert(
+                            0,
+                            WorldAnimation {
+                                animation: animation.clone(),
+                                start: frame,
+                                expire: frame + (seconds * 30.0) as u32,
+                                position: *position,
+                                rise: *rise,
+                            },
+                        );
+                    }
+                }
                 // CrateCollide::onCollide's ExecuteAnimation (getDrawIconUI is on).
                 Notice::CrateCollected {
                     template, position, ..
@@ -914,6 +945,67 @@ mod tests {
         assert_eq!(f.position[2], at[2] + 20.0);
         assert!((f.position[0] - at[0]).abs() <= major * 0.3);
         assert!((f.position[1] - at[1]).abs() <= minor * 0.3);
+    }
+
+    /// Local integration: a Pilot climbing into a Crusader makes it a veteran, so
+    /// onVeterancyLevelChanged adds GameData's LevelGainedAnimation over the tank's
+    /// health box for LevelGainAnimationTime (4 s), rising LevelGainAnimationZRise.
+    #[test]
+    fn stock_promoted_crusader_shows_the_level_gain_animation() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaInfantryPilot", 1000.0),
+                object(3, "AmericaTankCrusader", 1100.0)],
+            "messages": [
+                message(1, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [1]})),
+                message(2, serde_json::json!({"type": "enter", "target": 3})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        assert_eq!(
+            prepared.control_bar.level_gain_animation,
+            Some(("LevelGainedAnimation".to_owned(), 4.0, 15.0))
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut gained = None;
+        while gained.is_none() && player.world.tick() < 400 {
+            player.single_step();
+            let core = player.world.core();
+            for n in core.notices() {
+                if let Notice::LevelGained { object: 3, .. } = n {
+                    gained = Some(core.tick());
+                }
+            }
+        }
+        let at = gained.expect("the Crusader is promoted");
+        let core = player.world.core();
+        let tank = core.object(3).unwrap();
+        let w = &player.in_game.world_animations[0];
+        assert_eq!(
+            (w.animation.as_str(), w.start, w.expire, w.rise),
+            ("LevelGainedAnimation", at, at + 120, 15.0)
+        );
+        let offset = core.health_box_offset(3);
+        let expected: [f32; 3] = std::array::from_fn(|i| tank.position[i] + offset[i]);
+        // It already rose its first frame's 15 / 30.
+        assert_eq!(w.position[..2], expected[..2]);
+        assert!((w.position[2] - expected[2] - 0.5).abs() < 1e-3, "{w:?}");
     }
 
     fn bar() -> ControlBar {
