@@ -858,4 +858,59 @@ mod tests {
         assert_eq!(levels, [0.25, 0.25, 0.1875, 0.125, 0.0625], "{lit:?}");
         assert!(ticks.windows(2).all(|w| w[1] == w[0] + 1) && ticks[0] <= 12);
     }
+
+    /// Local integration: selecting an Overlord carrying its Battle Bunker flashes the
+    /// bunker too (OverlordContain::clientVisibleContainedFlashAsSelected).
+    #[test]
+    fn stock_selected_overlord_flashes_its_bunker() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let select = |tick| {
+            serde_json::json!({"tick": tick, "player": 1, "message":
+            {"type": "create_selected_group", "new_group": true, "objects": [1]}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 700,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{
+                "id": 1, "player": 1, "unit": "ChinaTankOverlord", "position": [1000.0, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            }],
+            "messages": [
+                select(1),
+                {"tick": 2, "player": 1, "message": {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordBattleBunker"}},
+                {"tick": 3, "player": 1, "message": {"type": "destroy_selected_group"}},
+                select(600),
+            ],
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true},
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut flashed = vec![];
+        while player.world.tick() < 610 {
+            player.single_step();
+            let core = player.world.core();
+            for o in core.objects() {
+                let id = o.actor.id;
+                if id != 1
+                    && super::selection_tint(&player, id) != [0.0; 3]
+                    && !flashed.contains(&id)
+                {
+                    flashed.push(id);
+                }
+            }
+        }
+        let core = player.world.core();
+        let bunker: Vec<_> = core
+            .objects()
+            .map(|o| o.actor.id)
+            .filter(|&id| core.contained_by(id) == Some(1))
+            .collect();
+        assert_eq!(bunker.len(), 1);
+        assert_eq!(flashed, bunker);
+    }
 }

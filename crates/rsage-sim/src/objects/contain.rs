@@ -248,6 +248,28 @@ impl World {
             .and_then(|o| o.contain.as_ref())
             .map_or(vec![], |c| c.riders.clone())
     }
+    /// `clientVisibleContainedFlashAsSelected`: the riders that flash when `id` is
+    /// selected. HelixContain flashes its portable structure; OverlordContain every
+    /// portable structure in its own contain list; other contains none.
+    pub fn flashed_riders(&self, id: u32) -> Vec<u32> {
+        let Some(o) = self.object(id) else {
+            return vec![];
+        };
+        let portable = |r: &u32| {
+            self.object(*r)
+                .is_some_and(|r| self.templates[r.template].is_kind_of("PORTABLE_STRUCTURE"))
+        };
+        match Self::transport_data_of(o) {
+            Some(d) if d.helix => o.portable_rider.filter(portable).into_iter().collect(),
+            Some(d) if d.overlord.is_some() => o
+                .contain
+                .iter()
+                .flat_map(|c| c.riders.iter().copied())
+                .filter(portable)
+                .collect(),
+            _ => vec![],
+        }
+    }
     /// `OverlordContain::getRedirectedContain`: a living Overlord whose first rider is
     /// a portable structure with a contain of its own (the Battle Bunker) passes its
     /// contain queries to that rider. `onDie` deactivates it.

@@ -331,6 +331,10 @@ impl Playback {
             for &id in selection {
                 if !self.selected.contains(&id) {
                     self.flashes.insert(id, (now, None));
+                    // Drawable::onSelected's clientVisibleContainedFlashAsSelected.
+                    for rider in self.world.core().flashed_riders(id) {
+                        self.flashes.insert(rider, (now, None));
+                    }
                 }
             }
             self.selected = selection.to_vec();

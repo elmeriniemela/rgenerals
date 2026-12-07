@@ -683,9 +683,13 @@ Synthetic scenarios without map sides use stock `ColorBlue` locally and `ColorRe
 for other players. `ZHC` palette textures are not remapped. A newly selected drawable
 flashes once (`Drawable::onSelected`'s flashAsSelected): white saturated by
 SelectionFlashSaturationFactor, decaying over four frames
-(`presentation::tests::stock_selection_flashes_white_once`); the house-colored
-SelectionFlashHouseColor option, the flash of garrisoned infantry and the garrison
-hint's flash are not ported.
+(`presentation::tests::stock_selection_flashes_white_once`). Selecting an Overlord or
+Helix also flashes the portable structure it carries
+(`clientVisibleContainedFlashAsSelected`,
+`presentation::tests::stock_selected_overlord_flashes_its_bunker`); other contains
+flash nothing, and the garrison hint flashes nothing because MSG_ENTER's first
+argument is the empty team. The house-colored SelectionFlashHouseColor option is not
+ported.
 The end-of-game scripts' windows draw over the game: Victorious.wnd, Defeat.wnd,
 LocalDefeat.wnd (the local player lost while others play on) or ObserverQuit.wnd
 ([SCRIPTS](SCRIPTS.md#victory-conditions)); while one shows, input is off
