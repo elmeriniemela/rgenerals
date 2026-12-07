@@ -43,11 +43,14 @@ neutrals are attacked like enemies. `combat::crusader_force_attacks_its_own_powe
 A jet's queued force attack resumes as a plain attack (JetCommand::Attack).
 
 A weapon with a ContinueAttackRange attacks the closest object it may attack near the
-position instead (see [Mine clearing](#mine-clearing)). Not ported: the contact weapon's
-`findPositionAround` when the position cannot be pathed to and `canAnyForceAttack`'s
-client-side
-ATTACK_NEW_TARGET_FORCED test (every Ctrl+click pick other than the lone selected unit
-is sent, even when no selected unit could attack it).
+position instead (see [Mine clearing](#mine-clearing)). A Ctrl+click is a force attack only
+when `canAnyForceAttack` passes, which asks only the first selected unit
+(`canObjectForceAttack`: isAbleToAttack, then ATTACK_NEW_TARGET_FORCED against the object,
+or the ground anti mask and, for immobile units, range against the point; a Stinger Site
+asks its slave closest to the target, the Firebase its closest rider, and an unarmed
+container whose passengers may fire asks its riders); otherwise the click selects as
+usual. Not ported: the contact weapon's `findPositionAround` when the position cannot be
+pathed to, and the force-attack cursor hints.
 Ground-position DEPLOY weapons report an explicit unsupported boundary.
 
 ## Original path and implemented boundary
@@ -433,7 +436,8 @@ stealth, common team targets) and the mood matrix's alert/aggressive move conver
 applies to waypoint paths. The nested crate pick-up state always ends at once, as in the
 original (`checkForCrateToPickup` clears its crate before looking it up). A player's attack-move
 reaches a runway jet or a hacking Hacker through their aiDoCommand gates (take off or
-pack first, holding the order). Not ported: attack-move from passengers of a container.
+pack first, holding the order). As in `AIGroup::groupAttackMoveToPosition`, passengers
+are not ordered.
 
 ## Guard
 

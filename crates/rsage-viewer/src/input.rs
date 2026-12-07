@@ -579,19 +579,22 @@ fn on_screen_units(
         .collect()
 }
 
-/// Ctrl+left click: MSG_DO_FORCE_ATTACK_OBJECT on an object other than the lone
-/// selected unit, MSG_DO_FORCE_ATTACK_GROUND on ground.
+/// Ctrl+left click: MSG_DO_FORCE_ATTACK_OBJECT on an object, MSG_DO_FORCE_ATTACK_GROUND
+/// on ground, when `canAnyForceAttack` passes: only the first selected unit is asked
+/// (`canObjectForceAttack`).
 pub fn force_fire_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
     let selected = selection(player);
-    if selected.is_empty() {
-        return None;
-    }
+    let &first = selected.first()?;
+    let core = player.world.core();
     match pick? {
-        Pick::Ground(position) => Some(Message::DoForceAttackGround { position }),
-        Pick::Actor(target) if selected != [target] => {
-            Some(Message::DoForceAttackObject { target })
+        Pick::Ground(position) => core
+            .can_force_attack(first, None, position)
+            .then_some(Message::DoForceAttackGround { position }),
+        Pick::Actor(target) => {
+            let position = core.object(target)?.position;
+            core.can_force_attack(first, Some(target), position)
+                .then_some(Message::DoForceAttackObject { target })
         }
-        Pick::Actor(_) => None,
     }
 }
 

@@ -529,6 +529,118 @@ fn choose_by_priority(
     best
 }
 
+impl World {
+    /// SpawnBehavior::getClosestSlave (non-free-willed spawner) or the contain's
+    /// `getClosestRider`: the closest of `candidates` to `to` (2D).
+    fn closest_of(&self, candidates: Vec<u32>, to: [f32; 3]) -> Option<u32> {
+        candidates
+            .into_iter()
+            .filter_map(|c| self.object(c).filter(|o| !Self::effectively_dead(o)))
+            .map(|o| {
+                let (dx, dy) = (o.position[0] - to[0], o.position[1] - to[1]);
+                (dx * dx + dy * dy, o.actor.id)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id)
+    }
+    fn spawn_slaves(&self, o: &Object) -> Option<Vec<u32>> {
+        let slot = o
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::Spawner { data, .. } if !data.free_will))?;
+        Some(
+            o.spawn_states
+                .get(&slot)
+                .map(|s| s.members().to_vec())
+                .unwrap_or_default(),
+        )
+    }
+    /// `WeaponSet::getAbleToUseWeaponAgainstTarget` for a ground position
+    /// (ATTACK_NEW_TARGET, CMD_FROM_PLAYER), with its fallback to the riders of a
+    /// container whose passengers may fire.
+    fn able_to_attack_position(&self, o: &Object, position: [f32; 3]) -> bool {
+        let t = &self.templates[o.template];
+        let has_weapon = o
+            .weapons(&self.templates)
+            .is_some_and(|d| d.lead().range.is_some());
+        let ground = self.total_anti_mask(o) & crate::weapon_set::ANTI_GROUND != 0;
+        let fixed = t.is_kind_of("IMMOBILE")
+            || t.is_kind_of("SPAWNS_ARE_THE_WEAPONS")
+            || o.contained_by.is_some();
+        let in_range = ground
+            && if o.contained_by.is_some() {
+                self.passenger_can_attack_position(o.actor.id, position)
+            } else {
+                self.position_in_range(o.actor.id, position)
+            };
+        if fixed && has_weapon && !in_range {
+            return false;
+        }
+        if has_weapon {
+            return ground;
+        }
+        self.riders(o.actor.id).into_iter().any(|r| {
+            self.passenger_may_fire(r)
+                && self.object(r).is_some_and(|r| {
+                    self.is_able_to_attack(r) && self.able_to_attack_position(r, position)
+                })
+        })
+    }
+    /// CommandXlat's `canObjectForceAttack` (ATTACK_NEW_TARGET_FORCED, CMD_FROM_PLAYER):
+    /// whether a Ctrl+click on `victim` (or on the ground at `position`) is a force
+    /// attack for this unit. A Stinger Site asks its slave closest to the target, the
+    /// Firebase its closest rider.
+    pub fn can_force_attack(&self, id: u32, victim: Option<u32>, position: [f32; 3]) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        if !self.is_able_to_attack(o) {
+            return false;
+        }
+        let t = &self.templates[o.template];
+        let spawns = t.is_kind_of("SPAWNS_ARE_THE_WEAPONS");
+        match victim.and_then(|v| self.object(v)) {
+            Some(v) => {
+                let able = |s: &Object| self.able_to_attack(s, v, true, CommandSource::Player);
+                let result = able(o);
+                if result.possible() || !spawns {
+                    return result.possible();
+                }
+                if let Some(slaves) = self.spawn_slaves(o) {
+                    return self
+                        .closest_of(slaves, v.position)
+                        .and_then(|s| self.object(s))
+                        .map_or(result, able)
+                        .possible();
+                }
+                self.closest_of(self.riders(id), v.position)
+                    .and_then(|r| self.object(r))
+                    .is_some_and(|r| able(r).possible())
+            }
+            None => {
+                let mut test = o;
+                if t.is_kind_of("IMMOBILE") || spawns {
+                    if let Some(slaves) = self.spawn_slaves(o) {
+                        if let Some(s) = self
+                            .closest_of(slaves, position)
+                            .and_then(|s| self.object(s))
+                        {
+                            test = s;
+                        }
+                    } else if !self.able_to_attack_position(o, position)
+                        && let Some(r) = self
+                            .closest_of(self.riders(id), position)
+                            .and_then(|r| self.object(r))
+                    {
+                        test = r;
+                    }
+                }
+                self.able_to_attack_position(test, position)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::choose_by_priority;
