@@ -4468,6 +4468,20 @@ impl World {
         }
         None
     }
+    /// Drops destroyed objects' empty slots between frames once they outnumber the
+    /// living, keeping creation order, so walking the objects costs the living
+    /// count (as GameLogic's object list does) rather than every object ever made.
+    fn compact_objects(&mut self) {
+        let live = self.objects.iter().filter(|o| o.is_some()).count();
+        if self.objects.len() < 2 * live + 64 {
+            return;
+        }
+        self.objects.retain(Option::is_some);
+        for (index, o) in self.objects.iter().enumerate() {
+            let id = o.as_ref().unwrap().actor.id;
+            self.lookup[id as usize] = Some(index as u32);
+        }
+    }
     pub fn objects(&self) -> impl Iterator<Item = &Object> {
         self.objects.iter().flatten()
     }
@@ -7528,6 +7542,7 @@ impl World {
         self.temp_shots.clear();
         self.notices.clear();
         self.transitions.clear();
+        self.compact_objects();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
         // A script freeze, or a camera movement under CAMERA_MOD_FREEZE_TIME, returns
@@ -10602,12 +10617,10 @@ impl World {
                 word(v);
             }
         }
-        word(self.objects.len() as u32);
-        for o in &self.objects {
-            let Some(o) = o else {
-                word(0);
-                continue;
-            };
+        // The living objects in creation order; the storage's empty slots are not
+        // state.
+        word(self.objects().count() as u32);
+        for o in self.objects() {
             let a = &o.actor;
             for v in [
                 1,
