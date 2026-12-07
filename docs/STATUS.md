@@ -56,5 +56,5 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
-| Campaign missions from the shell; Generals Challenge | Campaign start subset; Challenge not started | D, L | [VIEWER](VIEWER.md#game-shell) |
+| Campaign missions from the shell; Generals Challenge | Campaign and Challenge start subsets | D, L | [VIEWER](VIEWER.md#game-shell) |
 | rsage saves and replays; LAN/direct IP | Saves and replays done; LAN/direct IP not started | D, S, L | [VIEWER](VIEWER.md#saves) |

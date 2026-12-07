@@ -33,6 +33,9 @@ const SAVE_LOAD: &str = "SaveLoad.wnd:";
 const REPLAYS: &str = "ReplayMenu.wnd:";
 const POPUP_REPLAY: &str = "PopupReplay.wnd:";
 const CREDITS: &str = "CreditsMenu.wnd:";
+const CHALLENGE: &str = "ChallengeMenu.wnd:";
+/// ChallengeMenu's `TELETYPE_SKIP`: bio characters typed a frame.
+const TELETYPE_SKIP: usize = 2;
 /// SkirmishPreferences (`Skirmish.ini`) and SkirmishBattleHonors, kept with the
 /// viewer's other local preferences.
 const PREFS: &str = "skirmish-options.json";
@@ -50,7 +53,7 @@ const HONOR: [f32; 2] = [40.0, 41.0];
 /// The combo box drop button's width (`GadgetComboBox` creation).
 const DROP: f32 = 21.0;
 /// The main menu buttons rsage does not port: they draw disabled.
-const UNPORTED: [&str; 3] = ["ButtonChallenge", "ButtonOnline", "ButtonNetwork"];
+const UNPORTED: [&str; 2] = ["ButtonOnline", "ButtonNetwork"];
 /// The scenario a campaign mission start writes.
 const CAMPAIGN_SCENARIO: &str = "campaign.json";
 /// The single player faction buttons: Campaign.ini campaign, faction logo group and
@@ -500,6 +503,8 @@ enum Screen {
     Replays,
     /// CreditsMenu.wnd.
     Credits,
+    /// ChallengeMenu.wnd.
+    Challenge,
 }
 /// Where a shut-down menu goes once its transitions finish (`TheShell->push/pop`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -509,6 +514,7 @@ enum Next {
     SaveLoad,
     Replays,
     Credits,
+    Challenge,
 }
 /// What a message box's Yes or Ok does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -554,6 +560,22 @@ struct MainMenu {
     side: Option<&'static str>,
     /// `startGame`: the campaign starts once the transitions finish.
     start_game: bool,
+    /// `launchChallengeMenu`: the difficulty picked goes to the challenge menu.
+    launch_challenge: bool,
+}
+/// ChallengeMenu.cpp's statics.
+#[derive(Debug, Clone, Default)]
+struct ChallengeMenu {
+    /// `initialGadgetDelay` while `justEntered`.
+    delay: Option<i32>,
+    /// `lastButtonIndex`: the selected general.
+    selected: Option<usize>,
+    /// The bio's four lines, the characters typed so far and their total.
+    bio: [String; 4],
+    typed: usize,
+    /// `introAudioMagicNumber` and `hasPlayedIntroAudio`.
+    intro: i32,
+    intro_played: bool,
 }
 /// One battle honor image in the lobby's ListboxInfo.
 #[derive(Debug, Clone, PartialEq)]
@@ -647,6 +669,11 @@ pub struct Shell {
     /// The single player score screen's Continue ends the campaign
     /// (`buttonIsFinishCampaign`).
     finish_campaign: bool,
+    /// TheChallengeGenerals' personas, the menu, and the chosen persona's
+    /// PlayerTemplate (`setCurrentPlayerTemplateNum`) for every mission after.
+    personas: Vec<crate::campaign::Persona>,
+    challenge: ChallengeMenu,
+    challenge_template: Option<String>,
 }
 
 impl Shell {
@@ -685,6 +712,21 @@ impl Shell {
         extra.extend(HONOR_IMAGES);
         let icons: Vec<String> = factions.iter().map(|f| f.side_icon.clone()).collect();
         extra.extend(icons.iter().map(String::as_str));
+        // ChallengeMenu's medallions and portraits and the score screen's challenge
+        // win/loss art.
+        let personas = crate::campaign::personas(store.catalog());
+        let mut persona_art: Vec<String> = vec!["GeneralsChallengeWinLoss".into()];
+        for p in &personas {
+            persona_art.extend([
+                p.portrait_small.clone(),
+                p.defeated_image.clone(),
+                p.victorious_image.clone(),
+            ]);
+            if let Some(f) = factions.iter().find(|f| f.name == p.template) {
+                persona_art.extend(f.medallions.iter().cloned());
+            }
+        }
+        extra.extend(persona_art.iter().map(String::as_str));
         let blank = vec![0u8; (PREVIEW_SIZE * PREVIEW_SIZE * 4) as usize];
         let art = Art::load_with(
             vfs,
@@ -762,6 +804,9 @@ impl Shell {
             campaigns,
             campaign_game: false,
             finish_campaign: false,
+            personas,
+            challenge: ChallengeMenu::default(),
+            challenge_template: None,
         };
         shell.apply_prefs(&prefs);
         shell.enter_main(true);
@@ -906,6 +951,7 @@ impl Shell {
                 Some(Next::SaveLoad) => self.enter_save_load(),
                 Some(Next::Replays) => self.enter_replays(),
                 Some(Next::Credits) => self.enter_credits(),
+                Some(Next::Challenge) => self.enter_challenge(),
                 _ => return,
             }
             self.leaving = None;
@@ -918,6 +964,8 @@ impl Shell {
             "ButtonUSA" => "MainMenuFactionUS",
             "ButtonGLA" => "MainMenuFactionGLA",
             "ButtonChina" => "MainMenuFactionChina",
+            // "we'll just use the training logo anim for now"
+            "ButtonChallenge" => "MainMenuFactionTraining",
             _ => return,
         };
         let m = &mut self.main;
@@ -942,6 +990,12 @@ impl Shell {
     fn main_button(&mut self, name: &str) {
         if self.main.button_pushed {
             return;
+        }
+        // Click slop during transitions must not unset the toggle; only the
+        // difficulty buttons act on it.
+        if self.handler.finished() && !matches!(name, "ButtonEasy" | "ButtonMedium" | "ButtonHard")
+        {
+            self.main.launch_challenge = false;
         }
         let border = |i: &str| format!("{MAIN}MapBorder{i}");
         match name {
@@ -1045,6 +1099,20 @@ impl Shell {
                 self.main.show_logo = None;
                 self.main.side = Some(side);
             }
+            "ButtonChallenge" => {
+                if self.main.campaign_selected || self.main.dont_allow {
+                    return;
+                }
+                // Set up for the difficulty select into the challenge menu.
+                self.set_group("MainMenuFactionTraining", false);
+                self.hide(&format!("{MAIN}WinFactionTraining"), true);
+                self.reverse("MainMenuSinglePlayerMenuBackTraining");
+                self.set_group("MainMenuDifficultyMenuTraining", false);
+                self.main.campaign_selected = true;
+                self.main.show_logo = None;
+                self.main.side = Some("Training");
+                self.main.launch_challenge = true;
+            }
             "ButtonEasy" | "ButtonMedium" | "ButtonHard" => {
                 if self.main.dont_allow {
                     return;
@@ -1060,8 +1128,15 @@ impl Shell {
                 self.main.dont_allow = true;
                 self.main.button_pushed = false;
                 self.reverse("MainMenuDifficultyMenuBack");
-                self.main.start_game = true;
-                self.set_group("FadeWholeScreen", false);
+                if self.main.launch_challenge {
+                    // TheShell->push of ChallengeMenu.wnd.
+                    self.main.campaign_selected = true;
+                    self.reverse("MainMenuDifficultyMenuTraining");
+                    self.leaving = Some(Next::Challenge);
+                } else {
+                    self.main.start_game = true;
+                    self.set_group("FadeWholeScreen", false);
+                }
             }
             "ButtonDiffBack" => {
                 if self.main.dont_allow {
@@ -1501,6 +1576,7 @@ impl Shell {
             "tick_limit": 432000,
             "messages": [],
         });
+
         let path = self.dir.join(SCENARIO);
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let bytes = serde_json::to_vec_pretty(&scenario).map_err(|e| e.to_string())?;
@@ -1801,6 +1877,176 @@ impl Shell {
             }
         }
     }
+    // ----- Challenge menu (ChallengeMenu.cpp) -----
+
+    /// ChallengeMenuInit: only the starting-enabled generals' buttons show, with no
+    /// bio and no Play until one is picked; the fade comes two frames later.
+    fn enter_challenge(&mut self) {
+        self.screen = Screen::Challenge;
+        self.w = Windows::default();
+        self.challenge = ChallengeMenu {
+            delay: Some(2),
+            ..Default::default()
+        };
+        for i in 0..crate::campaign::GENERALS {
+            let enabled = self.personas.get(i).is_some_and(|p| p.starts_enabled);
+            self.hide(&format!("{CHALLENGE}GeneralPosition{i}"), !enabled);
+        }
+        for name in ["GeneralsBioParent", "ButtonPlay", "GadgetParent"] {
+            self.hide(&format!("{CHALLENGE}{name}"), true);
+        }
+    }
+    /// ChallengeMenuUpdate: the fade after two frames, Taunts_GCAnnouncer01 ten frames
+    /// after the transitions end, the bio typed TELETYPE_SKIP characters a frame, and
+    /// the pop once the shutdown's fade is done.
+    fn challenge_update(&mut self) {
+        if let Some(delay) = &mut self.challenge.delay {
+            if *delay == 1 {
+                self.challenge.delay = None;
+                self.set_group("ChallengeMenuFade", false);
+            } else {
+                *delay -= 1;
+            }
+        }
+        if !self.challenge.intro_played && self.handler.finished() {
+            self.challenge.intro += 1;
+            if self.challenge.intro == 10 {
+                self.challenge.intro_played = true;
+                self.sound("Taunts_GCAnnouncer01");
+            }
+        }
+        let total: usize = self.challenge.bio.iter().map(|l| l.chars().count()).sum();
+        self.challenge.typed = (self.challenge.typed + TELETYPE_SKIP).min(total);
+        if self.leaving == Some(Next::Main) && self.handler.finished() {
+            self.leaving = None;
+            self.enter_main(false);
+        }
+    }
+    /// The general button's position (`findPositionButton`).
+    fn general_index(name: &str) -> Option<usize> {
+        name.strip_prefix("GeneralPosition")?
+            .parse()
+            .ok()
+            .filter(|&i| i < crate::campaign::GENERALS)
+    }
+    /// GBM_MOUSE_ENTERING previews a general's bio with GUILogoMouseOver; leaving
+    /// goes back to the selected one's.
+    fn challenge_hover(&mut self, name: &str, entering: bool) {
+        let Some(i) = Self::general_index(name) else {
+            return;
+        };
+        if Some(i) == self.challenge.selected {
+            return;
+        }
+        if entering {
+            self.set_bio(Some(i));
+            self.sound("GUILogoMouseOver");
+        } else {
+            self.set_bio(self.challenge.selected);
+        }
+    }
+    /// setGeneralBio: the portrait, and the name, rank, branch and strategy typed
+    /// out again from the start.
+    fn set_bio(&mut self, i: Option<usize>) {
+        let Some(p) = i.and_then(|i| self.personas.get(i)).cloned() else {
+            return;
+        };
+        self.hide(&format!("{CHALLENGE}GeneralsBioParent"), false);
+        self.w
+            .images
+            .insert(format!("{CHALLENGE}BioPortrait"), p.portrait_small);
+        self.challenge.bio = p.bio.map(|l| bar_label(&self.bar, &l).to_owned());
+        self.challenge.typed = 0;
+    }
+    /// The bio window's typed part of its line.
+    fn bio_text(&self, line: usize) -> String {
+        let before: usize = self.challenge.bio[..line]
+            .iter()
+            .map(|l| l.chars().count())
+            .sum();
+        let shown = self.challenge.typed.saturating_sub(before);
+        self.challenge.bio[line].chars().take(shown).collect()
+    }
+    /// GBM_SELECTED: a general becomes the one selection (its preview sound plays and
+    /// Play shows); Play starts its campaign; Back pops.
+    fn challenge_click(&mut self, name: &str) {
+        if let Some(i) = Self::general_index(name) {
+            let sound = self.personas[i].preview_sound.clone();
+            self.sound(&sound);
+            self.challenge.selected = Some(i);
+            self.hide(&format!("{CHALLENGE}ButtonPlay"), false);
+            return;
+        }
+        match name {
+            "ButtonPlay" => {
+                self.sound("GUIClick");
+                self.play_challenge();
+            }
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.leave_challenge();
+            }
+            _ => {}
+        }
+    }
+    /// ButtonPlay: setGeneralCampaign (the persona's campaign and PlayerTemplate),
+    /// the challenge difficulty and a new single player game on its first map.
+    fn play_challenge(&mut self) {
+        let Some(i) = self.challenge.selected.take() else {
+            return;
+        };
+        let p = self.personas[i].clone();
+        self.campaigns.set_campaign(&p.campaign);
+        self.challenge_template = Some(p.template);
+        self.start_campaign_game();
+    }
+    /// ChallengeMenuShutdown: the fade reverses, then the main menu.
+    fn leave_challenge(&mut self) {
+        if self.leaving.is_some() {
+            return;
+        }
+        self.reverse("ChallengeMenuFade");
+        self.leaving = Some(Next::Main);
+    }
+    /// The challenge menu's code-set looks: each general's medallion at its image
+    /// width (`setEnabledButtons`), the selected one in its select image; the bio's
+    /// typed lines.
+    fn challenge_look(&self, short: &str, w: &Window, look: &mut Look) {
+        if let Some(i) = Self::general_index(short) {
+            let Some(f) = self
+                .personas
+                .get(i)
+                .and_then(|p| self.factions.iter().find(|f| f.name == p.template))
+            else {
+                return;
+            };
+            let [normal, hilite, select] = &f.medallions;
+            let [x, y, ..] = rect(w);
+            if let Some(region) = self.art.regions.get(normal) {
+                let [px, py] = crate::text::pixel();
+                let side = region.size[0];
+                look.rect = Some([x, y, side * px, side * py]);
+            }
+            let at = look.rect.unwrap_or_else(|| rect(w));
+            let image = if self.challenge.selected == Some(i) {
+                select
+            } else if inside(self.cursor, at) {
+                hilite
+            } else {
+                normal
+            };
+            look.image = Some(image.clone());
+            return;
+        }
+        let line = match short {
+            "BioNameEntry" => 0,
+            "BioDOBEntry" => 1,
+            "BioBirthplaceEntry" => 2,
+            "BioStrategyEntry" => 3,
+            _ => return,
+        };
+        look.text = Some(self.bio_text(line));
+    }
     /// TheShell->pop: the menu's shutdown reverses its fade.
     fn leave_menu(&mut self) {
         if self.leaving.is_some() {
@@ -1843,12 +2089,19 @@ impl Shell {
         self.campaign_game = false;
     }
     /// doGameStart / startNextCampaignGame: GAME_SINGLE_PLAYER on the current
-    /// mission's map at the campaign difficulty, with the carried rank points.
+    /// mission's map at the campaign difficulty, with the carried rank points; a
+    /// challenge campaign's TheChallengeGameInfo slot plays the chosen persona.
     fn start_campaign_game(&mut self) {
         let map = self.campaigns.current_map().to_owned();
         if map.is_empty() {
             return;
         }
+        let challenge = self
+            .campaigns
+            .current_campaign()
+            .is_some_and(|c| c.challenge)
+            .then(|| self.challenge_template.clone())
+            .flatten();
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_millis() as u32);
@@ -1866,6 +2119,10 @@ impl Shell {
             "tick_limit": 432000,
             "messages": [],
         });
+        let mut scenario = scenario;
+        if let Some(template) = challenge {
+            scenario["challenge"] = serde_json::json!({ "template": template });
+        }
         let path = self.dir.join(CAMPAIGN_SCENARIO);
         let written = std::fs::create_dir_all(&self.dir)
             .and_then(|_| std::fs::write(&path, scenario.to_string()));
@@ -2247,9 +2504,17 @@ impl Shell {
             self.requests.push(Request::Music(result.music.clone()));
         }
         self.score = Some(result);
-        // The lobby's transitions ended with the shell; the score screen's play alone.
+        // The lobby's transitions ended with the shell; the score screen's play alone
+        // (a challenge's win/loss screen has no ScoreScreenShow).
         self.set_group("", true);
-        self.set_group("ScoreScreenShow", false);
+        let challenge = self.campaign_game
+            && self
+                .campaigns
+                .current_campaign()
+                .is_some_and(|c| c.challenge);
+        if !challenge {
+            self.set_group("ScoreScreenShow", false);
+        }
     }
     /// initSinglePlayer and finishSinglePlayerInit: the rank points carry on; a won
     /// mission moves on (Save & Continue, or End Campaign after the last), a lost one
@@ -2258,6 +2523,13 @@ impl Shell {
     fn single_player_score(&mut self, result: &GameResult) {
         self.campaigns.rank_points = result.rank_points;
         self.finish_campaign = false;
+        if self
+            .campaigns
+            .current_campaign()
+            .is_some_and(|c| c.challenge)
+        {
+            self.challenge_win_loss(result.script_victory);
+        }
         let label = if result.script_victory {
             self.campaigns.goto_next_mission();
             if self.campaigns.current_map().is_empty() {
@@ -2278,6 +2550,64 @@ impl Shell {
         self.hide(&continue_button, self.finish_campaign);
         self.hide(&format!("{SCORE}ButtonOk"), self.finish_campaign);
         self.hide(&format!("{SCORE}ButtonSaveReplay"), true);
+    }
+    /// finishSinglePlayerInit's displayChallengeWinLoss: the mission's opponent
+    /// (`GeneralName`) defeated or victorious over GeneralsChallengeWinLoss, with
+    /// GUI:ChallengeWinText or GUI:ChallengeLossText and the persona's remark and
+    /// WinSound or LossSound.
+    fn challenge_win_loss(&mut self, won: bool) {
+        let Some(name) = self.campaigns.current_mission().map(|m| m.general.clone()) else {
+            return;
+        };
+        let Some(p) = self
+            .personas
+            .iter()
+            .find(|p| p.bio[0].eq_ignore_ascii_case(&name))
+            .cloned()
+        else {
+            return;
+        };
+        let (image, remark, header, sound) = if won {
+            (
+                p.defeated_image,
+                p.defeated,
+                "GUI:ChallengeWinText",
+                p.win_sound,
+            )
+        } else {
+            (
+                p.victorious_image,
+                p.victorious,
+                "GUI:ChallengeLossText",
+                p.loss_sound,
+            )
+        };
+        for (window, hidden) in [
+            ("MainBackdrop", true),
+            ("GadgetParent", true),
+            ("ChallengeWinLossText", false),
+            ("GeneralRemarks", false),
+            ("BigPortrait", false),
+        ] {
+            self.hide(&format!("{SCORE}{window}"), hidden);
+        }
+        self.w.images.insert(
+            format!("{SCORE}ParentScoreScreen"),
+            "GeneralsChallengeWinLoss".into(),
+        );
+        self.w.images.insert(format!("{SCORE}BigPortrait"), image);
+        let general = bar_label(&self.bar, &name).to_owned();
+        let header = bar_label(&self.bar, header)
+            .replacen("%ls", &general, 1)
+            .replacen("%s", &general, 1);
+        self.w
+            .text
+            .insert(format!("{SCORE}ChallengeWinLossText"), header);
+        self.w.text.insert(
+            format!("{SCORE}GeneralRemarks"),
+            bar_label(&self.bar, &remark).to_owned(),
+        );
+        self.sound(&sound);
     }
     fn score_row(&self, i: usize) -> Option<ScoreRow> {
         let result = self.score.as_ref()?;
@@ -2414,6 +2744,7 @@ impl Shell {
             Screen::Lobby => self.lobby_update(),
             Screen::SaveLoad | Screen::Replays => self.menu_update(),
             Screen::Credits => self.credits_update(),
+            Screen::Challenge => self.challenge_update(),
             Screen::Score => {
                 // PopupReplayUpdate: "Replay Saved" closes the popup after a second.
                 if let Some(at) = self.replay_popup.as_ref().and_then(|p| p.saved_at)
@@ -2466,6 +2797,7 @@ impl Shell {
             }
             Screen::Replays => self.layout(&mut c, &skin, REPLAYS),
             Screen::Credits => self.layout(&mut c, &skin, CREDITS),
+            Screen::Challenge => self.layout(&mut c, &skin, CHALLENGE),
         }
         self.handler.draw(&mut c, &skin);
         let skin = self.skin(self.cursor);
@@ -2537,6 +2869,7 @@ impl Shell {
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
+            Screen::Challenge => &[CHALLENGE],
             Screen::SaveLoad | Screen::Credits => &[],
         };
         for &prefix in prefixes {
@@ -2746,6 +3079,7 @@ impl Shell {
                     look.colors = Some([row.color, w.text_colors[1]]);
                 }
             }
+            CHALLENGE => self.challenge_look(short, w, &mut look),
             POPUP_REPLAY => {
                 let popup = self.replay_popup.as_ref()?;
                 if short == "PopupReplaySaved" {
@@ -2776,6 +3110,9 @@ impl Shell {
                 let mut look = self.look(prefix, short, w)?;
                 if let Some(text) = self.w.text.get(&w.name) {
                     look.text = Some(text.clone());
+                }
+                if look.image.is_none() {
+                    look.image = self.w.images.get(&w.name).cloned();
                 }
                 let at = look.rect.unwrap_or_else(|| rect(w));
                 if w.draw == "W3DNoDraw" || self.gadget(c, skin, prefix, short, w, &look, at) {
@@ -3249,6 +3586,7 @@ impl Shell {
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
+            Screen::Challenge => &[CHALLENGE],
             Screen::SaveLoad | Screen::Credits => &[],
         };
         for &prefix in prefixes {
@@ -3326,6 +3664,14 @@ impl Shell {
                 }
                 if let Some(new) = hot.clone() {
                     self.main_hover(&new, true);
+                }
+            }
+            if self.screen == Screen::Challenge {
+                if let Some(old) = self.hot.clone() {
+                    self.challenge_hover(&old, false);
+                }
+                if let Some(new) = hot.clone() {
+                    self.challenge_hover(&new, true);
                 }
             }
             self.hot = hot;
@@ -3499,6 +3845,7 @@ impl Shell {
             }
             REPLAYS => self.replays_click(&short),
             POPUP_REPLAY => self.replay_popup_click(&short),
+            CHALLENGE => self.challenge_click(&short),
             _ => {}
         }
     }
@@ -3740,6 +4087,8 @@ impl Shell {
             Screen::Replays => self.leave_menu(),
             // CreditsMenuInput's KEY_ESC.
             Screen::Credits => self.leave_credits(),
+            // ChallengeMenuInput's KEY_ESC presses Back.
+            Screen::Challenge => self.leave_challenge(),
             Screen::Main | Screen::SaveLoad => {}
         }
     }
@@ -4248,6 +4597,89 @@ mod tests {
             serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
         assert_eq!(source["terrain"]["map"], "maps/md_usa02/md_usa02.map");
         assert_eq!(source["rank_points"], 300);
+    }
+
+    /// Local integration: the main menu's Challenge button opens the difficulty menu
+    /// and Hard pushes ChallengeMenu.wnd with only the starting-enabled generals.
+    /// Hovering a general types its bio; picking one shows Play, which starts its
+    /// CHALLENGE campaign's first map with the persona's PlayerTemplate. A won mission
+    /// shows the defeated opponent and continues with the same persona.
+    #[test]
+    fn installed_challenge_picks_a_general_and_plays_the_ladder() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-challenge-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut shell = Shell::load(vfs, dir).unwrap();
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSinglePlayer"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonChallenge"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonHard"));
+        run(&mut shell, 3);
+        assert_eq!(shell.screen, Screen::Challenge);
+        let shown = |shell: &Shell, name: &str| !shell.w.is_hidden(&shell.bar, name);
+        assert!(shown(&shell, &format!("{CHALLENGE}GeneralPosition0")));
+        assert!(!shown(&shell, &format!("{CHALLENGE}GeneralPosition9")));
+        assert!(!shown(&shell, &format!("{CHALLENGE}ButtonPlay")));
+        let w = bar_window(&shell.bar, &format!("{CHALLENGE}GeneralPosition0")).unwrap();
+        let [x, y, ..] = rect(w);
+        shell.mouse_move([x + 2.0, y + 2.0]);
+        run(&mut shell, 1);
+        assert!(shown(&shell, &format!("{CHALLENGE}GeneralsBioParent")));
+        let name = bar_label(&shell.bar, "GUI:BioNameEntry_Pos0").to_owned();
+        assert_eq!(shell.bio_text(0), name);
+        shell.press(false);
+        shell.release();
+        assert!(shown(&shell, &format!("{CHALLENGE}ButtonPlay")));
+        click(&mut shell, &format!("{CHALLENGE}ButtonPlay"));
+        let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
+            panic!("no challenge start");
+        };
+        let source: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
+        assert_eq!(
+            source["terrain"]["map"],
+            "maps/gc_chemgeneral/gc_chemgeneral.map"
+        );
+        assert_eq!(source["difficulty"], "hard");
+        assert_eq!(
+            source["challenge"]["template"],
+            "FactionAmericaAirForceGeneral"
+        );
+        shell.requests.clear();
+        shell.show_score(GameResult {
+            script_victory: true,
+            ..Default::default()
+        });
+        assert!(shown(&shell, &format!("{SCORE}BigPortrait")));
+        assert_eq!(
+            shell.w.images[&format!("{SCORE}BigPortrait")],
+            shell.personas[1].defeated_image
+        );
+        click(&mut shell, &format!("{SCORE}ButtonContinue"));
+        let Some(Request::Start { scenario, .. }) = shell.requests.last().cloned() else {
+            panic!("no next opponent");
+        };
+        let source: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(scenario).unwrap()).unwrap();
+        assert_eq!(
+            source["terrain"]["map"],
+            "maps/gc_nukegeneral/gc_nukegeneral.map"
+        );
+        assert_eq!(
+            source["challenge"]["template"],
+            "FactionAmericaAirForceGeneral"
+        );
     }
 
     /// Local integration: the stock shell's tooltips. A disabled campaign button and

@@ -14,6 +14,8 @@ use std::collections::HashMap;
 pub struct Windows {
     pub hidden: HashMap<String, bool>,
     pub text: HashMap<String, String>,
+    /// `winSetEnabledImage(0, ...)` by window name.
+    pub images: HashMap<String, String>,
     pub sounds: Vec<String>,
     /// `ControlBar::getArrowImage`: the local scheme's GenArrow, for CONTROLBARARROW.
     pub arrow: Option<String>,

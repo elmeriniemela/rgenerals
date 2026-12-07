@@ -9,6 +9,8 @@ pub struct Mission {
     /// The map path, lowercased with forward slashes.
     pub map: String,
     pub next: String,
+    /// `GeneralName`: a challenge mission's opponent, a persona's BioNameString.
+    pub general: String,
 }
 /// One `Campaign`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -16,6 +18,8 @@ pub struct Campaign {
     pub name: String,
     pub first: String,
     pub missions: Vec<Mission>,
+    /// `IsChallengeCampaign`.
+    pub challenge: bool,
 }
 impl Campaign {
     /// Campaign::getNextMission: the first mission without one, else the current
@@ -31,6 +35,75 @@ impl Campaign {
         }
         self.missions.iter().find(|m| m.name == name)
     }
+}
+
+/// One `GeneralPersonaN` of ChallengeMode.ini (ChallengeGenerals::parseGeneralPersona).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Persona {
+    pub template: String,
+    pub starts_enabled: bool,
+    /// BioNameString, BioRankString, BioBranchString and BioStrategyString: the lines
+    /// ChallengeMenu's repurposed bio windows type out.
+    pub bio: [String; 4],
+    pub portrait_small: String,
+    pub defeated_image: String,
+    pub victorious_image: String,
+    pub defeated: String,
+    pub victorious: String,
+    pub preview_sound: String,
+    pub win_sound: String,
+    pub loss_sound: String,
+    pub campaign: String,
+}
+/// `NUM_GENERALS`.
+pub const GENERALS: usize = 12;
+/// TheChallengeGenerals: ChallengeMode.ini's personas by position (INI_LOAD_OVERWRITE:
+/// a later field wins).
+pub fn personas(catalog: &Catalog) -> Vec<Persona> {
+    let mut out = vec![Persona::default(); GENERALS];
+    for block in catalog.of_kind("ChallengeGenerals") {
+        for e in &block.fields {
+            let Some(i) = e
+                .token
+                .strip_prefix("GeneralPersona")
+                .and_then(|d| d.parse::<usize>().ok())
+                .filter(|&i| i < GENERALS)
+            else {
+                continue;
+            };
+            let Value::Block { fields, .. } = &e.value else {
+                continue;
+            };
+            let p = &mut out[i];
+            for f in fields {
+                if f.token == "StartsEnabled" {
+                    p.starts_enabled = matches!(f.value, Value::Bool(true));
+                    continue;
+                }
+                let Some(s) = f.value.str().map(str::to_owned) else {
+                    continue;
+                };
+                match f.token.as_str() {
+                    "PlayerTemplate" => p.template = s,
+                    "BioNameString" => p.bio[0] = s,
+                    "BioRankString" => p.bio[1] = s,
+                    "BioBranchString" => p.bio[2] = s,
+                    "BioStrategyString" => p.bio[3] = s,
+                    "BioPortraitSmall" => p.portrait_small = s,
+                    "DefeatedImage" => p.defeated_image = s,
+                    "VictoriousImage" => p.victorious_image = s,
+                    "DefeatedString" => p.defeated = s,
+                    "VictoriousString" => p.victorious = s,
+                    "PreviewSound" => p.preview_sound = s,
+                    "WinSound" => p.win_sound = s,
+                    "LossSound" => p.loss_sound = s,
+                    "Campaign" => p.campaign = s,
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
 }
 
 /// TheCampaignManager: the campaigns, the current one and its mission.
@@ -58,6 +131,7 @@ impl Manager {
             for e in &block.fields {
                 match (e.token.as_str(), &e.value) {
                     ("FirstMission", Value::Str(s)) => campaign.first = s.to_ascii_lowercase(),
+                    ("IsChallengeCampaign", Value::Bool(b)) => campaign.challenge = *b,
                     ("Mission", Value::Block { args, fields }) => {
                         let name = args
                             .first()
@@ -76,6 +150,7 @@ impl Manager {
                                     mission.map = s.replace('\\', "/").to_ascii_lowercase();
                                 }
                                 "NextMission" => mission.next = s.to_ascii_lowercase(),
+                                "GeneralName" => mission.general = s.clone(),
                                 _ => {}
                             }
                         }

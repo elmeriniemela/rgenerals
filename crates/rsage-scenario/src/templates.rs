@@ -289,9 +289,9 @@ const LAYOUTS: [&str; 15] = [
 ];
 /// The shell's layouts: Shell::showShellMap(FALSE)'s BlankWindow backdrop, the main
 /// menu, the skirmish lobby and map list, the score screen with its replay save
-/// popup, the load and replay menus, the credits, the options menu and both message
-/// boxes.
-pub const SHELL_LAYOUTS: [&str; 12] = [
+/// popup, the load and replay menus, the credits, the challenge menu, the options
+/// menu and both message boxes.
+pub const SHELL_LAYOUTS: [&str; 13] = [
     "window/menus/blankwindow.wnd",
     "window/menus/mainmenu.wnd",
     "window/menus/skirmishgameoptionsmenu.wnd",
@@ -301,6 +301,7 @@ pub const SHELL_LAYOUTS: [&str; 12] = [
     "window/menus/saveload.wnd",
     "window/menus/replaymenu.wnd",
     "window/menus/creditsmenu.wnd",
+    "window/menus/challengemenu.wnd",
     "window/menus/optionsmenu.wnd",
     "window/menus/messagebox.wnd",
     "window/menus/quitmessagebox.wnd",

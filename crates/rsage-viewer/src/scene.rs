@@ -674,6 +674,9 @@ pub struct Look {
     pub checked: bool,
     /// `winSetPosition`/`winSetSize` moves.
     pub rect: Option<[f32; 4]>,
+    /// The image the window's state draws, set by code (`winSetEnabledImage` and
+    /// friends) over its WND draw data.
+    pub image: Option<String>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -975,6 +978,10 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
                 if let (Some(left), Some(middle), Some(right)) = (image(l), image(m), image(r)) {
                     three_piece(c, at, [left, middle, right]);
                 }
+            } else if let Some(name) = &look.image {
+                if let Some(region) = hud.art(name) {
+                    c.image(at, region.uv, [1.0; 3]);
+                }
             } else {
                 // W3DGadgetPushButtonImageDrawOne: the state's own image, or the
                 // hilite-selected one while an enabled button is held.
@@ -1040,7 +1047,8 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
         _ => {
             // W3DGameWinDefaultDraw.
             if w.has("IMAGE") {
-                if let Some(region) = image(0) {
+                let set = look.image.as_deref().and_then(|n| hud.art(n));
+                if let Some(region) = set.or_else(|| image(0)) {
                     c.image(at, region.uv, [1.0; 3]);
                 }
             } else {

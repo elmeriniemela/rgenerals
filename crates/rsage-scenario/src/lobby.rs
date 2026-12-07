@@ -24,6 +24,8 @@ pub struct Faction {
     pub tooltip: String,
     /// `ChallengeGenerals::getGeneralByTemplateName(...)->isStartingEnabled()`.
     pub locked: bool,
+    /// `MedallionRegular`, `MedallionHilite` and `MedallionSelect` (ChallengeMenu).
+    pub medallions: [String; 3],
 }
 impl Faction {
     /// GUIUtil PopulatePlayerTemplateComboBox and populateRandomSideAndColor's
@@ -93,6 +95,8 @@ impl Store {
                     score_image: field(&blocks, "ScoreScreenImage"),
                     tooltip: field(&blocks, "ArmyTooltip"),
                     locked: locked.iter().any(|l| l == name),
+                    medallions: ["MedallionRegular", "MedallionHilite", "MedallionSelect"]
+                        .map(|key| field(&blocks, key)),
                 }
             })
             .collect()
@@ -322,6 +326,7 @@ mod tests {
             score_image: String::new(),
             tooltip: String::new(),
             locked,
+            medallions: Default::default(),
         }
     }
     fn slot(player: u32, start: Option<u32>, team: Option<i32>) -> Slot {

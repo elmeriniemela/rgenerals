@@ -343,9 +343,26 @@ instead. Evidence: local integration
   on hover and slide in the difficulty menu; Easy, Medium or Hard sets the global
   difficulty and, once the transitions end, starts the campaign's first mission as a
   single player game (the map's own sides, teams and scripts, map.ini over the
-  definitions, `artifacts/campaign.json`); Back returns. Challenge, Online and Network
-  draw and slide but are disabled. Not ported: the mission intro movies, the single
-  player loading screen's briefing and the Recent Save/Load Game buttons.
+  definitions, `artifacts/campaign.json`); Back returns. Online and Network draw and
+  slide but are disabled. Not ported: the mission intro movies, the single player
+  loading screen's briefing and the Recent Save/Load Game buttons.
+- **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
+  Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
+  a difficulty pushes the challenge menu, which fades in after two frames and plays
+  Taunts_GCAnnouncer01 ten frames after its transitions end. Only starting-enabled
+  personas show, as their PlayerTemplate's medallion at the image's width (normal,
+  hilite, and the select image once picked). Hovering one plays GUILogoMouseOver and
+  types its bio (name, rank, branch, strategy) two characters a frame beside its small
+  portrait; leaving returns to the picked one's. Picking plays its PreviewSound and
+  shows Play, which starts its CHALLENGE_n campaign as a challenge game (see
+  [SCRIPTS](SCRIPTS.md)) at the chosen difficulty; Back or Escape fades back to the
+  main menu. The score screen shows the mission's `GeneralName` opponent defeated or
+  victorious over GeneralsChallengeWinLoss with GUI:ChallengeWinText or
+  ChallengeLossText, the persona's remark and WinSound or LossSound, and Continue
+  plays the next opponent as the same persona. Not ported: the button reveal
+  sequence, stopping a previous preview sound, ChallengeLoadScreen's portraits and
+  movies, and the challenge honors. Evidence: local integration
+  `shell::tests::installed_challenge_picks_a_general_and_plays_the_ladder`.
 - **Credits** (CreditsMenu.wnd, `CreditsMenuInit`): pushed once the main drop-down has
   gone. It plays the Credits music over the CreditsScreen image and scrolls
   Credits.ini (`CreditsManager`) up the screen in display pixels: ScrollRate pixels
@@ -396,8 +413,8 @@ instead. Evidence: local integration
   (`initSinglePlayer`) it shows the local player alone and keeps their skill points
   for the next start; a script VICTORY moves to the next mission (Save & Continue
   starts it, End Campaign after the last hides both buttons), anything else offers
-  Retry of the same mission. Not ported: the mission save, the campaign honors, the
-  final victory movie and the challenge portraits. Evidence: source-derived
+  Retry of the same mission. Not ported: the mission save, the campaign honors and the
+  final victory movie. Evidence: source-derived
   `campaign::tests`, local integration `installed_campaign_starts_and_continues`.
 - **Tooltips** (`GameWindowManager::winProcessMouseEvent`, `Mouse::setCursorTooltip`):
   the deepest shown window under the cursor, enabled or not (so the disabled campaign
@@ -419,7 +436,7 @@ Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
 
-Not ported: campaigns, the Generals Challenge, online and network play, chat,
+Not ported: online and network play, chat,
 user maps and dragging a list's scroll thumb. Hovering a battle honor list's spacer
 row above the streak or wins honor reads its count as honor bits in the original;
 rsage shows `TOOLTIP:BattleHonors` there.
