@@ -75,7 +75,7 @@ impl World {
             player,
             amount: bonus,
             position: [at[0], at[1], at[2] + 10.0],
-            scatter: false,
+            scatter: None,
             stealth: false,
             color: None,
             lose: false,
@@ -129,7 +129,9 @@ impl World {
         }
         let o = self.objects[index].as_ref().unwrap();
         let at = o.position;
-        let scatter = self.templates[o.template].is_kind_of("STRUCTURE");
+        let scatter = self.templates[o.template]
+            .is_kind_of("STRUCTURE")
+            .then_some(id);
         self.notices.push(Notice::Cash {
             object: id,
             player,

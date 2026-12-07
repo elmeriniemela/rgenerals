@@ -1259,7 +1259,7 @@ impl World {
                 weapon,
                 level,
                 money,
-            } => self.salvage(picker, player, *weapon, *level, *money),
+            } => self.salvage(crate_id, picker, player, *weapon, *level, *money),
             CrateKind::CarBomb => return self.convert_to_car_bomb(crate_id, picker),
             CrateKind::Hijack => return self.hijack_vehicle(crate_id, picker),
         }
@@ -1379,7 +1379,15 @@ impl World {
         }
     }
     /// `SalvageCrateCollide::executeCrateBehavior`. Each chance below 100% draws.
-    fn salvage(&mut self, picker: u32, player: u32, weapon: f32, level: f32, money: [i32; 2]) {
+    fn salvage(
+        &mut self,
+        crate_id: u32,
+        picker: u32,
+        player: u32,
+        weapon: f32,
+        level: f32,
+        money: [i32; 2],
+    ) {
         use crate::weapon_set::{
             WEAPONSET_CRATEUPGRADE_ONE as W1, WEAPONSET_CRATEUPGRADE_TWO as W2,
         };
@@ -1435,6 +1443,20 @@ impl World {
             {
                 p.money = p.money.wrapping_add(amount as u32);
                 p.earned = p.earned.wrapping_add(amount as u32);
+                // doMoney: GUI:AddCash in the picker's color, 10 above the crate.
+                if let Some(c) = self.object(crate_id) {
+                    let at = c.position;
+                    self.notices.push(Notice::Cash {
+                        object: crate_id,
+                        player,
+                        amount,
+                        position: [at[0], at[1], at[2] + 10.0],
+                        scatter: None,
+                        stealth: false,
+                        color: None,
+                        lose: false,
+                    });
+                }
             }
             sound(self, "CrateMoney");
         }

@@ -515,7 +515,8 @@ structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boos
 within 20 of the picker (findPositionAround) and facing as it does, with MiscAudio
 CrateFreeUnit (`abilities::unit_crate_gives_free_crusaders`). Crates from
 `CreateCrateDie` ([OBJECTS](OBJECTS.md#original-path-and-implemented-subset)) use the same
-modules. A money crate plays MiscAudio CrateMoney on its picker and a heal crate
+modules. A salvage crate's money floats `GUI:AddCash` in the picker's color 10 above the
+crate (`SalvageCrateCollide::doMoney`). A money crate plays MiscAudio CrateMoney on its picker and a heal crate
 CrateHeal, and each crate's ExecuteAnimation plays as an InGameUI world animation
 (`ingame::tests::stock_money_crate_pickup_plays_its_world_animation`; no stock crate
 sets ExecuteFX). `DeletionUpdate` destroys its object at the random wake. The Saboteur's modules are in

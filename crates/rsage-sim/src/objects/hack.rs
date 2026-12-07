@@ -157,18 +157,33 @@ impl World {
                     .map(|l| data.cash[l])
                     .find(|&a| a > 0)
                     .unwrap_or(1);
-                let player = o.actor.player;
+                let (player, at, container) = (o.actor.player, o.position, o.contained_by);
                 if let Some(p) = self
                     .construction
                     .as_mut()
                     .and_then(|c| c.report.players.get_mut(&player))
                 {
                     p.money = p.money.wrapping_add(amount);
+                    p.earned = p.earned.wrapping_add(amount);
                 }
                 if amount > 0 {
                     self.academy_income(player);
                 }
                 self.add_experience_points(index, data.xp, true);
+                // The green GUI:AddCash 20 above the hacker, jittered over his
+                // Internet Center; hidden from others while he or it is stealthed and
+                // undetected. Then UnitCashPing.
+                self.notices.push(Notice::Cash {
+                    object: id,
+                    player,
+                    amount: amount as i32,
+                    position: [at[0], at[1], at[2] + 20.0],
+                    scatter: container,
+                    stealth: true,
+                    color: Some([0, 255, 0]),
+                    lose: false,
+                });
+                self.sound(id, SoundSource::PerUnit("UnitCashPing"), None, None);
                 h.frames = if contained {
                     data.delay_fast
                 } else {

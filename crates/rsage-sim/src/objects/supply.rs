@@ -285,7 +285,7 @@ impl World {
                 player,
                 amount: amount as i32,
                 position: [at[0], at[1], z],
-                scatter: false,
+                scatter: None,
                 stealth: true,
                 color: None,
                 lose: false,

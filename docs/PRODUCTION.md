@@ -192,10 +192,13 @@ the Worker's Shoes boost per delivery. A Worker ferrying supplies keeps its
 `HackInternetAIUpdate`: the Hacker's button (MSG_INTERNET_HACK, restricted while hacking) clears
 his machine and unpacks (UnpackTime with the variation draw); then every CashUpdateDelay
 (CashUpdateDelayFast inside a container) his player gets the cash amount of his veterancy level
-(falling back to lower levels, else 1) and he gains XpPerCashUpdate. A move or attack order while
+(falling back to lower levels, else 1), counted as earned, and he gains XpPerCashUpdate. Each
+payment floats a green `GUI:AddCash` 20 above him (jittered within 30% of his Internet Center's
+radii; hidden from others while he or the center is stealthed and undetected) and plays his
+UnitCashPing (`ingame::tests::stock_internet_hacker_floats_green_cash_over_the_center`). A move or attack order while
 hacking packs him up first (PackTime, none inside a container) and runs once he is idle; other
 orders, or any order while unpacking, stop him at once. `InternetHackContain` is a TransportContain
-whose riders start hacking on entry. Not ported: the floating cash text and sounds.
+whose riders start hacking on entry.
 
 ## SpawnBehavior
 

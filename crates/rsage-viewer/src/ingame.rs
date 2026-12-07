@@ -540,13 +540,19 @@ impl InGameUi {
                 } => {
                     // Skipped for a stealthed object the local player neither owns nor
                     // detects.
-                    if *stealth && Some(*player) != local && core.stealthed_undetected(*object) {
+                    let hidden = |id: u32| {
+                        core.stealthed_undetected(id)
+                            && core
+                                .object(id)
+                                .is_some_and(|o| Some(o.actor.player) != local)
+                    };
+                    if *stealth && (hidden(*object) || scatter.is_some_and(hidden)) {
                         continue;
                     }
                     let mut at = *position;
-                    if *scatter
+                    if let Some(major_of) = scatter
                         && let Some((major, minor)) = core
-                            .object(*object)
+                            .object(*major_of)
                             .and_then(|o| core.geometry_radii(o.template))
                     {
                         at[0] += self.client_random(-major * 0.3, major * 0.3);
@@ -858,6 +864,56 @@ mod tests {
         );
         assert!(floating[0].text.contains("1000") && floating[1].text.contains("1000"));
         assert_ne!(floating[0].text, floating[1].text);
+    }
+
+    /// Local integration: a Hacker in an Internet Center earns cash with the green
+    /// GUI:AddCash 20 above him, jittered within 30% of the center's radii, and the
+    /// income counts as earned (HackInternetAIUpdate's hacking state).
+    #[test]
+    fn stock_internet_hacker_floats_green_cash_over_the_center() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, y| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [1500.0, y, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let message =
+            |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "ChinaInternetCenter", 1000.0),
+                object(2, "ChinaInfantryHacker", 1250.0)],
+            "messages": [
+                message(3, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [2]})),
+                message(4, serde_json::json!({"type": "enter", "target": 1})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        while player.in_game.floating.is_empty() && player.world.tick() < 1200 {
+            player.single_step();
+        }
+        let core = player.world.core();
+        assert_eq!(core.contained_by(2), Some(1));
+        let earned = core.money_earned(1);
+        assert!(earned > 0);
+        let f = &player.in_game.floating[0];
+        assert_eq!(f.color, [0, 255, 0, 255]);
+        assert!(f.text.contains(&earned.to_string()), "{f:?}");
+        let (center, hacker) = (core.object(1).unwrap(), core.object(2).unwrap());
+        let (major, minor) = core.geometry_radii(center.template).unwrap();
+        let at = hacker.position;
+        assert_eq!(f.position[2], at[2] + 20.0);
+        assert!((f.position[0] - at[0]).abs() <= major * 0.3);
+        assert!((f.position[1] - at[1]).abs() <= minor * 0.3);
     }
 
     fn bar() -> ControlBar {

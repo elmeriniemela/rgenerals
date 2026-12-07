@@ -2483,16 +2483,18 @@ pub enum Notice {
     RepairComplete { dozer: u32 },
     /// `InGameUI::addFloatingText` of `GUI:AddCash` in the owner's color: a Supply
     /// Center paid for a docker's boxes (at the ground under the docker), or an
-    /// AutoDepositUpdate paid its deposit or capture bonus (10 above the object;
-    /// `scatter` structures jitter by 30% of their radii). With `stealth`, the client
-    /// skips it when `object` is stealthed, not its own and not detected. Other call
-    /// sites give a fixed opaque `color`; `lose` shows `GUI:LoseCash` instead.
+    /// AutoDepositUpdate paid its deposit or capture bonus (10 above the object).
+    /// The text jitters by 30% of the `scatter` object's radii (a depositing
+    /// structure, a hacker's Internet Center). With `stealth`, the client skips it
+    /// when `object` or the `scatter` object is stealthed, not its own and not
+    /// detected. Other call sites give a fixed opaque `color`; `lose` shows
+    /// `GUI:LoseCash` instead.
     Cash {
         object: u32,
         player: u32,
         amount: i32,
         position: [f32; 3],
-        scatter: bool,
+        scatter: Option<u32>,
         stealth: bool,
         color: Option<[u8; 3]>,
         lose: bool,
