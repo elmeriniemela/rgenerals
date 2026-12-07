@@ -1264,9 +1264,6 @@ pub fn tech_tree_gaps(
 /// that is not ported, keyed like [`tech_tree_gaps`], plus the unported conditions and
 /// actions in its scripts (keyed `script: NAME`, listing the scripts).
 pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, Vec<String>>> {
-    use rsage_sim::scripts::{Action, Condition};
-    let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut store = templates::Store::new(vfs)?;
     let scenario = serde_json::json!({
         "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
         "seed": 1, "tick_limit": 1,
@@ -1277,6 +1274,30 @@ pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, V
             {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [], "messages": [],
     });
+    scenario_gaps(vfs, map, scenario)
+}
+
+/// A campaign or challenge mission's backlog: `map_gaps` for the map loaded with its
+/// own sides (`map_sides`), as the shell starts a Campaign.ini mission.
+pub fn mission_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, Vec<String>>> {
+    let scenario = serde_json::json!({
+        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+        "seed": 1, "tick_limit": 1,
+        "terrain": {"map": map, "active_boundary": 0},
+        "map_objects": true, "map_sides": true,
+        "objects": [], "messages": [],
+    });
+    scenario_gaps(vfs, map, scenario)
+}
+
+fn scenario_gaps(
+    vfs: &VirtualFileSystem,
+    map: &str,
+    scenario: serde_json::Value,
+) -> Result<BTreeMap<String, Vec<String>>> {
+    use rsage_sim::scripts::{Action, Condition};
+    let mut gaps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut store = templates::Store::new(vfs)?;
     let world = match load_value(vfs, scenario) {
         Ok(prepared) => prepared.initial,
         Err(e) => {

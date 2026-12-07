@@ -923,6 +923,68 @@ maps/winding river/winding river.map
 maps/winter wolf/winter wolf.map
 ";
 
+/// Each Campaign.ini mission's backlog (`rsage_scenario::mission_gaps`): what loading
+/// the map with its own sides, as the shell starts the mission, reaches that is not
+/// ported, in the `map_backlogs` format. A mission's gameplay is complete when its
+/// list is empty.
+#[test]
+fn mission_backlogs() {
+    let Some(vfs) = vfs() else { return };
+    let text = String::from_utf8_lossy(&vfs.read("data/ini/campaign.ini").unwrap()).into_owned();
+    let mut maps: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("Map "))
+        .map(|m| {
+            m.trim_start_matches([' ', '='])
+                .trim()
+                .replace('\\', "/")
+                .to_ascii_lowercase()
+        })
+        .collect();
+    maps.sort();
+    maps.dedup();
+    let mut actual = String::new();
+    for map in maps {
+        let gaps = rsage_scenario::mission_gaps(vfs, &map).unwrap();
+        let mut ranked: Vec<(&String, usize)> = gaps.iter().map(|(g, t)| (g, t.len())).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        actual += &format!("{map}\n");
+        for (gap, count) in ranked {
+            actual += &format!("    {count:>3} {gap}\n");
+        }
+    }
+    assert_eq!(actual, &MISSION_BACKLOGS[1..], "\n{actual}");
+}
+
+const MISSION_BACKLOGS: &str = r"
+maps/campeademo/campeademo.map
+      1 start: virtual file not found: maps/campeademo/campeademo.map
+maps/gc_airgeneral/gc_airgeneral.map
+maps/gc_chemgeneral/gc_chemgeneral.map
+maps/gc_chinaboss/gc_chinaboss.map
+maps/gc_lasergeneral/gc_lasergeneral.map
+maps/gc_nukegeneral/gc_nukegeneral.map
+maps/gc_stealth/gc_stealth.map
+maps/gc_superweaponsgeneral/gc_superweaponsgeneral.map
+maps/gc_tankgeneral/gc_tankgeneral.map
+maps/md_chi01/md_chi01.map
+maps/md_chi02/md_chi02.map
+maps/md_chi03/md_chi03.map
+maps/md_chi04/md_chi04.map
+maps/md_chi05/md_chi05.map
+maps/md_gla01/md_gla01.map
+maps/md_gla02/md_gla02.map
+maps/md_gla03/md_gla03.map
+maps/md_gla04/md_gla04.map
+maps/md_gla05/md_gla05.map
+maps/md_usa01/md_usa01.map
+maps/md_usa02/md_usa02.map
+maps/md_usa03/md_usa03.map
+maps/md_usa04/md_usa04.map
+maps/md_usa05/md_usa05.map
+maps/training01/training01.map
+";
+
 /// Source-derived GameLogic::startNewGame outside a skirmish (the shell map): no
 /// prepareForMP_or_Skirmish, so the map's sides keep their own teams and script lists,
 /// and each player starts with DefaultStartingCash for lack of a StartMoney. Its

@@ -75,7 +75,8 @@ enum Assets {
         world: bool,
     },
     /// Decode a script file (default: the skirmish AI scripts) and report each
-    /// player's scripts and the condition/action types they use.
+    /// player's scripts and the condition/action types they use; a `.map` path emits
+    /// the map's sides, teams and script lists as JSON.
     Scripts {
         #[arg(default_value = "data/scripts/skirmishscripts.scb")]
         path: String,
@@ -409,6 +410,12 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 }
                 Assets::Scripts { path, full, .. } => {
                     use rsage_assets::map::scripts;
+                    if path.to_ascii_lowercase().ends_with(".map") {
+                        // A map's sides, teams and per-side script lists.
+                        let (terrain, _) = rsage_assets::map::decode(&vfs.read(&path)?)?;
+                        json(&terrain.world.sides)?;
+                        return Ok(true);
+                    }
                     let file = scripts::decode(&vfs.read(&path)?)?;
                     if full {
                         json(&file)?;

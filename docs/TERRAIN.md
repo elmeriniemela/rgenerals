@@ -695,6 +695,9 @@ multiplayer map in MapCache.ini, what loading it with two AI players reaches tha
 not ported (`rsage_scenario::map_gaps`: map object modules, what they create, script
 conditions and actions) or why it does not start; a map's gameplay is complete when its
 list is empty.
+`skirmish::mission_backlogs` does the same for every Campaign.ini mission map loaded
+with its own sides (`rsage_scenario::mission_gaps`); Campaign.ini's demo mission map
+is not installed.
 
 ## Map world chunks
 
