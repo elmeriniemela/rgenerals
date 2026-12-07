@@ -42,7 +42,7 @@ pub struct WallPiece {
 }
 impl WallPiece {
     /// PathfindLayer::isPointOnWall for one piece.
-    fn contains(&self, p: [f32; 2]) -> bool {
+    pub fn contains(&self, p: [f32; 2]) -> bool {
         let (c, s) = (cos(-self.angle), sin(-self.angle));
         let (x, y) = (p[0] - self.position[0], p[1] - self.position[1]);
         (x * c - y * s).abs() <= self.major && (x * s + y * c).abs() <= self.minor
@@ -86,6 +86,52 @@ pub struct WallLayer {
     pub cells: Vec<u8>,
     /// Pathfinder::m_wallHeight (AIData WallHeight): an absolute height.
     pub height: f32,
+    /// m_wallPieces still standing.
+    #[serde(default)]
+    pub pieces: Vec<WallPiece>,
+}
+impl WallLayer {
+    /// PathfindLayer::classifyWallCells over the allocated cells: four corners on a
+    /// piece are CLEAR, some are BRIDGE_IMPASSABLE, then clear cells beside any other
+    /// type become CLIFF.
+    fn classify(&mut self) {
+        use crate::pathfinding::*;
+        const CELL: f32 = crate::pathfinding::CELL_SIZE;
+        let (origin, size) = (self.origin, self.size);
+        let at = |i: i32, j: i32| (i * size[1] + j) as usize;
+        let pieces = &self.pieces;
+        let on = |p: [f32; 2]| pieces.iter().any(|w| w.contains(p));
+        let mut cells = vec![CELL_IMPASSABLE; (size[0] * size[1]) as usize];
+        for i in 0..size[0] {
+            for j in 0..size[1] {
+                let lo = [(i + origin[0]) as f32 * CELL, (j + origin[1]) as f32 * CELL];
+                let hi = [lo[0] + CELL, lo[1] + CELL];
+                let count = [lo, [lo[0], hi[1]], hi, [hi[0], lo[1]]]
+                    .into_iter()
+                    .filter(|p| on(*p))
+                    .count();
+                cells[at(i, j)] = match count {
+                    4 => CELL_CLEAR,
+                    0 => CELL_IMPASSABLE,
+                    _ => CELL_BRIDGE_IMPASSABLE,
+                };
+            }
+        }
+        // Tighten up one cell (the border row and column are never pinched).
+        let mut pinched = vec![false; cells.len()];
+        for i in 1..size[0] - 1 {
+            for j in 1..size[1] - 1 {
+                pinched[at(i, j)] =
+                    (i - 1..i + 2).any(|k| (j - 1..j + 2).any(|l| cells[at(k, l)] != CELL_CLEAR));
+            }
+        }
+        for (c, p) in cells.iter_mut().zip(pinched) {
+            if p && *c == CELL_CLEAR {
+                *c = CELL_CLIFF;
+            }
+        }
+        self.cells = cells;
+    }
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Extent {
@@ -556,7 +602,6 @@ impl Terrain {
     /// are CLEAR, some are BRIDGE_IMPASSABLE, then clear cells beside any other
     /// type become CLIFF).
     pub fn set_walls(&mut self, pieces: &[WallPiece], height: f32) {
-        use crate::pathfinding::*;
         use rsage_compat::numeric::real_to_int_ceil;
         if pieces.is_empty() {
             return;
@@ -592,48 +637,31 @@ impl Terrain {
             }
         }
         let size = [max[0] - origin[0], max[1] - origin[1]];
-        let at = |i: i32, j: i32| (i * size[1] + j) as usize;
-        let on = |p: [f32; 2]| pieces.iter().any(|w| w.contains(p));
-        let mut cells = vec![CELL_IMPASSABLE; (size[0] * size[1]) as usize];
-        for i in 0..size[0] {
-            for j in 0..size[1] {
-                let lo = [(i + origin[0]) as f32 * CELL, (j + origin[1]) as f32 * CELL];
-                let hi = [lo[0] + CELL, lo[1] + CELL];
-                let count = [lo, [lo[0], hi[1]], hi, [hi[0], lo[1]]]
-                    .into_iter()
-                    .filter(|p| on(*p))
-                    .count();
-                cells[at(i, j)] = match count {
-                    4 => CELL_CLEAR,
-                    0 => CELL_IMPASSABLE,
-                    _ => CELL_BRIDGE_IMPASSABLE,
-                };
-            }
-        }
-        // Tighten up one cell (the border row and column are never pinched).
-        let mut pinched = vec![false; cells.len()];
-        for i in 1..size[0] - 1 {
-            for j in 1..size[1] - 1 {
-                pinched[at(i, j)] =
-                    (i - 1..i + 2).any(|k| (j - 1..j + 2).any(|l| cells[at(k, l)] != CELL_CLEAR));
-            }
-        }
-        for (c, p) in cells.iter_mut().zip(pinched) {
-            if p && *c == CELL_CLEAR {
-                *c = CELL_CLIFF;
-            }
-        }
-        let layer = WallLayer {
+        let mut layer = WallLayer {
             origin,
             size,
-            cells,
+            cells: vec![],
             height,
+            pieces: pieces.to_vec(),
         };
+        layer.classify();
         let mut crc = Crc::default();
         crc.update(&self.identity.to_le_bytes());
         crc.update(&serde_json::to_vec(&layer).expect("wall layer serializes"));
         self.identity = crc.value();
         self.wall = Some(Arc::new(layer));
+    }
+    /// Pathfinder::classifyObjectFootprint's removal of a WALK_ON_TOP_OF_WALL object:
+    /// its piece (the one at its position) leaves the wall and the wall cells are
+    /// classified again (classifyWallCells). Returns the removed piece.
+    pub fn remove_wall_piece(&mut self, position: [f32; 2]) -> Option<WallPiece> {
+        let wall = Arc::make_mut(self.wall.as_mut()?);
+        let k = wall.pieces.iter().position(|p| {
+            (p.position[0] - position[0]).abs() < 0.01 && (p.position[1] - position[1]).abs() < 0.01
+        })?;
+        let piece = wall.pieces.remove(k);
+        wall.classify();
+        Some(piece)
     }
     pub fn wall(&self) -> Option<&WallLayer> {
         self.wall.as_deref()

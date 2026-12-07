@@ -88,7 +88,8 @@ the ground layer. Closest-path, patch-path and safe-path searches are ported
 (`find_closest_path`, `patch_path`, `find_safe_path`). Crusher zones
 (`crusherGround`) join fence obstacle cells to the clear ground beside them, so a
 crusher's zone checks see through fences; `movement::crusader_drives_out_through_a_fenced_box`
-checks a Crusader leaving a sealed fence box. Dynamic wall removal is not ported.
+checks a Crusader leaving a sealed fence box. Wall pieces leave the wall layer as
+they are removed ([walls](TERRAIN.md#walls)).
 
 ## Inspection and viewing
 

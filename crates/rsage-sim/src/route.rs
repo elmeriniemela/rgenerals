@@ -2139,35 +2139,24 @@ impl Pathfinder {
     }
     /// Pathfinder::classifyObjectFootprint (insert: addObjectToPathfindMap).
     /// Unit goal/position removal on delete is the caller's removeUnitFromPathfindMap.
-    pub fn classify_object_footprint(
-        &mut self,
-        fp: &Footprint,
-        insert: bool,
-        frame: u32,
-    ) -> Result<(), &'static str> {
+    pub fn classify_object_footprint(&mut self, fp: &Footprint, insert: bool, frame: u32) {
         if fp.mine || fp.projectile || fp.bridge_tower {
-            return Ok(());
+            return;
         }
         if fp.fence_width > 0.0 {
             self.classify_fence(fp, insert, frame);
-            return Ok(());
+            return;
         }
-        if !insert {
-            if fp.blast_crater {
-                return Ok(());
-            }
-            if fp.walk_on_top_of_wall {
-                return Err("pathfinder: wall layer pieces not ported");
-            }
+        if !insert && fp.blast_crater {
+            return;
         }
         if !fp.structure || fp.mobile || fp.small {
-            return Ok(());
+            return;
         }
         if fp.height_above_terrain > CELL_SIZE && !fp.blast_crater {
-            return Ok(());
+            return;
         }
         self.internal_classify_object_footprint(fp, insert, frame);
-        Ok(())
     }
     /// Pathfinder::classifyFence: a FenceWidth-long, one-tenth-cell-thick strip from
     /// FenceXOffset along the object's direction, stepped at half a cell, marks fence
@@ -2928,6 +2917,20 @@ impl Pathfinder {
             }
         }
         self.zones.mark_dirty(frame);
+    }
+    /// classifyWallCells after a wall piece is removed: the wall layer's cells take
+    /// the terrain's new wall classification.
+    pub fn reclassify_wall(&mut self, terrain: Arc<Terrain>) {
+        self.terrain = terrain;
+        let Some(wall) = self.terrain.wall() else {
+            return;
+        };
+        let Some(l) = self.layers.iter().find(|l| l.layer == LAYER_WALL) else {
+            return;
+        };
+        for (k, &kind) in wall.cells.iter().enumerate() {
+            self.cells[l.base + k].kind = kind;
+        }
     }
     /// Pathfinder::removeGoal.
     pub fn remove_goal(&mut self, mover: &Mover) {

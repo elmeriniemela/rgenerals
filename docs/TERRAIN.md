@@ -671,10 +671,13 @@ have no ground entry cells. `AIData WallHeight` supplies an absolute height;
 the ground than half the wall height, then chooses the closest layer;
 `getHighestLayerForDestination` chooses it only above the wall. An object already
 on the wall keeps its layer. Waypoint placement preserves the wall height.
-Dynamic wall removal is an explicit pathfinder boundary.
+Removing a piece from the pathfind map (its death) takes it off the wall: everything
+on LAYER_WALL standing on that piece takes HUGE falling damage (DEATH_SPLATTED), and
+the wall cells are classified again inside the same allocation. The wall keeps the
+pieces' geometry, so the removed piece is the one at the object's position.
 
 Source-derived synthetic `terrain::wall_layer_pinches_edges_and_uses_absolute_height`
-checks cell classification and height selection. Local integration
+checks cell classification, height selection and removing a piece. Local integration
 `skirmish::map_backlogs` loads the fortress arches on Fallen Empire and Iron Dragon.
 
 ## Remaining scope

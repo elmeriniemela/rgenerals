@@ -1263,10 +1263,8 @@ impl World {
                 .insert(id, (handle, crate::physics::Physics::new(d)?));
         }
         let mut finder = self.pathfinder.take().unwrap();
-        if let Some(fp) = self.footprint(index)
-            && let Err(note) = finder.classify_object_footprint(&fp, true, self.tick)
-        {
-            self.boundary(id, note);
+        if let Some(fp) = self.footprint(index) {
+            finder.classify_object_footprint(&fp, true, self.tick);
         }
         let move_specs = self.retained.move_specs.clone();
         let o = self.objects[index].as_ref().unwrap();

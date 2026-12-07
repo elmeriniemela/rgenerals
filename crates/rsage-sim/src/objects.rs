@@ -4890,11 +4890,8 @@ impl World {
             };
             let id = o.actor.id;
             // startNewGame: addObjectToPathfindMap as each object is created.
-            let fp = self.footprint(index);
-            if let Some(fp) = fp
-                && let Err(note) = finder.classify_object_footprint(&fp, true, self.tick)
-            {
-                self.boundary(id, note);
+            if let Some(fp) = self.footprint(index) {
+                finder.classify_object_footprint(&fp, true, self.tick);
             }
             let o = self.objects[index].as_ref().unwrap();
             let Some(spec) = &specs[o.template] else {
@@ -5848,17 +5845,50 @@ impl World {
             transparent: t.is_kind_of("CAN_SEE_THROUGH_STRUCTURE"),
         })
     }
-    /// add/removeObjectFromPathfindMap's footprint part; unported kinds are boundaries.
+    /// add/removeObjectFromPathfindMap's footprint part.
     pub(super) fn classify_footprint(&mut self, index: usize, insert: bool) {
         let Some(fp) = self.footprint(index) else {
             return;
         };
+        if !insert && fp.walk_on_top_of_wall {
+            self.remove_wall_piece(fp.position);
+        }
         let tick = self.tick;
-        let Some(finder) = &mut self.pathfinder else {
+        if let Some(finder) = &mut self.pathfinder {
+            finder.classify_object_footprint(&fp, insert, tick);
+        }
+    }
+    /// classifyObjectFootprint's removal of a WALK_ON_TOP_OF_WALL piece: the piece
+    /// leaves the wall, everything on LAYER_WALL standing on that piece falls to its
+    /// death (HUGE_DAMAGE_AMOUNT of DAMAGE_FALLING, DEATH_SPLATTED, from itself), and
+    /// the wall cells are classified again. The piece is matched by position, since
+    /// the wall keeps the map objects' geometry rather than their IDs.
+    fn remove_wall_piece(&mut self, position: [f32; 3]) {
+        let Some(terrain) = self.terrain.as_mut() else {
             return;
         };
-        if let Err(note) = finder.classify_object_footprint(&fp, insert, tick) {
-            self.boundary(fp.id, note);
+        let Some(piece) = Arc::make_mut(terrain).remove_wall_piece([position[0], position[1]])
+        else {
+            return;
+        };
+        let terrain = terrain.clone();
+        let fallen: Vec<u32> = self
+            .objects()
+            .filter(|o| Self::object_layer(o) == crate::route::LAYER_WALL)
+            .filter(|o| piece.contains([o.position[0], o.position[1]]))
+            .map(|o| o.actor.id)
+            .collect();
+        for victim in fallen {
+            self.damage_from(
+                victim,
+                victim,
+                landmark::HUGE_DAMAGE_AMOUNT,
+                crate::damage_types::DamageType::Falling,
+                "SPLATTED",
+            );
+        }
+        if let Some(finder) = &mut self.pathfinder {
+            finder.reclassify_wall(terrain);
         }
     }
     fn mover(&self, index: usize) -> Option<Mover> {

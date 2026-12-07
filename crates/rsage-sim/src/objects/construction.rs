@@ -654,14 +654,10 @@ impl World {
                 .expect("validated supply center registration");
         }
         let fp = self.footprint(index).unwrap();
-        if let Err(note) = self
-            .pathfinder
+        self.pathfinder
             .as_mut()
             .unwrap()
-            .classify_object_footprint(&fp, true, self.tick)
-        {
-            self.boundary(site, note);
-        }
+            .classify_object_footprint(&fp, true, self.tick);
         self.objects[index].as_mut().unwrap().actor.health = 1.0;
         // Created UNDER_CONSTRUCTION: the module constructors start no recharge.
         for t in &mut self.objects[index].as_mut().unwrap().special_powers {
@@ -1200,8 +1196,8 @@ impl World {
                         self.lock_weapon_build_complete(target_index);
                         let fp = self.footprint(target_index).unwrap();
                         let finder = self.pathfinder.as_mut().unwrap();
-                        let _ = finder.classify_object_footprint(&fp, false, self.tick);
-                        let _ = finder.classify_object_footprint(&fp, true, self.tick);
+                        finder.classify_object_footprint(&fp, false, self.tick);
+                        finder.classify_object_footprint(&fp, true, self.tick);
                         let mover = self.mover(index).unwrap();
                         let mut end = task.end;
                         let mut finder = self.pathfinder.take().unwrap();

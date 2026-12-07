@@ -1301,7 +1301,7 @@ impl World {
             if let Some(fp) = self.footprint(ri)
                 && let Some(finder) = self.pathfinder.as_mut()
             {
-                let _ = finder.classify_object_footprint(&fp, true, now);
+                finder.classify_object_footprint(&fp, true, now);
             }
             return;
         }
@@ -1336,7 +1336,7 @@ impl World {
         let mover = self.mover(ri);
         let mut finder = self.pathfinder.take().unwrap();
         if let Some(fp) = self.footprint(ri) {
-            let _ = finder.classify_object_footprint(&fp, true, now);
+            finder.classify_object_footprint(&fp, true, now);
         }
         if let Some(m) = &mover {
             finder.update_pos(m, start);
@@ -1709,7 +1709,7 @@ impl World {
         if let Some(fp) = self.footprint(ri)
             && let Some(finder) = self.pathfinder.as_mut()
         {
-            let _ = finder.classify_object_footprint(&fp, true, self.tick);
+            finder.classify_object_footprint(&fp, true, self.tick);
         }
         if enclosing {
             self.set_position(rider, container_position)
@@ -2166,7 +2166,7 @@ impl World {
         let now = self.tick;
         let mut finder = self.pathfinder.take().unwrap();
         if let Some(fp) = self.footprint(ri) {
-            let _ = finder.classify_object_footprint(&fp, true, now);
+            finder.classify_object_footprint(&fp, true, now);
         }
         if let Some(m) = &mover {
             finder.update_pos(m, start);

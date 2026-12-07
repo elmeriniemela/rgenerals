@@ -478,7 +478,7 @@ impl World {
 }
 
 /// Damage.h HUGE_DAMAGE_AMOUNT.
-const HUGE_DAMAGE_AMOUNT: f32 = 999_999.0;
+pub(super) const HUGE_DAMAGE_AMOUNT: f32 = 999_999.0;
 
 /// Line2D.cpp `PointInsideArea2D`: even-odd crossings of a ray to a far point.
 fn point_inside_area(p: [f32; 3], area: &[[f32; 3]; 4]) -> bool {

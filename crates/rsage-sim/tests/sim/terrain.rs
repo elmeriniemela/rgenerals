@@ -49,16 +49,14 @@ fn wall_layer_pinches_edges_and_uses_absolute_height() {
         terrain::WallPiece,
     };
     let mut t = Terrain::new(32, 32, 0, vec![64; 1024], vec![0; 128], vec![[32, 32]], 0).unwrap();
-    t.set_walls(
-        &[WallPiece {
-            position: [150.0, 150.0],
-            angle: 0.0,
-            major: 70.0,
-            minor: 70.0,
-            boxed: true,
-        }],
-        100.0,
-    );
+    let piece = |x: f32| WallPiece {
+        position: [x, 150.0],
+        angle: 0.0,
+        major: 70.0,
+        minor: 70.0,
+        boxed: true,
+    };
+    t.set_walls(&[piece(150.0), piece(290.0)], 100.0);
     let wall = t.wall().unwrap();
     assert!(wall.cells.contains(&CELL_CLIFF));
     assert!(wall.cells.contains(&CELL_CLEAR));
@@ -75,4 +73,13 @@ fn wall_layer_pinches_edges_and_uses_absolute_height() {
         t.highest_layer_for_destination([150.0, 150.0, 101.0]),
         LAYER_WALL
     );
+    // A removed piece leaves the wall: its cells are reclassified within the same
+    // allocated layer, while the other piece stays.
+    let size = t.wall().unwrap().size;
+    assert_eq!(t.remove_wall_piece([140.0, 150.0]), None);
+    assert_eq!(t.remove_wall_piece([150.0, 150.0]), Some(piece(150.0)));
+    assert_eq!(t.wall().unwrap().size, size);
+    assert!(!t.point_on_wall(150.0, 150.0));
+    assert!(t.point_on_wall(290.0, 150.0));
+    assert_eq!(t.layer_for_destination([150.0, 150.0, 100.0]), LAYER_GROUND);
 }
