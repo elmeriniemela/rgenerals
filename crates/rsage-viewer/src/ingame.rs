@@ -207,6 +207,11 @@ impl InGameUi {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+    /// `areTooltipsDisabled`: a military subtitle disables tooltips until its
+    /// lifetime ends (`disableTooltipsUntil`), and its removal clears that.
+    pub fn tooltips_disabled(&self, frame: u32) -> bool {
+        self.caption.as_ref().is_some_and(|c| frame < c.lifetime)
+    }
     /// A loaded game's earlier script requests stay handled.
     pub fn skip_requests(&mut self, core: &World) {
         self.requests = core.script_engine().map_or(0, |e| e.ui.len());
@@ -854,6 +859,20 @@ mod tests {
         assert_eq!(frame, 182);
     }
 
+    /// Source-derived `disableTooltipsUntil`: a three second subtitle disables the
+    /// build tooltips for its 90 frames; a new one replaces the time.
+    #[test]
+    fn military_subtitle_disables_tooltips_for_its_duration() {
+        let mut bar = bar();
+        bar.text.insert("script:brief".into(), "AB".into());
+        let mut ui = InGameUi::default();
+        assert!(!ui.tooltips_disabled(100));
+        ui.military_subtitle(&bar, "SCRIPT:Brief", 3000, 100);
+        assert!(ui.tooltips_disabled(189));
+        assert!(!ui.tooltips_disabled(190));
+        ui.military_subtitle(&bar, "SCRIPT:Brief", 1000, 150);
+        assert!(!ui.tooltips_disabled(180));
+    }
     /// Source-derived `militarySubtitle` and `update`: the first letter waits
     /// MilitaryCaptionDelayMS (750 ms, 22 frames), each next one MilitaryCaptionSpeed
     /// frames more with a typing sound, a line break starts a line after the delay

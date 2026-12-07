@@ -559,7 +559,14 @@ pub fn draw(hud: &Hud) -> Canvas {
         handler.draw(&mut c, &hud.skin());
     }
     if let Some(tip) = tooltip {
-        build_tooltip(&mut c, hud, &tip);
+        // showBuildTooltipLayout: none while tooltips are disabled or the game ends.
+        let core = player.world.core();
+        let ending = core
+            .script_engine()
+            .is_some_and(|e| e.ending.end_timer.is_some());
+        if !ending && !player.in_game.tooltips_disabled(core.tick()) {
+            build_tooltip(&mut c, hud, &tip);
+        }
     } else if let Some(view) = hud.view {
         cursor_tooltip(&mut c, hud, view);
     }
