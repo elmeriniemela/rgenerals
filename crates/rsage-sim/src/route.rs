@@ -141,9 +141,10 @@ fn same_terrain(target: u8, source: u8) -> bool {
     };
     t == s
 }
-/// crusherGround needs fence obstacles; obstacles are not classified here.
-fn crusher_ground(_target: u8, _source: u8) -> bool {
-    false
+/// crusherGround: a fence obstacle next to clear ground joins the crusher zones.
+fn crusher_ground(target: (u8, bool), source: (u8, bool)) -> bool {
+    (target.0 == CELL_OBSTACLE && target.1 && source.0 == CELL_CLEAR)
+        || (source.0 == CELL_OBSTACLE && source.1 && target.0 == CELL_CLEAR)
 }
 fn ground_cliff(target: u8, source: u8) -> bool {
     (target == CELL_CLIFF && source == CELL_CLEAR) || (target == CELL_CLEAR && source == CELL_CLIFF)
@@ -227,8 +228,16 @@ impl ZoneBlock {
         self.ground_rubble = vec![0; n];
         self.crusher = vec![0; n];
     }
-    fn calculate(&mut self, cells: &[Cell], height: usize, lo: [i32; 2], hi: [i32; 2]) {
+    fn calculate(
+        &mut self,
+        cells: &[Cell],
+        fence: &[bool],
+        height: usize,
+        lo: [i32; 2],
+        hi: [i32; 2],
+    ) {
         let at = |x: i32, y: i32| &cells[x as usize * height + y as usize];
+        let fenced = |x: i32, y: i32| fence.get(x as usize * height + y as usize) == Some(&true);
         let mut min_zone = at(lo[0], lo[1]).zone as u32;
         let mut max_zone = min_zone;
         for j in lo[1]..=hi[1] {
@@ -276,7 +285,7 @@ impl ZoneBlock {
                     if ground_cliff(t.kind, s.kind) {
                         apply(&mut self.ground_cliff);
                     }
-                    if crusher_ground(t.kind, s.kind) {
+                    if crusher_ground((t.kind, fenced(i, j)), (s.kind, fenced(ni, nj))) {
                         apply(&mut self.crusher);
                     }
                 }
@@ -366,9 +375,11 @@ impl ZoneManager {
             *v = vec![0; n];
         }
     }
+    /// `fence` marks the fence obstacle cells (PathfindCell::isObstacleFence).
     fn calculate(
         &mut self,
         cells: &mut [Cell],
+        fence: &[bool],
         height: usize,
         hi: [i32; 2],
         layers: &mut [Layer],
@@ -465,7 +476,7 @@ impl ZoneManager {
             for by in 0..count[1] {
                 let (lo, bhi) = bounds(bx, by);
                 self.blocks[(bx * self.extent[1] + by) as usize]
-                    .calculate(&*cells, height, lo, bhi);
+                    .calculate(&*cells, fence, height, lo, bhi);
             }
         }
         for i in 0..self.zones_allocated as usize {
@@ -512,7 +523,8 @@ impl ZoneManager {
                         apply_zone(cells, this, other, &mut self.terrain, max);
                         not_terrain_or_crusher = false;
                     }
-                    if crusher_ground(t, s) {
+                    let fenced = |c: usize| fence.get(c) == Some(&true);
+                    if crusher_ground((t, fenced(this)), (s, fenced(other))) {
                         apply_zone(cells, this, other, &mut self.crusher, max);
                         not_terrain_or_crusher = false;
                     }
@@ -1303,7 +1315,7 @@ impl Pathfinder {
             extent,
             ..Default::default()
         };
-        zones.calculate(&mut cells, height, hi, &mut layers)?;
+        zones.calculate(&mut cells, &[], height, hi, &mut layers)?;
         let static_cells: Arc<[u8]> = cells[..ground]
             .iter()
             .map(|c| c.kind | (c.pinched as u8) << 4)
@@ -2062,6 +2074,12 @@ impl Pathfinder {
             && self.has_info(cell)
             && self.info(cell).obstacle == id
     }
+    /// Every cell's isObstacleFence, for the zone calculation.
+    fn fence_cells(&self) -> Vec<bool> {
+        (0..self.cells.len())
+            .map(|c| self.is_obstacle_fence(c))
+            .collect()
+    }
     fn is_obstacle_fence(&self, cell: usize) -> bool {
         self.has_info(cell) && self.info(cell).obstacle_fence
     }
@@ -2416,8 +2434,9 @@ impl Pathfinder {
             .collect();
         self.water = water;
         let (height, hi) = (self.height, self.extent[1]);
+        let fence = self.fence_cells();
         self.zones
-            .calculate(&mut self.cells, height, hi, &mut self.layers)
+            .calculate(&mut self.cells, &fence, height, hi, &mut self.layers)
     }
     /// processPathfindQueue's zone recalculation; true means the queue waits a frame.
     pub fn recalculate_zones_if_needed(&mut self, frame: u32) -> Result<bool, String> {
@@ -2425,8 +2444,9 @@ impl Pathfinder {
             return Ok(false);
         }
         let (height, hi) = (self.height, self.extent[1]);
+        let fence = self.fence_cells();
         self.zones
-            .calculate(&mut self.cells, height, hi, &mut self.layers)?;
+            .calculate(&mut self.cells, &fence, height, hi, &mut self.layers)?;
         Ok(true)
     }
     /// m_nextFrameToCalculateZones.

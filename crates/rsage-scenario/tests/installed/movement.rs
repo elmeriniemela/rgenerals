@@ -119,8 +119,31 @@ fn crusader_crush() {
     play(json!({
         "money": [[1, 0], [2, 0]],
         "objects": [
-            [1, 1, "AmericaTankCrusader", [1000.0, 1000.0, 40.0]],
-            [2, 2, "AmericaInfantryRanger", [1120.0, 932.0, 40.0]],
+            [1, 1, "AmericaTankCrusader", [1010.0, 980.0, 40.0]],
+            [2, 1000, "ChainLinkFence01", [935.00, 1060.0, 40.0]],
+            [3, 1000, "ChainLinkFence01", [935.00, 910.0, 40.0]],
+            [4, 1000, "ChainLinkFence01", [962.35, 1060.0, 40.0]],
+            [5, 1000, "ChainLinkFence01", [962.35, 910.0, 40.0]],
+            [6, 1000, "ChainLinkFence01", [989.70, 1060.0, 40.0]],
+            [7, 1000, "ChainLinkFence01", [989.70, 910.0, 40.0]],
+            [8, 1000, "ChainLinkFence01", [1017.05, 1060.0, 40.0]],
+            [9, 1000, "ChainLinkFence01", [1017.05, 910.0, 40.0]],
+            [10, 1000, "ChainLinkFence01", [1044.40, 1060.0, 40.0]],
+            [11, 1000, "ChainLinkFence01", [1044.40, 910.0, 40.0]],
+            [12, 1000, "ChainLinkFence01", [1071.75, 1060.0, 40.0]],
+            [13, 1000, "ChainLinkFence01", [1071.75, 910.0, 40.0]],
+            {"id": 14, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 915.00, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 15, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 915.00, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 16, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 942.35, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 17, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 942.35, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 18, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 969.70, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 19, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 969.70, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 20, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 997.05, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 21, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 997.05, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 22, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 1024.40, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 23, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 1024.40, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 24, "player": 1000, "unit": "ChainLinkFence01", "position": [930.0, 1051.75, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 25, "player": 1000, "unit": "ChainLinkFence01", "position": [1080.0, 1051.75, 40.0], "angle": std::f32::consts::FRAC_PI_2},
         ],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
@@ -175,6 +198,45 @@ fn ranger_walks_around_a_fence() {
         ],
         "expect": [
             {"tick": 600, "object": 1, "see": "The Ranger arrived beyond the fence", "state": "AI_IDLE", "near": [1010.0, 1120.0], "within": 12},
+        ],
+    }));
+}
+
+/// crusherGround: a Crusader (CrusherLevel 2) boxed in by chain-link fences is in the
+/// same crusher zone as the ground outside, so its path runs through the fence
+/// (isObstacleFence cells are valid movement for crushers) and it drives out.
+#[test]
+fn crusader_drives_out_through_a_fenced_box() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1010.0, 980.0, 40.0]],
+            [2, 1000, "ChainLinkFence01", [950.00, 1050.0, 40.0]],
+            [3, 1000, "ChainLinkFence01", [950.00, 910.0, 40.0]],
+            [4, 1000, "ChainLinkFence01", [977.35, 1050.0, 40.0]],
+            [5, 1000, "ChainLinkFence01", [977.35, 910.0, 40.0]],
+            [6, 1000, "ChainLinkFence01", [1004.70, 1050.0, 40.0]],
+            [7, 1000, "ChainLinkFence01", [1004.70, 910.0, 40.0]],
+            [8, 1000, "ChainLinkFence01", [1032.05, 1050.0, 40.0]],
+            [9, 1000, "ChainLinkFence01", [1032.05, 910.0, 40.0]],
+            [10, 1000, "ChainLinkFence01", [1059.40, 1050.0, 40.0]],
+            [11, 1000, "ChainLinkFence01", [1059.40, 910.0, 40.0]],
+            {"id": 12, "player": 1000, "unit": "ChainLinkFence01", "position": [935.0, 925.00, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 13, "player": 1000, "unit": "ChainLinkFence01", "position": [1075.0, 925.00, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 14, "player": 1000, "unit": "ChainLinkFence01", "position": [935.0, 952.35, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 15, "player": 1000, "unit": "ChainLinkFence01", "position": [1075.0, 952.35, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 16, "player": 1000, "unit": "ChainLinkFence01", "position": [935.0, 979.70, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 17, "player": 1000, "unit": "ChainLinkFence01", "position": [1075.0, 979.70, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 18, "player": 1000, "unit": "ChainLinkFence01", "position": [935.0, 1007.05, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 19, "player": 1000, "unit": "ChainLinkFence01", "position": [1075.0, 1007.05, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 20, "player": 1000, "unit": "ChainLinkFence01", "position": [935.0, 1034.40, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+            {"id": 21, "player": 1000, "unit": "ChainLinkFence01", "position": [1075.0, 1034.40, 40.0], "angle": std::f32::consts::FRAC_PI_2},
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1010.0, 1150.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 600, "object": 1, "see": "The Crusader drove out through the fence", "state": "AI_IDLE", "near": [1015.0, 1164.0], "within": 2},
         ],
     }));
 }
