@@ -431,9 +431,9 @@ A player's goal is clipped half a partition cell inside the map
 Targeting during the march is the shared `getNextMoodTarget` (passive and sleeping moods,
 stealth, common team targets) and the mood matrix's alert/aggressive move conversion also
 applies to waypoint paths. The nested crate pick-up state always ends at once, as in the
-original (`checkForCrateToPickup` clears its crate before looking it up). Not ported: a
-runway jet's attack-move (JetAIUpdate's deferred command) and attack-move from
-passengers of a container.
+original (`checkForCrateToPickup` clears its crate before looking it up). A player's attack-move
+reaches a runway jet or a hacking Hacker through their aiDoCommand gates (take off or
+pack first, holding the order). Not ported: attack-move from passengers of a container.
 
 ## Guard
 

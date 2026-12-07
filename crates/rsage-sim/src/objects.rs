@@ -7203,6 +7203,17 @@ impl World {
                     let o = self.object(id).unwrap();
                     let mobile = self.is_mobile(o);
                     let attacker = self.is_able_to_attack(o);
+                    // aiDoCommand: a runway jet takes off first and a packed Hacker
+                    // unpacks, holding the order.
+                    let source = CommandSource::Player;
+                    let cmd = if attacker {
+                        JetCommand::AttackMove(position)
+                    } else {
+                        JetCommand::MoveTo(position)
+                    };
+                    if self.jet_gate(id, source, cmd) || self.hack_gate(id, source, cmd) {
+                        continue;
+                    }
                     self.command(
                         id,
                         CommandSource::Player,
