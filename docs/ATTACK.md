@@ -428,9 +428,12 @@ A player's goal is clipped half a partition cell inside the map
 (`setGoalPositionClipped`), and the order clears the current weapon's shot limit
 (`combat::orders_past_the_map_edge_are_clipped`).
 
-Not ported: crate pick-up, jets, other mood-matrix action adjustments, team targets, passive
-mood, stealth, containers, waypoint attack-follow, the shot limits of command-button
-attack-moves.
+Targeting during the march is the shared `getNextMoodTarget` (passive and sleeping moods,
+stealth, common team targets) and the mood matrix's alert/aggressive move conversion also
+applies to waypoint paths. The nested crate pick-up state always ends at once, as in the
+original (`checkForCrateToPickup` clears its crate before looking it up). Not ported: a
+runway jet's attack-move (JetAIUpdate's deferred command) and attack-move from
+passengers of a container.
 
 ## Guard
 
