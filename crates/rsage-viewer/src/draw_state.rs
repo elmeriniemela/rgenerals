@@ -899,13 +899,16 @@ pub fn police_color(f: f32) -> [f32; 3] {
     }
 }
 
-/// Drawable::getShouldAnimate. Script unpowered status remains an explicit map/
-/// script boundary; the simulation supplies every currently ported disable type.
+/// Drawable::getShouldAnimate: OBJECT_STATUS_SCRIPT_UNPOWERED pauses a draw that
+/// considers power, before any disable is looked at.
 fn should_animate(
     disabled: rsage_sim::objects::DisabledTypes,
     helipad: bool,
     consider_power: bool,
 ) -> bool {
+    if consider_power && disabled.script_underpowered {
+        return false;
+    }
     let stopped = disabled.hacked
         || disabled.paralyzed
         || disabled.emp
@@ -1135,6 +1138,14 @@ mod tests {
             };
             assert!(!should_animate(power, helipad, true));
             assert!(should_animate(power, helipad, false));
+            // OBJECT_STATUS_SCRIPT_UNPOWERED pauses power-considering draws, even
+            // a helicopter's.
+            let script = D {
+                script_underpowered: true,
+                ..D::default()
+            };
+            assert!(!should_animate(script, helipad, true));
+            assert!(should_animate(script, helipad, false));
         }
     }
     /// setPauseAnimation switches to MANUAL before completion handling, retaining

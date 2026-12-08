@@ -538,8 +538,9 @@ those non-power disables. Pausing switches to MANUAL at the current frame before
 completion handling; resuming restores the saved mode. Both edges reset the rate
 multiplier and ping-pong direction, as Set_Animation does. Model replacement resets
 the pause latch; a clip change on the same geometry retains the original quirk of
-restarting playback while that latch remains set. Script-unpowered status remains
-unported with the map/script status provider.
+restarting playback while that latch remains set. A script's
+OBJECT_STATUS_SCRIPT_UNPOWERED pauses every draw that considers power, helicopters
+included (`disable_types_preserve_helipad_and_power_precedence`).
 
 The first draw, plain auxiliary modules and scaffolds share the condition parser
 and sampler, with independent tracks and per-model actor regions. An invisible
