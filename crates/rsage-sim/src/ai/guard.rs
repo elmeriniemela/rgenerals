@@ -14,7 +14,11 @@
 //! never pursues past the standard guard range and leaves the machine once its idle
 //! scan finds nothing.
 //!
-//! Explicit boundaries: enter/hijack guards,
+//! The EnterGuard/HijackGuard scan is unreachable: `lookForInnerTarget` and
+//! `hasAttackedMeAndICanReturnFire` first need `isAbleToAttack`, which the weaponless
+//! stock Hijackers (the only templates setting them) never are.
+//!
+//! Explicit boundaries:
 //! crates (the guard crate state ends at once), and the machine lock. An aggressor
 //! attack uses the ported approach rather than the `follow` variant.
 use super::{Bound, Nest, World, set_team_target_object, team_target_object};

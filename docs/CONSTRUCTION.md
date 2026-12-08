@@ -203,8 +203,10 @@ Evidence: `base::dozer_repair_interrupts_and_resumes_its_build`.
 | Heal | `DozerActionDoActionState` (repair), `attemptHealingFromSoleBenefactor`, `ActiveBody::attemptHealing` | `heal_from_sole_benefactor` |
 | Bored repair | `DozerPrimaryIdleState::update`, `findObjectToRepair`, `findMine` | `update_dozer_idle`, `find_object_to_repair`, `find_mine` ([mine clearing](ATTACK.md#mine-clearing)) |
 
-Not ported: bridges (their towers and scaffolds), shroud checks, and the other dozer
-types' tasks.
+Bridges and bridge towers are never repaired: `canRepairObject` refuses them ("repairing
+bridges cut"), and that repair is the only caller of `BridgeBehavior::createScaffolding`, so
+BridgeScaffoldBehavior and its scaffold objects stay unreachable stubs. Not ported: shroud
+checks and the other dozer types' tasks.
 
 ## Clearing the footprint
 

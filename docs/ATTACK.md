@@ -507,7 +507,9 @@ command except being moved off a build site (`isAllowedToRespondToAiCommands`,
 `aiMoveToPositionEvenIfSleeping`). The machine lock of `AIGuardState::update` has no
 effect here: no guard state commands its own unit.
 
-Not ported: enter/hijack guards,
+EnterGuard and HijackGuard (only the stock Hijackers set them) are never reached: the
+guard scan and the aggressor condition first need `Object::isAbleToAttack`, which a
+weaponless Hijacker never is. Not ported:
 crates (the crate state ends at once), flying-only prefilters beyond the
 AIRCRAFT kind and CMD_FROM_SCRIPT as its own source (scripts command as AI).
 
