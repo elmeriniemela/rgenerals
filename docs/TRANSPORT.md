@@ -115,8 +115,8 @@ and nobody fires from a contained Helix. Evidence
 other than rubble sets the portable structure's (`onBodyDamageStateChange`,
 `ActiveBody::setDamageState`). A Helix's PayloadTemplateName list (no stock Helix
 has one) is created on the carrier's team like the Overlord's. Creating it marks the
-payload made, so a Helix or Overlord never creates an InitialPayload. Not ported: the
-pips.
+payload made, so a Helix or Overlord never creates an InitialPayload. A HelixContain
+with `ShouldDrawPips = No` (the Spectre Gunships) shows no container pips.
 
 ## Not ported
 

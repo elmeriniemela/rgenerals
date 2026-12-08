@@ -2471,6 +2471,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             }
                         }),
                         helix: m.module.name == "HelixContain",
+                        hides_pips: m.module.name == "HelixContain"
+                            && !boolean(fields, "ShouldDrawPips", true),
                         helix_payload: if m.module.name == "HelixContain" {
                             // parseAsciiStringVectorAppend over every entry.
                             fields

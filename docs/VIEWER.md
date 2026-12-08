@@ -992,7 +992,7 @@ Not ported: EVA's beacon message (network beacons); defector sounds (script
 defection); JetAIUpdate's LockonTickSound (no stock jet sets Lockon fields) and
 cheers (network games only); the MinVolume override; Roads.ini bridge
 transition sounds (only immortal road bridges name them); cave unload sounds
-(campaign). TimeBetweenDrawableSounds is parsed but unused by the original.
+(no stock template has a CaveContain). TimeBetweenDrawableSounds is parsed but unused by the original.
 
 Evidence is source-derived at the call sites above, with synthetic `audio::tests`
 (limits, priorities, rolloff, loops, volume gains and off-screen filter admission),

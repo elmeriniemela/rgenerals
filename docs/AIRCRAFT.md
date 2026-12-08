@@ -8,7 +8,7 @@ HOVER locomotor, flies where ordered and attacks ground targets with both weapon
 
 | Step | Source | Rust |
 |---|---|---|
-| Queue | `ParkingPlaceBehavior::shouldReserveDoorWhenQueued`/`hasAvailableSpaceFor`: PRODUCED_AT_HELIPAD needs no space; runway aircraft are rejected (not ported) | `queue_unit` |
+| Queue | `ParkingPlaceBehavior::shouldReserveDoorWhenQueued`/`hasAvailableSpaceFor`: PRODUCED_AT_HELIPAD needs no space; a runway aircraft reserves its parking space's door when queued and is refused without a free one ([parking](#runway-jets-parking)) | `queue_unit` |
 | Exit | `reserveDoorForExit` -> DOOR_NONE_NEEDED (no door animation); `exitObjectViaDoor`: HeliPark01 bone position and Z rotation, then `aiMoveToPosition` to the rally point, else the bone | `production::Exit::Helipad`, `exit_helipad`, `heli_park` |
 | Lift off | `JetAIUpdate::aiDoCommand` -> `getProducerLocation`: no reserved parking space, so air locomotion is allowed and LOCOMOTORSET_NORMAL chosen before the move | `ModuleData::AiUpdate { jet }` |
 | Fly | HOVER locomotor and aircraft paths ([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) | shared |

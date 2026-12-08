@@ -99,6 +99,9 @@ pub struct TransportData {
     /// A HelixContain's `PayloadTemplateName` list, created with the Helix.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub helix_payload: Vec<String>,
+    /// A HelixContain with `ShouldDrawPips = No` (the Spectre Gunships).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_pips: bool,
     /// A `RailedTransportContain`: riders come and go through its dock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub railed: bool,
@@ -240,10 +243,14 @@ impl World {
     }
     /// `ContainModuleInterface::getContainerPipsToShow` for `Drawable::drawContained`:
     /// (getContainMax, getContainCount + getExtraSlotsInUse, the INFANTRY riders).
-    /// RiderChangeContain shows none, and an Overlord only its bunker's.
+    /// RiderChangeContain and a HelixContain without ShouldDrawPips show none, and
+    /// an Overlord only its bunker's.
     pub fn container_pips(&self, id: u32) -> Option<(i32, i32, i32)> {
         let o = self.object(id)?;
         let data = Self::transport_data_of(o)?;
+        if data.hides_pips {
+            return None;
+        }
         if data.overlord.is_some() {
             return self.container_pips(self.redirected_contain(id)?);
         }
