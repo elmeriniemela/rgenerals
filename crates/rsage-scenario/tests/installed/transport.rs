@@ -479,6 +479,33 @@ fn combat_bike_rider() {
     }));
 }
 
+/// A rocket Combat Bike becomes a veteran by destroying two power plants; when its Tunnel
+/// Defender gets off he takes the bike's veterancy and the bike's resets
+/// (`RiderChangeContain::onRemoving`).
+#[test]
+fn combat_bike_rider_takes_its_veterancy_off() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleCombatBikeRocket", [700, 550, 40.0]],
+            [2, 2, "AmericaPowerPlant", [950.0, 450.0, 40.0]],
+            [3, 2, "AmericaPowerPlant", [950.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+            [1400, 1, {"type": "do_attack_object", "target": 3}],
+            [2900, 1, {"type": "evacuate"}],
+        ],
+        "expect": [
+            {"tick": 2880, "object": 1, "see": "Two plants made the bike a veteran", "level": 1},
+            {"tick": 2880, "object": 4, "see": "Its rider stays regular while riding", "inside": 1, "level": 0},
+            {"tick": 2920, "object": 4, "see": "The rider got off with the bike's veterancy", "inside": 0, "level": 1},
+            {"tick": 2920, "object": 1, "see": "The scuttling bike's veterancy reset", "level": 0},
+        ],
+    }));
+}
+
 /// TEAM_LOAD_TRANSPORTS partitions every member by transport slots, largest first, into
 /// the roomiest transport with room: the default team's start dozer (five slots) claims
 /// the Humvee (five) though it cannot enter it, so the three Rangers board the Ambulance.

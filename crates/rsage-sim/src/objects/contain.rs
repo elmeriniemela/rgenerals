@@ -2350,14 +2350,29 @@ impl World {
         };
         let c = self.objects[ci].as_ref().unwrap();
         if !entering && Self::effectively_dead(c) {
+            // The rider of a dead bike is deleted, not killed (the bike's OCLs show it).
+            let rider = self.objects[ri].as_ref().unwrap().actor.id;
+            self.queue_destroy(rider);
             return;
         }
         let flag = crate::weapon_set::WEAPONSET_RIDER1 + n - 1;
         self.set_weapon_set_flag(ci, flag, entering);
-        let c = self.objects[ci].as_mut().unwrap();
         if entering {
-            c.command_set_override = Some(commands);
+            self.objects[ci].as_mut().unwrap().command_set_override = Some(commands);
+            // A stealthed bike is revealed for its StealthDelay as the rider mounts.
+            if self.objects[ci].as_ref().unwrap().stealthed {
+                self.mark_detected(ci);
+            }
+            // The bike takes the rider's veterancy; the rider's resets.
+            let level = self.objects[ri].as_ref().unwrap().level;
+            self.set_veterancy_level_with(ci, level, false, false);
+            self.set_experience_and_level(ri, 0);
         } else {
+            // The rider takes the bike's veterancy back; the bike's resets.
+            let level = self.objects[ci].as_ref().unwrap().level;
+            self.set_veterancy_level_with(ri, level, false, false);
+            self.set_experience_and_level(ci, 0);
+            let c = self.objects[ci].as_mut().unwrap();
             c.unselectable = true;
             c.scuttle_at = Some(self.tick + data.scuttle_delay);
         }

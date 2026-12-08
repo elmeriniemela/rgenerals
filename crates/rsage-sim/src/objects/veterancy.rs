@@ -151,7 +151,7 @@ impl World {
         o.experience = total;
         o.level = new;
         if old != new {
-            self.on_veterancy_level_changed(index, old, new);
+            self.on_veterancy_level_changed(index, old, new, true);
         }
     }
     /// VeterancyGainCreate::onCreate: a trainable object of a player with the science
@@ -198,6 +198,17 @@ impl World {
     /// `ExperienceTracker::setVeterancyLevel` (and `setMinVeterancyLevel` with `min`):
     /// the level with that level's minimum experience, trainable or not.
     pub(super) fn set_veterancy_level(&mut self, index: usize, level: u8, min: bool) {
+        self.set_veterancy_level_with(index, level, min, true);
+    }
+    /// `setVeterancyLevel(level, provideFeedback)`: without feedback no level-gain
+    /// animation plays.
+    pub(super) fn set_veterancy_level_with(
+        &mut self,
+        index: usize,
+        level: u8,
+        min: bool,
+        feedback: bool,
+    ) {
         let o = self.objects[index].as_ref().unwrap();
         let old = o.level;
         if old == level || (min && old > level) {
@@ -209,13 +220,40 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.level = level;
         o.experience = required;
-        self.on_veterancy_level_changed(index, old, level);
+        self.on_veterancy_level_changed(index, old, level, feedback);
+    }
+    /// `ExperienceTracker::setExperienceAndLevel(experience, FALSE)`: a live experience
+    /// sink takes it instead; an untrainable tracker ignores it; the level follows the
+    /// experience.
+    pub(super) fn set_experience_and_level(&mut self, index: usize, experience: i32) {
+        let o = self.objects[index].as_ref().unwrap();
+        if let Some(sink) = o.experience_sink.and_then(|s| self.index(s)) {
+            return self.set_experience_and_level(sink, experience);
+        }
+        let Some(rules) = self.templates[o.template]
+            .experience
+            .filter(|e| e.trainable)
+        else {
+            return;
+        };
+        let level = crate::veterancy::level_for(&rules.required, experience);
+        let old = o.level;
+        let o = self.objects[index].as_mut().unwrap();
+        o.experience = experience;
+        o.level = level;
+        if old != level {
+            self.on_veterancy_level_changed(index, old, level, false);
+        }
     }
     /// `Object::onVeterancyLevelChanged`.
-    fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
+    fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8, feedback: bool) {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player) = (o.actor.id, o.actor.player);
-        if new > old && new > 0 && !self.templates[o.template].is_kind_of("IGNORED_IN_GUI") {
+        if feedback
+            && new > old
+            && new > 0
+            && !self.templates[o.template].is_kind_of("IGNORED_IN_GUI")
+        {
             let position = std::array::from_fn(|i| o.position[i] + o.health_box_offset[i]);
             self.notices.push(Notice::LevelGained {
                 object: id,

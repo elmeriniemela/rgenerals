@@ -253,9 +253,16 @@ in its idle pose (`railed::tests::railed_dock_pulls_dockers_in_and_pushes_riders
 `WEAPON_RIDERn` weapon set flag (and its RIDERn model condition) and takes the rider's command set;
 leaving clears the flag, makes the bike unselectable and kills it (TOPPLED) after ScuttleDelay.
 `ArmedRidersUpgradeMyWeaponSet` transports hold WEAPONSET_PLAYER_UPGRADE while an infantry rider
-carries a damage weapon that is not a contact weapon (`letRidersUpgradeWeaponSet`). Not ported:
-the rider's status bit and locomotor set, the veterancy hand-over, and swapping a rider for
-another (`aiEvacuateInstantly`).
+carries a damage weapon that is not a contact weapon (`letRidersUpgradeWeaponSet`). A mounting
+rider reveals a stealthed bike for its StealthDelay and hands it its veterancy level (no
+level-gain feedback), resetting its own experience; a rider getting off takes the bike's level
+back and the bike's experience resets (`setExperienceAndLevel(0)`), so kills made riding stay with
+the rider (`transport::combat_bike_rider_takes_its_veterancy_off`). A rider removed from a dead
+bike is deleted rather than left as a corpse. The rider's STATUS_RIDERn bit and SET_NORMAL
+locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). Not
+ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
+`aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled; the port
+refuses the entry), and OBJECT_STATUS_IMMOBILE on a stopped scuttling bike.
 
 ## Garrisons: occupying civilian buildings
 
