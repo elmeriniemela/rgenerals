@@ -230,6 +230,13 @@ impl World {
         self.railed_pull_in(id);
         self.railed_push_out(id);
     }
+    /// The MOVING model condition the dock sets on a docker it slides, so it does not
+    /// scoot along in its idle pose.
+    fn set_dock_moving(&mut self, id: u32, on: bool) {
+        if let Some(index) = self.index(id) {
+            self.objects[index].as_mut().unwrap().conditions.dock_moving = on;
+        }
+    }
     /// doPullInDocking: the docker slides toward the dock's center and is contained
     /// within 6 of it.
     fn railed_pull_in(&mut self, id: u32) {
@@ -250,11 +257,13 @@ impl World {
         let v = normalized([0, 1, 2].map(|i| dock_position[i] - at[i]));
         let next = [at[0] + v[0] * rate, at[1] + v[1] * rate, at[2]];
         let _ = self.set_position(docking, next);
+        self.set_dock_moving(docking, true);
         let distance_squared =
             (next[0] - dock_position[0]).powi(2) + (next[1] - dock_position[1]).powi(2);
         if distance_squared > 6.0 * 6.0 {
             return;
         }
+        self.set_dock_moving(docking, false);
         let mut hub = self.hub.borrow_mut();
         hub.cancel(id, docking);
         drop(hub);
@@ -280,10 +289,12 @@ impl World {
         let v = normalized([0, 1, 2].map(|i| dest[i] - at[i]));
         let next = [at[0] + v[0] * rate, at[1] + v[1] * rate, dest[2]];
         let _ = self.set_position(unloading, next);
+        self.set_dock_moving(unloading, true);
         let distance_squared: f32 = (0..3).map(|i| (dest[i] - next[i]).powi(2)).sum();
         if distance_squared > 3.0 * 3.0 {
             return;
         }
+        self.set_dock_moving(unloading, false);
         let has_ai = self.object(unloading).unwrap().ai.is_some();
         self.railed_idle(unloading);
         let index = self.index(unloading).unwrap();
@@ -512,7 +523,8 @@ mod tests {
     /// PullInsideDuration until within 6 of the dock, then contained. Its rider
     /// cannot leave by itself (exitObjectViaDoor finds no dock), nor while the dock is
     /// shut; the evacuation pushes it out to the dock's exit position over
-    /// PushOutsideDuration, releases it and opens the emptied dock.
+    /// PushOutsideDuration, releases it and opens the emptied dock. The slid object
+    /// shows MOVING until it arrives.
     #[test]
     fn railed_dock_pulls_dockers_in_and_pushes_riders_out() {
         let mut w = world(false);
@@ -529,8 +541,13 @@ mod tests {
         }
         assert!((w.object(2).unwrap().position[0] - 57.0).abs() < 1e-4);
         assert_eq!(w.contained_by(2), None);
+        assert!(
+            w.model_flags(2).contains(&"MOVING"),
+            "slid in its moving pose"
+        );
         w.update_railed_dock(1);
         assert_eq!(w.contained_by(2), Some(1), "within 6 of the dock");
+        assert!(!w.model_flags(2).contains(&"MOVING"));
         assert_eq!(w.railed_dock_state(1).unwrap().1.docking, NONE);
         w.exit_via_door(1, 2);
         assert_eq!(w.contained_by(2), Some(1), "no rider leaves by the door");
@@ -545,6 +562,7 @@ mod tests {
             w.update_railed_dock(1);
         }
         assert!(w.object(2).unwrap().held, "still being pushed out");
+        assert!(w.model_flags(2).contains(&"MOVING"));
         w.update_railed_dock(1);
         let o = w.object(2).unwrap();
         assert!(!o.held && !o.unselectable);

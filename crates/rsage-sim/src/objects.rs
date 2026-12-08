@@ -1699,6 +1699,10 @@ pub struct Conditions {
     /// BaikonurLaunchPower's DOOR_1_OPENING, never cleared.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub launch_door_open: bool,
+    /// RailedTransportDockUpdate's MOVING while it pulls a docker in or pushes a rider
+    /// out, cleared on arrival.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dock_moving: bool,
     /// TransportContain's first/last rider transitions (not generic OpenContain).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loaded: bool,

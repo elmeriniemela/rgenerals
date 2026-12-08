@@ -210,7 +210,8 @@ unloading) takes the riders out one by one at the ferry's position and pushes ea
 exit position over PushOutsideDuration; within 3 of it the rider is released and walks to the
 DockWaiting07 bone. The last rider out opens the dock. No rider leaves by itself: like the
 original, the contain's exitObjectViaDoor asks its own module for the dock interface and finds
-none. Not ported: the MOVING model condition while pulled or pushed.
+none. A pulled or pushed object shows MOVING until it arrives, so it does not slide
+in its idle pose (`railed::tests::railed_dock_pulls_dockers_in_and_pushes_riders_out`).
 
 ## Rider change
 
