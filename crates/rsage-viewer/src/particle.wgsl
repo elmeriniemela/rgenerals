@@ -38,3 +38,9 @@ struct Out {
     }
     return c;
 }
+// W3DSmudgeManager::render: the copied scene modulated by the vertex color, alpha
+// from the vertex (D3DTSS_ALPHAOP SELECTARG2).
+@fragment fn fs_smudge(in: Out) -> @location(0) vec4<f32> {
+    let texel = textureSample(sprite, sprite_sampler, in.uv);
+    return vec4<f32>(texel.rgb * in.color.rgb, in.color.a);
+}

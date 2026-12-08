@@ -2872,6 +2872,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     accel_factor: real(fields, "SpecialAccelFactor", 1.0),
                     special_time: uint(fields, "SpecialSpeedTime", 0),
                     special_height: real(fields, "SpecialSpeedHeight", 0.0),
+                    launch_fx: field_text(fields, "LaunchFX")
+                        .filter(|f| !f.eq_ignore_ascii_case("None")),
+                    ignition_fx: field_text(fields, "IgnitionFX")
+                        .filter(|f| !f.eq_ignore_ascii_case("None")),
+                    decal: fields.iter().any(|e| e.token == "DeliveryDecal").then(|| {
+                        (
+                            crate::templates::radius_decal_field(fields, "DeliveryDecal"),
+                            real(fields, "DeliveryDecalRadius", 0.0),
+                        )
+                    }),
                 },
             },
             "ActiveBody" | "StructureBody" | "ImmortalBody" | "HighlanderBody" | "UndeadBody"

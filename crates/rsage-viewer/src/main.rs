@@ -2000,6 +2000,18 @@ impl ApplicationHandler for App<'_> {
                             );
                         }
                     }
+                    // m_useHeatEffects: the heat smudges after everything else.
+                    if self.display_settings.heat_effects
+                        && let Some(p) = &mut self.player.particles
+                    {
+                        particles::smudges(
+                            p,
+                            &self.terrain.camera,
+                            terrain::FOOT,
+                            &mut vertices,
+                            &mut batches,
+                        );
+                    }
                     self.laps.lap("decals");
                     let mut frame = self.terrain.frame(&self.player, &instances, &extra);
                     frame.particles = (&vertices, &batches);
@@ -6454,12 +6466,21 @@ mod installed_team_preparation {
             let (instances, extra) = view.frame_instances(&player, None);
             laps.lap("instances");
             let [eye, right, up] = view.camera.basis();
-            let (vertices, batches) = player
+            let (mut vertices, mut batches) = player
                 .particles
                 .as_ref()
                 .map_or_else(Default::default, |p| {
                     crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
                 });
+            if let Some(p) = &mut player.particles {
+                crate::particles::smudges(
+                    p,
+                    &view.camera,
+                    crate::terrain::FOOT,
+                    &mut vertices,
+                    &mut batches,
+                );
+            }
             laps.lap("geometry");
             let mut frame = view.frame(&player, &instances, &extra);
             frame.particles = (&vertices, &batches);
@@ -6651,12 +6672,21 @@ mod installed_team_preparation {
             let (instances, extra) = view.frame_instances(&player, None);
             laps.lap("instances");
             let [eye, right, up] = view.camera.basis();
-            let (vertices, batches) = player
+            let (mut vertices, mut batches) = player
                 .particles
                 .as_ref()
                 .map_or_else(Default::default, |p| {
                     crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
                 });
+            if let Some(p) = &mut player.particles {
+                crate::particles::smudges(
+                    p,
+                    &view.camera,
+                    crate::terrain::FOOT,
+                    &mut vertices,
+                    &mut batches,
+                );
+            }
             laps.lap("geometry");
             let mut frame = view.frame(&player, &instances, &extra);
             frame.particles = (&vertices, &batches);

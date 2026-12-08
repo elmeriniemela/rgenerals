@@ -869,9 +869,16 @@ the laid tank tracks and sets their length, opaque part and fade
 static level (the stock MEDIUM build-up scaffolds and animated parts) are not drawn at
 Low; the original decides this when a drawable is made, the viewer each frame. Smooth
 water edges switch the standing water between the shoreline's soft destination-alpha
-blend and the plain alpha blend. Particle systems with a `SMUD` texture are the heat
-effects' screen smudges and never draw as quads; the smudge distortion itself is not
-ported, so heat effects change nothing. The next shell map game takes props and the
+blend and the plain alpha blend. Particle systems with a `SMUD` texture (the Microwave Tank's
+MicrowaveEmitter and GPSMicrowaveScambler) are the heat effects' screen smudges and
+never draw as quads; with heat effects on, each visible particle becomes a
+camera-facing square that resamples the scene drawn so far (W3DSmudgeManager::render):
+four triangles about its center, clear at the corners and the particle's opacity at
+the center, tinted 0xffeedd, the center's sample point jittered each frame by a random
+offset (its x part on both axes, as the original does, zeroed per axis when a corner
+leaves the view). While smudges show, the scene renders to a texture first
+(ScreenDefaultFilter), deciding from the current frame rather than the last
+(`particles::tests::volume_particles_draw_six_layers_toward_the_camera`). The next shell map game takes props and the
 level's fluff ([OBJECTS](OBJECTS.md)): with props off its trees and shrubs are
 skipped, and at High, or at Custom with shadow volumes, its removable fluff is made as
 logic objects; a skirmish, being multiplayer, keeps trees and client fluff. Gamma
@@ -1016,7 +1023,7 @@ the world and never feed back into it.
 | Systems | `ParticleSystem::update`: initial delay, wind motion, attached-object transform with inter-frame emission adjustment, control particle, bursts, slave particles (`mergeRelatedParticleSystems` with SlavePosOffset), PerParticleAttachedSystem, gravity, system lifetime, destroy-after-particles | `Particles::update_system` |
 | Particles | `Particle::update` (drift, damping, wind, up-towards-emitter, size, alpha keys except ADDITIVE, color keys with ColorScale, the green clamp quirk) and `isInvisible`; `computeParticleVelocity`/`Position` including the hollow BOX fall-through into LINE | `Particle::update`, `Emitter::info` |
 | Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
-| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the fired barrel's current `WeaponFireFXBone`, sampled with animation, main turret controls and recoil, else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
+| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `NeutronMissileUpdate::doLaunch`'s exhaust from the fired temp weapon as the warhead arms; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the fired barrel's current `WeaponFireFXBone`, sampled with animation, main turret controls and recoil, else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
 | Damage | `ActiveBody::doDamageFX` selects the current armor set's DamageFX by damage type, attacker veterancy and actual amount, throttled per victim/type; `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step `transitions` (recorded by attemptDamage/attemptHealing with the object's transform, so construction's `internalChangeHealth` plays nothing and an object removed that frame still plays its FX lists): the old state's systems are destroyed; a worse state plays its FXList slots with DamageFXTypes/DamageParticleTypes filtering at `getLocalEffectPos` (current bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `particles::hits`, `Particles::damage_transitions` |
 | Bones | `W3DModelDrawModuleData::parseConditionState` inherits ParticleSysBone; the same primary and auxiliary bindings as visible models select condition/transition states, sample their current animation and main turret/recoil controls, and replace attached systems on state changes; `ParticlesAttachedToAnimatedBones` resamples attachments each logic frame | `particles::models` |
 | Aircraft | `HelicopterSlowDeathBehavior::beginSlowDeath` AttachParticle at AttachParticleBone/Loc; `SpectreGunshipUpdate` emits GattlingStrafeFXParticleSystem when advancing its gunner target | `particles::hits`, logic notices |
@@ -1040,8 +1047,8 @@ PointGroupClass::RenderVolumeParticle's six unattenuated copies, each a further
 first-particle size × 0.1 / 6 toward the camera
 (`particles::tests::volume_particles_draw_six_layers_toward_the_camera`).
 
-Not reached: DRAWABLE and SMUDGE (heat haze) particles (no stock system has either
-Type), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
+Not reached: DRAWABLE and SMUDGE Type particles (no stock system has either; the stock
+heat haze comes from `SMUD` textures), the FPS-driven DynamicGameLOD below VeryHigh (the viewer stays at VeryHigh,
 whose MinParticlePriority WEAPON_EXPLOSION skips nothing), script FX (no stock
 skirmish script creates any) and crate FX (Crate.ini comments out every ExecuteFX).
 `BoneFXUpdate` with `BoneFXDamage` plays, for the current body damage state, its

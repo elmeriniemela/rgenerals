@@ -4658,7 +4658,7 @@ impl Gpu {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         context: (&wgpu::Device, &wgpu::Queue),
-        view: &wgpu::TextureView,
+        (view, target): (&wgpu::TextureView, Option<&wgpu::Texture>),
         camera: &Camera,
         model_frame: ModelFrame<'_>,
         laps: &mut crate::perf::Laps,
@@ -4801,6 +4801,13 @@ impl Gpu {
         let colors: Vec<[f32; 4]> = occluded.iter().map(|(_, c)| *c).collect();
         queue.write_buffer(&self.occluded_colors, 0, bytemuck::cast_slice(&colors));
         laps.lap("upload");
+        // Smudges need the scene rendered to a texture (ScreenDefaultFilter).
+        let smudge_target = target.filter(|_| particle_batches.iter().any(|b| b.smudge));
+        let depth_store = if smudge_target.is_some() {
+            wgpu::StoreOp::Store
+        } else {
+            wgpu::StoreOp::Discard
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -4816,7 +4823,7 @@ impl Gpu {
                 view: &self.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    store: depth_store,
                 }),
                 stencil_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0),
@@ -5015,6 +5022,39 @@ impl Gpu {
         // W3DParticleSystemManager renders after the scene's objects.
         pass.set_bind_group(0, &self.bind_group, &[]);
         self.particles.draw(&mut pass, particle_batches);
+        drop(pass);
+        // W3DSmudgeManager::render after the particles: the smudges resample the scene
+        // drawn so far, depth tested against it.
+        if let Some(target) = smudge_target {
+            self.particles.copy_background(device, encoder, target);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("heat smudges"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                }),
+                ..Default::default()
+            });
+            pass.set_viewport(0.0, 0.0, camera.screen[0], camera.view_pixels(), 0.0, 1.0);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            self.particles.draw_smudges(&mut pass, particle_batches);
+        }
     }
 }
 

@@ -189,6 +189,7 @@ pub(super) fn ribbon(
         shader: Shader::Additive,
         always: false,
         range: start..vertices.len() as u32,
+        smudge: false,
     });
 }
 pub(super) fn geometry(

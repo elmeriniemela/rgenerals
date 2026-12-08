@@ -502,10 +502,15 @@ once after its delay from activation, topples what it reaches and deals EXPLOSIO
 damage within its outer radius (2D). The damage is full inside the inner radius and
 falls off linearly (3D) to the outer, never below the minimum. The radiation field
 comes from the slow death's MIDPOINT OCL. Evidence
-`base::nuke_silo_missile_destroys_the_target_base`. Not ported: the launch bone's
-animated pose (the pristine bone of the first door state declaring it is used),
-collisions with objects in flight, scorch waves (BURNED model condition, tree
-shadows), the jitter, the FX and the delivery decal. Other temp weapons with a
+`base::nuke_silo_missile_destroys_the_target_base`. The launch plays LaunchFX at the
+launch bone, then each launch frame IgnitionFX, and the client attaches the fired
+weapon's ProjectileExhaust as the warhead arms. The owner sees the DeliveryDecal at the
+target from the firing until the missile detonates or dies
+(`particles::tests::stock_neutron_missile_launches_with_its_fx_exhaust_and_decal`).
+Not ported: the launch bone's animated pose (the pristine bone of the first door
+state declaring it is used), collisions with objects in flight, scorch waves (BURNED
+model condition, tree shadows) and SpecialJitterDistance's drawn jitter (at most 0.4
+units). Other temp weapons with a
 ProjectileObject report a boundary.
 
 ## Supply Drop Zone and crates

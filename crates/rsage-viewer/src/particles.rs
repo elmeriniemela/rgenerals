@@ -1985,13 +1985,19 @@ impl Particles {
             if self.tracked.contains_key(&id) {
                 continue;
             }
-            let Some(launcher) = core.projectile_launcher(id) else {
+            // A neutron missile's temp weapon gives its exhaust.
+            let neutron = core.neutron_missile(id);
+            let Some(launcher) = core.projectile_launcher(id).or(neutron.map(|m| m.launcher))
+            else {
                 continue;
             };
             let source = core.object(launcher);
-            let weapon = source.and_then(|s| {
-                lib.slots.get(s.template)?.get(s.weapon_set?)?[s.current_slot()].clone()
-            });
+            let weapon = match neutron {
+                Some(m) => Some(m.weapon.clone()),
+                None => source.and_then(|s| {
+                    lib.slots.get(s.template)?.get(s.weapon_set?)?[s.current_slot()].clone()
+                }),
+            };
             let level = core
                 .veterancy_of(launcher)
                 .map_or(0, |(_, l)| usize::from(l).min(3));
@@ -2100,6 +2106,23 @@ impl Particles {
         for id in ids {
             if core.object(id).is_none() {
                 self.tracked.remove(&id);
+                continue;
+            }
+            // NeutronMissileUpdate::doLaunch attaches the exhaust as it arms the
+            // warhead (its IgnitionFX comes from the logic).
+            if let Some(n) = core.neutron_missile(id) {
+                let t = self.tracked.get_mut(&id).unwrap();
+                if !t.ignited && n.armed {
+                    t.ignited = true;
+                    let name = t
+                        .weapon
+                        .as_ref()
+                        .and_then(|w| lib.weapons.get(w)?.exhaust[t.level].clone());
+                    if let Some(name) = name {
+                        let exhaust = self.attach(&name, id);
+                        self.tracked.get_mut(&id).unwrap().exhaust = exhaust;
+                    }
+                }
                 continue;
             }
             let Some(m) = core.missile(id) else {
@@ -2632,6 +2655,93 @@ pub struct Batch {
     /// Drawn over everything (depth compare PASS_ALWAYS).
     pub always: bool,
     pub range: std::ops::Range<u32>,
+    /// Heat smudges: the scene drawn so far, resampled (W3DSmudgeManager).
+    pub smudge: bool,
+}
+
+/// `doParticles`' heat smudges for W3DSmudgeManager::render: each particle of a
+/// system whose texture starts with "SMUD" (not a DRAWABLE one) within the view
+/// becomes a camera-facing square of the particle's size, four triangles around its
+/// center. Its corners sample the scene where they lie on screen, the center that
+/// point moved by a random offset (only its x part, for both axes, as the original
+/// does), zeroed per axis when a corner falls off the view. The corners are clear and
+/// the center the particle's opacity, tinted 0xffeedd.
+pub fn smudges(
+    particles: &mut Particles,
+    camera: &crate::camera::Camera,
+    lift: f32,
+    vertices: &mut Vec<Vertex>,
+    batches: &mut Vec<Batch>,
+) {
+    let [_, right, up] = camera.basis();
+    let start = vertices.len() as u32;
+    let clamp = [1.0, camera.view_rows() / crate::render::HEIGHT];
+    let tint = [1.0, 0xee as f32 / 255.0, 0xdd as f32 / 255.0];
+    let Particles { systems, rng, .. } = particles;
+    for s in systems.iter() {
+        let t = &s.template;
+        if t.kind == Kind::Drawable || !t.texture.starts_with("SMUD") {
+            continue;
+        }
+        for p in &s.particles {
+            let center = [p.pos[0], p.pos[2] + lift, p.pos[1]];
+            if !camera.sees(center, p.size) {
+                continue;
+            }
+            let mut offset = [rng.real(-0.06, 0.06), rng.real(-0.03, 0.03)];
+            // vertex_offsets: top left, bottom left, bottom right, top right.
+            let corners = [(-0.5, 0.5), (-0.5, -0.5), (0.5, -0.5), (0.5, 0.5)]
+                .map(|(x, y)| add(center, add(scale(right, x * p.size), scale(up, y * p.size))));
+            let Some(uv) = corners
+                .iter()
+                .map(|&c| {
+                    camera
+                        .project(c)
+                        .map(|[x, y]| [x / crate::render::WIDTH, y / crate::render::HEIGHT])
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            for c in &uv {
+                for axis in 0..2 {
+                    if c[axis] > clamp[axis] || c[axis] < 0.0 {
+                        offset[axis] = 0.0;
+                    }
+                }
+            }
+            let span = [uv[3][0] - uv[0][0], uv[1][1] - uv[0][1]];
+            let middle = [
+                uv[0][0] + span[0] * (0.5 + offset[0]),
+                uv[0][1] + span[1] * (0.5 + offset[0]),
+            ];
+            let opacity = (p.alpha * 255.0).clamp(0.0, 255.0).trunc() / 255.0;
+            let corner = |i: usize| Vertex {
+                position: corners[i],
+                uv: uv[i],
+                color: [tint[0], tint[1], tint[2], 0.0],
+            };
+            let mid = Vertex {
+                position: center,
+                uv: middle,
+                color: [tint[0], tint[1], tint[2], opacity],
+            };
+            // Top, right, bottom and left triangles about the center.
+            for (a, b) in [(0, 3), (3, 2), (2, 1), (1, 0)] {
+                vertices.extend([corner(a), mid, corner(b)]);
+            }
+        }
+    }
+    let end = vertices.len() as u32;
+    if end > start {
+        batches.push(Batch {
+            texture: String::new(),
+            shader: Shader::Alpha,
+            always: false,
+            range: start..end,
+            smudge: true,
+        });
+    }
 }
 
 /// InGameUI GuardAreaRadiusCursor's Texture.
@@ -2684,6 +2794,7 @@ pub fn radius_decal(
         },
         always: false,
         range: start..vertices.len() as u32,
+        smudge: false,
     });
 }
 /// `REAL_TO_INT` (`fast_float_trunc`, then `fistp`): a NaN or out-of-range value
@@ -2808,6 +2919,7 @@ pub fn segmented_line(
         shader: style.shader,
         always: style.always,
         range: start..vertices.len() as u32,
+        smudge: false,
     });
 }
 
@@ -2815,8 +2927,7 @@ pub fn segmented_line(
 /// quads (PointGroupClass QUADS, rotated by the quantized angle; flat on the ground
 /// when IsGroundAligned) or a STREAK line through them (StreakLineClass, u across the
 /// width). DRAWABLE and SMUDGE systems are not drawn, nor the systems whose texture
-/// starts with "SMUD", which are the heat effects' screen smudges (W3DSmudgeManager,
-/// not ported, so `m_useHeatEffects` changes nothing).
+/// starts with "SMUD", which are the heat effects' screen smudges (`smudges`).
 pub fn geometry(
     particles: &Particles,
     eye: [f32; 3],
@@ -2933,6 +3044,7 @@ pub fn geometry(
                 shader: t.shader,
                 always: false,
                 range: start..end,
+                smudge: false,
             }),
         }
     }
@@ -2993,6 +3105,13 @@ pub struct Gpu {
     textures: HashMap<String, wgpu::BindGroup>,
     buffer: wgpu::Buffer,
     capacity: u64,
+    layout: wgpu::BindGroupLayout,
+    /// The smudges' _PresetAlphaShader over the scene copy, clamped and filtered.
+    smudge: wgpu::RenderPipeline,
+    clamp: wgpu::Sampler,
+    format: wgpu::TextureFormat,
+    /// The scene copy the smudges sample, sized to the target.
+    background: Option<(wgpu::Texture, wgpu::BindGroup)>,
 }
 impl Gpu {
     pub fn new(
@@ -3119,6 +3238,11 @@ impl Gpu {
                 component(F::Zero, F::Src),
                 "fs_main",
             ),
+            (
+                (Shader::Invalid, false),
+                component(F::SrcAlpha, F::OneMinusSrcAlpha),
+                "fs_smudge",
+            ),
         ]
         .map(|(kind, color, entry)| {
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -3162,6 +3286,14 @@ impl Gpu {
             (kind, pipeline)
         })
         .into();
+        let mut pipelines: Vec<_> = pipelines;
+        let smudge = pipelines.pop().unwrap().1;
+        let clamp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("smudge background"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let capacity = 4096 * std::mem::size_of::<Vertex>() as u64;
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("particle vertices"),
@@ -3173,6 +3305,66 @@ impl Gpu {
             textures,
             buffer,
             capacity,
+            layout,
+            smudge,
+            clamp,
+            format,
+            background: None,
+        }
+    }
+    /// Copies the target drawn so far for the smudges to sample.
+    pub fn copy_background(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) {
+        let size = target.size();
+        if self
+            .background
+            .as_ref()
+            .is_none_or(|(t, _)| t.size() != size)
+        {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("smudge background"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("smudge background"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.clamp),
+                    },
+                ],
+            });
+            self.background = Some((texture, group));
+        }
+        let (background, _) = self.background.as_ref().unwrap();
+        encoder.copy_texture_to_texture(target.as_image_copy(), background.as_image_copy(), size);
+    }
+    /// Draws the uploaded smudge batches over the copied background.
+    pub fn draw_smudges(&self, pass: &mut wgpu::RenderPass<'_>, batches: &[Batch]) {
+        let Some((_, group)) = &self.background else {
+            return;
+        };
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.smudge);
+        pass.set_bind_group(1, group, &[]);
+        for b in batches.iter().filter(|b| b.smudge) {
+            pass.draw(b.range.clone(), 0..1);
         }
     }
     /// Upload this frame's particle vertices (before the pass begins).
@@ -3197,7 +3389,7 @@ impl Gpu {
             return;
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        for b in batches {
+        for b in batches.iter().filter(|b| !b.smudge) {
             let Some((_, pipeline)) = self
                 .pipelines
                 .iter()
@@ -3619,6 +3811,79 @@ mod tests {
             "{:?}",
             net(&player)
         );
+    }
+
+    /// Local integration of NeutronMissileUpdate's presentation: the fired Nuke Silo
+    /// missile shows its owner the SCCNuclearMissile_China DeliveryDecal (radius 210)
+    /// at the target until it detonates, plays FX_NeutronMissileLaunch as it leaves
+    /// the silo, and trails its weapon's NeutronMissileExhaust from its first frame.
+    #[test]
+    fn stock_neutron_missile_launches_with_its_fx_exhaust_and_decal() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, at: [f32; 2]| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [at[0], at[1], 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let fire = serde_json::json!({"tick": 10850, "player": 1, "message": {
+            "type": "do_special_power_at_location", "power": "SuperweaponNeutronMissile",
+            "position": [1600.0, 1600.0, 40.0], "angle": 0.0, "source": 1}});
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 11200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "ChinaNuclearMissileLauncher", [1000.0, 1000.0]),
+                object(3, "ChinaPowerPlant", [1000.0, 700.0])],
+            "messages": [fire],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let (mut missile, mut launch, mut exhaust, mut decal, mut cleared) =
+            (None, false, false, false, false);
+        while player.world.tick() < 11200 {
+            player.single_step();
+            let core = player.world.core();
+            if missile.is_none() {
+                missile = core
+                    .objects()
+                    .map(|o| o.actor.id)
+                    .find(|&id| core.neutron_missile(id).is_some());
+            }
+            let Some(id) = missile else { continue };
+            launch |= core
+                .effects()
+                .iter()
+                .any(|e| e.fx == "FX_NeutronMissileLaunch" && e.object == Some(id));
+            let ps = player.particles.as_ref().unwrap();
+            exhaust |= ps
+                .systems
+                .iter()
+                .any(|s| s.attached == Some(id) && s.template.name == "NeutronMissileExhaust");
+            let shown = core.radius_decals().iter().any(|d| {
+                d.radius == 210.0
+                    && d.template.texture == "sccnuclearmissile_china.tga"
+                    && d.position[..2] == [1600.0, 1600.0]
+            });
+            if shown && core.object(id).is_some() {
+                decal = true;
+            } else if decal && !shown {
+                cleared = true;
+            }
+        }
+        assert!(
+            missile.is_some() && launch && exhaust,
+            "{missile:?} {launch} {exhaust}"
+        );
+        assert!(decal && cleared, "{decal} {cleared}");
     }
 
     /// Local integration: a Leaflet Drop canister attaches its LeafletFXParticleSystem
@@ -4425,6 +4690,34 @@ mod tests {
             geometry(&ps, eye, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0)
                 .0
                 .is_empty()
+        );
+        // W3DSmudgeManager::render: four triangles about the center, the corners
+        // clear, the center the particle's opacity, its sample point moved by the
+        // offset's x part on both axes.
+        let mut camera = crate::camera::Camera::looking_at([0.0; 3], 0.0, 0.65, 150.0);
+        camera.stock([37.5, 0.0, 232.0]);
+        camera.screen = [800.0, 600.0];
+        let (mut vertices, mut batches) = (vec![], vec![]);
+        smudges(&mut ps, &camera, 0.0, &mut vertices, &mut batches);
+        assert_eq!(vertices.len(), 12);
+        assert_eq!(
+            (batches.len(), batches[0].smudge, batches[0].range.clone()),
+            (1, true, 0..12)
+        );
+        let alpha = ps.systems[0].particles[0].alpha;
+        let mid = vertices[1];
+        assert_eq!(mid.color[3], (alpha * 255.0).trunc() / 255.0);
+        assert_eq!(
+            mid.color[..3],
+            [1.0, 0xee as f32 / 255.0, 0xdd as f32 / 255.0]
+        );
+        let (top_left, top_right, bottom_left) = (vertices[0], vertices[2], vertices[8]);
+        assert_eq!((top_left.color[3], top_right.color[3]), (0.0, 0.0));
+        let fx = (mid.uv[0] - top_left.uv[0]) / (top_right.uv[0] - top_left.uv[0]);
+        let fy = (mid.uv[1] - top_left.uv[1]) / (bottom_left.uv[1] - top_left.uv[1]);
+        assert!(
+            (fx - fy).abs() < 1e-3 && (fx - 0.5).abs() <= 0.06 + 1e-3,
+            "{fx} {fy}"
         );
     }
 

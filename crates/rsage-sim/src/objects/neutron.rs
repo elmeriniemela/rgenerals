@@ -114,8 +114,7 @@ impl World {
 }
 
 /// `NeutronMissileUpdateModuleData` (rates per frame, the turn rate in radians).
-/// LaunchFX, IgnitionFX, the delivery decal and SpecialJitterDistance are client side.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NeutronMissileData {
     pub initial_dist: f32,
@@ -126,6 +125,14 @@ pub struct NeutronMissileData {
     pub accel_factor: f32,
     pub special_time: u32,
     pub special_height: f32,
+    /// LaunchFX and IgnitionFX.
+    #[serde(default)]
+    pub launch_fx: Option<String>,
+    #[serde(default)]
+    pub ignition_fx: Option<String>,
+    /// DeliveryDecal and DeliveryDecalRadius.
+    #[serde(default)]
+    pub decal: Option<(RadiusDecalTemplate, f32)>,
 }
 
 /// `NeutronMissileUpdate::MissileStateType` after the launch call.
@@ -152,6 +159,10 @@ pub struct NeutronMissile {
     pub reached_intermediate: bool,
     pub launch_frame: u32,
     pub launch_height: f32,
+    /// The fired temp weapon, whose ProjectileExhaust (`m_exhaustSysTmpl`) the client
+    /// attaches at ignition.
+    #[serde(default)]
+    pub weapon: String,
 }
 
 /// `STRAIGHT_DOWN_SLOW_FACTOR`.
@@ -201,7 +212,7 @@ impl World {
             .modules
             .iter()
             .find_map(|m| match m {
-                ModuleData::NeutronMissile { data, .. } => Some(*data),
+                ModuleData::NeutronMissile { data, .. } => Some(data.clone()),
                 _ => None,
             })
     }
@@ -280,7 +291,27 @@ impl World {
             reached_intermediate: true,
             launch_frame: 0,
             launch_height: 0.0,
+            weapon: weapon.to_owned(),
         }));
+    }
+    /// A fired neutron missile's flight state.
+    pub fn neutron_missile(&self, id: u32) -> Option<&NeutronMissile> {
+        self.object(id)?.neutron.as_deref()
+    }
+    /// NeutronMissileUpdate's m_deliveryDecal: made at the target when fired, cleared
+    /// when the missile detonates or dies.
+    pub(super) fn neutron_decal(o: &Object) -> Option<(&RadiusDecalTemplate, f32, [f32; 3])> {
+        let m = o.neutron.as_deref()?;
+        if m.state == MissileState::Dead || o.actor.health <= 0.0 {
+            return None;
+        }
+        o.modules.iter().find_map(|module| match module {
+            ModuleData::NeutronMissile { data, .. } => {
+                let (template, radius) = data.decal.as_ref()?;
+                Some((template, *radius, m.target))
+            }
+            _ => None,
+        })
     }
     /// `NeutronMissileUpdate::update`.
     pub(super) fn update_neutron_missile(
@@ -383,13 +414,35 @@ impl World {
             }
             m.launch_height = position[2];
             m.launch_frame = self.tick;
+            self.neutron_fx(id, data.launch_fx.as_deref(), *position, m.forward);
         }
         for (p, v) in position.iter_mut().zip(m.velocity) {
             *p += v;
         }
+        self.neutron_fx(id, data.ignition_fx.as_deref(), *position, m.forward);
         m.state = MissileState::Attack;
         m.armed = true;
         true
+    }
+    /// `FXList::doFXObj` at the missile, which is already placed (the logic's position
+    /// is set after the update).
+    fn neutron_fx(&mut self, id: u32, fx: Option<&str>, position: [f32; 3], forward: [f32; 3]) {
+        let (Some(fx), Some(player)) = (fx, self.object(id).map(|o| o.actor.player)) else {
+            return;
+        };
+        let angle = if forward[0] != 0.0 || forward[1] != 0.0 {
+            rsage_compat::numeric::atan2(forward[1], forward[0])
+        } else {
+            self.object(id).map_or(0.0, |o| o.angle)
+        };
+        self.effects.push(Effect {
+            object: Some(id),
+            fx: fx.to_owned(),
+            position,
+            angle: Some(angle),
+            player: Some(player),
+            concealed_by: vec![],
+        });
     }
     /// `doAttack`: turn toward the point above the target (then the target) once past
     /// DistanceToTravelBeforeTurning, accelerate along the heading against

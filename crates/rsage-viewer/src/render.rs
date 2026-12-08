@@ -325,7 +325,7 @@ pub struct Renderer {
     monochrome: wgpu::RenderPipeline,
     /// ScreenMotionBlurFilter's opaque image, alpha copies and saturated copies.
     blur: [wgpu::RenderPipeline; 3],
-    filter_target: Option<(wgpu::TextureView, wgpu::BindGroup, [u32; 2])>,
+    filter_target: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, [u32; 2])>,
     /// The HUD atlas, whose bottom band takes the glyphs `text` rasterizes.
     hud_texture: wgpu::Texture,
     /// The last movie frame uploaded: its serial, texture and bind group.
@@ -732,8 +732,14 @@ impl Renderer {
         let filter = canvas
             .view_filter
             .filter(|_| self.terrain.is_some() && scene.is_some());
+        // ScreenDefaultFilter renders the scene to a texture while heat smudges show.
+        let smudged = self.terrain.is_some()
+            && scene
+                .as_ref()
+                .is_some_and(|(_, m)| m.particles.1.iter().any(|b| b.smudge));
+        let offscreen = filter.is_some() || smudged;
         let size = [self.config.width, self.config.height];
-        let fresh = filter.is_some() && self.filter_target.as_ref().is_none_or(|t| t.2 != size);
+        let fresh = offscreen && self.filter_target.as_ref().is_none_or(|t| t.3 != size);
         // A motion blur step's `m_skipRender` keeps the last rendered scene (a new
         // texture has none to keep).
         let skip = !fresh
@@ -754,7 +760,8 @@ impl Renderer {
                 dimension: wgpu::TextureDimension::D2,
                 format: self.config.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             });
             let target = texture.create_view(&Default::default());
@@ -777,12 +784,12 @@ impl Renderer {
                     },
                 ],
             });
-            self.filter_target = Some((target, group, size));
+            self.filter_target = Some((texture, target, group, size));
         }
         if let (Some(terrain), Some((camera, models))) = (&mut self.terrain, scene) {
-            let target = match (filter, &self.filter_target) {
-                (Some(_), Some((target, _, _))) if skip => target,
-                (Some(_), Some((target, _, _))) => {
+            let target = match (offscreen, &self.filter_target) {
+                (true, Some((texture, target, _, _))) if skip => (target, Some(texture)),
+                (true, Some((texture, target, _, _))) => {
                     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("view filter clear"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -796,9 +803,9 @@ impl Renderer {
                         })],
                         ..Default::default()
                     });
-                    target
+                    (target, Some(texture))
                 }
-                _ => &view,
+                _ => (&view, None),
             };
             if !skip {
                 terrain.draw(
@@ -810,7 +817,7 @@ impl Renderer {
                     &mut self.laps,
                 );
             }
-            if let (Some(filter), Some((_, group, _))) = (filter, &self.filter_target) {
+            if let (true, Some((_, _, group, _))) = (offscreen, &self.filter_target) {
                 use crate::cinematic::ViewFilter;
                 // The filters' postRender quads over the view, their texels mapped
                 // 1:1 to the display before any zoom about the display's center.
@@ -825,16 +832,18 @@ impl Renderer {
                     draws.push((pipeline, start..quad.vertices.len() as u32));
                 };
                 match filter {
+                    // ScreenDefaultFilter::postRender: the texture drawn opaque.
+                    None => add(&self.blur[0], 1.0, [1.0; 4]),
                     // FM_VIEW_BW_BLACK_AND_WHITE multiplies by white.
-                    ViewFilter::BlackWhite(value) => {
+                    Some(ViewFilter::BlackWhite(value)) => {
                         add(&self.monochrome, 1.0, [1.0, 1.0, 1.0, value]);
                     }
-                    ViewFilter::MotionBlur {
+                    Some(ViewFilter::MotionBlur {
                         count,
                         additive,
                         pan,
                         ..
-                    } => {
+                    }) => {
                         // The image zooms by sqrt(1 - count / 60 * 0.9); up to 30 copies
                         // each zoom further (0.99, saturated 0.98) at alpha 0x15
                         // (saturated 0x09, more past 30 and at the peak). A pan without

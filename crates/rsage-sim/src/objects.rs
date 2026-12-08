@@ -7995,7 +7995,8 @@ impl World {
                 ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
                 // NeutronBlastBehavior::update does nothing.
                 ModuleData::NeutronBlast { .. } => SLEEP_FOREVER,
-                ModuleData::NeutronMissile { data, .. } => {
+                ModuleData::NeutronMissile { ref data, .. } => {
+                    let data = data.clone();
                     self.update_neutron_missile(index, &data)
                 }
                 ModuleData::Firestorm { data, .. } => self.update_firestorm(index, &data),

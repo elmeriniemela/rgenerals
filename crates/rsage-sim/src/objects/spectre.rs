@@ -584,6 +584,7 @@ impl World {
     /// AttackAreaDecal at the initial target and TargetingReticleDecal at the
     /// constrained override destination, from initiation until cleanUp at departure,
     /// DeliverPayloadAIUpdate's DeliveryDecal at the target until HeadOffMapState,
+    /// NeutronMissileUpdate's DeliveryDecal at its target until it detonates,
     /// and DynamicShroudClearingRangeUpdate's grid decals while the range grows.
     /// An empty texture or a radius of zero makes none.
     pub fn radius_decals(&self) -> Vec<RadiusDecal<'_>> {
@@ -609,7 +610,10 @@ impl World {
                     });
                 }
             }
-            if let Some((template, radius, position)) = self.delivery_decal(o.actor.id) {
+            if let Some((template, radius, position)) = self
+                .delivery_decal(o.actor.id)
+                .or_else(|| Self::neutron_decal(o))
+            {
                 out.push(RadiusDecal {
                     template,
                     owner,
