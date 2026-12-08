@@ -740,3 +740,26 @@ fn overlord_bunker_rides_behind_its_turned_turret() {
         ],
     }));
 }
+
+/// OpenContain::monitorConditionChanges: a standing Overlord does not move, but its
+/// firing changes its model conditions, which redeploys the Battle Bunker at the
+/// turret's turned fire point.
+#[test]
+fn standing_overlord_bunker_follows_its_firing_turret() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordBattleBunker"}],
+            [500, 1, {"type": "do_force_attack_ground", "position": [500.0, 700.0, 40.0]}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 495, "object": 2, "see": "The bunker rides behind the chassis", "unit": "ChinaTankOverlordBattleBunker", "inside": 1, "near": [490, 565], "within": 1, "facing": 0},
+            {"tick": 650, "object": 2, "see": "Firing north, the turret has carried it round", "near": [505.5, 550], "within": 1, "facing": 92},
+        ],
+    }));
+}

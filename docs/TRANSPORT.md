@@ -80,9 +80,14 @@ bunker's own onDie hurts and frees its riders. The Overlord places its own conta
 list, the bunker, at FIREPOINT01 whenever it moves or turns
 (`containReactToTransformChange`); with PassengersInTurret the bone turns about the
 turret bone by the logic turret angle (`getSingleLogicalBonePositionOnTurret`), and
-the bunker takes the carrier's heading plus that angle. Evidence:
+the bunker takes the carrier's heading plus that angle. A standing Overlord also
+places it again when its weapons' firing states, ATTACKING or damage state change
+(`OpenContain::monitorConditionChanges`; other model conditions change only with
+movement or are not tracked by the logic), so firing carries the bunker round with the
+turret. Evidence:
 `transport::overlord_battle_bunker_takes_the_overlords_riders`,
-`overlord_bunker_rides_behind_its_turned_turret` and the local
+`overlord_bunker_rides_behind_its_turned_turret`,
+`standing_overlord_bunker_follows_its_firing_turret` and the local
 `templates::tests::overlord_fire_point_sits_behind_its_turret_bone`. Not ported:
 creation during `onObjectCreated` rather than the first update, the stealth grant
 to the turret of a stealthed carrier, and `onCapture` handing the rider to the new
@@ -110,9 +115,9 @@ boundary; no stock Helix with passengers has one) and the pips.
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
 A held rider's pursue/approach states (it simply cannot fire out of range),
-model-condition fire-point redeploys (`OpenContain::monitorConditionChanges`, so a
-standing Overlord's bunker moves only when it moves, not when firing changes its model
-conditions) and transport sounds.
+model-condition fire-point redeploys of carriers without turret fire points (their
+fire points come from the pristine default model, so a damaged model's bones are not
+used) and transport sounds.
 
 ## Chinook transport flight
 

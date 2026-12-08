@@ -164,6 +164,10 @@ pub struct ContainState {
     /// the next frame's.
     #[serde(default)]
     pub entered: Option<(u32, u32)>,
+    /// OpenContain's m_conditionState for a PassengersInTurret carrier: the weapon,
+    /// ATTACKING and damage model conditions it last placed its riders under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition_state: Option<([WeaponCondition; 3], bool, body::BodyDamage)>,
 }
 
 impl World {
@@ -1161,6 +1165,27 @@ impl World {
                 }
             }
             self.quiet_loads = false;
+        }
+        // OpenContain::monitorConditionChanges: new model conditions redeploy the
+        // riders. Only a carrier whose fire points turn with its turret is watched
+        // (elsewhere the same pose gives the same points), on the conditions that change
+        // while it stands: its weapons' firing states, ATTACKING and damage state.
+        if data.turret_pivot.is_some() {
+            let o = self.objects[index].as_ref().unwrap();
+            let key = (
+                o.conditions.weapons,
+                o.conditions.attacking,
+                self.damage_state(o),
+            );
+            let state = self.objects[index]
+                .as_mut()
+                .unwrap()
+                .contain
+                .get_or_insert_default();
+            if state.condition_state != Some(key) {
+                state.condition_state = Some(key);
+                self.redeploy_occupants(id);
+            }
         }
         // TunnelContain::update: TunnelTracker::healObjects, per tunnel, as the source.
         if let Some(frames) = data.tunnel {
