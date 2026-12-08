@@ -349,8 +349,10 @@ toxin, the human no-chase rule, computer pursuit/return and the area search boun
 replacement by a player move and reissuing the ability, and losing/replacing a cleaner.
 These are headless tests, without stock-executable or user visual comparison.
 
-Not ported: cleanup stream/spray presentation, particle systems and ability audio.
-The source's forced `WEAPONSET_VETERAN` selection has no effect on these stock units,
+The spray is drawn by the generic paths: CleanupHazardProjectileStream's
+W3DProjectileStreamDraw ([PROJECTILE](PROJECTILE.md#projectile-streams)), the weapon's
+FireFX and ProjectileDetonationFX, and its looping FireSound. The area ability has no
+sound of its own. The source's forced `WEAPONSET_VETERAN` selection has no effect on these stock units,
 which only define a `NONE` weapon set; custom cleanup units with distinct veteran
 weapon sets are unsupported.
 
