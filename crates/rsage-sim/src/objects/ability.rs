@@ -1463,11 +1463,24 @@ impl World {
         let o = self.objects[ci].as_mut().unwrap();
         o.sticky_target = Some(target);
         o.sticky_frames = (die, now);
+        // A timed bomb pings on the whole seconds before it dies, a remote one a
+        // second from now and every second after.
+        o.sticky_ping = if die > 0 {
+            die - die.saturating_sub(now) / 30 * 30
+        } else {
+            now + 30
+        };
         o.producer = target;
         let _ = self.set_position(charge, position);
         if booby && let Some(ti) = self.index(target) {
             self.objects[ti].as_mut().unwrap().booby_trapped = true;
         }
+        self.sound(
+            charge,
+            SoundSource::PerUnit("StickyBombCreated"),
+            Some(position),
+            None,
+        );
     }
     /// `Drawable::drawBombed`'s view of a StickyBombUpdate: its living target, the
     /// detonation frame of a timed bomb (None for a remote charge) and the frame the
@@ -1496,26 +1509,35 @@ impl World {
             .filter_map(|o| Some((o.actor.id, o.sticky_target?)))
             .collect();
         for (bomb, target) in bombs {
-            let Some(t) = self.object(target) else {
-                continue;
-            };
-            if Self::effectively_dead(t) {
-                self.queue_destroy(bomb);
-                continue;
+            if let Some(t) = self.object(target) {
+                if Self::effectively_dead(t) {
+                    self.queue_destroy(bomb);
+                    continue;
+                }
+                let immobile = self.templates[t.template].is_kind_of("IMMOBILE");
+                let at = t.position;
+                let Some(bi) = self.index(bomb) else {
+                    continue;
+                };
+                let offset = self.sticky_data(bi).map_or(10.0, |d| d.offset_z);
+                let mut position = self.objects[bi].as_ref().unwrap().position;
+                if immobile {
+                    position[2] = self.ground_height(position[0], position[1]);
+                } else {
+                    position = [at[0], at[1], at[2] + offset];
+                }
+                let _ = self.set_position(bomb, position);
             }
-            let immobile = self.templates[t.template].is_kind_of("IMMOBILE");
-            let at = t.position;
+            // The UnitBombPing countdown, with or without a target.
+            let now = self.tick;
             let Some(bi) = self.index(bomb) else {
                 continue;
             };
-            let offset = self.sticky_data(bi).map_or(10.0, |d| d.offset_z);
-            let mut position = self.objects[bi].as_ref().unwrap().position;
-            if immobile {
-                position[2] = self.ground_height(position[0], position[1]);
-            } else {
-                position = [at[0], at[1], at[2] + offset];
+            let o = self.objects[bi].as_mut().unwrap();
+            if now >= o.sticky_ping {
+                o.sticky_ping += 30;
+                self.sound(bomb, SoundSource::PerUnit("UnitBombPing"), None, None);
             }
-            let _ = self.set_position(bomb, position);
         }
     }
     /// `StickyBombUpdate::detonate`: a GeometryBasedDamageWeapon hurts everything around

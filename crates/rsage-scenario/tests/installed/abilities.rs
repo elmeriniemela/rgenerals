@@ -1098,3 +1098,44 @@ fn burton_flees_away_from_his_own_charge() {
         ],
     }));
 }
+
+/// StickyBombUpdate's sounds: a planted charge plays StickyBombCreated, then
+/// UnitBombPing. A timed charge pings on each whole second left before it blows (its
+/// first ping lands on the die frame's second grid); a remote charge pings every
+/// second from a second after planting.
+#[test]
+fn planted_charges_ping_their_countdown() {
+    let sounds = crate::common::play_sounds(json!({
+        "money": [[1, 3000], [2, 3000]],
+        "objects": [
+            [3, 1, "AmericaInfantryColonelBurton", [1450.0, 1000.0, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1600.0, 1300.0, 40.0]],
+        ],
+        "messages": [
+            [72, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [73, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonTimedCharges", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 2000, "object": 4, "see": "The timed charge destroyed the plant", "removed": true},
+        ],
+    }));
+    let of = |name: &str| -> Vec<(u32, u32)> {
+        sounds
+            .iter()
+            .filter(|s| s.2 == name)
+            .map(|s| (s.0, s.1))
+            .collect()
+    };
+    let created = of("StickyBombCreated");
+    let pings = of("UnitBombPing");
+    assert_eq!(created.len(), 1, "{sounds:?}");
+    // Twenty seconds on the timer: a ping as it is planted, one per second after.
+    assert_eq!(pings.len(), 21, "{pings:?}");
+    assert_eq!(pings[0], created[0]);
+    assert!(
+        pings
+            .windows(2)
+            .all(|w| w[1].0 - w[0].0 == 30 && w[1].1 == w[0].1),
+        "{pings:?}"
+    );
+}

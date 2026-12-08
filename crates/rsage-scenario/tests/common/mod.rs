@@ -153,7 +153,8 @@ pub fn play_observing(
     }
 }
 
-/// Stock-data audio evidence: each module call's frame, owner, field and loop state.
+/// Stock-data audio evidence: each module or UnitSpecificSounds call's frame, owner,
+/// field and loop state.
 #[allow(dead_code)]
 pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bool>)> {
     use rsage_sim::objects::{Notice, SoundSource};
@@ -168,7 +169,7 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
                 } => (*object, source, Some(*on)),
                 _ => continue,
             };
-            if let SoundSource::Module { field, .. } = source {
+            if let SoundSource::Module { field, .. } | SoundSource::PerUnit(field) = source {
                 let key = (object, *field);
                 let audible = match on {
                     Some(true) => {

@@ -2094,6 +2094,9 @@ pub struct Object {
     /// StickyBombUpdate `m_dieFrame` (its LifetimeUpdate's, 0 for a remote charge) and
     /// the frame `initStickyBomb` ran (where the over-unit icon starts).
     sticky_frames: (u32, u32),
+    /// StickyBombUpdate `m_nextPingFrame`: the next UnitBombPing.
+    #[serde(default)]
+    sticky_ping: u32,
     /// ParachuteContain's constructor draws: its initial pitch and roll rates.
     para_rates: [f32; 2],
     booby_trapped: bool,
@@ -4357,6 +4360,7 @@ impl World {
             sticky_target: None,
             masked: false,
             sticky_frames: (0, 0),
+            sticky_ping: 0,
             para_rates,
             // BattlePlanUpdate's constructor: "lock it just till the weapon is empty or
             // the attack is done" (LOCKED_TEMPORARILY, PRIMARY).

@@ -777,8 +777,13 @@ KINDOF_MINE object within the flee range of the goal (Burton's and the Tank Hunt
 charges, China's mines), the unit flees the flee range straight away from the closest
 one instead (`abilities::burton_flees_away_from_his_own_charge`).
 
+A planted charge plays its StickyBombCreated sound, then UnitBombPing every second
+(`StickyBombUpdate::m_nextPingFrame`). A timed charge's pings land on the whole seconds
+before it blows; a remote charge pings from a second after planting
+(`abilities::planted_charges_ping_their_countdown`).
+
 Not ported:
-charge pings and FX, splitting the completion time
+splitting the completion time
 over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
 percentage display.
 

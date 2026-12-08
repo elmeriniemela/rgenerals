@@ -672,6 +672,8 @@ fn raptor_shot_down() {
     assert_eq!(
         sounds,
         vec![
+            (878, 5, "Afterburner".into(), Some(true)),
+            (947, 5, "Afterburner".into(), Some(false)),
             (1187, 5, "DeathLoopSound".into(), Some(true)),
             (1238, 5, "DeathLoopSound".into(), Some(false)),
         ]
