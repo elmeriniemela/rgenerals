@@ -139,14 +139,34 @@ impl Library {
                 (!laser.is_empty()).then(|| (b.name().to_owned(), (laser, bone)))
             })
             .collect();
-        let bones = templates
+        // SpecialAbilityUpdate's laser special objects and SpecialObjectAttachToBone.
+        let abilities: Vec<Vec<(String, String)>> = templates
             .iter()
             .map(|t| {
+                (things.get(&t.name).into_iter())
+                    .flat_map(|thing| thing.behaviors.iter())
+                    .filter(|m| m.module.name == "SpecialAbilityUpdate")
+                    .map(|m| {
+                        let f = &m.module.fields;
+                        (
+                            name(f, "SpecialObject"),
+                            name(f, "SpecialObjectAttachToBone").to_ascii_lowercase(),
+                        )
+                    })
+                    .filter(|(o, _)| !o.is_empty())
+                    .collect()
+            })
+            .collect();
+        let bones = templates
+            .iter()
+            .zip(&abilities)
+            .map(|(t, abilities)| {
                 let used: Vec<&str> = (t.weapon_sets.iter())
                     .filter_map(|s| s.definitions.as_ref())
                     .flat_map(|d| (0..3).filter_map(|k| d.slot(k)))
                     .filter_map(|w| weapons.get(&w.weapon))
                     .map(|(_, bone)| bone.as_str())
+                    .chain(abilities.iter().map(|(_, bone)| bone.as_str()))
                     .filter(|b| !b.is_empty())
                     .collect();
                 let Some(d) = t.draw.as_ref().filter(|_| !used.is_empty()) else {
@@ -173,6 +193,7 @@ impl Library {
             .flat_map(|c| c.connectors.iter().chain(std::iter::once(&c.beam)))
             .chain(out.assist.iter().filter(|n| !n.is_empty()))
             .chain(out.weapons.values().map(|(laser, _)| laser))
+            .chain(abilities.iter().flatten().map(|(object, _)| object))
             .collect();
         for n in names {
             let Some(t) = things.get(n) else {
@@ -252,6 +273,9 @@ struct Line {
 /// A laser drawable of `Weapon::createLaser` or `makeFeedbackLaser`: its LaserUpdate
 /// parent and parent bone, fixed end, muzzle and target systems and deletion frame.
 struct LaserObject {
+    /// The logic special object a SpecialAbilityUpdate laser lives as (until it is
+    /// destroyed); `None` for a client-only laser that lives its LifetimeUpdate.
+    object: Option<u32>,
     name: String,
     parent: u32,
     bone: String,
@@ -512,6 +536,7 @@ impl Particles {
             l.lifetime[1].max(l.lifetime[0]) as i32,
         );
         self.special.lasers.push(LaserObject {
+            object: None,
             name: name.to_owned(),
             parent,
             bone: bone.to_owned(),
@@ -556,9 +581,36 @@ impl Particles {
                 );
             }
         }
+        // SpecialAbilityUpdate::initLaser on a laser special object: made with it, its
+        // end moved by each re-init, gone with it.
+        for o in core.objects() {
+            let Some(l) = core.ability_laser(o.actor.id) else {
+                continue;
+            };
+            let name = &core.templates()[o.template].name;
+            let bone = l.bone.to_ascii_lowercase();
+            match (self.special.lasers.iter_mut()).find(|a| a.object == Some(o.actor.id)) {
+                Some(a) => {
+                    if a.end != l.end {
+                        a.end = l.end;
+                        if let Some(i) = a.systems.get(1).copied().and_then(|s| self.index(s)) {
+                            self.systems[i].set_position(l.end);
+                        }
+                    }
+                }
+                None => {
+                    let before = self.special.lasers.len();
+                    self.init_laser(scene, lib, name, l.parent, &bone, l.end);
+                    if let Some(a) = self.special.lasers.get_mut(before) {
+                        a.object = Some(o.actor.id);
+                        a.death = u32::MAX;
+                    }
+                }
+            }
+        }
         let (live, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.special.lasers)
             .into_iter()
-            .partition(|a| now < a.death);
+            .partition(|a| now < a.death && a.object.is_none_or(|o| core.object(o).is_some()));
         for s in gone.into_iter().flat_map(|a| a.systems) {
             self.destroy(s);
         }
@@ -767,6 +819,75 @@ mod tests {
             }
         }
         panic!("no assistance");
+    }
+
+    /// Local integration of SpecialAbilityUpdate::initLaser: a Hacker disabling an
+    /// enemy power plant holds a BinaryDataStream special object, drawn as a 20-segment
+    /// arc from him to the plant's center while he hacks, and none before.
+    #[test]
+    fn stock_hacker_draws_his_data_stream_while_hacking() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [1000.0, y, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 700,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "ChinaInfantryHacker", 1000.0),
+                object(2, 2, "AmericaPowerPlant", 1300.0)],
+            "messages": [
+                {"tick": 71, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 72, "player": 1, "message": {"type": "do_special_power_at_object", "power": "SpecialAbilityHackerDisableBuilding", "target": 2, "source": null}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(super::super::Library::load(
+            &catalog,
+            &prepared.templates,
+            vfs,
+        ));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut seen = false;
+        for _ in 0..700 {
+            player.single_step();
+            let core = player.world.core();
+            let p = player.particles.as_ref().unwrap();
+            let streams: Vec<_> = (p.special.lasers.iter())
+                .filter(|a| a.name == "BinaryDataStream")
+                .collect();
+            let hacking = core.object(2).is_some_and(|o| o.hacked());
+            if !hacking && !seen {
+                continue;
+            }
+            if hacking {
+                assert_eq!(streams.len(), 1, "tick {}", core.tick());
+                let a = streams[0];
+                assert!(a.object.is_some_and(|o| core.ability_laser(o).is_some()));
+                assert!(
+                    (a.end[1] - 1300.0).abs() < 1.0 && a.end[2] > 40.0,
+                    "{:?}",
+                    a.end
+                );
+                assert_eq!(
+                    (p.special.lines.iter())
+                        .filter(|l| l.name == "BinaryDataStream")
+                        .count(),
+                    20
+                );
+                seen = true;
+            }
+        }
+        assert!(seen);
     }
 
     /// Local integration of Weapon::createLaser: each (powered) Laser General Crusader shot

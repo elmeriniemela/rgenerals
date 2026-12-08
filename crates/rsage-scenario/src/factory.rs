@@ -1652,6 +1652,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         _ => String::new(),
                     },
                     max_special_objects: uint(fields, "MaxSpecialObjects", 1),
+                    attach_bone: field_text(fields, "SpecialObjectAttachToBone")
+                        .unwrap_or_default(),
                     special_objects_persistent: boolean(fields, "SpecialObjectsPersistent", false),
                     persist_when_owner_dies: boolean(
                         fields,

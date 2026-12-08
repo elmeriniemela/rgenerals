@@ -718,6 +718,15 @@ PersistenceRequiresRecharge pulse drops a NapalmBomb from the Helix whenever the
 recharged (every ten seconds) until it gets another order; the bomb falls and its HeightDieUpdate and
 death weapon do the damage.
 
+The Missile Defender's laser-guided missiles and the hacks (Hacker, Black Lotus capture, vehicle
+and cash hacks) create their SpecialObject when preparation starts (LaserBeam,
+BinaryDataStream) as a logic object and init its laser (`SpecialAbilityUpdate::initLaser`):
+from SpecialObjectAttachToBone (the client follows the owner's bone) to the target's center.
+The laser-guided and vehicle-hack lasers re-init to a moving target every preparation frame.
+The objects go when preparation ends (`endPreparation`), or with the ability's exit; the
+viewer draws them with their W3DLaserDraw and LaserUpdate systems while they exist
+(`particles::special::tests::stock_hacker_draws_his_data_stream_while_hacking`).
+
 What the player sees and hears: the unit shows UNPACKING while unpacking, RAISING_FLAG through an
 infantry capture's preparation, FIRING_A while a hack types, and PACKING while packing; each clears
 when its time ends or the ability stops, and the animation is stretched to that time
@@ -744,8 +753,7 @@ structure's own mines to the new owner (synthetic
 `railed::tests::a_captured_transport_kicks_out_its_riders`).
 
 Not ported:
-the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), the lasers and data streams
-(visual special objects), charge pings and FX, splitting the completion time
+the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), charge pings and FX, splitting the completion time
 over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
 percentage display.
 

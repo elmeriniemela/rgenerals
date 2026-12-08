@@ -2039,6 +2039,9 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// A laser special object's LaserUpdate state.
+    #[serde(default)]
+    ability_laser: Option<ability::AbilityLaser>,
     /// RiderChangeContain `m_scuttledOnFrame` + ScuttleDelay.
     scuttle_at: Option<u32>,
     /// StealthUpdate `m_disguiseAsTemplate` and `m_enabled` of a disguiser.
@@ -4315,6 +4318,7 @@ impl World {
             hacked_until: 0,
             hacking: None,
             special_objects: BTreeMap::new(),
+            ability_laser: None,
             sticky_target: None,
             sticky_frames: (0, 0),
             para_rates,

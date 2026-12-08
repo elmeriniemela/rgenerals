@@ -52,6 +52,19 @@ pub struct AbilityData {
     pub prep_sound_loop: String,
     #[serde(default)]
     pub trigger_sound: String,
+    /// SpecialObjectAttachToBone: where a laser special object starts.
+    #[serde(default)]
+    pub attach_bone: String,
+}
+/// `LaserUpdate::initLaser` from SpecialAbilityUpdate::initLaser on a laser special
+/// object (the Missile Defender's LaserBeam, the hackers' BinaryDataStream): it starts
+/// at the ability owner's bone (the client follows it) and ends at the target's
+/// center as of the last init.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AbilityLaser {
+    pub parent: u32,
+    pub bone: String,
+    pub end: [f32; 3],
 }
 fn yes() -> bool {
     true
@@ -703,6 +716,18 @@ impl World {
     ) -> bool {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         self.prep_loop(id, data, false);
+        // endPreparation: the lasers (and a capture's objects) go with the preparation.
+        if matches!(
+            kind,
+            Kind::LaserMissiles
+                | Kind::HackerDisable
+                | Kind::VehicleHack
+                | Kind::LotusCapture
+                | Kind::StealCash
+                | Kind::InfantryCapture
+        ) {
+            self.kill_special_objects(index, a.slot);
+        }
         let pack = a.packing == Packing::Unpacked
             && !(data.skip_packing_with_no_target && a.no_target)
             && data.pack > 0;
@@ -917,6 +942,11 @@ impl World {
             return;
         }
         match kind {
+            Kind::LaserMissiles => {
+                if let Some(t) = a.target.filter(|_| target.is_some()) {
+                    self.create_ability_laser(index, a.slot, data, t);
+                }
+            }
             // A colleague's capture returns before the power is marked triggered.
             Kind::InfantryCapture if target == Some(player) => return,
             Kind::InfantryCapture => {
@@ -940,7 +970,7 @@ impl World {
             Kind::HackerDisable | Kind::LotusCapture | Kind::VehicleHack | Kind::StealCash => {
                 if let (Some(t), Some(victim)) = (a.target, target) {
                     // The laser's special object sets up the typing animation.
-                    if !data.special_object.is_empty() {
+                    if self.create_ability_laser(index, a.slot, data, t) {
                         a.conditions.unpacking = false;
                         a.conditions.firing_a = true;
                     }
@@ -988,6 +1018,18 @@ impl World {
                     return false;
                 }
                 let target = t.actor.id;
+                // The laser follows a moving target.
+                if matches!(kind, Kind::LaserMissiles | Kind::VehicleHack) {
+                    let end = self.center_position(t);
+                    for s in self.special_objects(id, a.slot) {
+                        if let Some(l) = self
+                            .index(s)
+                            .and_then(|i| self.objects[i].as_mut().unwrap().ability_laser.as_mut())
+                        {
+                            l.end = end;
+                        }
+                    }
+                }
                 if data.do_capture_fx && matches!(kind, Kind::InfantryCapture | Kind::LotusCapture)
                 {
                     // An odd-to-even phase flashes the target in the capturer's color
@@ -1236,6 +1278,35 @@ impl World {
         for id in o.special_objects.remove(&slot).unwrap_or_default() {
             self.queue_destroy(id);
         }
+    }
+    /// createSpecialObject then initLaser at `target`; false without a special object.
+    fn create_ability_laser(
+        &mut self,
+        index: usize,
+        slot: usize,
+        data: &AbilityData,
+        target: u32,
+    ) -> bool {
+        if data.special_object.is_empty() {
+            return false;
+        }
+        let Some(special) = self.create_special_object(index, slot, data) else {
+            return false;
+        };
+        let parent = self.objects[index].as_ref().unwrap().actor.id;
+        let end = self.center_position(self.object(target).unwrap());
+        if let Some(i) = self.index(special) {
+            self.objects[i].as_mut().unwrap().ability_laser = Some(AbilityLaser {
+                parent,
+                bone: data.attach_bone.clone(),
+                end,
+            });
+        }
+        true
+    }
+    /// A laser special object's current laser.
+    pub fn ability_laser(&self, id: u32) -> Option<&AbilityLaser> {
+        self.object(id)?.ability_laser.as_ref()
     }
     /// `createSpecialObject`: a persistent full list refuses, a transient one is replaced.
     fn create_special_object(
