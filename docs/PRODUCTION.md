@@ -179,7 +179,9 @@ on success) and stays landed as a `setHealee` of its ParkingPlaceBehavior until 
 healed, then takes off; any new command forgets the airfield. Evidence:
 `aircraft::chinook_repairs_at_an_airfield`. The shroud test of player clicks (`isObjectShroudedForAction`, fogged or worse) is the
 viewer's picking, which takes other players' objects only while a cell they touch is clear.
-Not ported: the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
+The click shows the GetRepaired cursor and answers with the move voice
+(`pickAndPlayUnitVoiceResponse`'s MSG_GET_REPAIRED case). Not ported: the cached
+drone ID (the drone is looked up per action).
 
 ## China and GLA gatherers
 
