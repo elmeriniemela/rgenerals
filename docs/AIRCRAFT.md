@@ -134,8 +134,11 @@ HeliTakeoffOrLandingState steers explicitly (precise height) between the spot an
 ApproachHeight above it, within 3 units; landing ends on the taxiing set, then
 RELOAD_AMMO and parked healing; taking off releases the space unless it is kept.
 Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
-`raptor_ordered_onto_its_airfield_lands`. Not ported: the pathfinder goal adjustment
-of the helicopter landing spot.
+`raptor_ordered_onto_its_airfield_lands`. JetOrHeliReturnForLandingState flies a
+helipad aircraft to its spot without adjusting the destination
+(`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
+Without the adjustment, the port's landing states leave the jet sinking in place at
+the runway approach, because they expect the locomotor goal cleared there.
 
 ## Losing the airfield
 

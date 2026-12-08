@@ -327,11 +327,15 @@ impl<W: World> Bound<'_, '_, W> {
                 info.parking_space
             }
         };
+        let adjusts = !self.jet().helipad;
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
         let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
-        let code = m.enter_move_to(&mut st, c, goal);
+        // setAdjustsDestination(false): precision is necessary. Runway jets still
+        // adjust here: the port's landing states expect the locomotor goal cleared
+        // at the approach point (docs/AIRCRAFT.md#landing-at-an-airfield).
+        let code = m.enter_move_with(&mut st, c, goal, adjusts);
         self.jet().taxi_move = st;
         code
     }
