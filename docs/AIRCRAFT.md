@@ -138,11 +138,15 @@ Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
 helipad aircraft to its spot without adjusting the destination
 (`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
 Without the adjustment, the return keeps its locomotor goal at the approach point,
-so the port's jet passes it at full speed. It then finishes the landing path still
-high (27 over the runway's end, `raptor_countermeasures`, covering the landing path
-at about 200 units a second) and settles there. The original's MinSpeed landing cap
-(`setMaxSpeed(getMinSpeed())`, where the port caps at half the top speed) does not
-change this. The original's deceleration for a kept goal is not yet identified.
+so the port's jet passes it at full speed. In `raptor_countermeasures`, the damaged
+Raptor then covers the 140-unit landing path in 21 frames. Braking 10 barely slows it
+toward the MinSpeed cap (`setMaxSpeed(getMinSpeed())`; the port caps at half the top
+speed). LiftDamaged 80 plus gravity lets it drop only from 100 to 55. The TAXIING
+ground locomotor then cannot move it while it is airborne, and AerodynamicFriction
+holds its fall to about 4 units a second. The source reading finds the same numbers
+in the original, so what keeps the original's landings low is not yet identified.
+Fast diagonal returns, about 230 units a second at a 220-degree heading, come from
+the `getForwardSpeed2D` quirk ([LOCOMOTOR](LOCOMOTOR.md)).
 
 ## Losing the airfield
 
