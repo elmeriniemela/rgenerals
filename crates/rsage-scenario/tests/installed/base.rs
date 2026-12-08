@@ -356,6 +356,27 @@ fn humvee_drone() {
     }));
 }
 
+/// The Battle Drone's RELATIVE_TO_HIGHEST_LAYER locomotor holds its preferred height
+/// over the highest layer below it: over a Humvee parked on Winding River's
+/// KandaharBridge it hovers 50 above the deck, not above the riverbed.
+#[test]
+fn humvee_drone_hovers_over_a_bridge_deck() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [2060.0, 485.0, 60.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+        ],
+        "expect": [
+            {"tick": 400, "object": 2, "see": "The drone hovers 50 over the deck, 98 over the riverbed", "unit": "AmericaVehicleBattleDrone", "near": [2064.0, 453.0], "within": 5, "altitude": 98.4},
+        ],
+    }));
+}
+
 /// A Command Center grants its owner the radar (GrantUpgradeCreate, RadarUpgrade); a
 /// player without one has a dark minimap. The dish extends for RadarExtendTime
 /// (4 s, RadarUpdate) and then stays up.

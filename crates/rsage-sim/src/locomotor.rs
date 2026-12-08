@@ -149,6 +149,10 @@ pub struct Air {
     /// ported yet; only the taxiing set moves a jet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wings: Option<Wings>,
+    /// ZAxisBehavior RELATIVE_TO_HIGHEST_LAYER (the drones): on the ground layer the
+    /// preferred height is over the highest layer below, such as a bridge deck.
+    #[serde(default)]
+    pub highest_layer: bool,
 }
 /// LocomotorTemplate's pitch/roll presentation fields (angles in radians). Only the
 /// client reads them; the simulation never does.

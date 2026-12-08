@@ -6215,7 +6215,19 @@ impl World {
             return Default::default();
         };
         let (position, angle) = (p.position, p.angle);
-        let layer = mover.map_or(crate::route::LAYER_GROUND, |m| m.layer);
+        let mut layer = mover.map_or(crate::route::LAYER_GROUND, |m| m.layer);
+        // Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER: never find the ground layer when off it;
+        // on it, the surface is the highest layer below.
+        if layer == crate::route::LAYER_GROUND
+            && loco
+                .definition()
+                .air
+                .as_ref()
+                .is_some_and(|a| a.highest_layer)
+            && let Some(t) = self.terrain.as_ref()
+        {
+            layer = t.highest_layer_for_destination(position);
+        }
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
         let allow_invalid = self.objects[index]
             .as_ref()

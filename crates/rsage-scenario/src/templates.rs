@@ -2160,7 +2160,6 @@ impl Store {
             || appearance == "HOVER"
                 && matches!(
                     behavior_z.as_str(),
-                    // Without bridge layers the highest layer is the ground.
                     "SURFACE_RELATIVE_HEIGHT" | "RELATIVE_TO_HIGHEST_LAYER"
                 );
         // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
@@ -2271,6 +2270,7 @@ impl Store {
                             })
                         })
                         .transpose()?,
+                    highest_layer: behavior_z == "RELATIVE_TO_HIGHEST_LAYER",
                 })
             } else {
                 None
