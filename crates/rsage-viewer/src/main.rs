@@ -3017,6 +3017,11 @@ fn save_display(display: &display::Display) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 /// The double click interval for selecting the same type and the guard click.
+/// GameLogic.h's LoadProgress steps reached between this host's load stages.
+const LOAD_PROGRESS_START: i32 = 0;
+const LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS: i32 = 80;
+const LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS: i32 = 90;
+const LOAD_PROGRESS_END: i32 = 100;
 const DOUBLE_CLICK_MS: u64 = 400;
 fn save_controls(controls: scene::Controls) -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all("artifacts")?;
@@ -3258,16 +3263,20 @@ impl<'a> Host<'a> {
             audio.reset();
         }
         self.backdrop_tried = false;
+        self.load_progress(LOAD_PROGRESS_START);
         let name = path.display().to_string();
         let mut app = self.new_app(source, name, recorder, false)?;
+        self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
             app.player.load(&world)?;
         }
+        self.load_progress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
         app.player.paused = self.paused;
         app.player.fps = fps;
         // startNewGame ends with ShowControlBar(FALSE).
         app.show_control_bar();
         app.save_session();
+        self.load_progress(LOAD_PROGRESS_END);
         if let (Some(window), Some(renderer)) = (self.window.take(), self.renderer.take()) {
             // The shell's window already holds the cursor (Start was clicked in it), so
             // no CursorEntered arrives for the game's edge scrolling.
@@ -3279,6 +3288,22 @@ impl<'a> Host<'a> {
         }
         self.app = Some(Box::new(app));
         Ok(())
+    }
+    /// GameLogic::updateLoadProgress: the load screen's bar at a load step, drawn at
+    /// once (LoadScreen::update redraws the windows mid-load).
+    fn load_progress(&mut self, progress: i32) {
+        let (Some(shell), Some(renderer)) = (&mut self.shell, &mut self.renderer) else {
+            return;
+        };
+        if !shell.loading() {
+            return;
+        }
+        shell.load_progress(progress);
+        text::begin_frame();
+        let canvas = shell.draw();
+        if let Err(error) = renderer.draw(&canvas, None) {
+            eprintln!("Load screen: {error}");
+        }
     }
     /// A game's App over its scenario, without devices; `backdrop` is the shell map's
     /// game behind the menus (Shell::showShellMap), with no HUD, input or sound.

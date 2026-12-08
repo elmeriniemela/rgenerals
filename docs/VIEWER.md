@@ -457,7 +457,12 @@ instead. Evidence: local integration
   ShellGameLoadScreen.wnd (LoadPageHuge with the bar) first, as does a save loaded
   from the quit menu, which leaves the game for it (`GameLogic::getLoadScreen`);
   a skirmish save (GAME_SKIRMISH) instead shows MultiPlayerLoadScreen over its
-  saved lobby. Not ported: the progress bars' advance with the map load (`LoadScreen::update`).
+  saved lobby. During the load the bar advances by `GameLogic::updateLoadProgress`
+  (`LoadScreen::update` redraws mid-load) at the host's load stages: 0 before the
+  scenario, 80 once its world exists, 90 after a save's state and 100 before the
+  first game frame; SinglePlayerLoadScreen and ChallengeLoadScreen show
+  `(progress + 30) / 1.3`, MultiPlayerLoadScreen fills only the local slot's bar.
+  Not ported: the finer steps inside the map and object load.
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`,
   `installed_challenge_picks_a_general_and_plays_the_ladder`.

@@ -2311,6 +2311,31 @@ impl Shell {
     }
     /// The quit menu's Load (`doLoadGame` from a game): the save's load screen over the
     /// shell left at its main menu.
+    /// GameLogic::updateLoadProgress during the load: SinglePlayerLoadScreen and
+    /// ChallengeLoadScreen show `(progress + FRAME_FUDGE_ADD) / 1.3` (the former also
+    /// as its percent text), ShellGameLoadScreen the progress itself and
+    /// MultiPlayerLoadScreen the local slot's bar up to 100.
+    pub fn loading(&self) -> bool {
+        self.load_screen.is_some()
+    }
+    pub fn load_progress(&mut self, progress: i32) {
+        let Some(load) = &mut self.load_screen else {
+            return;
+        };
+        match load.prefix {
+            SP_LOAD | CHALLENGE_LOAD => {
+                let percent = ((progress + FRAME_FUDGE_ADD) as f64 / 1.3) as i32;
+                load.percent = percent;
+                if load.prefix == SP_LOAD {
+                    self.w
+                        .text
+                        .insert(format!("{SP_LOAD}Percent"), format!("{percent}%"));
+                }
+            }
+            MP_LOAD if progress > 100 => {}
+            _ => load.percent = progress,
+        }
+    }
     pub fn load_from_game(&mut self, path: PathBuf) {
         self.load_screen = None;
         self.screen = Screen::Main;
@@ -3922,7 +3947,8 @@ impl Shell {
             MP_LOAD | SP_LOAD | CHALLENGE_LOAD | SHELL_LOAD => {
                 let load = self.load_screen.as_ref()?;
                 look.colors = load.colors.get(&w.name).copied();
-                if short == "ProgressLoad" {
+                // MultiPlayerLoadScreen::processProgress: the local slot's (row 0) bar.
+                if short == "ProgressLoad" || short == "ProgressLoad0" {
                     look.value = load.percent as f32 / 100.0;
                 }
                 if let Some(i) = short
@@ -5854,6 +5880,11 @@ mod tests {
             name
         );
         assert_eq!(shell.load_screen.as_ref().unwrap().percent, 23);
+        // The load then scales its steps by the same fudge: (80 + 30) / 1.3.
+        let before = shell.load_screen.as_ref().unwrap().percent;
+        shell.load_progress(80);
+        assert_eq!(shell.load_screen.as_ref().unwrap().percent, 84);
+        shell.load_screen.as_mut().unwrap().percent = before;
         // The last frame stays up with the window movies' last frames.
         assert_eq!(shell.draw().videos.len(), 4);
         assert!(
@@ -6233,6 +6264,10 @@ mod tests {
             bar_label(&shell.bar, "GUI:HardAI")
         );
         assert_ne!(shell.name, "Saved");
+        // updateLoadProgress fills the local slot's bar, never past 100.
+        shell.load_progress(80);
+        shell.load_progress(101);
+        assert_eq!(shell.load_screen.as_ref().unwrap().percent, 80);
         shell.draw();
         run(&mut shell, 1);
         assert_eq!(
