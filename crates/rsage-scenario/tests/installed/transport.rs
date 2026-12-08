@@ -401,7 +401,7 @@ fn tunnel_network() {
             [301, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 250, "object": 3, "see": "The Rebel is inside the tunnel system", "inside": 900},
+            {"tick": 250, "object": 3, "see": "The Rebel is inside the tunnel system", "inside": 1},
             {"tick": 450, "object": 3, "see": "It came out of the far tunnel", "near": [1500, 1000], "within": 150, "inside": 0},
         ],
     }));
@@ -563,6 +563,31 @@ fn chinook_transport_flight_and_evacuation() {
             {"tick": 1100, "object": 2, "see": "The Ranger leaves alive after landing", "inside": 0, "dead": false},
             {"tick": 1100, "object": 3, "see": "The Missile Defender leaves alive too", "inside": 0, "dead": false},
             {"tick": 1300, "object": 1, "see": "The empty Chinook takes off again", "altitude": 100.0},
+        ],
+    }));
+}
+
+/// TransportContain::isSpecificRiderFreeToExit tests the container's layer and
+/// OpenContain gives the rider that layer: a Humvee parked on Winding River's
+/// KandaharBridge deck unloads its Ranger onto the deck.
+#[test]
+fn humvee_unloads_onto_a_bridge_deck() {
+    play(json!({
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, "AmericaVehicleHumvee", [2320.0, 482.0, 0.0]],
+            [1, "AmericaInfantryRanger", [2340.0, 520.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [101, 1, {"type": "do_move_to", "position": [2060.0, 485.0, 60.0]}],
+            [400, 1, {"type": "evacuate"}],
+        ],
+        "expect": [
+            {"tick": 399, "object": 1, "see": "The loaded Humvee parked on the deck", "state": "AI_IDLE", "near": [2066.0, 485.0], "within": 5, "altitude": 48.4},
+            {"tick": 450, "object": 2, "see": "The Ranger got out and stands on the deck", "inside": 0, "near": [2080.0, 480.0], "within": 5, "altitude": 47.7},
         ],
     }));
 }

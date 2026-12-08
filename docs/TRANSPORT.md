@@ -25,7 +25,7 @@ building its Humvee is ordered to attack.
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
 | Exit one | EXIT_CONTAINER buttons hold the riders in contain order up to `getContainMax` (the rest disabled, `populateCommand`); MSG_EXIT: the single selected container, the player's own rider, temporary lock released, `aiExit` | `Message::Exit`, viewer `command_slots` |
 | Container sold | `GarrisonContain::onSelling` removes occupants immediately; `OpenContain::onSelling` orders exits | `contain_on_selling`; stock-data `selling_garrison_releases_occupants` |
-| Exit | `AIExitState`: `isExitBusy` (ExitDelay, DelayExitInAir), `reserveDoorForExit` (`validMovementTerrain`), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, missing bones fall back to the container position, `adjustToPossibleDestination`, `aiFollowPath`) | AI_EXIT, `exit_via_door` |
+| Exit | `AIExitState`: `isExitBusy` (ExitDelay, DelayExitInAir), `reserveDoorForExit` (`validMovementTerrain` on the container's layer), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, missing bones fall back to the container position, the rider takes the container's layer, `adjustToPossibleDestination`, `aiFollowPath`, goals on `getLayerForDestination`); a transport on a bridge deck unloads onto it (`transport::humvee_unloads_onto_a_bridge_deck`) | AI_EXIT, `exit_via_door` |
 
 Capacity counts `TransportSlotCount` against `Slots` (with extra slots for multi-slot
 riders); a full transport turns later arrivals idle. On death, riders not free to exit

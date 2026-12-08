@@ -947,7 +947,7 @@ impl World {
         // isSpecificRiderFreeToExit (TransportAIUpdate is always FREE_TO_EXIT): the
         // rider's AI checks its locomotor against the terrain at this position.
         let _ = id;
-        Some(ai::ExitDoor::Ready(c.position))
+        Some(ai::ExitDoor::Ready(c.position, Self::object_layer(c)))
     }
     /// `OpenContain::onCollide` for a container touched by `other`.
     pub(super) fn contain_on_collide(&mut self, container: u32, other: u32) {
@@ -1339,6 +1339,8 @@ impl World {
             .expect("re-registered rider");
         self.set_position(rider, container_position)
             .expect("container position");
+        let layer = Self::object_layer(self.objects[ci].as_ref().unwrap());
+        self.set_object_layer(ri, layer);
         // TransportContain::onRemoving.
         let now = self.tick;
         let slots = self.templates[template].transport_slots;
@@ -1397,6 +1399,8 @@ impl World {
         self.set_position(rider, start).expect("exit start");
         self.set_orientation(rider, container_angle)
             .expect("exit orientation");
+        // Matching the transport's layer keeps the exit spot off the ground below a deck.
+        self.set_object_layer(ri, layer);
         let _ = container_template;
         let mover = self.mover(ri);
         let mut finder = self.pathfinder.take().unwrap();
@@ -1417,7 +1421,8 @@ impl World {
         if idle_vehicle && let Some(cm) = self.mover(ci) {
             finder.remove_pos(&cm);
             finder.update_pos(&cm, container_position);
-            finder.update_goal(&cm, container_position, crate::route::LAYER_GROUND);
+            let layer = finder.layer_for_destination(container_position);
+            finder.update_goal(&cm, container_position, layer);
         }
         if let Some(m) = &mover {
             let mut m = *m;
@@ -1436,7 +1441,8 @@ impl World {
             },
         );
         if let (Some(m), Some(finder)) = (mover, self.pathfinder.as_mut()) {
-            finder.update_goal(&m, end, crate::route::LAYER_GROUND);
+            let layer = finder.layer_for_destination(end);
+            finder.update_goal(&m, end, layer);
         }
     }
     /// `TransportContain::isPassengerAllowedToFire(id)`: infantry riders of an
@@ -1731,9 +1737,9 @@ impl World {
         let Some(m) = self.index(rider).and_then(|i| self.mover(i)) else {
             return false;
         };
-        self.pathfinder
-            .as_ref()
-            .is_some_and(|p| p.valid_movement_terrain(m.surfaces, c.position))
+        self.pathfinder.as_ref().is_some_and(|p| {
+            p.valid_movement_terrain_on(Self::object_layer(c), m.surfaces, c.position)
+        })
     }
     /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
     /// container scatters the rider.
@@ -1804,6 +1810,9 @@ impl World {
             self.set_position(rider, container_position)
                 .expect("container position");
         }
+        // The rider takes the container's layer (a bridge deck).
+        let layer = Self::object_layer(self.objects[ci].as_ref().unwrap());
+        self.set_object_layer(ri, layer);
         let now = self.tick;
         let slots = self.templates[template].transport_slots;
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
@@ -1889,7 +1898,11 @@ impl World {
             distance * rsage_compat::numeric::sin(angle) + container_position[1],
             0.0,
         ];
-        at[2] = self.ground_height(at[0], at[1]);
+        let layer = Self::object_layer(self.objects[ci].as_ref().unwrap());
+        at[2] = self
+            .terrain
+            .as_ref()
+            .map_or(0.0, |t| t.layer_height(at[0], at[1], layer));
         let rider = self.objects[ri].as_ref().unwrap().actor.id;
         self.set_orientation(rider, angle)
             .expect("scatter orientation");
@@ -2286,7 +2299,8 @@ impl World {
             },
         );
         if let (Some(m), Some(finder)) = (mover, self.pathfinder.as_mut()) {
-            finder.update_goal(&m, end, crate::route::LAYER_GROUND);
+            let layer = finder.layer_for_destination(end);
+            finder.update_goal(&m, end, layer);
         }
         self.recalc_garrison_owner(ci);
     }

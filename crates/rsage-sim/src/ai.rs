@@ -653,8 +653,8 @@ pub trait World {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ExitDoor {
     Busy,
-    /// Not busy: the container's position for the rider's terrain test.
-    Ready([f32; 3]),
+    /// Not busy: the container's position and layer for the rider's terrain test.
+    Ready([f32; 3], u8),
     /// OpenContain's DOOR_1 without a rider test (garrisons).
     Open,
 }
@@ -1667,10 +1667,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 self.effects.exit_via_door = Some(goal);
                 sm::CONTINUE
             }
-            Some(ExitDoor::Ready(at)) => {
-                // reserveDoorForExit: validMovementTerrain for the rider's locomotor.
+            Some(ExitDoor::Ready(at, layer)) => {
+                // reserveDoorForExit: validMovementTerrain on the container's layer for
+                // the rider's locomotor.
                 let free = match (self.motion.as_deref(), self.ctx.as_deref()) {
-                    (Some(m), Some(c)) => c.finder.valid_movement_terrain(m.mover.surfaces, at),
+                    (Some(m), Some(c)) => {
+                        c.finder
+                            .valid_movement_terrain_on(layer, m.mover.surfaces, at)
+                    }
                     _ => false,
                 };
                 if !free {
