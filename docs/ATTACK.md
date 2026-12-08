@@ -584,8 +584,18 @@ flashes the unit as selected (`flashAsSelected` without a color), every frame it
 the growing radius. The grantor's RadiusParticleSystemName starts at its position when it
 appears and is destroyed with it
 (`particles::special::tests::stock_gps_scrambler_marker_shows_its_radius_system`). Not
-ported: garrisoned stealth units, the detector's IR
-beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
+ported: garrisoned stealth units and the Avenger/IR effects.
+
+Each `StealthDetectorUpdate` scan ends with its IR feedback. Every stealthed find starts
+the IRGridParticleSysName system 17 above the detector, snapped down to 12 units. Then,
+for a detector the local player sees at least partly (and that is not another player's
+stealthed object), the IRBrightParticleSysName system (after a find) or
+IRParticleSysName, and the IRBeaconParticleSysName beacon, attach at the
+IRParticleSysBone pristine position, and LoudPingSound (after a find) or PingSound
+plays. With a start index of 0 only the bare bone name is looked up, so the Troop
+Crawler's and Listening Outpost's IRFX01 bone is missed and the default offset
+(-1.66, 5.5, 15) applies. Their stock data names only the IRLenzflare beacon
+(`particles::tests::stock_troop_crawler_pings_its_ir_beacon`).
 
 ## Minefields
 

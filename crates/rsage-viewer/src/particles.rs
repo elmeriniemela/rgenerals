@@ -597,6 +597,10 @@ pub struct Library {
     /// Per ThingTemplate index: its SlavedUpdate RepairWeldingSys and the default
     /// model's pristine RepairWeldingFXBone (zero when missing).
     pub weldings: Vec<Option<(String, [f32; 3])>>,
+    /// Per ThingTemplate index: StealthDetectorUpdate's IRParticleSysName,
+    /// IRBrightParticleSysName, IRBeaconParticleSysName and IRGridParticleSysName,
+    /// and the default model's pristine IRParticleSysBone.
+    pub detectors: Vec<Option<([String; 4], [f32; 3])>>,
     max_particles: usize,
 }
 impl Library {
@@ -988,6 +992,50 @@ impl Library {
                 last(&m.module.fields, "RotorWashParticleSystem")
                     .and_then(text)
                     .map(str::to_owned)
+            })
+            .collect();
+        lib.detectors = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let m = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "StealthDetectorUpdate")?;
+                let fields = &m.module.fields;
+                let name = |n: &str| {
+                    last(fields, n)
+                        .and_then(text)
+                        .filter(|n| !n.eq_ignore_ascii_case("None"))
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                let names = [
+                    "IRParticleSysName",
+                    "IRBrightParticleSysName",
+                    "IRBeaconParticleSysName",
+                    "IRGridParticleSysName",
+                ]
+                .map(name);
+                if names.iter().all(String::is_empty) {
+                    return None;
+                }
+                // getPristineBonePositions leaves its default when the bone is missing.
+                let bone = name("IRParticleSysBone");
+                let offset = t
+                    .draw
+                    .as_ref()
+                    .filter(|_| !bone.is_empty())
+                    .and_then(|d| {
+                        let path = format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase());
+                        let bones = rsage_assets::w3d::pristine_bones(vfs, &path).ok()?;
+                        bones
+                            .into_iter()
+                            .find(|(n, _)| n.eq_ignore_ascii_case(&bone))
+                            .map(|(_, at)| at)
+                    })
+                    .unwrap_or([-1.66, 5.5, 15.0]);
+                Some((names, offset))
             })
             .collect();
         lib.weldings = templates
@@ -1702,6 +1750,20 @@ impl Emitter {
 }
 
 /// What the client needs from the world for one particle update.
+/// StealthDetectorUpdate's ping effects show for a detector the local player sees at
+/// least partly (`getShroudedStatus <= OBJECTSHROUD_PARTIAL_CLEAR`) that is not
+/// stealthed, or is the local player's own.
+pub fn detector_shown(core: &rsage_sim::objects::World, detector: u32, local: Option<u32>) -> bool {
+    let Some(d) = core.object(detector) else {
+        return false;
+    };
+    match local {
+        Some(p) => {
+            core.partly_clear_to(detector, p) && (!core.stealthed(detector) || d.actor.player == p)
+        }
+        None => !core.stealthed(detector),
+    }
+}
 pub struct Scene<'a> {
     pub core: &'a rsage_sim::objects::World,
     pub local: Option<u32>,
@@ -3487,6 +3549,75 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Local integration of StealthDetectorUpdate's IR effects: a Troop Crawler pings
+    /// every scan, loudly once Jarmen Kell's stealth is in range. Each ping attaches
+    /// the IRLenzflare beacon at the IRFX position, and the ping sounds resolve
+    /// to IRPing and IRPingLoud.
+    #[test]
+    fn stock_troop_crawler_pings_its_ir_beacon() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "ChinaVehicleTroopCrawler", 450.0, 450.0),
+                object(2, 2, "GLAInfantryJarmenKell", 520.0, 450.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let crawler = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "ChinaVehicleTroopCrawler")
+            .unwrap();
+        let (names, offset) = lib.detectors[crawler].clone().unwrap();
+        assert_eq!(names[2], "IRLenzflare");
+        // The model names its bone IRFX01, and a start index of 0 looks up the bare
+        // IRFX only, so the original's default position stays.
+        assert_eq!(offset, [-1.66, 5.5, 15.0]);
+        let triggers = crate::sounds::Triggers::load(&catalog, &prepared.templates);
+        let sound = |field| {
+            let source = rsage_sim::objects::SoundSource::module("StealthDetectorUpdate", field);
+            triggers.source(crawler, &source).map(str::to_owned)
+        };
+        assert_eq!(sound("PingSound").as_deref(), Some("IRPing"));
+        assert_eq!(sound("LoudPingSound").as_deref(), Some("IRPingLoud"));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let mut pings = vec![];
+        while player.world.tick() < 300 {
+            player.single_step();
+            for n in player.world.core().notices() {
+                if let rsage_sim::objects::Notice::DetectorPing {
+                    detector: 1, found, ..
+                } = n
+                {
+                    pings.push((player.world.tick(), *found));
+                    let p = player.particles.as_ref().unwrap();
+                    assert!(
+                        p.systems
+                            .iter()
+                            .any(|s| s.template.name == "IRLenzflare" && s.attached == Some(1))
+                    );
+                }
+            }
+        }
+        assert!(pings.len() > 5, "{pings:?}");
+        assert!(!pings[0].1 && pings.last().unwrap().1, "{pings:?}");
+    }
 
     // Local integration: use the same draw bindings, animation metadata and bone
     // preparation as the viewer, without a renderer or window.

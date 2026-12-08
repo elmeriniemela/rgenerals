@@ -541,8 +541,16 @@ impl World {
                     .then_some(i)
             })
             .collect();
+        let mut grid = vec![];
+        let found_someone = !found.is_empty();
         for i in found {
             let other = self.objects[i].as_ref().unwrap();
+            let p = other.position;
+            grid.push([
+                p[0] - ((p[0] as i32) % 12) as f32,
+                p[1] - ((p[1] as i32) % 12) as f32,
+                position[2] + 17.0,
+            ]);
             if other.detected_until <= now {
                 // Not detected before: the UI feedback for both players.
                 let target = other.actor.id;
@@ -565,6 +573,11 @@ impl World {
                 });
             }
         }
+        self.notices.push(Notice::DetectorPing {
+            detector: id,
+            found: found_someone,
+            grid,
+        });
         data.rate.max(1)
     }
     pub(super) fn hash_stealth(&self, words: &mut Vec<u32>) {

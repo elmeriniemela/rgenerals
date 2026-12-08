@@ -683,7 +683,11 @@ impl Triggers {
         }
     }
     /// Resolve the event on the template that owned the logic module at the call.
-    fn source<'s>(&'s self, template: usize, source: &'s SoundSource) -> Option<&'s str> {
+    pub(crate) fn source<'s>(
+        &'s self,
+        template: usize,
+        source: &'s SoundSource,
+    ) -> Option<&'s str> {
         match source {
             SoundSource::Field(f) => self.fields.get(template)?.get(*f).map(String::as_str),
             SoundSource::PerUnit(f) => self.per_unit.get(template)?.get(*f).map(String::as_str),
@@ -880,6 +884,24 @@ impl Triggers {
                     self.statically(audio, world, "infiltrationWarningSound", &name, |e| {
                         e.player = local;
                     });
+                }
+            }
+            // StealthDetectorUpdate: PingSound, or LoudPingSound when it found someone,
+            // for a detector the local player sees at least partly and that is not
+            // another player's stealthed object.
+            Notice::DetectorPing {
+                detector, found, ..
+            } => {
+                let Some(d) = world.object(detector) else {
+                    return;
+                };
+                if !crate::particles::detector_shown(world, detector, local) {
+                    return;
+                }
+                let field = if found { "LoudPingSound" } else { "PingSound" };
+                let source = SoundSource::module("StealthDetectorUpdate", field);
+                if let Some(name) = self.source(d.template, &source) {
+                    audio.add(&mut Event::object(name, detector), world);
                 }
             }
             Notice::Sound {
@@ -2527,11 +2549,6 @@ End
         assert!(triggers.module_loops.is_empty());
     }
 
-    /// Local integration: a Ranger captures an enemy power plant with the stock
-    /// SpecialAbilityUpdate. Its button's cursors follow the target, the Ranger
-    /// unpacks, raises the flag for the preparation time and packs with its task
-    /// complete voice, and the plant flashes in the capturer's color with the defector
-    /// tick while its owner is warned.
     /// Local integration of TunnelContain::onRemoving: a Rebel that entered one GLA
     /// tunnel and is evacuated from the other leaves with that tunnel's unload
     /// notice, so its GarrisonExit plays there and not at the network's primary.
@@ -2587,6 +2604,11 @@ End
         assert_eq!(removed, [(2, 3)]);
     }
 
+    /// Local integration: a Ranger captures an enemy power plant with the stock
+    /// SpecialAbilityUpdate. Its button's cursors follow the target, the Ranger
+    /// unpacks, raises the flag for the preparation time and packs with its task
+    /// complete voice, and the plant flashes in the capturer's color with the defector
+    /// tick while its owner is warned.
     #[test]
     fn stock_capture_conditions_sounds_and_flash() {
         let Some(profile) = rsage_assets::profile::local() else {

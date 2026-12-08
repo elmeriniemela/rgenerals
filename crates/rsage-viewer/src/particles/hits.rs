@@ -267,6 +267,39 @@ impl Particles {
                         s.set_position(std::array::from_fn(|k| o.position[k] + offset[k]));
                     }
                 }
+                // StealthDetectorUpdate::update: a grid system above each stealthed
+                // find, then for a shown detector the bright (found) or plain ping and
+                // the beacon, attached at the IR bone.
+                Notice::DetectorPing {
+                    detector,
+                    found,
+                    grid,
+                } => {
+                    let Some(o) = scene.core.object(*detector) else {
+                        continue;
+                    };
+                    let Some((names, offset)) =
+                        lib.detectors.get(o.template).and_then(Option::as_ref)
+                    else {
+                        continue;
+                    };
+                    for at in grid {
+                        if let Some(id) = self.create(&names[3], true) {
+                            let i = self.index(id).unwrap();
+                            self.systems[i].set_position(*at);
+                        }
+                    }
+                    if !super::detector_shown(scene.core, *detector, scene.local) {
+                        continue;
+                    }
+                    let ping = if *found { &names[1] } else { &names[0] };
+                    for name in [ping, &names[2]] {
+                        if let Some(id) = self.attach(name, *detector) {
+                            let i = self.index(id).unwrap();
+                            self.systems[i].set_position(*offset);
+                        }
+                    }
+                }
                 Notice::SpectreStrafe { object, position } => {
                     let Some(o) = scene.core.object(*object) else {
                         continue;

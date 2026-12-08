@@ -2608,6 +2608,14 @@ pub enum Notice {
     /// `flashAsSelected` of the target: in `player`'s color (continuePreparation's
     /// DoCaptureFX, Object::defect), or white (None: ObjectDefectionHelper's end).
     CaptureFlash { target: u32, player: Option<u32> },
+    /// StealthDetectorUpdate's scan: `found` when a stealthed enemy was in range (the
+    /// bright ping and LoudPingSound), and the IRGridParticleSysName positions of
+    /// each one found (above the detector, snapped to 12).
+    DetectorPing {
+        detector: u32,
+        found: bool,
+        grid: Vec<[f32; 3]>,
+    },
     /// `flashAsSelected()` without a color (GrantStealthBehavior's grant): white, or the
     /// object's indicator color with GameData's SelectionFlashHouseColor.
     SelectionFlash { target: u32 },

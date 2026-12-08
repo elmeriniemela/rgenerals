@@ -321,6 +321,25 @@ impl World {
             .iter()
             .all(|&c| shroud.status(player, c) == Status::Shrouded)
     }
+    /// `getShroudedStatus(player) <= OBJECTSHROUD_PARTIAL_CLEAR`: ALWAYS_VISIBLE,
+    /// outside the partition, or any cell it touches clear. Without shroud, true.
+    pub fn partly_clear_to(&self, id: u32, player: u32) -> bool {
+        let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
+            return true;
+        };
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        if self.templates[o.template].is_kind_of("ALWAYS_VISIBLE") {
+            return true;
+        }
+        p.entry(id).is_none_or(|entry| {
+            entry
+                .cells
+                .iter()
+                .any(|&c| shroud.status(player, c) == crate::shroud::Status::Clear)
+        })
+    }
     /// Whether the object is clear to the player (scenario expectations).
     pub fn object_clear_to(&self, id: u32, player: u32) -> bool {
         self.clear_to(id, player)

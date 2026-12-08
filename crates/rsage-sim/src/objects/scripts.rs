@@ -331,18 +331,7 @@ impl World {
         if o.held || (o.stealthed && self.tick >= o.detected_until && o.disguised.is_none()) {
             return false;
         }
-        let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
-            return true;
-        };
-        if self.templates[o.template].is_kind_of("ALWAYS_VISIBLE") {
-            return true;
-        }
-        p.entry(o.actor.id).is_none_or(|entry| {
-            entry
-                .cells
-                .iter()
-                .any(|&c| shroud.status(player, c) == crate::shroud::Status::Clear)
-        })
+        self.partly_clear_to(o.actor.id, player)
     }
     /// ContainModuleInterface::getPlayerWhoEntered as this script pass sees it.
     pub(super) fn player_who_entered(&self, o: &Object) -> Option<u32> {
