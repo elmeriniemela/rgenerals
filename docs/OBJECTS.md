@@ -447,10 +447,13 @@ entering the collider, so only pilots use it. Human players' pilots stay put unl
 ordered in; aircraft refuse them. Evidence:
 `combat::veteran_tomahawk_ejects_a_pilot`, `combat::ai_pilot_enters_a_vehicle`,
 `combat::ordered_pilot_enters_a_tank_but_not_an_aircraft`,
-`aircraft::veteran_comanche_pilot_parachutes_down`. Not ported: containers other than a
-parachute for `PutInContainer` (a boundary), the parachute's launch force, `EffectRange` above 0
-(no stock crate), the defector check of player attack orders (the port's orders do not
-test relationships), and the ejection sounds.
+`aircraft::veteran_comanche_pilot_parachutes_down`. The OCL's container gets
+`doStuffToObj` after its contents, so the parachute's PhysicsBehavior takes
+OCL_EjectPilotViaParachute's RANDOM_FORCE launch. The ejection plays VoiceEject and
+SoundEject. Not ported: containers other than a parachute for `PutInContainer` (a
+boundary; every stock OCL names a parachute), `EffectRange` above 0 (no stock crate)
+and the defector check of player attack orders (the port's orders do not test
+relationships).
 
 ## Score
 
