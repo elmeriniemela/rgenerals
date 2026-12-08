@@ -1452,6 +1452,30 @@ fn comanche_shot_down_over_palms_crashes_into_them() {
     }));
 }
 
+/// HelicopterSlowDeathUpdate takes the highest layer over the falling copter: a
+/// Comanche shot down above Winding River's KandaharBridge crashes on the deck.
+#[test]
+fn comanche_shot_down_over_a_bridge_crashes_on_the_deck() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, 1, "AmericaVehicleComanche", [2320.0, 485.0, 0.0]],
+            [2, 2, "AmericaPatriotBattery", [1760.0, 560.0, 0.0]],
+            [3, 2, "AmericaPowerPlant", [1650.0, 600.0, 0.0]],
+        ],
+        "initial_health": [[1, 10]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "do_move_to", "position": [1920.0, 485.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 1, "see": "The Patriot shoots the Comanche down over the bridge", "state": "AI_DEAD"},
+            {"tick": 380, "object": 1, "see": "It crashed on the deck rather than the riverbed below", "near": [1921.0, 511.0], "within": 2, "altitude": 31.8},
+        ],
+    }));
+}
+
 /// A damaged Chinook ordered to an Airfield (ChinookAIUpdate::privateGetRepaired) moves
 /// to a free spot beside it, lands, is healed (ParkingPlaceBehavior::setHealee) and
 /// takes off again once fully healed.

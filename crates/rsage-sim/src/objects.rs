@@ -9383,7 +9383,20 @@ impl World {
         let position = self.objects[index].as_ref().unwrap().position;
         let mut destroyed = false;
         if h.hit_ground_frame == 0 {
-            let ground = self.ground_height(position[0], position[1]);
+            // Until it hits, the copter takes the highest layer over it so it crashes
+            // on bridges (getHighestLayerForDestination at z 99999).
+            let (layer, ground) = match self.terrain.clone() {
+                Some(t) => {
+                    let layer =
+                        t.highest_layer_for_destination([position[0], position[1], 99999.0]);
+                    (layer, t.layer_height(position[0], position[1], layer))
+                }
+                None => (
+                    crate::route::LAYER_GROUND,
+                    self.ground_height(position[0], position[1]),
+                ),
+            };
+            self.set_object_layer(index, layer);
             if position[2] <= ground + 1.0 || self.hit_a_tree(id) {
                 h.hit_ground_frame = now;
                 let source = SoundSource::module("HelicopterSlowDeathBehavior", "SoundDeathLoop");
@@ -9474,10 +9487,27 @@ impl World {
         j.roll_rate *= jet.roll_rate_delta;
         let mut destroyed = false;
         if j.on_ground_frame == 0 {
-            // A jet stays on the ground layer: the height is above the terrain.
-            if position[2] - self.ground_height(position[0], position[1]) <= 0.0
-                || self.hit_a_tree(id)
-            {
+            // The falling jet takes the layer closest to its height; a fraction above
+            // a bridge deck counts as on it.
+            let layer = self
+                .terrain
+                .as_ref()
+                .map_or(crate::route::LAYER_GROUND, |t| {
+                    t.layer_for_destination(position)
+                });
+            self.set_object_layer(index, layer);
+            let height = if layer == crate::route::LAYER_GROUND {
+                position[2] - self.ground_height(position[0], position[1])
+            } else {
+                let deck =
+                    self.terrain
+                        .as_ref()
+                        .unwrap()
+                        .layer_height(position[0], position[1], layer);
+                let h = position[2] - deck;
+                if (0.0..=1.0).contains(&h) { 0.0 } else { h }
+            };
+            if height <= 0.0 || self.hit_a_tree(id) {
                 self.sound_loop(
                     id,
                     SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),

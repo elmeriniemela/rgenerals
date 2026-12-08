@@ -209,7 +209,11 @@ BladeBoneName bone (its pristine default-model position through the copter's
 transform), FXHitGround and FXFinalBlowUp
 (`stock_comanche_crash_plays_its_death_fx`, local integration). Evidence:
 `aircraft::raptor_shot_down` (the ground death has no test). The roll and pitch are
-simulated but drawn yaw-only.
+simulated but drawn yaw-only. Until it hits, a falling helicopter takes the highest
+layer over it (`getHighestLayerForDestination` at z 99999) and a falling jet the
+layer closest to its height (`getLayerForDestination`; within 1 above a deck counts
+as down), so both crash on bridge decks (local stock-data gameplay
+`aircraft::comanche_shot_down_over_a_bridge_crashes_on_the_deck`).
 
 ## Countermeasures
 
@@ -256,7 +260,7 @@ shrubbery crashes as if it had hit the ground (`hitATree`);
 ## Not ported
 
 JetAIUpdate's lock-on (LockonTime, its cursor and tick sound; no stock jet sets
-LockonTime). In the death spiral: bridge layers, and the blade bone of the
+LockonTime). In the death spiral: the blade bone of the
 drawable's current (damaged) model rather than the default one. The attached smoke trail and the death loop
 are the viewer's. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
