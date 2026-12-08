@@ -226,6 +226,11 @@ impl World {
         self.object(id)?.disguise_fade
     }
     /// STEALTHED, whether or not detected (the owner's translucent draw).
+    /// `Object::getLayer`: the bridge or wall layer the object stands on.
+    pub fn layer(&self, id: u32) -> u8 {
+        self.object(id)
+            .map_or(crate::route::LAYER_GROUND, Self::object_layer)
+    }
     pub fn stealthed(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.stealthed)
     }

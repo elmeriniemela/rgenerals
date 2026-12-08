@@ -15,6 +15,8 @@ const DEFAULT_SPACING: f32 = 10.0 * 1.4;
 const DEFAULT_WIDTH: f32 = 4.0;
 /// bindTrack's edge spacing, 1.0 * MAP_XY_FACTOR.
 const LENGTH: f32 = 10.0;
+/// `BRIDGE_OFFSET_FACTOR`: how far tracks on a bridge deck sit above it.
+const BRIDGE_OFFSET_FACTOR: f32 = 0.25;
 
 /// A model's pristine bone translations by lowercase name.
 pub type Bones = Vec<(String, [f32; 3])>;
@@ -296,9 +298,17 @@ impl Tracks {
                 continue;
             }
             let (x, y) = (o.position[0], o.position[1]);
-            let sample = core.terrain().and_then(|t| t.sample(x, y).ok());
-            let (ground, normal) = sample.map_or((0.0, [0.0, 0.0, 1.0]), |s| (s.height, s.normal));
-            let at = [x, y, ground];
+            // A bridge layer raises the edge BRIDGE_OFFSET_FACTOR above the deck.
+            let layer = core.layer(id);
+            let (ground, normal) = core.terrain().map_or((0.0, [0.0, 0.0, 1.0]), |t| {
+                t.layer_height_normal(x, y, layer)
+            });
+            let offset = if layer == rsage_sim::route::LAYER_GROUND {
+                0.0
+            } else {
+                BRIDGE_OFFSET_FACTOR
+            };
+            let at = [x, y, ground + offset];
             let obscured = local.is_some_and(|p| {
                 crate::ghost::mobile_status(core, p, id) > crate::ghost::Status::Partial
             }) || core.stealthed(id);
@@ -531,5 +541,62 @@ mod tests {
         assert!(v.iter().any(|p| p.2 > 0.9));
         assert!(v.iter().all(|p| p.0[0] >= 590.0 && p.0[0] <= 910.0));
         assert!(rsage_assets::texture::load(vfs, &texture).is_ok());
+    }
+
+    /// Local integration on Winding River: a Humvee crossing the KandaharBridge lays
+    /// its tire marks on the deck, BRIDGE_OFFSET_FACTOR above it (getLayerHeight on
+    /// the object's layer), not on the riverbed below.
+    #[test]
+    fn stock_humvee_lays_tire_marks_on_a_bridge_deck() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleHumvee",
+                "position": [2320.0, 482.0, 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_move_to",
+                    "position": [1740.0, 478.0, 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let mut tracks = Tracks::load(&catalog, &prepared.templates, &mut |model| {
+            rsage_assets::w3d::pristine_bones(
+                vfs,
+                &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+            )
+            .unwrap_or_default()
+        });
+        let mut player = crate::playback::Playback::new(prepared, false);
+        for _ in 0..170 {
+            player.single_step();
+            tracks.step(player.world.core(), player.local);
+        }
+        let core = player.world.core();
+        let riverbed = core
+            .terrain()
+            .unwrap()
+            .sample(2060.0, 485.0)
+            .unwrap()
+            .height;
+        let (v, ..) = tracks.mesh();
+        // The edges laid mid-river, around x 2060.
+        let mid: Vec<_> = v
+            .iter()
+            .filter(|p| (p.0[0] - 2060.0).abs() < 15.0)
+            .collect();
+        assert!(!mid.is_empty());
+        for p in mid {
+            assert!(p.0[2] > riverbed + 40.0, "{p:?} over {riverbed}");
+        }
     }
 }

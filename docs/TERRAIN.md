@@ -483,8 +483,10 @@ half its diffuse) times the edge alpha, after the scorches and before the shroud
 Source-derived synthetic `tracks::tests` check edge spacing, width, height, UVs and
 restart alphas, caps, distance and time fades, removal and release.
 `stock_crusader_lays_tread_marks` drives a Crusader across Tournament Desert and
-checks its TREADFX width and the EXTnkTrack strip. Not ported: bridge layers'
-height offset, rebinding after the pool fills, the TrackMarks LOD switch
+checks its TREADFX width and the EXTnkTrack strip. On a bridge layer each anchor and
+edge takes `getLayerHeight` and the deck normal, BRIDGE_OFFSET_FACTOR (0.25) above the
+deck (`stock_humvee_lays_tire_marks_on_a_bridge_deck`). Not ported: rebinding after
+the pool fills, the TrackMarks LOD switch
 (MakeTrackMarks stays on) and view culling.
 
 ## Standing water and map props
@@ -626,8 +628,7 @@ GenericBridge objects for road bridges (immortal, with towers compiled out, so t
 change no stock play); bridge repair and its scaffolds (`BridgeScaffoldBehavior`,
 `createScaffolding`), unreachable in Zero Hour because
 `ActionManager::canRepairObject` refuses bridges and towers; the Roads.ini damage and
-repair transition sounds, FX and OCLs (no stock landmark entry has any); and tread
-tracks on decks. A BridgeDieFX or BridgeDieOCL with a Bone plays at that bone of the
+repair transition sounds, FX and OCLs (no stock landmark entry has any). A BridgeDieFX or BridgeDieOCL with a Bone plays at that bone of the
 dead bridge's RUBBLE model, placed by the bridge's transform
 (`getSingleLogicalBonePosition`), or at the bridge's position when the model lacks it
 (the Tsing Ma bridge's EXPLOSION02; local integration

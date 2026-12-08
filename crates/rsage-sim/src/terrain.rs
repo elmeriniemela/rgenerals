@@ -722,6 +722,27 @@ impl Terrain {
             None => ground,
         }
     }
+    /// W3DTerrainLogic::getLayerHeight with its normal: a bridge layer's
+    /// getBridgeHeight writes the deck normal whenever the point is on that bridge,
+    /// even where the ground is higher and its height wins.
+    pub fn layer_height_normal(&self, x: f32, y: f32, layer: u8) -> (f32, [f32; 3]) {
+        let (ground, normal) = self
+            .sample(x, y)
+            .map_or((0.0, [0.0, 0.0, 1.0]), |s| (s.height, s.normal));
+        if layer == LAYER_GROUND || layer == LAYER_WALL {
+            return (self.layer_height(x, y, layer), normal);
+        }
+        match self
+            .bridge_list()
+            .find(|b| b.layer == layer && b.contains([x, y]))
+        {
+            Some(b) => {
+                let (h, n) = b.height([x, y]);
+                (if h > ground { h } else { ground }, n)
+            }
+            None => (ground, normal),
+        }
+    }
     /// TerrainLogic::getLayerForDestination: the layer closest to `pos.z` among the
     /// ground, the wall (more than half the wall height above the ground) and the
     /// bridges under the point.
