@@ -864,6 +864,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     } else {
                         (data.exit_bones, data.fire_points) =
                             store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                        if let Some(bone) = data.exit_bone.clone() {
+                            data.exit_bone_offset =
+                                store.state_bone(vfs, &template.name, "", &bone)?;
+                        }
                         if data.turret_pivot.is_some() {
                             data.turret_pivot = Some(store.turret_bone(vfs, &template.name)?);
                         }

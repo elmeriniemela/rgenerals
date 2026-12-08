@@ -296,7 +296,9 @@ the transport's `moveTo`. Items carry the transport's velocity with
 InheritTransportVelocity. A visible payload gets the transport's velocity times its
 mass as a motive force and ExitPitchRate times its center of mass offset as a pitch
 rate. Payloads with `Locomotor = SET_NORMAL None` ignore the move ("a lot of bombs don't
-have locomotors"). `TransportContain` releases a rider facing like the container
+have locomotors"). `TransportContain` releases a rider at its `ExitBone` (the planes'
+WeaponA01 bomb bay, a pristine default-model bone through the plane's transform;
+`templates::tests::transport_planes_have_their_exit_bone`), facing like the container
 (`OrientLikeContainerOnExit`) and, with `KeepContainerVelocityOnExit`, with the
 container's velocity times the rider's mass as a motive force and ExitPitchRate times
 its center of mass offset as a pitch rate. So a Fuel Air bomb or Leaflet canister glides

@@ -40,6 +40,12 @@ pub struct TransportData {
     /// `ExitPitchRate` (radians per frame), scaled by the rider's center of mass.
     #[serde(default)]
     pub exit_pitch_rate: f32,
+    /// TransportContain's `ExitBone` and its pristine default-model position
+    /// (host-prepared; None without the bone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_bone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_bone_offset: Option<[f32; 3]>,
     /// `OrientLikeContainerOnExit`.
     #[serde(default)]
     pub orient_like_container: bool,
@@ -1802,6 +1808,18 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        // TransportContain::onRemoving: a rider leaves at the ExitBone
+        // (convertBonePosToWorldPos), such as a B-52's or cargo plane's bomb bay.
+        if let Some(offset) = data.as_ref().and_then(|d| d.exit_bone_offset) {
+            let transform = self.object_transform(container).unwrap_or_else(|| {
+                let c = self.objects[ci].as_ref().unwrap();
+                crate::matrix::Matrix::from_yaw(c.position, c.angle)
+            });
+            let v = transform.rotate_vector(offset);
+            let t = transform.translation();
+            let at = std::array::from_fn(|k| t[k] + v[k]);
+            let _ = self.set_position(rider, at);
+        }
         if data.as_ref().is_some_and(|d| d.orient_like_container) {
             let angle = self.objects[ci].as_ref().unwrap().angle;
             let _ = self.set_orientation(rider, angle);

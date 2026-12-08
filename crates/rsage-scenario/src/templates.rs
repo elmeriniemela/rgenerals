@@ -4283,6 +4283,26 @@ mod tests {
         assert!(bone("Splash01").is_some());
         assert_eq!(bone("Explosion02"), None);
     }
+    /// Local integration: the paradrop and Daisy Cutter planes' TransportContain
+    /// ExitBone (WeaponA01, the bomb bay) is in their default models, so riders leave
+    /// from it rather than from the plane's origin.
+    #[test]
+    fn transport_planes_have_their_exit_bone() {
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let store = Store::new(vfs).unwrap();
+        for plane in [
+            "AmericaJetCargoPlane",
+            "AmericaJetB52",
+            "ChinaJetCargoPlane",
+        ] {
+            let bone = store.state_bone(vfs, plane, "", "WeaponA01").unwrap();
+            assert!(bone.is_some_and(|b| b != [0.0; 3]), "{plane}: {bone:?}");
+        }
+    }
     /// Local integration: the Overlord's PassengersInTurret fire point sits 15 behind
     /// its TURRET01 bone, about which it turns with the turret.
     #[test]
