@@ -59,6 +59,7 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         names: names(fields, if objects { "ObjectNames" } else { "ModelNames" }),
         names_are_objects: objects,
         contain_inside: boolean(fields, "ContainInsideSourceObject", false),
+        preserve_layer: boolean(fields, "PreserveLayer", true),
         count: int(fields, "Count", 1),
         offset,
         disposition: bits,

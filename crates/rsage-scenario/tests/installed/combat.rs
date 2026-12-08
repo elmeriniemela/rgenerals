@@ -1849,3 +1849,26 @@ fn dragon_tank_lays_a_creeping_fire_wall() {
         "allowed_boundaries": [],
     }));
 }
+
+/// ObjectCreationList's PreserveLayer gives a created object its source's bridge
+/// layer: a Crusader destroyed on Winding River's KandaharBridge leaves its hulk on
+/// the deck rather than in the river below.
+#[test]
+fn crusader_hulk_stays_on_the_bridge_deck() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [2060.0, 485.0, 60.0]],
+            [2, 2, "AmericaTankCrusader", [2160.0, 485.0, 60.0]],
+        ],
+        "initial_health": [[1, 10]],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 60, "object": 5, "see": "The hulk lies on the deck", "unit": "DeadCrusaderHulk", "near": [2065.0, 485.0], "within": 3, "altitude": 48.4},
+        ],
+    }));
+}

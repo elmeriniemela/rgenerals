@@ -269,6 +269,16 @@ impl World {
                 .expect("registration of an OCL object");
             // `ObjectCreationList`: a created slave serves its source.
             let index = self.index(id).unwrap();
+            // PreserveLayer: an uncontained creation takes its source's non-ground layer.
+            if g.preserve_layer
+                && container.is_none()
+                && let Some(layer) = self
+                    .object(source)
+                    .map(Self::object_layer)
+                    .filter(|&l| l != crate::route::LAYER_GROUND)
+            {
+                self.set_object_layer(index, layer);
+            }
             let slave = self.objects[index]
                 .as_ref()
                 .unwrap()
@@ -458,9 +468,26 @@ impl World {
             }
         }
         if g.disposition & data::ON_GROUND_ALIGNED != 0 {
+            // The highest layer at the spot: a hulk or crate stays on a bridge deck,
+            // slightly above it for sloppy art.
+            let layer = self
+                .terrain
+                .as_ref()
+                .map_or(crate::route::LAYER_GROUND, |t| {
+                    t.highest_layer_for_destination([chunk[0], chunk[1], 99999.0])
+                });
             let angle = self.random.logic.real(0.0, 2.0 * PI);
             self.set_orientation(id, angle).expect("bounded OCL angle");
-            chunk[2] = self.ground_height(chunk[0], chunk[1]);
+            chunk[2] = self
+                .terrain
+                .as_ref()
+                .map_or(0.0, |t| t.layer_height(chunk[0], chunk[1], layer));
+            if layer != crate::route::LAYER_GROUND {
+                chunk[2] += 1.0;
+            }
+            if let Some(index) = self.index(id) {
+                self.set_object_layer(index, layer);
+            }
             self.set_position(id, chunk).expect("bounded OCL position");
         }
         if g.disposition & data::SEND_IT_OUT != 0 {

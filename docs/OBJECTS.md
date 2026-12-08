@@ -356,7 +356,10 @@ the never-initialized `m_originalAllowBounce` is taken as false; `Object::kill` 
 live ActiveBody is the UNRESISTABLE health path.
 
 Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). FX and OCL choices draw as the original does; FX playback, sounds and particle systems
-are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
+are client side and not ported. An uncontained OCL creation takes its
+source's bridge layer (PreserveLayer, default on), so a hulk stays on a deck
+(`combat::crusader_hulk_stays_on_the_bridge_deck`); ON_GROUND_ALIGNED places its
+object on the highest layer at the spot, one above a deck. An OCL `LIKE_EXISTING` creation of an airborne source
 may fall (`setAllowToFall`, cleared on its first landing); a `LIKE_EXISTING` structure
 (the Sneak Attack) flattens the terrain under it, drops to the flattened height and is
 added to the pathfind map. A `CreateObjectDie` with TransferPreviousHealth gives the
@@ -402,7 +405,8 @@ position with at most NumberOfShots shots; its delivery decal is client side. Ev
 not being an ally, CreationChance, VeterancyLevel, KillerType and KillerScience (the
 killer's player owns it). Then it picks a CrateObject by contiguous chance, finds a spot
 within 5 that only enemy units block, else within 125, and creates the crate at a
-random angle for the neutral player. With OwnedByMaker the crate goes to the dying
+random angle for the neutral player. A victim on a bridge deck leaves the crate where it
+died, on its layer. With OwnedByMaker the crate goes to the dying
 object's player.
 `SalvageCrateCollide` (SALVAGER pickers) first gives the armor upgrade, then the two
 weapon upgrades (WEAPONSET_CRATEUPGRADE_ONE/TWO) on WeaponChance. It then gives a level

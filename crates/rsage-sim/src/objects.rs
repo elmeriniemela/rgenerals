@@ -9124,7 +9124,7 @@ impl World {
     /// random way. Neutral unless OwnedByMaker.
     fn create_crate(&mut self, index: usize, data: &death::Crate) -> Option<u32> {
         let o = self.objects[index].as_ref().unwrap();
-        let (me, center) = (o.actor.id, o.position);
+        let (me, center, layer) = (o.actor.id, o.position, Self::object_layer(o));
         let pick = self.random.logic.real(0.0, 1.0);
         let mut total = 0.0;
         let name = data.objects.iter().find_map(|(name, chance)| {
@@ -9141,19 +9141,25 @@ impl World {
             ally_units_of: me,
         };
         let finder = self.pathfinder.as_ref()?;
-        let mut rng = self.random.logic.clone();
-        let mut spot = self.find_position_around(center, &options, &mut rng, finder);
-        if spot.is_none() {
-            options.max_radius = 125.0;
-            options.ally_units_of = 0;
-            spot = self.find_position_around(center, &options, &mut rng, finder);
-        }
-        self.random.logic = rng;
-        let spot = spot?;
+        // On a bridge the crate appears right where the victim died.
+        let spot = if layer != crate::route::LAYER_GROUND {
+            center
+        } else {
+            let mut rng = self.random.logic.clone();
+            let mut spot = self.find_position_around(center, &options, &mut rng, finder);
+            if spot.is_none() {
+                options.max_radius = 125.0;
+                options.ally_units_of = 0;
+                spot = self.find_position_around(center, &options, &mut rng, finder);
+            }
+            self.random.logic = rng;
+            spot?
+        };
         let angle = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
         let id = self.new_payload_object(&name, MAP_PLAYER_BASE, spot, angle)?;
         if let Some(i) = self.index(id) {
             self.objects[i].as_mut().unwrap().decal_mark = Some(DecalMark::Crate);
+            self.set_object_layer(i, layer);
         }
         Some(id)
     }

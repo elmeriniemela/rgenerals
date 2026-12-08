@@ -29,6 +29,10 @@ pub struct Generic {
     /// ContainInsideSourceObject: the creation goes into the source's contain.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contain_inside: bool,
+    /// PreserveLayer (default on): an uncontained creation takes its source's
+    /// non-ground layer, so a hulk stays on a bridge deck.
+    #[serde(default = "preserve_layer_default")]
+    pub preserve_layer: bool,
     pub count: i32,
     pub offset: [f32; 3],
     pub disposition: u32,
@@ -164,4 +168,8 @@ pub enum Nugget {
 #[serde(deny_unknown_fields)]
 pub struct Ocl {
     pub nuggets: Vec<Nugget>,
+}
+
+fn preserve_layer_default() -> bool {
+    true
 }

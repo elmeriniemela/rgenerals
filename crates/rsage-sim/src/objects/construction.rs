@@ -430,6 +430,10 @@ impl World {
                 return Err("construction: no clear path");
             }
         }
+        // On a bridge: somewhat restricted.
+        if terrain.layer_for_destination(p) != crate::route::LAYER_GROUND {
+            return Err("construction: restricted terrain");
+        }
         let mut high = info.extent.lo[2];
         let mut low = info.extent.hi[2];
         for resolution in [30.0, 10.0] {
