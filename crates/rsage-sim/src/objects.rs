@@ -2059,6 +2059,10 @@ pub struct Object {
     /// `m_disguiseHalfpointReached`.
     #[serde(default)]
     disguise_transition: (u32, bool, bool),
+    /// The transition's `setEffectiveOpacity(|1 - 2 factor|, ...)` this frame
+    /// (presentation; none outside a transition).
+    #[serde(default)]
+    disguise_fade: Option<f32>,
     /// TransportContain `m_payloadCreated`.
     payload_created: bool,
     /// AssaultTransportAIUpdate's members and orders.
@@ -4343,6 +4347,7 @@ impl World {
             disguise_enabled: false,
             disguised: None,
             disguise_transition: (0, false, false),
+            disguise_fade: None,
             scuttle_at: None,
             booby_trapped: false,
             hole: None,

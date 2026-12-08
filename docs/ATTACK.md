@@ -564,9 +564,10 @@ unless it is already on a temporary grant. No stock gatherer of the Stealth gene
 StealthUpdate, so stock data grants nothing; the original would dereference a missing
 module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRate each
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
-destroys itself. Not ported: the grant's
-radius particles and selection flash, the disguise transition's opacity fade,
-garrisoned stealth units, the detector's IR
+destroys itself. During a disguise transition the viewer's opacity runs
+|1 - 2 factor|: it fades out to nothing at the model swap and back in, whatever the stealth
+look (`presentation::tests::stock_bomb_truck_fades_through_its_disguise`). Not ported: the
+grant's radius particles and selection flash, garrisoned stealth units, the detector's IR
 beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
 
 ## Minefields

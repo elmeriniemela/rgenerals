@@ -221,6 +221,10 @@ impl World {
             self.objects[index].as_mut().unwrap().disguised = None;
         }
     }
+    /// The disguise transition's drawable opacity this frame, if transitioning.
+    pub fn disguise_fade(&self, id: u32) -> Option<f32> {
+        self.object(id)?.disguise_fade
+    }
     /// STEALTHED, whether or not detected (the owner's translucent draw).
     pub fn stealthed(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.stealthed)
@@ -389,6 +393,8 @@ impl World {
             let factor = 1.0 - left as f32 / total as f32;
             let o = self.objects[index].as_mut().unwrap();
             o.disguise_transition.0 = left;
+            // Opacity runs from full to none at the midpoint and back to full.
+            o.disguise_fade = (left > 0).then_some((1.0 - factor * 2.0).abs());
             if factor >= 0.5 && !halfway {
                 o.disguise_transition.2 = true;
                 self.change_visual_disguise(index, fx);

@@ -433,6 +433,8 @@ struct Look {
     phase: f32,
     /// `m_secondMaterialPassOpacity`.
     heat: f32,
+    /// A disguise transition drives the opacity this frame, whatever the look.
+    fading: bool,
 }
 /// `VERY_TRANSPARENT_MATERIAL_PASS_OPACITY` and `MATERIAL_PASS_OPACITY_FADE_SCALAR`.
 const VERY_TRANSPARENT: f32 = 0.001;
@@ -466,6 +468,7 @@ impl Stealth {
                 opacity: 1.0,
                 phase,
                 heat: 0.0,
+                fading: false,
             });
             let mine = core.templates()[o.template].is_kind_of("MINE");
             for n in core.notices() {
@@ -476,12 +479,18 @@ impl Stealth {
                     e.heat = 1.0;
                 }
             }
-            if !mine {
+            let fade = core.disguise_fade(id);
+            e.fading = fade.is_some();
+            if mine {
+                e.opacity = 0.0;
+            } else if let Some(fade) = fade {
+                // setEffectiveOpacity(opacity, opacity < 1 ? 0 : 1).
+                e.stealth_opacity = if fade < 1.0 { 0.0 } else { 1.0 };
+                e.opacity = e.stealth_opacity + fade * (1.0 - e.stealth_opacity);
+            } else {
                 e.opacity =
                     e.stealth_opacity + (0.5 + e.phase.sin() * 0.5) * (1.0 - e.stealth_opacity);
                 e.phase += 0.2;
-            } else {
-                e.opacity = 0.0;
             }
             let look = stealth_look(core, local, o);
             if look != e.look {
@@ -516,7 +525,7 @@ impl Stealth {
         let Some(e) = self.0.get(&id) else {
             return [0.0; 4];
         };
-        let opacity = if e.look == StealthLook::None {
+        let opacity = if e.look == StealthLook::None && !e.fading {
             1.0
         } else {
             e.opacity
@@ -916,6 +925,59 @@ mod tests {
         let levels: Vec<_> = lit.iter().map(|l| l.1).collect();
         assert_eq!(levels, [0.25, 0.25, 0.1875, 0.125, 0.0625], "{lit:?}");
         assert!(ticks.windows(2).all(|w| w[1] == w[0] + 1) && ticks[0] <= 12);
+    }
+
+    /// Local integration: a Bomb Truck disguising as a Humvee fades out to nothing at the
+    /// transition's midpoint, where its model swaps, and back in (StealthUpdate's
+    /// `setEffectiveOpacity(|1 - 2 factor|)` while `m_transitioningToDisguise`).
+    #[test]
+    fn stock_bomb_truck_fades_through_its_disguise() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 800.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 200,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAVehicleBombTruck", 1150.0),
+                object(2, 2, "AmericaVehicleHumvee", 1900.0)],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 100, "player": 1, "message": {"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut fades = vec![];
+        while player.world.tick() < 200 {
+            player.single_step();
+            let core = player.world.core();
+            if let Some(fade) = core.disguise_fade(1) {
+                let disguised = core.disguised_as(1).is_some();
+                fades.push((core.tick(), fade, disguised, player.stealth.look(1)[0]));
+            }
+        }
+        assert!(fades.len() > 10, "{fades:?}");
+        let ticks: Vec<_> = fades.iter().map(|f| f.0).collect();
+        assert!(ticks.windows(2).all(|w| w[1] == w[0] + 1), "{fades:?}");
+        // Fading out on the truck's own model, then in on the Humvee's.
+        let low = (fades.iter()).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        assert!(low.1 < 0.1, "{fades:?}");
+        assert!(fades.first().unwrap().1 > 0.9 && fades.last().unwrap().1 > 0.9);
+        for f in &fades {
+            if f.0 != low.0 {
+                assert_eq!(f.2, f.0 > low.0, "{fades:?}");
+            }
+            assert!((f.3 - (1.0 - f.1)).abs() < 1e-5, "{fades:?}");
+        }
     }
 
     /// Local integration: selecting an Overlord carrying its Battle Bunker flashes the
