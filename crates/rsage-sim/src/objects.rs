@@ -3975,7 +3975,14 @@ impl World {
             bridges_changed: false,
         };
         for setup in &s.objects {
-            world.new_object(setup)?;
+            let id = world.new_object(setup)?;
+            // GameLogic::startNewGame: a map object takes getLayerForDestination's
+            // layer, so one placed on a bridge starts on the deck.
+            if let (Some(t), Some(index)) = (world.terrain.clone(), world.index(id)) {
+                let layer =
+                    t.layer_for_destination(world.objects[index].as_ref().unwrap().position);
+                world.set_object_layer(index, layer);
+            }
         }
         if s.victory {
             let mut players: Vec<u32> = s
@@ -5106,7 +5113,8 @@ impl World {
             airborne: spec.locomotor.air.is_some() || self.jet_module(index),
             aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
             adjusts_aircraft_destination: spec.locomotor.air.is_some(),
-            layer: crate::route::LAYER_GROUND,
+            // Object::m_layer as set before the mover existed (a map object on a deck).
+            layer: Self::object_layer(o),
             minor_radius: self.partition.as_ref().and_then(|p| p.entry(id)).map_or(
                 spec.bounding_radius,
                 |e| match e.geometry.shape {

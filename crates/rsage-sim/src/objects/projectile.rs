@@ -268,6 +268,7 @@ impl World {
         let victim_center = aim
             .or_else(|| victim.map(|v| self.center_position(v)))
             .unwrap();
+        let victim_layer = victim.map_or(crate::route::LAYER_GROUND, Self::object_layer);
         let mut scatter_radius = 0.0;
         if weapon.scatter > 0.0 || (weapon.scatter_infantry > 0.0 && infantry) {
             // This weapon scatters: the victim object is no longer shot directly.
@@ -282,7 +283,10 @@ impl World {
             let angle = self.random.logic.real(0.0, 2.0 * PI);
             destination[0] += scatter_radius * rsage_compat::numeric::cos(angle);
             destination[1] += scatter_radius * rsage_compat::numeric::sin(angle);
-            destination[2] = self.ground_height(destination[0], destination[1]);
+            // Fire at the layer the victim is on, in case it is on a bridge.
+            destination[2] = self.terrain.as_ref().map_or(0.0, |t| {
+                t.layer_height(destination[0], destination[1], victim_layer)
+            });
         }
         let shell = self
             .templates

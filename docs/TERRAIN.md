@@ -594,7 +594,10 @@ on the mover's layer and change layers the same way. A goal keeps the layer unde
 (`getLayerForDestination`): group destinations take that layer's height,
 `adjustDestination` and `tightenPath` test that layer's cells, and `computePath`
 checks the destination cell on it. Physics, locomotors and height-above-terrain
-checks use the layer's height (`getLayerHeight`). Local stock-data gameplay on
+checks use the layer's height (`getLayerHeight`). A map object starts on
+`getLayerForDestination`'s layer (`GameLogic::startNewGame`), so units a mission
+places on a deck stay there (`movement::humvee_placed_on_a_bridge_starts_on_its_deck`),
+and a scattering weapon aims at the victim's layer height (`Weapon::fireWeaponTemplate`). Local stock-data gameplay on
 Winding River checks a Humvee parking on the deck and driving off it to attack, and
 three Rangers marching in columns over it (`movement::humvee_on_a_bridge_paths_to_its_attack_target`,
 `movement::rangers_march_in_columns_over_a_road_bridge`).

@@ -352,6 +352,27 @@ fn rangers_march_in_columns_over_a_road_bridge() {
     }));
 }
 
+/// GameLogic::startNewGame sets each map object's layer from
+/// getLayerForDestination: a Humvee placed on Winding River's KandaharBridge deck
+/// starts on the deck instead of dropping to the riverbed, and drives off its end.
+#[test]
+fn humvee_placed_on_a_bridge_starts_on_its_deck() {
+    play(json!({
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, "AmericaVehicleHumvee", [2060.0, 485.0, 60.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [100, 1, {"type": "do_move_to", "position": [1740.0, 478.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 60, "object": 1, "see": "It settles on the deck", "near": [2065.0, 485.0], "within": 5, "altitude": 48.4},
+            {"tick": 400, "object": 1, "see": "It drove off the bridge's west end", "state": "AI_IDLE", "near": [1746.0, 485.0], "within": 5},
+        ],
+    }));
+}
+
 /// Pathfinder::findAttackPath starts on the attacker's layer: a Humvee parked on the
 /// KandaharBridge deck, ordered to attack a power plant out of range on the west
 /// bank, searches from the deck and drives down off the bridge to shoot it.
