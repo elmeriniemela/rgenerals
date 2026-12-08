@@ -772,8 +772,13 @@ bunker, defects the airfield's parked aircraft (see [AIRCRAFT](AIRCRAFT.md)) and
 structure's own mines to the new owner (synthetic
 `railed::tests::a_captured_transport_kicks_out_its_riders`).
 
+The flee never heads back toward one of the unit's own mines. If its owner has a
+KINDOF_MINE object within the flee range of the goal (Burton's and the Tank Hunter's
+charges, China's mines), the unit flees the flee range straight away from the closest
+one instead (`abilities::burton_flees_away_from_his_own_charge`).
+
 Not ported:
-the flee's detour around the owner's mines (KINDOF_MINE; no USA unit lays them), charge pings and FX, splitting the completion time
+charge pings and FX, splitting the completion time
 over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
 percentage display.
 

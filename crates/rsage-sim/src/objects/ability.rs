@@ -1211,11 +1211,47 @@ impl World {
             } else {
                 -1.0
             };
-            let goal = [
+            let mut goal = [
                 position[0] + sign * rsage_compat::numeric::cos(angle) * data.flee_range,
                 position[1] + sign * rsage_compat::numeric::sin(angle) * data.flee_range,
                 position[2],
             ];
+            // Not back toward one of our own mines (a charge just planted): from the
+            // closest one within the flee range of the goal (FROM_CENTER_2D), flee
+            // that range directly away from it instead.
+            let player = o.actor.player;
+            let mine = self.partition.as_ref().and_then(|p| {
+                p.closest(
+                    id,
+                    goal,
+                    data.flee_range,
+                    |other| {
+                        let m = self.object(other)?;
+                        let (dx, dy) = (m.position[0] - goal[0], m.position[1] - goal[1]);
+                        Some(dx * dx + dy * dy)
+                    },
+                    |other| {
+                        self.object(other).is_some_and(|m| {
+                            m.actor.player == player
+                                && self.templates[m.template].is_kind_of("MINE")
+                        })
+                    },
+                )
+            });
+            if let Some(m) = mine.and_then(|m| self.object(m)) {
+                let (dx, dy) = (goal[0] - m.position[0], goal[1] - m.position[1]);
+                let length = rsage_compat::numeric::hypot(dx, dy);
+                let (nx, ny) = if length > 0.0 {
+                    (dx / length, dy / length)
+                } else {
+                    (0.0, 0.0)
+                };
+                goal = [
+                    m.position[0] + nx * data.flee_range,
+                    m.position[1] + ny * data.flee_range,
+                    m.position[2],
+                ];
+            }
             // aiMoveToPosition, then ignoreObstacle(target).
             self.ability_move_to(index, goal);
             if let Some(t) = a.target.filter(|&t| self.object(t).is_some())

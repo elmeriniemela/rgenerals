@@ -1073,3 +1073,28 @@ fn gla_angry_mob_buds_members_after_its_burst() {
         "allowed_boundaries": [],
     }));
 }
+
+/// SpecialAbilityUpdate::finishAbility's mine check: Burton flees FleeRangeAfterCompletion
+/// back from the plant he charged, but not toward one of his own charges (KINDOF_MINE)
+/// near that spot: he runs to the flee range straight out from that charge instead
+/// (without the check he stops some 45 from it).
+#[test]
+fn burton_flees_away_from_his_own_charge() {
+    play(json!({
+        "money": [[1, 3000], [2, 3000]],
+        "objects": [
+            [3, 1, "AmericaInfantryColonelBurton", [1450.0, 1000.0, 40.0]],
+            [4, 2, "ChinaPowerPlant", [1600.0, 1300.0, 40.0]],
+            [5, 1, "RemoteC4Charge", [1510.0, 1130.0, 40.0]],
+        ],
+        "messages": [
+            [72, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [73, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonRemoteCharges", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "Burton plants his charge on the plant", "state": "AI_MOVE_TO", "near": [1569.0, 1237.0], "within": 5},
+            {"tick": 1000, "object": 3, "see": "He fled away from his older charge, not back toward it", "state": "AI_IDLE", "near": [1561.0, 1211.0], "within": 5},
+            {"tick": 1000, "object": 5, "see": "That charge still waits for him", "unit": "RemoteC4Charge"},
+        ],
+    }));
+}
