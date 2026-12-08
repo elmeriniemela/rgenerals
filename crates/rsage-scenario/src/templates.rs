@@ -4111,6 +4111,12 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
             })
             .flatten(),
         asset_scale: 1.0,
+        ok_to_change_color: module
+            .module
+            .fields
+            .iter()
+            .rfind(|f| f.token == "OkToChangeModelColor")
+            .is_some_and(|f| matches!(f.value, Value::Bool(true))),
     }))
 }
 /// W3DTruckDrawModuleData's and W3DTankDrawModuleData's fields of the drawing module.

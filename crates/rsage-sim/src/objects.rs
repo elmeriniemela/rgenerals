@@ -1106,6 +1106,11 @@ pub struct DrawData {
     /// instance scale.
     #[serde(default = "unit_scale")]
     pub asset_scale: f32,
+    /// W3DModelDrawModuleData::m_okToChangeModelColor: a later indicator color
+    /// (`replaceIndicatorColor`) recolors the model; without it the model keeps the
+    /// house color it was made with.
+    #[serde(default)]
+    pub ok_to_change_color: bool,
 }
 fn unit_scale() -> f32 {
     1.0
@@ -1181,6 +1186,7 @@ impl Default for DrawData {
             attach_to_bone: None,
             required_science: None,
             asset_scale: 1.0,
+            ok_to_change_color: false,
         }
     }
 }

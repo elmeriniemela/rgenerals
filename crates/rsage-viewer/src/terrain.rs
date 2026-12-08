@@ -1041,6 +1041,9 @@ pub struct View {
     /// The detail options' GlobalData settings the drawing follows.
     pub display: crate::display::Settings,
     pub house_colors: Vec<[f32; 3]>,
+    /// The house color each model was made with (W3DModelDraw's m_hexColor at
+    /// construction), kept for models without OkToChangeModelColor.
+    house_locks: std::cell::RefCell<std::collections::HashMap<u32, [f32; 3]>>,
     /// Each model's behind-building role by unit key (its template's kinds).
     pub occlusion: std::collections::HashMap<String, u32>,
     /// The radar's terrain image and map extent (None until the scenario prepares it).
@@ -1135,6 +1138,7 @@ impl View {
             stock_camera: None,
             display: Default::default(),
             house_colors: vec![],
+            house_locks: Default::default(),
             occlusion: Default::default(),
             primary_units: None,
             terrain_identity: None,
@@ -1252,6 +1256,9 @@ impl View {
     /// Refresh the ghost objects' statuses and snapshots for the local player.
     fn update_ghosts(&mut self, player: &crate::playback::Playback) {
         let core = player.world.core();
+        self.house_locks
+            .get_mut()
+            .retain(|id, _| core.object(*id).is_some());
         let actors: std::collections::HashMap<u32, (usize, crate::presentation::ActorView)> =
             crate::presentation::actors(player)
                 .into_iter()
@@ -1272,11 +1279,7 @@ impl View {
                     max_health: 1.0,
                     sink: 0.0,
                     color: [1.0; 3],
-                    house: crate::presentation::model_house(
-                        player,
-                        crate::presentation::apparent_owner(player, o),
-                        self.night(),
-                    ),
+                    house: self.object_house(player, o),
                 });
             snapshot.draws = self.capture_draws(player, o, &snapshot);
             snapshot
@@ -1349,6 +1352,34 @@ impl View {
         Some((carrier, at, m))
     }
     /// An actor's presentation inputs, which a ghost freezes.
+    /// W3DModelDraw's m_hexColor: the object's indicator color (a script's custom
+    /// color, else its apparent owner's, at night the night colors) when the model
+    /// is made; `replaceIndicatorColor` follows later changes only with
+    /// OkToChangeModelColor.
+    pub(crate) fn object_house(
+        &self,
+        player: &crate::playback::Playback,
+        o: &rsage_sim::objects::Object,
+    ) -> [f32; 3] {
+        let current = match o.custom_color {
+            Some(c) => [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0),
+            None => crate::presentation::model_house(
+                player,
+                crate::presentation::apparent_owner(player, o),
+                self.night(),
+            ),
+        };
+        let ok = player.world.core().templates()[o.template]
+            .draw
+            .as_ref()
+            .is_some_and(|d| d.ok_to_change_color);
+        let mut locks = self.house_locks.borrow_mut();
+        if ok {
+            locks.remove(&o.actor.id);
+            return current;
+        }
+        *locks.entry(o.actor.id).or_insert(current)
+    }
     fn inputs(
         &self,
         player: &crate::playback::Playback,
@@ -1388,11 +1419,7 @@ impl View {
             max_health: player.world.max_health(actor.id),
             sink,
             color,
-            house: crate::presentation::model_house(
-                player,
-                crate::presentation::apparent_owner(player, o),
-                self.night(),
-            ),
+            house: self.object_house(player, o),
         })
     }
     /// Clone the active render objects, including unlimited sub-object visibility.

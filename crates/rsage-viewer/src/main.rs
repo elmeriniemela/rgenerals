@@ -2316,13 +2316,35 @@ fn prepare_value(
     let camera = player.control_bar.camera;
     // Recolored texture layers: the stock multiplayer colors plus every color this
     // game's players wear (map sides' own and night colors).
+    // The scripts' NAMED_CUSTOM_COLOR colors join them.
     let bar = &player.control_bar;
     view.house_colors = vec![];
+    let custom: Vec<[i32; 3]> = core
+        .script_engine()
+        .map(|e| {
+            e.lists
+                .iter()
+                .flat_map(|l| {
+                    l.scripts
+                        .iter()
+                        .chain(l.groups.iter().flat_map(|g| &g.scripts))
+                })
+                .flat_map(|s| s.actions.iter().chain(&s.false_actions))
+                .filter_map(|a| match a {
+                    rsage_sim::scripts::Action::NamedCustomColor { color, .. } if *color != 0 => {
+                        Some([16, 8, 0].map(|s| (color >> s) & 0xff))
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     for c in bar
         .multiplayer_colors
         .values()
         .chain(bar.house_colors.values())
         .chain(bar.night_house_colors.values())
+        .chain(&custom)
     {
         let c = c.map(|v| v as f32 / 255.0);
         if !view.house_colors.contains(&c) {
@@ -4588,6 +4610,60 @@ mod installed_team_preparation {
     }
     /// Local integration: the shell map's game starts at InitialCameraPosition and its
     /// opening MOVE_CAMERA_TO script moves the camera along its path.
+    /// Local integration: W3DModelDraw keeps the house color a model was made with
+    /// unless its module says OkToChangeModelColor. A sedan turned car bomb (no flag)
+    /// still wears its old owner's color; a hijacked Humvee takes the new owner's.
+    #[test]
+    fn stock_defected_models_recolor_only_when_allowed() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, owner: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": owner, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let message = |tick: u32, m: serde_json::Value| serde_json::json!({"tick": tick, "player": 1, "message": m});
+        let source = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAInfantryTerrorist", [1600.0, 1115.0]),
+                object(2, 2, "CarSedan01", [1600.0, 1150.0]),
+                object(3, 1, "GLAInfantryHijacker", [1800.0, 1115.0]),
+                object(4, 2, "AmericaVehicleHumvee", [1800.0, 1150.0])],
+            "messages": [
+                message(1, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [1]})),
+                message(2, serde_json::json!({"type": "enter", "target": 2})),
+                message(3, serde_json::json!({"type": "create_selected_group", "new_group": true, "objects": [3]})),
+                message(4, serde_json::json!({"type": "enter", "target": 4})),
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        });
+        let (mut player, view) = super::prepare_value(vfs, source, "hijack", false).unwrap();
+        let house = |player: &crate::playback::Playback, id: u32| {
+            view.object_house(player, player.world.core().object(id).unwrap())
+        };
+        let (sedan, humvee) = (house(&player, 2), house(&player, 4));
+        assert_eq!(sedan, humvee);
+        while player.world.tick() < 100 {
+            player.single_step();
+            house(&player, 2);
+            house(&player, 4);
+        }
+        let core = player.world.core();
+        assert_eq!(core.object(2).unwrap().actor.player, 1);
+        assert_eq!(core.object(4).unwrap().actor.player, 1);
+        assert_eq!(house(&player, 2), sedan);
+        assert_eq!(
+            house(&player, 4),
+            crate::presentation::model_house(&player, 1, false)
+        );
+        assert_ne!(house(&player, 4), humvee);
+    }
+
     #[test]
     fn stock_shell_map_scripts_move_the_camera() {
         let Some(profile) = rsage_assets::profile::local() else {

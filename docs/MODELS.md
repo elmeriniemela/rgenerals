@@ -171,7 +171,12 @@ ZHCA's non-opaque alpha mask selects HSV hue/saturation replacement while retain
 value, then makes every texel opaque; ZHCD rewrites its first sixteen palette
 pixels. Recolored textures regenerate their mips. HOUSECOLOR mesh materials replace
 ambient and diffuse with the owning player's color. Texture array layers retain
-the original plus the stock multiplayer colors, shared across instances.
+the original plus the stock multiplayer colors, shared across instances. The color is
+the object's indicator color (a script's custom color, else its apparent owner's,
+night colors on night maps) when the model is made (W3DModelDraw's m_hexColor); a
+later change (capture, defection, custom color) recolors the model only when its
+draw module sets OkToChangeModelColor, so a sedan turned car bomb keeps its old color
+(`installed_team_preparation::stock_defected_models_recolor_only_when_allowed`).
 
 TGA support is raw or RLE 24/32-bit truecolor, no palette/interleave; it converts
 BGR(A) to RGBA, preserving 32-bit alpha. `TextureLoadTaskClass` toggles YORIGIN

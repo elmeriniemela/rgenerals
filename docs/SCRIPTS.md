@@ -726,8 +726,9 @@ The stock maps' other script calls:
   intensity. **NAMED_FLASH, TEAM_FLASH and their _WHITE forms** give each drawable
   `30 * seconds / 15` flashes of white or its indicator color, one `colorFlash`
   every 15 frames on the tint envelope. **NAMED_CUSTOM_COLOR** sets the object's
-  indicator color, which the radar and the flashes use; the model's house color does
-  not change yet.
+  indicator color, which the radar and the flashes use. A model whose draw module
+  sets OkToChangeModelColor wears it too (`replaceIndicatorColor`); the scripts'
+  custom colors join the recolored house texture layers at load.
 - **DISABLE_INPUT and ENABLE_INPUT** set the same input flag as the game's end:
   mouse commands and keys other than Escape are ignored. As `doDisableInput` does,
   the viewer then deselects the local player's units, leaves attack-move and
