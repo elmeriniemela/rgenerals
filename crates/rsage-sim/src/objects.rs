@@ -2529,6 +2529,8 @@ pub enum Notice {
         source: SoundSource,
         at: Option<[f32; 3]>,
         player: Option<u32>,
+        /// `AudioEventRTS::setVolume`, else the definition's volume.
+        volume: Option<f32>,
     },
     /// An `addAudioEvent` call site that first checks the controlling player is the
     /// local player (`isLocalPlayer`).
@@ -9673,6 +9675,7 @@ impl World {
             source,
             at,
             player,
+            volume: None,
         });
     }
     /// A looping sound's `addAudioEvent` or `removeAudioEvent` (`Notice::Loop`).

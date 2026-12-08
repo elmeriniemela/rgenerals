@@ -887,11 +887,15 @@ impl Triggers {
                 source,
                 at,
                 player,
+                volume,
             } => {
                 if let Some(name) = self.source(template, &source) {
                     let mut e =
                         at.map_or_else(|| Event::object(name, object), |p| Event::at(name, p));
                     e.player = player;
+                    if let Some(v) = volume {
+                        e.set_volume(v.max(0.0));
+                    }
                     audio.add(&mut e, world);
                 }
             }

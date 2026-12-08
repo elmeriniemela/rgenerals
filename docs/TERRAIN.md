@@ -420,8 +420,7 @@ Crusader through a dogwood until it topples, sinks and goes.
 `W3DTreeBuffer::removeTreesForConstruction` deletes every tree whose 7-radius cylinder
 collides with a new building's footprint (BuildAssistant's client notice), as
 `tournament_desert_props_load_and_construction_clears_scenery` checks. DoShadow
-trees cast decal shadows ([MODELS](MODELS.md#shadows)). Not ported: the breeze script action,
-camera-distance sort order, logic-side topple forces (`W3D_TOPPLE_OPTIONS`) and the
+trees cast decal shadows ([MODELS](MODELS.md#shadows)). Not ported: camera-distance sort order, logic-side topple forces (`W3D_TOPPLE_OPTIONS`) and the
 Z offset of an HLOD's bone under a non-unit Scale.
 
 ## Roads
@@ -684,9 +683,11 @@ shoves its own cars. Map-object worlds load the map's waypoints and trigger area
 even without a skirmish. Stock-data gameplay test
 `movement::alpine_train_runs_its_loop_and_kills_on_the_rails` checks the alpine loop,
 the twelve carriages and a Ranger run over. Winding River's carriages have no
-locomotive and stay put. Not ported: the script action that holds a train
-(`m_held`), the clickety-clack and impact sound volume scaling, and rebuilding the
-track after loading a save (the track is saved instead).
+locomotive and stay put. SET_TRAIN_HELD keeps a train at its station.
+Each car's clickety-clack plays at the volume its previous clack set (its conductor's
+speed / 10, set after playing), and an impact plays at `playImpactSound`'s MuLaw
+scaling of the victim's averaged speed and mass (`train_impact_volume_follows_victim_speed_and_mass`).
+Not ported: rebuilding the track after loading a save (the track is saved instead).
 
 ## Walls
 

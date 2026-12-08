@@ -433,6 +433,10 @@ impl Event {
     fn info(&self) -> &Info {
         self.info.as_ref().expect("event info")
     }
+    /// `setVolume`: overrides the definition's volume.
+    pub fn set_volume(&mut self, volume: f32) {
+        self.volume = Some(volume);
+    }
     /// `getVolume`: the override, else the definition's.
     pub fn volume(&self) -> f32 {
         self.volume

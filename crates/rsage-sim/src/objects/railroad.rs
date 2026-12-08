@@ -108,6 +108,9 @@ pub struct State {
     /// Whether the RunningSound loop should play, and whether it does.
     running: bool,
     sounding: bool,
+    /// `m_clicketyClackSound`'s volume, set after each clack (so for the next).
+    #[serde(default)]
+    clack_volume: Option<f32>,
 }
 impl State {
     pub fn new(data: &Data) -> Self {
@@ -136,6 +139,7 @@ impl State {
             conductor: Pull::default(),
             running: false,
             sounding: false,
+            clack_volume: None,
         }
     }
     /// `RailroadBehavior::isRailroad`: a train on the track with nothing hitched
@@ -243,6 +247,12 @@ impl World {
     }
     fn rail_sound(&mut self, id: u32, field: &'static str) {
         self.sound(id, SoundSource::module(M, field), None, None);
+    }
+    fn rail_sound_at_volume(&mut self, id: u32, field: &'static str, volume: Option<f32>) {
+        self.sound(id, SoundSource::module(M, field), None, None);
+        if let Some(Notice::Sound { volume: v, .. }) = self.notices.last_mut() {
+            *v = volume;
+        }
     }
     /// The RunningSound loop follows `running`: one add when it starts, one remove.
     fn sync_running(&mut self, id: u32) {
@@ -484,7 +494,11 @@ impl World {
         let in_tunnel = s.in_tunnel;
         s.pull = mine;
         if clack {
-            self.rail_sound(id, "ClicketyClackSound");
+            // FindPosByPathDistance plays the clack, then sets its volume to the
+            // conductor's speed / 10 (an assumed top speed): the next clack uses it.
+            let s = self.rail_mut(id).unwrap();
+            let volume = s.clack_volume.replace(s.conductor.speed / 10.0);
+            self.rail_sound_at_volume(id, "ClicketyClackSound", volume);
         }
         let position = self.object(id).unwrap().position;
         let dir = self.heading(id);
@@ -799,7 +813,8 @@ impl World {
         }
     }
     /// `playImpactSound`: the victim's PhysicsBehavior BounceSound, or the train's
-    /// default by the victim's kind (the speed and mass volume scaling is not ported).
+    /// default by the victim's kind, its volume scaled down for slow and light
+    /// victims (MuLaw of the averaged speed and mass against 0.25 and 50).
     fn train_impact_sound(&mut self, id: u32, victim: u32) {
         let Some(t) = self.object(victim) else { return };
         let bounce = t
@@ -807,21 +822,79 @@ impl World {
             .iter()
             .any(|m| matches!(m, ModuleData::Physics { bounce: true, .. }));
         let player = Some(t.actor.player);
-        if bounce {
-            let source = SoundSource::module("PhysicsBehavior", "BounceSound");
-            self.sound(victim, source, None, player);
-            return;
-        }
         let kind = |k| self.templates[t.template].is_kind_of(k);
-        let field = if kind("INFANTRY") {
-            "MeatyBounceSound"
+        let field = if bounce {
+            None
+        } else if kind("INFANTRY") {
+            Some("MeatyBounceSound")
         } else if kind("HUGE_VEHICLE") || kind("STRUCTURE") {
-            "BigMetalBounceSound"
+            Some("BigMetalBounceSound")
         } else if kind("VEHICLE") {
-            "SmallMetalBounceSound"
+            Some("SmallMetalBounceSound")
         } else {
             return;
         };
-        self.sound_of(victim, id, SoundSource::module(M, field), None, player);
+        let physics = self
+            .physics
+            .get(&victim)
+            .map(|(_, p)| (p.velocity_magnitude(), p.mass()));
+        let volume = impact_volume(physics);
+        match field {
+            None => {
+                let source = SoundSource::module("PhysicsBehavior", "BounceSound");
+                self.sound(victim, source, None, player);
+            }
+            Some(field) => {
+                self.sound_of(victim, id, SoundSource::module(M, field), None, player);
+            }
+        }
+        // The notice just pushed (both objects exist).
+        if let Some(Notice::Sound { volume: v, .. }) = self.notices.last_mut() {
+            *v = Some(volume);
+        }
+    }
+}
+
+/// `playImpactSound`'s volume: the victim's speed and mass averaged with the normals
+/// (0.25 and 50, which also cap them), each through Statistics.cpp's MuLaw (mu 500)
+/// and NormalizeToRange(-1, 1, 0.25, 1), multiplied.
+fn impact_volume(physics: Option<(f32, f32)>) -> f32 {
+    const NORMAL_VEL_Z: f32 = 0.25;
+    const NORMAL_MASS: f32 = 50.0;
+    let (mut vel, mut mass) = (NORMAL_VEL_Z, NORMAL_MASS);
+    if let Some((speed, m)) = physics {
+        vel = (vel + speed.abs()) / 2.0;
+        mass = (mass + m.abs()) / 2.0;
+    }
+    let mu_law = |value: f32, max: f32| {
+        let test = (value.clamp(0.0, max) - max / 2.0) / (max / 2.0);
+        let sign = if test > 0.0 {
+            1.0
+        } else if test < 0.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        sign * rsage_compat::numeric::ln(1.0 + 500.0 * test.abs())
+            / rsage_compat::numeric::ln(501.0)
+    };
+    let normalize = |v: f32| (v + 1.0) / 2.0 * 0.75 + 0.25;
+    normalize(mu_law(vel, NORMAL_VEL_Z)) * normalize(mu_law(mass, NORMAL_MASS))
+}
+
+#[cfg(test)]
+mod impact_tests {
+    use super::impact_volume;
+    /// Source-derived playImpactSound: a victim without physics plays at full volume;
+    /// a standing light one averages down to half speed (MuLaw 0, so 0.625) and
+    /// quarter-ish mass, which MuLaw's steep curve keeps well above the 0.25 floor.
+    #[test]
+    fn train_impact_volume_follows_victim_speed_and_mass() {
+        assert!((impact_volume(None) - 1.0).abs() < 1e-6);
+        let standing_heavy = impact_volume(Some((0.0, 50.0)));
+        assert!((standing_heavy - 0.625).abs() < 1e-6, "{standing_heavy}");
+        let light = impact_volume(Some((0.0, 10.0)));
+        assert!(light < standing_heavy && light > 0.25, "{light}");
+        assert!((impact_volume(Some((9.0, 900.0))) - 1.0).abs() < 1e-6);
     }
 }

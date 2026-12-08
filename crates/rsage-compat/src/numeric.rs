@@ -37,6 +37,11 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
     (sin(x), cos(x))
 }
 
+/// `log` (the CRT's natural logarithm), evaluated like `sin`.
+pub fn ln(x: f32) -> f32 {
+    libm::log(f64::from(x)) as f32
+}
+
 /// The 2D length `sqrt(x² + y²)` without intermediate overflow, evaluated like `sin`.
 pub fn hypot(x: f32, y: f32) -> f32 {
     libm::hypot(f64::from(x), f64::from(y)) as f32
