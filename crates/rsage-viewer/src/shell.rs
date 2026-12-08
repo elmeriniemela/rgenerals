@@ -2216,7 +2216,7 @@ impl Shell {
                 // processLoadButtonPress in the shell: closeSaveMenu, doLoadGame.
                 self.launched = None;
                 self.save_load = None;
-                self.enter_load_screen(SHELL_LOAD, Request::Load(path));
+                self.load_save(path);
             }
             saveload::Outcome::Save { .. } => {}
         }
@@ -2309,15 +2309,64 @@ impl Shell {
             back,
         });
     }
-    /// The quit menu's Load (`doLoadGame` from a game): GameLogic::getLoadScreen gives
-    /// a loaded save ShellGameLoadScreen, over the shell left at its main menu.
+    /// The quit menu's Load (`doLoadGame` from a game): the save's load screen over the
+    /// shell left at its main menu.
     pub fn load_from_game(&mut self, path: PathBuf) {
         self.load_screen = None;
         self.screen = Screen::Main;
         self.w = Windows::default();
         self.message = None;
         self.options = None;
-        self.enter_load_screen(SHELL_LOAD, Request::Load(path));
+        self.load_save(path);
+    }
+    /// GameLogic::getLoadScreen for a loaded save: a skirmish (GAME_SKIRMISH) shows
+    /// MultiPlayerLoadScreen over the saved lobby, anything else ShellGameLoadScreen.
+    fn load_save(&mut self, path: PathBuf) {
+        let lobby = persist::read_save(&path).ok().and_then(|(source, _)| {
+            let seed = source["seed"].as_u64()? as u32;
+            let map = source["terrain"]["map"].as_str()?.to_owned();
+            let players: Vec<rsage_scenario::Slot> =
+                serde_json::from_value(source["skirmish"]["players"].clone()).ok()?;
+            let map = self.maps.iter().find(|m| m.path() == map)?.clone();
+            Some((players, map, seed))
+        });
+        let Some((players, map, seed)) = lobby else {
+            self.enter_load_screen(SHELL_LOAD, Request::Load(path));
+            return;
+        };
+        let mut slots = [LobbySlot::new(SlotState::Closed); MAX_SLOTS];
+        let mut name = self.name.clone();
+        for p in &players {
+            let Some(slot) = slots.get_mut(p.player as usize - 1) else {
+                continue;
+            };
+            use rsage_scenario::SkirmishDifficulty as D;
+            slot.state = match (p.ai, p.difficulty) {
+                (false, _) => SlotState::Player,
+                (true, D::Easy) => SlotState::EasyAi,
+                (true, D::Medium) => SlotState::MediumAi,
+                (true, D::Hard) => SlotState::HardAi,
+            };
+            let index = |v: Option<usize>| v.map_or(-1, |v| v as i32);
+            slot.template = index(
+                p.template
+                    .as_ref()
+                    .and_then(|t| self.factions.iter().position(|f| &f.name == t)),
+            );
+            slot.start = index(p.start.map(|s| s as usize - 1));
+            slot.color = index(p.color);
+            slot.team = p.team.unwrap_or(-1);
+            if p.player == 1
+                && let Some(n) = &p.name
+            {
+                name.clone_from(n);
+            }
+        }
+        let lobby = std::mem::replace(&mut self.slots, slots);
+        let local = std::mem::replace(&mut self.name, name);
+        self.enter_multiplayer_load(Request::Load(path), &map, seed);
+        self.slots = lobby;
+        self.name = local;
     }
     /// MultiPlayerLoadScreen::init over the lobby: the local general's portrait
     /// (its persona's BioPortraitLarge, else the faction's large logo), Features and
@@ -6166,6 +6215,30 @@ mod tests {
         shell.draw();
         run(&mut shell, 1);
         assert_eq!(shell.requests.last(), Some(&Request::Load(save.clone())));
+        shell.load_failed("x.sav");
+        shell.key(false, true, false, None);
+        run(&mut shell, 3);
+        // A skirmish save shows MultiPlayerLoadScreen with its saved lobby's rows.
+        let skirmish = serde_json::json!({"seed": 5, "terrain": {"map": map}, "skirmish": {
+            "money": 10000, "players": [
+                {"player": 1, "name": "Saved", "template": "FactionChina", "start": 1, "color": 2},
+                {"player": 2, "ai": true, "difficulty": "hard", "start": 2}]}});
+        let skirmish = persist::write_save(&saves, None, &info, &skirmish, "{}").unwrap();
+        shell.load_from_game(skirmish.clone());
+        assert_eq!(shell.load_screen.as_ref().map(|l| l.prefix), Some(MP_LOAD));
+        let text = |shell: &Shell, name: &str| shell.w.text[&format!("{MP_LOAD}{name}")].clone();
+        assert_eq!(text(&shell, "StaticTextPlayer0"), "Saved");
+        assert_eq!(
+            text(&shell, "StaticTextPlayer1"),
+            bar_label(&shell.bar, "GUI:HardAI")
+        );
+        assert_ne!(shell.name, "Saved");
+        shell.draw();
+        run(&mut shell, 1);
+        assert_eq!(
+            shell.requests.last(),
+            Some(&Request::Load(skirmish.clone()))
+        );
         shell.load_failed("x.sav");
         shell.key(false, true, false, None);
         run(&mut shell, 3);

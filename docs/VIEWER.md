@@ -455,9 +455,9 @@ instead. Evidence: local integration
   plays as the game starts. Without the movie it shows `activatePiecesMinSpec`'s end
   state with the large portraits. A save or replay loaded from the shell draws
   ShellGameLoadScreen.wnd (LoadPageHuge with the bar) first, as does a save loaded
-  from the quit menu, which leaves the game for it (`GameLogic::getLoadScreen`).
-  Not ported: a skirmish save's MultiplayerLoadScreen and the progress bars'
-  advance with the map load (`LoadScreen::update`).
+  from the quit menu, which leaves the game for it (`GameLogic::getLoadScreen`);
+  a skirmish save (GAME_SKIRMISH) instead shows MultiPlayerLoadScreen over its
+  saved lobby. Not ported: the progress bars' advance with the map load (`LoadScreen::update`).
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`,
   `installed_challenge_picks_a_general_and_plays_the_ladder`.
