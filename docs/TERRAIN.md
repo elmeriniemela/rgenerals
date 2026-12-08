@@ -712,10 +712,12 @@ checks cell classification, height selection and removing a piece. Local integra
 
 Every stock map decodes and draws its terrain, standing water, rivers and road
 bridges. No stock map uses custom blend edges. Stock GameData uses WaterType 0,
-so the mirror-reflection water types are not needed. The WaveGuide water grid and
-script water (`WATER_CHANGE_HEIGHT`, `WATER_CHANGE_HEIGHT_OVER_TIME`) only occur
-in campaign maps (GLA01, USA06 and others) and are not ported until campaigns
-are. View-frustum culling of props and shared-instance models (posed actors are
+so the mirror-reflection water types are not needed. Script water
+(`WATER_CHANGE_HEIGHT`, `WATER_CHANGE_HEIGHT_OVER_TIME`) is in
+[SCRIPTS](SCRIPTS.md). The animated water grid is unreachable: `TerrainLogic::newMap`
+enables it only for a map with a `WaveGuide1` waypoint that GameData's
+VertexWaterAvailableMaps also names. Those are NVidiaDemo, CHI03, GLA01 and USA06,
+none of them Zero Hour maps, and any other map returns before enabling it. View-frustum culling of props and shared-instance models (posed actors are
 culled, [MODELS](MODELS.md#compressed-animation-and-visibility)) and non-mesh HLOD bounding
 subobjects, which change draw cost but not the picture, are not ported; shadow limits are
 in [MODELS](MODELS.md#shadows).

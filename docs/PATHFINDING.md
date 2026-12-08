@@ -13,8 +13,8 @@ The bounded PolygonTriggers v1–4 reader retains file order, signed integer poi
 water/river flags and layer names, and discards fewer-than-two-point triggers.
 The inspector rejects v1 because its synthesized default water rectangle requires
 GlobalData WaterExtentX/Y. River flags do not change polygon water queries.
-The optional animated water grid is explicitly disabled; the inspector is not
-complete passability for maps with grid water enabled by runtime configuration.
+The animated water grid stays off, as on every Zero Hour map
+([TERRAIN](TERRAIN.md#remaining-scope)).
 
 Water queries round XY with floor(value + 0.5), preserve the original asymmetric
 polygon edges and signed 32-bit intersection arithmetic, and use point zero's Z.
