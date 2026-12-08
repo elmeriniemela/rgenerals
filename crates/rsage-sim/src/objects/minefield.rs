@@ -53,6 +53,9 @@ pub struct GeneratorData {
     pub jitter: f32,
     pub skip_under_structure: f32,
     pub trigger: crate::upgrade::Trigger,
+    /// GenerationFX, played on the generator once its mines are placed.
+    #[serde(default)]
+    pub fx: Option<String>,
 }
 
 /// MinefieldBehavior's state.
@@ -644,6 +647,10 @@ impl World {
                 }
             }
         }
+        // FXList::doFXObj(m_genFX, obj).
+        if let Some(fx) = &data.fx {
+            self.death_fx(id, fx, true);
+        }
     }
     fn place_jittered(
         &mut self,
@@ -777,6 +784,7 @@ mod tests {
             jitter: 0.0,
             skip_under_structure: 0.33,
             trigger: Default::default(),
+            fx: None,
         };
         // A 20 x 15 box is circled at its bounding radius 25: one ring at 35.
         let building = Geometry {

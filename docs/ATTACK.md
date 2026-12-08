@@ -587,9 +587,12 @@ with no charges is masked, and one that cannot regenerate dies. After its creato
 a mine drains (StopsRegenAfterCreatorDies) and its AutoHeal stops. ScootFromStartingPointTime
 moves a new mine out from its creator's centre with gravity. Evidence: synthetic
 `objects::minefield::tests::smart_circular_border_lays_rings_of_touching_mines`, local
-`combat::china_bunker_mines_go_off_under_an_enemy_ranger`. Not ported: footprint-filling
-minefields (reported as a boundary), the GenerationFX, mines on bridge layers and the
-original's own water test.
+`combat::china_bunker_mines_go_off_under_an_enemy_ranger`. Once the mines are placed,
+the generator plays its GenerationFX on itself (the ClusterMinesBomb's
+WeaponFX_ClusterMineImpact; local integration
+`installed_team_preparation::stock_cluster_mines_bomb_plays_its_generation_fx`). Not
+ported: footprint-filling minefields (reported as a boundary; no stock generator
+fills its footprint), mines on bridge layers and the original's own water test.
 
 A mine is not attackable from CMD_FROM_AI (OBJECT_STATUS_NO_ATTACK_FROM_AI), nor at all
 while masked (OBJECT_STATUS_MASKED, drawn in its RUBBLE state).

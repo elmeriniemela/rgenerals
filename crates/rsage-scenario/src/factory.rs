@@ -2642,6 +2642,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     jitter: real(fields, "RandomJitter", 0.0),
                     skip_under_structure: real(fields, "SkipIfThisMuchUnderStructure", 0.33),
                     trigger: upgrade_trigger(fields),
+                    fx: field_text(fields, "GenerationFX")
+                        .filter(|f| !f.eq_ignore_ascii_case("None")),
                 },
             },
             // Pure upgrade modules (MODULEINTERFACE_UPGRADE only).

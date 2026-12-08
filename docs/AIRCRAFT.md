@@ -323,7 +323,8 @@ ready. Each weapon keeps its own clip and between-shot delay, reloaded from the
 object's creation (`reloadAmmo`). Stock Chemical and Pharmaceutical factories leak
 poison fields once damaged; the Battleship's bogus target and avalanche chunks also use
 it. Evidence: `combat::damaged_chemical_factory_leaks_poison`. Not ported: an upgrade
-that activates the behavior after creation does not wake its continuous weapons.
+that activates the behavior after creation does not wake its continuous weapons (every
+stock user StartsActive).
 
 `ParachuteContain::update` holds while the canopy is aboard. It fudges a start height
 less than two ParachuteOpenDist above the ground. It opens once the canopy has moved

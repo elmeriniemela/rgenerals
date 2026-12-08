@@ -4995,6 +4995,47 @@ mod installed_team_preparation {
         let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
         assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
+    /// Local integration: a falling ClusterMinesBomb dies under HeightDieUpdate's 60,
+    /// lays its ring of ChinaClusterMines and plays its GenerationFX
+    /// (WeaponFX_ClusterMineImpact) on itself (GenerateMinefieldBehavior::placeMines).
+    #[test]
+    fn stock_cluster_mines_bomb_plays_its_generation_fx() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "ClusterMinesBomb",
+                "position": [1000.0, 1000.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut fx = None;
+        while player.world.tick() < 300 && fx.is_none() {
+            player.single_step();
+            let core = player.world.core();
+            if core
+                .effects()
+                .iter()
+                .any(|e| e.fx == "WeaponFX_ClusterMineImpact" && e.object == Some(1))
+            {
+                let mines = core
+                    .objects()
+                    .filter(|o| core.templates()[o.template].name == "ChinaClusterMine")
+                    .count();
+                fx = Some(mines);
+            }
+        }
+        let mines = fx.expect("the GenerationFX plays");
+        assert!(mines > 1, "after the mines are laid: {mines}");
+    }
     /// Local integration: the Nuke Silo's door (MissileLauncherBuildingUpdate) plays
     /// DoorOpeningFX as it starts opening, runs its opening animation until one frame
     /// before the power's ready frame (setAnimationLoopDuration) and hisses
