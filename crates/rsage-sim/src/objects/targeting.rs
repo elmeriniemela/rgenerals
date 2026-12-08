@@ -603,11 +603,22 @@ impl World {
         }
     }
     pub fn can_force_attack(&self, id: u32, victim: Option<u32>, position: [f32; 3]) -> bool {
+        self.force_attack_result(id, victim, position).possible()
+    }
+    /// `canObjectForceAttack`'s CanAttackResult: NOT_POSSIBLE only for a unit that
+    /// is not able to attack at all; a refused ground shot is INVALID_SHOT
+    /// (`getAbleToUseWeaponAgainstTarget`).
+    pub fn force_attack_result(
+        &self,
+        id: u32,
+        victim: Option<u32>,
+        position: [f32; 3],
+    ) -> CanAttack {
         let Some(o) = self.object(id) else {
-            return false;
+            return CanAttack::NotPossible;
         };
         if !self.is_able_to_attack(o) {
-            return false;
+            return CanAttack::NotPossible;
         }
         let t = &self.templates[o.template];
         let spawns = t.is_kind_of("SPAWNS_ARE_THE_WEAPONS");
@@ -616,18 +627,23 @@ impl World {
                 let able = |s: &Object| self.able_to_attack(s, v, true, CommandSource::Player);
                 let result = able(o);
                 if result.possible() || !spawns {
-                    return result.possible();
+                    return result;
                 }
                 if let Some(slaves) = self.spawn_slaves(o) {
                     return self
                         .closest_of(slaves, v.position)
                         .and_then(|s| self.object(s))
-                        .map_or(result, able)
-                        .possible();
+                        .map_or(result, able);
                 }
-                self.closest_of(self.riders(id), v.position)
+                // The Firebase: its closest rider answers unless it cannot at all.
+                match self
+                    .closest_of(self.riders(id), v.position)
                     .and_then(|r| self.object(r))
-                    .is_some_and(|r| able(r).possible())
+                    .map(able)
+                {
+                    Some(r) if r != CanAttack::NotPossible => r,
+                    _ => result,
+                }
             }
             None => {
                 let mut test = o;
@@ -647,7 +663,11 @@ impl World {
                         test = r;
                     }
                 }
-                self.able_to_attack_position(test, position)
+                if self.able_to_attack_position(test, position) {
+                    CanAttack::Possible
+                } else {
+                    CanAttack::InvalidShot
+                }
             }
         }
     }

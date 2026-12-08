@@ -602,6 +602,26 @@ pub fn force_fire_message(player: &Playback, pick: Option<Pick>) -> Option<Messa
     }
 }
 
+/// `evaluateForceAttack`'s DO_HINT: Some(true) for MSG_DO_FORCE_ATTACK_*_HINT,
+/// Some(false) for MSG_IMPOSSIBLE_ATTACK_HINT (INVALID_SHOT), None for no hint.
+pub fn force_attack_hint(player: &Playback, pick: Option<Pick>) -> Option<bool> {
+    use rsage_sim::objects::CanAttack;
+    let &first = selection(player).first()?;
+    let core = player.world.core();
+    let result = match pick? {
+        Pick::Ground(position) => core.force_attack_result(first, None, position),
+        Pick::Actor(target) => {
+            let position = core.object(target)?.position;
+            core.force_attack_result(first, Some(target), position)
+        }
+    };
+    match result {
+        CanAttack::Possible | CanAttack::PossibleAfterMoving => Some(true),
+        CanAttack::InvalidShot => Some(false),
+        CanAttack::NotPossible => None,
+    }
+}
+
 /// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.
 pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
     let local = player.local?;

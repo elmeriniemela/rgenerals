@@ -50,8 +50,12 @@ or the ground anti mask and, for immobile units, range against the point; a Stin
 asks its slave closest to the target, the Firebase its closest rider, and an unarmed
 container whose passengers may fire asks its riders); otherwise the click selects as
 usual. A contact weapon (attack range under a cell) with no quick path to the position
-attacks the first spot within 100 that it can path to (`findPositionAround`). Not ported:
-the force-attack cursor hints.
+attacks the first spot within 100 that it can path to (`findPositionAround`). While Ctrl
+is held, the cursor follows `evaluateForceAttack`'s hints. A possible force attack shows
+ForceAttackObj or ForceAttackGround, and INVALID_SHOT (no anti mask for the target, a
+fixed unit out of range, or no weapon) shows GenericInvalid. A unit that cannot attack at
+all sends no hint, so the cursor keeps its last shape
+(`cursor::tests::context_and_pending_command_cursors`).
 Ground-position DEPLOY weapons report an explicit unsupported boundary.
 
 ## Original path and implemented boundary

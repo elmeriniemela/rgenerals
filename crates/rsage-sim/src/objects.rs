@@ -88,6 +88,7 @@ pub mod stream;
 pub mod structure_death;
 mod supply;
 mod targeting;
+pub use targeting::CanAttack;
 mod team_scripts;
 mod teams;
 pub mod topple;

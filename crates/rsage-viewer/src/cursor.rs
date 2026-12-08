@@ -107,6 +107,10 @@ impl Bank {
         self.current = None;
     }
     pub fn set(&mut self, window: &Window, name: &str) {
+        // No hint message: InGameUI leaves the cursor unchanged.
+        if name.is_empty() && self.current.is_some() {
+            return;
+        }
         let name = if self.cursors.contains_key(name) {
             name
         } else {
@@ -179,10 +183,12 @@ pub fn name<'a>(
     }
     if !input::selection(player).is_empty() {
         if ctrl {
-            return if matches!(pick, Some(Pick::Actor(_))) {
-                "ForceAttackObj"
-            } else {
-                "ForceAttackGround"
+            // InGameUI's force attack hints; without one the cursor stays as it was.
+            return match input::force_attack_hint(player, pick) {
+                Some(true) if matches!(pick, Some(Pick::Actor(_))) => "ForceAttackObj",
+                Some(true) => "ForceAttackGround",
+                Some(false) => "GenericInvalid",
+                None => "",
             };
         }
         match input::context_message(player, pick) {
@@ -272,6 +278,16 @@ mod tests {
         assert_eq!(
             name(&p, &input::Mode::Normal, ground, true, false),
             "ForceAttackGround"
+        );
+        assert_eq!(
+            name(
+                &p,
+                &input::Mode::Normal,
+                Some(input::Pick::Actor(7)),
+                true,
+                false
+            ),
+            "ForceAttackObj"
         );
         assert_eq!(scroll([1.0, 0.0]), "Scroll");
         assert_eq!(scroll([0.0, 1.0]), "Scroll2");
