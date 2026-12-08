@@ -62,7 +62,7 @@ impl World {
         let (player, level) = (me.actor.player, me.level);
         let range = self.shroud_range_of(me);
         self.set_weapon_set_flag(index, WEAPONSET_CARBOMB, true);
-        self.defect(other, player);
+        self.defect(other, player, 0);
         self.transfer_object_name(id, other);
         self.set_shroud_clearing_range(other, range);
         self.objects[index].as_mut().unwrap().car_bomb = true;
@@ -191,10 +191,11 @@ impl World {
         }
         self.handle_shroud(id);
     }
-    /// `Object::defect(team, 0)` of a unit: cancelled production, the new owner, no
-    /// undetected-defector time, an idle AI, VoiceDefect and the defection flash with
-    /// DefectorTimerTickSound. Contained, sold or unfinished objects stay.
-    pub(super) fn defect(&mut self, id: u32, player: u32) {
+    /// `Object::defect(team, detection)`: cancelled production, `detection` frames as
+    /// an undetected defector (ObjectDefectionHelper), the new owner, an idle AI,
+    /// VoiceDefect and the defection flash with DefectorTimerTickSound. Contained,
+    /// sold or unfinished objects stay.
+    pub(super) fn defect(&mut self, id: u32, player: u32, detection: u32) {
         let Some(o) = self.object(id) else { return };
         if o.contained_by.is_some()
             || o.actor.player == player
@@ -203,15 +204,44 @@ impl World {
         {
             return;
         }
+        let end = self.tick + detection;
         if let Some(index) = self.index(id) {
-            self.objects[index].as_mut().unwrap().defector_until = 0;
+            let o = self.objects[index].as_mut().unwrap();
+            o.defector_until = if detection > 0 { end } else { 0 };
+            o.defector_fx = (detection > 0).then_some(end);
         }
-        self.capture_object(id, player);
+        self.capture_object(id, player, detection);
         self.idle_object(id);
         self.sound(id, SoundSource::Field("VoiceDefect"), None, None);
-        self.notices
-            .push(Notice::CaptureFlash { target: id, player });
+        self.notices.push(Notice::CaptureFlash {
+            target: id,
+            player: Some(player),
+        });
         self.sound(id, SoundSource::Misc("DefectorTimerTickSound"), None, None);
+    }
+    /// ObjectDefectionHelper::update at its end frame: a defector still undetected
+    /// flashes white with DefectorTimerDingSound. Fire or a crush that blew its cover
+    /// ended it quietly.
+    pub(super) fn update_defectors(&mut self) {
+        let now = self.tick;
+        let mut ended = vec![];
+        for o in self.objects.iter_mut().flatten() {
+            if let Some(end) = o.defector_fx
+                && now >= end
+            {
+                o.defector_fx = None;
+                if o.defector_until == end {
+                    ended.push(o.actor.id);
+                }
+            }
+        }
+        for id in ended {
+            self.notices.push(Notice::CaptureFlash {
+                target: id,
+                player: None,
+            });
+            self.sound(id, SoundSource::Misc("DefectorTimerDingSound"), None, None);
+        }
     }
     /// `aiIdle(CMD_FROM_AI)`.
     pub(super) fn idle_object(&mut self, id: u32) {

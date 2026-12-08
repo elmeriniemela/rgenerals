@@ -2679,7 +2679,7 @@ End
                     n,
                     Notice::CaptureFlash {
                         target: 4,
-                        player: 1
+                        player: Some(1)
                     }
                 )
             })
@@ -2705,6 +2705,20 @@ End
         for message in ["BuildingBeingStolen", "BuildingStolen"] {
             assert!(notices.contains(&Notice::Eva { player: 2, message }));
         }
+        // defect(team, 1): a frame later the undetected defector's time ends in a
+        // white flash and DefectorTimerDingSound.
+        assert!(notices.contains(&Notice::CaptureFlash {
+            target: 4,
+            player: None
+        }));
+        assert!(notices.iter().any(|n| matches!(
+            n,
+            Notice::Sound {
+                object: 4,
+                source: SoundSource::Misc("DefectorTimerDingSound"),
+                ..
+            }
+        )));
         // The capture's start pings the victim, and its defect again.
         for radar_data in [false, true] {
             assert!(notices.contains(&Notice::Infiltration {

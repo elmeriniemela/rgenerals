@@ -99,7 +99,7 @@ impl World {
             return;
         };
         self.objects[index].as_mut().unwrap().unmanned = false;
-        self.defect(vehicle, player);
+        self.defect(vehicle, player, 0);
         if self
             .object(vehicle)
             .is_some_and(|v| v.actor.player == player)

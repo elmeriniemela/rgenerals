@@ -1298,7 +1298,7 @@ impl World {
             self.sound(other, SoundSource::Misc(sound), Some(at), None);
             self.notices.push(Notice::CaptureFlash {
                 target: other,
-                player: theirs,
+                player: Some(theirs),
             });
         }
         let mut message = Some("BuildingSabotaged");

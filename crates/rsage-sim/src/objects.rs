@@ -2077,6 +2077,9 @@ pub struct Object {
     airborne_target: bool,
     /// ObjectDefectionHelper's `m_defectionDetectionEnd` while UNDETECTED_DEFECTOR.
     defector_until: u32,
+    /// ObjectDefectionHelper's `m_defectionDetectionEnd` while it waits to end
+    /// with its defector FX.
+    defector_fx: Option<u32>,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
     cleanup: BTreeMap<usize, cleanup::State>,
@@ -2515,9 +2518,9 @@ pub enum Notice {
     },
     /// `TheEva->setShouldPlay(message)` when `player` is the local player.
     Eva { player: u32, message: &'static str },
-    /// `continuePreparation`'s DoCaptureFX: the target's `flashAsSelected` in the
-    /// capturing player's color.
-    CaptureFlash { target: u32, player: u32 },
+    /// `flashAsSelected` of the target: in `player`'s color (continuePreparation's
+    /// DoCaptureFX, Object::defect), or white (None: ObjectDefectionHelper's end).
+    CaptureFlash { target: u32, player: Option<u32> },
     /// MSG_SET_RALLY_POINT: set, or refused for want of a path.
     RallyPoint {
         object: u32,
@@ -4346,6 +4349,7 @@ impl World {
             detected_until: 0,
             airborne_target: false,
             defector_until: 0,
+            defector_fx: None,
             point_defense: BTreeMap::new(),
             cleanup: BTreeMap::new(),
             countermeasures: specs
@@ -8047,6 +8051,7 @@ impl World {
             self.process_contacts(&contacts, &mut emit);
         }
         self.update_power_pauses();
+        self.update_defectors();
         self.update_payloads();
         self.update_crates();
         self.update_subdual_healing();

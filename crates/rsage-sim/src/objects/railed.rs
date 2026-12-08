@@ -559,7 +559,7 @@ mod tests {
         let mut w = world(false);
         w.add_to_contain(1, 2);
         assert_eq!(w.contained_by(2), Some(1));
-        w.capture_object(1, 1);
+        w.capture_object(1, 1, 0);
         assert_eq!(w.object(1).unwrap().actor.player, 1);
         assert_eq!(w.contained_by(2), None);
         assert!(w.riders(1).is_empty());

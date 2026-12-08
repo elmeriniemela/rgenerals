@@ -325,7 +325,7 @@ impl Playback {
                     self.props.clear(notice);
                 }
                 rsage_sim::objects::Notice::CaptureFlash { target, player } => {
-                    self.flashes.insert(target, (now, Some(player)));
+                    self.flashes.insert(target, (now, player));
                 }
                 _ => {}
             }

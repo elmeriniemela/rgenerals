@@ -850,7 +850,7 @@ mod tests {
         let grounded = jets[0];
         let index = w.index(grounded).unwrap();
         w.objects[index].as_mut().unwrap().position[2] = 0.0;
-        w.capture_object(1, 1);
+        w.capture_object(1, 1, 0);
         assert_eq!(w.object(1).unwrap().actor.player, 1);
         assert_eq!(w.object(grounded).unwrap().actor.player, 1);
         assert_eq!(occupants(&w), vec![grounded, 0, 0, 0]);

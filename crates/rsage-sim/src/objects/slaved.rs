@@ -295,7 +295,7 @@ impl World {
                 .map(|p| p.last().pos);
         let master_index = self.index(master).unwrap();
         if player != self.objects[index].as_ref().unwrap().actor.player {
-            self.capture_object(id, player);
+            self.defect(id, player, 0);
         }
         self.objects[master_index].as_mut().unwrap().drone_spotting = false;
         if health <= data.repair_below {

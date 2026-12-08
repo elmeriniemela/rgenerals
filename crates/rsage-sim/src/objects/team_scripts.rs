@@ -4766,7 +4766,7 @@ mod tests {
         let mut w = world(vec![script("rocks", vec![rocks], vec![add(1)])], &[]);
         w.step(|_| {});
         assert_eq!(counter(&w), 1);
-        w.capture_object(3, 1000);
+        w.capture_object(3, 1000, 0);
         w.step(|_| {});
         w.step(|_| {});
         assert_eq!(

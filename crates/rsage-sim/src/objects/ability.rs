@@ -993,7 +993,10 @@ impl World {
                     let increment = 1.0 - a.prep_frames as f32 / data.preparation.max(1) as f32;
                     a.flash_phase += increment / 3.0;
                     if last != 0 && (a.flash_phase as i32) & 1 == 0 {
-                        self.notices.push(Notice::CaptureFlash { target, player });
+                        self.notices.push(Notice::CaptureFlash {
+                            target,
+                            player: Some(player),
+                        });
                         let tick = SoundSource::Misc("DefectorTimerTickSound");
                         self.sound(target, tick, None, None);
                     }
@@ -1128,7 +1131,8 @@ impl World {
                     player: owner,
                     message: "BuildingStolen",
                 });
-                self.capture_object(target, player);
+                // defect(team, 1): one frame of flash.
+                self.defect(target, player, 1);
                 self.academy_capture(player);
                 if kind == Kind::LotusCapture {
                     self.recharge_ability(id, &data.power);
@@ -1509,7 +1513,7 @@ impl World {
     /// and team follow the new owner, and it looks for them.
     /// Anything parked at it defects too (`defectAllParkedUnits`), as do the mines it
     /// produced.
-    pub(super) fn capture_object(&mut self, target: u32, player: u32) {
+    pub(super) fn capture_object(&mut self, target: u32, player: u32, detection: u32) {
         self.cancel_all_production(target);
         // Before setTeam, against the old owner, between playable sides only.
         if let Some(old) = self.object(target).map(|o| o.actor.player)
@@ -1541,7 +1545,7 @@ impl World {
             }
         }
         self.kick_out_on_capture(target);
-        self.defect_all_parked_units(target, player);
+        self.defect_all_parked_units(target, player, detection);
         let mines: Vec<u32> = self
             .objects
             .iter()
@@ -1593,7 +1597,7 @@ impl World {
     /// `ParkingPlaceBehavior/FlightDeckBehavior::defectAllParkedUnits`: an aircraft
     /// that is airborne (and not taking off or landing) loses its space and producer
     /// to the new owner; every other living occupant defects with the airfield.
-    fn defect_all_parked_units(&mut self, airfield: u32, player: u32) {
+    fn defect_all_parked_units(&mut self, airfield: u32, player: u32, detection: u32) {
         let Some(p) = self.parking_state(airfield) else {
             return;
         };
@@ -1615,7 +1619,7 @@ impl World {
                     }
                 }
             } else {
-                self.defect(occupant, player);
+                self.defect(occupant, player, detection);
             }
         }
         self.parking_state(airfield);
