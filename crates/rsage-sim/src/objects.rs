@@ -1846,6 +1846,10 @@ pub struct Object {
     /// `m_partitionLastLook` and `m_partitionRevealAllLastLook`.
     last_look: Option<shroud::Look>,
     last_reveal_all: Option<shroud::Look>,
+    /// Whether the last look skipped ShroudRevealToAllRange as stealthed and
+    /// undetected (the stealth status bits Object::setStatus relooks on).
+    #[serde(default)]
+    reveal_hidden: bool,
     /// `m_shroudClearingRange` once `setShroudClearingRange` changed it.
     shroud_clearing_range: Option<f32>,
     /// The battle plans' product of sight range scalars on the vision and shroud
@@ -4404,6 +4408,7 @@ impl World {
             special_powers: vec![],
             last_look: None,
             last_reveal_all: None,
+            reveal_hidden: false,
             shroud_clearing_range: None,
             sight_scalar: 1.0,
             detector_enabled: None,

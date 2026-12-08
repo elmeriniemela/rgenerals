@@ -128,3 +128,28 @@ fn structures_cannot_be_placed_in_fog() {
         ],
     }));
 }
+
+/// A superweapon's ShroudRevealToAllRange shows it to every player, but not while it
+/// is stealthed and undetected: the Stealth General's Scud Storm, netted, relooks as
+/// it hides (Object::setStatus on the STEALTHED edge), and the enemy's view of it
+/// fades after UnlookPersistDuration.
+#[test]
+fn stealthed_superweapon_stops_revealing_itself() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "Slth_GLAScudStorm", [1000, 1000, 40.0]],
+            [2, 2, "AmericaPowerPlant", [2000, 2000, 40.0]],
+        ],
+        "messages": [
+            [40, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [41, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLACamoNetting"}],
+        ],
+        "expect": [
+            {"tick": 40, "object": 1, "see": "Unnetted, it is not stealthed", "stealthed": false},
+            {"tick": 1500, "object": 1, "see": "Netted, it hides", "stealthed": true},
+            {"tick": 1500, "object": 1, "see": "and the enemy's earlier view of it faded to fog", "fogged_to": 2},
+        ],
+        "allowed_boundaries": [],
+    }));
+}

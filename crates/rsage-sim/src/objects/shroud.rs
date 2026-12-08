@@ -227,9 +227,8 @@ impl World {
                 players,
             });
         }
-        // Not while stealthed and undetected (a disguise still reveals). The stealth
-        // status edges that relook in Object::setStatus are not ported.
-        let hidden = self.stealthed_undetected(id) && self.disguised_as(id).is_none();
+        // Not while stealthed and undetected (a disguise still reveals).
+        let hidden = self.reveal_hidden(id);
         if reveal_all > 0.0 && !constructing && !hidden {
             let players: Vec<u32> = all
                 .into_iter()
@@ -247,12 +246,31 @@ impl World {
         }
         let o = self.objects[index].as_mut().unwrap();
         (o.last_look, o.last_reveal_all) = looks;
+        o.reveal_hidden = hidden;
+    }
+    fn reveal_hidden(&self, id: u32) -> bool {
+        self.stealthed_undetected(id) && self.disguised_as(id).is_none()
+    }
+    /// Object::setStatus: a STEALTHED, DETECTED or DISGUISED edge relooks an object
+    /// with a ShroudRevealToAllRange, so its reveal to every player follows whether
+    /// it is hidden. Checked once a frame, before the cell-change relooks.
+    fn stealth_edge_relooks(&self) -> Vec<u32> {
+        self.objects()
+            .filter(|o| self.retained.shroud_ranges[o.template].1 > 0.0)
+            .filter(|o| o.actor.health > 0.0 && o.reveal_hidden != self.reveal_hidden(o.actor.id))
+            .map(|o| o.actor.id)
+            .collect()
     }
     /// The end of `PartitionManager::update`: cell changes relook, then the pending
     /// undo queue runs.
     pub(super) fn update_shroud(&mut self, changed: &[u32]) {
         if self.shroud.is_none() {
             return;
+        }
+        for id in self.stealth_edge_relooks() {
+            if !changed.contains(&id) {
+                self.handle_shroud(id);
+            }
         }
         for &id in changed {
             self.handle_shroud(id);

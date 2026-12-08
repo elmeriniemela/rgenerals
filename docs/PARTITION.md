@@ -103,11 +103,12 @@ Satellite ping (native 300) fades. `stock_spy_drone_grid_decals_widen_and_end`
 (local integration) checks the ring.
 
 The ShroudRevealToAllRange look is skipped while the object is stealthed and
-undetected; the relook that `Object::setStatus` runs on stealth status edges is not
-ported. The stock-data `fog::` tests cover the lifecycle: a mover's and a dead
-object's sight fading after the unlook persistence, transport riders not looking until
-they leave, and a captured structure looking for its new owner while the former
-owner's sight fades.
+undetected (a disguise still reveals). `Object::setStatus` relooks on stealth,
+detected and disguised edges; the port checks each reveal-to-all object once a frame,
+before the cell-change relooks. The stock-data `fog::` tests cover the lifecycle: a
+mover's and a dead object's sight fading after the unlook persistence, transport
+riders not looking until they leave, a captured structure looking for its new owner
+while the former owner's sight fades, and a netted Scud Storm's reveal fading.
 
 Not ported: shrouders (GPS scrambler,
 `doShroudCover`), disabled edges other than hacking and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
