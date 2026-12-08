@@ -250,6 +250,30 @@ fn a_stealth_garrison_passes_for_its_neutral_owner() {
     }));
 }
 
+/// Source-derived StealthDetectorUpdate garrison scan: an enemy Troop Crawler beside a
+/// bunker held only by a STEALTH_GARRISON Pathfinder marks him detected every scan,
+/// so the garrison shows its owner and the idle Crusader shells it.
+#[test]
+fn a_detector_exposes_a_stealth_garrison() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1000, "CivilianBunker01", [700.0, 600.0, 40.0]],
+            [1, "AmericaInfantryPathfinder", [600.0, 600.0, 40.0]],
+            [2, "AmericaTankCrusader", [800.0, 600.0, 40.0]],
+            [2, "ChinaVehicleTroopCrawler", [780.0, 660.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 2, "see": "The Pathfinder is inside", "inside": 1},
+            {"tick": 600, "object": 1, "see": "The detected garrison is shelled", "player": 1, "health": 1580.0},
+        ],
+    }));
+}
+
 /// GarrisonContain::onSelling removes every occupant before the structure sinks.
 #[test]
 fn selling_garrison_releases_occupants() {

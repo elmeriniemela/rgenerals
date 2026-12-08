@@ -521,7 +521,9 @@ impl World {
             data.vision * o.sight_scalar
         };
         let squared = range * range;
-        let found: Vec<usize> = self
+        // PartitionFilterStealthedOrStealthGarrisoned: stealthed, or a garrison holding
+        // a STEALTH_GARRISON rider.
+        let candidates: Vec<usize> = self
             .objects
             .iter()
             .enumerate()
@@ -532,7 +534,7 @@ impl World {
                     other.position[1] - position[1],
                 );
                 let t = &self.templates[other.template];
-                (other.stealthed
+                (self.stealth_or_stealth_garrisoned(other)
                     && data.required.iter().all(|k| t.is_kind_of(k))
                     && !data.forbidden.iter().any(|k| t.is_kind_of(k))
                     && !self.allied(o, other)
@@ -541,8 +543,38 @@ impl World {
                     .then_some(i)
             })
             .collect();
+        let has_stealth =
+            |o: &Object| (o.modules.iter()).any(|m| matches!(m, ModuleData::Stealth { .. }));
+        let mut found = vec![];
+        let mut found_someone = false;
+        let owner = o.actor.player;
+        for i in candidates {
+            let other = self.objects[i].as_ref().unwrap();
+            if has_stealth(other) {
+                found.push(i);
+                continue;
+            }
+            // Perhaps they are garrisoning something stealthy: each stealthy rider
+            // counts, and a non-allied other player's is marked detected for
+            // updateRate + 2 frames.
+            if !self.garrisonable(other.actor.id) {
+                continue;
+            }
+            for rider in self.riders(other.actor.id) {
+                let Some(j) = self.index(rider) else { continue };
+                let r = self.objects[j].as_ref().unwrap();
+                if !has_stealth(r) {
+                    continue;
+                }
+                found_someone = true;
+                let me = self.objects[index].as_ref().unwrap();
+                if r.actor.player != owner && !self.allied(me, r) {
+                    self.mark_as_detected(j, data.rate + 2);
+                }
+            }
+        }
         let mut grid = vec![];
-        let found_someone = !found.is_empty();
+        found_someone |= !found.is_empty();
         for i in found {
             let other = self.objects[i].as_ref().unwrap();
             let p = other.position;
@@ -579,6 +611,12 @@ impl World {
             grid,
         });
         data.rate.max(1)
+    }
+    /// PartitionFilterStealthedOrStealthGarrisoned: OBJECT_STATUS_STEALTHED, or a
+    /// garrisonable contain holding a STEALTH_GARRISON rider.
+    fn stealth_or_stealth_garrisoned(&self, o: &Object) -> bool {
+        o.stealthed
+            || (self.garrisonable(o.actor.id) && self.stealth_garrison_counts(o.actor.id).1 > 0)
     }
     pub(super) fn hash_stealth(&self, words: &mut Vec<u32>) {
         for o in self.objects() {

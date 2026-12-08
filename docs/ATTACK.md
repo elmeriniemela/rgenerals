@@ -584,7 +584,13 @@ flashes the unit as selected (`flashAsSelected` without a color), every frame it
 the growing radius. The grantor's RadiusParticleSystemName starts at its position when it
 appears and is destroyed with it
 (`particles::special::tests::stock_gps_scrambler_marker_shows_its_radius_system`). Not
-ported: garrisoned stealth units and the Avenger/IR effects.
+ported: the Avenger/IR effects.
+
+A detector's scan also takes garrisons holding a STEALTH_GARRISON rider
+(PartitionFilterStealthedOrStealthGarrisoned). Each stealthy rider of such a garrison
+counts as a find. A rider of another player the detector is not allied with is marked
+detected for DetectionRate + 2 frames, so the garrison stops passing for its original
+owner (`transport::a_detector_exposes_a_stealth_garrison`).
 
 Each `StealthDetectorUpdate` scan ends with its IR feedback. Every stealthed find starts
 the IRGridParticleSysName system 17 above the detector, snapped down to 12 units. Then,
