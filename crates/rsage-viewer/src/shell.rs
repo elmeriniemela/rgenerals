@@ -2309,6 +2309,16 @@ impl Shell {
             back,
         });
     }
+    /// The quit menu's Load (`doLoadGame` from a game): GameLogic::getLoadScreen gives
+    /// a loaded save ShellGameLoadScreen, over the shell left at its main menu.
+    pub fn load_from_game(&mut self, path: PathBuf) {
+        self.load_screen = None;
+        self.screen = Screen::Main;
+        self.w = Windows::default();
+        self.message = None;
+        self.options = None;
+        self.enter_load_screen(SHELL_LOAD, Request::Load(path));
+    }
     /// MultiPlayerLoadScreen::init over the lobby: the local general's portrait
     /// (its persona's BioPortraitLarge, else the faction's large logo), Features and
     /// name, the side's LoadScreenMusic, one row per occupied slot in slot order
@@ -6147,6 +6157,16 @@ mod tests {
         shell.load_failed("x.sav");
         assert_eq!(shell.screen, Screen::Main);
         assert!(shell.message.is_some());
+        shell.key(false, true, false, None);
+        // The quit menu's Load from a game shows the same screen first.
+        shell.requests.clear();
+        shell.load_from_game(save.clone());
+        assert_eq!(shell.screen, Screen::Loading);
+        assert!(shell.requests.is_empty());
+        shell.draw();
+        run(&mut shell, 1);
+        assert_eq!(shell.requests.last(), Some(&Request::Load(save.clone())));
+        shell.load_failed("x.sav");
         shell.key(false, true, false, None);
         run(&mut shell, 3);
 

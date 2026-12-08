@@ -1399,7 +1399,13 @@ impl View {
         // Drawable::setInstanceMatrix: a local Z translation after the object transform.
         let lift = o.conditions.instance_z;
         actor.position?;
-        let p = std::array::from_fn(|i| transform.0[i][3] + transform.0[i][2] * lift);
+        // NeutronMissileUpdate's launch jitter along the missile's Y and Z axes.
+        let [jy, jz] = core
+            .neutron_missile(actor.id)
+            .map_or([0.0; 2], |m| m.jitter);
+        let p = std::array::from_fn(|i| {
+            transform.0[i][3] + transform.0[i][2] * (lift + jz) + transform.0[i][1] * jy
+        });
         let sink = self.construction_sink(player, actor.id, &model_key(player, o));
         let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)

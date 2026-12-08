@@ -3816,7 +3816,8 @@ mod tests {
     /// Local integration of NeutronMissileUpdate's presentation: the fired Nuke Silo
     /// missile shows its owner the SCCNuclearMissile_China DeliveryDecal (radius 210)
     /// at the target until it detonates, plays FX_NeutronMissileLaunch as it leaves
-    /// the silo, and trails its weapon's NeutronMissileExhaust from its first frame.
+    /// the silo, trails its weapon's NeutronMissileExhaust from its first frame and
+    /// shakes by up to SpecialJitterDistance while it rises.
     #[test]
     fn stock_neutron_missile_launches_with_its_fx_exhaust_and_decal() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -3849,6 +3850,7 @@ mod tests {
         player.particles = Some(Particles::new(lib));
         let (mut missile, mut launch, mut exhaust, mut decal, mut cleared) =
             (None, false, false, false, false);
+        let mut jitter = 0.0f32;
         while player.world.tick() < 11200 {
             player.single_step();
             let core = player.world.core();
@@ -3859,6 +3861,9 @@ mod tests {
                     .find(|&id| core.neutron_missile(id).is_some());
             }
             let Some(id) = missile else { continue };
+            if let Some(m) = core.neutron_missile(id) {
+                jitter = jitter.max(m.jitter[0].abs()).max(m.jitter[1].abs());
+            }
             launch |= core
                 .effects()
                 .iter()
@@ -3884,6 +3889,8 @@ mod tests {
             "{missile:?} {launch} {exhaust}"
         );
         assert!(decal && cleared, "{decal} {cleared}");
+        // SpecialJitterDistance 0.4 shakes the rising missile, less as it climbs.
+        assert!(jitter > 0.0 && jitter <= 0.4, "{jitter}");
     }
 
     /// Local integration: a Leaflet Drop canister attaches its LeafletFXParticleSystem

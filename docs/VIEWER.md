@@ -454,8 +454,9 @@ instead. Evidence: local integration
   their last frame, as does the background, and the opponent's random TauntSound
   plays as the game starts. Without the movie it shows `activatePiecesMinSpec`'s end
   state with the large portraits. A save or replay loaded from the shell draws
-  ShellGameLoadScreen.wnd (LoadPageHuge with the bar) first. Not ported: a skirmish
-  save's MultiplayerLoadScreen, the in-game load's screen and the progress bars'
+  ShellGameLoadScreen.wnd (LoadPageHuge with the bar) first, as does a save loaded
+  from the quit menu, which leaves the game for it (`GameLogic::getLoadScreen`).
+  Not ported: a skirmish save's MultiplayerLoadScreen and the progress bars'
   advance with the map load (`LoadScreen::update`).
   Evidence: local integration `installed_shell_reaches_a_skirmish_and_scores_it`,
   `installed_campaign_starts_and_continues`,

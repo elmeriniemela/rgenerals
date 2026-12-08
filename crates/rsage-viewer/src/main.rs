@@ -3428,6 +3428,26 @@ impl<'a> Host<'a> {
         self.last = Instant::now();
         Ok(())
     }
+    /// The game's own next game: a save loaded from its menu shows the shell's load
+    /// screen first (ShellGameLoadScreen), which then asks for the save; restarts
+    /// replace the game at once.
+    fn next_game(&mut self, start: Start) -> Result<(), Box<dyn Error>> {
+        let Start::Save(path) = start else {
+            return self.switch_game(start);
+        };
+        if let Some(app) = self.app.take() {
+            for window in [&app.window, &self.window].into_iter().flatten() {
+                window.set_cursor_visible(true);
+            }
+            self.take_devices(app);
+        }
+        self.open_shell()?;
+        if let Some(shell) = &mut self.shell {
+            shell.load_from_game(path);
+        }
+        self.last = Instant::now();
+        Ok(())
+    }
     /// A save or replay replaces the game (doLoadGame, playbackFile); one that fails
     /// to load leaves the shell's main menu with the error.
     fn switch_game(&mut self, start: Start) -> Result<(), Box<dyn Error>> {
@@ -3735,7 +3755,7 @@ impl ApplicationHandler for Host<'_> {
                 return;
             }
             if let Some(start) = app.next.take() {
-                if let Err(error) = self.switch_game(start) {
+                if let Err(error) = self.next_game(start) {
                     self.fail(event_loop, error);
                 }
             } else if app.exit
@@ -3808,7 +3828,7 @@ impl ApplicationHandler for Host<'_> {
         if let Some(app) = &mut self.app {
             app.about_to_wait(event_loop);
             if let Some(start) = app.next.take() {
-                if let Err(error) = self.switch_game(start) {
+                if let Err(error) = self.next_game(start) {
                     self.fail(event_loop, error);
                 }
             } else if app.exit

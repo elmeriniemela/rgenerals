@@ -125,6 +125,9 @@ pub struct NeutronMissileData {
     pub accel_factor: f32,
     pub special_time: u32,
     pub special_height: f32,
+    /// SpecialJitterDistance.
+    #[serde(default)]
+    pub jitter: f32,
     /// LaunchFX and IgnitionFX.
     #[serde(default)]
     pub launch_fx: Option<String>,
@@ -163,6 +166,10 @@ pub struct NeutronMissile {
     /// attaches at ignition.
     #[serde(default)]
     pub weapon: String,
+    /// The drawable's instance offset along the missile's own Y and Z axes
+    /// (`setInstanceMatrix`), shaking it during the launch rise.
+    #[serde(default)]
+    pub jitter: [f32; 2],
 }
 
 /// `STRAIGHT_DOWN_SLOW_FACTOR`.
@@ -292,6 +299,7 @@ impl World {
             launch_frame: 0,
             launch_height: 0.0,
             weapon: weapon.to_owned(),
+            jitter: [0.0; 2],
         }));
     }
     /// A fired neutron missile's flight state.
@@ -471,12 +479,20 @@ impl World {
         }
         let now = self.tick;
         if data.special_time > 0 && now <= m.launch_frame + data.special_time {
+            // setInstanceMatrix(NULL), then the jitter while rising.
+            m.jitter = [0.0; 2];
             let elapsed = now - m.launch_frame;
             if elapsed < data.special_time {
                 let t = elapsed as f32 / data.special_time as f32;
                 let accel = data.accel_factor.max(0.01);
                 let z = m.launch_height + ((accel * t) * (accel * t) / accel) * data.special_height;
                 m.velocity = [0.0, 0.0, z - position[2]];
+                if data.jitter > 0.0 {
+                    let amplitude = (1.0 - t) * data.jitter;
+                    let y = self.random.logic.real(-1.0, 1.0) * amplitude;
+                    let z = self.random.logic.real(-1.0, 1.0) * amplitude;
+                    m.jitter = [y, z];
+                }
             }
         }
         for (p, v) in position.iter_mut().zip(m.velocity) {
