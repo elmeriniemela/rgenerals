@@ -137,8 +137,10 @@ Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
 `raptor_ordered_onto_its_airfield_lands`. JetOrHeliReturnForLandingState flies a
 helipad aircraft to its spot without adjusting the destination
 (`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
-Without the adjustment, the port's landing states leave the jet sinking in place at
-the runway approach, because they expect the locomotor goal cleared there.
+Without the adjustment, the return keeps its locomotor goal at the approach point,
+so the port's jet passes it at full speed. It then finishes the landing path still
+high (27 over the runway's end, `raptor_countermeasures`) and settles there. The
+original's landing deceleration that would prevent this is not yet identified.
 
 ## Losing the airfield
 

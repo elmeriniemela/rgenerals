@@ -333,8 +333,8 @@ impl<W: World> Bound<'_, '_, W> {
         };
         let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
         // setAdjustsDestination(false): precision is necessary. Runway jets still
-        // adjust here: the port's landing states expect the locomotor goal cleared
-        // at the approach point (docs/AIRCRAFT.md#landing-at-an-airfield).
+        // adjust here: without it they reach the approach at full speed and land
+        // high (docs/AIRCRAFT.md#landing-at-an-airfield).
         let code = m.enter_move_with(&mut st, c, goal, adjusts);
         self.jet().taxi_move = st;
         code
