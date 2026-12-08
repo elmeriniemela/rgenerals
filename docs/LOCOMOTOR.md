@@ -112,8 +112,8 @@ cliff cell still moves to the nearest legal cell like the original. The diagonal
 overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
-`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
-tall-building path jogs and ChinookAIUpdate's airfield healing remain unported (body
+`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces and
+tall-building path jogs remain unported (body
 pitch and roll are client presentation, [VIEWER](VIEWER.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 

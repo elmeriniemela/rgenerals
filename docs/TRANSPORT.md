@@ -108,8 +108,9 @@ the Helix's position and heading every update, fights by itself, changes owner w
 the Helix and dies with it. Passengers get the GARRISONED weapon bonus. Only infantry
 may fire out, with PassengersAllowedToFire or the Battle Bunker's PassengersFireUpgrade,
 and nobody fires from a contained Helix. Evidence
-`aircraft::helix_gattling_cannon_rides_and_fires`. Not ported: the carrier's body
-damage state copied to the portable structure, PayloadTemplateName on a Helix (a
+`aircraft::helix_gattling_cannon_rides_and_fires`. Each carrier damage state change
+other than rubble sets the portable structure's (`onBodyDamageStateChange`,
+`ActiveBody::setDamageState`). Not ported: PayloadTemplateName on a Helix (a
 boundary; no stock Helix with passengers has one) and the pips.
 
 ## Not ported

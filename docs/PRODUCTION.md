@@ -214,5 +214,5 @@ angle plus the bone's Z rotation, and holds it there (DISABLED_HELD) until its m
 dies. It takes no produced units. Evidence
 `abilities::gla_stinger_site_soldiers_stand_on_their_spawn_points`.
 
-Subset: a parent without a production exit stands its spawns in a ring. Budding and
-orphan reclaiming are not ported.
+Subset: a parent without a production exit stands its spawns in a ring. Orphan
+reclaiming (CanReclaimOrphans) is not ported; every stock spawner sets it to No.
