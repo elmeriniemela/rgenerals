@@ -33,6 +33,7 @@ layouts remain unported.
 | Flight | `DumbProjectileBehavior::{projectileFireAtObjectOrPosition,calcFlightPath,update}`, `BezierSegment`, `BezFwdIterator` | `projectile::Flight`, `bezier::Segment` |
 | Terrain clearance | `PartitionManager::estimateTerrainExtremesAlongLine`, `calcHeights` | `Partition::cache_terrain`, `terrain_extremes_along_line` |
 | Ground contact | `PhysicsBehavior::update` → `onCollide(NULL)` → `projectileHandleCollision` → `detonate` | `World::update_physics` landing → `projectile_collide(None)` |
+| Bridge decks | the end of `DumbProjectileBehavior::update`: `getHighestLayerForDestination` each step; dropping from a bridge layer to the ground while over that bridge detonates 2 above the deck (`particles::tests::stock_inferno_shell_detonates_on_the_bridge_deck_above_its_target`) | `projectile_bridge_layer` |
 | Object contact | `PartitionManager::update` → `processContactList`, `PartitionData::collidesWith` (z-test, `collideTest_*` pairs), `Object::onCollide`, `shouldProjectileCollideWith` | `Partition::update` contact list → `World::process_contacts`, `projectile::{collides,should_collide}` |
 | Damage | `WeaponStore::handleProjectileDetonation`, `dealDamageInternal` radius loop, `distCalcProc_BoundaryAndBoundary_3D`, `getClosestObjects` iterator order | `radius_damage`, `Partition::in_range` (last encountered first) |
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |

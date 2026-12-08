@@ -3544,23 +3544,19 @@ mod tests {
     /// Stock data: a powered Patriot's missiles trail MissileExhaust (with its MissileLenzflare
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
-    /// Local integration on Winding River: a Tomahawk force-fired at the riverbed under
-    /// the KandaharBridge comes down through the deck, where MissileAIUpdate::update's
-    /// layer check (armed, dropping from the bridge layer to the ground while still
-    /// over the bridge) detonates it 2 above the deck. The detonation FX play there.
-    #[test]
-    fn stock_tomahawk_detonates_on_the_bridge_deck_above_its_target() {
-        let Some(profile) = rsage_assets::profile::local() else {
-            return;
-        };
+    /// The first weapon detonation of `unit` force-firing from (x, 485) at the
+    /// Winding River riverbed under the KandaharBridge (2060, 485), and the deck and
+    /// riverbed heights under it.
+    fn winding_river_bridge_detonation(unit: &str, x: f32) -> Option<([f32; 3], f32, f32)> {
+        let profile = rsage_assets::profile::local()?;
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
             "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
-            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleTomahawk",
-                "position": [2320.0, 485.0, 0.0], "module_tags": null,
+            "objects": [{"id": 1, "player": 1, "unit": unit,
+                "position": [x, 485.0, 0.0], "module_tags": null,
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
             "messages": [
                 {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
@@ -3575,14 +3571,40 @@ mod tests {
             player.single_step();
             blasts.extend(player.world.core().detonations().iter().map(|d| d.1));
         }
-        let core = player.world.core();
-        let terrain = core.terrain().unwrap();
-        let riverbed = terrain.sample(2060.0, 485.0).unwrap().height;
-        assert!(!blasts.is_empty());
-        let b = blasts[0];
+        let terrain = player.world.core().terrain().unwrap();
+        let b = *blasts.first().expect("a detonation");
         let layer = terrain.highest_layer_for_destination([b[0], b[1], 9999.0]);
-        assert_ne!(layer, rsage_sim::route::LAYER_GROUND, "{b:?}");
         let deck = terrain.layer_height(b[0], b[1], layer);
+        let riverbed = terrain.sample(b[0], b[1]).unwrap().height;
+        Some((b, deck, riverbed))
+    }
+
+    /// Local integration on Winding River: a Tomahawk force-fired at the riverbed under
+    /// the KandaharBridge comes down through the deck, where MissileAIUpdate::update's
+    /// layer check (armed, dropping from the bridge layer to the ground while still
+    /// over the bridge) detonates it 2 above the deck. The detonation FX play there.
+    #[test]
+    fn stock_tomahawk_detonates_on_the_bridge_deck_above_its_target() {
+        let Some((b, deck, riverbed)) =
+            winding_river_bridge_detonation("AmericaVehicleTomahawk", 2320.0)
+        else {
+            return;
+        };
+        assert!(
+            (b[2] - (deck + 2.0)).abs() < 0.01,
+            "{b:?} deck {deck} riverbed {riverbed}"
+        );
+        assert!(deck > riverbed + 30.0);
+    }
+
+    /// The same for an Inferno Cannon shell: DumbProjectileBehavior::update's layer check.
+    #[test]
+    fn stock_inferno_shell_detonates_on_the_bridge_deck_above_its_target() {
+        let Some((b, deck, riverbed)) =
+            winding_river_bridge_detonation("ChinaVehicleInfernoCannon", 2320.0)
+        else {
+            return;
+        };
         assert!(
             (b[2] - (deck + 2.0)).abs() < 0.01,
             "{b:?} deck {deck} riverbed {riverbed}"

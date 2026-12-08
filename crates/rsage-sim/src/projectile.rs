@@ -283,6 +283,12 @@ pub struct Flight {
     pub detonated: bool,
     /// OBJECT_STATUS_NO_COLLISIONS, set once a collision callback handled the shell.
     pub no_collisions: bool,
+    /// `Object::getLayer`: the bridge layer the shell flies over, else the ground.
+    #[serde(default = "ground_layer")]
+    pub layer: u8,
+}
+fn ground_layer() -> u8 {
+    crate::route::LAYER_GROUND
 }
 
 /// What one `update()` decided.
@@ -358,6 +364,7 @@ impl Flight {
             end,
             step: 0,
             detonated: false,
+            layer: crate::route::LAYER_GROUND,
             no_collisions: false,
         };
         flight.calc_path(data, true, highest).then_some(flight)

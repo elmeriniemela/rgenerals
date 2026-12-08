@@ -462,9 +462,41 @@ impl World {
                 if let Some(angle) = angle {
                     self.set_orientation(id, angle).expect("flight yaw");
                 }
+                self.projectile_bridge_layer(id, position, emit);
             }
         }
         SLEEP_NONE
+    }
+    /// The end of `DumbProjectileBehavior::update`: the shell takes the highest
+    /// layer at or below it; dropping from a bridge layer to the ground while still
+    /// over that bridge, it moves 2 above the deck and detonates there.
+    fn projectile_bridge_layer(
+        &mut self,
+        id: u32,
+        position: [f32; 3],
+        emit: &mut impl FnMut(Event),
+    ) {
+        let Some(terrain) = self.terrain.as_ref() else {
+            return;
+        };
+        let new = terrain.highest_layer_for_destination(position);
+        let test = terrain.highest_layer_for_destination([position[0], position[1], 9999.0]);
+        let deck = terrain.layer_height(position[0], position[1], test);
+        let Some(flight) = self
+            .projectiles
+            .as_mut()
+            .and_then(|p| p.flights.get_mut(&id))
+        else {
+            return;
+        };
+        let old = flight.layer;
+        flight.layer = new;
+        let ground = crate::route::LAYER_GROUND;
+        if old != ground && new == ground && test == old {
+            const FUDGE: f32 = 2.0;
+            let _ = self.set_position(id, [position[0], position[1], deck + FUDGE]);
+            self.detonate_projectile(id, emit);
+        }
     }
     /// `detonate()` with no detonation weapon: UNRESISTABLE damage of the maximum
     /// health with DEATH_DETONATED (the shell's DestroyDie then destroys it).
