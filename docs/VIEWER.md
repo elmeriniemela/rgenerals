@@ -428,8 +428,8 @@ instead. Evidence: local integration
   and supply markers and a skinny border. Start refuses too many players
   (`GUI:TooManyPlayers`) or a missing map (`GUI:CantFindMap`), then writes the lobby
   as a skirmish scenario whose Random choices `lobby::resolve` settles with the seed.
-  A scenario the loader cannot prepare (the GLA Stealth general's supply stash grants
-  unported temporary stealth) stays in the lobby with `GUI:ErrorStartingGame`.
+  A scenario the loader cannot prepare (an unported boundary) stays in the lobby with
+  `GUI:ErrorStartingGame`.
 - **Load screens** (LoadScreen.cpp, `GameLogic::getLoadScreen`): a started game
   first shows its load screen, drawn for a frame before the game loads. A skirmish's
   MultiplayerLoadScreen.wnd has the local general's portrait (the persona's

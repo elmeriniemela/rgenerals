@@ -6097,7 +6097,7 @@ mod tests {
             Some(4)
         );
         shell.map = desert.into();
-        // Random sides may draw the Stealth general, whose stash is unported.
+        // Fixed sides keep the load screen's checks deterministic.
         let usa = shell
             .factions
             .iter()
