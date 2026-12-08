@@ -6,8 +6,9 @@
 //!
 //! PathfindLayer bridge layers sit over the ground grid: entry cells connect them to
 //! the ground, ground moves change layers through `checkChangeLayers`, and paths,
-//! goals and positions carry their layer. Destroyed bridges and the wall layer are
-//! not ported. Attack and group searches stay on the ground layer.
+//! goals and positions carry their layer; a destroyed bridge's layer turns impassable
+//! (`change_bridge_state`) and walls have their own layer. Attack and group searches
+//! stay on the ground layer.
 mod avoid;
 mod group;
 use crate::pathfinding::*;
