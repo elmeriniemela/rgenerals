@@ -667,3 +667,10 @@ enemies are near, and DOOR_1_CLOSING otherwise. The minor radius then steps 0.33
 frame toward zero while open, or back to the template's. `setGeometryInfo`
 re-registers the gate in the partition, so the narrower gate lets units through.
 Evidence: the synthetic `checkpoint_opens_for_allies_and_closes_for_enemies`.
+
+`EnemyNearUpdate` (GLABurningBarrier) biases its scan delay by a constructor draw from
+0 to ScanDelayTime and counts it down each frame. At zero it restarts the delay and
+searches its vision range with `findClosestEnemy` and CAN_SEE (the filters above plus
+PartitionFilterLineOfSight). ENEMYNEAR shows while an enemy is found, so the model
+switches to its ENEMYNEAR condition states. Evidence: the synthetic
+`barrier_flags_enemies_near_on_its_scan_frames`.

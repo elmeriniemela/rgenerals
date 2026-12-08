@@ -2195,6 +2195,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 amount: real(fields, "SelfHealAmount", 0.0),
             },
             "CheckpointUpdate" => ModuleData::Checkpoint { tag },
+            "EnemyNearUpdate" => ModuleData::EnemyNear {
+                tag,
+                delay: uint(fields, "ScanDelayTime", LOGICFRAMES_PER_SECOND),
+            },
             "AutoDepositUpdate" => ModuleData::AutoDeposit {
                 tag,
                 frames: uint(fields, "DepositTiming", 0),

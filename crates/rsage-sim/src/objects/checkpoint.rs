@@ -1,5 +1,6 @@
 //! `CheckpointUpdate`: a gate that opens for allies while no enemy is near, by
-//! shrinking its minor radius, from CheckpointUpdate.cpp.
+//! shrinking its minor radius, from CheckpointUpdate.cpp; `EnemyNearUpdate`'s
+//! ENEMYNEAR art (GLABurningBarrier), from EnemyNearUpdate.cpp.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use super::*;
 
@@ -25,7 +26,41 @@ impl Checkpoint {
     }
 }
 
+/// EnemyNearUpdate's `m_enemyNear` and `m_enemyScanDelay` (the constructor's
+/// GameLogicRandomValue(0, ScanDelayTime) bias).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct EnemyNear {
+    pub near: bool,
+    delay: u32,
+}
+impl EnemyNear {
+    pub fn new(delay: u32) -> Self {
+        Self { near: false, delay }
+    }
+}
+
 impl World {
+    /// `EnemyNearUpdate::update`, every frame: once the scan delay counts down to
+    /// zero, it restarts at ScanDelayTime and the art shows ENEMYNEAR while
+    /// `AI::findClosestEnemy(me, visionRange, CAN_SEE)` finds an enemy.
+    pub(super) fn update_enemy_near(&mut self, index: usize, scan_delay: u32) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let mut state = o.enemy_near.unwrap_or_default();
+        if state.delay == 0 {
+            state.delay = scan_delay;
+            let range = o
+                .vision_range
+                .unwrap_or(self.templates[o.template].vision_range);
+            state.near = self
+                .closest_by_relationship(id, range, true, true)
+                .is_some();
+        } else {
+            state.delay -= 1;
+        }
+        self.objects[index].as_mut().unwrap().enemy_near = Some(state);
+        SLEEP_NONE
+    }
     /// `CheckpointUpdate::update`, every frame: an enemy or ally within the vision
     /// range (`AI::findClosestEnemy`/`findClosestAlly` without qualifiers, at the
     /// full minor radius); a change animates the door, then the minor radius steps
@@ -42,8 +77,12 @@ impl World {
         let range = o
             .vision_range
             .unwrap_or(self.templates[template].vision_range);
-        state.enemy_near = self.closest_by_relationship(id, range, true).is_some();
-        state.ally_near = self.closest_by_relationship(id, range, false).is_some();
+        state.enemy_near = self
+            .closest_by_relationship(id, range, true, false)
+            .is_some();
+        state.ally_near = self
+            .closest_by_relationship(id, range, false, false)
+            .is_some();
         let change = was_ally != state.ally_near || was_enemy != state.enemy_near;
         let open = !state.enemy_near && state.ally_near;
         if change {
@@ -67,8 +106,15 @@ impl World {
     /// `AI::findClosestEnemy(me, range, 0)` (live on-map enemies, enemy structures
     /// only as PartitionFilterRejectBuildings allows, no stealthed undetected ones) or
     /// `AI::findClosestAlly(me, range, 0)` (living allies on the same side of the
-    /// map edge, never structures), FROM_BOUNDINGSPHERE_2D.
-    fn closest_by_relationship(&self, id: u32, range: f32, enemies: bool) -> Option<u32> {
+    /// map edge, never structures), FROM_BOUNDINGSPHERE_2D; `see` adds CAN_SEE's
+    /// PartitionFilterLineOfSight.
+    fn closest_by_relationship(
+        &self,
+        id: u32,
+        range: f32,
+        enemies: bool,
+        see: bool,
+    ) -> Option<u32> {
         let me = self.object(id)?;
         let computer = self.ai_controlled(id);
         let my_radius = self.bounding_circle_radius(me.template).unwrap_or(0.0);
@@ -95,6 +141,7 @@ impl World {
                 }
                 self.hostile(me, target)
                     && !(structure && self.rejected_building(me, target, computer))
+                    && (!see || self.line_of_sight_filter(id, other))
                     && !self.stealthed_undetected(other)
             },
         )
@@ -200,5 +247,96 @@ mod tests {
         w.update_checkpoint(i);
         assert_eq!(flag(&w), Some("DOOR_1_CLOSING"));
         assert!((minor(&w) - (5.0 - 2.0 * 0.333)).abs() < 1e-4);
+    }
+
+    /// Source-derived EnemyNearUpdate: the scan runs when the constructor's delay
+    /// bias reaches zero, then every ScanDelayTime + 1 frames, and ENEMYNEAR shows
+    /// while an enemy is within vision range.
+    #[test]
+    fn barrier_flags_enemies_near_on_its_scan_frames() {
+        let module = ModuleSpec {
+            data: ModuleData::EnemyNear {
+                tag: "near".into(),
+                delay: 2,
+            },
+            interfaces: MODULEINTERFACE_UPDATE,
+            phase: Phase::Normal,
+            construct: vec![ConstructStep::LogicInt { lo: 1, hi: 1 }],
+            created: vec![],
+            helper: false,
+        };
+        let templates = vec![
+            ThingTemplate {
+                name: "Barrier".into(),
+                kind_of: vec!["IMMOBILE".into()],
+                vision_range: 100.0,
+                modules: vec![module],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Tank".into(),
+                kind_of: vec!["VEHICLE".into()],
+                ..Default::default()
+            },
+        ];
+        let setup = |id, player, unit: &str, at: [f32; 2]| Setup {
+            id: Some(id),
+            player,
+            unit: unit.into(),
+            position: [at[0], at[1], 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let s = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 1,
+            tick_limit: 10,
+            objects: vec![
+                setup(1, 2, "Barrier", [50.0, 50.0]),
+                setup(2, 3, "Tank", [60.0, 50.0]),
+            ],
+            ..Default::default()
+        };
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        w.terrain = Some(terrain);
+        let geometry = |shape, major, minor| crate::partition::Geometry {
+            shape,
+            small: true,
+            major,
+            minor,
+        };
+        use crate::partition::Shape;
+        w.enable_partition(
+            40.0,
+            &[
+                geometry(Shape::Box, 10.0, 5.0),
+                geometry(Shape::Sphere, 1.0, 1.0),
+            ],
+        )
+        .unwrap();
+        let i = w.index(1).unwrap();
+        let near = |w: &World| w.object(1).unwrap().enemy_near.unwrap().near;
+        w.update_enemy_near(i, 2);
+        assert!(!near(&w), "the bias delays the first scan");
+        w.update_enemy_near(i, 2);
+        assert!(near(&w));
+        w.set_position(2, [150.0, 150.0, 0.0]).unwrap();
+        w.update_enemy_near(i, 2);
+        w.update_enemy_near(i, 2);
+        assert!(near(&w), "no scan until the delay runs out");
+        w.update_enemy_near(i, 2);
+        assert!(!near(&w));
     }
 }

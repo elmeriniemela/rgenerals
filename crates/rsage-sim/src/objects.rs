@@ -830,6 +830,12 @@ pub enum ModuleData {
     Checkpoint {
         tag: String,
     },
+    /// EnemyNearUpdate: ENEMYNEAR while a seen enemy is in vision range, checked
+    /// every `ScanDelayTime` frames.
+    EnemyNear {
+        tag: String,
+        delay: u32,
+    },
     AutoDeposit {
         tag: String,
         frames: u32,
@@ -994,6 +1000,7 @@ impl ModuleData {
             | Self::SpyVision { tag, .. }
             | Self::AutoDeposit { tag, .. }
             | Self::Checkpoint { tag }
+            | Self::EnemyNear { tag, .. }
             | Self::WarehouseCrippling { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
@@ -1963,6 +1970,8 @@ pub struct Object {
     /// CheckpointUpdate's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     checkpoint: Option<checkpoint::Checkpoint>,
+    /// EnemyNearUpdate's state.
+    enemy_near: Option<checkpoint::EnemyNear>,
     /// RailedTransportAIUpdate's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     railed: Option<Box<railed::RailedAi>>,
@@ -4129,6 +4138,7 @@ impl World {
         let mut handles = vec![];
         let mut para_rates = [0.0; 2];
         let mut emp_target_scale = 1.0;
+        let mut enemy_scan = None;
         let mut ai = None;
         for (slot, spec) in specs.iter().enumerate() {
             let handle = (spec.interfaces & MODULEINTERFACE_UPDATE != 0).then(|| {
@@ -4170,6 +4180,9 @@ impl World {
             }
             if matches!(spec.data, ModuleData::Emp { .. }) && !draws.is_empty() {
                 emp_target_scale = draws[0];
+            }
+            if matches!(spec.data, ModuleData::EnemyNear { .. }) && !draws.is_empty() {
+                enemy_scan = Some(draws[0] as u32);
             }
             if let ModuleData::AiUpdate {
                 force_idle_frames,
@@ -4384,6 +4397,7 @@ impl World {
             booby_trapped: false,
             hole: None,
             checkpoint: None,
+            enemy_near: enemy_scan.map(checkpoint::EnemyNear::new),
             on_deck: false,
             reassign_parking: false,
             no_attack: false,
@@ -4646,7 +4660,7 @@ impl World {
                     .construct_wake(handle.unwrap(), now, delay, phase);
             }
             ConstructStep::LogicInt { lo, hi } => {
-                self.random.logic.int(lo, hi);
+                return Some(self.random.logic.int(lo, hi) as f32);
             }
             ConstructStep::LogicReal { lo, hi } => {
                 return Some(self.random.logic.real(lo, hi));
@@ -8111,6 +8125,7 @@ impl World {
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index, slot),
                 ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
                 ModuleData::Checkpoint { .. } => self.update_checkpoint(index),
+                ModuleData::EnemyNear { delay, .. } => self.update_enemy_near(index, delay),
                 ModuleData::WarehouseCrippling { .. } => {
                     self.update_warehouse_crippling(index, slot)
                 }
@@ -11433,7 +11448,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             ..
         } => update && free_fall_damage_percent.is_finite() && damage_percent.is_finite(),
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
-        ModuleData::AutoDeposit { .. } | ModuleData::Checkpoint { .. } => update,
+        ModuleData::AutoDeposit { .. }
+        | ModuleData::Checkpoint { .. }
+        | ModuleData::EnemyNear { .. } => update,
         ModuleData::WarehouseCrippling { amount, .. } => update && amount.is_finite(),
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0

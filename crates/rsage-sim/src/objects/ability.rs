@@ -870,11 +870,11 @@ impl World {
     }
     /// `PartitionFilterLineOfSight`: clear terrain between the tops of both geometries and
     /// no obstacle blocking the view of a target on the ground.
-    fn line_of_sight_filter(&self, id: u32, other: u32) -> bool {
+    pub(super) fn line_of_sight_filter(&self, id: u32, other: u32) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(other)) else {
             return false;
         };
-        let top = |template: usize| self.attack_geometry[template].0;
+        let top = |template: usize| self.attack_geometry.get(template).map_or(0.0, |g| g.0);
         let from = [
             o.position[0],
             o.position[1],
@@ -897,7 +897,7 @@ impl World {
         }
         let finder = self.pathfinder.as_ref();
         !self.attack_target(id, other).is_some_and(|mut q| {
-            q.query.line_of_sight = self.attack_geometry[o.template].2;
+            q.query.line_of_sight = self.attack_geometry.get(o.template).is_some_and(|g| g.2);
             finder.is_some_and(|f| f.attack_view_blocked(&q.query, o.position))
         })
     }

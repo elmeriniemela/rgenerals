@@ -220,6 +220,9 @@ impl World {
         {
             flags.push(flag);
         }
+        if o.enemy_near.is_some_and(|e| e.near) {
+            flags.push("ENEMYNEAR");
+        }
         flags
     }
     /// Boxes a supply truck carries.

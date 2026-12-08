@@ -684,7 +684,11 @@ fn move_hint_refuses_cliffs_to_ground_units() {
         world
     };
     // A cliff cell deep inside a cliff, with open ground 60 to its west.
-    let world = load(vec![object(1, "AmericaTankCrusader", [1300.0, 760.0, 40.0])]);
+    let world = load(vec![object(
+        1,
+        "AmericaTankCrusader",
+        [1300.0, 760.0, 40.0],
+    )]);
     let finder = world.core().pathfinder().unwrap();
     let cliff_at = |x: f32, y: f32| finder.terrain().sample(x, y).is_ok_and(|s| s.cliff);
     let cliff = (30..200)
