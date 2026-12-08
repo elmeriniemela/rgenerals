@@ -120,7 +120,7 @@ Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectr
 A held rider's pursue/approach states (it simply cannot fire out of range),
 model-condition fire-point redeploys of carriers without turret fire points (their
 fire points come from the pristine default model, so a damaged model's bones are not
-used) and transport sounds.
+used).
 
 ## Chinook transport flight
 
