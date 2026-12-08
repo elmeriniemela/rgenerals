@@ -364,7 +364,9 @@ impl World {
                 .min(6.0 * m.mover.bounding_radius);
             let v = normalize(v);
             let mut dest = [goal[0] + v[0] * length, goal[1] + v[1] * length, 0.0];
-            dest[2] = terrain.sample(dest[0], dest[1]).map_or(0.0, |s| s.height);
+            // getLayerHeight on the group destination's layer: a deck goal stays on it.
+            let layer = terrain.layer_for_destination(goal);
+            dest[2] = terrain.layer_height(dest[0], dest[1], layer);
             self.adjust_group_destination(&m, &mut dest, Some(goal));
             clamp(&mut dest, e.lo, e.hi, self.partition_cell_size * 0.5);
             let id = m.mover.id;
@@ -829,7 +831,7 @@ fn columns(
             }
             dest[i] -= factor as f32 * goal_offset * end_vector[i];
         }
-        dest[2] = terrain.sample(dest[0], dest[1]).map_or(0.0, |s| s.height);
+        dest[2] = terrain.layer_height(dest[0], dest[1], terrain.layer_for_destination(pos));
         while let Some(&prev) = waypoints.last() {
             if dot(end_vector, dest, prev) > 0.0 {
                 break;

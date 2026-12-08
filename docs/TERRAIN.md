@@ -588,8 +588,16 @@ hierarchical searches across it. A* changes layers at entry cells
 most three steps onto or off a layer, and `computePointOnPath` reports the layer,
 which `updateLayer` keeps while the object stays on the deck
 (`objectInteractsWithBridgeLayer`). Goals and positions on a layer also claim the
-ground at bridge ends. Physics, locomotors and height-above-terrain checks use the
-layer's height (`getLayerHeight`).
+ground at bridge ends. Attack searches (`findAttackPath`) and group column searches
+(`findGroundPath`, whose `optimizeGroundPath` also crosses at most three steps) start
+on the mover's layer and change layers the same way. A goal keeps the layer under it
+(`getLayerForDestination`): group destinations take that layer's height,
+`adjustDestination` and `tightenPath` test that layer's cells, and `computePath`
+checks the destination cell on it. Physics, locomotors and height-above-terrain
+checks use the layer's height (`getLayerHeight`). Local stock-data gameplay on
+Winding River checks a Humvee parking on the deck and driving off it to attack, and
+three Rangers marching in columns over it (`movement::humvee_on_a_bridge_paths_to_its_attack_target`,
+`movement::rangers_march_in_columns_over_a_road_bridge`).
 
 A landmark bridge (`BridgeBehavior`) gets its Roads.ini `Bridge` entry's four
 towers once the map's systems exist (`Bridge::Bridge(Object*)`, `createTower`): on

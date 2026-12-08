@@ -71,7 +71,7 @@ fn dozer_move_map() {
             {"tick": 32, "object": 143, "see": "dozer backs toward the western goal", "state": "AI_MOVE_TO"},
             {"tick": 361, "object": 143, "see": "dozer obeys stop", "state": "AI_IDLE"},
             {"tick": 452, "object": 143, "see": "dozer resumes toward the eastern goal", "state": "AI_MOVE_TO"},
-            {"tick": 1500, "object": 143, "see": "dozer arrives at its eastern goal", "state": "AI_IDLE", "near": [1544.3, 1224.5], "within": 5},
+            {"tick": 900, "object": 143, "see": "dozer arrives at its eastern goal", "state": "AI_IDLE", "near": [1544.3, 1224.5], "within": 5},
         ],
     }));
 }
@@ -320,6 +320,58 @@ fn humvee_crosses_a_road_bridge() {
             {"tick": 150, "object": 1, "see": "Mid-river it rides the bridge deck, not the riverbed", "near": [2060.0, 485.0], "within": 5, "altitude": 48.3},
             {"tick": 200, "object": 1, "see": "It follows the deck's slope down toward the west end", "near": [1960.0, 485.0], "within": 5, "altitude": 43.9},
             {"tick": 600, "object": 1, "see": "It came down on the far bank at its goal", "state": "AI_IDLE", "near": [1746.0, 485.0], "within": 5},
+        ],
+    }));
+}
+
+/// Pathfinder::findGroundPath changes layers at bridge entry cells: three Rangers
+/// ordered across Winding River march in columns over the KandaharBridge deck and
+/// stop together on the far bank.
+#[test]
+fn rangers_march_in_columns_over_a_road_bridge() {
+    play(json!({
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, "AmericaInfantryRanger", [2320.0, 470.0, 0.0]],
+            [1, "AmericaInfantryRanger", [2330.0, 485.0, 0.0]],
+            [1, "AmericaInfantryRanger", [2320.0, 500.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [1, 1, {"type": "do_move_to", "position": [1740.0, 478.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 3, "object": 1, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
+            {"tick": 3, "object": 2, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
+            {"tick": 3, "object": 3, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
+            {"tick": 400, "object": 2, "see": "Mid-river it walks on the bridge deck", "near": [2072.0, 487.0], "within": 10, "altitude": 48.1},
+            {"tick": 900, "object": 1, "see": "Ranger 1 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
+            {"tick": 900, "object": 2, "see": "Ranger 2 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
+            {"tick": 900, "object": 3, "see": "Ranger 3 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
+        ],
+    }));
+}
+
+/// Pathfinder::findAttackPath starts on the attacker's layer: a Humvee parked on the
+/// KandaharBridge deck, ordered to attack a power plant out of range on the west
+/// bank, searches from the deck and drives down off the bridge to shoot it.
+#[test]
+fn humvee_on_a_bridge_paths_to_its_attack_target() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [2320.0, 482.0, 0.0]],
+            [2, 2, "AmericaPowerPlant", [1650.0, 485.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [2060.0, 485.0, 60.0]}],
+            [300, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 299, "object": 1, "see": "Parked on the bridge deck", "state": "AI_IDLE", "near": [2060.0, 485.0], "within": 10, "altitude": 48.3},
+            {"tick": 900, "object": 1, "see": "It drove off the bridge and is shooting the plant", "min_shots": 1},
         ],
     }));
 }

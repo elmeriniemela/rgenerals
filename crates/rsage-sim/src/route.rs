@@ -7,8 +7,7 @@
 //! PathfindLayer bridge layers sit over the ground grid: entry cells connect them to
 //! the ground, ground moves change layers through `checkChangeLayers`, and paths,
 //! goals and positions carry their layer; a destroyed bridge's layer turns impassable
-//! (`change_bridge_state`) and walls have their own layer. Attack and group searches
-//! stay on the ground layer.
+//! (`change_bridge_state`) and walls have their own layer.
 mod avoid;
 mod group;
 use crate::pathfinding::*;
@@ -2485,7 +2484,8 @@ impl Pathfinder {
     pub fn valid_movement_position(&self, crusher: bool, surfaces: u32, pos: [f32; 3]) -> bool {
         self.valid_movement_position_on(crusher, LAYER_GROUND, surfaces, pos)
     }
-    fn valid_movement_position_on(
+    /// validMovementPosition(isCrusher, layer, locomotorSet, pos).
+    pub fn valid_movement_position_on(
         &self,
         crusher: bool,
         layer: u8,
@@ -3111,12 +3111,13 @@ impl Pathfinder {
         ctx: &Ctx,
         human: bool,
         cell: [i32; 2],
+        layer: u8,
         radius: i32,
         center: bool,
         dest: Option<[f32; 3]>,
         group_dest: Option<[f32; 3]>,
     ) -> Option<[f32; 3]> {
-        let c = self.get_cell(cell[0], cell[1])?;
+        let c = self.get_cell_on(layer, cell[0], cell[1])?;
         if self.cells[c].kind == CELL_CLIFF {
             return None;
         }
@@ -3126,10 +3127,11 @@ impl Pathfinder {
                 return None;
             }
         }
-        if !self.check_destination(ctx, cell, LAYER_GROUND, radius, center) {
+        if !self.check_destination(ctx, cell, layer, radius, center) {
             return None;
         }
-        let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND);
+        let cell_layer = self.cells[c].layer;
+        let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center, cell_layer);
         let surfaces = ctx.mover.surfaces;
         let mut adjusted =
             ctx.mover.aircraft || self.quick_does_path_exist(surfaces, ctx.position, adjust);
@@ -3177,10 +3179,18 @@ impl Pathfinder {
             adjust[1] += CELL_SIZE / 2.0;
         }
         let (cell, _) = self.world_to_cell(adjust);
+        let layer = self.layer_for_destination(group_dest.unwrap_or(*dest));
         let try_cell = |pf: &mut Self, i: i32, j: i32, dest: &mut [f32; 3]| {
-            if let Some(p) =
-                pf.check_for_adjust(&ctx, human, [i, j], radius, center, Some(*dest), group_dest)
-            {
+            if let Some(p) = pf.check_for_adjust(
+                &ctx,
+                human,
+                [i, j],
+                layer,
+                radius,
+                center,
+                Some(*dest),
+                group_dest,
+            ) {
                 *dest = p;
                 true
             } else {
@@ -3330,11 +3340,15 @@ impl Pathfinder {
         // as compiled that slot holds the last destination a call wrote, so a cell
         // before the first success is rejected.
         let mut found = None;
-        self.iterate_cells_along_line(s, e, LAYER_GROUND, |pf, prev, _, x, y| {
+        let layer = self.layer_for_destination(*from);
+        self.iterate_cells_along_line(s, e, layer, |pf, prev, to, x, y| {
             if prev.is_none() {
                 return 0;
             }
-            if let Some(p) = pf.check_for_adjust(ctx, true, [x, y], radius, center, found, None) {
+            let to_layer = pf.cells[to].layer;
+            if let Some(p) =
+                pf.check_for_adjust(ctx, true, [x, y], to_layer, radius, center, found, None)
+            {
                 found = Some(p);
             }
             0
@@ -4204,7 +4218,7 @@ impl Pathfinder {
         })
     }
 
-    /// Pathfinder::findAttackPath for a ground attacker (no bridges/walls).
+    /// Pathfinder::findAttackPath, starting on the attacker's layer (`obj->getLayer()`).
     pub fn find_attack_path(
         &mut self,
         mover: &Mover,
@@ -4235,19 +4249,19 @@ impl Pathfinder {
                 test[0] += delta[0] * i as f32 * 0.5;
                 test[1] += delta[1] * i as f32 * 0.5;
                 let (cell, _) = self.world_to_cell(test);
-                let Some(c) = self.get_cell(cell[0], cell[1]) else {
+                let Some(c) = self.get_cell_on(mover.layer, cell[0], cell[1]) else {
                     break;
                 };
                 if !self.valid_movement_cell(crusher, surfaces, Some(c)) {
                     break;
                 }
-                if !self.check_destination(&ctx, cell, LAYER_GROUND, radius, center) {
+                if !self.check_destination(&ctx, cell, mover.layer, radius, center) {
                     break;
                 }
                 if q.goal_within_range(test) && !self.attack_view_blocked(q, test) {
                     let mut path = Path::default();
-                    path.prepend(test, LAYER_GROUND);
-                    path.prepend(cur, LAYER_GROUND);
+                    path.prepend(test, mover.layer);
+                    path.prepend(cur, mover.layer);
                     path.set_next_optimized(0, Some(1));
                     return Some(path);
                 }
@@ -4269,7 +4283,7 @@ impl Pathfinder {
             obj_pos[1] += CELL_SIZE / 2.0;
         }
         let (start_ndx, _) = self.world_to_cell(obj_pos);
-        let mut parent = self.get_clipped_cell(obj_pos);
+        let mut parent = self.get_clipped_cell_on(mover.layer, obj_pos);
         let start = parent;
         if !self.allocate_info(parent, start_ndx) {
             return None;
@@ -4287,9 +4301,10 @@ impl Pathfinder {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
             let (px, py) = (self.x_index(parent), self.y_index(parent));
-            let cell_center = self.adjust_coord_to_cell(px, py, center, LAYER_GROUND);
+            let layer = self.cells[parent].layer;
+            let cell_center = self.adjust_coord_to_cell(px, py, center, layer);
             if q.goal_within_range(cell_center)
-                && self.check_destination(&ctx, [px, py], LAYER_GROUND, radius, center)
+                && self.check_destination(&ctx, [px, py], layer, radius, center)
             {
                 // checkLOS: no victim, or a victim not significantly above terrain.
                 let mut blocked = self.attack_view_blocked(q, cell_center);

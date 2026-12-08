@@ -622,10 +622,13 @@ impl Motion {
             return self.compute_quick_path(ctx, destination);
         }
         let mut new_path = None;
-        if ctx
-            .finder
-            .valid_movement_position(mover.crusher, mover.surfaces, destination)
-        {
+        let destination_layer = ctx.finder.layer_for_destination(destination);
+        if ctx.finder.valid_movement_position_on(
+            mover.crusher,
+            destination_layer,
+            mover.surfaces,
+            destination,
+        ) {
             new_path = if self.blocked_and_stuck {
                 // patchPath(getPath(), m_isBlockedAndStuck): rejoin the old path.
                 self.path.as_ref().and_then(|p| {

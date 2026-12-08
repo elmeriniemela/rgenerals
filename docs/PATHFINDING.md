@@ -83,8 +83,7 @@ Fence cells carry the original fence obstacle bit; removal refreshes zones. The
 original leaves `cellBounds.hi` uninitialized; the port starts both bounds at the
 object's cell. Local stock-data gameplay `movement::ranger_walks_around_a_fence`
 checks arrival beyond a ChainLinkFence barrier. Bridge and wall layers are described
-in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls); attack searches stay on
-the ground layer. Closest-path, patch-path and safe-path searches are ported
+in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls). Closest-path, patch-path and safe-path searches are ported
 (`find_closest_path`, `patch_path`, `find_safe_path`). Crusher zones
 (`crusherGround`) join fence obstacle cells to the clear ground beside them, so a
 crusher's zone checks see through fences; `movement::crusader_drives_out_through_a_fenced_box`

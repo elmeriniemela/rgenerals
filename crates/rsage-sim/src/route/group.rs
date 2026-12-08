@@ -1,9 +1,10 @@
-//! AIPathfind.cpp ground-column and closest-destination searches, ground layer.
+//! AIPathfind.cpp ground-column and closest-destination searches.
 use super::*;
 
 impl Pathfinder {
-    /// clearCellForDiameter, non-crusher. Fixed infantry has CrushableLevel 0.
-    pub fn clear_cell_for_diameter(&self, x: i32, y: i32, diameter: i32) -> i32 {
+    /// clearCellForDiameter, non-crusher, on a layer's cells (falling back to the
+    /// ground as getCell does). Fixed infantry has CrushableLevel 0.
+    pub fn clear_cell_for_diameter(&self, x: i32, y: i32, layer: u8, diameter: i32) -> i32 {
         let radius = diameter / 2;
         let above = if radius == 0 { 1 } else { radius };
         let mut clear = true;
@@ -14,7 +15,7 @@ impl Pathfinder {
                 if edge_x && edge_y && radius > 1 {
                     continue;
                 }
-                let Some(c) = self.get_cell(i, j) else {
+                let Some(c) = self.get_cell_on(layer, i, j) else {
                     return 0;
                 };
                 if self.cells[c].kind != CELL_CLEAR {
@@ -32,29 +33,63 @@ impl Pathfinder {
         if diameter < 2 {
             return 0;
         }
-        self.clear_cell_for_diameter(x, y, diameter - 2)
+        self.clear_cell_for_diameter(x, y, layer, diameter - 2)
     }
-    fn ground_line_passable(&self, from: [f32; 3], to: [f32; 3], diameter: i32) -> bool {
+    /// isGroundPathPassable: every cell along the line is clear for the diameter,
+    /// except that a bridge layer's cells reached from the same layer always pass
+    /// (groundPathPassableCallback).
+    fn ground_line_passable(
+        &mut self,
+        from: [f32; 3],
+        layer: u8,
+        to: [f32; 3],
+        diameter: i32,
+    ) -> bool {
         let (s, _) = self.world_to_cell(from);
         let (e, _) = self.world_to_cell(to);
-        self.line_steps(s, e).into_iter().all(|c| {
-            self.clear_cell_for_diameter(
-                (c / self.height) as i32,
-                (c % self.height) as i32,
-                diameter,
-            ) == diameter
-        })
+        self.iterate_cells_along_line(s, e, layer, |pf, from, to, x, y| {
+            let to_layer = pf.cells[to].layer;
+            if pf.clear_cell_for_diameter(x, y, to_layer, diameter) == diameter {
+                return 0;
+            }
+            if from.is_some_and(|f| to_layer != LAYER_GROUND && pf.cells[f].layer == to_layer) {
+                return 0;
+            }
+            1
+        }) == 0
     }
     /// Path::optimizeGroundPath. Keep its mutable dx/dy straight-step fallback.
-    fn optimize_ground(&self, path: &mut Path, diameter: i32) {
+    fn optimize_ground(&mut self, path: &mut Path, diameter: i32) {
+        // At most 3 steps are optimized onto or off a bridge before a point is kept.
+        const ALLOWED_STEPS: usize = 3;
         let last = path.nodes.len() - 1;
         let mut anchor = 0;
         while anchor != last {
             let mut found = false;
-            for node in (anchor + 1..=last).rev() {
+            let mut layer = path.nodes[anchor].layer;
+            let mut cur_layer = layer;
+            let mut farthest = anchor + 1;
+            let mut count = 0;
+            while farthest < last {
+                count += 1;
+                let node_layer = path.nodes[farthest].layer;
+                if cur_layer == LAYER_GROUND {
+                    if node_layer != cur_layer {
+                        layer = node_layer;
+                        if count > ALLOWED_STEPS {
+                            break;
+                        }
+                    }
+                } else if path.nodes[farthest + 1].layer != cur_layer && count > ALLOWED_STEPS {
+                    break;
+                }
+                cur_layer = node_layer;
+                farthest += 1;
+            }
+            for node in (anchor + 1..=farthest).rev() {
                 let a = path.nodes[anchor].pos;
                 let b = path.nodes[node].pos;
-                let mut passable = self.ground_line_passable(a, b, diameter);
+                let mut passable = self.ground_line_passable(a, layer, b, diameter);
                 if !passable {
                     let mut dx = (b[0] - a[0]) as i32;
                     let mut dy = (b[1] - a[1]) as i32;
@@ -129,7 +164,9 @@ impl Pathfinder {
         }
         path.optimized = true;
     }
-    /// findGroundPath: ignores unit occupancy for supported infantry, no bridges.
+    /// findGroundPath: ignores unit occupancy for supported infantry; the search
+    /// starts on the source's layer, ends on the destination's and changes layers at
+    /// bridge entry cells.
     pub fn find_ground_path(
         &mut self,
         from: [f32; 3],
@@ -150,8 +187,9 @@ impl Pathfinder {
         let mut clip_from = from;
         self.clip(&mut clip_from, &mut to);
         self.tunneling = false;
+        let destination_layer = self.layer_for_destination(to);
         let (mut cell, _) = self.world_to_cell(to);
-        if self.clear_cell_for_diameter(cell[0], cell[1], diameter) != diameter {
+        if self.clear_cell_for_diameter(cell[0], cell[1], destination_layer, diameter) != diameter {
             let mut found = false;
             for offset in 1..8 {
                 let old = cell;
@@ -167,7 +205,9 @@ impl Pathfinder {
                 ] {
                     cell[0] += d[0];
                     cell[1] += d[1];
-                    if self.clear_cell_for_diameter(cell[0], cell[1], diameter) == diameter {
+                    if self.clear_cell_for_diameter(cell[0], cell[1], destination_layer, diameter)
+                        == diameter
+                    {
                         found = true;
                         break;
                     }
@@ -181,12 +221,13 @@ impl Pathfinder {
                 return None;
             }
         }
-        let goal = self.get_cell(cell[0], cell[1])?;
+        let goal = self.get_cell_on(destination_layer, cell[0], cell[1])?;
         if !self.allocate_info(goal, cell) {
             return None;
         }
         let (start, _) = self.world_to_cell(clip_from);
-        let mut parent = self.get_clipped_cell(clip_from);
+        let layer = self.layer_for_destination(from);
+        let mut parent = self.get_clipped_cell_on(layer, clip_from);
         if parent != goal && !self.allocate_info(parent, start) {
             self.release_info(goal);
             return None;
@@ -221,13 +262,18 @@ impl Pathfinder {
                 return Some(path);
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
+            self.check_change_layers(parent);
             let s = [self.x_index(parent), self.y_index(parent)];
             let e = [self.x_index(goal), self.y_index(goal)];
-            self.iterate_cells_along_line(s, e, LAYER_GROUND, |pf, prev, to, x, y| {
+            let parent_layer = self.cells[parent].layer;
+            self.iterate_cells_along_line(s, e, parent_layer, |pf, prev, to, x, y| {
                 let Some(prev) = prev else {
                     return 0;
                 };
-                if pf.on_list(to) || pf.clear_cell_for_diameter(x, y, diameter) != diameter {
+                let to_layer = pf.cells[to].layer;
+                if pf.on_list(to)
+                    || pf.clear_cell_for_diameter(x, y, to_layer, diameter) != diameter
+                {
                     return 1;
                 }
                 if !pf.allocate_info(to, [x, y]) {
@@ -246,10 +292,11 @@ impl Pathfinder {
             let mut flags = [false; 8];
             for i in 0..8 {
                 let coord = [s[0] + DELTA[i][0], s[1] + DELTA[i][1]];
-                let Some(new) = self.get_cell(coord[0], coord[1]) else {
+                let Some(new) = self.get_cell_on(parent_layer, coord[0], coord[1]) else {
                     continue;
                 };
-                if !self.zones.is_passable(coord[0], coord[1])
+                if self.cells[new].layer == LAYER_GROUND
+                    && !self.zones.is_passable(coord[0], coord[1])
                     && ![[3, 3], [-3, 3], [3, -3], [-3, -3]]
                         .iter()
                         .any(|d| self.zones.is_passable(coord[0] + d[0], coord[1] + d[1]))
@@ -278,7 +325,8 @@ impl Pathfinder {
                 if i >= 4 && !flags[ADJACENT[i - 4]] && !flags[ADJACENT[i - 3]] {
                     continue;
                 }
-                let clear = self.clear_cell_for_diameter(coord[0], coord[1], diameter);
+                let new_layer = self.cells[new].layer;
+                let clear = self.clear_cell_for_diameter(coord[0], coord[1], new_layer, diameter);
                 if self.cells[new].kind != CELL_CLEAR || self.cells[new].pinched {
                     continue;
                 }
