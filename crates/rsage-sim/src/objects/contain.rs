@@ -138,6 +138,12 @@ pub struct GarrisonData {
     /// (host-read).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stations: Vec<[f32; 3]>,
+    /// `MobileGarrison`: a mobile container keeps its riders at its position.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mobile: bool,
+    /// `InitialRoster`: riders created with the container on its owner's default team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<(String, u32)>,
 }
 fn enclosing_default() -> bool {
     true
@@ -1156,6 +1162,26 @@ impl World {
             }
             self.quiet_loads = false;
         }
+        // GarrisonContain::onObjectCreated: the InitialRoster (here on the first update,
+        // once the container is in the world).
+        if let Some((unit, count)) = data.garrison.as_ref().and_then(|g| g.roster.as_ref())
+            && !self.objects[index].as_ref().unwrap().payload_created
+        {
+            self.objects[index].as_mut().unwrap().payload_created = true;
+            let o = self.objects[index].as_ref().unwrap();
+            let (player, position) = (o.actor.player, o.position);
+            self.quiet_loads = true;
+            for _ in 0..*count {
+                if let Some(rider) = self.new_payload_object(unit, player, position, 0.0) {
+                    if self.valid_container_for(id, rider, true) {
+                        self.add_to_contain(id, rider);
+                    } else {
+                        self.boundary(id, "contain: InitialRoster is not valid for its garrison");
+                    }
+                }
+            }
+            self.quiet_loads = false;
+        }
         // OverlordContain::onObjectCreated -> createPayload (here on the first update,
         // once the carrier is in the world).
         if let Some(overlord) = &data.overlord
@@ -1272,6 +1298,17 @@ impl World {
                         o.max_health / frames
                     };
                     self.heal_object(ri, amount, id);
+                }
+            }
+            // moveObjectsWithMe while Object::isMobile.
+            let c = self.objects[index].as_ref().unwrap();
+            if g.mobile
+                && !self.templates[c.template].is_kind_of("IMMOBILE")
+                && !c.disabled(self.tick)
+            {
+                let position = c.position;
+                for rider in self.riders(id) {
+                    let _ = self.set_position(rider, position);
                 }
             }
             return SLEEP_NONE;

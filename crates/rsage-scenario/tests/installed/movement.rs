@@ -633,3 +633,27 @@ fn team_wanders_along_a_waypoint_path() {
         ],
     }));
 }
+
+/// GarrisonContain's MobileGarrison (moveObjectsWithMe): Alpine Assault's slow
+/// garrisonable engine keeps the Ranger inside at its own position as it runs along
+/// the rails.
+#[test]
+fn mobile_garrison_carries_its_riders_along_the_rails() {
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/alpine assault/alpine assault.map", "active_boundary": 0},
+        "objects": [
+            [9000, 1, "TrainEngineVerySlow", [2648.0, 1937.0, 0.0]],
+            [9001, 1, "AmericaInfantryRanger", [2648.0, 1880.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [9001]}],
+            [2, 1, {"type": "enter", "target": 9000}],
+        ],
+        "expect": [
+            {"tick": 700, "object": 9001, "see": "The Ranger caught the slow engine and garrisoned it", "inside": 9000, "near": [2649.0, 2044.0], "within": 2},
+            {"tick": 1000, "object": 9000, "see": "The engine rolls on down the rails", "near": [2648.0, 1970.0], "within": 2},
+            {"tick": 1000, "object": 9001, "see": "and carries the Ranger with it", "inside": 9000, "near": [2648.0, 1970.0], "within": 2},
+        ],
+    }));
+}

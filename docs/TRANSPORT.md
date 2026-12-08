@@ -310,10 +310,14 @@ GARRISONED model only for a detected first rider or the real owner's allies. Evi
 `transport::a_stealth_garrison_passes_for_its_neutral_owner` and the viewer's
 `stealth_garrison_keeps_its_neutral_look_for_enemies`.
 
-### Not ported
+### Mobile garrisons and initial rosters
 
-Mobile garrisons (`MobileGarrison`) and `InitialRoster` (only the unused
-CabooseFullOfTerrorists). Tunnel entries count for the
+A `MobileGarrison` (only TrainEngineVerySlow) puts its riders at its own position
+each update (`moveObjectsWithMe`) while it is mobile: not IMMOBILE and not disabled.
+Evidence: stock-data `movement::mobile_garrison_carries_its_riders_along_the_rails`.
+`InitialRoster` (a template and a count, default one) fills the garrison with riders
+on its owner's team as it enters the world. Its only stock user, TrainCar04, lists
+none. Tunnel entries count for the
 [War School advice](OBJECTS.md#war-school-advice).
 
 ## Healing: Ambulance, AutoHealBehavior and heal pads

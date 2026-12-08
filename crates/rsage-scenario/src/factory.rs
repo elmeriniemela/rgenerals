@@ -2310,7 +2310,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 45] = [
+                const PORTED: [&str; 47] = [
                     "ShouldDrawPips",
                     "PayloadTemplateName",
                     "KeepContainerVelocityOnExit",
@@ -2356,6 +2356,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "ScuttleStatus",
                     "ImmuneToClearBuildingAttacks",
                     "IsEnclosingContainer",
+                    "MobileGarrison",
+                    "InitialRoster",
                 ];
                 ModuleData::Transport {
                     tag,
@@ -2415,6 +2417,19 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             immune_to_clear: boolean(fields, "ImmuneToClearBuildingAttacks", false),
                             enclosing: boolean(fields, "IsEnclosingContainer", true),
                             stations: vec![],
+                            mobile: boolean(fields, "MobileGarrison", false),
+                            // parseInitialRoster: a template name and a count.
+                            roster: match last(fields, "InitialRoster") {
+                                Some(Value::Tokens(t) | Value::Strings(t)) => {
+                                    t.first().map(|name| {
+                                        (
+                                            name.clone(),
+                                            t.get(1).and_then(|c| c.parse().ok()).unwrap_or(1),
+                                        )
+                                    })
+                                }
+                                _ => None,
+                            },
                         }),
                         internet_hack: m.module.name == "InternetHackContain",
                         rider_change: (1..=8)

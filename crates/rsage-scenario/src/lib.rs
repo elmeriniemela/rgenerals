@@ -606,6 +606,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 {
                     wanted.push(unit.clone());
                 }
+                // A GarrisonContain creates its InitialRoster.
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
+                    && let Some((unit, _)) = data.garrison.as_ref().and_then(|g| g.roster.as_ref())
+                    && store.contains(unit)
+                {
+                    wanted.push(unit.clone());
+                }
                 // An OverlordContain creates its PayloadTemplateNames.
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
                     && let Some(overlord) = &data.overlord
