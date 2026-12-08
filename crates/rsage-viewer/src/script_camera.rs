@@ -1129,6 +1129,7 @@ mod tests {
                             airborne_targeting_height: locomotor::never_airborne(),
                             air: None,
                             thrust: None,
+                            ground_hover: None,
                             wheels: None,
                             treads: false,
                             tread_pivot: None,

@@ -4915,7 +4915,7 @@ impl World {
         let d = locomotor.definition();
         let appearance = if d.thrust.is_some() {
             Appearance::Thrust
-        } else if d.air.is_some() {
+        } else if d.air.is_some() || d.ground_hover.is_some() {
             Appearance::HoverOrWings
         } else if d.treads {
             Appearance::Treads

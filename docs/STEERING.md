@@ -10,8 +10,8 @@ review recommended. Combat definitions now load from the original modules
 GLA batches are done (`26b58c5` to `37fbb38`). A fresh `rsage --json sim factory` on
 a clean export of HEAD gives:
 
-- All **2,115 templates** construct. Definition failures fell from **37 to 4**:
-  `FireWallSegment*` (InchForwardLocomotor) and `WaveGuide*` (WaterWaveLocomotor).
+- All **2,115 templates** construct. Definition failures fell from **37 to 2**:
+  `WaveGuide*` (WaterWaveLocomotor; no stock map places it).
 - Of 158 module types, 134 are ported, 23 are stubs and 1 is mixed (`OCLUpdate`).
   The last review counted 169 types. The instance total is the same (25,672), so
   the instance counts compare directly.

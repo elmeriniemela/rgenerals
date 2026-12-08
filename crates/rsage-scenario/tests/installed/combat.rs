@@ -1824,3 +1824,28 @@ fn overlord_alternates_its_barrels() {
         "allowed_boundaries": [],
     }));
 }
+
+/// The Dragon Tank's Fire Wall: each DragonTankFireWallWeapon flame detonates
+/// OCL_FireWallSegment, a burning segment on the InchForwardLocomotor (HOVER with
+/// NO_Z_MOTIVE_FORCE, moveTowardsPositionHover at its MinSpeed) that WanderAIUpdate
+/// keeps creeping and DeletionUpdate removes after 4 seconds.
+#[test]
+fn dragon_tank_lays_a_creeping_fire_wall() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaTankDragon", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_weapon_at_location", "slot": 1, "position": [1100.0, 1000.0, 40.0], "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 9, "see": "A fire wall segment burns where a flame landed", "unit": "FireWallSegment", "state": "AI_MOVE_TO", "near": [1172, 989], "within": 1},
+            {"tick": 100, "object": 1, "see": "The Dragon keeps spraying the wall", "state": "AI_ATTACK_POSITION", "slot": 1},
+            {"tick": 300, "object": 9, "see": "The segment burned out after its lifetime", "removed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}

@@ -96,6 +96,15 @@ No additional RNG draws occur. Stock dozer integration covers routing, stop and 
 Construction, repair/mine tasks, crushing collisions and vehicle groups remain outside
 this slice; suspension is client presentation ([MODELS](MODELS.md#static-dozer)).
 
+## Ground HOVER (fire wall segments)
+
+`InchForwardLocomotor` (HOVER, Surfaces GROUND RUBBLE, NO_Z_MOTIVE_FORCE, MinSpeed 25)
+moves the Dragon Tank's FireWallSegment objects. `moveTowardsPositionHover` runs
+`moveTowardsPositionOther` without lift, and its slowdown drops to MinSpeed rather
+than to zero, so WanderAIUpdate's short random moves keep the burning segment creeping
+until DeletionUpdate removes it (`combat::dragon_tank_lays_a_creeping_fire_wall`).
+The OVER_WATER model condition is not ported (the locomotor cannot cross water).
+
 ## Airborne HOVER (Chinook)
 
 `ChinookLocomotor` (HOVER, Surfaces AIR, ZAxisBehavior SURFACE_RELATIVE_HEIGHT,

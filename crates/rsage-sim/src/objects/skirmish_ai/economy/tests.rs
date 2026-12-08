@@ -170,6 +170,7 @@ fn world() -> World {
             extra_2d_friction: 0.0,
             air: None,
             thrust: None,
+            ground_hover: None,
             sway: Default::default(),
             works_when_dead: false,
             slide_into_place: 0.0,

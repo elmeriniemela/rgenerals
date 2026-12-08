@@ -99,6 +99,11 @@ pub struct Definition {
     /// THRUST appearance (missiles): `moveTowardsPositionThrust`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thrust: Option<Thrust>,
+    /// HOVER appearance with NO_Z_MOTIVE_FORCE on the ground (the Dragon Tank's
+    /// InchForwardLocomotor): `moveTowardsPositionHover` with this MinSpeed and no
+    /// lift.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_hover: Option<f32>,
     /// The client-only chassis and body motion of `Drawable::calcPhysicsXform`.
     #[serde(default)]
     pub sway: Sway,
@@ -570,13 +575,16 @@ impl Locomotor {
     pub fn set_max_speed(&mut self, speed: f32) {
         self.max_speed_cap = speed;
     }
-    /// `getMinSpeed` (WINGS MinSpeed; zero for the other ported air/ground sets).
+    /// `getMinSpeed` (WINGS or ground HOVER MinSpeed; zero for the other ported
+    /// air/ground sets).
     pub fn min_speed(&self) -> f32 {
         self.definition
             .air
             .as_ref()
             .and_then(|a| a.wings.as_ref())
-            .map_or(0.0, |w| w.min_speed)
+            .map(|w| w.min_speed)
+            .or(self.definition.ground_hover)
+            .unwrap_or(0.0)
     }
     /// `getMaxLift` for a takeoff/landing state.
     pub fn max_lift(&self, damaged: bool) -> f32 {
@@ -755,7 +763,7 @@ impl Locomotor {
                 desired_speed,
                 ..input
             };
-            angle = if self.definition.air.is_some() {
+            angle = if self.definition.air.is_some() || self.definition.ground_hover.is_some() {
                 self.move_hover(now, position, angle, physics, input)
             } else if self.definition.treads {
                 self.move_treads(now, &mut position, angle, physics, input)

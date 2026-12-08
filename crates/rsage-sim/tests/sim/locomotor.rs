@@ -28,6 +28,7 @@ fn definition(width: f32) -> Definition {
         airborne_targeting_height: rsage_sim::locomotor::never_airborne(),
         air: None,
         thrust: None,
+        ground_hover: None,
         sway: Default::default(),
     }
 }

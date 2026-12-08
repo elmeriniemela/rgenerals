@@ -2168,10 +2168,14 @@ impl Store {
             && appearance == "THRUST"
             && behavior_z == "NO_Z_MOTIVE_FORCE"
             && field("Lift").is_none();
+        // A ground HOVER without Z motive force (InchForwardLocomotor) moves as
+        // OTHER, keeping its MinSpeed.
+        let ground_hover =
+            ground_surfaces && appearance == "HOVER" && behavior_z == "NO_Z_MOTIVE_FORCE";
         let nonzero = |t: &str| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0));
-        if !(ground_mover || hover || thrust)
+        if !(ground_mover || hover || thrust || ground_hover)
             || thing.is_kind_of("IMMOBILE")
-            || (nonzero("MinSpeed") && !thrust && !wings)
+            || (nonzero("MinSpeed") && !thrust && !wings && !ground_hover)
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
@@ -2296,6 +2300,7 @@ impl Store {
                     max_wobble: scalar("ThrustMaxWobble", d.max_wobble)?,
                 }
             },
+            ground_hover: ground_hover.then(|| scalar("MinSpeed", 0.0)).transpose()?,
             thrust: if thrust {
                 // LocomotorTemplate::validate heals a THRUST MinSpeed of zero to 0.01.
                 let min_speed = scalar("MinSpeed", 0.0)?;
