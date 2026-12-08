@@ -53,6 +53,11 @@ impl LookAt {
             self.scroll = Some(scroll);
         }
     }
+    /// `LookAtTranslator::resetModes`: no scroll or rotation in progress.
+    pub fn reset_modes(&mut self) {
+        self.scroll = None;
+        self.rotating = false;
+    }
     /// `stopScrolling`.
     pub fn stop(&mut self) {
         self.scroll = None;

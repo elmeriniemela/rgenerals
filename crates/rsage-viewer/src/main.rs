@@ -95,6 +95,10 @@ struct App<'a> {
     /// LookAtTranslator's scrolling and middle button rotation.
     look_at: look_at::LookAt,
     mode: input::Mode,
+    /// `InGameUI::getInputEnabled` last UI frame, for doDisableInput's edge.
+    input_was_disabled: bool,
+    /// `Mouse::setVisibility(false)` is in effect.
+    cursor_hidden: bool,
     generals: bool,
     options: Option<scene::Options>,
     /// The applied mouse mode check boxes (`TheGlobalData`'s options).
@@ -1575,6 +1579,25 @@ impl ApplicationHandler for App<'_> {
                     self.terrain.camera.shaker_angles =
                         self.script_camera.shakers.step([eye[0], eye[2], eye[1]]);
                     self.ui_frame += 1;
+                    // ScriptActions::doDisableInput (DISABLE_INPUT, victory, defeat):
+                    // deselectAllDrawables, clearAttackMoveToMode, setWaypointMode(FALSE)
+                    // and LookAtTranslator::resetModes.
+                    let disabled = self.input_disabled();
+                    if disabled && !self.input_was_disabled {
+                        if self
+                            .player
+                            .local
+                            .is_some_and(|p| !self.player.world.core().selection(p).is_empty())
+                        {
+                            self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+                        }
+                        if self.mode == input::Mode::AttackMove {
+                            self.mode = input::Mode::Normal;
+                        }
+                        self.terrain.waypoint_mode = false;
+                        self.look_at.reset_modes();
+                    }
+                    self.input_was_disabled = disabled;
                     // ControlBar::update's getStarImage, after the rank and point
                     // notices; a rise plays the ControlBarArrow pointing at the button.
                     let core = self.player.world.core();
@@ -1714,6 +1737,16 @@ impl ApplicationHandler for App<'_> {
                     && !self.backdrop
                 {
                     self.cursors.set(window, cursor_name);
+                }
+                // Mouse::setVisibility: doDisableInput hides the cursor until
+                // doEnableInput (the viewer's own menus and the shell keep it).
+                let hidden =
+                    !self.backdrop && self.input_disabled() && self.options.is_none() && !self.quit;
+                if let Some(window) = &self.window
+                    && hidden != self.cursor_hidden
+                {
+                    self.cursor_hidden = hidden;
+                    window.set_cursor_visible(!hidden);
                 }
                 self.laps.lap("cursor");
                 self.last = now;
@@ -3203,6 +3236,8 @@ impl<'a> Host<'a> {
             dragging: [false; 3],
             look_at: look_at::LookAt::default(),
             mode: input::Mode::Normal,
+            input_was_disabled: false,
+            cursor_hidden: false,
             generals: false,
             options: None,
             controls: self.controls,
@@ -3284,6 +3319,10 @@ impl<'a> Host<'a> {
         let Some(app) = self.app.take() else {
             return Ok(());
         };
+        // The shell shows the cursor a disabled game's input hid.
+        for window in [&app.window, &self.window].into_iter().flatten() {
+            window.set_cursor_visible(true);
+        }
         self.open_shell()?;
         let shell = self.shell.as_mut().unwrap();
         let mut result = shell::game_result(&app.player, &shell.factions);

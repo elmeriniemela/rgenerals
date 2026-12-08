@@ -729,8 +729,10 @@ The stock maps' other script calls:
   indicator color, which the radar and the flashes use; the model's house color does
   not change yet.
 - **DISABLE_INPUT and ENABLE_INPUT** set the same input flag as the game's end:
-  mouse commands and keys other than Escape are ignored. The deselection and hidden
-  cursor of `doDisableInput` are not ported.
+  mouse commands and keys other than Escape are ignored. As `doDisableInput` does,
+  the viewer then deselects the local player's units, leaves attack-move and
+  waypoint modes, stops scrolling and rotating, and hides the cursor until
+  ENABLE_INPUT (its own menus and the shell show it).
 - **COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE and COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT** set
   `GameLogic::setControlBarOverride` for the template's command set: the button's
   first slot is emptied, or a button is placed in slot 1-18. Every reader of the
