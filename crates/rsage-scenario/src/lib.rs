@@ -825,6 +825,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 );
             }
             for m in &mut template.modules {
+                // BridgeBehavior's BridgeDieFX/OCL bones, from the dead (RUBBLE) model.
+                if let rsage_sim::objects::ModuleData::Bridge { data, .. } = &mut m.data {
+                    for effect in data.die_fx.iter_mut().chain(data.die_ocl.iter_mut()) {
+                        if !effect.bone.is_empty() && effect.bone != "ParentObject" {
+                            effect.offset =
+                                store.state_bone(vfs, &template.name, "RUBBLE", &effect.bone)?;
+                        }
+                    }
+                }
                 if let rsage_sim::objects::ModuleData::Parachute { data, .. } = &mut m.data {
                     data.cog = store
                         .pristine_bone(vfs, &template.name, "para_cog")?

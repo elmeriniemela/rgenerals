@@ -2694,6 +2694,40 @@ impl Store {
             _ => [height, height * 0.5],
         })
     }
+    /// One pristine bone position of a condition state's model (`findBestInfo` of
+    /// exactly that state), else the default model's.
+    pub fn state_bone(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        state: &str,
+        bone: &str,
+    ) -> Result<Option<[f32; 3]>> {
+        let thing = self.thing(name)?;
+        let model = thing.draws.iter().find_map(|m| {
+            m.module
+                .fields
+                .iter()
+                .find_map(|e| match (&e.token[..], &e.value) {
+                    ("ConditionState", Value::Block { args, fields })
+                        if args.len() == 1 && args[0].eq_ignore_ascii_case(state) =>
+                    {
+                        fields.iter().find_map(|f| match (&f.token[..], &f.value) {
+                            ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+        });
+        let Some(model) = model.map_or_else(|| self.default_model(name), |m| Ok(Some(m)))? else {
+            return Ok(None);
+        };
+        let path = format!("art/w3d/{}.w3d", model.to_ascii_lowercase());
+        let bones = rsage_assets::w3d::pristine_bones(vfs, &path).unwrap_or_default();
+        let bone = bone.to_ascii_lowercase();
+        Ok(bones.into_iter().find(|(b, _)| *b == bone).map(|(_, p)| p))
+    }
     /// The model of the default (or NONE) condition state, if any.
     fn default_model(&self, name: &str) -> Result<Option<String>> {
         let thing = self.thing(name)?;
@@ -4190,6 +4224,26 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
 mod tests {
     use super::*;
     use rsage_assets::profile;
+    /// Local integration: BridgeBehavior's die effects look up their bones in the
+    /// dead bridge's RUBBLE model. The Tsing Ma bridge's CMTsingMa_a has
+    /// EXPLOSION01 but no EXPLOSION02, which then plays at the object's position.
+    #[test]
+    fn tsing_ma_rubble_model_holds_its_die_effect_bones() {
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let store = Store::new(vfs).unwrap();
+        let bone = |name: &str| {
+            store
+                .state_bone(vfs, "TsingMaLandmarkBridge", "RUBBLE", name)
+                .unwrap()
+        };
+        assert!(bone("Explosion01").is_some());
+        assert!(bone("Splash01").is_some());
+        assert_eq!(bone("Explosion02"), None);
+    }
     #[test]
     fn named_templates_share_cached_data_and_reject_unknown_blocks() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(

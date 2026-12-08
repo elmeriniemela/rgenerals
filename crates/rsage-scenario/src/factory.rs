@@ -467,6 +467,7 @@ fn bridge_behavior(
                             value("Delay")?.parse().ok()?,
                         ),
                         bone: value("Bone").unwrap_or_default().to_owned(),
+                        offset: None,
                     })
                 }
                 _ => None,

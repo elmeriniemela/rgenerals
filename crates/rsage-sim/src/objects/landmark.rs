@@ -33,6 +33,10 @@ pub struct Timed {
     pub delay: u32,
     #[serde(default)]
     pub bone: String,
+    /// The bone's pristine position in the RUBBLE state's model (the bridge is
+    /// rubble when it dies), when the model has it.
+    #[serde(default)]
+    pub offset: Option<[f32; 3]>,
 }
 
 /// BridgeBehavior's `m_towerID` and `m_deathFrame`.
@@ -489,7 +493,7 @@ impl World {
         };
         let elapsed = self.tick.wrapping_sub(death_frame);
         for fx in data.die_fx.iter().filter(|f| f.delay == elapsed) {
-            let at = self.die_effect_position(id, position, &fx.bone, data.effects_height);
+            let at = self.die_effect_position(id, position, fx, data.effects_height);
             self.effects.push(Effect {
                 object: None,
                 fx: fx.name.clone(),
@@ -503,7 +507,7 @@ impl World {
             if ocl.bone == "ParentObject" {
                 self.create_ocl(&ocl.name, id);
             } else {
-                let at = self.die_effect_position(id, position, &ocl.bone, data.effects_height);
+                let at = self.die_effect_position(id, position, ocl, data.effects_height);
                 self.create_ocl_at(&ocl.name, id, at, at, 0.0);
             }
         }
@@ -513,12 +517,22 @@ impl World {
         &mut self,
         id: u32,
         position: [f32; 3],
-        bone: &str,
+        effect: &Timed,
         height: f32,
     ) -> [f32; 3] {
-        if !bone.is_empty() {
-            self.boundary(id, "bridge: BridgeDie bone positions not ported");
-            return position;
+        // getSingleLogicalBonePosition: the bone in the world, else the object's
+        // position.
+        if !effect.bone.is_empty() {
+            let Some(offset) = effect.offset else {
+                return position;
+            };
+            let transform = self.object_transform(id).unwrap_or_else(|| {
+                let angle = self.object(id).map_or(0.0, |o| o.angle);
+                crate::matrix::Matrix::from_yaw(position, angle)
+            });
+            let v = transform.rotate_vector(offset);
+            let t = transform.translation();
+            return std::array::from_fn(|k| t[k] + v[k]);
         }
         let Some(k) = self.bridge_at(position) else {
             return position;

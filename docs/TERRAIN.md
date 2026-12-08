@@ -626,9 +626,12 @@ GenericBridge objects for road bridges (immortal, with towers compiled out, so t
 change no stock play); bridge repair and its scaffolds (`BridgeScaffoldBehavior`,
 `createScaffolding`), unreachable in Zero Hour because
 `ActionManager::canRepairObject` refuses bridges and towers; the Roads.ini damage and
-repair transition sounds, FX and OCLs (no stock landmark entry has any); BridgeDie
-bone positions (only the campaign's Tsing Ma bridge uses them; they play at the
-bridge's position); and tread tracks on decks.
+repair transition sounds, FX and OCLs (no stock landmark entry has any); and tread
+tracks on decks. A BridgeDieFX or BridgeDieOCL with a Bone plays at that bone of the
+dead bridge's RUBBLE model, placed by the bridge's transform
+(`getSingleLogicalBonePosition`), or at the bridge's position when the model lacks it
+(the Tsing Ma bridge's EXPLOSION02; local integration
+`templates::tests::tsing_ma_rubble_model_holds_its_die_effect_bones`).
 
 An attack on a span (European, Tsing Ma and Asian flood bridges are attackable) uses
 `TerrainLogic::getBridgeAttackPoints`, a point half the deck's width in from each end:
