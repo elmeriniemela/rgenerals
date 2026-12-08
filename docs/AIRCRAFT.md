@@ -34,8 +34,8 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 
 `aircraft::comanche_attack` covers both weapons;
 `aircraft::raptor_steers_at_its_victim_between_missiles` lands all four Raptor missiles
-on a Crusader off the takeoff line. Not ported: the launcher's pitch and bank in the
-missile launch transform, and contact weapons. An aircraft inside its weapon's
+on a Crusader off the takeoff line; a missile launches through the launcher's whole
+transform, its pitch and bank included. Not ported: contact weapons. An aircraft inside its weapon's
 minimum range retreats to the far side of the victim at the mean of both ranges plus
 both radii, clipped one cell inside the map (`computeApproachTarget`,
 `clipToTerrainExtent`); `aircraft::raptor_too_close_to_its_target_flies_past_before_firing`

@@ -305,15 +305,12 @@ impl World {
                 .filter(|&t| self.object(t).is_some());
             self.new_projectile_fired(index, slot, stream, pid, victim, aim.unwrap_or(destination));
         }
-        // Weapon::positionProjectileForLaunch.
-        // A firing transport passenger is out of the partition: its stored yaw.
-        let yaw = self
-            .partition
-            .as_ref()
-            .unwrap()
-            .entry(id)
-            .map_or(self.objects[index].as_ref().unwrap().angle, |e| e.angle);
-        let object = Matrix::from_yaw(position, yaw);
+        // Weapon::positionProjectileForLaunch from the launcher's whole transform
+        // (a jet's pitch and bank too). A firing transport passenger is out of the
+        // partition: its stored yaw.
+        let object = self.object_transform(id).unwrap_or_else(|| {
+            Matrix::from_yaw(position, self.objects[index].as_ref().unwrap().angle)
+        });
         // calcProjectileLaunchPosition: a rider in an enclosing container launches
         // from its own transform, not its launch bone.
         let enclosed = self.objects[index]
