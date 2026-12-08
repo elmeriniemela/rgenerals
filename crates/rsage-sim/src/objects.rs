@@ -2074,6 +2074,10 @@ pub struct Object {
     barrel: [(u32, u32); 3],
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
+    /// OBJECT_STATUS_MASKED (`maskObject`): a rebuilding GLA hole, neither selectable
+    /// nor a valid target.
+    #[serde(default)]
+    masked: bool,
     /// StickyBombUpdate `m_dieFrame` (its LifetimeUpdate's, 0 for a remote charge) and
     /// the frame `initStickyBomb` ran (where the over-unit icon starts).
     sticky_frames: (u32, u32),
@@ -4320,6 +4324,7 @@ impl World {
             special_objects: BTreeMap::new(),
             ability_laser: None,
             sticky_target: None,
+            masked: false,
             sticky_frames: (0, 0),
             para_rates,
             // BattlePlanUpdate's constructor: "lock it just till the weapon is empty or
@@ -6750,6 +6755,7 @@ impl World {
                 orientation: 0.0,
                 victim_immobile: false,
                 turn_in_place: self.turns_in_place(id),
+                cannot_attack: false,
             });
         };
         let mut victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
@@ -6787,6 +6793,7 @@ impl World {
                 .map_or(o.angle, |e| e.angle),
             victim_immobile: self.templates[v.template].is_kind_of("IMMOBILE"),
             turn_in_place: self.turns_in_place(id),
+            cannot_attack: v.masked,
         })
     }
     /// `m_canTurnInPlace`: the current locomotor's `getMinSpeed() == 0`.
@@ -6872,7 +6879,9 @@ impl World {
         let bonus = self.weapon_bonus(source, self.weapon_bonus_flags(source_index));
         Some(crate::turret::Inputs {
             relative_angle: angle,
-            victim_alive: target.actor.health > 0.0,
+            // TurretAI's aim also fails when getAbleToAttackSpecificObject is not
+            // possible: a masked victim.
+            victim_alive: target.actor.health > 0.0 && !target.masked,
             in_range: self.query(id, victim)?.within_range,
             preventing_aim: target.aim.preventing_aim,
             weapon_ready: self.tick >= Self::ready_at(source) && !Self::packed(source),
@@ -8938,6 +8947,8 @@ impl World {
         if !handled && stubbed {
             self.boundary(id, "death: an unported die module may handle this death");
         }
+        // A lost reconstruction sends its attackers back to the hole.
+        self.reconstruction_died(id);
         // The end of onDie: Team::notifyTeamOfObjectDeath.
         if let Some(team) = self.objects[index].as_ref().and_then(|o| o.team_instance) {
             self.team_unit_died(team);

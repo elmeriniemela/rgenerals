@@ -1263,6 +1263,9 @@ pub struct AttackTarget {
     /// AIAttackAimAtTargetState::m_canTurnInPlace: the current locomotor's MinSpeed
     /// is zero (a jet's WINGS cannot turn in place).
     pub turn_in_place: bool,
+    /// cannotPossiblyAttackObject for the ported cases: the victim is
+    /// OBJECT_STATUS_MASKED (getAbleToAttackSpecificObject is not possible).
+    pub cannot_attack: bool,
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.

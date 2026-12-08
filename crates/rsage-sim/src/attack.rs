@@ -230,8 +230,8 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             // wantToSquishTarget needs a turret weapon.
             WANT_TO_SQUISH => false,
             // cannotPossiblyAttackObject: a living enemy is ATTACKRESULT_POSSIBLE for
-            // the ported unit/weapon subset.
-            CANNOT_ATTACK => false,
+            // the ported unit/weapon subset unless it is masked.
+            CANNOT_ATTACK => m.target.cannot_attack,
             _ => false,
         }
     }

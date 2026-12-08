@@ -228,8 +228,14 @@ it was under construction, neutral or its player is dead (`isPlayerActive`). `Re
 `WorkerRespawnDelay`, then makes an unselectable Worker that rebuilds the structure for free, skipping
 the location and `canMakeUnit` checks. A dead Worker or site starts the wait again; a finished
 structure removes the hole and the Worker, and a one-shot spawner on it does not spawn again. The
-skirmish AI's build list follows the hole to the rebuilt structure. Not ported: masking the hole,
-transferring attackers and bombs, and the hole's geometry.
+skirmish AI's build list follows the hole to the rebuilt structure. When the Worker starts (or
+resumes) the structure, the hole's attackers and sticky bombs move to it, it takes the hole as
+producer, and the hole is masked (`maskObject`): unselectable and no valid target, so an attack
+ordered onto it approaches and then fails at range (`cannotPossiblyAttackObject`, TurretAI's
+check; `base::rebuilding_hole_cannot_be_attacked`). A structure lost while still rebuilding
+(OBJECT_STATUS_RECONSTRUCTING) unmasks its hole, becomes its spawner and hands its attackers
+back; a lost Worker unmasks it too. The hole's `setGeometryInfo` copy is not kept: every stock
+hole template already has its structure's geometry.
 
 Upgrade-gated `FireWeaponWhenDeadBehavior`s fire only when active and no conflicting upgrade is
 complete, so a Bomb Truck's default bomb detonates without its upgrades.

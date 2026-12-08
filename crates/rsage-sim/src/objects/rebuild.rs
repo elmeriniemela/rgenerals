@@ -23,7 +23,7 @@ impl World {
     pub fn selectable(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| {
             self.templates[o.template].is_kind_of("ALWAYS_SELECTABLE")
-                || (o.selectable && !o.unselectable && !Self::effectively_dead(o))
+                || (o.selectable && !o.unselectable && !o.masked && !Self::effectively_dead(o))
         })
     }
     /// `Object::setSelectable`.
@@ -74,6 +74,46 @@ impl World {
         // TransferAttackers (default Yes): attackers of the structure attack the hole.
         self.transfer_attack(id, hole_id);
     }
+    /// transferAttack from the hole to the reconstruction, setProducer(hole),
+    /// maskObject(TRUE) and transferBombs.
+    fn mask_hole_for(&mut self, hole: u32, site: u32) {
+        self.transfer_attack(hole, site);
+        if let Some(i) = self.index(site) {
+            self.objects[i].as_mut().unwrap().producer = hole;
+        }
+        if let Some(i) = self.index(hole) {
+            self.objects[i].as_mut().unwrap().masked = true;
+        }
+        // transferBombs: the hole's sticky bombs (KINDOF_MINE) stick to the site.
+        for k in 0..self.objects.len() {
+            let Some(o) = self.objects[k].as_ref() else {
+                continue;
+            };
+            if o.sticky_target == Some(hole) && self.templates[o.template].is_kind_of("MINE") {
+                self.objects[k].as_mut().unwrap().sticky_target = Some(site);
+            }
+        }
+    }
+    /// Object::onDie of an OBJECT_STATUS_RECONSTRUCTING structure (a hole's site still
+    /// under construction): its hole restarts (startRebuildProcess with the site as
+    /// spawner) and takes its attackers back.
+    pub(super) fn reconstruction_died(&mut self, id: u32) {
+        if !self.under_construction_site(id) {
+            return;
+        }
+        let Some(h) = self.objects.iter().position(|o| {
+            o.as_ref()
+                .and_then(|o| o.hole.as_ref())
+                .is_some_and(|h| h.reconstructing == id)
+        }) else {
+            return;
+        };
+        let o = self.objects[h].as_mut().unwrap();
+        let hole = o.actor.id;
+        o.masked = false;
+        o.hole.as_mut().unwrap().spawner = id;
+        self.transfer_attack(id, hole);
+    }
     /// `RebuildHoleBehavior::getSpawnerID`: the hole that replaced this dead structure.
     pub(super) fn hole_of_spawner(&self, spawner: u32) -> Option<u32> {
         self.objects()
@@ -104,10 +144,12 @@ impl World {
         let Some(mut hole) = o.hole.clone() else {
             return SLEEP_NONE;
         };
-        // newWorkerRespawnProcess: a dead worker or structure starts the wait again.
+        // newWorkerRespawnProcess: a dead worker or structure starts the wait again
+        // and unmasks the hole.
         if hole.worker != 0 && self.object(hole.worker).is_none() {
             hole.worker = 0;
             hole.wait = delay;
+            self.objects[index].as_mut().unwrap().masked = false;
         }
         if hole.reconstructing != 0 && self.object(hole.reconstructing).is_none() {
             if hole.worker != 0 {
@@ -116,11 +158,12 @@ impl World {
             hole.worker = 0;
             hole.wait = delay;
             hole.reconstructing = 0;
+            self.objects[index].as_mut().unwrap().masked = false;
         }
         if hole.worker == 0 && hole.wait > 0 {
             hole.wait -= 1;
             if hole.wait == 0 {
-                self.spawn_hole_worker(&mut hole, &worker_name, player, position, angle, team);
+                self.spawn_hole_worker(id, &mut hole, &worker_name, player, position, angle, team);
             }
         }
         if health < maximum {
@@ -136,8 +179,13 @@ impl World {
         self.objects[index].as_mut().unwrap().hole = Some(hole);
         SLEEP_NONE
     }
+    /// The hole's newWorkerRespawnProcess spawn: the worker builds (or resumes) the
+    /// structure; attackers and sticky bombs move from the hole to it, which takes the
+    /// hole as its producer, and the hole is masked.
+    #[allow(clippy::too_many_arguments)]
     fn spawn_hole_worker(
         &mut self,
+        hole_id: u32,
         hole: &mut Hole,
         worker: &str,
         player: u32,
@@ -155,6 +203,7 @@ impl World {
         o.unselectable = true;
         if hole.reconstructing != 0 {
             self.resume_construction(id, hole.reconstructing, CommandSource::Ai);
+            self.mask_hole_for(hole_id, hole.reconstructing);
             return;
         }
         let Some(rebuild) = hole.rebuild.clone() else {
@@ -164,6 +213,7 @@ impl World {
             return;
         };
         hole.reconstructing = site;
+        self.mask_hole_for(hole_id, site);
         let index = self.index(site).unwrap();
         let o = self.objects[index].as_mut().unwrap();
         o.team_instance = team;

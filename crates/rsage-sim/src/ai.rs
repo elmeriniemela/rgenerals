@@ -1069,6 +1069,7 @@ fn gone_target(id: u32, victim: u32) -> motion::AttackTarget {
         orientation: 0.0,
         victim_immobile: false,
         turn_in_place: true,
+        cannot_attack: false,
     }
 }
 

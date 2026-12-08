@@ -106,8 +106,10 @@ impl World {
             || Self::effectively_dead(victim)
             // isDestroyed.
             || self.pending_destroy.contains(&victim.actor.id)
-            // OBJECT_STATUS_MASKED: a mine with no virtual mines left.
+            // OBJECT_STATUS_MASKED: a mine with no virtual mines left, a rebuilding
+            // hole.
             || victim.mine.as_ref().is_some_and(|m| m.masked)
+            || victim.masked
             || victim_template.is_kind_of("UNATTACKABLE")
             // MinefieldBehavior's OBJECT_STATUS_NO_ATTACK_FROM_AI.
             || (command == CommandSource::Ai && self.mine_data_of(victim).is_some())

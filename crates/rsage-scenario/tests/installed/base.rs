@@ -189,6 +189,36 @@ fn rebuild_hole() {
     }));
 }
 
+/// While its Worker rebuilds, a GLA hole is masked (`maskObject`): a Crusader ordered
+/// to attack it cannot, and the hole keeps healing untouched until the Barracks
+/// stands again.
+#[test]
+fn rebuilding_hole_cannot_be_attacked() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1300.0, 900.0, 40.0]],
+            [2, 1, "GLAVehicleBombTruck", [1280.0, 940.0, 40.0]],
+            [3, 1, "GLAVehicleBombTruck", [1260.0, 980.0, 40.0]],
+            [4, 2, "GLABarracks", [1400.0, 1000.0, 40.0]],
+            [5, 1, "AmericaTankCrusader", [1150.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [6, 1, {"type": "do_attack_object", "target": 4}],
+            [1000, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1001, 1, {"type": "do_attack_object", "target": 6}],
+        ],
+        "expect": [
+            {"tick": 999, "object": 68, "see": "The Worker is rebuilding the Barracks over the hole", "unit": "GLABarracks", "construction": 50.66676},
+            {"tick": 1020, "object": 5, "see": "Ordered onto the hole, the Crusader closes in", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 1300, "object": 5, "see": "but at range it cannot attack the masked hole", "shots": 0, "state": "AI_IDLE"},
+            {"tick": 1600, "object": 68, "see": "The Barracks stands again", "unit": "GLABarracks", "health": 1000.0},
+            {"tick": 1600, "object": 6, "see": "and the hole is gone", "removed": true},
+        ],
+    }));
+}
+
 /// A Strategy Center researches Composite Armor: the existing Crusader and one produced
 /// later gain 200 maximum health.
 #[test]
