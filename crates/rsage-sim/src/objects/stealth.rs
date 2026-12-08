@@ -165,7 +165,9 @@ impl World {
         o.disguise = Some(template);
         o.disguise_player = Some(owner);
         o.disguise_enabled = true;
+        let player = o.actor.player;
         self.enable_stealth(index);
+        self.academy_disguised(player);
     }
     /// `disguiseAsObject(NULL)` from markAsDetected: the disguise and its stealth end
     /// (the reveal transition is presentation).

@@ -7,8 +7,8 @@ use super::*;
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
 /// The logic's AcademyStats of one player. Never-recorded original members (guard
-/// use, mines, recovered vehicles) and the other factions' (tunnels, salvage,
-/// disguises, firestorms) are not kept; their tips read them as zero.
+/// use, recovered vehicles) are not kept, nor the mine counts, which only the dead
+/// mine tip reads; their tips read them as zero.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AcademyStats {
@@ -42,6 +42,13 @@ pub struct AcademyStats {
     pub last_income_frame: u32,
     pub max_frames_between_income: u32,
     pub disguisable_vehicles_built: u32,
+    pub had_tunnel_network: bool,
+    pub units_entered_tunnel_network: u32,
+    pub salvage_collected: u32,
+    pub vehicles_disguised: u32,
+    pub firestorms_created: u32,
+    /// The neutral player's (MAP_PLAYER_BASE) count of vehicles any player sniped.
+    pub vehicles_sniped: u32,
 }
 
 /// `AcademyStats::init`'s fallback supply center cost: `findDozerCommandSet` writes
@@ -134,7 +141,9 @@ impl World {
             kind("FS_ADVANCED_TECH"),
             kind("DISGUISER"),
         );
+        let tunnel = Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some());
         let a = self.academy_mut(player);
+        a.had_tunnel_network |= tunnel;
         a.supply_centers_built += u32::from(supply);
         a.peons_built += u32::from(dozer);
         if military {
@@ -200,6 +209,27 @@ impl World {
     }
     pub(super) fn academy_cleared_garrison(&mut self, player: u32) {
         self.academy_mut(player).cleared_garrisoned_buildings += 1;
+    }
+    /// TunnelContain::onContaining, for the rider's player.
+    pub(super) fn academy_entered_tunnel(&mut self, player: u32) {
+        self.academy_mut(player).units_entered_tunnel_network += 1;
+    }
+    /// SalvageCrateCollide::executeCrateBehavior, whatever it granted.
+    pub(super) fn academy_salvage(&mut self, player: u32) {
+        self.academy_mut(player).salvage_collected += 1;
+    }
+    /// StealthUpdate::changeVisualDisguise to a disguise.
+    pub(super) fn academy_disguised(&mut self, player: u32) {
+        self.academy_mut(player).vehicles_disguised += 1;
+    }
+    /// FirestormDynamicGeometryInfoUpdate's first effects, for the firestorm's player.
+    pub(super) fn academy_firestorm(&mut self, player: u32) {
+        self.academy_mut(player).firestorms_created += 1;
+    }
+    /// ActiveBody's KILL_PILOT on a vehicle: recorded for the neutral player whoever
+    /// sniped it.
+    pub(super) fn academy_vehicle_sniped(&mut self) {
+        self.academy_mut(MAP_PLAYER_BASE).vehicles_sniped += 1;
     }
     pub(super) fn academy_battle_plan(&mut self, player: u32) {
         self.academy_mut(player).chose_strategy = true;

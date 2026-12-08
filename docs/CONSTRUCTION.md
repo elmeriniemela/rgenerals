@@ -19,7 +19,7 @@ the footprint radius plus twice `SupplyBuildBorder` is tested, against its footp
 border. A finished structure runs `SupplyCenterCreate::onBuildComplete` (the center joins the supply
 managers; its dock exists from site creation), its other create modules, its upgrade modules and
 `onStructureConstructionComplete` (script notification, power, AI callback and
-[score](OBJECTS.md#score)); academy stats are not ported and a producer's queue exists
+[score](OBJECTS.md#score), [academy stats](OBJECTS.md#war-school-advice)); a producer's queue exists
 from creation. Barracks,
 supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and `base::base_expansion`.
 

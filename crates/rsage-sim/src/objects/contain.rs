@@ -1074,6 +1074,10 @@ impl World {
             self.academy_garrisoned(owner);
             self.recalc_garrison_owner(ci);
         }
+        if self.transport_data(ci).is_some_and(|d| d.tunnel.is_some()) {
+            let player = self.objects[ri].as_ref().unwrap().actor.player;
+            self.academy_entered_tunnel(player);
+        }
         self.overlord_on_containing(ci, ri);
         // HelixContain::onContaining: passengers fire with the GARRISONED bonus.
         if self.transport_data(ci).is_some_and(|d| d.helix) {

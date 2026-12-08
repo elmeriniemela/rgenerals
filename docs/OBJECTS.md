@@ -481,6 +481,10 @@ finds. These hooks record events:
   any later income wraps it high.
 - Captures, generals points spent, garrisons entered, garrisons cleared and battle plans
   chosen.
+- Tunnel networks had (recordProduction of a tunnel contain) and units entering one,
+  salvage crates collected, disguises taken (`changeVisualDisguise`) and firestorms
+  created (their first effects frame).
+- Vehicles sniped (KILL_PILOT), for the neutral player whoever sniped them.
 
 Garrisons cleared by a kill inside count for the occupant's player, and those cleared by
 a projectile count for the launcher's player.
@@ -489,9 +493,9 @@ On the score screen, the viewer's `calculateAcademyAdvice` adds the client count
 selections, control groups, double click guard orders and the alternate mouse
 setting). It picks one tip, uniformly by client random, from the first of three tiers
 that has an applicable one, and shows it in ListboxWarschoolAdvice. The guard tip always
-applies (its stat call follows a `return`), and the mine tip never does. The other
-factions' counters (tunnels, salvage, disguises, firestorms) and the vehicle recovery
-counter are not kept and read as zero. Evidence: local integration
+applies (its stat call follows a `return`), and the mine tip never does (the mine
+counts are not kept). Nothing records a recovered vehicle, so the unmanned vehicle tip
+applies once any vehicle was sniped. Evidence: local integration
 `installed_team_preparation::stock_academy_stats_choose_war_school_advice`.
 
 ## Toppling

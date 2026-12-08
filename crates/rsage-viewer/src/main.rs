@@ -4995,6 +4995,47 @@ mod installed_team_preparation {
         let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
         assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
+    /// Local integration: a GLA player's Tunnel Network counts as a tunnel network had
+    /// (recordProduction at the first update) and a Rebel entering it is recorded
+    /// (TunnelContain::onContaining), so UseTunnelNetwork no longer applies.
+    #[test]
+    fn stock_academy_stats_record_a_tunnel_entry() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionGLA", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [object(900, "GLATunnelNetwork", [1250.0, 700.0]),
+                object(901, "GLAInfantryRebel", [1250.0, 800.0])],
+            "messages": [
+                {"tick": 9, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [901]}},
+                {"tick": 10, "player": 1, "message": {"type": "enter", "target": 900}},
+            ],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "academy", false).unwrap();
+        player.single_step();
+        let local = player.local.unwrap();
+        let a = player.world.core().academy(local).unwrap();
+        assert!(a.had_tunnel_network && a.units_entered_tunnel_network == 0);
+        while player.world.tick() < 600 {
+            player.single_step();
+        }
+        let a = player.world.core().academy(local).unwrap();
+        assert_eq!(a.units_entered_tunnel_network, 1);
+        assert_eq!((a.salvage_collected, a.vehicles_sniped), (0, 0));
+    }
     /// Local integration: W3DView::pickDrawable tests the drawn geometry. A Ranger is
     /// picked through its PICKBOX (an oriented box sub-object), narrower than the
     /// footprint's 8-unit minimum; a Crusader through its hull and its barrel beyond

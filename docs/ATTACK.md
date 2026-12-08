@@ -253,7 +253,6 @@ the disabled gray; `presentation::tests::stock_subdual_hits_tint_until_the_heal_
 Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
 Its MicrowaveDisableStream laser draws with every shot
 ([VIEWER](VIEWER.md#particles)), and FireSoundLoopTime loops its fire sound.
-Not ported: academy statistics.
 Projectile garrison hit kills (the flash-bang) are described in [PROJECTILE](PROJECTILE.md).
 
 ### Weapon locks
@@ -651,7 +650,8 @@ the systems' sphere or cylinder emission radius follows the current major
 radius. When the firestorm first turns back it leaves a ScorchSize scorch
 ([TERRAIN](TERRAIN.md#trees-and-bushes) owns scorch drawing). Evidence:
 `particles::tests::stock_firestorm_starts_systems_tracks_radius_and_scorches`.
-Not ported: the Academy's firestorm count and VeterancyFireOCL.
+Its first effects frame counts for the War School advice
+([OBJECTS](OBJECTS.md#war-school-advice)). Not ported: VeterancyFireOCL.
 
 ## Special abilities
 

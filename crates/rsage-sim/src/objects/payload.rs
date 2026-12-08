@@ -1469,6 +1469,7 @@ impl World {
             }
             sound(self, "CrateMoney");
         }
+        self.academy_salvage(player);
     }
     /// `VeterancyCrateCollide::isValidToExecute` past the CrateCollide checks.
     pub(super) fn veterancy_crate_valid(

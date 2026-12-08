@@ -100,10 +100,15 @@ impl World {
     pub(super) fn update_firestorm(&mut self, index: usize, data: &FirestormData) -> u32 {
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
-        let (id, position) = (o.actor.id, o.position);
+        let (id, position, player) = (o.actor.id, o.position, o.actor.player);
         let mut state = o.firestorm.unwrap_or_else(|| Firestorm::new(data));
+        let waiting = !state.started;
         let mut geometry = state.geometry;
         state.step(data, &mut geometry);
+        // The first frame past InitialDelay fires the effects and records it.
+        if waiting && state.started {
+            self.academy_firestorm(player);
+        }
         state.geometry = geometry;
         let started = state.countdown == 0;
         // When it first runs backward, TheGameClient->addScorch(SCORCH_1).

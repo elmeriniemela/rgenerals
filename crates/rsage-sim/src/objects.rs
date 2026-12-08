@@ -10525,6 +10525,8 @@ impl World {
         if !self.templates[o.template].is_kind_of("VEHICLE") {
             return;
         }
+        self.academy_vehicle_sniped();
+        let o = self.objects[j].as_ref().unwrap();
         let bike = self
             .transport_data(j)
             .is_some_and(|d| !d.rider_change.is_empty());

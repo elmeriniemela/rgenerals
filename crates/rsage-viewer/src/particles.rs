@@ -4207,6 +4207,9 @@ mod tests {
         }
         // The update first runs the frame after creation, then counts 24 frames.
         assert_eq!(started, Some(25), "InitialDelay 800 ms");
+        // recordFirestormCreated once, for the firestorm's player.
+        let academy = player.world.core().academy(1).map(|a| a.firestorms_created);
+        assert_eq!(academy, Some(1));
         let peak = radii.iter().copied().fold(0.0, f32::max);
         assert!((peak - 90.0).abs() < 1.0, "FinalMajorRadius: {peak}");
         assert!(radii.last().unwrap() < &peak, "then it shrinks");

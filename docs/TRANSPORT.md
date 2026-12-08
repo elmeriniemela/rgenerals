@@ -270,7 +270,8 @@ GARRISONED model only for a detected first rider or the real owner's allies. Evi
 ### Not ported
 
 Mobile garrisons (`MobileGarrison`) and `InitialRoster` (only the unused
-CabooseFullOfTerrorists) and academy statistics.
+CabooseFullOfTerrorists). Tunnel entries count for the
+[War School advice](OBJECTS.md#war-school-advice).
 
 ## Healing: Ambulance, AutoHealBehavior and heal pads
 

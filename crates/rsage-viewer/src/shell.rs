@@ -406,6 +406,8 @@ pub struct ClientAcademy {
 /// first draw of 0, so every applicable tip is equally likely. Quirks kept: the
 /// guard tip always applies (its record follows a `return`), the mine tip never
 /// does (it reads the local player's count, which only the neutral player keeps),
+/// the unmanned vehicle tip applies once any vehicle was sniped (nothing records a
+/// recovery),
 /// and the income gap runs backwards, so any income after the first wraps it high.
 pub fn war_school_advice(
     player: &crate::playback::Playback,
@@ -423,6 +425,9 @@ pub fn war_school_advice(
         .and_then(|r| r.player(local))
         .map_or(String::new(), |p| p.base_side.clone());
     let client = player.academy;
+    let sniped = core
+        .academy(rsage_sim::objects::MAP_PLAYER_BASE)
+        .map_or(0, |n| n.vehicles_sniped);
     let now = core.tick();
     const SECOND: u32 = 30;
     let idle = a
@@ -464,10 +469,17 @@ pub fn war_school_advice(
                 a.had_strategy_center && !a.chose_strategy,
                 "PickStrategyCenterPlan",
             ),
+            (
+                a.had_tunnel_network && a.units_entered_tunnel_network == 0,
+                "UseTunnelNetwork",
+            ),
             (client.control_groups_used == 0, "UseControlGroups"),
             (a.secondary_income_built == 0, "UseSecondaryIncomeMethods"),
             (a.cleared_garrisoned_buildings == 0, "ClearBuildings"),
-            (side.eq_ignore_ascii_case("GLA"), "PickUpSalvage"),
+            (
+                side.eq_ignore_ascii_case("GLA") && a.salvage_collected == 0,
+                "PickUpSalvage",
+            ),
             (true, "UseGuardAbility"),
             (a.supply_centers_built < 2, "MultipleSupplyCenters"),
         ],
@@ -490,8 +502,16 @@ pub fn war_school_advice(
                 income_gap > 120 * SECOND || a.last_income_frame == 0,
                 "NoIncome",
             ),
-            (a.disguisable_vehicles_built > 0, "DisguisedUnits"),
-            (side.eq_ignore_ascii_case("China"), "Firestorm"),
+            // The recovered-vehicle count is never recorded.
+            (sniped > 0, "UnmannedVehicles"),
+            (
+                a.disguisable_vehicles_built > 0 && a.vehicles_disguised == 0,
+                "DisguisedUnits",
+            ),
+            (
+                side.eq_ignore_ascii_case("China") && a.firestorms_created == 0,
+                "Firestorm",
+            ),
         ],
     ];
     for tier in tiers {
