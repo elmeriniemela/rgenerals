@@ -29,13 +29,13 @@ pub fn vfs() -> Option<&'static VirtualFileSystem> {
 /// rejects any reached boundary other than its listed names; `scripts` (script lists) replace
 /// the world's scripts; other keys pass through.
 pub fn play(setup: serde_json::Value) {
-    play_observing(setup, |_, _| {});
+    play_observing(setup, |_, _, _| {});
 }
 
 /// Observe completed logic frames without giving the observer access to the world.
 fn play_observing(
     mut setup: serde_json::Value,
-    mut observe: impl FnMut(u32, &[rsage_sim::objects::Notice]),
+    mut observe: impl FnMut(u32, &[rsage_sim::objects::Notice], &[rsage_sim::objects::Effect]),
 ) {
     use serde_json::{Value, json};
     let Some(vfs) = vfs() else { return };
@@ -114,7 +114,8 @@ fn play_observing(
     for _ in 0..ticks {
         world.step(|_| {});
         checker.observe(&world);
-        observe(world.core().tick(), world.core().notices());
+        let core = world.core();
+        observe(core.tick(), core.notices(), core.effects());
     }
     let failures: Vec<String> = checker
         .outcomes
@@ -157,7 +158,7 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
     use rsage_sim::objects::{Notice, SoundSource};
     let mut sounds = vec![];
     let mut active = std::collections::HashSet::new();
-    play_observing(setup, |tick, notices| {
+    play_observing(setup, |tick, notices, _| {
         for n in notices {
             let (object, source, on) = match n {
                 Notice::Sound { object, source, .. } => (*object, source, None),
@@ -183,4 +184,14 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
         }
     });
     sounds
+}
+
+/// Stock-data FX evidence: each FX list's frame, object and name.
+#[allow(dead_code)]
+pub fn play_fx(setup: serde_json::Value) -> Vec<(u32, Option<u32>, String)> {
+    let mut fx = vec![];
+    play_observing(setup, |tick, _, effects| {
+        fx.extend(effects.iter().map(|e| (tick, e.object, e.fx.clone())));
+    });
+    fx
 }

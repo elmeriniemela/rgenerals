@@ -2013,6 +2013,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 upgrade: field_text(fields, "UpgradeRequired"),
                 shockwave: field_text(fields, "ShockwaveWeaponTemplate"),
                 occupant_weapon: field_text(fields, "OccupantDamageWeaponTemplate"),
+                detonation_fx: field_text(fields, "DetonationFX"),
+                crash_fx: field_text(fields, "CrashThroughBunkerFX"),
+                crash_fx_frequency: uint(fields, "CrashThroughBunkerFXFrequency", 4),
             },
             "DynamicShroudClearingRangeUpdate" => ModuleData::DynamicShroud {
                 tag,

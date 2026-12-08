@@ -509,6 +509,14 @@ pub enum ModuleData {
         upgrade: Option<String>,
         shockwave: Option<String>,
         occupant_weapon: Option<String>,
+        /// DetonationFX (on the victim, else the missile), CrashThroughBunkerFX and
+        /// CrashThroughBunkerFXFrequency (frames).
+        #[serde(default)]
+        detonation_fx: Option<String>,
+        #[serde(default)]
+        crash_fx: Option<String>,
+        #[serde(default = "default_crash_fx_frequency")]
+        crash_fx_frequency: u32,
     },
     /// DynamicShroudClearingRangeUpdate: the shroud clearing range grows from zero to
     /// the object's own over GrowTime, holds, then shrinks to FinalVision (frames).
@@ -1648,6 +1656,9 @@ pub enum WeaponCondition {
     Between,
     Reloading,
     PreAttack,
+}
+fn default_crash_fx_frequency() -> u32 {
+    4
 }
 fn no_lift(z: &f32) -> bool {
     *z == 0.0
@@ -7863,11 +7874,26 @@ impl World {
                 ModuleData::SmartBombHoming {
                     course_correction, ..
                 } => self.update_smart_bomb(index, course_correction),
-                ModuleData::BunkerBuster { .. } => {
+                ModuleData::BunkerBuster {
+                    ref crash_fx,
+                    crash_fx_frequency,
+                    ..
+                } => {
+                    let crash_fx = crash_fx.clone();
                     let o = self.objects[index].as_ref().unwrap();
+                    let id = o.actor.id;
                     if o.bunker_victim.is_none() {
-                        let victim = self.missile(o.actor.id).and_then(|m| m.victim);
+                        let victim = self.missile(id).and_then(|m| m.victim);
                         self.objects[index].as_mut().unwrap().bunker_victim = victim;
+                    }
+                    // CrashThroughBunkerFX on a missile killing itself in a bunker,
+                    // every CrashThroughBunkerFXFrequency frames ("not too much").
+                    if let Some(fx) = crash_fx
+                        && crash_fx_frequency != 0
+                        && self.tick % crash_fx_frequency == 1
+                        && self.missile(id).is_some_and(|m| m.no_collisions)
+                    {
+                        self.death_fx(id, &fx, true);
                     }
                     SLEEP_NONE
                 }
@@ -8651,8 +8677,9 @@ impl World {
                     upgrade,
                     shockwave,
                     occupant_weapon,
+                    detonation_fx,
                     ..
-                } => self.bust_the_bunker(id, upgrade, shockwave, occupant_weapon),
+                } => self.bust_the_bunker(id, upgrade, shockwave, occupant_weapon, detonation_fx),
                 ModuleData::TechBuilding { .. } => self.tech_building_died(index),
                 ModuleData::Bridge { .. } | ModuleData::BridgeTower { .. } => {
                     self.landmark_on_die(index)

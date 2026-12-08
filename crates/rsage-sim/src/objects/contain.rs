@@ -654,6 +654,7 @@ impl World {
         upgrade: Option<String>,
         shockwave: Option<String>,
         occupant_weapon: Option<String>,
+        detonation_fx: Option<String>,
     ) {
         let Some(o) = self.object(id) else { return };
         if let Some(upgrade) = upgrade
@@ -688,6 +689,9 @@ impl World {
                     }
                 }
             }
+        }
+        if let Some(fx) = detonation_fx {
+            self.death_fx(fx_object, &fx, true);
         }
         if let (Some(weapon), Some(at)) = (shockwave, self.object(fx_object).map(|o| o.position)) {
             self.fire_temp_weapon(&weapon, fx_object, at);

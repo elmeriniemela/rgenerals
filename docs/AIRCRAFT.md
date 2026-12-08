@@ -273,8 +273,12 @@ Without the upgrade,
 ordinary missile damage leaves the occupants inside. Source-derived and local
 integration evidence: `aircraft::stealth_fighter_busts_a_bunker` buys the upgrade
 through its command button and compares upgraded and ordinary sorties.
-`CaveContain` occupant handling is not ported; shockwave FX and camera shake are
-also absent.
+`DetonationFX` plays on the victim (else the missile) before the shockwave, and
+`CrashThroughBunkerFX` plays on a missile killing itself in the bunker on frames
+where the frame number modulo `CrashThroughBunkerFXFrequency` is 1
+(`aircraft::bunker_buster_plays_its_crash_and_detonation_fx`). The seismic terrain
+heave is compiled out of the original (`DO_SEISMIC_SIMULATIONS`). `CaveContain`
+occupant handling is not ported.
 
 ## Payload delivery
 

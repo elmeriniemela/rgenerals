@@ -1,6 +1,6 @@
 //! Stock aircraft, anti-air and airborne special powers.
 //! Skips without the local content profile.
-use crate::common::play;
+use crate::common::{play, play_fx};
 use serde_json::json;
 
 fn spectre_promotion() -> serde_json::Value {
@@ -1214,6 +1214,50 @@ fn stealth_fighter_busts_a_bunker() {
             "expect": expect,
         }));
     }
+}
+
+/// BunkerBusterBehavior's FX: the upgraded StealthJetMissile plays
+/// WeaponFX_BunkerBusterIntialImpact every CrashThroughBunkerFXFrequency (571 msec)
+/// while it kills itself crashing through the bunker, then FX_BunkerBusterExplosion on
+/// the bunker when it busts it. (Observed frames are the step's completed frame + 1.)
+#[test]
+fn bunker_buster_plays_its_crash_and_detonation_fx() {
+    let fx = play_fx(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [2, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [3, 1000, "CivilianBunker01", [1300.0, 600.0, 40.0]],
+            [4, 1, "AmericaJetStealthFighter", [600.0, 500.0, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [1200.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBunkerBusters"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [4, 2, {"type": "enter", "target": 3}],
+            [1300, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [1301, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [{"tick": 1700, "object": 3, "see": "The bunker is emptied", "player": 1000}],
+    }));
+    let crash: Vec<u32> = fx
+        .iter()
+        .filter(|f| f.2 == "WeaponFX_BunkerBusterIntialImpact")
+        .map(|f| f.0)
+        .collect();
+    let detonations: Vec<_> = fx
+        .iter()
+        .filter(|f| f.2 == "FX_BunkerBusterExplosion")
+        .collect();
+    assert!(
+        !crash.is_empty() && crash.iter().all(|t| (t - 1) % 18 == 1),
+        "{crash:?}"
+    );
+    assert!(
+        !detonations.is_empty() && detonations.iter().all(|f| f.1 == Some(3)),
+        "{detonations:?}"
+    );
 }
 
 /// Stop follows JetAIUpdate::aiDoCommand: given during takeoff it waits for the climb,
