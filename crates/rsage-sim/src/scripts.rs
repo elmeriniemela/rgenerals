@@ -404,6 +404,15 @@ pub enum Action {
         fade_out: bool,
         fade_in: bool,
     },
+    /// SET_TREE_SWAY (ScriptEngine::setSway): direction, sway and lean angles, frames
+    /// per sway and randomness.
+    SetTreeSway {
+        direction: f32,
+        intensity: f32,
+        lean: f32,
+        period: i32,
+        randomness: f32,
+    },
     SetRandomTimer {
         counter: String,
         low: f32,
@@ -1567,6 +1576,32 @@ fn no_wait() -> i32 {
 }
 /// A condition by its script, OR term and position in the term.
 pub type ConditionKey = (String, usize, usize);
+/// `ScriptEngine::m_breezeInfo`: the wind trees sway in. SET_TREE_SWAY replaces it
+/// and bumps the version, which tells the client to roll its sway again.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Breeze {
+    pub direction: f32,
+    pub intensity: f32,
+    pub lean: f32,
+    /// Frames for one sway, at least 1.
+    pub period: u32,
+    pub randomness: f32,
+    pub version: u32,
+}
+impl Default for Breeze {
+    /// ScriptEngine::reset's breeze.
+    fn default() -> Self {
+        use std::f32::consts::PI;
+        Breeze {
+            direction: PI / 3.0,
+            intensity: 0.07 * PI / 4.0,
+            lean: 0.07 * PI / 4.0,
+            period: 30 * 5, // LOGICFRAMES_PER_SECOND * 5
+            randomness: 0.2,
+            version: 0,
+        }
+    }
+}
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
 pub struct Engine {
     pub lists: Vec<List>,
@@ -1590,6 +1625,8 @@ pub struct Engine {
     pub condition_cache: Vec<(ConditionKey, (u32, bool))>,
     /// The music the scripts last started (the client's playing music stream).
     pub music: Option<Music>,
+    #[serde(default)]
+    pub breeze: Breeze,
     /// Each music track's play length in milliseconds (its file's MP3 frames).
     pub music_lengths: Vec<(String, u32)>,
     /// GlobalData m_drawSkyBox, which W3DDisplay::reset clears for every game.

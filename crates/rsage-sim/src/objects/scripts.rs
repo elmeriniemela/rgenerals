@@ -71,6 +71,10 @@ impl World {
     pub fn script_engine(&self) -> Option<&Engine> {
         self.scripts.as_deref()
     }
+    /// `ScriptEngine::getBreezeInfo`.
+    pub fn breeze(&self) -> crate::scripts::Breeze {
+        self.scripts.as_ref().map(|e| e.breeze).unwrap_or_default()
+    }
     /// ScriptEngine::update: countdown timers, then each side's scripts and active,
     /// non-subroutine groups.
     pub(super) fn update_scripts(&mut self) {
@@ -1218,6 +1222,19 @@ impl World {
                         fade_in: *fade_in,
                         serial,
                     });
+                }
+                Action::SetTreeSway {
+                    direction,
+                    intensity,
+                    lean,
+                    period,
+                    randomness,
+                } => {
+                    let b = &mut engine.breeze;
+                    b.version = b.version.wrapping_add(1);
+                    (b.direction, b.intensity, b.lean) = (*direction, *intensity, *lean);
+                    b.period = (*period).max(1) as u32;
+                    b.randomness = *randomness;
                 }
                 Action::SetFlag { flag, value } => *engine.flag(flag) = *value,
                 Action::SetCounter { counter, value } => engine.counter(counter).value = *value,

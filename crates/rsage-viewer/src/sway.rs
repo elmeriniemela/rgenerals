@@ -101,6 +101,7 @@ impl Sway {
         let angle = core.tick() as f32;
         let sway = [(angle * 0.0291).sin() * 0.05, (angle * 0.0515).sin() * 0.05];
         self.trees.retain(|&id, _| core.object(id).is_some());
+        let breeze = core.breeze();
         for o in core.objects() {
             let id = o.actor.id;
             if core.floats(id) {
@@ -121,7 +122,7 @@ impl Sway {
                 if core.toppling(id) {
                     t.swaying = false;
                 }
-                tree_sway(t, core.burned(id), &mut self.random);
+                tree_sway(t, &breeze, core.burned(id), &mut self.random);
             }
             let Some(input) = core.client_physics(id) else {
                 if let Some((_, xform)) = self.states.get_mut(&id) {
@@ -161,16 +162,15 @@ impl Sway {
         m
     }
 }
-/// SwayClientUpdate::clientUpdate under ScriptEngine's default BreezeInfo (version 0;
-/// SET_TREE_SWAY is not ported): a new breeze rolls the limit, step and lean within
+/// SwayClientUpdate::clientUpdate under ScriptEngine's BreezeInfo (SET_TREE_SWAY
+/// bumps its version): a new breeze rolls the limit, step and lean within
 /// the randomness; each frame the phase steps and the instance matrix turns by the
 /// angle's change against the breeze direction. A burned tree stops for good.
-fn tree_sway(t: &mut TreeSway, burned: bool, random: &mut u32) {
+fn tree_sway(t: &mut TreeSway, info: &crate::tree::Breeze, burned: bool, random: &mut u32) {
     if !t.swaying {
         return;
     }
-    let info = crate::tree::Breeze::default();
-    if t.version != Some(0) {
+    if t.version != Some(info.version) {
         // updateSway.
         if info.randomness == 0.0 {
             t.value = 0.0;
@@ -179,7 +179,7 @@ fn tree_sway(t: &mut TreeSway, burned: bool, random: &mut u32) {
         t.limit = info.intensity * random_real(random, 1.0 - delta, 1.0 + delta);
         t.delta = 2.0 * PI / info.period as f32 * random_real(random, 1.0 - delta, 1.0 + delta);
         t.lean = info.lean * random_real(random, 1.0 - delta, 1.0 + delta);
-        t.version = Some(0);
+        t.version = Some(info.version);
     }
     t.value += t.delta;
     if t.value > 2.0 * PI {
@@ -990,7 +990,7 @@ mod tests {
         };
         let mut random = SEED;
         let info = crate::tree::Breeze::default();
-        tree_sway(&mut t, false, &mut random);
+        tree_sway(&mut t, &info, false, &mut random);
         assert!((t.limit / info.intensity - 1.0).abs() <= 0.1 + 1e-6);
         assert!((t.delta * info.period as f32 / (2.0 * PI) - 1.0).abs() <= 0.1 + 1e-6);
         let expected = t.delta.cos() * t.limit + t.lean;
@@ -999,13 +999,13 @@ mod tests {
         let up = t.instance.rotate_vector([0.0, 0.0, 1.0]);
         assert!((up[2] - t.angle.cos()).abs() < 1e-4, "{up:?}");
         for _ in 0..10 {
-            tree_sway(&mut t, false, &mut random);
+            tree_sway(&mut t, &info, false, &mut random);
         }
         let phase = t.value;
-        tree_sway(&mut t, true, &mut random);
+        tree_sway(&mut t, &info, true, &mut random);
         assert!(!t.swaying);
         let (angle, instance) = (t.angle, t.instance);
-        tree_sway(&mut t, false, &mut random);
+        tree_sway(&mut t, &info, false, &mut random);
         assert_eq!(
             (t.angle, t.instance, t.value),
             (angle, instance, phase + t.delta)

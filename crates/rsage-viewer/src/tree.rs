@@ -107,26 +107,7 @@ impl TreeDraw {
     }
 }
 
-/// `ScriptEngine`'s BreezeInfo (its defaults; the breeze script action is not ported).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Breeze {
-    pub direction: f32,
-    pub intensity: f32,
-    pub lean: f32,
-    pub period: u32,
-    pub randomness: f32,
-}
-impl Default for Breeze {
-    fn default() -> Self {
-        Breeze {
-            direction: PI / 3.0,
-            intensity: 0.07 * PI / 4.0,
-            lean: 0.07 * PI / 4.0,
-            period: 30 * 5,
-            randomness: 0.2,
-        }
-    }
-}
+pub use rsage_sim::scripts::Breeze;
 
 /// `updateSway`'s table and per-type step and factor.
 #[derive(Debug, Clone, PartialEq)]
@@ -323,6 +304,12 @@ pub struct Forest {
     pub types: Arc<Vec<(TreeDraw, Mesh, Option<rsage_assets::texture::Image>)>>,
     pub trees: Vec<Tree>,
     pub sway: Option<Sway>,
+    /// The logic frame the sway table last restarted from zero.
+    pub sway_start: u32,
+    /// The breeze version the sway table follows.
+    sway_version: u32,
+    /// GameClientRandomValue's state for updateSway.
+    rng: u64,
     /// The map's object lights for doLighting.
     pub lights: [Light; 3],
     /// Changes whenever the tree geometry must reload.
@@ -337,7 +324,8 @@ impl Forest {
     /// reaches `W3DTreeDraw::reactToTransformChange` at the map location raised to the
     /// ground with its normalized angle (the origin is skipped). Then `addTree` (the
     /// template's asset Scale; instance fuzziness is not applied at load), `addTreeType`
-    /// per new model and texture pair, and `updateSway` with the default breeze. Road
+    /// per new model and texture pair, and `updateSway` with the default breeze (a later
+    /// SET_TREE_SWAY reruns it from `step`). Road
     /// and bridge pieces are not objects.
     pub fn load(
         catalog: &Catalog,
@@ -409,6 +397,7 @@ impl Forest {
             t.sway = 1 + rng.int(0, SWAY_TYPES as i32 - 1) as u32;
         }
         forest.sway = Some(Sway::new(&Breeze::default(), &mut rng));
+        forest.rng = rng.0;
         forest.types = Arc::new(types);
         forest.initial = Arc::new(forest.trees.clone());
         forest
@@ -442,8 +431,22 @@ impl Forest {
         local: Option<u32>,
     ) -> Vec<(String, [f32; 3])> {
         let mut fx = vec![];
-        let before = self.trees.clone();
         let frame = core.tick();
+        // drawTrees: a new SET_TREE_SWAY breeze reruns updateSway, which rolls every
+        // tree's sway type again and restarts each type's table offset at zero.
+        let breeze = core.breeze();
+        if breeze.version != self.sway_version && self.sway.is_some() {
+            let mut rng = crate::particles::Random(self.rng);
+            for t in &mut self.trees {
+                t.sway = 1 + rng.int(0, SWAY_TYPES as i32 - 1) as u32;
+            }
+            self.sway = Some(Sway::new(&breeze, &mut rng));
+            self.rng = rng.0;
+            self.sway_version = breeze.version;
+            self.sway_start = frame;
+            self.revision = self.revision.wrapping_add(1);
+        }
+        let before = self.trees.clone();
         let mut moved = vec![];
         for o in core.objects() {
             let t = &core.templates()[o.template];

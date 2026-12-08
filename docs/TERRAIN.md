@@ -376,7 +376,10 @@ tree gets sway type 1–10, and each type gets a randomized step and factor. Eac
 unpaused frame (logic frames stand in for render frames) advances a type's offset,
 wrapping by 99, and lerps the table. `Trees.nvv` skews each vertex by its height above
 the tree base times its type's wave and scales the color by the darkening factor; the
-shroud maps the unswayed position. `detailAlphaShader` draws after the scorches:
+shroud maps the unswayed position. The SET_TREE_SWAY script action
+(`ScriptEngine::setSway`) replaces the breeze, keeping the period at least one frame,
+and bumps its version. `drawTrees` then reruns `updateSway`: every tree rolls its sway
+type again and every type's offset restarts from zero. `detailAlphaShader` draws after the scorches:
 texture times color, alpha tested at 0x60, alpha blended with depth writes and
 less-or-equal depth, times the shroud. Back faces are drawn.
 
@@ -384,8 +387,9 @@ The logic trees with a `SwayClientUpdate` (GenericTree, TreeFir01B and the cherr
 blossoms) sway on their own under the same breeze. Their first frame rolls the limit,
 step and lean within the randomness. Each frame then advances the phase and turns the
 drawable's instance matrix (`In_Place_Pre_Rotate_X/Y`) by the change of
-cos(phase) · limit + lean along the breeze direction. A burned tree stops swaying.
-Not ported: SET_TREE_SWAY (no stock map uses it) and skipping hidden drawables.
+cos(phase) · limit + lean along the breeze direction. A new breeze version rolls them
+again from the current phase. A burned tree stops swaying.
+Not ported: skipping hidden drawables.
 Evidence: synthetic `sway::tests::a_tree_sways_with_the_breeze_until_it_burns`.
 
 Units disturb the trees as the client does. `Object::setTriggerAreaFlagsForChangeInPosition`

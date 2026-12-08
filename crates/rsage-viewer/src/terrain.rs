@@ -2110,9 +2110,9 @@ impl View {
                 .map_or(&[][..], |a| &a.cell_flips),
             sway: (self.display.tree_sway)
                 .then_some(())
-                .and(self.forest.sway.as_ref())
+                .and(player.forest.sway.as_ref())
                 .map_or([[0.0; 4]; crate::tree::SWAY_TYPES + 1], |s| {
-                    s.uniform(player.world.tick())
+                    s.uniform(player.world.tick().saturating_sub(player.forest.sway_start))
                 }),
             forest: &player.forest,
             props: self.prop_instances(player),

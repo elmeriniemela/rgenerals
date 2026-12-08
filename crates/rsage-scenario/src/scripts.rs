@@ -1167,6 +1167,13 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             player: s(0),
             amount: int(1),
         },
+        "SET_TREE_SWAY" => Action::SetTreeSway {
+            direction: a.parameters[0].real,
+            intensity: a.parameters[1].real,
+            lean: a.parameters[2].real,
+            period: int(3),
+            randomness: a.parameters[4].real,
+        },
         "MUSIC_SET_TRACK" => Action::MusicSetTrack {
             track: s(0),
             fade_out: int(1) != 0,
