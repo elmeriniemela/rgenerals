@@ -110,8 +110,10 @@ mover's and a dead object's sight fading after the unlook persistence, transport
 riders not looking until they leave, a captured structure looking for its new owner
 while the former owner's sight fades, and a netted Scud Storm's reveal fading.
 
-Not ported: shrouders (GPS scrambler,
-`doShroudCover`), disabled edges other than hacking and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
+Object shrouders (`ActiveShroudUpgrade`, `Object::getShroudRange`) are not ported; no
+stock object has a shroud range, and the waypoint shroud script action is in
+[SCRIPTS](SCRIPTS.md). Also not ported: disabled edges other than hacking and capture of a
+spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
 objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 

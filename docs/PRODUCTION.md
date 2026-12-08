@@ -64,10 +64,9 @@ notifies the AI before exiting; paid production notifies after exiting. The spaw
 costs nothing and survives its parent's death; other SpawnBehavior modes remain
 stubs. Economy work orders and their tests: [SCRIPTS](SCRIPTS.md#economy-production-lifecycle).
 
-Not ported: a produced Crusader drives (tread locomotor) and fires
-its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, sold/disabled/special-power producers,
-`MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, create-module `onBuildComplete` other than LockWeaponCreate, veterancy/stealth grants
-and audio. Producer-death refunds follow the source but no gameplay test kills a
+Not ported: PlayerTemplate `ProductionCostChange`, `ProductionTimeChange` and
+`ProductionVeterancyLevel` and the map's player handicap, which no stock faction or map
+sets. Producer-death refunds follow the source but no gameplay test kills a
 producer. Locomotor construction draws after the AI's creation draws, as for setup
 objects. Sources: [SOURCE_INDEX](SOURCE_INDEX.md); coverage: [STATUS](STATUS.md).
 

@@ -3052,6 +3052,45 @@ impl Store {
             })
             .collect())
     }
+    /// The pristine position of TURRET_MAIN's bone (the default condition state's
+    /// `Turret`), as `getProjectileLaunchOffset` returns it; the origin without one.
+    pub fn turret_bone(&self, vfs: &VirtualFileSystem, name: &str) -> Result<[f32; 3]> {
+        let thing = self.thing(name)?;
+        let bone = thing.draws.iter().find_map(|m| {
+            m.module
+                .fields
+                .iter()
+                .find_map(|e| match (&e.token[..], &e.value) {
+                    ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
+                    ("ConditionState", Value::Block { args, fields })
+                        if args.as_slice() == ["NONE"] =>
+                    {
+                        Some(fields)
+                    }
+                    _ => None,
+                })
+        });
+        let bone = bone.and_then(|fields| {
+            fields
+                .iter()
+                .rev()
+                .find_map(|f| match (&f.token[..], &f.value) {
+                    ("Turret", Value::Tokens(t)) => t.first().map(|b| b.to_lowercase()),
+                    _ => None,
+                })
+        });
+        let (Some(bone), Some(model)) = (bone, self.default_model(name)?) else {
+            return Ok([0.0; 3]);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        Ok(bones
+            .iter()
+            .find(|(b, _)| *b == bone)
+            .map_or([0.0; 3], |(_, m)| [m[0][3], m[1][3], m[2][3]]))
+    }
     /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
     /// (numbered 01.. when there are several paths), from the default model.
     /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).
@@ -4243,6 +4282,28 @@ mod tests {
         assert!(bone("Explosion01").is_some());
         assert!(bone("Splash01").is_some());
         assert_eq!(bone("Explosion02"), None);
+    }
+    /// Local integration: the Overlord's PassengersInTurret fire point sits 15 behind
+    /// its TURRET01 bone, about which it turns with the turret.
+    #[test]
+    fn overlord_fire_point_sits_behind_its_turret_bone() {
+        let Some(profile) = profile::local() else {
+            return;
+        };
+        let mut session = crate::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let store = Store::new(vfs).unwrap();
+        let (_, points) = store.exit_bones(vfs, "ChinaTankOverlord", 1).unwrap();
+        let pivot = store.turret_bone(vfs, "ChinaTankOverlord").unwrap();
+        assert_eq!(
+            (points.len(), pivot[2] > 10.0),
+            (1, true),
+            "{points:?} {pivot:?}"
+        );
+        assert!(
+            (points[0][0] - pivot[0] + 15.0).abs() < 0.01,
+            "{points:?} {pivot:?}"
+        );
     }
     #[test]
     fn named_templates_share_cached_data_and_reject_unknown_blocks() {

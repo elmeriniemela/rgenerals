@@ -623,7 +623,7 @@ from the last command source (a player's order continues, an AI's does not reach
 An attack-position order with such a weapon searches the same way around the position,
 ignoring stealth, and attacks what it finds; with nothing there it fires one shot at the
 spot. Evidence: local `combat::dozers_disarm_china_cluster_mines`. Not ported: the
-academy's mines-cleared count (its advice is never given).
+academy's mines-cleared count: its advice is never given, as the original reads the local player's mine count while `Object` records mines on the neutral player.
 
 ## Firestorms
 
@@ -654,7 +654,7 @@ radius. When the firestorm first turns back it leaves a ScorchSize scorch
 ([TERRAIN](TERRAIN.md#trees-and-bushes) owns scorch drawing). Evidence:
 `particles::tests::stock_firestorm_starts_systems_tracks_radius_and_scorches`.
 Its first effects frame counts for the War School advice
-([OBJECTS](OBJECTS.md#war-school-advice)). Not ported: VeterancyFireOCL.
+([OBJECTS](OBJECTS.md#war-school-advice)). Not ported: VeterancyFireOCL, which no stock weapon sets.
 
 ## Special abilities
 

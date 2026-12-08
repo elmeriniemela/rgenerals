@@ -76,8 +76,14 @@ the bunker's. Evacuating the Overlord empties the bunker. The bunker's infantry 
 when the Overlord's PassengersAllowedToFire allows it and the Overlord is not
 contained (TransportContain asks its Overlord or Helix carrier). An Overlord
 without a bunker shows no pips. When the Overlord dies its bunker is killed, and the
-bunker's own onDie hurts and frees its riders. Evidence:
-`transport::overlord_battle_bunker_takes_the_overlords_riders`. Not ported:
+bunker's own onDie hurts and frees its riders. The Overlord places its own contain
+list, the bunker, at FIREPOINT01 whenever it moves or turns
+(`containReactToTransformChange`); with PassengersInTurret the bone turns about the
+turret bone by the logic turret angle (`getSingleLogicalBonePositionOnTurret`), and
+the bunker takes the carrier's heading plus that angle. Evidence:
+`transport::overlord_battle_bunker_takes_the_overlords_riders`,
+`overlord_bunker_rides_behind_its_turned_turret` and the local
+`templates::tests::overlord_fire_point_sits_behind_its_turret_bone`. Not ported:
 creation during `onObjectCreated` rather than the first update, the stealth grant
 to the turret of a stealthed carrier, and `onCapture` handing the rider to the new
 owner. Point-defense
@@ -103,8 +109,10 @@ boundary; no stock Helix with passengers has one) and the pips.
 
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
-A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
-redeploys, `PassengersInTurret` and transport sounds.
+A held rider's pursue/approach states (it simply cannot fire out of range),
+model-condition fire-point redeploys (`OpenContain::monitorConditionChanges`, so a
+standing Overlord's bunker moves only when it moves, not when firing changes its model
+conditions) and transport sounds.
 
 ## Chinook transport flight
 

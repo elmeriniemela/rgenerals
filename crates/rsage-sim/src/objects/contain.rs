@@ -51,6 +51,10 @@ pub struct TransportData {
     /// Pristine FIREPOINTnn bone positions, in order (host-prepared).
     #[serde(default)]
     pub fire_points: Vec<[f32; 3]>,
+    /// `PassengersInTurret`: the pristine position of TURRET_MAIN's bone, about which
+    /// the fire points turn with the turret (host-prepared).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turret_pivot: Option<[f32; 3]>,
     /// `PassengersAllowedToFire`.
     #[serde(default)]
     pub passengers_fire: bool,
@@ -1485,7 +1489,17 @@ impl World {
         let Some(ci) = self.index(container) else {
             return;
         };
-        let riders = self.riders(container);
+        // OverlordContain redirects its count but not getContainList: the Overlord
+        // places its own riders (the bunker), not the bunker's.
+        let riders = if self
+            .transport_data(ci)
+            .is_some_and(|d| d.overlord.is_some())
+        {
+            let o = self.objects[ci].as_ref().unwrap();
+            o.contain.as_ref().map_or(vec![], |c| c.riders.clone())
+        } else {
+            self.riders(container)
+        };
         if riders.is_empty() {
             return;
         }
@@ -1510,12 +1524,25 @@ impl World {
             .and_then(|p| p.entry(container))
             .map_or(c.angle, |e| e.angle);
         let (s, cs) = rsage_compat::numeric::sin_cos(angle);
+        // getSingleLogicalBonePositionOnTurret: a fire point in the turret turns
+        // about the turret bone by the logic turret angle.
+        let pivot = self.transport_data(ci).and_then(|d| d.turret_pivot);
+        let turret = match pivot {
+            Some(_) => c.ai.as_ref().and_then(Ai::turret_angle).unwrap_or(0.0),
+            None => 0.0,
+        };
+        let (ts, tc) = rsage_compat::numeric::sin_cos(turret);
         let mut next = 0;
         for rider in riders.into_iter().rev() {
             let at = if points.is_empty() {
                 position
             } else {
-                let p = points[next];
+                let mut p = points[next];
+                if let Some([x, y, _]) = pivot {
+                    let (dx, dy) = (p[0] - x, p[1] - y);
+                    p[0] = x + dx * tc - dy * ts;
+                    p[1] = y + dx * ts + dy * tc;
+                }
                 next = (next + 1) % points.len();
                 [
                     position[0] + p[0] * cs - p[1] * s,
@@ -1524,8 +1551,9 @@ impl World {
                 ]
             };
             if !self.enclosing_container_for(container, rider) {
-                // setTransformMatrix: the rider in the world takes the carrier's heading.
-                let _ = self.set_orientation(rider, angle);
+                // setTransformMatrix: the rider in the world takes the carrier's
+                // heading, turned with the turret when it rides there.
+                let _ = self.set_orientation(rider, angle + turret);
                 let _ = self.set_position(rider, at);
             } else if let Some(ri) = self.index(rider) {
                 self.objects[ri].as_mut().unwrap().position = at;

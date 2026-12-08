@@ -716,3 +716,27 @@ fn overlord_battle_bunker_takes_the_overlords_riders() {
         ],
     }));
 }
+
+/// OverlordContain's PassengersInTurret: the Overlord's FIREPOINT01 sits behind its
+/// turret, so the Battle Bunker, placed as it arrives
+/// (`getSingleLogicalBonePositionOnTurret`), rides where the turret points. With the
+/// turret turned north at a ground target the bunker sits south of the turret, not
+/// behind the chassis.
+#[test]
+fn overlord_bunker_rides_behind_its_turned_turret() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordBattleBunker"}],
+            [3, 1, {"type": "do_force_attack_ground", "position": [500.0, 700.0, 40.0]}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 520, "object": 14, "see": "The bunker rides behind the turret, which points north", "unit": "ChinaTankOverlordBattleBunker", "inside": 1, "near": [505.5, 550], "within": 1, "facing": 92},
+        ],
+    }));
+}

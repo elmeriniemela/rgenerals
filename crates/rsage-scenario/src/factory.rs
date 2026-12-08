@@ -2381,6 +2381,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),
                         exit_bones: vec![],
                         fire_points: vec![],
+                        turret_pivot: boolean(fields, "PassengersInTurret", false)
+                            .then_some([0.0; 3]),
                         passengers_fire: boolean(fields, "PassengersAllowedToFire", false),
                         armed_riders_upgrade: boolean(
                             fields,
