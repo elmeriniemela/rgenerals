@@ -192,7 +192,9 @@ impl World {
     pub(super) fn object_layer(o: &Object) -> u8 {
         o.ai.as_ref()
             .and_then(|a| a.motion())
-            .map_or(crate::route::LAYER_GROUND, |m| m.mover.layer)
+            .map_or(o.plain_layer.max(crate::route::LAYER_GROUND), |m| {
+                m.mover.layer
+            })
     }
     /// Object::getHeightAboveTerrain: height over getLayerHeight on its layer.
     pub(super) fn height_above_terrain(&self, o: &Object) -> f32 {

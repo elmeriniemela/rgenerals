@@ -355,11 +355,15 @@ rates, damped by LowAltitudeDamping once the rider is within 20 of the ground. T
 is the drawable instance matrix (`calcSwayMtx`) of the canopy, about its PARA_COG, and
 of the held rider. The rider hangs from PARA_ATTCH by its PARA_MAN, clamped above the
 ground; both are pristine default-model bones, and the per-condition model is ignored.
-An empty canopy dies. The ground collision (`onCollide(NULL)`) releases the rider and
-kills the canopy (its SlowDeathBehavior sinks it). `onRemoving` places the rider. The
-rider hunts for a skirmish AI and idles for a human. It dies off the map or on a cliff,
-water or impassable cell; without water surfaces, the DEATH_FLOODED landing
-(KillWhenLandingInWaterSlop) is that water-cell kill.
+Each frame the canopy and its rider take the highest layer at or below the canopy, so
+they land on bridge decks. An empty canopy dies. The ground collision
+(`onCollide(NULL)`) releases the rider and kills the canopy (its SlowDeathBehavior
+sinks it). `onRemoving` places the rider. The rider hunts for a skirmish AI and idles
+for a human. It dies off the map or on a cliff, water or impassable cell of its
+layer, so a deck over water is safe; without water surfaces, the DEATH_FLOODED
+landing (KillWhenLandingInWaterSlop) is that water-cell kill. Objects without a
+mover (canopies, mines, debris) keep their own layer for physics (`Object::m_layer`).
+Local stock-data gameplay `aircraft::paradropped_rangers_land_on_a_bridge_deck`.
 `ParachuteContain::onContaining` gives the rider `FREEFALL`; opening the canopy
 replaces it with `PARACHUTING` on rider and parachute. Removal on landing clears
 both rider conditions. If an airborne canopy dies, `ParachuteContain::onDie`

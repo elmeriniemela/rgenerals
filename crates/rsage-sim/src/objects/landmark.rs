@@ -392,6 +392,7 @@ impl World {
             .as_mut()
             .and_then(|a| a.motion_mut())
         else {
+            self.objects[index].as_mut().unwrap().plain_layer = layer;
             return;
         };
         if motion.mover.layer == layer {

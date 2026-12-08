@@ -2762,6 +2762,16 @@ impl World {
                 self.position_rider(id, rider);
             }
         }
+        // Allow landing on bridges: the canopy and its rider take the highest layer
+        // at or below the canopy.
+        if let Some(t) = self.terrain.clone() {
+            let layer =
+                t.highest_layer_for_destination(self.objects[index].as_ref().unwrap().position);
+            self.set_object_layer(index, layer);
+            if let Some(ri) = rider.and_then(|r| self.index(r)) {
+                self.set_object_layer(ri, layer);
+            }
+        }
         // Lost its passenger: die early.
         if rider.is_none() {
             self.kill_object(id);
@@ -2801,11 +2811,13 @@ impl World {
     /// The bad-land kill ParachuteContain::onRemoving and an OCL's DiesOnBadLand share:
     /// off the map or on a cliff, water or impassable pathfind cell, the object dies.
     pub(super) fn kill_on_bad_land(&mut self, id: u32) {
-        let Some(p) = self.object(id).map(|o| o.position) else {
+        let Some((p, layer)) = self.object(id).map(|o| (o.position, Self::object_layer(o))) else {
             return;
         };
+        // The cell on the object's layer: a bridge deck over water is good land.
         let cell = self.pathfinder.as_ref().and_then(|f| {
-            f.cell_kind(
+            f.cell_kind_on(
+                layer,
                 (p[0] / crate::pathfinding::CELL_SIZE) as i32,
                 (p[1] / crate::pathfinding::CELL_SIZE) as i32,
             )

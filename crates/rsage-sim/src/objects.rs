@@ -2067,6 +2067,10 @@ pub struct Object {
     /// (presentation; none outside a transition).
     #[serde(default)]
     disguise_fade: Option<f32>,
+    /// Object::m_layer for an object without a mover (a parachute, a mine, debris);
+    /// a mover keeps its own (`Mover::layer`). Zero is the ground layer.
+    #[serde(default)]
+    plain_layer: u8,
     /// TransportContain `m_payloadCreated`.
     payload_created: bool,
     /// AssaultTransportAIUpdate's members and orders.
@@ -4352,6 +4356,7 @@ impl World {
             disguised: None,
             disguise_transition: (0, false, false),
             disguise_fade: None,
+            plain_layer: 0,
             scuttle_at: None,
             booby_trapped: false,
             hole: None,
@@ -8332,9 +8337,7 @@ impl World {
         // The deck's height lifts the ground of the jets parked on it.
         let deck = self.deck_ground_offset(id);
         // PhysicsBehavior's ground is getLayerHeight on the object's layer.
-        let layer = self
-            .mover(index)
-            .map_or(crate::route::LAYER_GROUND, |m| m.layer);
+        let layer = Self::object_layer(o);
         let in_freefall = self.physics[&id].1.snapshot().in_freefall;
         let result = self.physics.get_mut(&id).unwrap().1.step(
             self.tick,

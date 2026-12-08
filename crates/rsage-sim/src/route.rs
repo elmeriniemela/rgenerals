@@ -1653,6 +1653,11 @@ impl Pathfinder {
         self.get_cell(x, y)
             .map(|c| (self.cells[c].kind, self.cells[c].pinched))
     }
+    /// getCell(layer, x, y)'s type and pinch: a bridge layer's cell, else the ground's.
+    pub fn cell_kind_on(&self, layer: u8, x: i32, y: i32) -> Option<(u8, bool)> {
+        self.get_cell_on(layer, x, y)
+            .map(|c| (self.cells[c].kind, self.cells[c].pinched))
+    }
     fn world_to_cell(&self, pos: [f32; 3]) -> ([i32; 2], bool) {
         let mut c = [floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE)];
         let mut overflow = false;
