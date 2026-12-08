@@ -738,7 +738,7 @@ impl Motion {
                     goal = ctx.finder.snap_position(&self.mover, ctx.position);
                 }
                 // setFinalPosition clears m_doFinalPosition; no final slide happens.
-                ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+                ctx.finder.update_goal(&self.mover, goal, self.mover.layer);
             }
             self.movement_complete = false;
             // ignoreObstacle(NULL)
@@ -885,13 +885,13 @@ impl Motion {
     pub fn settle_idle(&mut self, ctx: &mut Ctx) {
         let mut goal = ctx.position;
         if !self.mover.airborne && (goal[0] != 0.0 || goal[1] != 0.0 || goal[2] != 0.0) {
-            ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+            ctx.finder.update_goal(&self.mover, goal, self.mover.layer);
             if let Some(g) = ctx.finder.goal_position(&self.mover) {
                 goal = g;
                 if ctx.now <= 1 {
                     ctx.set_position = Some(goal);
                 }
-                ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+                ctx.finder.update_goal(&self.mover, goal, self.mover.layer);
             }
         }
         self.goal_type = GoalType::None;
@@ -968,7 +968,8 @@ impl Motion {
                 return crate::state_machine::FAILURE;
             }
             st.goal = goal;
-            ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+            let layer = ctx.finder.layer_for_destination(goal);
+            ctx.finder.update_goal(&self.mover, goal, layer);
         }
         ret
     }
@@ -998,7 +999,8 @@ impl Motion {
         self.starting_move();
         PlainRepath.compute_path(st, self, ctx);
         if adjusts {
-            ctx.finder.update_goal(&self.mover, st.goal, LAYER_GROUND);
+            let layer = ctx.finder.layer_for_destination(st.goal);
+            ctx.finder.update_goal(&self.mover, st.goal, layer);
         }
         true
     }
@@ -1325,7 +1327,8 @@ impl MoveState {
                     .snap_closest_goal_position(&m.mover, ctx.units, goal);
             }
             self.goal = goal;
-            ctx.finder.update_goal(&m.mover, goal, LAYER_GROUND);
+            let layer = ctx.finder.layer_for_destination(goal);
+            ctx.finder.update_goal(&m.mover, goal, layer);
         }
         if !repath.compute_path(self, m, ctx) {
             m.ending_move();
@@ -1748,7 +1751,8 @@ impl Follow {
             ) {
                 return FAILURE;
             }
-            ctx.finder.update_goal(&m.mover, self.st.goal, LAYER_GROUND);
+            let layer = ctx.finder.layer_for_destination(self.st.goal);
+            ctx.finder.update_goal(&m.mover, self.st.goal, layer);
         }
         PlainRepath.compute_path(&mut self.st, m, ctx);
         CONTINUE

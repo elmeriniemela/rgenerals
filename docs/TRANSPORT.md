@@ -195,7 +195,10 @@ the base command checks `isMobile`, so orders during the held drop replace the p
 order and execute after the rappellers reach terrain. A dying transport cancels its
 outside rappellers' states; passengers still inside follow the transport-death rules.
 
-`AIRappelState` resets physics and clamps descent each frame. A rider reaching a
+`AIRappelState` resets physics and clamps descent each frame. A rider aimed at the
+terrain descends to the highest healthy layer under it and takes that layer, so it
+stops on a bridge deck (source-derived; a stock drop point is moved off the bridge
+object first). A rider reaching a
 building kills up to two enemy occupants. Killing two also kills the attacker;
 otherwise it enters if capacity permits, or scatters to ground and follows an
 exit path. Destruction of the target during descent redirects the rider to terrain.

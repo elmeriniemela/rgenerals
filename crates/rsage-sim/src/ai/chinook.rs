@@ -743,7 +743,7 @@ impl<W: World> Bound<'_, '_, W> {
 }
 
 /// Object::setLayer: the pathfinder moves the object's cells to the new layer.
-fn set_layer(m: &mut Motion, c: &mut motion::Ctx, layer: u8) {
+pub(super) fn set_layer(m: &mut Motion, c: &mut motion::Ctx, layer: u8) {
     if m.mover.layer != layer {
         c.finder.remove_pos(&m.mover);
         m.mover.layer = layer;

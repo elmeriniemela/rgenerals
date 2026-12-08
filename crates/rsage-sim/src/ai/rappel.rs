@@ -65,9 +65,15 @@ impl<W: World> Bound<'_, '_, W> {
             .ai
             .goal_object
             .and_then(|id| self.world.structure_height(id));
+        // The highest healthy layer under the rappeller: a bridge deck stops it.
+        let layer = c.finder.highest_healthy_layer_for_destination(c.position);
+        let floor = c.finder.layer_height(c.position[0], c.position[1], layer);
+        if height.is_none() {
+            super::chinook::set_layer(m, c, layer);
+        }
         self.ai.rappel = Rappel {
             building: height.is_some(),
-            dest_z: c.finder.ground_height(c.position[0], c.position[1]) + height.unwrap_or(0.0),
+            dest_z: floor + height.unwrap_or(0.0),
             rate: -m
                 .desired_speed()
                 .min(self.world.gravity(self.id).abs() * 30.0 * 2.5),
@@ -75,9 +81,10 @@ impl<W: World> Bound<'_, '_, W> {
         sm::CONTINUE
     }
     pub(super) fn rappel_update(&mut self) -> i32 {
-        let Some(c) = self.ctx.as_deref_mut() else {
+        let (Some(m), Some(c)) = (self.motion.as_deref(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
+        let layer = m.mover.layer;
         let st = &mut self.ai.rappel;
         if st.building
             && self
@@ -89,7 +96,7 @@ impl<W: World> Bound<'_, '_, W> {
         }
         self.effects.rappel_velocity = Some(st.rate);
         if !st.building {
-            st.dest_z = c.finder.ground_height(c.position[0], c.position[1]);
+            st.dest_z = c.finder.layer_height(c.position[0], c.position[1], layer);
         }
         if c.position[2] > st.dest_z {
             return sm::CONTINUE;
