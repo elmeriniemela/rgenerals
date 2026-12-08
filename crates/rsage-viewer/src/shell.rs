@@ -5,6 +5,7 @@
 //! options menu and the message boxes, driven by the window transitions at the shell's 30 frames
 //! a second. See docs/VIEWER.md#game-shell.
 use crate::credits::{Credits, Style as CreditStyle};
+use crate::listbox::{Geometry, Press, Scroll};
 use crate::persist;
 use crate::render::Canvas;
 use crate::saveload;
@@ -628,7 +629,7 @@ enum Then {
 struct ReplayList {
     entries: Vec<persist::ReplayEntry>,
     selected: Option<usize>,
-    top: usize,
+    scroll: crate::listbox::Scroll,
 }
 /// PopupReplay.wnd over the score screen: the list, TextEntryReplayName and the
 /// frame the "Replay Saved" popup came up.
@@ -686,7 +687,7 @@ struct HonorCell {
 #[derive(Debug, Clone, PartialEq)]
 struct Dropped {
     window: String,
-    top: usize,
+    scroll: Scroll,
 }
 
 pub struct Shell {
@@ -706,7 +707,7 @@ pub struct Shell {
     select: bool,
     /// The map list's selected row and first visible row.
     select_row: usize,
-    select_top: usize,
+    select_scroll: Scroll,
     slots: [LobbySlot; MAX_SLOTS],
     name: String,
     map: String,
@@ -888,7 +889,7 @@ impl Shell {
             lobby_entered: None,
             select: false,
             select_row: 0,
-            select_top: 0,
+            select_scroll: Scroll::default(),
             slots: [LobbySlot::new(SlotState::Closed); MAX_SLOTS],
             name: String::new(),
             map: String::new(),
@@ -1833,11 +1834,13 @@ impl Shell {
         let rows = self.map_rows();
         self.select_row = rows.iter().position(|m| m.key == self.map).unwrap_or(0);
         let visible = self.list_visible(&format!("{SELECT}ListboxMap"));
-        self.select_top = if self.select_row >= visible {
-            self.select_row.saturating_sub((visible / 2).max(1))
-        } else {
-            0
-        };
+        self.select_scroll = Scroll::default();
+        if self.select_row >= visible
+            && let Some(g) = self.map_geometry()
+        {
+            let top = self.select_row.saturating_sub((visible / 2).max(1));
+            self.select_scroll.show(&g, top);
+        }
     }
     fn close_select(&mut self, accept: bool) {
         if accept && let Some(map) = self.map_rows().get(self.select_row).map(|m| m.key.clone()) {
@@ -2644,7 +2647,7 @@ impl Shell {
         ReplayList {
             selected: (!entries.is_empty()).then_some(0),
             entries,
-            top: 0,
+            scroll: Default::default(),
         }
     }
     /// The rows: the name ("Last Replay" for `00000000`), time, version and the map's
@@ -2766,23 +2769,15 @@ impl Shell {
                 let Some(w) = bar_window(&self.bar, &format!("{REPLAYS}ListboxReplayFiles")) else {
                     return;
                 };
-                let rows = self.replays.entries.len();
-                match saveload::list_click(&skin, w, rows, self.replays.top) {
-                    Some(saveload::ListClick::Row(row)) => {
-                        // GLM_DOUBLE_CLICKED plays the replay without the version test.
-                        let again = self.replays.selected == Some(row) && self.double_click();
-                        self.replays.selected = Some(row);
-                        if again && let Some(entry) = self.selected_replay() {
-                            let path = persist::replay_path(&self.replay_dir(), &entry.name);
-                            self.enter_load_screen(SHELL_LOAD, Request::Replay(path));
-                        }
+                let g = saveload::geometry(&self.bar, w, self.replays.entries.len());
+                if let Some(Press::Row(row)) = self.replays.scroll.press(&g, skin.cursor) {
+                    // GLM_DOUBLE_CLICKED plays the replay without the version test.
+                    let again = self.replays.selected == Some(row) && self.double_click();
+                    self.replays.selected = Some(row);
+                    if again && let Some(entry) = self.selected_replay() {
+                        let path = persist::replay_path(&self.replay_dir(), &entry.name);
+                        self.enter_load_screen(SHELL_LOAD, Request::Replay(path));
                     }
-                    Some(click) => {
-                        let shown = saveload::visible(&self.bar, w);
-                        let up = click == saveload::ListClick::Up;
-                        saveload::scroll(&mut self.replays.top, up, rows, shown);
-                    }
-                    None => {}
                 }
             }
             _ => {}
@@ -2905,7 +2900,7 @@ impl Shell {
             }
             "TextEntryReplayName" => self.typing = true,
             "ListboxGames" => {
-                let skin = self.skin(self.cursor);
+                let cursor = self.cursor;
                 let Some(w) = bar_window(&self.bar, &format!("{POPUP_REPLAY}ListboxGames")) else {
                     return;
                 };
@@ -2913,20 +2908,12 @@ impl Shell {
                     return;
                 };
                 let rows = self.replay_rows(&popup.list);
-                let click = saveload::list_click(&skin, w, rows.len(), popup.list.top);
-                let shown = saveload::visible(&self.bar, w);
+                let g = saveload::geometry(&self.bar, w, rows.len());
                 let popup = self.replay_popup.as_mut().unwrap();
-                match click {
-                    // GLM_SELECTED: the row's name into the text entry.
-                    Some(saveload::ListClick::Row(row)) => {
-                        popup.list.selected = Some(row);
-                        popup.name = rows[row].0[0].clone();
-                    }
-                    Some(click) => {
-                        let up = click == saveload::ListClick::Up;
-                        saveload::scroll(&mut popup.list.top, up, rows.len(), shown);
-                    }
-                    None => {}
+                // GLM_SELECTED: the row's name into the text entry.
+                if let Some(Press::Row(row)) = popup.list.scroll.press(&g, cursor) {
+                    popup.list.selected = Some(row);
+                    popup.name = rows[row].0[0].clone();
                 }
             }
             _ => {}
@@ -3752,19 +3739,15 @@ impl Shell {
             None
         }
     }
+    /// ListboxMap's layout over the map rows.
+    fn map_geometry(&self) -> Option<Geometry> {
+        let w = bar_window(&self.bar, &format!("{SELECT}ListboxMap"))?;
+        Some(saveload::geometry(&self.bar, w, self.map_rows().len()))
+    }
     /// The map list row under the cursor, outside the scroll bar.
     fn map_list_row(&self) -> Option<usize> {
-        let name = format!("{SELECT}ListboxMap");
-        let w = bar_window(&self.bar, &name)?;
-        let at = rect(w);
-        if self.cursor[0] > at[0] + at[2] - scroll_width_bar(&self.bar, &self.art, w) {
-            return None;
-        }
-        let font = bar_font(&self.bar, w);
-        let line = crate::text::height(&font).max(11.0) + 1.0;
-        let n = ((self.cursor[1] - at[1] - 4.0) / line).floor();
-        let row = self.select_top + (n >= 0.0).then_some(n as usize)?;
-        (n < self.list_visible(&name) as f32 && row < self.map_rows().len()).then_some(row)
+        let g = self.map_geometry()?;
+        self.select_scroll.row_at(&g, self.cursor)
     }
     /// The screen's changes to one window (its text, enabled state and moves).
     fn look(&self, prefix: &str, short: &str, w: &Window) -> Option<Look> {
@@ -4014,20 +3997,25 @@ impl Shell {
                 scene::draw_window(c, skin, w, look);
                 if let Some(label) = self.score.as_ref().and_then(|r| r.advice.as_deref()) {
                     let font = scene::bar_font(skin.bar, w);
-                    let line = saveload::line(skin.bar, w);
                     let text = format!("\n\n{}", scene::bar_label(skin.bar, label));
                     let lines = crate::text::wrap(&font, &text, at[2] - 4.0);
-                    let shown = saveload::visible(skin.bar, w);
-                    for (n, row) in lines.iter().enumerate().take(shown) {
-                        let y = at[1] + 4.0 + n as f32 * line;
+                    let g = saveload::geometry(skin.bar, w, lines.len());
+                    c.clip = Some([
+                        at[0] + 1.0,
+                        at[1] + 1.0,
+                        at[0] + at[2] - 1.0,
+                        at[1] + at[3] - 1.0,
+                    ]);
+                    for (n, dy) in Scroll::default().synced(&g).shown(&g) {
                         c.text_dropped(
                             at[0] + 2.0,
-                            y,
+                            at[1] + 4.0 + dy,
                             &font,
-                            row,
+                            &lines[n],
                             [[1.0; 4], [0.0, 0.0, 0.0, 1.0]],
                         );
                     }
+                    c.clip = None;
                 }
                 true
             }
@@ -4042,14 +4030,14 @@ impl Shell {
             (REPLAYS, "ListboxReplayFiles") => {
                 let rows = self.replay_rows(&self.replays);
                 let list = &self.replays;
-                saveload::draw_list(c, skin, w, &rows, list.selected, list.top, false);
+                saveload::draw_list(c, skin, w, &rows, list.selected, &list.scroll, false);
                 true
             }
             (POPUP_REPLAY, "ListboxGames") => {
                 if let Some(popup) = &self.replay_popup {
                     let rows = self.replay_rows(&popup.list);
                     let list = &popup.list;
-                    saveload::draw_list(c, skin, w, &rows, list.selected, list.top, false);
+                    saveload::draw_list(c, skin, w, &rows, list.selected, &list.scroll, false);
                 }
                 true
             }
@@ -4296,10 +4284,10 @@ impl Shell {
         scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
         let rows = self.map_rows();
         let font = bar_font(&self.bar, w);
-        let line = crate::text::height(&font).max(11.0) + 1.0;
-        let bar_w = scroll_width(skin, w);
-        let width = at[2] - bar_w - 3.0;
-        let visible = self.list_visible(&w.name);
+        let g = saveload::geometry(&self.bar, w, rows.len());
+        let line = g.line;
+        let scroll = self.select_scroll.synced(&g);
+        let width = at[2] - crate::listbox::WIDTH - 3.0;
         let widths = w.numbers("COLUMNSWIDTH");
         let star_w = (width * widths.first().copied().unwrap_or(5) as f32 / 100.0).trunc();
         let star = skin
@@ -4307,8 +4295,16 @@ impl Shell {
             .map_or(10.0, |r| r.size[0])
             .min(star_w);
         let data = if state == 2 { &w.hilite } else { &w.enabled };
-        for (n, map) in rows.iter().enumerate().skip(self.select_top).take(visible) {
-            let y = at[1] + 4.0 + (n - self.select_top) as f32 * line;
+        let top = at[1] + 4.0;
+        c.clip = Some([
+            at[0] + 1.0,
+            top - 3.0,
+            at[0] + width - 1.0,
+            at[1] + at[3] - 1.0,
+        ]);
+        for (n, dy) in scroll.shown(&g) {
+            let map = rows[n];
+            let y = top + dy;
             if n == self.select_row {
                 let piece = |i: usize| {
                     data.get(i)
@@ -4340,15 +4336,8 @@ impl Shell {
                 [[1.0; 4], [0.0, 0.0, 0.0, 1.0]],
             );
         }
-        scroll_bar(
-            c,
-            skin,
-            w,
-            [at[0] + at[2] - bar_w, at[1], bar_w, at[3]],
-            self.select_top,
-            rows.len(),
-            visible,
-        );
+        c.clip = None;
+        scroll_bar(c, skin, w, &g, &scroll);
     }
     fn list_visible(&self, name: &str) -> usize {
         let Some(w) = bar_window(&self.bar, name) else {
@@ -4382,12 +4371,25 @@ impl Shell {
             c.image(list, r.uv, [1.0; 3]);
         }
         let font = bar_font(&self.bar, w);
-        let line = crate::text::height(&font) + 2.0;
+        let g = combo_geometry(&self.bar, w, entries.len());
+        let line = g.line;
+        let scroll = d.scroll.synced(&g);
         let scrolled = entries.len() > rows;
-        let bar_w = if scrolled { scroll_width(skin, w) } else { 0.0 };
+        let bar_w = if scrolled {
+            crate::listbox::WIDTH + 2.0
+        } else {
+            0.0
+        };
         let hot = self.combo_row(d).filter(|_| inside(self.cursor, list));
-        for (n, (text, color, data_value)) in entries.iter().enumerate().skip(d.top).take(rows) {
-            let y = list[1] + 2.0 + (n - d.top) as f32 * line;
+        c.clip = Some([
+            list[0] + 1.0,
+            list[1] + 1.0,
+            list[0] + list[2] - 1.0,
+            list[1] + list[3] - 1.0,
+        ]);
+        for (n, dy) in scroll.shown(&g) {
+            let (text, color, data_value) = &entries[n];
+            let y = list[1] + 2.0 + dy;
             let row = [list[0] + 1.0, y, list[2] - bar_w - 2.0, line];
             let highlight = if hot == Some(n) {
                 Some(w.draw_data("COMBOBOXLISTBOXHILITE"))
@@ -4414,31 +4416,25 @@ impl Shell {
                 [rgba(*color), [0.0, 0.0, 0.0, 1.0]],
             );
         }
+        c.clip = None;
         if scrolled {
-            let at = [list[0] + list[2] - bar_w, list[1], bar_w, list[3]];
-            scroll_bar(c, skin, w, at, d.top, entries.len(), rows);
+            scroll_bar(c, skin, w, &g, &scroll);
         }
     }
-    /// The open list's row under the cursor.
+    /// The open list's row under the cursor; an unscrolled list's rows run its width.
     fn combo_row(&self, d: &Dropped) -> Option<usize> {
         let w = bar_window(&self.bar, &d.window)?;
         let short = d.window.rsplit(':').next().unwrap_or_default();
         let (entries, _) = self.combo(short)?;
         let (list, rows) = combo_rect(&self.bar, w, entries.len());
-        let font = bar_font(&self.bar, w);
-        let line = crate::text::height(&font) + 2.0;
-        let bar_w = if entries.len() > rows {
-            scroll_width_bar(&self.bar, &self.art, w)
-        } else {
-            0.0
-        };
-        if !inside(self.cursor, [list[0], list[1], list[2] - bar_w, list[3]]) {
+        if !inside(self.cursor, list) {
             return None;
         }
-        let n = ((self.cursor[1] - list[1] - 2.0) / line).floor();
-        (n >= 0.0 && (n as usize) < rows)
-            .then(|| d.top + n as usize)
-            .filter(|&n| n < entries.len())
+        let mut g = combo_geometry(&self.bar, w, entries.len());
+        if entries.len() <= rows {
+            g.rect[2] += crate::listbox::WIDTH + 2.0;
+        }
+        d.scroll.row_at(&g, self.cursor)
     }
 
     /// The topmost enabled, shown window of the screen's layouts under the cursor.
@@ -4502,6 +4498,9 @@ impl Shell {
         if self.in_intro() {
             return;
         }
+        if self.held.is_some() {
+            self.drag_lists();
+        }
         if let Some(i) = self.volume_drag
             && let Some(value) = scene::volume_at(&self.bar, i, at)
             && let Some(values) = &mut self.options
@@ -4564,10 +4563,9 @@ impl Shell {
             if let (Some((entries, _)), Some(w)) =
                 (self.combo(&short), bar_window(&self.bar, &d.window))
             {
-                let (_, rows) = combo_rect(&self.bar, w, entries.len());
-                let most = entries.len().saturating_sub(rows) as i32;
+                let g = combo_geometry(&self.bar, w, entries.len());
                 if let Some(d) = &mut self.dropped {
-                    d.top = (d.top as i32 + step).clamp(0, most) as usize;
+                    d.scroll.wheel(&g, step < 0);
                 }
             }
             return;
@@ -4577,12 +4575,33 @@ impl Shell {
             return;
         }
         if self.select {
-            let most = self
-                .map_rows()
-                .len()
-                .saturating_sub(self.list_visible(&format!("{SELECT}ListboxMap")));
-            self.select_top = (self.select_top as i32 + step).clamp(0, most as i32) as usize;
+            if let Some(g) = self.map_geometry() {
+                self.select_scroll.wheel(&g, step < 0);
+            }
+            return;
         }
+        // The list under the cursor takes the wheel.
+        let cursor = self.cursor;
+        if let Some((g, list)) = self.replay_lists()
+            && inside(cursor, g.rect)
+        {
+            list.scroll.wheel(&g, step < 0);
+        }
+    }
+    /// The shown replay list (the replay menu's, or the score screen's popup) and its
+    /// layout.
+    fn replay_lists(&mut self) -> Option<(Geometry, &mut ReplayList)> {
+        if let Some(popup) = &mut self.replay_popup {
+            let w = bar_window(&self.bar, &format!("{POPUP_REPLAY}ListboxGames"))?;
+            let g = saveload::geometry(&self.bar, w, popup.list.entries.len());
+            return Some((g, &mut popup.list));
+        }
+        if self.screen != Screen::Replays {
+            return None;
+        }
+        let w = bar_window(&self.bar, &format!("{REPLAYS}ListboxReplayFiles"))?;
+        let g = saveload::geometry(&self.bar, w, self.replays.entries.len());
+        Some((g, &mut self.replays))
     }
     pub fn press(&mut self, right: bool) {
         if self.in_intro() {
@@ -4665,9 +4684,13 @@ impl Shell {
             }
             if let Some(w) = bar_window(&self.bar, &d.window) {
                 let entries = self.combo(&short).map_or(0, |e| e.0.len());
-                let (list, rows) = combo_rect(&self.bar, w, entries);
+                let (list, _) = combo_rect(&self.bar, w, entries);
                 if inside(self.cursor, list) {
-                    self.scroll_click(list, entries, rows);
+                    let g = combo_geometry(&self.bar, w, entries);
+                    let cursor = self.cursor;
+                    if let Some(d) = &mut self.dropped {
+                        d.scroll.press(&g, cursor);
+                    }
                     return;
                 }
             }
@@ -4731,15 +4754,39 @@ impl Shell {
         }
         self.held = None;
         self.volume_drag = None;
-    }
-    fn scroll_click(&mut self, list: [f32; 4], entries: usize, rows: usize) {
-        let most = entries.saturating_sub(rows);
+        self.select_scroll.release();
+        self.replays.scroll.release();
+        if let Some(popup) = &mut self.replay_popup {
+            popup.list.scroll.release();
+        }
         if let Some(d) = &mut self.dropped {
-            if self.cursor[1] < list[1] + list[3] / 2.0 {
-                d.top = d.top.saturating_sub(1);
-            } else {
-                d.top = (d.top + 1).min(most);
+            d.scroll.release();
+        }
+        if let Some(menu) = &mut self.save_load {
+            menu.release();
+        }
+    }
+    /// The held left button drags a grabbed list thumb.
+    fn drag_lists(&mut self) {
+        let cursor = self.cursor;
+        if let Some(g) = self.map_geometry() {
+            self.select_scroll.drag(&g, cursor);
+        }
+        if let Some((g, list)) = self.replay_lists() {
+            list.scroll.drag(&g, cursor);
+        }
+        if let Some(d) = &self.dropped
+            && let Some(w) = bar_window(&self.bar, &d.window)
+        {
+            let short = d.window.rsplit(':').next().unwrap_or_default();
+            let entries = self.combo(short).map_or(0, |e| e.0.len());
+            let g = combo_geometry(&self.bar, w, entries);
+            if let Some(d) = &mut self.dropped {
+                d.scroll.drag(&g, cursor);
             }
+        }
+        if let Some(menu) = &mut self.save_load {
+            menu.drag(&self.bar, cursor);
         }
     }
     fn lobby_click(&mut self, short: &str) {
@@ -4752,14 +4799,16 @@ impl Shell {
                 self.sound("GUIClick");
                 let entries = self.combo(short).map_or(0, |e| e.0.len());
                 let w = w.unwrap();
-                let (_, rows) = combo_rect(&self.bar, &w, entries);
                 let selected = self
                     .combo(short)
                     .and_then(|(e, s)| e.iter().position(|x| x.2 == s))
                     .unwrap_or(0);
+                // The selected row at the top (GLM_UPDATE_DISPLAY), short of the end.
+                let mut scroll = Scroll::default();
+                scroll.show(&combo_geometry(&self.bar, &w, entries), selected);
                 self.dropped = Some(Dropped {
                     window: w.name.clone(),
-                    top: selected.min(entries.saturating_sub(rows)),
+                    scroll,
                 });
                 return;
             }
@@ -4808,24 +4857,10 @@ impl Shell {
                 self.close_select(false);
             }
             "ListboxMap" => {
-                let name = format!("{SELECT}ListboxMap");
-                let Some(w) = bar_window(&self.bar, &name) else {
+                let Some(g) = self.map_geometry() else {
                     return;
                 };
-                let at = rect(w);
-                let skin_w = scroll_width_bar(&self.bar, &self.art, w);
-                let rows = self.map_rows().len();
-                let visible = self.list_visible(&name);
-                if self.cursor[0] > at[0] + at[2] - skin_w {
-                    let most = rows.saturating_sub(visible);
-                    if self.cursor[1] < at[1] + at[3] / 2.0 {
-                        self.select_top = self.select_top.saturating_sub(1);
-                    } else {
-                        self.select_top = (self.select_top + 1).min(most);
-                    }
-                    return;
-                }
-                if let Some(row) = self.map_list_row() {
+                if let Some(Press::Row(row)) = self.select_scroll.press(&g, self.cursor) {
                     // A double click on a row is OK.
                     let again = row == self.select_row && self.double_click();
                     self.select_row = row;
@@ -5152,45 +5187,35 @@ fn combo_rect(bar: &ControlBar, w: &Window, entries: usize) -> ([f32; 4], usize)
     let height = (font_height + 2.0) * rows as f32 + 4.0;
     ([at[0], at[1] + at[3], at[2], height], rows)
 }
-pub(crate) fn scroll_width(skin: &Skin, w: &Window) -> f32 {
-    image_at(skin, w.draw_data("LISTBOXENABLEDUPBUTTON"), 0).map_or(DROP, |r| r.size[0].min(DROP))
+/// The drop-down list box's layout: rows of the font's height plus 2.
+fn combo_geometry(bar: &ControlBar, w: &Window, entries: usize) -> Geometry {
+    let (list, _) = combo_rect(bar, w, entries);
+    Geometry {
+        rect: list,
+        line: crate::text::height(&bar_font(bar, w)) + 2.0,
+        rows: entries,
+    }
 }
-fn scroll_width_bar(bar: &ControlBar, art: &Art, w: &Window) -> f32 {
-    let skin = Skin {
-        bar,
-        art: Some(art),
-        cursor: [-1.0; 2],
-        held: None,
-    };
-    scroll_width(&skin, w)
-}
-/// A list box's slider: the up and down buttons and the thumb over the shown rows.
+/// A list box's scroll bar: the up and down buttons and the slider's thumb (the
+/// slider's own images are NoImage in the stock layouts).
 pub(crate) fn scroll_bar(
     c: &mut Canvas,
     skin: &Skin,
     w: &Window,
-    [x, y, bw, h]: [f32; 4],
-    top: usize,
-    rows: usize,
-    visible: usize,
+    g: &crate::listbox::Geometry,
+    scroll: &crate::listbox::Scroll,
 ) {
     let up = image_at(skin, w.draw_data("LISTBOXENABLEDUPBUTTON"), 0);
     let down = image_at(skin, w.draw_data("LISTBOXENABLEDDOWNBUTTON"), 0);
     let thumb = image_at(skin, w.draw_data("SLIDERTHUMBENABLED"), 0);
-    let button = up.map_or(bw, |r| r.size[1].min(h / 3.0));
     if let Some(r) = up {
-        c.image([x, y, bw, button], r.uv, [1.0; 3]);
+        c.image(g.up_button(), r.uv, [1.0; 3]);
     }
     if let Some(r) = down {
-        c.image([x, y + h - button, bw, button], r.uv, [1.0; 3]);
+        c.image(g.down_button(), r.uv, [1.0; 3]);
     }
-    if let Some(r) = thumb
-        && rows > visible
-    {
-        let track = h - 2.0 * button;
-        let size = (track * visible as f32 / rows as f32).max(button.min(track));
-        let offset = (track - size) * top as f32 / (rows - visible) as f32;
-        c.image([x, y + button + offset, bw, size], r.uv, [1.0; 3]);
+    if let (Some(r), Some(at)) = (thumb, scroll.thumb(g)) {
+        c.image(at, r.uv, [1.0; 3]);
     }
 }
 /// W3DGadgetRadioButtonImageDraw with the button's centered text.

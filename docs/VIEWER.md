@@ -145,9 +145,9 @@ mission or challenge (`RecorderClass::isMultiplayer` false) shows the solo page 
 ListboxSolo lists the mission briefing history (`UpdateDiplomacyBriefingText`), every
 military subtitle and popup message label once in the order the scripts showed them,
 word wrapped and colored by `getMessageColor` of the entry's index, scrolled to its end
-(AUTOSCROLL). The history comes from the script engine's saved UI requests, so a loaded
-save keeps it. Source-derived `scene::tests::briefing_history_keeps_each_caption_and_popup_once`.
-Not ported: scrolling the solo list back.
+(AUTOSCROLL) as entries arrive; the wheel, buttons and thumb scroll it back. The history
+comes from the script engine's saved UI requests, so a loaded save keeps it.
+Source-derived `scene::tests::briefing_history_keeps_each_caption_and_popup_once`.
 
 The quit, diplomacy and options menus draw from their WND data as
 `GameWindowManager::drawWindow` does: windows in file order, hidden windows skipping
@@ -508,8 +508,15 @@ Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
 
+List boxes (the save, replay, map and solo lists and the combo boxes' drop-down
+lists) scroll as GadgetListBox does: `displayPos` in pixels, the wheel and the 21 by 22
+up and down buttons stepping whole rows (`adjustDisplay`), and the slider's fixed
+21 by 22 thumb dragged pixel by pixel or paged a fifth of the slider by a track click,
+partial rows clipped inside the box. A row click counts from the box's top, not the
+text's, as the original does. Source-derived `listbox::tests`.
+
 Not ported: online and network play, chat,
-user maps and dragging a list's scroll thumb. Hovering a battle honor list's spacer
+user maps. Hovering a battle honor list's spacer
 row above the streak or wins honor reads its count as honor bits in the original;
 rsage shows `TOOLTIP:BattleHonors` there.
 

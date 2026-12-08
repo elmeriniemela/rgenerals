@@ -38,6 +38,8 @@ pub struct Canvas {
     /// Movie frames (`drawVideoBuffer`), each drawn after the first `after` vertices,
     /// in ascending `after`.
     pub videos: Vec<VideoDraw>,
+    /// A clip rectangle (left, top, right, bottom) for quads, as a window's clip region.
+    pub clip: Option<[f32; 4]>,
 }
 /// A movie's current frame stretched over a rectangle of the logical canvas.
 pub struct VideoDraw {
@@ -66,6 +68,22 @@ impl Canvas {
         color: [f32; 4],
         gray: bool,
     ) {
+        let ([x, y, w, h], [u0, v0, u1, v1]) = match self.clip {
+            None => ([x, y, w, h], [u0, v0, u1, v1]),
+            Some([cx0, cy0, cx1, cy1]) => {
+                let (left, right) = (x.max(cx0), (x + w).min(cx1));
+                let (top, bottom) = (y.max(cy0), (y + h).min(cy1));
+                if right <= left || bottom <= top {
+                    return;
+                }
+                let u = |px: f32| u0 + (px - x) / w * (u1 - u0);
+                let v = |py: f32| v0 + (py - y) / h * (v1 - v0);
+                (
+                    [left, top, right - left, bottom - top],
+                    [u(left), v(top), u(right), v(bottom)],
+                )
+            }
+        };
         for (p, uv) in [
             ([x, y], [u0, v0]),
             ([x + w, y], [u1, v0]),

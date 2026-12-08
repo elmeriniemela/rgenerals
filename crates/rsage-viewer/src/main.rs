@@ -12,6 +12,7 @@ mod ghost;
 mod ingame;
 mod input;
 mod light;
+mod listbox;
 mod log;
 mod look_at;
 mod mixer;
@@ -110,6 +111,9 @@ struct App<'a> {
     quit: bool,
     /// Diplomacy.wnd is up.
     diplomacy: bool,
+    /// ListboxSolo's scroll and the rows it last scrolled to.
+    solo: listbox::Scroll,
+    solo_rows: usize,
     /// The game is over (QuitMenu's Exit, or MSG_CLEAR_GAME_DATA after the
     /// end-of-game window): the host shows the score screen next.
     exit: bool,
@@ -1116,6 +1120,14 @@ impl ApplicationHandler for App<'_> {
                         }
                         return;
                     }
+                    if self.solo.dragging()
+                        && let Some((g, _)) = scene::solo_list(&self.player)
+                    {
+                        self.solo.drag(&g, next);
+                    }
+                    if let Some(menu) = &mut self.save_load {
+                        menu.drag(&self.player.control_bar, next);
+                    }
                     let input = self.scroll_input();
                     let pixels = self.window_pixels(next);
                     self.look_at.mouse(pixels, &mut self.terrain.camera, input);
@@ -1153,6 +1165,13 @@ impl ApplicationHandler for App<'_> {
                     menu.wheel(&self.player.control_bar, amount > 0.0);
                     return;
                 }
+                if self.diplomacy
+                    && let Some((g, _)) = scene::solo_list(&self.player)
+                    && scene::inside(self.cursor, g.rect)
+                {
+                    self.solo.wheel(&g, amount > 0.0);
+                    return;
+                }
                 // A notch is one spin (WHEEL_DELTA).
                 let spin = if amount.abs() < 1.0 {
                     amount.signum() as i32
@@ -1163,6 +1182,12 @@ impl ApplicationHandler for App<'_> {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
+                if button == MouseButton::Left && !down {
+                    self.solo.release();
+                    if let Some(menu) = &mut self.save_load {
+                        menu.release();
+                    }
+                }
                 if self.options.is_some() {
                     if button == MouseButton::Left {
                         if down {
@@ -1265,6 +1290,14 @@ impl ApplicationHandler for App<'_> {
                     return;
                 }
                 if self.input_disabled() {
+                    return;
+                }
+                if self.diplomacy
+                    && button == MouseButton::Left
+                    && down
+                    && let Some((g, _)) = scene::solo_list(&self.player)
+                    && self.solo.press(&g, self.cursor).is_some()
+                {
                     return;
                 }
                 if self.diplomacy
@@ -1787,6 +1820,14 @@ impl ApplicationHandler for App<'_> {
                         .map(|f| (f.kind, f.value));
                     canvas
                 });
+                // ListboxSolo's AUTOSCROLL as briefing entries arrive.
+                if self.diplomacy
+                    && let Some((g, rows)) = scene::solo_list(&self.player)
+                    && rows.len() != self.solo_rows
+                {
+                    self.solo_rows = rows.len();
+                    self.solo.autoscroll(&g);
+                }
                 let canvas = backdrop.unwrap_or_else(|| {
                     scene::draw(&scene::Hud {
                         held: self.dragging[0].then_some(self.pressed[0]),
@@ -1804,6 +1845,7 @@ impl ApplicationHandler for App<'_> {
                         quit_prefix: self.quit_prefix(),
                         save_enabled: !self.input_disabled(),
                         diplomacy: self.diplomacy,
+                        solo: self.solo,
                         transitions: Some((&self.transitions, &self.windows)),
                     })
                 });
@@ -3267,6 +3309,8 @@ impl<'a> Host<'a> {
             display_settings: Default::default(),
             quit: false,
             diplomacy: false,
+            solo: Default::default(),
+            solo_rows: 0,
             exit: false,
             transitions: transition::Handler::parse(&String::from_utf8_lossy(
                 &vfs.read("data/ini/windowtransitions.ini")

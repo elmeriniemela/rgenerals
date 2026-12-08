@@ -1,6 +1,7 @@
 //! PopupSaveLoad.cpp: the save and load menu, as the quit menu's PopupSaveLoad.wnd
 //! (`SLLT_SAVE_AND_LOAD`) and the main menu's full-screen SaveLoad.wnd
 //! (`SLLT_LOAD_ONLY`), with the list boxes the replay menus share.
+use crate::listbox::{Geometry, Press, Scroll};
 use crate::persist::{self, SaveEntry};
 use crate::render::Canvas;
 use crate::scene::{self, Look, Skin, bar_font, bar_label, bar_window, inside, rect, rgba};
@@ -15,12 +16,17 @@ pub type Row = (Vec<String>, [u8; 4]);
 pub fn line(bar: &ControlBar, w: &Window) -> f32 {
     crate::text::height(&bar_font(bar, w)).max(11.0) + 1.0
 }
-/// The rows a list box shows at once.
-pub fn visible(bar: &ControlBar, w: &Window) -> usize {
-    (((rect(w)[3] - 4.0) / line(bar, w)).floor() as usize).max(1)
+/// A list box's layout over `rows` rows.
+pub fn geometry(bar: &ControlBar, w: &Window, rows: usize) -> Geometry {
+    Geometry {
+        rect: rect(w),
+        line: line(bar, w),
+        rows,
+    }
 }
-/// W3DGadgetListBoxImageDraw over `rows`: the box, the selection's hilite bar, each
-/// column's text at its COLUMNSWIDTH percentage and the slider.
+/// W3DGadgetListBoxImageDraw over `rows`: the box, then each shown row (the
+/// selection's hilite bar and each column's text at its COLUMNSWIDTH percentage)
+/// clipped inside the box, and the scroll bar.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list(
     c: &mut Canvas,
@@ -28,7 +34,7 @@ pub fn draw_list(
     w: &Window,
     rows: &[Row],
     selected: Option<usize>,
-    top: usize,
+    scroll: &Scroll,
     disabled: bool,
 ) {
     let at = rect(w);
@@ -37,13 +43,21 @@ pub fn draw_list(
         scene::box_and_border(c, at, d.color, d.border);
     }
     let font = bar_font(skin.bar, w);
-    let line = line(skin.bar, w);
-    let bar_w = crate::shell::scroll_width(skin, w);
-    let width = at[2] - bar_w - 3.0;
+    let g = geometry(skin.bar, w, rows.len());
+    let line = g.line;
+    let scroll = scroll.synced(&g);
+    let width = at[2] - crate::listbox::WIDTH - 3.0;
     let widths = w.numbers("COLUMNSWIDTH");
-    let shown = visible(skin.bar, w);
-    for (n, (columns, color)) in rows.iter().enumerate().skip(top).take(shown) {
-        let y = at[1] + 4.0 + (n - top) as f32 * line;
+    let top = at[1] + 4.0;
+    c.clip = Some([
+        at[0] + 1.0,
+        top - 3.0,
+        at[0] + width - 1.0,
+        at[1] + at[3] - 1.0,
+    ]);
+    for (n, dy) in scroll.shown(&g) {
+        let (columns, color) = &rows[n];
+        let y = top + dy;
         if Some(n) == selected {
             let piece = |i: usize| {
                 w.hilite
@@ -62,48 +76,8 @@ pub fn draw_list(
             x += (width * percent / 100.0).trunc();
         }
     }
-    crate::shell::scroll_bar(
-        c,
-        skin,
-        w,
-        [at[0] + at[2] - bar_w, at[1], bar_w, at[3]],
-        top,
-        rows.len(),
-        shown,
-    );
-}
-/// A click in a list box: a row, or the slider's upper or lower half.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ListClick {
-    Row(usize),
-    Up,
-    Down,
-}
-pub fn list_click(skin: &Skin, w: &Window, rows: usize, top: usize) -> Option<ListClick> {
-    let at = rect(w);
-    if !inside(skin.cursor, at) {
-        return None;
-    }
-    if skin.cursor[0] > at[0] + at[2] - crate::shell::scroll_width(skin, w) {
-        return Some(if skin.cursor[1] < at[1] + at[3] / 2.0 {
-            ListClick::Up
-        } else {
-            ListClick::Down
-        });
-    }
-    let n = ((skin.cursor[1] - at[1] - 4.0) / line(skin.bar, w)).floor();
-    (n >= 0.0)
-        .then(|| top + n as usize)
-        .filter(|&row| row < rows)
-        .map(ListClick::Row)
-}
-/// Scrolls `top` by one row within the list.
-pub fn scroll(top: &mut usize, up: bool, rows: usize, shown: usize) {
-    if up {
-        *top = top.saturating_sub(1);
-    } else {
-        *top = (*top + 1).min(rows.saturating_sub(shown));
-    }
+    c.clip = None;
+    crate::shell::scroll_bar(c, skin, w, &g, &scroll);
 }
 
 /// SaveLoadLayoutType.
@@ -141,7 +115,7 @@ pub struct Menu {
     /// The list's entries: `None` is the "New Save Game" row.
     entries: Vec<Option<SaveEntry>>,
     selected: Option<usize>,
-    top: usize,
+    scroll: Scroll,
     pub confirm: Option<Confirm>,
     /// EntryDesc's text and the default description (the map name).
     pub desc: String,
@@ -158,7 +132,7 @@ impl Menu {
             dir: dir.to_owned(),
             entries: vec![],
             selected: None,
-            top: 0,
+            scroll: Scroll::default(),
             confirm: None,
             desc: String::new(),
             default_desc,
@@ -176,7 +150,7 @@ impl Menu {
         self.entries
             .extend(persist::saves(&self.dir).into_iter().map(Some));
         self.selected = (!self.entries.is_empty()).then_some(0);
-        self.top = 0;
+        self.scroll = Scroll::default();
     }
     fn selected_save(&self) -> Option<&SaveEntry> {
         self.entries.get(self.selected?)?.as_ref()
@@ -264,7 +238,7 @@ impl Menu {
                 match short {
                     "ListboxGames" => {
                         let disabled = self.confirm.is_some();
-                        draw_list(c, skin, w, &rows, self.selected, self.top, disabled);
+                        draw_list(c, skin, w, &rows, self.selected, &self.scroll, disabled);
                         return Some(());
                     }
                     "EntryDesc" => {
@@ -324,35 +298,36 @@ impl Menu {
         let Some(w) = bar_window(skin.bar, &format!("{}ListboxGames", self.prefix)) else {
             return (false, None);
         };
-        match list_click(skin, w, self.entries.len(), self.top) {
-            Some(ListClick::Row(row)) => {
-                let double = self
-                    .last_click
-                    .is_some_and(|(f, r)| r == row && frame.saturating_sub(f) <= 12);
-                self.last_click = Some((frame, row));
-                self.selected = Some(row);
-                if double {
-                    return (false, self.load_pressed());
-                }
+        let g = geometry(skin.bar, w, self.entries.len());
+        if let Some(Press::Row(row)) = self.scroll.press(&g, skin.cursor) {
+            let double = self
+                .last_click
+                .is_some_and(|(f, r)| r == row && frame.saturating_sub(f) <= 12);
+            self.last_click = Some((frame, row));
+            self.selected = Some(row);
+            if double {
+                return (false, self.load_pressed());
             }
-            Some(click) => {
-                let shown = visible(skin.bar, w);
-                scroll(
-                    &mut self.top,
-                    click == ListClick::Up,
-                    self.entries.len(),
-                    shown,
-                );
-            }
-            None => {}
         }
         (false, None)
     }
+    fn list(&self, bar: &ControlBar) -> Option<Geometry> {
+        let w = bar_window(bar, &format!("{}ListboxGames", self.prefix))?;
+        Some(geometry(bar, w, self.entries.len()))
+    }
     pub fn wheel(&mut self, bar: &ControlBar, up: bool) {
-        if let Some(w) = bar_window(bar, &format!("{}ListboxGames", self.prefix)) {
-            let shown = visible(bar, w);
-            scroll(&mut self.top, up, self.entries.len(), shown);
+        if let Some(g) = self.list(bar) {
+            self.scroll.wheel(&g, up);
         }
+    }
+    /// The held left button moves the list's grabbed thumb.
+    pub fn drag(&mut self, bar: &ControlBar, cursor: [f32; 2]) {
+        if let Some(g) = self.list(bar) {
+            self.scroll.drag(&g, cursor);
+        }
+    }
+    pub fn release(&mut self) {
+        self.scroll.release();
     }
     /// processLoadButtonPress: the shell loads at once, a game asks first.
     fn load_pressed(&mut self) -> Option<Outcome> {

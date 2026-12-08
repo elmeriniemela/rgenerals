@@ -415,6 +415,8 @@ pub struct Hud<'a> {
     pub save_enabled: bool,
     /// Diplomacy.wnd is up (ToggleDiplomacy).
     pub diplomacy: bool,
+    /// ListboxSolo's scroll.
+    pub solo: crate::listbox::Scroll,
     /// The quit menu's transitions (QuitFull, QuitFullBack) and their window changes.
     pub transitions: Option<(
         &'a crate::transition::Handler,
@@ -439,6 +441,7 @@ impl<'a> Hud<'a> {
             quit_prefix: QUIT,
             save_enabled: true,
             diplomacy: false,
+            solo: Default::default(),
             transitions: None,
         }
     }
@@ -1352,7 +1355,8 @@ pub fn briefing_history(ui: &[(u32, rsage_sim::scripts::UiRequest)]) -> Vec<&str
 /// player and AI players cannot be muted); the buddy page is not ported. A
 /// single-player game (`RecorderClass::isMultiplayer` false) shows the solo page
 /// instead: ListboxSolo's briefing history, each entry word wrapped in
-/// `getMessageColor` by its index and the list scrolled to its end (AUTOSCROLL).
+/// `getMessageColor` by its index and the list kept scrolled to its end as entries
+/// arrive (AUTOSCROLL).
 fn diplomacy(c: &mut Canvas, hud: &Hud) {
     let core = hud.player.world.core();
     let solo = core.players().is_some_and(|r| r.single_player);
@@ -1384,19 +1388,8 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
         },
         |c, name, w| {
             if name == "ListboxSolo" {
-                let font = bar_font(bar, w);
-                let width = rect(w)[2] - crate::shell::scroll_width(&skin, w) - 5.0;
-                let colors = bar.in_game_ui.message_colors;
-                let mut lines: Vec<crate::saveload::Row> = vec![];
-                let ui = core.script_engine().map_or(&[][..], |e| &e.ui[..]);
-                for (i, label) in briefing_history(ui).into_iter().enumerate() {
-                    let text = bar_label(bar, label);
-                    for line in crate::text::wrap(&font, text, width) {
-                        lines.push((vec![line], colors[i % 2]));
-                    }
-                }
-                let top = lines.len().saturating_sub(crate::saveload::visible(bar, w));
-                crate::saveload::draw_list(c, &skin, w, &lines, None, top, false);
+                let (_, lines) = solo_list(hud.player)?;
+                crate::saveload::draw_list(c, &skin, w, &lines, None, &hud.solo, false);
                 return Some(());
             }
             let mut look = Look::default();
@@ -1435,6 +1428,27 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
             Some(())
         },
     );
+}
+/// ListboxSolo's layout and rows: the briefing history (`UpdateDiplomacyBriefingText`),
+/// each entry word wrapped in `getMessageColor` of its index.
+pub fn solo_list(
+    player: &Playback,
+) -> Option<(crate::listbox::Geometry, Vec<crate::saveload::Row>)> {
+    let w = window(player, &format!("{DIPLOMACY}ListboxSolo"))?;
+    let bar = &player.control_bar;
+    let font = bar_font(bar, w);
+    let width = rect(w)[2] - crate::listbox::WIDTH - 5.0;
+    let colors = bar.in_game_ui.message_colors;
+    let mut lines: Vec<crate::saveload::Row> = vec![];
+    let core = player.world.core();
+    let ui = core.script_engine().map_or(&[][..], |e| &e.ui[..]);
+    for (i, label) in briefing_history(ui).into_iter().enumerate() {
+        let text = bar_label(bar, label);
+        for line in crate::text::wrap(&font, text, width) {
+            lines.push((vec![line], colors[i % 2]));
+        }
+    }
+    Some((crate::saveload::geometry(bar, w, lines.len()), lines))
 }
 /// Diplomacy's ButtonHide closes it; the rest of its parent keeps clicks.
 pub fn diplomacy_hit_test(player: &Playback, cursor: [f32; 2]) -> Option<Action> {
