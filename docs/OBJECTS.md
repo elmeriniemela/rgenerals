@@ -569,8 +569,9 @@ Source-derived synthetic `objects::structure_collapse_phases_keep_rubble_and_res
 checks phase timing, retained rubble and restore during collapse. Local stock-data gameplay
 `combat::civilian_tv_station_collapses_to_retained_rubble` destroys AsianTVStation;
 `combat::civilian_tower_topples_and_crushes_units_in_its_path` destroys StanWatchTowerTall,
-killing a nearby Ranger while one outside its fall survives. Script-specified fall
-directions and body particle-system refresh are not ported; the finished topple or
+killing a nearby Ranger while one outside its fall survives. A NAMED_SET_TOPPLE_DIRECTION
+direction replaces the fall direction (`ScriptEngine::adjustToppleDirection`). The body
+particle-system refresh is not ported; the finished topple or
 collapse stops BoneFX in the viewer ([VIEWER](VIEWER.md#particles)).
 
 ## Damage states
