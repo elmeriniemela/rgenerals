@@ -261,8 +261,9 @@ the rider (`transport::combat_bike_rider_takes_its_veterancy_off`). A rider remo
 bike is deleted rather than left as a corpse. The rider's STATUS_RIDERn bit and SET_NORMAL
 locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). Not
 ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
-`aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled; the port
-refuses the entry), and OBJECT_STATUS_IMMOBILE on a stopped scuttling bike.
+`aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled, and
+`addToContain`'s later `onContainedBy` leaves the new rider outside yet MASKED, unselectable and
+thinking itself contained; the port refuses the entry), and OBJECT_STATUS_IMMOBILE on a stopped scuttling bike.
 
 ## Garrisons: occupying civilian buildings
 
