@@ -75,8 +75,39 @@ impl World {
     }
     /// DISABLED_UNMANNED: the vehicle idles, is deselected for every player and joins
     /// the neutral player's team. Removing its terrain decal is presentation.
+    ///
+    /// `Object::setDisabledUntil(DISABLED_UNMANNED)` on a non-drone first plays the
+    /// SplatterVehiclePilotsBrain sound. A template with a CARBOMB weapon set (the
+    /// civilian vehicles) blows up, its last damager scoring the kill: the driver's
+    /// dead-man's trigger. Any other vehicle loses its veterancy
+    /// (`setExperienceAndLevel(0)`) and its first AutoHealBehavior's upgrade.
     pub(super) fn make_unmanned(&mut self, id: u32) {
         let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_ref().unwrap();
+        let t = &self.templates[o.template];
+        if !t.is_kind_of("DRONE") {
+            let (position, source) = (o.position, o.last_damage_source);
+            let flag = 1 << crate::weapon_set::WEAPONSET_CARBOMB;
+            let car_bomb = t
+                .weapon_set(flag)
+                .is_some_and(|s| t.weapon_sets[s].conditions & flag != 0);
+            self.sound(
+                id,
+                SoundSource::Misc("SplatterVehiclePilotsBrain"),
+                Some(position),
+                None,
+            );
+            if car_bomb {
+                if let Some(source) = source.filter(|&s| self.object(s).is_some()) {
+                    self.score_the_kill(source, index);
+                }
+                self.kill_object(id);
+                return;
+            }
+            self.set_veterancy_level(index, 0, false);
+            self.objects[index].as_mut().unwrap().experience = 0;
+            self.undo_auto_heal_upgrade(index);
+        }
         self.objects[index].as_mut().unwrap().unmanned = true;
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)

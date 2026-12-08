@@ -317,9 +317,9 @@ Repair's single-burst marker has `aircraft::command_center_support_powers`.
 
 ### Not ported
 
-The heal pad's shroud test, door
-animation, rally point and GET_HEALED cursor, heal icons and particle systems,
-`stopHealing`/`undoUpgrade` callers and RemovesUpgrades.
+The heal pad's shroud test (`isObjectShroudedForAction`). Its contain's rally point is
+unreachable in stock data: every HealContain barracks also has a production exit, which
+`getObjectExitInterface` returns first, so the healed rider walks only its exit path.
 
 ## Hazard cleanup
 

@@ -879,6 +879,35 @@ fn script_jarmen_kell_hunts_with_his_vehicle_snipe() {
     }));
 }
 
+/// `Object::setDisabledUntil(DISABLED_UNMANNED)` after Jarmen Kell's vehicle snipe: the
+/// veteran Crusader, whose pilot made it a veteran, goes neutral back at REGULAR
+/// (`setExperienceAndLevel(0)`). The civilian sedan has a CARBOMB weapon set, so its
+/// driver's dead-man's trigger blows it up instead.
+#[test]
+fn sniped_vehicles_lose_their_veterancy_or_blow_up() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryPilot", [1000.0, 1000.0, 0.0]],
+            [3, 1, "AmericaTankCrusader", [1100.0, 1000.0, 0.0]],
+            [4, 2, "GLAInfantryJarmenKell", [1600.0, 1000.0, 0.0]],
+            [5, 1, "CarSedan01", [1600.0, 1250.0, 0.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "enter", "target": 3}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [450, 2, {"type": "do_weapon_at_object", "slot": 1, "target": 3, "max_shots": 1}],
+            [1000, 2, {"type": "do_weapon_at_object", "slot": 1, "target": 5, "max_shots": 1}],
+        ],
+        "expect": [
+            {"tick": 440, "object": 3, "see": "The pilot made the Crusader a veteran", "level": 1, "player": 1},
+            {"tick": 990, "object": 3, "see": "Sniped: neutral and a recruit again", "level": 0, "player": 1000},
+            {"tick": 2000, "object": 5, "see": "Sniped after the 30 s reload, the sedan blew up", "removed": true},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// The Scud Storm's SUPERWEAPON_ScudStorm Attack nugget locks its PRIMARY weapon and
 /// orders an attack on the target with NumberOfShots 9. The missiles rise from the
 /// raised launcher (the ATTACKING state's model at its first frame) and level the War

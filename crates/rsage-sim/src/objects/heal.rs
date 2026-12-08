@@ -89,12 +89,25 @@ impl World {
     }
     /// `isUpgradeActive`: given at creation (`giveSelfUpgrade`) or by an upgrade.
     fn auto_heal_active(&self, index: usize, slot: usize, data: &AutoHealData) -> bool {
-        data.starts_active
-            || self.objects[index]
-                .as_ref()
-                .unwrap()
-                .upgraded
-                .contains(&slot)
+        let o = self.objects[index].as_ref().unwrap();
+        (data.starts_active && !o.heal_undone.contains(&slot)) || o.upgraded.contains(&slot)
+    }
+    /// `AutoHealBehavior::undoUpgrade` on the object's first AutoHealBehavior:
+    /// `m_soonestHealFrame = 0` and the upgrade no longer executed, so a trigger
+    /// upgrade may execute it again at the next `updateUpgradeModules`.
+    pub(super) fn undo_auto_heal_upgrade(&mut self, index: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        let Some((slot, starts_active)) = o.modules.iter().enumerate().find_map(|(i, m)| match m {
+            ModuleData::AutoHeal { data, .. } => Some((i, data.starts_active)),
+            _ => None,
+        }) else {
+            return;
+        };
+        o.heal_soonest.remove(&slot);
+        o.upgraded.retain(|&s| s != slot);
+        if starts_active && !o.heal_undone.contains(&slot) {
+            o.heal_undone.push(slot);
+        }
     }
     pub(super) fn module_handle(&self, index: usize, slot: usize) -> Option<Handle> {
         let o = self.objects[index].as_ref()?;

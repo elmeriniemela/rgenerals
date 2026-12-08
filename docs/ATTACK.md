@@ -298,6 +298,13 @@ player, a moving bike (RiderChangeContain) is destroyed, and a stopped one drops
 rider, who dies. The kill is scored. A hero's KILL_PILOT weapon only counts as able to
 attack while it is not on PRIMARY (WeaponSet's "surgical fix" for Jarmen Kell), and
 CommandButton `WeaponSlot` selects the slot. `recordVehicleSniped` is not kept.
+`Object::setDisabledUntil(DISABLED_UNMANNED)` on a non-drone (the snipe, a neutron
+blast or a script) plays SplatterVehiclePilotsBrain. A template with a CARBOMB weapon
+set (the civilian vehicles) then blows up, its last damager scoring the kill. Any other
+vehicle drops to REGULAR with no experience, and its first AutoHealBehavior's upgrade
+is undone (`undoUpgrade`): a triggered one re-executes at the next
+`updateUpgradeModules`, a StartsActive one never does
+(`abilities::sniped_vehicles_lose_their_veterancy_or_blow_up`).
 Any infantry without REJECT_UNMANNED may enter an unmanned vehicle
 (`canEnterObject`'s special case). Touching the vehicle it was sent into
 (`PhysicsBehavior::onCollide` with its ignored obstacle) clears DISABLED_UNMANNED.

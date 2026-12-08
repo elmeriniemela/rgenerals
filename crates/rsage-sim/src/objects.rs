@@ -2010,6 +2010,10 @@ pub struct Object {
     minefield: minefield::Generator,
     /// AutoHealBehavior `m_stopped`.
     heal_stopped: bool,
+    /// A StartsActive AutoHealBehavior slot whose self-given upgrade was undone
+    /// (`AutoHealBehavior::undoUpgrade` on a sniped vehicle); it never re-executes.
+    #[serde(default)]
+    heal_undone: Vec<usize>,
     /// OverchargeBehavior `m_overchargeActive`.
     overcharge: bool,
     /// PowerPlantUpdate `m_extended`.
@@ -4389,6 +4393,7 @@ impl World {
             mine: None,
             minefield: Default::default(),
             heal_stopped: false,
+            heal_undone: Vec::new(),
             overcharge: false,
             rods_extended: false,
             streams: [None; 3],
