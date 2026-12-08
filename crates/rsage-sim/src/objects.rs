@@ -1157,6 +1157,9 @@ pub struct RadiusDecal<'a> {
     pub position: [f32; 3],
     pub radius: f32,
     pub opacity: Option<f32>,
+    /// The frame its throb was last updated: a dead Spectre's decals stop updating
+    /// and keep the opacity of the frame it died (None: this frame).
+    pub frame: Option<u32>,
 }
 impl Default for DrawData {
     fn default() -> Self {

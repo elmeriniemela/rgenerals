@@ -744,9 +744,9 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
   events come from the sound triggers' call sites ([Audio](#audio)),
   including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
   BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color
-  less three quarters (`createPlayerEvent`). Not reached in a USA skirmish: beacon
-  pulses and information events (network-game beacons, China's Overcharge) and the
-  script radar actions (no skirmish script uses them).
+  less three quarters (`createPlayerEvent`). An exhausted Overcharge adds an
+  information event for its owner. Not reached: beacon pulses (network-game
+  beacons).
 - Contained objects never show; every USA container encloses its riders, whose hidden
   drawables also keep them off the original's radar (`isTemporarilyHidden`).
 - The terrain image is built once, so later terrain changes do not reach it.

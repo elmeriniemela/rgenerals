@@ -396,6 +396,7 @@ impl World {
             position,
             radius: GRID_DECAL_RADIUS,
             opacity: Some(opacity),
+            frame: None,
         }));
     }
     /// `DynamicShroudClearingRangeUpdate::update`: every frame pick the phase from the

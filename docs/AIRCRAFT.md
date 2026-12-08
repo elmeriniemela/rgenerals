@@ -417,9 +417,9 @@ W3DDependencyModelDraw names AttachToBoneInContainer CHASIS, which AVSGunship la
 so it takes the ship's logic transform, draws only while the ship does and imitates
 its stealth look. Evidence: local integration
 `installed_team_preparation::stock_spectre_shows_decals_banks_and_carries_its_gun`.
-Not ported: a dying ship's decals keep throbbing (the original stops updating
-them). General Helix troop/payload behavior remains unported; only the
-portable-only configuration without PayloadTemplateName is enabled here.
+A dying ship's update stops (`isEffectivelyDead`), so its decals stay at the
+opacity of the frame it died. General Helix troop/payload behavior remains unported;
+only the portable-only configuration without PayloadTemplateName is enabled here.
 
 ## Leaflet Drop
 

@@ -1959,8 +1959,14 @@ impl ApplicationHandler for App<'_> {
                         .radius_decals()
                         .into_iter()
                         .filter(|d| !d.template.owner_only || self.player.local == Some(d.owner));
-                    let logic =
-                        logic.map(|d| ((d.template, d.radius, d.owner), d.position, d.opacity));
+                    let logic = logic.map(|d| {
+                        let fade = d.opacity.or_else(|| {
+                            let [min, max] = d.template.opacity;
+                            d.frame
+                                .map(|f| particles::throb(f, min, max, d.template.throb))
+                        });
+                        ((d.template, d.radius, d.owner), d.position, fade)
+                    });
                     for ((decal, radius, owner), at, fade) in logic.chain(shown) {
                         let [min, max] = decal.opacity;
                         let alpha = fade.unwrap_or_else(|| {

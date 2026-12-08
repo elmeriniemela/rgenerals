@@ -607,6 +607,7 @@ impl World {
                         position,
                         radius,
                         opacity: None,
+                        frame: o.actor.death_tick,
                     });
                 }
             }
@@ -620,6 +621,7 @@ impl World {
                     position,
                     radius,
                     opacity: None,
+                    frame: None,
                 });
             }
             self.grid_decals(o, &mut out);
