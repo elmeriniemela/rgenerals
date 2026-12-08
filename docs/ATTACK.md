@@ -579,8 +579,12 @@ module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRa
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
 destroys itself. During a disguise transition the viewer's opacity runs
 |1 - 2 factor|: it fades out to nothing at the model swap and back in, whatever the stealth
-look (`presentation::tests::stock_bomb_truck_fades_through_its_disguise`). Not ported: the
-grant's radius particles and selection flash, garrisoned stealth units, the detector's IR
+look (`presentation::tests::stock_bomb_truck_fades_through_its_disguise`). Each grant
+flashes the unit as selected (`flashAsSelected` without a color), every frame it stays in
+the growing radius. The grantor's RadiusParticleSystemName starts at its position when it
+appears and is destroyed with it
+(`particles::special::tests::stock_gps_scrambler_marker_shows_its_radius_system`). Not
+ported: garrisoned stealth units, the detector's IR
 beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
 
 ## Minefields

@@ -318,6 +318,7 @@ impl Playback {
         self.sounds.frame(self.world.core());
         self.laps.lap("audio");
         let now = self.world.tick();
+        let house = self.control_bar.selection_flash_house_color;
         for notice in self.world.core().notices() {
             match *notice {
                 rsage_sim::objects::Notice::ClearScenery { .. } => {
@@ -325,6 +326,12 @@ impl Playback {
                     self.props.clear(notice);
                 }
                 rsage_sim::objects::Notice::CaptureFlash { target, player } => {
+                    self.flashes.insert(target, (now, player));
+                }
+                rsage_sim::objects::Notice::SelectionFlash { target } => {
+                    let player = house
+                        .then(|| self.world.core().object(target).map(|o| o.actor.player))
+                        .flatten();
                     self.flashes.insert(target, (now, player));
                 }
                 _ => {}

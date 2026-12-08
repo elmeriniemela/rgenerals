@@ -2608,6 +2608,9 @@ pub enum Notice {
     /// `flashAsSelected` of the target: in `player`'s color (continuePreparation's
     /// DoCaptureFX, Object::defect), or white (None: ObjectDefectionHelper's end).
     CaptureFlash { target: u32, player: Option<u32> },
+    /// `flashAsSelected()` without a color (GrantStealthBehavior's grant): white, or the
+    /// object's indicator color with GameData's SelectionFlashHouseColor.
+    SelectionFlash { target: u32 },
     /// MSG_SET_RALLY_POINT: set, or refused for want of a path.
     RallyPoint {
         object: u32,

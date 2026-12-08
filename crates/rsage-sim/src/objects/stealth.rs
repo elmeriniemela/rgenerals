@@ -111,7 +111,8 @@ impl World {
     }
     /// `GrantStealthBehavior::update`: the scan grows by RadiusGrowRate each frame and
     /// grants permanent stealth to allied units of the KindOf; the final scan destroys
-    /// the grantor. The radius particle system and selection flash are presentation.
+    /// the grantor. Each grant flashes its unit as selected (`flashAsSelected`), every
+    /// frame it stays in the radius.
     pub(super) fn update_grant_stealth(&mut self, index: usize, data: &GrantData) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         if Self::effectively_dead(o) {
@@ -128,7 +129,12 @@ impl World {
             let Some(j) = self.index(other) else { continue };
             let t = &self.templates[self.objects[j].as_ref().unwrap().template];
             if other != id && data.kind_of.iter().any(|k| t.is_kind_of(k)) {
-                self.receive_grant(j, true, 0);
+                let stealthy = (self.objects[j].as_ref().unwrap().modules.iter())
+                    .any(|m| matches!(m, ModuleData::Stealth { .. }));
+                if stealthy {
+                    self.receive_grant(j, true, 0);
+                    self.notices.push(Notice::SelectionFlash { target: other });
+                }
             }
         }
         if last {

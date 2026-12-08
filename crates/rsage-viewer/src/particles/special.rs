@@ -1,4 +1,5 @@
-//! ParticleUplinkCannonUpdate client effects and W3DLaserDraw beams.
+//! ParticleUplinkCannonUpdate client effects, W3DLaserDraw beams and
+//! GrantStealthBehavior's radius system.
 use super::*;
 use rsage_sim::objects::{Notice, payload::CannonStatus};
 fn number(f: &[Entry], n: &str, d: f32) -> f32 {
@@ -62,6 +63,8 @@ pub struct Library {
     /// Per ThingTemplate index: the pristine position of each LaserBoneName its
     /// weapons use, in the default model.
     bones: Vec<HashMap<String, [f32; 3]>>,
+    /// GrantStealthBehavior RadiusParticleSystemName per template.
+    grants: Vec<String>,
 }
 impl Library {
     pub fn load(
@@ -139,6 +142,16 @@ impl Library {
                 (!laser.is_empty()).then(|| (b.name().to_owned(), (laser, bone)))
             })
             .collect();
+        let grants = templates
+            .iter()
+            .map(|t| {
+                (things.get(&t.name).into_iter())
+                    .flat_map(|thing| thing.behaviors.iter())
+                    .find(|m| m.module.name == "GrantStealthBehavior")
+                    .map(|m| name(&m.module.fields, "RadiusParticleSystemName"))
+                    .unwrap_or_default()
+            })
+            .collect();
         // SpecialAbilityUpdate's laser special objects and SpecialObjectAttachToBone.
         let abilities: Vec<Vec<(String, String)>> = templates
             .iter()
@@ -184,6 +197,7 @@ impl Library {
             assist,
             weapons,
             bones,
+            grants,
             ..Default::default()
         };
         let names: std::collections::HashSet<_> = out
@@ -289,6 +303,8 @@ pub struct State {
     cannons: HashMap<u32, CannonState>,
     lines: Vec<Line>,
     lasers: Vec<LaserObject>,
+    /// GrantStealthBehavior's radius system per grantor.
+    grants: HashMap<u32, u32>,
 }
 impl Particles {
     pub(super) fn special_frame(&mut self, scene: &Scene) {
@@ -450,6 +466,30 @@ impl Particles {
             self.special.cannons.insert(id, state);
         }
         self.laser_frame(scene, &lib);
+        // GrantStealthBehavior's constructor starts RadiusParticleSystemName at the
+        // grantor's position; its destructor destroys it.
+        for o in scene.core.objects() {
+            let id = o.actor.id;
+            let Some(name) = lib.special.grants.get(o.template).filter(|n| !n.is_empty()) else {
+                continue;
+            };
+            if self.special.grants.contains_key(&id) {
+                continue;
+            }
+            if let Some(s) = self.create(name, true) {
+                let i = self.index(s).unwrap();
+                self.systems[i].set_position(o.position);
+                self.special.grants.insert(id, s);
+            }
+        }
+        let gone: Vec<_> = (self.special.grants.keys())
+            .filter(|id| scene.core.object(**id).is_none())
+            .copied()
+            .collect();
+        for id in gone {
+            let s = self.special.grants.remove(&id).unwrap();
+            self.destroy(s);
+        }
         let gone: Vec<_> = self
             .special
             .cannons
@@ -744,6 +784,57 @@ pub(super) fn geometry(
 mod tests {
     use super::*;
 
+    /// Source-derived GrantStealthBehavior: the GPS Scrambler marker starts its radius
+    /// system when it appears, keeps it while the scan grows and destroys it with the
+    /// marker after the final scan.
+    #[test]
+    fn stock_gps_scrambler_marker_shows_its_radius_system() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x, y| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 40,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GPSScrambler_InvisibleMarker", 450.0, 450.0)],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(super::super::Library::load(
+            &catalog,
+            &prepared.templates,
+            vfs,
+        ));
+        assert_eq!(
+            lib.special.grants[prepared
+                .templates
+                .iter()
+                .position(|t| t.name == "GPSScrambler_InvisibleMarker")
+                .unwrap()],
+            "ParticleUplinkCannon_LaserBaseReadyToFire"
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        player.single_step();
+        let system = player.particles.as_ref().unwrap().special.grants[&1];
+        // StartRadius 20 grows by 10 a frame to FinalRadius 100: the eighth scan is the last.
+        for _ in 0..12 {
+            player.single_step();
+        }
+        let p = player.particles.as_ref().unwrap();
+        assert!(player.world.core().object(1).is_none());
+        assert!(p.special.grants.is_empty());
+        assert!(p.index(system).is_none_or(|i| p.systems[i].destroyed));
+    }
     /// Local integration: a rear Patriot assisting its neighbor draws the
     /// PatriotBinaryDataStream arc from itself to the Crusader for its 18-frame
     /// DeletionUpdate lifetime, 20 segments peaking ArcHeight above the line.

@@ -745,6 +745,7 @@ impl Triggers {
             | Notice::DeckCatapult { .. }
             | Notice::ClearScenery { .. }
             | Notice::CaptureFlash { .. }
+            | Notice::SelectionFlash { .. }
             | Notice::Cash { .. }
             | Notice::RepairComplete { .. }
             | Notice::AssistLaser { .. }
