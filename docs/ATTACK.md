@@ -703,7 +703,9 @@ vehicle's roof (OffsetZ) following it; a dying target takes it along. TNT and ti
 end of their LifetimeUpdate and their slow death fires the charge weapon; Burton's no-target
 button detonates every remote charge. A booby trap marks its structure BOOBY_TRAPPED and goes off
 (GeometryBasedDamageWeapon, radii grown by the structure's bounding circle, every object in range)
-when the structure dies, is entered, or an enemy starts capturing or charging it. A charge list
+when the structure dies, is entered, or an enemy starts capturing or charging it. Its
+GeometryBasedDamageFX plays at the structure with the grown secondary radius as the callers
+radius of its UseCallersRadius particles (`abilities::charges`). A charge list
 holds at most MaxSpecialObjects, one per target and none on a target of the other charge kind;
 remote charges vanish with Burton. Laser-guided missiles (enemy vehicles only, aborted on a
 structure or hidden target and beyond AbilityAbortRange) lock the SECONDARY weapon temporarily and

@@ -741,6 +741,7 @@ impl Triggers {
             | Notice::Scorch { .. }
             | Notice::SpectreStrafe { .. }
             | Notice::EmpSparks { .. }
+            | Notice::RepairWelding { .. }
             | Notice::DeckCatapult { .. }
             | Notice::ClearScenery { .. }
             | Notice::CaptureFlash { .. }

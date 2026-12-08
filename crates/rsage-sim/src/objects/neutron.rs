@@ -450,6 +450,7 @@ impl World {
             angle: Some(angle),
             player: Some(player),
             concealed_by: vec![],
+            radius: 0.0,
         });
     }
     /// `doAttack`: turn toward the point above the target (then the target) once past

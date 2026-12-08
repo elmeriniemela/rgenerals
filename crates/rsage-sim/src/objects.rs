@@ -2402,6 +2402,9 @@ pub struct Effect {
     /// Players other than `player` see none of it while one of these objects is
     /// stealthed and undetected (PropagandaTowerBehavior's `doFX`).
     pub concealed_by: Vec<u32>,
+    /// `doFXPos` overrideRadius (a UseCallersRadius particle nugget's emission
+    /// radius); zero for none.
+    pub radius: f32,
 }
 /// One `onBodyDamageStateChange`, with the object's transform at the time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2442,6 +2445,9 @@ pub enum Notice {
         lifetime: u32,
         emitters: Vec<([f32; 3], u32)>,
     },
+    /// SlavedUpdate's weld start: RepairWeldingSys at RepairWeldingFXBone, its
+    /// particles living `frames * LOGICFRAMES_PER_SECOND` frames (setLifetimeRange).
+    RepairWelding { object: u32, frames: u32 },
     /// SpectreGunshipUpdate advances the gunner target and emits its strafe system.
     SpectreStrafe { object: u32, position: [f32; 3] },
     /// FlightDeckBehavior fired runway `runway`'s catapult (CatapultFireDelay after a
@@ -6479,6 +6485,12 @@ impl World {
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
     /// for armed templates (every set shares the geometry), else from the partition.
+    /// A Chinook landing, taking off or landed (`m_flightStatus`), for its rotor wash.
+    pub fn chinook_near_ground(&self, id: u32) -> bool {
+        self.object(id)
+            .and_then(|o| o.ai())
+            .is_some_and(Ai::chinook_near_ground)
+    }
     /// A Chinook's combat drop ropes, their style and the Chinook's gravity, for the
     /// GenericRope drawables (W3DRopeDraw).
     pub fn combat_drop_ropes(
@@ -9330,6 +9342,7 @@ impl World {
                             angle: None,
                             player: None,
                             concealed_by: vec![],
+                            radius: 0.0,
                         });
                     }
                     if let Some(ocl) = &heli.ocl_blade {
@@ -9622,6 +9635,7 @@ impl World {
             angle: angle.filter(|_| orient),
             player: orient.then_some(player),
             concealed_by: vec![],
+            radius: 0.0,
         });
     }
     /// The weapon shots fired this frame.

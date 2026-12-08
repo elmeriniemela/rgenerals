@@ -134,6 +134,10 @@ Player evacuation lands first and then orders the passengers out. Other movement
 orders take off first. Orders during takeoff or landing are deferred, with the latest
 replacing the previous order; their parameters do not alter the executing flight.
 Riders cannot exit a flying Chinook, and die if it is shot down before landing.
+While the local player sees it clear and it is landing, landed or taking off, the
+client starts RotorWashParticleSystem (only the Helix names one) 3 above the ground
+under it whenever GameClientRandomValueReal(0, its height over that point) is below 5
+(`particles::tests::stock_helix_blows_its_rotor_wash_as_it_lands`).
 
 Local integration evidence: `transport::chinook_transport_flight_and_evacuation`
 boards Rangers and Missile Defenders, flies them to a new position and evacuates;

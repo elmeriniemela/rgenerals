@@ -1620,6 +1620,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         Some(Value::Tokens(t)) => t.first().cloned(),
                         _ => None,
                     },
+                    fx: field_text(fields, "GeometryBasedDamageFX"),
                 },
             },
             "SpecialAbilityUpdate" => ModuleData::SpecialAbility {
@@ -1832,6 +1833,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     max_ready: uint(fields, "RepairMaxReadyTime", 0),
                     min_weld: uint(fields, "RepairMinWeldTime", 0),
                     max_weld: uint(fields, "RepairMaxWeldTime", 0),
+                    welding: field_text(fields, "RepairWeldingSys").is_some(),
+                    same_layer: boolean(fields, "StayOnSameLayerAsMaster", false),
                 },
             },
             "OCLUpdate" => ModuleData::OclUpdate {

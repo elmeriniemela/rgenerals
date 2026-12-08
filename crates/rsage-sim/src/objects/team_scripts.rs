@@ -2937,6 +2937,7 @@ mod tests {
                         data: super::ability::StickyData {
                             offset_z: 10.0,
                             weapon: None,
+                            fx: None,
                         },
                     },
                     interfaces: MODULEINTERFACE_UPDATE,

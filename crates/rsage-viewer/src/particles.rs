@@ -592,6 +592,11 @@ pub struct Library {
     pub stream_draws: Vec<Option<streams::StreamDraw>>,
     /// Per ThingTemplate index: its FirestormDynamicGeometryInfoUpdate effects.
     pub firestorms: Vec<Option<firestorm::Spec>>,
+    /// Per ThingTemplate index: its ChinookAIUpdate RotorWashParticleSystem.
+    pub rotor_washes: Vec<Option<String>>,
+    /// Per ThingTemplate index: its SlavedUpdate RepairWeldingSys and the default
+    /// model's pristine RepairWeldingFXBone (zero when missing).
+    pub weldings: Vec<Option<(String, [f32; 3])>>,
     max_particles: usize,
 }
 impl Library {
@@ -972,6 +977,44 @@ impl Library {
                 Some(firestorm::Spec::parse(&m.module.fields))
             })
             .collect();
+        lib.rotor_washes = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let m = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "ChinookAIUpdate")?;
+                last(&m.module.fields, "RotorWashParticleSystem")
+                    .and_then(text)
+                    .map(str::to_owned)
+            })
+            .collect();
+        lib.weldings = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let m = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "SlavedUpdate")?;
+                let fields = &m.module.fields;
+                let system = last(fields, "RepairWeldingSys").and_then(text)?.to_owned();
+                let bone = last(fields, "RepairWeldingFXBone").and_then(text);
+                let offset = bone
+                    .zip(t.draw.as_ref())
+                    .and_then(|(bone, d)| {
+                        let path = format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase());
+                        let bones = rsage_assets::w3d::pristine_bones(vfs, &path).ok()?;
+                        bones
+                            .into_iter()
+                            .find(|(n, _)| n.eq_ignore_ascii_case(bone))
+                            .map(|(_, at)| at)
+                    })
+                    .unwrap_or_default();
+                Some((system, offset))
+            })
+            .collect();
         lib.stream_draws = templates
             .iter()
             .map(|t| {
@@ -1085,6 +1128,37 @@ fn last<'a>(fields: &'a [Entry], token: &str) -> Option<&'a Value> {
         .rev()
         .find(|e| e.token == token)
         .map(|e| &e.value)
+}
+
+impl Particles {
+    /// ChinookAIUpdate::update's client rotor wash: while a Chinook the local player
+    /// sees clear is landing, taking off or landed, RotorWashParticleSystem starts 3
+    /// above the ground under it whenever GameClientRandomValueReal(0, its height
+    /// over that point) falls below 5.
+    fn rotor_wash_frame(&mut self, scene: &Scene) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        for o in core.objects() {
+            let Some(name) = lib.rotor_washes.get(o.template).and_then(Option::as_ref) else {
+                continue;
+            };
+            let clear = scene.local.filter(|_| !scene.reveal).is_none_or(|p| {
+                core.shroud_status(p, [o.position[0], o.position[1]])
+                    == Some(rsage_sim::shroud::Status::Clear)
+            });
+            if !clear || !core.chinook_near_ground(o.actor.id) {
+                continue;
+            }
+            let [x, y, z] = o.position;
+            let at = [x, y, scene.ground(x, y) + 3.0];
+            if self.rng.real(0.0, z - at[2]) < 5.0
+                && let Some(system) = self.create(name, true)
+            {
+                let i = self.index(system).unwrap();
+                self.systems[i].set_position(at);
+            }
+        }
+    }
 }
 
 /// `GameClientRandomValueReal` from a client-only generator.
@@ -2074,6 +2148,7 @@ impl Particles {
         self.stream_frame(scene);
         self.rope_frame(scene);
         self.firestorm_frame(scene);
+        self.rotor_wash_frame(scene);
         if !self.models.active {
             self.bone_particles(scene);
         }
@@ -2097,6 +2172,7 @@ impl Particles {
                 e.player,
                 FxContext {
                     object: e.object,
+                    radius: e.radius,
                     ..Default::default()
                 },
             );
@@ -3811,6 +3887,65 @@ mod tests {
             "{:?}",
             net(&player)
         );
+    }
+
+    /// Local integration: a Helix (ChinookAIUpdate) evacuating its riders lands, and
+    /// while it is landing, landed or taking off its RotorWashParticleSystem
+    /// (HelixRotorWashRing) blows under it; none blows while it flies.
+    #[test]
+    fn stock_helix_blows_its_rotor_wash_as_it_lands() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 600,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "ChinaVehicleHelix", 600.0), object(2, "ChinaInfantryRedguard", 640.0)],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
+                {"tick": 2, "player": 1, "message": {"type": "enter", "target": 1}},
+                {"tick": 300, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 301, "player": 1, "message": {"type": "evacuate"}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Arc::new(Library::load(&catalog, &prepared.templates, vfs));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(lib));
+        let helix = player.world.core().object(1).unwrap().template;
+        let name = player.particles.as_ref().unwrap().lib.rotor_washes[helix]
+            .clone()
+            .unwrap();
+        assert_eq!(name, "HelixRotorWashRing");
+        let mut flying = 0;
+        let mut landing = 0;
+        for _ in 0..600 {
+            let before = player.particles.as_ref().unwrap().next_id;
+            player.single_step();
+            let p = player.particles.as_ref().unwrap();
+            let new = p
+                .systems
+                .iter()
+                .filter(|s| s.id > before && s.template.name == name)
+                .count();
+            if player.world.core().chinook_near_ground(1) {
+                landing += new;
+            } else {
+                flying += new;
+            }
+        }
+        assert!(landing > 0 && flying == 0, "{landing} {flying}");
     }
 
     /// Local integration of NeutronMissileUpdate's presentation: the fired Nuke Silo

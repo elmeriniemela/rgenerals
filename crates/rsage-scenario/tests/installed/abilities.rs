@@ -5,10 +5,12 @@ use serde_json::json;
 
 /// A Tank Hunter sticks TNT on a power plant, Colonel Burton plants a remote charge and
 /// sets it off, a second Burton's timed charge blows a barracks, and a Rebel's booby trap
-/// kills the Ranger trying to capture the stash.
+/// kills the Ranger trying to capture the stash. The booby trap plays its
+/// GeometryBasedDamageFX once, with the stash's bounding circle added to the
+/// BoobyTrapDetonationWeapon's secondary radius as the particles' callers radius.
 #[test]
 fn charges() {
-    play(json!({
+    let fx = play_fx(json!({
         "money": [[1, 3000], [2, 5000]],
         "objects": [
             [1, 1, "ChinaInfantryTankHunter", [1150.0, 1000.0, 40.0]],
@@ -46,6 +48,12 @@ fn charges() {
             {"tick": 3000, "object": 9, "see": "The Rebel's booby trap killed the Ranger trying to capture the stash", "health": 1800.0, "player": 1},
         ],
     }));
+    let booby: Vec<f32> = fx
+        .iter()
+        .filter(|f| f.2 == "FX_BoobyTrapExplosion")
+        .map(|f| f.3)
+        .collect();
+    assert!(booby.len() == 1 && booby[0] > 30.0, "{booby:?}");
 }
 
 /// Colonel Burton, touching an enemy plant behind him, is ordered to plant a remote charge:

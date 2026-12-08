@@ -245,6 +245,28 @@ impl Particles {
                         }
                     }
                 }
+                // SlavedUpdate's sparks: the pristine bone offset added unrotated to
+                // the drone's position; each particle lives the weld's frames times
+                // LOGICFRAMES_PER_SECOND (setLifetimeRange).
+                Notice::RepairWelding { object, frames } => {
+                    let Some(o) = scene.core.object(*object) else {
+                        continue;
+                    };
+                    let Some((name, offset)) =
+                        lib.weldings.get(o.template).and_then(Option::as_ref)
+                    else {
+                        continue;
+                    };
+                    if let Some(id) = self.create(name, true) {
+                        let i = self.index(id).unwrap();
+                        let s = &mut self.systems[i];
+                        let time = (*frames * 30) as f32;
+                        let mut t = (*s.template).clone();
+                        t.lifetime = super::Range(time, time);
+                        s.template = std::sync::Arc::new(t);
+                        s.set_position(std::array::from_fn(|k| o.position[k] + offset[k]));
+                    }
+                }
                 Notice::SpectreStrafe { object, position } => {
                     let Some(o) = scene.core.object(*object) else {
                         continue;

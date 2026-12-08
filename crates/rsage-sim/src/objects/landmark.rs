@@ -383,7 +383,7 @@ impl World {
             .map_or(0.0, |m| m.mover.minor_radius)
     }
     /// Object::setLayer: the pathfinder moves the object's cells to the new layer.
-    fn set_object_layer(&mut self, index: usize, layer: u8) {
+    pub(super) fn set_object_layer(&mut self, index: usize, layer: u8) {
         let position = self.objects[index].as_ref().unwrap().position;
         let Some(motion) = self.objects[index]
             .as_mut()
@@ -501,6 +501,7 @@ impl World {
                 angle: None,
                 player: None,
                 concealed_by: vec![],
+                radius: 0.0,
             });
         }
         for ocl in data.die_ocl.iter().filter(|f| f.delay == elapsed) {

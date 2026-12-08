@@ -63,6 +63,9 @@ pub struct StickyData {
     pub offset_z: f32,
     /// GeometryBasedDamageWeapon: its radii grow by the target's bounding circle.
     pub weapon: Option<String>,
+    /// GeometryBasedDamageFX, played at the target with the grown secondary radius.
+    #[serde(default)]
+    pub fx: Option<String>,
 }
 /// `GeometryInfo::getBoundingCircleRadius`.
 pub(super) fn bounding_circle(g: crate::partition::Geometry) -> f32 {
@@ -1418,7 +1421,7 @@ impl World {
         let target = self.objects[bi].as_ref().unwrap().sticky_target;
         let data = self.sticky_data(bi);
         if let (Some(weapon), Some(t)) = (
-            data.and_then(|d| d.weapon),
+            data.as_ref().and_then(|d| d.weapon.clone()),
             target.and_then(|t| self.object(t)),
         ) && let Some(w) = self.retained.temp_weapons.get(&weapon).cloned()
         {
@@ -1447,6 +1450,17 @@ impl World {
                     w.secondary_damage
                 };
                 self.damage_from(victim, bomb, amount, w.damage_type, &w.death_type);
+            }
+            if let Some(fx) = data.and_then(|d| d.fx) {
+                self.effects.push(Effect {
+                    object: None,
+                    fx,
+                    position: center,
+                    angle: None,
+                    player: None,
+                    concealed_by: vec![],
+                    radius: secondary,
+                });
             }
         }
         if let Some(t) = target.and_then(|t| self.index(t))

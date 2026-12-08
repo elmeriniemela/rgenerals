@@ -2460,6 +2460,16 @@ impl Ai {
         let c = self.s.chinook.as_ref()?;
         Some((&c.data, c.rope_views()))
     }
+    /// CHINOOK_LANDING, CHINOOK_TAKING_OFF or CHINOOK_LANDED: when the client blows
+    /// RotorWashParticleSystem under it.
+    pub fn chinook_near_ground(&self) -> bool {
+        self.s.chinook.as_ref().is_some_and(|c| {
+            matches!(
+                c.flight,
+                chinook::Flight::Landing | chinook::Flight::TakingOff | chinook::Flight::Landed
+            )
+        })
+    }
     pub fn chinook_landed(&self) -> bool {
         self.s
             .chinook

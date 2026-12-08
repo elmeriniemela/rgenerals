@@ -631,23 +631,41 @@ fn hellfire_drone_attacks_with_its_master() {
 }
 
 /// Synthetic initial damage to a stock Humvee: its Battle Drone must unpack and
-/// weld, then repair even when idle above the priority-repair threshold.
+/// weld, then repair even when idle above the priority-repair threshold. Each weld
+/// start makes its RepairWeldingSys sparks for the weld's frames.
 #[test]
 fn battle_drone_repairs_its_master() {
-    play(json!({
-        "money": [[1, 5000]],
-        "objects": [[1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]]],
-        "initial_health": [[1, 75]],
-        "messages": [
-            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
-            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
-        ],
-        "expect": [
-            {"tick": 160, "object": 1, "see": "The newly bought drone has not welded yet", "health": 180.0, "money": 4700},
-            {"tick": 1200, "object": 1, "see": "Idle damage is fully repaired even above the priority threshold", "health": 240.0},
-            {"tick": 1200, "object": 2, "see": "The repair drone remains alive after changing repair spots", "unit": "AmericaVehicleBattleDrone", "dead": false},
-        ],
-    }));
+    let mut welds = vec![];
+    let observe = |_: u32, notices: &[rsage_sim::objects::Notice], _: &[_]| {
+        welds.extend(notices.iter().filter_map(|n| match n {
+            rsage_sim::objects::Notice::RepairWelding { object, frames } => {
+                Some((*object, *frames))
+            }
+            _ => None,
+        }));
+    };
+    crate::common::play_observing(
+        json!({
+            "money": [[1, 5000]],
+            "objects": [[1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]]],
+            "initial_health": [[1, 75]],
+            "messages": [
+                [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+            ],
+            "expect": [
+                {"tick": 160, "object": 1, "see": "The newly bought drone has not welded yet", "health": 180.0, "money": 4700},
+                {"tick": 1200, "object": 1, "see": "Idle damage is fully repaired even above the priority threshold", "health": 240.0},
+                {"tick": 1200, "object": 2, "see": "The repair drone remains alive after changing repair spots", "unit": "AmericaVehicleBattleDrone", "dead": false},
+            ],
+        }),
+        observe,
+    );
+    // RepairMinWeldTime 250 to RepairMaxWeldTime 500 msec.
+    assert!(
+        !welds.is_empty() && welds.iter().all(|&(o, f)| o == 2 && (8..=15).contains(&f)),
+        "{welds:?}"
+    );
 }
 
 /// Losing the master disables its slave, which falls and dies instead of remaining

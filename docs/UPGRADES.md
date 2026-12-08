@@ -204,8 +204,12 @@ OCL objects retain their source as producer. Evidence: `base::humvee_drone`,
 `scout_drone_reveals_and_follows`, `a_drone_crashes_when_its_master_dies` and
 `lost_drone_can_be_bought_again`. The repair and master-loss tests use synthetic
 initial damage on stock units. DRONE_SPOTTING sets only the bonuses authored on a
-weapon; it is not a blanket range increase for every USA vehicle. Repair sparks,
-arm animations and bridge layers remain unported.
+weapon; it is not a blanket range increase for every USA vehicle. Each weld start makes
+RepairWeldingSys at the default model's pristine RepairWeldingFXBone, added unrotated to the
+drone's position. Its particles live the weld's frames times 30 (the original's
+setLifetimeRange quirk), and MiscAudio RepairSparks plays at the drone's position rather than
+the bone. With StayOnSameLayerAsMaster the drone takes its master's bridge layer every
+update. Arm animations remain unported.
 
 ## Battle plans
 

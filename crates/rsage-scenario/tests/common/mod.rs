@@ -33,7 +33,8 @@ pub fn play(setup: serde_json::Value) {
 }
 
 /// Observe completed logic frames without giving the observer access to the world.
-fn play_observing(
+#[allow(dead_code)]
+pub fn play_observing(
     mut setup: serde_json::Value,
     mut observe: impl FnMut(u32, &[rsage_sim::objects::Notice], &[rsage_sim::objects::Effect]),
 ) {
@@ -186,12 +187,16 @@ pub fn play_sounds(setup: serde_json::Value) -> Vec<(u32, u32, String, Option<bo
     sounds
 }
 
-/// Stock-data FX evidence: each FX list's frame, object and name.
+/// Stock-data FX evidence: each FX list's frame, object, name and override radius.
 #[allow(dead_code)]
-pub fn play_fx(setup: serde_json::Value) -> Vec<(u32, Option<u32>, String)> {
+pub fn play_fx(setup: serde_json::Value) -> Vec<(u32, Option<u32>, String, f32)> {
     let mut fx = vec![];
     play_observing(setup, |tick, _, effects| {
-        fx.extend(effects.iter().map(|e| (tick, e.object, e.fx.clone())));
+        fx.extend(
+            effects
+                .iter()
+                .map(|e| (tick, e.object, e.fx.clone(), e.radius)),
+        );
     });
     fx
 }

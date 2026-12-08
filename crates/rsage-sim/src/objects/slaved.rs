@@ -22,6 +22,12 @@ pub struct Data {
     pub max_ready: u32,
     pub min_weld: u32,
     pub max_weld: u32,
+    /// RepairWeldingSys is named: each weld start makes sparks and RepairSparks.
+    #[serde(default)]
+    pub welding: bool,
+    /// StayOnSameLayerAsMaster: each update takes the master's bridge layer.
+    #[serde(default)]
+    pub same_layer: bool,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Repair {
@@ -192,6 +198,14 @@ impl World {
                             .int(data.min_weld as i32, data.max_weld as i32)
                             as u32;
                         s.repairing = true;
+                        // Sparks at RepairWeldingFXBone for the weld; the client
+                        // makes them (the sound plays at the drone's position).
+                        if data.welding {
+                            let frames = s.wait;
+                            self.notices
+                                .push(Notice::RepairWelding { object: id, frames });
+                            self.sound(id, SoundSource::Misc("RepairSparks"), Some(position), None);
+                        }
                     }
                 }
                 Repair::Unpacking | Repair::Welding | Repair::Retracting if wait == 0 => {
@@ -296,6 +310,10 @@ impl World {
         let master_index = self.index(master).unwrap();
         if player != self.objects[index].as_ref().unwrap().actor.player {
             self.defect(id, player, 0);
+        }
+        if data.same_layer {
+            let layer = Self::object_layer(self.objects[master_index].as_ref().unwrap());
+            self.set_object_layer(index, layer);
         }
         self.objects[master_index].as_mut().unwrap().drone_spotting = false;
         if health <= data.repair_below {
