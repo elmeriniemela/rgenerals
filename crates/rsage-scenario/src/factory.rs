@@ -2769,6 +2769,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         ocl_eject_pilot: name("OCLEjectPilot"),
                         ocl_hit_ground: name("OCLHitGround"),
                         ocl_final: name("OCLFinalBlowUp"),
+                        fx: ["FXBlade", "FXHitGround", "FXFinalBlowUp"]
+                            .map(|t| name(t).filter(|s| !s.eq_ignore_ascii_case("None"))),
                         final_rubble: name("FinalRubbleObject"),
                     });
                     data
@@ -2798,6 +2800,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         ocl_hit_ground: name("OCLHitGround"),
                         delay_final: uint(fields, "DelayFinalBlowUpFromHitGround", 0),
                         ocl_final: name("OCLFinalBlowUp"),
+                        fx: [
+                            "FXOnGroundDeath",
+                            "FXInitialDeath",
+                            "FXSecondary",
+                            "FXHitGround",
+                            "FXFinalBlowUp",
+                        ]
+                        .map(name),
                         roll_rate: real(fields, "RollRate", 0.0),
                         roll_rate_delta: real(fields, "RollRateDelta", 1.0),
                         pitch_rate: real(fields, "PitchRate", 0.0),

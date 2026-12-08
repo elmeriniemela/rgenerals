@@ -87,7 +87,7 @@ fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
 /// `JetSlowDeathBehaviorModuleData` (delays in frames, `RollRateDelta` and
-/// `FallHowFast` as fractions). FX lists and the death loop sound are client side.
+/// `FallHowFast` as fractions). Each FX list plays with its OCL.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JetDeath {
     pub ocl_on_ground: Option<String>,
@@ -97,6 +97,9 @@ pub struct JetDeath {
     pub ocl_hit_ground: Option<String>,
     pub delay_final: u32,
     pub ocl_final: Option<String>,
+    /// FXOnGroundDeath, FXInitialDeath, FXSecondary, FXHitGround and FXFinalBlowUp.
+    #[serde(default)]
+    pub fx: [Option<String>; 5],
     pub roll_rate: f32,
     pub roll_rate_delta: f32,
     pub pitch_rate: f32,
@@ -110,8 +113,8 @@ pub struct JetState {
     pub roll_rate: f32,
 }
 /// `HelicopterSlowDeathBehaviorModuleData` (angles in radians, rates per frame,
-/// delays in frames). FX lists are client-side; particle attachment and the death
-/// sound are presentation.
+/// delays in frames). Each FX list plays with its OCL; the attached particle system
+/// is the viewer's.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HeliDeath {
     pub spiral_turn_rate: f32,
@@ -129,6 +132,9 @@ pub struct HeliDeath {
     pub ocl_eject_pilot: Option<String>,
     pub ocl_hit_ground: Option<String>,
     pub ocl_final: Option<String>,
+    /// FXBlade, FXHitGround and FXFinalBlowUp.
+    #[serde(default)]
+    pub fx: [Option<String>; 3],
     pub final_rubble: Option<String>,
 }
 /// HelicopterSlowDeathBehavior's runtime fields.

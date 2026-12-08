@@ -8847,7 +8847,11 @@ impl World {
                         ) || self.objects[index].as_ref().unwrap().on_deck) =>
                 {
                     self.objects[index].as_mut().unwrap().on_deck = false;
-                    if let Some(ocl) = &data.jet.as_ref().unwrap().ocl_on_ground {
+                    let jet = data.jet.as_ref().unwrap();
+                    if let Some(fx) = &jet.fx[0] {
+                        self.death_fx(id, fx, true);
+                    }
+                    if let Some(ocl) = &jet.ocl_on_ground {
                         self.create_ocl(ocl, id);
                     }
                     self.queue_destroy(id);
@@ -9255,8 +9259,11 @@ impl World {
             if h.blade_fly_off > 0 {
                 h.blade_fly_off -= 1;
                 if h.blade_fly_off == 0 {
-                    // The blade bone position is drawable data: the OCL starts at
-                    // the copter's position.
+                    // The blade bone position is drawable data: the FX (doFXPos)
+                    // and OCL start at the copter's position.
+                    if let Some(fx) = &heli.fx[0] {
+                        self.death_fx(id, fx, false);
+                    }
                     if let Some(ocl) = &heli.ocl_blade {
                         self.create_ocl(ocl, id);
                     }
@@ -9280,6 +9287,9 @@ impl World {
                     .unwrap()
                     .conditions
                     .special_damaged = true;
+                if let Some(fx) = &heli.fx[1] {
+                    self.death_fx(id, fx, true);
+                }
                 if let Some(ocl) = &heli.ocl_hit_ground {
                     self.create_ocl(ocl, id);
                 }
@@ -9291,6 +9301,9 @@ impl World {
         if h.hit_ground_frame != 0
             && now.wrapping_sub(h.hit_ground_frame) as f32 > heli.ground_to_final
         {
+            if let Some(fx) = &heli.fx[2] {
+                self.death_fx(id, fx, true);
+            }
             if let Some(ocl) = &heli.ocl_final {
                 self.create_ocl(ocl, id);
             }
@@ -9314,6 +9327,9 @@ impl World {
                 on_ground_frame: 0,
                 roll_rate: jet.roll_rate,
             });
+        }
+        if let Some(fx) = &jet.fx[1] {
+            self.death_fx(id, fx, true);
         }
         if let Some(ocl) = &jet.ocl_initial {
             self.create_ocl(ocl, id);
@@ -9361,6 +9377,9 @@ impl World {
                     SoundSource::module("JetSlowDeathBehavior", "DeathLoopSound"),
                     false,
                 );
+                if let Some(fx) = &jet.fx[3] {
+                    self.death_fx(id, fx, true);
+                }
                 if let Some(ocl) = &jet.ocl_hit_ground {
                     self.create_ocl(ocl, id);
                 }
@@ -9370,12 +9389,18 @@ impl World {
                 }
             }
             if j.death_frame != 0 && now - j.death_frame >= jet.delay_secondary {
+                if let Some(fx) = &jet.fx[2] {
+                    self.death_fx(id, fx, true);
+                }
                 if let Some(ocl) = &jet.ocl_secondary {
                     self.create_ocl(ocl, id);
                 }
                 j.death_frame = 0;
             }
         } else if now - j.on_ground_frame >= jet.delay_final {
+            if let Some(fx) = &jet.fx[4] {
+                self.death_fx(id, fx, true);
+            }
             if let Some(ocl) = &jet.ocl_final {
                 self.create_ocl(ocl, id);
             }

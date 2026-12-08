@@ -5088,6 +5088,57 @@ mod installed_team_preparation {
         let mines = fx.expect("the GenerationFX plays");
         assert!(mines > 1, "after the mines are laid: {mines}");
     }
+    /// Local integration: HelicopterSlowDeathBehavior plays FXBlade as the rotor flies
+    /// off, FXHitGround as the shot-down Comanche lands and FXFinalBlowUp before its
+    /// hull replaces it, each with its OCL.
+    #[test]
+    fn stock_comanche_crash_plays_its_death_fx() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 900,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [
+                object(1, 1, "AmericaVehicleComanche", [1300.0, 1000.0]),
+                object(2, 2, "AmericaPatriotBattery", [1650.0, 1000.0]),
+                object(3, 2, "AmericaPowerPlant", [1800.0, 1200.0]),
+            ],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 5, "player": 1, "message": {"type": "do_move_to", "position": [1445.0, 1000.0, 0.0]}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.world.core_mut().set_initial_health(1, 10).unwrap();
+        let mut played = vec![];
+        while player.world.tick() < 900 && player.world.core().object(1).is_some() {
+            player.single_step();
+            for e in player.world.core().effects() {
+                if e.fx.starts_with("FX_Helicopter") || e.fx == "FX_GroundedHelicopterBlowUp" {
+                    played.push(e.fx.clone());
+                }
+            }
+        }
+        assert_eq!(
+            played,
+            [
+                "FX_HelicopterBladeExplosion",
+                "FX_HelicopterHitGround",
+                "FX_GroundedHelicopterBlowUp"
+            ],
+        );
+    }
     /// Local integration: the Nuke Silo's door (MissileLauncherBuildingUpdate) plays
     /// DoorOpeningFX as it starts opening, runs its opening animation until one frame
     /// before the power's ready frame (setAnimationLoopDuration) and hisses
