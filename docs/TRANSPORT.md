@@ -259,11 +259,12 @@ level-gain feedback), resetting its own experience; a rider getting off takes th
 back and the bike's experience resets (`setExperienceAndLevel(0)`), so kills made riding stay with
 the rider (`transport::combat_bike_rider_takes_its_veterancy_off`). A rider removed from a dead
 bike is deleted rather than left as a corpse. The rider's STATUS_RIDERn bit and SET_NORMAL
-locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). Not
-ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
+locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). A bike
+that scuttles while stopped is IMMOBILE: every later move fails (`AIInternalMoveToState::onEnter`).
+Not ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
 `aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled, and
 `addToContain`'s later `onContainedBy` leaves the new rider outside yet MASKED, unselectable and
-thinking itself contained; the port refuses the entry), and OBJECT_STATUS_IMMOBILE on a stopped scuttling bike.
+thinking itself contained; the port refuses the entry).
 
 ## Garrisons: occupying civilian buildings
 

@@ -530,7 +530,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .filter_map(|w| w.projectile.clone())
                 .filter(|t| store.contains(t) && store.move_spec(t).is_ok()),
         );
-        for list_name in temp_weapons.values().filter_map(|w| w.fire_ocl.clone()) {
+        for list_name in temp_weapons
+            .values()
+            .flat_map(|w| w.fire_ocl.iter().flatten().cloned())
+        {
             if let Some(mut list) = ocl::load(&store.catalog, &list_name)? {
                 store.prepare_deliveries(&mut list);
                 wanted.extend(

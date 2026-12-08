@@ -141,6 +141,9 @@ pub struct Motion {
     /// destinations.
     #[serde(default)]
     pub rider8: bool,
+    /// OBJECT_STATUS_IMMOBILE (a stopped scuttling Combat Bike): moves fail at once.
+    #[serde(default)]
+    pub immobile: bool,
     /// AIInternalMoveToState::onEnter's startMoveSound calls (presentation only).
     move_sounds: u32,
 }
@@ -200,6 +203,7 @@ impl Motion {
             precise_air_movement: false,
             allow_invalid: false,
             rider8: false,
+            immobile: false,
             ultra_accurate: false,
             no_slow_down: false,
         }
@@ -1312,6 +1316,9 @@ impl MoveState {
     /// AIInternalMoveToState::onEnter.
     fn on_enter(&mut self, m: &mut Motion, ctx: &mut Ctx, repath: &mut dyn Repath) -> i32 {
         self.waiting = m.waiting_for_path;
+        if m.immobile {
+            return crate::state_machine::FAILURE;
+        }
         // Locomotor::startMove only resets the donut timer (unported donut logic).
         self.try_one_more_repath = true;
         m.starting_move();

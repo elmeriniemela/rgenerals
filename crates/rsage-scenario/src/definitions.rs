@@ -362,6 +362,16 @@ fn blank_weapon(name: &str) -> SlotWeapon {
         attack_garrisoned: false,
     }
 }
+/// A `parsePerVetLevelAsciiString` value: the TheVeterancyNames level and the string.
+fn vet_level_string(v: &Value) -> Option<(usize, String)> {
+    let Value::Tokens(t) = v else {
+        return None;
+    };
+    let level = ["REGULAR", "VETERAN", "ELITE", "HEROIC"]
+        .iter()
+        .position(|n| t.first().is_some_and(|f| f.eq_ignore_ascii_case(n)))?;
+    Some((level, t.get(1).cloned().unwrap_or_default()))
+}
 /// One weapon template's fields into `d`.
 fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     // Projectile weapons: the shell and its detonation parameters.
@@ -537,6 +547,13 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     _ => None,
                 }
                 .filter(|s| !s.is_empty());
+            }
+            // A detonating projectile never gains veterancy, so only its REGULAR entry
+            // (getProjectileDetonationOCL of the projectile's level) is ever used.
+            "VeterancyProjectileDetonationOCL" => {
+                if let Some((0, name)) = vet_level_string(v) {
+                    detonation_ocl = Some(name).filter(|s| !s.is_empty());
+                }
             }
             "ProjectileStreamName" => stream = v.str().map(str::to_owned),
             "HistoricBonusTime" => match v {
@@ -759,14 +776,27 @@ pub fn temp_weapon(
         }),
         _ => p::AFFECTS_ALLIES | p::AFFECTS_ENEMIES | p::AFFECTS_NEUTRALS,
     };
-    // parseAllVetLevelsAsciiString stays raw tokens in the catalog.
-    let fire_ocl = last("FireOCL")
-        .and_then(|e| match &e.value {
-            Value::Str(s) => Some(s.clone()),
-            Value::Tokens(t) => t.first().cloned(),
-            _ => None,
-        })
-        .filter(|s| !s.is_empty());
+    // FireOCL (parseAllVetLevelsAsciiString, raw tokens in the catalog) sets every
+    // level; VeterancyFireOCL (parsePerVetLevelAsciiString) one, in INI order.
+    let mut fire_ocl: [Option<String>; 4] = Default::default();
+    for e in &fields {
+        match e.token.as_str() {
+            "FireOCL" => {
+                let name = match &e.value {
+                    Value::Str(s) => Some(s.clone()),
+                    Value::Tokens(t) => t.first().cloned(),
+                    _ => None,
+                };
+                fire_ocl = std::array::from_fn(|_| name.clone().filter(|s| !s.is_empty()));
+            }
+            "VeterancyFireOCL" => {
+                if let Some((level, name)) = vet_level_string(&e.value) {
+                    fire_ocl[level] = Some(name).filter(|s| !s.is_empty());
+                }
+            }
+            _ => {}
+        }
+    }
     Some(rsage_sim::objects::payload::TempWeapon {
         projectile,
         fire_ocl,
@@ -839,6 +869,17 @@ mod tests {
         let things = Things::build(&c).unwrap();
         let t = things.get("Test").unwrap().clone();
         (c, t)
+    }
+    /// FireOCL sets every veterancy level and a later VeterancyFireOCL replaces one
+    /// (`parseAllVetLevelsAsciiString`, `parsePerVetLevelAsciiString`, in INI order).
+    #[test]
+    fn veterancy_fire_ocl_replaces_one_level() {
+        let mut c = Catalog::empty();
+        let text = "Weapon boom\nPrimaryDamage = 15.0\nPrimaryDamageRadius = 10.0\nFireOCL = OCL_A\nVeterancyFireOCL = HEROIC OCL_B\nEnd\n";
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let w = temp_weapon(&c, "boom").unwrap();
+        let a = Some("OCL_A".to_string());
+        assert_eq!(w.fire_ocl, [a.clone(), a.clone(), a, Some("OCL_B".into())]);
     }
     /// The stock Particle Cannon trail remnant's weapon: FireWeaponUpdate waits
     /// DelayBetweenShots (250 ms = 8 frames) between shots, not one frame.

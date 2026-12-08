@@ -104,8 +104,9 @@ pub struct TempWeapon {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<String>,
     /// FireOCL: created at the firing object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fire_ocl: Option<String>,
+    /// FireOCL/VeterancyFireOCL per veterancy level.
+    #[serde(default)]
+    pub fire_ocl: [Option<String>; 4],
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
     pub death_type: String,
@@ -1662,11 +1663,13 @@ impl World {
     /// `fireWeaponTemplate`'s FireOCL: `ObjectCreationList::create(ocl, source)`, at
     /// the firing object whatever the target.
     fn fire_ocl(&mut self, weapon: &str, source: u32) {
+        // getFireOCL of the firing object's veterancy level.
+        let level = self.object(source).map_or(0, |o| usize::from(o.level));
         if let Some(ocl) = self
             .retained
             .temp_weapons
             .get(weapon)
-            .and_then(|w| w.fire_ocl.clone())
+            .and_then(|w| w.fire_ocl[level].clone())
         {
             self.create_ocl(&ocl, source);
         }

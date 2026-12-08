@@ -673,7 +673,11 @@ radius. When the firestorm first turns back it leaves a ScorchSize scorch
 ([TERRAIN](TERRAIN.md#trees-and-bushes) owns scorch drawing). Evidence:
 `particles::tests::stock_firestorm_starts_systems_tracks_radius_and_scorches`.
 Its first effects frame counts for the War School advice
-([OBJECTS](OBJECTS.md#war-school-advice)). Not ported: VeterancyFireOCL, which no stock weapon sets.
+([OBJECTS](OBJECTS.md#war-school-advice)). A temporary weapon's FireOCL follows the firing
+object's veterancy level: FireOCL sets every level and VeterancyFireOCL replaces one, in INI
+order (no stock weapon sets the latter; synthetic
+`definitions::tests::veterancy_fire_ocl_replaces_one_level`). A projectile's detonation OCL is
+its REGULAR entry, as the detonating projectile never gains a level.
 
 ## Special abilities
 

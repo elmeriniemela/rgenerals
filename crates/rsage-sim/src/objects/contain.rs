@@ -2375,6 +2375,12 @@ impl World {
             let c = self.objects[ci].as_mut().unwrap();
             c.unselectable = true;
             c.scuttle_at = Some(self.tick + data.scuttle_delay);
+            // A stopped bike becomes IMMOBILE: it refuses every later move.
+            if let Some(m) = c.ai.as_mut().and_then(|a| a.motion_mut())
+                && !m.is_moving()
+            {
+                m.immobile = true;
+            }
         }
     }
     /// RiderChangeContain::update: a scuttled bike dies (TOPPLED) after its delay.
