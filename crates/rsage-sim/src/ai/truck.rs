@@ -118,6 +118,11 @@ fn relative_cost<W: World>(
         // Not a supply dock.
         DockKind::Repair | DockKind::Railed => return None,
     }
+    // A dock being sold refuses; a human player's gatherer ignores docks it has
+    // never uncovered.
+    if world.supply_dock_refused(query, dest) {
+        return None;
+    }
     if !dock.is_clear_to_approach(query) {
         return None;
     }

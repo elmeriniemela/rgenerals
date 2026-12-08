@@ -205,8 +205,9 @@ Evidence: `base::dozer_repair_interrupts_and_resumes_its_build`.
 
 Bridges and bridge towers are never repaired: `canRepairObject` refuses them ("repairing
 bridges cut"), and that repair is the only caller of `BridgeBehavior::createScaffolding`, so
-BridgeScaffoldBehavior and its scaffold objects stay unreachable stubs. Not ported: shroud
-checks and the other dozer types' tasks.
+BridgeScaffoldBehavior and its scaffold objects stay unreachable stubs. A player's clicks on fogged
+targets are refused by the viewer's picking, as `isObjectShroudedForAction` would. Not
+ported: the other dozer types' tasks.
 
 ## Clearing the footprint
 

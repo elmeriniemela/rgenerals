@@ -97,7 +97,11 @@ halt, `AllowsPassthrough` obstacle handling and the open-dock checks are literal
 `SupplyTruckStateMachine` (busy/idle/wanting/regrouping/docking) chooses the next
 dock through `ResourceGatheringManager`: a player-chosen dock wins, warehouses
 must be within `SupplyWarehouseScanDistance` and have boxes, centers must belong to
-the same player and the truck must carry boxes. A player's stop turns autopilot off.
+the same player and the truck must carry boxes; a dock being sold refuses, and a human
+player's gatherer skips docks still SHROUDED to it (fogged is fine, `canTransferSuppliesAt`),
+so with shroud on (missions) it never heads into the black; a skirmish starts with its map
+fogged, where this never refuses (`base::human_supply_truck_ignores_a_shrouded_supply_pile`).
+A player's stop turns autopilot off.
 Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
 `DockUpdate` sets model conditions on both dock and docker: DOCKING_BEGINNING and
@@ -173,7 +177,9 @@ after taking off if landed) keeps the airfield as `m_airfieldForHealing`, moves 
 spot within 100 times its bounding radius (MOVE_TO_AND_LAND, an AIMoveToState that lands
 on success) and stays landed as a `setHealee` of its ParkingPlaceBehavior until fully
 healed, then takes off; any new command forgets the airfield. Evidence:
-`aircraft::chinook_repairs_at_an_airfield`. Not ported: the shroud test, the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
+`aircraft::chinook_repairs_at_an_airfield`. The shroud test of player clicks (`isObjectShroudedForAction`, fogged or worse) is the
+viewer's picking, which takes other players' objects only while a cell they touch is clear.
+Not ported: the GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
 
 ## China and GLA gatherers
 

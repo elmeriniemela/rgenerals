@@ -3411,6 +3411,15 @@ impl ai::World for View<'_> {
     fn facts(&self, id: u32) -> Option<ai::Facts> {
         self.0.object_facts(id)
     }
+    fn supply_dock_refused(&self, truck: u32, dock: u32) -> bool {
+        if self.0.object(dock).is_some_and(|o| o.sold) {
+            return true;
+        }
+        let Some(player) = self.0.object(truck).map(|o| o.actor.player) else {
+            return false;
+        };
+        !self.0.ai_controlled(truck) && self.0.fully_shrouded_to(dock, player)
+    }
     fn has_parking(&self, id: u32) -> bool {
         self.0.parking_spec(id).is_some()
     }

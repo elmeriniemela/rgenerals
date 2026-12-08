@@ -790,7 +790,7 @@ impl World {
         let state = c.contain.clone().unwrap_or_default();
         state.extra_slots + state.riders.len() as i32 + slots <= data.slots
     }
-    /// `ActionManager::canGetHealedAt` (the shroud test is not ported).
+    /// `ActionManager::canGetHealedAt` (the shroud test is the viewer's picking).
     pub fn can_get_healed_at(&self, id: u32, depot: u32) -> bool {
         let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
             return false;

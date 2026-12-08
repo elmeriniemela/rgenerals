@@ -878,6 +878,23 @@ fn chinook_shows_its_cargo_net() {
     }));
 }
 
+/// A human player's supply truck ignores a supply pile it has never uncovered
+/// (`ActionManager::canTransferSuppliesAt`: SHROUDED refuses, fogged would do): the
+/// China supply center's free truck waits beside it instead of driving into the black.
+#[test]
+fn human_supply_truck_ignores_a_shrouded_supply_pile() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaSupplyCenter", [1000.0, 1000.0, 0.0]],
+            [2, 1000, "SupplyPileSmall", [1051.0, 1650.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 900, "object": 2, "see": "The never-seen pile keeps its boxes", "stored": 50},
+            {"tick": 900, "object": 3, "see": "The free truck waits beside its center", "state": "AI_IDLE", "near": [1051, 1000], "within": 10},
+        ],
+    }));
+}
+
 /// OverchargeBehavior: the Nuclear Reactor's toggle adds its EnergyBonus (5) and
 /// drains 3% of its maximum health a second as PENALTY damage until toggled off.
 #[test]

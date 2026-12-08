@@ -300,6 +300,27 @@ impl World {
                 .iter()
                 .all(|&c| shroud.status(player, c) == Status::Clear)
     }
+    /// `getShroudedStatus(player) == OBJECTSHROUD_SHROUDED` for an object without fog
+    /// ghost rules (a neutral immobile dock): in the partition with no cell, or every
+    /// cell it touches still shrouded. Without shroud nothing is shrouded.
+    pub(super) fn fully_shrouded_to(&self, id: u32, player: u32) -> bool {
+        let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
+            return false;
+        };
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        if self.templates[o.template].is_kind_of("ALWAYS_VISIBLE") {
+            return false;
+        }
+        let Some(entry) = p.entry(id) else {
+            return false;
+        };
+        entry
+            .cells
+            .iter()
+            .all(|&c| shroud.status(player, c) == Status::Shrouded)
+    }
     /// Whether the object is clear to the player (scenario expectations).
     pub fn object_clear_to(&self, id: u32, player: u32) -> bool {
         self.clear_to(id, player)

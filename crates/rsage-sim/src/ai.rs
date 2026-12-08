@@ -426,6 +426,11 @@ pub trait World {
     fn facts(&self, _id: u32) -> Option<Facts> {
         None
     }
+    /// `ActionManager::canTransferSuppliesAt`'s other refusals: a dock being sold, or
+    /// one still shrouded to a human player's gatherer (fogged is fine).
+    fn supply_dock_refused(&self, _truck: u32, _dock: u32) -> bool {
+        false
+    }
     /// The object has a ParkingPlaceBehavior (ChinookAIUpdate's getPP).
     fn has_parking(&self, _id: u32) -> bool {
         false
