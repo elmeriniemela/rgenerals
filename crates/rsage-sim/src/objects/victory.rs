@@ -271,14 +271,17 @@ impl World {
     /// its owner as it empties, so it leaves the team and survives; its occupants die
     /// outside. Within the frame objects die in ID order, not the team member lists'.
     pub(super) fn kill_player(&mut self, player: u32) {
-        // OpenContain::removeAllContained: no scatter while the container lives
-        // (TunnelContain's shared list is not ported here).
+        // Team::evacuateTeam: OpenContain::removeAllContained, no scatter while the
+        // container lives. Every tunnel counts the network's riders
+        // (TunnelContain::getContainCount); the first one empties the shared list,
+        // each rider placed at that tunnel (TunnelContain::onRemoving).
         let full: Vec<u32> = self
             .objects()
             .filter(|o| {
                 o.actor.player == player
                     && !Self::effectively_dead(o)
-                    && o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
+                    && (o.contain.as_ref().is_some_and(|c| !c.riders.is_empty())
+                        || Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()))
             })
             .map(|o| o.actor.id)
             .collect();
@@ -288,6 +291,14 @@ impl World {
                 .transport_data(index)
                 .is_some_and(|d| d.tunnel.is_some())
             {
+                let at = self.objects[index].as_ref().unwrap().position;
+                for rider in self.riders(container) {
+                    let Some(primary) = self.contained_by(rider) else {
+                        continue;
+                    };
+                    self.remove_from_contain(primary, rider, false);
+                    let _ = self.set_position(rider, at);
+                }
                 continue;
             }
             for rider in self.riders(container) {

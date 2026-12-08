@@ -691,7 +691,9 @@ Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame` rep
 the default rules with VICTORY_NOBUILDINGS) and observer players (the skirmish lobby
 offers none). Not ported: the kill order within a defeated team (object ID order is
 used; the original walks the team member lists), which no player sees since all of
-them die in the same frame, and a defeated GLA player's tunnel network evacuation.
+them die in the same frame. `Team::evacuateTeam` first empties every container; a
+GLA tunnel network's shared list empties at its first tunnel, where each rider then dies
+(`transport::defeated_players_tunnel_riders_die_outside`).
 
 ## Faction script calls
 

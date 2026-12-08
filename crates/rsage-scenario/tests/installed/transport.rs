@@ -401,8 +401,56 @@ fn tunnel_network() {
             [301, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 250, "object": 3, "see": "The Rebel is inside the tunnel system", "inside": 1},
+            {"tick": 250, "object": 3, "see": "The Rebel is inside the tunnel system", "inside": 900},
             {"tick": 450, "object": 3, "see": "It came out of the far tunnel", "near": [1500, 1000], "within": 150, "inside": 0},
+        ],
+    }));
+}
+
+/// PLAYER_KILL on a GLA player with a Rebel in its tunnel network: Team::evacuateTeam
+/// empties the shared tunnel list at the first tunnel (TunnelContain::removeAllContained
+/// places each rider at that tunnel, unscattered) before killTeam, so the Rebel dies
+/// outside it.
+#[test]
+fn defeated_players_tunnel_riders_die_outside() {
+    let script = |name, condition, action| {
+        json!({
+            "name": name, "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[condition]], "actions": [action], "false_actions": [],
+        })
+    };
+    let scripts = [
+        script(
+            "Start",
+            json!({"type": "true"}),
+            json!({"type": "set_timer", "counter": "kill", "frames": 300}),
+        ),
+        script(
+            "Kill",
+            json!({"type": "timer_expired", "counter": "kill"}),
+            json!({"type": "player_kill", "player": "<This Player>"}),
+        ),
+    ];
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLATunnelNetwork", [1100.0, 700.0, 0.0]],
+            [901, 1, "GLATunnelNetwork", [1500.0, 700.0, 0.0]],
+            [902, 1, "GLAInfantryRebel", [1500.0, 600.0, 0.0]],
+        ],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [6, 1, {"type": "enter", "target": 901}],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": scripts, "groups": []}],
+        "expect": [
+            {"tick": 250, "object": 902, "see": "The Rebel is inside the tunnel system", "inside": 900},
+            {"tick": 320, "object": 902, "see": "Killed outside the first tunnel", "state": "AI_DEAD", "inside": 0, "near": [1100, 700], "within": 3},
         ],
     }));
 }
