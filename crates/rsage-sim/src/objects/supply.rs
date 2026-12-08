@@ -180,6 +180,8 @@ impl World {
             flags.push("ATTACKING");
         }
         flags.extend(super::deploy::flag(o.deploy.0));
+        // SlavedUpdate's repair arm.
+        flags.extend(Self::slave_arm_flag(o));
         if o.ai()
             .and_then(|ai| ai.motion())
             .is_some_and(|m| m.snapshot().climbing)

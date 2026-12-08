@@ -46,6 +46,28 @@ pub(super) struct State {
     repair: Repair,
     repairing: bool,
     pub(super) panic: bool,
+    /// The arm's `setRepairModelConditionStates` flag: PACKING (the
+    /// onObjectCreated default of a repairer), UNPACKING, FIRING_B or FIRING_C.
+    #[serde(default)]
+    arm: Arm,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Arm {
+    #[default]
+    Packing,
+    Unpacking,
+    Extending,
+    Retracting,
+}
+impl Arm {
+    fn flag(self) -> &'static str {
+        match self {
+            Arm::Packing => "PACKING",
+            Arm::Unpacking => "UNPACKING",
+            Arm::Extending => "FIRING_B",
+            Arm::Retracting => "FIRING_C",
+        }
+    }
 }
 impl State {
     pub(super) fn hash_state(&self, crc: &mut Crc) {
@@ -64,6 +86,13 @@ impl State {
 const UPDATE_RATE: u32 = 30 / 4;
 
 impl World {
+    /// A repairing slave's arm model condition (none without RepairRatePerSecond).
+    pub(super) fn slave_arm_flag(o: &Object) -> Option<&'static str> {
+        o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::Slaved { data, .. } if data.repair_rate > 0.0))
+            .then(|| o.slave.arm.flag())
+    }
     /// startSlavedEffects, shared by ObjectCreationList and SpawnBehavior.
     pub(super) fn enslave(&mut self, id: u32, master: u32) {
         let Some(index) = self.index(id) else { return };
@@ -116,6 +145,7 @@ impl World {
             o.slave.repair = Repair::None;
             o.slave.wait = UPDATE_RATE;
             o.slave.repairing = false;
+            o.slave.arm = Arm::Packing;
         }
         let id = o.actor.id;
         self.slave_set_panic(index, false);
@@ -130,10 +160,12 @@ impl World {
             Repair::None => {
                 o.slave.repair = Repair::Unpacking;
                 o.slave.wait = 15;
+                o.slave.arm = Arm::Unpacking;
             }
             Repair::Welding => {
                 o.slave.repair = Repair::Retracting;
                 o.slave.wait = 5;
+                o.slave.arm = Arm::Retracting;
                 if data.repair_range != 0.0 {
                     let id = o.actor.id;
                     let angle = self.random.logic.int(0, (2.0 * PI) as i32) as f32;
@@ -190,6 +222,7 @@ impl World {
                     if state == Repair::Ready {
                         s.repair = Repair::Extending;
                         s.wait = 5;
+                        s.arm = Arm::Extending;
                     } else {
                         s.repair = Repair::Welding;
                         s.wait = self

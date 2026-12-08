@@ -632,7 +632,8 @@ fn hellfire_drone_attacks_with_its_master() {
 
 /// Synthetic initial damage to a stock Humvee: its Battle Drone must unpack and
 /// weld, then repair even when idle above the priority-repair threshold. Each weld
-/// start makes its RepairWeldingSys sparks for the weld's frames.
+/// start makes its RepairWeldingSys sparks for the weld's frames, and the arm's model
+/// conditions follow the repair states (setRepairModelConditionStates).
 #[test]
 fn battle_drone_repairs_its_master() {
     let mut welds = vec![];
@@ -657,6 +658,10 @@ fn battle_drone_repairs_its_master() {
                 {"tick": 160, "object": 1, "see": "The newly bought drone has not welded yet", "health": 180.0, "money": 4700},
                 {"tick": 1200, "object": 1, "see": "Idle damage is fully repaired even above the priority threshold", "health": 240.0},
                 {"tick": 1200, "object": 2, "see": "The repair drone remains alive after changing repair spots", "unit": "AmericaVehicleBattleDrone", "dead": false},
+                {"tick": 160, "object": 2, "see": "The arm unpacks", "flags": ["UNPACKING"]},
+                {"tick": 180, "object": 2, "see": "It extends to weld", "flags": ["FIRING_B"]},
+                {"tick": 200, "object": 2, "see": "It retracts to change spots", "flags": ["FIRING_C"]},
+                {"tick": 1200, "object": 2, "see": "Repaired, the arm packs up", "flags": ["PACKING"]},
             ],
         }),
         observe,

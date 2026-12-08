@@ -195,7 +195,7 @@ integration with stock data; no stock-executable comparison was run.
 |---|---|---|
 | Buy/create | ObjectCreationUpgrade; ObjectCreationList `reallyCreate`; SlavedUpdate `startSlavedEffects` | upgrade production → OCL → `enslave` (unselectable, guard offset, stealth grant) |
 | Serve | SlavedUpdate `update`, `doAttackLogic`, `doScoutLogic`, `doGuardLogic` | `objects/slaved.rs`; Scout Drone's DRONE_SPOTTING flag feeds the existing weapon bonus calculation |
-| Repair | SlavedUpdate `doRepairLogic`, `setRepairState`, `moveToNewRepairSpot`, `endRepair` | unpack (15 frames), random ready, extend (5), weld, retract (5); per-frame healing after welding begins, SET_PANIC and precise-Z movement between spots |
+| Repair | SlavedUpdate `doRepairLogic`, `setRepairState`, `moveToNewRepairSpot`, `endRepair` | unpack (15 frames), random ready, extend (5), weld, retract (5); per-frame healing after welding begins, SET_PANIC and precise-Z movement between spots; arm model conditions |
 | Lose master | SlavedUpdate `stopSlavedEffects`, `update`; PhysicsBehavior `update` | clear slave effects, DISABLED_UNMANNED, fall and ground death; live manned drones are exempt from KillWhenRestingOnGround |
 | Lose drone | UpgradeDie; Object `removeUpgrade` | remove its upgrade from the producer, reset its fired upgrade modules, permit replacement |
 
@@ -209,7 +209,9 @@ RepairWeldingSys at the default model's pristine RepairWeldingFXBone, added unro
 drone's position. Its particles live the weld's frames times 30 (the original's
 setLifetimeRange quirk), and MiscAudio RepairSparks plays at the drone's position rather than
 the bone. With StayOnSameLayerAsMaster the drone takes its master's bridge layer every
-update. Arm animations remain unported.
+update. The arm's model condition (`setRepairModelConditionStates`) starts PACKING, then
+shows UNPACKING to unpack, FIRING_B to extend, FIRING_C to retract between spots and PACKING
+again when the repair ends.
 
 ## Battle plans
 
