@@ -395,12 +395,19 @@ impl World {
                 _ => best,
             })
             .and_then(|(m, _)| self.object(m))
-            .map(|h| (h.position, h.angle));
-        let (at, yaw) = host.unwrap_or((center, angle));
+            .map(|h| (h.position, h.angle, Self::object_layer(h)));
+        let (at, yaw, layer) = match host {
+            Some(h) => (h.0, h.1, Some(h.2)),
+            None => (center, angle, None),
+        };
         let name = self.templates[unit].name.clone();
         let Some(spawned) = self.new_payload_object(&name, player, at, yaw) else {
             return false;
         };
+        // The bud takes its host's layer (a member on a bridge deck).
+        if let (Some(layer), Some(si)) = (layer, self.index(spawned)) {
+            self.set_object_layer(si, layer);
+        }
         self.adopt_spawn(index, slot, data, spawned);
         // "This causes the formation to break like billiard balls."
         self.group_move_to_position(&[spawned], at, CommandSource::Ai);
