@@ -102,7 +102,7 @@ impl World {
                     owner_levels,
                     pilot,
                 } => self.veterancy_crate_valid(me.actor.id, other, owner_levels, pilot),
-                payload::CrateKind::CarBomb => self.car_bomb_valid(other),
+                payload::CrateKind::CarBomb { .. } => self.car_bomb_valid(other),
                 payload::CrateKind::Salvage { .. } => t.is_kind_of("SALVAGER"),
                 payload::CrateKind::Hijack => self.hijack_valid(me, other),
                 payload::CrateKind::Sabotage { victim, .. } => {

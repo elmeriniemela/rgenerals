@@ -93,19 +93,31 @@ impl World {
         }
         Ok(())
     }
+    /// `Object::getVisionRange`: the template's VisionRange unless overridden.
+    pub fn vision_range(&self, id: u32) -> Option<f32> {
+        let o = self.object(id)?;
+        Some(
+            o.vision_range
+                .unwrap_or(self.templates[o.template].vision_range),
+        )
+    }
     /// Object `m_visionRange` overridden: script sight checks and the AI's mood
-    /// ranges (its AI player outer guard factor kept) use it.
-    fn set_vision_range(&mut self, index: usize, range: f32) {
+    /// ranges use it, each keeping its guard modifier
+    /// (`AI::getAdjustedVisionRangeForObject` multiplies the current range).
+    pub(super) fn set_vision_range(&mut self, index: usize, range: f32) {
         let o = self.objects[index].as_mut().unwrap();
+        let old = o
+            .vision_range
+            .unwrap_or(self.templates[o.template].vision_range);
         o.vision_range = Some(range);
         if let Some(mood) = o.ai.as_mut().and_then(|a| a.mood_mut()) {
-            let factor = if mood.vision_range > 0.0 {
-                mood.ai_vision_range / mood.vision_range
-            } else {
-                1.0
-            };
-            mood.vision_range = range;
-            mood.ai_vision_range = range * factor;
+            // A zero range kept no factor to scale; the human outer factor then
+            // stands at one.
+            let scale = |v: f32| if old > 0.0 { v * range / old } else { range };
+            mood.vision_range = scale(mood.vision_range);
+            mood.ai_vision_range = scale(mood.ai_vision_range);
+            mood.guard.inner_range = scale(mood.guard.inner_range);
+            mood.guard.ai_inner_range = scale(mood.guard.ai_inner_range);
         }
     }
     pub fn set_body_rules(&mut self, rules: BodyRules) -> Result<(), String> {

@@ -766,7 +766,10 @@ whose CARBOMB weapon set best matches and is not in use. A booby trap on it goes
 first and cancels the conversion if either dies. Otherwise the vehicle takes the
 CARBOMB set and defects to the Terrorist's player (`Object::defect` with no detection
 time: production refunded, AI idle, VoiceDefect, the flash and DefectorTimerTickSound).
-It also takes his map name, shroud range and veterancy level, and he is spent.
+Before defecting it plays the module's FXList (FX_MakeCarBombSuccess) on the car. It
+also takes his map name, vision range, shroud range and veterancy level, and he is
+spent. A changed vision range scales the AI's mood and guard ranges with it, keeping
+their guard modifiers (`AI::getAdjustedVisionRangeForObject`).
 
 A Hijacker takes an enemy ground vehicle: not IMMUNE_TO_CAPTURE, a drone or one already
 hijacked, and a transport only when empty. It joins his player (`setTeam`), idles and
@@ -775,9 +778,10 @@ both take the higher veterancy level. Without an EjectPilotDie he is spent. Othe
 `HijackerUpdate` keeps him held inside the vehicle, out of the partition and pathfinder
 and hidden, following it and its level. The vehicle gets his shroud range. Once it is
 gone he steps out where it last was, idle, in his ParachuteName container if it was
-airborne. Evidence `abilities::gla_car_bomb_and_hijacker`. Not ported: the vision
-range the car takes from its driver, MakeCarBombSuccess's FXList and the radar
-re-add.
+airborne. Evidence `abilities::gla_car_bomb_and_hijacker` and local integration
+`installed_team_preparation::stock_car_bomb_takes_the_terrorists_vision_and_plays_its_fx`.
+The radar's remove and re-add needs nothing here: the radar reads each owner every
+frame.
 
 ### Angry Mob
 

@@ -1903,7 +1903,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 }
                             }
                             "ConvertToCarBombCrateCollide" => {
-                                rsage_sim::objects::payload::CrateKind::CarBomb
+                                rsage_sim::objects::payload::CrateKind::CarBomb {
+                                    fx: field_text(fields, "FXList")
+                                        .filter(|f| !f.eq_ignore_ascii_case("None")),
+                                }
                             }
                             "ConvertToHijackedVehicleCrateCollide" => {
                                 rsage_sim::objects::payload::CrateKind::Hijack

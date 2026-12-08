@@ -289,8 +289,9 @@ pub enum CrateKind {
         frames: u32,
         steal: u32,
     },
-    /// ConvertToCarBombCrateCollide: the Terrorist makes the vehicle a car bomb.
-    CarBomb,
+    /// ConvertToCarBombCrateCollide: the Terrorist makes the vehicle a car bomb,
+    /// playing `FXList` on it.
+    CarBomb { fx: Option<String> },
     /// ConvertToHijackedVehicleCrateCollide: the Hijacker steals the enemy vehicle.
     Hijack,
 }
@@ -1269,7 +1270,9 @@ impl World {
                 level,
                 money,
             } => self.salvage(crate_id, picker, player, *weapon, *level, *money),
-            CrateKind::CarBomb => return self.convert_to_car_bomb(crate_id, picker),
+            CrateKind::CarBomb { fx } => {
+                return self.convert_to_car_bomb(crate_id, picker, fx.as_deref());
+            }
             CrateKind::Hijack => return self.hijack_vehicle(crate_id, picker),
         }
         true
@@ -1378,7 +1381,7 @@ impl World {
             .map(|a| a.goal_object() == Some(other.actor.id));
         match kind {
             CrateKind::Veterancy { .. } => goal == Some(true),
-            CrateKind::Sabotage { .. } | CrateKind::CarBomb | CrateKind::Hijack => {
+            CrateKind::Sabotage { .. } | CrateKind::CarBomb { .. } | CrateKind::Hijack => {
                 goal != Some(false)
             }
             CrateKind::Money { .. }

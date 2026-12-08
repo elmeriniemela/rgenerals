@@ -4995,6 +4995,46 @@ mod installed_team_preparation {
         let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
         assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
+    /// Local integration: a Terrorist entering a civilian sedan plays
+    /// FX_MakeCarBombSuccess on it and gives it his VisionRange
+    /// (ConvertToCarBombCrateCollide::executeCrateBehavior).
+    #[test]
+    fn stock_car_bomb_takes_the_terrorists_vision_and_plays_its_fx() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "GLAInfantryTerrorist", [1000.0, 1000.0]),
+                object(2, 3, "CarSedan01", [1000.0, 1150.0])],
+            "messages": [
+                {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 2, "player": 1, "message": {"type": "enter", "target": 2}},
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let terrorist = player.world.core().vision_range(1).unwrap();
+        assert_ne!(player.world.core().vision_range(2), Some(terrorist));
+        let mut fx = false;
+        while player.world.tick() < 300 && player.world.core().object(1).is_some() {
+            player.single_step();
+            fx |= (player.world.core().effects().iter())
+                .any(|e| e.fx == "FX_MakeCarBombSuccess" && e.object == Some(2));
+        }
+        assert!(fx, "the conversion's FXList");
+        assert_eq!(player.world.core().vision_range(2), Some(terrorist));
+    }
     /// Local integration: a GLA player's Tunnel Network counts as a tunnel network had
     /// (recordProduction at the first update) and a Rebel entering it is recorded
     /// (TunnelContain::onContaining), so UseTunnelNetwork no longer applies.

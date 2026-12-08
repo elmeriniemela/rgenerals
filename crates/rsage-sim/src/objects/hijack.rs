@@ -46,9 +46,10 @@ impl World {
     }
     /// `ConvertToCarBombCrateCollide::executeCrateBehavior`: a booby trap on the
     /// vehicle may kill either first; otherwise it takes the CARBOMB weapon set,
-    /// defects to the Terrorist's player with his map name, shroud range and level.
+    /// plays its FXList (doFXObj, before the defection), then defects to the
+    /// Terrorist's player with his map name, vision and shroud ranges and level.
     /// True when the Terrorist is spent.
-    pub(super) fn convert_to_car_bomb(&mut self, id: u32, other: u32) -> bool {
+    pub(super) fn convert_to_car_bomb(&mut self, id: u32, other: u32, fx: Option<&str>) -> bool {
         if self.check_and_detonate_booby_trap(other, Some(id))
             && [other, id]
                 .iter()
@@ -61,9 +62,16 @@ impl World {
         };
         let (player, level) = (me.actor.player, me.level);
         let range = self.shroud_range_of(me);
+        let vision = me
+            .vision_range
+            .unwrap_or(self.templates[me.template].vision_range);
         self.set_weapon_set_flag(index, WEAPONSET_CARBOMB, true);
+        if let Some(fx) = fx {
+            self.death_fx(other, fx, true);
+        }
         self.defect(other, player, 0);
         self.transfer_object_name(id, other);
+        self.set_vision_range(index, vision);
         self.set_shroud_clearing_range(other, range);
         self.objects[index].as_mut().unwrap().car_bomb = true;
         self.set_veterancy_level(index, level, false);

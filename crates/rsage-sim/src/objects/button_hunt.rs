@@ -228,7 +228,7 @@ impl World {
                             })
                     }
                     _ => self.would_like_to_collide_as(me, o, |k| {
-                        matches!(k, payload::CrateKind::CarBomb)
+                        matches!(k, payload::CrateKind::CarBomb { .. })
                     }),
                 }
         })
@@ -266,9 +266,9 @@ impl World {
                         matches!(k, payload::CrateKind::Sabotage { .. })
                     })
             }
-            "CONVERT_TO_CARBOMB" => {
-                self.would_like_to_collide_as(me, o, |k| matches!(k, payload::CrateKind::CarBomb))
-            }
+            "CONVERT_TO_CARBOMB" => self.would_like_to_collide_as(me, o, |k| {
+                matches!(k, payload::CrateKind::CarBomb { .. })
+            }),
             _ => false,
         }
     }
