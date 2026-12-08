@@ -683,7 +683,13 @@ impl World {
                     let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                     let lead = ((0.5 * f64::from(length)) * f64::from(goal_speed)
                         / f64::from(my_speed)) as f32;
-                    let angle = self.partition.as_ref().unwrap().entry(g).unwrap().angle;
+                    // getOrientation; an object out of the partition (contained)
+                    // keeps its stored heading.
+                    let angle = self
+                        .partition
+                        .as_ref()
+                        .and_then(|p| p.entry(g))
+                        .map_or(self.object(g).unwrap().angle, |e| e.angle);
                     move_goal[0] += rsage_compat::numeric::cos(angle) * lead;
                     move_goal[1] += rsage_compat::numeric::sin(angle) * lead;
                 }

@@ -576,8 +576,9 @@ BaseRegenerate) goes to the World's per-step `transitions` for the damage module
 `MovementPenaltyDamageState` (stock REALLYDAMAGED) on, locomotors use their damaged
 speed, turn rate, acceleration and lift, so a dying helicopter's spiral and a really
 damaged vehicle both slow (`really_damaged_units_move_at_their_damaged_speed`). A structure
-that reaches 0 health is re-added to the pathfinder as rubble cells; its rubble height
-and NO_COLLISIONS status are not ported. TransitionDamageFX only plays FX lists and
+that reaches 0 health is re-added to the pathfinder as rubble cells; it takes
+OBJECT_STATUS_NO_COLLISIONS (collisions skip it). Its rubble geometry height
+(`setGeometryInfoZ`, stock DefaultStructureRubbleHeight 10) is not ported. TransitionDamageFX only plays FX lists and
 particle systems (no stock TransitionDamageFX creates an OCL; one that does stays a
 stub), and KeepObjectDie does nothing, so the factory counts them as ported
 client-only modules; the viewer presents TransitionDamageFX ([VIEWER](VIEWER.md#particles)). An object no die module destroys stays dead in place, as in the original;
