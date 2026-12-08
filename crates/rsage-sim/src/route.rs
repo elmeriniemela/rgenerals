@@ -1695,6 +1695,18 @@ impl Pathfinder {
     pub fn layer_for_destination(&self, pos: [f32; 3]) -> u8 {
         self.terrain.layer_for_destination(pos)
     }
+    /// TerrainLogic::getHighestLayerForDestination with onlyHealthyBridges: a rubble
+    /// bridge (a destroyed layer) is skipped.
+    pub fn highest_healthy_layer_for_destination(&self, pos: [f32; 3]) -> u8 {
+        self.terrain
+            .highest_layer_for_destination_where(pos, |layer| {
+                !self.layers.iter().any(|l| l.layer == layer && l.destroyed)
+            })
+    }
+    /// TerrainLogic::getLayerHeight.
+    pub fn layer_height(&self, x: f32, y: f32, layer: u8) -> f32 {
+        self.terrain.layer_height(x, y, layer)
+    }
     /// `Weapon.cpp`'s clipToTerrainExtent: one cell inside TerrainLogic::getExtent.
     pub fn clip_to_terrain_extent(&self, p: &mut [f32; 3]) {
         let e = self.terrain.info().extent;
@@ -2666,7 +2678,8 @@ impl Pathfinder {
         }
         false
     }
-    /// Pathfinder::adjustToLandingDestination/checkForLanding, ground layer.
+    /// Pathfinder::adjustToLandingDestination/checkForLanding on the destination's
+    /// layer (`getLayerForDestination`).
     pub fn adjust_landing_destination(
         &self,
         mover: &Mover,
@@ -2683,8 +2696,9 @@ impl Pathfinder {
             adjusted[1] += CELL_SIZE * 0.5;
         }
         let ([mut x, mut y], _) = self.world_to_cell(adjusted);
+        let layer = self.layer_for_destination(*dest);
         let check = |x, y, dest: &mut [f32; 3]| {
-            let Some(c) = self.get_cell(x, y) else {
+            let Some(c) = self.get_cell_on(layer, x, y) else {
                 return false;
             };
             if matches!(
@@ -2693,10 +2707,11 @@ impl Pathfinder {
             ) {
                 return false;
             }
+            let cell_layer = self.cells[c].layer;
             let above = radius + center as i32;
             for i in x - radius..x + above {
                 for j in y - radius..y + above {
-                    let Some(c) = self.get_cell(i, j) else {
+                    let Some(c) = self.get_cell_on(layer, i, j) else {
                         return false;
                     };
                     if self.cells[c].kind == CELL_OBSTACLE {
@@ -2713,7 +2728,7 @@ impl Pathfinder {
                     }
                 }
             }
-            *dest = self.adjust_coord_to_cell(x, y, center, LAYER_GROUND);
+            *dest = self.adjust_coord_to_cell(x, y, center, cell_layer);
             true
         };
         if check(x, y, dest) {

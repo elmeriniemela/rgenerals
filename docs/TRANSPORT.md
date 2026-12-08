@@ -89,8 +89,10 @@ turret. Evidence:
 `overlord_bunker_rides_behind_its_turned_turret`,
 `standing_overlord_bunker_follows_its_firing_turret` and the local
 `templates::tests::overlord_fire_point_sits_behind_its_turret_bone`. Not ported:
-creation during `onObjectCreated` rather than the first update, the stealth grant
-to the turret of a stealthed carrier. On capture (any `setTeam`, a hijack included)
+creation during `onObjectCreated` rather than the first update. The stealth grant
+to the portable structure of a stealthed Overlord or Helix
+(`OverlordContain::onContaining`, `HelixContain::onContaining`) is not ported
+either: no stock portable structure has a StealthUpdate. On capture (any `setTeam`, a hijack included)
 the front of the Overlord's own contain list, its portable structure, changes sides
 with it (`OverlordContain::onCapture`; evidence
 `transport::hijacked_overlord_takes_its_bunker_along`). Point-defense
@@ -164,8 +166,17 @@ script's attack order on to each infantry rider allowed to fire before attacking
 Every tenth frame (`frame % 10 == 1`) its riders attacking nothing take on its own victim
 (999 shots, CMD_FROM_AI). Its armed riders give it a dummy weapon
 (ArmedRidersUpgradeMyWeaponSet), so it acquires victims of its own. Evidence: none
-decisive yet (the existing Chinook tests still pass). Not ported: bridge landing layers
-and rotor presentation. Landing currently uses ground terrain.
+decisive yet (the existing Chinook tests still pass). Takeoff and landing
+(ChinookTakeoffOrLandingState) start from the highest healthy layer under the
+Chinook (`getHighestLayerForDestination` with onlyHealthyBridges, skipping rubble).
+A landing spot is found on the ground proper (`findPositionAround`), and
+`adjustToLandingDestination` tests the cells of that spot's layer. The Chinook then
+lands on the highest healthy layer under its own height there: a bridge deck above
+landable ground. It takes that layer, and takeoff returns it to the ground layer.
+The combat drop's ropes fall to the same layer. Under Winding River's deck the
+riverbed is water, so a Chinook there lands on the bank, as in the original. This is
+source-derived only, since no stock map was checked for a deck over landable ground.
+Not ported: rotor presentation.
 
 ### Combat drop
 

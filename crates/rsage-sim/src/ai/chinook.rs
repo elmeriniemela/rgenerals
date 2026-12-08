@@ -658,8 +658,9 @@ impl<W: World> Bound<'_, '_, W> {
         }
         m.set_precise_air_movement(true);
         let mut dest = c.position;
-        dest[2] = c.finder.ground_height(dest[0], dest[1]);
-        if landing {
+        let layer = c.finder.highest_healthy_layer_for_destination(dest);
+        dest[2] = c.finder.layer_height(dest[0], dest[1], layer);
+        let layer = if landing {
             let options = FindOptions {
                 max_radius: m.mover.bounding_radius * 100.0,
                 min_radius: 0.0,
@@ -673,10 +674,18 @@ impl<W: World> Bound<'_, '_, W> {
                 c.finder
                     .adjust_landing_destination(&m.mover, c.position, &mut dest);
             }
-            dest[2] = c.finder.ground_height(dest[0], dest[1]);
+            // findPositionAround answers on the ground proper: land on the highest
+            // healthy layer under the Chinook's own height (a bridge deck).
+            let layer =
+                c.finder
+                    .highest_healthy_layer_for_destination([dest[0], dest[1], c.position[2]]);
+            dest[2] = c.finder.layer_height(dest[0], dest[1], layer);
+            layer
         } else {
             dest[2] += self.world.preferred_height(self.id);
-        }
+            crate::route::LAYER_GROUND
+        };
+        set_layer(m, c, layer);
         self.ai.chinook.as_mut().unwrap().dest = dest;
         sm::CONTINUE
     }
@@ -726,7 +735,19 @@ impl<W: World> Bound<'_, '_, W> {
         }
         if landing {
             self.effects.jet_air_loco = Some(false);
+        } else if let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            // Takeoff always returns to the ground layer rather than a bridge's.
+            set_layer(m, c, crate::route::LAYER_GROUND);
         }
+    }
+}
+
+/// Object::setLayer: the pathfinder moves the object's cells to the new layer.
+fn set_layer(m: &mut Motion, c: &mut motion::Ctx, layer: u8) {
+    if m.mover.layer != layer {
+        c.finder.remove_pos(&m.mover);
+        m.mover.layer = layer;
+        c.finder.update_pos(&m.mover, c.position);
     }
 }
 
@@ -792,7 +813,10 @@ impl<W: World> Bound<'_, '_, W> {
                 speed: 0.0,
                 length: 1.0,
                 max_length: at[2]
-                    - c.finder.ground_height(at[0], at[1])
+                    - {
+                        let layer = c.finder.highest_healthy_layer_for_destination(at);
+                        c.finder.layer_height(at[0], at[1], layer)
+                    }
                     - st.data.rope_final_height,
                 next_drop: self
                     .world

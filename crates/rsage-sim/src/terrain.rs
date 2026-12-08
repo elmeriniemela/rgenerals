@@ -771,6 +771,15 @@ impl Terrain {
     /// TerrainLogic::getHighestLayerForDestination: the closest layer at or below
     /// `pos.z`.
     pub fn highest_layer_for_destination(&self, pos: [f32; 3]) -> u8 {
+        self.highest_layer_for_destination_where(pos, |_| true)
+    }
+    /// getHighestLayerForDestination considering only the bridge layers `usable`
+    /// accepts (onlyHealthyBridges skips rubble).
+    pub fn highest_layer_for_destination_where(
+        &self,
+        pos: [f32; 3],
+        usable: impl Fn(u8) -> bool,
+    ) -> u8 {
         let mut best = LAYER_GROUND;
         let ground = self.sample(pos[0], pos[1]).map_or(0.0, |s| s.height);
         let mut best_distance = pos[2] - ground;
@@ -782,7 +791,7 @@ impl Terrain {
             }
         }
         for b in self.bridge_list() {
-            if b.contains([pos[0], pos[1]]) {
+            if usable(b.layer) && b.contains([pos[0], pos[1]]) {
                 let delta = pos[2] - b.height([pos[0], pos[1]]).0;
                 if delta >= 0.0 && delta.abs() < best_distance.abs() {
                     best = b.layer;
