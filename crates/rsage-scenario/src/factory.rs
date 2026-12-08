@@ -1951,6 +1951,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     innate: boolean(fields, "InnateStealth", true)
                         && !boolean(fields, "DisguisesAsTeam", false),
                     disguises: boolean(fields, "DisguisesAsTeam", false),
+                    disguise_fx: field_text(fields, "DisguiseFX"),
+                    reveal_fx: field_text(fields, "DisguiseRevealFX"),
+                    transition: uint(fields, "DisguiseTransitionTime", 0),
+                    reveal_transition: uint(fields, "DisguiseRevealTransitionTime", 0),
                     reveal_distance: real(fields, "RevealDistanceFromTarget", 0.0),
                     friendly_opacity: real(fields, "FriendlyOpacityMin", 0.5),
                     hint_firing: flags(

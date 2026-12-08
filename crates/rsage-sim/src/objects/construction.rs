@@ -253,7 +253,7 @@ impl World {
                 if ignore_stealthed
                     && rel != Relationship::Allies
                     && self.stealthed_undetected(other.actor.id)
-                    && other.disguise.is_none()
+                    && other.disguised.is_none()
                 {
                     continue;
                 }

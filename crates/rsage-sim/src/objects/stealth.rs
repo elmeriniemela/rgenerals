@@ -142,17 +142,18 @@ impl World {
         self.object(id)
             .is_some_and(|o| o.stealthed && self.tick >= o.detected_until)
     }
-    /// The template a disguised object shows other players.
+    /// The template a disguised (OBJECT_STATUS_DISGUISED) object shows other players:
+    /// its drawable since the last `changeVisualDisguise`.
     pub fn disguised_as(&self, id: u32) -> Option<usize> {
-        self.object(id)?.disguise
+        Some(self.object(id)?.disguised?.0)
     }
-    /// The player a disguised object passes for (`getDisguisedPlayerIndex`).
+    /// The player a disguised object passes for (its drawable's indicator color).
     pub fn disguised_player(&self, id: u32) -> Option<u32> {
-        let o = self.object(id)?;
-        o.disguise.and(o.disguise_player)
+        Some(self.object(id)?.disguised?.1)
     }
-    /// `disguiseAsObject`: the target's template and player (or its own disguise's),
-    /// stealth on.
+    /// `disguiseAsObject`: the target's template and player (or its own disguise's
+    /// `getDisguisedTemplate`) and stealth on at once; the model swaps halfway through
+    /// DisguiseTransitionTime.
     pub(super) fn disguise_as(&mut self, index: usize, target: u32) {
         let Some(t) = self.object(target) else {
             return;
@@ -162,21 +163,62 @@ impl World {
             None => (t.template, t.actor.player),
         };
         let o = self.objects[index].as_mut().unwrap();
+        let frames = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth { transition, .. } => Some(*transition),
+            _ => None,
+        });
         o.disguise = Some(template);
         o.disguise_player = Some(owner);
         o.disguise_enabled = true;
-        let player = o.actor.player;
+        o.disguise_transition = (frames.unwrap_or(0), true, false);
         self.enable_stealth(index);
-        self.academy_disguised(player);
     }
-    /// `disguiseAsObject(NULL)` from markAsDetected: the disguise and its stealth end
-    /// (the reveal transition is presentation).
+    /// `disguiseAsObject(NULL)` from markAsDetected while disguised: the disguise
+    /// template goes at once, the model swaps back halfway through
+    /// DisguiseRevealTransitionTime and stealth ends with it. Called again before the
+    /// swap (every frame within RevealDistanceFromTarget), the transition restarts.
     pub(super) fn reveal_disguise(&mut self, index: usize) {
         let o = self.objects[index].as_mut().unwrap();
-        if o.disguise.take().is_some() {
-            o.disguise_player = None;
-            o.disguise_enabled = false;
-            o.stealthed = false;
+        if o.disguised.is_none() {
+            return;
+        }
+        let frames = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth {
+                reveal_transition, ..
+            } => Some(*reveal_transition),
+            _ => None,
+        });
+        o.disguise = None;
+        o.disguise_player = Some(0);
+        o.disguise_transition = (frames.unwrap_or(0), false, false);
+    }
+    /// `StealthUpdate::changeVisualDisguise`: the drawable swaps to the disguise (with
+    /// DisguiseStarted, DisguiseFX and OBJECT_STATUS_DISGUISED) or back to the object's
+    /// own (DisguiseRevealedSuccess with a victim, else DisguiseRevealedFailure, and
+    /// DisguiseRevealFX).
+    fn change_visual_disguise(&mut self, index: usize, fx: [Option<String>; 2]) {
+        let o = self.objects[index].as_mut().unwrap();
+        let (id, player) = (o.actor.id, o.actor.player);
+        let [disguise_fx, reveal_fx] = fx;
+        if let (Some(template), Some(owner)) = (o.disguise, o.disguise_player) {
+            o.disguised = Some((template, owner));
+            self.sound(id, SoundSource::PerUnit("DisguiseStarted"), None, None);
+            if let Some(fx) = disguise_fx {
+                self.death_fx(id, &fx, false);
+            }
+            self.academy_disguised(player);
+        } else if o.disguise_player.take().is_some() {
+            let victim = o.ai.as_ref().and_then(Ai::current_victim).is_some();
+            let sound = if victim {
+                "DisguiseRevealedSuccess"
+            } else {
+                "DisguiseRevealedFailure"
+            };
+            self.sound(id, SoundSource::PerUnit(sound), None, None);
+            if let Some(fx) = reveal_fx {
+                self.death_fx(id, &fx, false);
+            }
+            self.objects[index].as_mut().unwrap().disguised = None;
         }
     }
     /// STEALTHED, whether or not detected (the owner's translucent draw).
@@ -311,16 +353,55 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let ModuleData::Stealth {
             innate,
+            disguises,
             reveal_distance,
             hint_firing,
+            ref disguise_fx,
+            ref reveal_fx,
+            transition,
+            reveal_transition,
             ..
         } = o.modules[slot]
         else {
             return SLEEP_FOREVER;
         };
-        if !(innate || o.can_stealth || o.disguise_enabled) || Self::effectively_dead(o) {
+        // A disguiser's StealthUpdate runs only while `m_enabled` (disguising or
+        // disguised).
+        let enabled = if disguises {
+            o.disguise_enabled
+        } else {
+            innate || o.can_stealth
+        };
+        if !enabled || Self::effectively_dead(o) {
             return SLEEP_FOREVER;
         }
+        // The disguise transition: the model swaps at its halfway point (opacity
+        // fades out and back in, presentation); a finished reveal ends stealth.
+        let (left, to_disguise, halfway) = o.disguise_transition;
+        if left > 0 && !self.templates[o.template].is_kind_of("MINE") {
+            let fx = [disguise_fx.clone(), reveal_fx.clone()];
+            let total = if to_disguise {
+                transition
+            } else {
+                reveal_transition
+            };
+            let left = left - 1;
+            let factor = 1.0 - left as f32 / total as f32;
+            let o = self.objects[index].as_mut().unwrap();
+            o.disguise_transition.0 = left;
+            if factor >= 0.5 && !halfway {
+                o.disguise_transition.2 = true;
+                self.change_visual_disguise(index, fx);
+            }
+            if left == 0 && !to_disguise {
+                let o = self.objects[index].as_mut().unwrap();
+                o.disguise_enabled = false;
+                o.stealthed = false;
+                o.detected_until = o.detected_until.min(now);
+                return SLEEP_FOREVER;
+            }
+        }
+        let o = self.objects[index].as_ref().unwrap();
         // RevealDistanceFromTarget: closing on the victim gives the disguise away.
         if reveal_distance > 0.0
             && let Some(victim) = o.ai.as_ref().and_then(Ai::current_victim)
@@ -499,6 +580,10 @@ mod tests {
             hint_firing: false,
             order_idle_attack: false,
             use_rider_stealth: false,
+            disguise_fx: None,
+            reveal_fx: None,
+            transition: 0,
+            reveal_transition: 0,
         };
         let template = |name: &str| ThingTemplate {
             name: name.into(),

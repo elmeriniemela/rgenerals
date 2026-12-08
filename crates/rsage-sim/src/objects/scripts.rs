@@ -324,7 +324,7 @@ impl World {
     /// and at least partly clear to the player (getShroudedStatus CLEAR or
     /// PARTIAL_CLEAR).
     pub(super) fn discovered_by(&self, o: &Object, player: u32) -> bool {
-        if o.held || (o.stealthed && self.tick >= o.detected_until && o.disguise.is_none()) {
+        if o.held || (o.stealthed && self.tick >= o.detected_until && o.disguised.is_none()) {
             return false;
         }
         let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
@@ -367,7 +367,7 @@ impl World {
                 || them.actor.player != player
                 || World::effectively_dead(them)
                 || self.off_map(them.position) != off
-                || (them.stealthed && self.tick >= them.detected_until && them.disguise.is_none())
+                || (them.stealthed && self.tick >= them.detected_until && them.disguised.is_none())
             {
                 return false;
             }

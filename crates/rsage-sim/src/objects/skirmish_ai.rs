@@ -920,7 +920,7 @@ impl World {
             }
             // PartitionFilterRejectByObjectStatus: STEALTHED unless DETECTED or
             // DISGUISED (a parked Spy Drone does not stop the AI building).
-            if o.stealthed && self.tick >= o.detected_until && o.disguise.is_none() {
+            if o.stealthed && self.tick >= o.detected_until && o.disguised.is_none() {
                 return false;
             }
             // PartitionFilterInsignificantBuildings(true, false).

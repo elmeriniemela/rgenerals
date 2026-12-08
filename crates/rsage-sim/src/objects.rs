@@ -477,6 +477,16 @@ pub enum ModuleData {
         /// UseRiderStealth: the first rider's stealth rules decide (`calcStealthOwner`).
         #[serde(default)]
         use_rider_stealth: bool,
+        /// DisguiseFX and DisguiseRevealFX (`doFXPos` at the model swap) and
+        /// DisguiseTransitionTime and DisguiseRevealTransitionTime in frames.
+        #[serde(default)]
+        disguise_fx: Option<String>,
+        #[serde(default)]
+        reveal_fx: Option<String>,
+        #[serde(default)]
+        transition: u32,
+        #[serde(default)]
+        reveal_transition: u32,
     },
     /// StealthDetectorUpdate.
     StealthDetector {
@@ -2033,10 +2043,19 @@ pub struct Object {
     scuttle_at: Option<u32>,
     /// StealthUpdate `m_disguiseAsTemplate` and `m_enabled` of a disguiser.
     disguise: Option<usize>,
-    /// `m_disguiseAsPlayerIndex`: whose unit the disguise copies.
+    /// `m_disguiseAsPlayerIndex`: whose unit the disguise copies (`None` is -1; kept
+    /// through a reveal until the model swaps back).
     #[serde(default)]
     disguise_player: Option<u32>,
     disguise_enabled: bool,
+    /// `m_disguised` (OBJECT_STATUS_DISGUISED) with the template and player the
+    /// swapped drawable shows (`changeVisualDisguise`).
+    #[serde(default)]
+    disguised: Option<(usize, u32)>,
+    /// `m_disguiseTransitionFrames`, `m_transitioningToDisguise` and
+    /// `m_disguiseHalfpointReached`.
+    #[serde(default)]
+    disguise_transition: (u32, bool, bool),
     /// TransportContain `m_payloadCreated`.
     payload_created: bool,
     /// AssaultTransportAIUpdate's members and orders.
@@ -3217,7 +3236,7 @@ impl ai::World for View<'_> {
     fn team_target_valid(&self, target: u32) -> bool {
         let w = self.0;
         w.object(target).is_some_and(|o| {
-            !(w.stealthed_undetected(target) && o.disguise.is_none())
+            !(w.stealthed_undetected(target) && o.disguised.is_none())
                 && !World::effectively_dead(o)
                 && w.contained_by(target).is_none()
                 && !w.templates[o.template].is_kind_of("AIRCRAFT")
@@ -4307,6 +4326,8 @@ impl World {
             disguise: None,
             disguise_player: None,
             disguise_enabled: false,
+            disguised: None,
+            disguise_transition: (0, false, false),
             scuttle_at: None,
             booby_trapped: false,
             hole: None,

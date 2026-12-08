@@ -335,7 +335,7 @@ impl World {
     /// undetected unless disguised.
     pub(super) fn nemesis_valid(&self, target: u32) -> bool {
         self.object(target).is_some_and(|o| {
-            !(self.stealthed_undetected(target) && o.disguise.is_none())
+            !(self.stealthed_undetected(target) && o.disguised.is_none())
                 && !Self::effectively_dead(o)
         })
     }

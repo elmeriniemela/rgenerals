@@ -526,8 +526,15 @@ its shadow, until the pass fades out (local integration
 `stock_detected_pathfinder_pulses_for_its_owner_and_glows_for_the_enemy`). A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
 takes the vehicle's template and player (or its disguise's) and stealths; neutrals and
 enemies see that model in that player's color instead of nothing (local integration
-`stock_disguised_bomb_truck_passes_for_the_copied_players_humvee`). Coming within RevealDistanceFromTarget of its victim, or any detection or
-markAsDetected, drops the disguise and its stealth. Detection lasts the StealthDelay, or a
+`stock_disguised_bomb_truck_passes_for_the_copied_players_humvee`). It stealths at once
+but swaps its model (OBJECT_STATUS_DISGUISED, DisguiseStarted, DisguiseFX) only halfway
+through DisguiseTransitionTime. Coming within RevealDistanceFromTarget of its victim, or
+any detection or markAsDetected while disguised, drops the disguise template at once. The
+model swaps back (DisguiseRevealedSuccess with a victim, else Failure, and
+DisguiseRevealFX) halfway through DisguiseRevealTransitionTime, and stealth ends with the
+transition. Each markAsDetected before the swap restarts it, so a truck within reveal
+distance of its target keeps the disguise look until it blows up
+(`abilities::bomb_truck_keeps_its_disguise_look_while_closing_in`). Detection lasts the StealthDelay, or a
 detector's scan interval plus one frame. With OrderIdleEnemiesToAttackMeUponReveal
 (Burton, Black Lotus, Jarmen Kell, the Rebels and most stealth units), every idle unit of a
 player hostile to the owner that has it within its VisionRange checks its mood at once
@@ -558,7 +565,7 @@ StealthUpdate, so stock data grants nothing; the original would dereference a mi
 module on the exit path. `GrantStealthBehavior` grows its radius by RadiusGrowRate each
 frame up to FinalRadius, grants permanent stealth to allies of its KindOf and then
 destroys itself. Not ported: the grant's
-radius particles and selection flash, the disguise's opacity transitions and FX,
+radius particles and selection flash, the disguise transition's opacity fade,
 garrisoned stealth units, the detector's IR
 beacon and grid particles (no USA detector names them), and the Avenger/IR effects.
 

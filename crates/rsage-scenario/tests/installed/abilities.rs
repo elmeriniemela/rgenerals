@@ -1,6 +1,6 @@
 //! Stock special abilities: charges, hacks, disguise and capture.
 //! Skips without the local content profile.
-use crate::common::play;
+use crate::common::{play, play_fx};
 use serde_json::json;
 
 /// A Tank Hunter sticks TNT on a power plant, Colonel Burton plants a remote charge and
@@ -553,6 +553,38 @@ fn bomb_truck_disguise() {
             {"tick": 600, "object": 3, "see": "Revealed at the plant, the truck blew it up", "removed": true},
         ],
     }));
+}
+
+/// StealthUpdate's disguise transition: the truck swaps to the Humvee model (with
+/// FX_BombTruckDisguise) halfway through its 2-second DisguiseTransitionTime. Within
+/// RevealDistanceFromTarget of the plant it attacks, markAsDetected restarts the
+/// reveal transition every frame, so it keeps the Humvee look until it blows up and
+/// FX_BombTruckDisguiseReveal never plays.
+#[test]
+fn bomb_truck_keeps_its_disguise_look_while_closing_in() {
+    let fx = play_fx(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1150, 800, 40.0]],
+            [2, 2, "AmericaVehicleHumvee", [1900, 700, 40.0]],
+            [3, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [100, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityDisguiseAsVehicle", "target": 2, "source": null}],
+            [200, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 125, "object": 1, "see": "Still the truck's own model", "disguised_as": ""},
+            {"tick": 135, "object": 1, "see": "Swapped to the Humvee", "disguised_as": "AmericaVehicleHumvee"},
+            {"tick": 600, "object": 3, "see": "The truck blew the plant up", "removed": true},
+        ],
+    }));
+    let named =
+        |name: &str| -> Vec<u32> { fx.iter().filter(|f| f.2 == name).map(|f| f.0).collect() };
+    // Observed frames are the step's completed frame + 1.
+    assert_eq!(named("FX_BombTruckDisguise"), [132]);
+    assert_eq!(named("FX_BombTruckDisguiseReveal"), Vec::<u32>::new());
 }
 
 /// The Bomb Truck's Detonate Now button (a target-less FIRE_WEAPON, MSG_DO_WEAPON)

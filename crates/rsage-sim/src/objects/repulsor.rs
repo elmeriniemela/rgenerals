@@ -56,7 +56,7 @@ impl World {
             };
             // PartitionFilterRejectByObjectStatus: stealthed and neither detected nor
             // disguised.
-            if self.stealthed_undetected(other) && o.disguise.is_none() {
+            if self.stealthed_undetected(other) && o.disguised.is_none() {
                 return false;
             }
             // PartitionFilterRepulsor.
