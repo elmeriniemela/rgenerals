@@ -3544,6 +3544,52 @@ mod tests {
     /// Stock data: a powered Patriot's missiles trail MissileExhaust (with its MissileLenzflare
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
+    /// Local integration on Winding River: a Tomahawk force-fired at the riverbed under
+    /// the KandaharBridge comes down through the deck, where MissileAIUpdate::update's
+    /// layer check (armed, dropping from the bridge layer to the ground while still
+    /// over the bridge) detonates it 2 above the deck. The detonation FX play there.
+    #[test]
+    fn stock_tomahawk_detonates_on_the_bridge_deck_above_its_target() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleTomahawk",
+                "position": [2320.0, 485.0, 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_force_attack_ground",
+                    "position": [2060.0, 485.0, 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut blasts = vec![];
+        for _ in 0..400 {
+            player.single_step();
+            blasts.extend(player.world.core().detonations().iter().map(|d| d.1));
+        }
+        let core = player.world.core();
+        let terrain = core.terrain().unwrap();
+        let riverbed = terrain.sample(2060.0, 485.0).unwrap().height;
+        assert!(!blasts.is_empty());
+        let b = blasts[0];
+        let layer = terrain.highest_layer_for_destination([b[0], b[1], 9999.0]);
+        assert_ne!(layer, rsage_sim::route::LAYER_GROUND, "{b:?}");
+        let deck = terrain.layer_height(b[0], b[1], layer);
+        assert!(
+            (b[2] - (deck + 2.0)).abs() < 0.01,
+            "{b:?} deck {deck} riverbed {riverbed}"
+        );
+        assert!(deck > riverbed + 30.0);
+    }
+
     #[test]
     fn stock_patriot_and_crusader_fire_explode_damage_and_kill() {
         let Some(profile) = rsage_assets::profile::local() else {

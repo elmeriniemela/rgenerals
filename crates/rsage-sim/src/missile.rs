@@ -94,7 +94,13 @@ pub struct Missile {
     pub decoy_frame: u32,
     /// `m_noDamage`: a decoyed missile's detonation deals no damage.
     pub no_damage: bool,
+    /// `Object::getLayer`: the bridge layer the missile flies over, else the ground.
+    #[serde(default = "ground_layer")]
+    pub layer: u8,
     pub ai: Ai,
+}
+fn ground_layer() -> u8 {
+    crate::route::LAYER_GROUND
 }
 
 /// The `AIUpdateInterface` fields a missile uses.
@@ -151,6 +157,7 @@ impl Missile {
             hidden: false,
             decoy_frame: 0,
             no_damage: false,
+            layer: crate::route::LAYER_GROUND,
             ai: Ai {
                 state: AiState::Idle,
                 goal_object: None,

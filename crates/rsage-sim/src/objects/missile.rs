@@ -290,9 +290,32 @@ impl World {
         }
         if self.object(id).is_some() && self.missile(id).is_some() {
             self.missile_ai_update(id);
+            self.missile_bridge_layer(id, emit);
         }
-        // Bridge layers are not ported: missiles stay on LAYER_GROUND.
         SLEEP_NONE
+    }
+    /// The end of `MissileAIUpdate::update`: the missile takes the highest layer at
+    /// or below it. An armed missile that drops from a bridge layer to the ground
+    /// while still over that bridge went through the deck: it moves 2 above the deck
+    /// and detonates there.
+    fn missile_bridge_layer(&mut self, id: u32, emit: &mut impl FnMut(Event)) {
+        let Some(terrain) = self.terrain.as_ref() else {
+            return;
+        };
+        let position = self.object(id).unwrap().position;
+        let new = terrain.highest_layer_for_destination(position);
+        let above = [position[0], position[1], 9999.0];
+        let test = terrain.highest_layer_for_destination(above);
+        let deck = terrain.layer_height(position[0], position[1], test);
+        let m = self.missile_mut(id);
+        let (old, armed) = (m.layer, m.armed);
+        m.layer = new;
+        let ground = crate::route::LAYER_GROUND;
+        if armed && old != ground && new == ground && test == old {
+            const FUDGE: f32 = 2.0;
+            let _ = self.set_position(id, [position[0], position[1], deck + FUDGE]);
+            self.missile_detonate(id, emit);
+        }
     }
     fn missile_ignition(&mut self, id: u32) {
         let now = self.tick;

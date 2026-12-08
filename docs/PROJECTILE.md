@@ -161,10 +161,16 @@ checks and local model preparation exercise this presentation path.
 
 Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 
+Each update ends by giving the missile the highest layer at or below it
+(`getHighestLayerForDestination`). An armed missile that drops from a bridge layer to
+the ground while still over that bridge has gone through the deck: it moves 2 above
+the deck and detonates there, so a missile aimed under a bridge hits the bridge
+(`particles::tests::stock_tomahawk_detonates_on_the_bridge_deck_above_its_target`).
+
 ### Not ported
 
 Jamming scatter (`projectileNowJammed` on a subdued missile; no stock weapon deals
-subdual damage), bridge layers, water surface
+subdual damage), water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack. The World records each step's weapon detonations for
 the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
