@@ -112,8 +112,10 @@ may fire out, with PassengersAllowedToFire or the Battle Bunker's PassengersFire
 and nobody fires from a contained Helix. Evidence
 `aircraft::helix_gattling_cannon_rides_and_fires`. Each carrier damage state change
 other than rubble sets the portable structure's (`onBodyDamageStateChange`,
-`ActiveBody::setDamageState`). Not ported: PayloadTemplateName on a Helix (a
-boundary; no stock Helix with passengers has one) and the pips.
+`ActiveBody::setDamageState`). A Helix's PayloadTemplateName list (no stock Helix
+has one) is created on the carrier's team like the Overlord's. Creating it marks the
+payload made, so a Helix or Overlord never creates an InitialPayload. Not ported: the
+pips.
 
 ## Not ported
 

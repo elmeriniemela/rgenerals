@@ -96,6 +96,9 @@ pub struct TransportData {
     /// A `HelixContain`: one portable structure rides outside as `portable_rider`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub helix: bool,
+    /// A HelixContain's `PayloadTemplateName` list, created with the Helix.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helix_payload: Vec<String>,
     /// A `RailedTransportContain`: riders come and go through its dock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub railed: bool,
@@ -1145,8 +1148,11 @@ impl World {
                 c.conditions.contain_door_open = Some(false);
             }
         }
-        // TransportContain::update: createPayload once.
+        // TransportContain::update: createPayload once. A Helix or Overlord marks its
+        // payload created with its own list instead.
         if let Some((unit, count)) = &data.initial_payload
+            && !data.helix
+            && data.overlord.is_none()
             && !self.objects[index].as_ref().unwrap().payload_created
         {
             self.objects[index].as_mut().unwrap().payload_created = true;
@@ -1182,21 +1188,25 @@ impl World {
             }
             self.quiet_loads = false;
         }
-        // OverlordContain::onObjectCreated -> createPayload (here on the first update,
-        // once the carrier is in the world).
-        if let Some(overlord) = &data.overlord
+        // OverlordContain and HelixContain::onObjectCreated -> createPayload (here on
+        // the first update, once the carrier is in the world).
+        let payload = data
+            .overlord
+            .as_ref()
+            .map_or(&data.helix_payload, |o| &o.payload);
+        if (data.overlord.is_some() || data.helix)
             && !self.objects[index].as_ref().unwrap().payload_created
         {
             self.objects[index].as_mut().unwrap().payload_created = true;
             let o = self.objects[index].as_ref().unwrap();
             let (player, position, angle) = (o.actor.player, o.position, o.angle);
             self.quiet_loads = true;
-            for unit in &overlord.payload {
+            for unit in payload {
                 if let Some(rider) = self.new_payload_object(unit, player, position, angle) {
                     if self.valid_container_for(id, rider, true) {
                         self.add_to_contain(id, rider);
                     } else {
-                        self.boundary(id, "contain: Overlord payload is not valid for its carrier");
+                        self.boundary(id, "contain: payload is not valid for its carrier");
                     }
                 }
             }

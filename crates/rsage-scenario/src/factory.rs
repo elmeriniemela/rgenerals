@@ -2467,17 +2467,25 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             }
                         }),
                         helix: m.module.name == "HelixContain",
+                        helix_payload: if m.module.name == "HelixContain" {
+                            // parseAsciiStringVectorAppend over every entry.
+                            fields
+                                .iter()
+                                .filter(|e| e.token == "PayloadTemplateName")
+                                .flat_map(|e| match &e.value {
+                                    Value::Str(s) => vec![s.clone()],
+                                    Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                                    _ => vec![],
+                                })
+                                .collect()
+                        } else {
+                            vec![]
+                        },
                         railed: m.module.name == "RailedTransportContain",
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
                             .filter(|t| !PORTED.contains(&t.as_str()))
-                            // A Helix's PayloadTemplateName is not created.
-                            .chain(
-                                (m.module.name == "HelixContain"
-                                    && fields.iter().any(|e| e.token == "PayloadTemplateName"))
-                                .then(|| "PayloadTemplateName".to_owned()),
-                            )
                             .collect(),
                     },
                 }

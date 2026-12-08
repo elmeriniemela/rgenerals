@@ -613,6 +613,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 {
                     wanted.push(unit.clone());
                 }
+                // A HelixContain creates its PayloadTemplateNames.
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data {
+                    wanted.extend(
+                        data.helix_payload
+                            .iter()
+                            .filter(|t| store.contains(t))
+                            .cloned(),
+                    );
+                }
                 // An OverlordContain creates its PayloadTemplateNames.
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
                     && let Some(overlord) = &data.overlord
