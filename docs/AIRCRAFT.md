@@ -551,7 +551,8 @@ China's cargo plane comes in from the nearest edge and drops a Battlemaster on t
 `FloatUpdate`: an enabled float (set by an OCL's FLOATING disposition, because every
 stock module says `Enabled = No`) sits on the highest water table under it, and the
 viewer rocks every floating drawable like a buoy by `sin(frame · 0.0291) · 0.05` yaw
-and `sin(frame · 0.0515) · 0.05` pitch. Not ported: the other crate kinds.
+and `sin(frame · 0.0515) · 0.05` pitch. Not ported: ShroudCrateCollide, which no stock
+crate uses.
 
 ## Particle Cannon
 

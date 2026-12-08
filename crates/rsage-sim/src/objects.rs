@@ -6483,8 +6483,23 @@ impl World {
         let b = self.object(target)?;
         let r = self.current_range(a)?;
         let rb = self.bounding_circle_radius(b.template)?;
-        let (distance_squared, vector) =
-            geometry::boundary_distance(a.position, b.position, r.bounding_circle_radius, rb);
+        let (distance_squared, vector) = match self.bridge_attack_points(target) {
+            // Weapon::isWithinAttackRange: a bridge is in range at either attack
+            // point, the second tried when the first is too far.
+            Some([first, second]) => {
+                let near =
+                    geometry::boundary_distance(a.position, first, r.bounding_circle_radius, 0.0);
+                let range = geometry::effective_range(r.attack_range * self.range_bonus(source));
+                if near.0 > range * range {
+                    geometry::boundary_distance(a.position, second, r.bounding_circle_radius, 0.0)
+                } else {
+                    near
+                }
+            }
+            None => {
+                geometry::boundary_distance(a.position, b.position, r.bounding_circle_radius, rb)
+            }
+        };
         Some(geometry::Query {
             source,
             target,
@@ -6684,21 +6699,27 @@ impl World {
                 turn_in_place: self.turns_in_place(id),
             });
         };
-        let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
-        let center_offset = self.attack_geometry.get(v.template).map_or(0.0, |g| g.1);
-        // computeAttackPath's localVictimPos: victim XY at its layer (ground) height.
+        let mut victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
+        let mut center_offset = self.attack_geometry.get(v.template).map_or(0.0, |g| g.1);
+        // computeAttackPath's localVictimPos: a bridge's nearer attack point, else the
+        // victim; its goal tests reach that point (isGoalPosWithinAttackRange).
+        let mut at = v.position;
+        if let Some(point) = self.nearer_bridge_point(o.position, victim, true) {
+            (at, victim_radius, center_offset) = (point, 0.0, 0.0);
+        }
+        // Victim XY at its layer (ground) height.
         let ground = self
             .terrain
             .as_ref()
-            .and_then(|t| t.sample(v.position[0], v.position[1]).ok())
+            .and_then(|t| t.sample(at[0], at[1]).ok())
             .map_or(0.0, |s| s.height);
         query.victim = Some(crate::route::Victim {
             id: victim,
-            position: v.position,
+            position: at,
             bounding_radius: victim_radius,
             center_offset,
         });
-        query.victim_pos = [v.position[0], v.position[1], ground];
+        query.victim_pos = [at[0], at[1], ground];
         Some(motion::AttackTarget {
             victim,
             exists: true,
@@ -6776,8 +6797,12 @@ impl World {
         let source = self.object(id)?;
         let target = self.object(victim)?;
         let yaw = self.partition.as_ref()?.entry(id)?.angle;
-        let dx = target.position[0] - source.position[0];
-        let dy = target.position[1] - source.position[1];
+        // TurretAIAimTurretState: a bridge's nearer attack point.
+        let at = self
+            .nearer_bridge_point(source.position, victim, true)
+            .unwrap_or(target.position);
+        let dx = at[0] - source.position[0];
+        let dy = at[1] - source.position[1];
         let angle = relative_angle_2d(dx, dy, yaw);
         // getVectorTo(FROM_CENTER_3D), from half the owner's height.
         let half_height = self
@@ -6785,11 +6810,7 @@ impl World {
             .get(source.template)
             .map_or(0.0, |g| g.0)
             / 2.0;
-        let pitch_vector = [
-            dx,
-            dy,
-            target.position[2] - source.position[2] - half_height,
-        ];
+        let pitch_vector = [dx, dy, at[2] - source.position[2] - half_height];
         let index = self.index(victim)?;
         let ground_target = self.templates[target.template].is_kind_of("IMMOBILE")
             || (target.ai.is_some() && self.mover(index).is_some_and(|m| !m.airborne));

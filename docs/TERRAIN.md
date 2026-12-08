@@ -628,8 +628,16 @@ change no stock play); bridge repair and its scaffolds (`BridgeScaffoldBehavior`
 `ActionManager::canRepairObject` refuses bridges and towers; the Roads.ini damage and
 repair transition sounds, FX and OCLs (no stock landmark entry has any); BridgeDie
 bone positions (only the campaign's Tsing Ma bridge uses them; they play at the
-bridge's position); `getBridgeAttackPoints` for attacking an attackable span;
-and tread tracks on decks. The skirmish AI's broken-bridge check is in
+bridge's position); and tread tracks on decks.
+
+An attack on a span (European, Tsing Ma and Asian flood bridges are attackable) uses
+`TerrainLogic::getBridgeAttackPoints`, a point half the deck's width in from each end:
+the weapon range check reaches either point (`Weapon::isWithinAttackRange`), the
+attack path heads for the nearer one (`computeAttackPath`), turrets aim at it and
+projectiles fly to it (`fireWeaponTemplate`); a body still turns toward the span's
+centre. Local integration
+`installed_team_preparation::stock_bridge_attack_range_reaches_its_end_points` checks the
+points and the range on Killing Fields' train bridge. The skirmish AI's broken-bridge check is in
 [SCRIPTS](SCRIPTS.md). The
 BRIDGE_BROKEN and BRIDGE_REPAIRED conditions are in [SCRIPTS](SCRIPTS.md).
 

@@ -254,8 +254,14 @@ impl World {
             && victim.is_some_and(|v| self.templates[v.template].is_kind_of("INFANTRY"));
         let structure = aim.is_none()
             && victim.is_some_and(|v| self.templates[v.template].is_kind_of("STRUCTURE"));
+        // fireWeaponTemplate: a bridge victim is shot at its nearer attack point.
         let mut destination = aim
-            .or_else(|| victim.map(|v| v.position))
+            .or_else(|| {
+                victim.map(|v| {
+                    self.nearer_bridge_point(position, target, false)
+                        .unwrap_or(v.position)
+                })
+            })
             .expect("shot has an object or position");
         let victim_center = aim
             .or_else(|| victim.map(|v| self.center_position(v)))

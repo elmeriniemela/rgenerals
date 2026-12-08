@@ -75,6 +75,50 @@ impl World {
             .rev()
             .find(|&k| bridges[k].contains([p[0], p[1]]))
     }
+    /// `TerrainLogic::getBridgeAttackPoints` of a BRIDGE object: a point half the
+    /// deck's width in from each end, or the object's own position twice when no
+    /// terrain bridge is its.
+    pub fn bridge_attack_points(&self, id: u32) -> Option<[[f32; 3]; 2]> {
+        let o = self.object(id)?;
+        if !self.templates[o.template].is_kind_of("BRIDGE") {
+            return None;
+        }
+        let bridges = self.terrain.as_ref().map(|t| t.bridges());
+        let found = (0..self.bridge_infos.len())
+            .rev()
+            .find(|&k| self.bridge_infos[k].object == id)
+            .and_then(|k| bridges.and_then(|b| b.get(k)));
+        let Some(bridge) = found else {
+            return Some([o.position; 2]);
+        };
+        let i = bridge.info;
+        let mut delta: [f32; 3] = std::array::from_fn(|k| i.to[k] - i.from[k]);
+        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        if length > 0.0 {
+            delta = delta.map(|v| v / length);
+        }
+        let width: [f32; 3] = std::array::from_fn(|k| i.from_right[k] - i.from_left[k]);
+        let half = (width[0] * width[0] + width[1] * width[1] + width[2] * width[2]).sqrt() / 2.0;
+        Some([
+            std::array::from_fn(|k| i.from[k] + delta[k] * half),
+            std::array::from_fn(|k| i.to[k] - delta[k] * half),
+        ])
+    }
+    /// The bridge attack point nearer `from` (attackPoint1 on a tie), by 2D or 3D
+    /// center distance (the sources compare bounding-sphere distances of one shooter).
+    pub(super) fn nearer_bridge_point(
+        &self,
+        from: [f32; 3],
+        bridge: u32,
+        three_d: bool,
+    ) -> Option<[f32; 3]> {
+        let [a, b] = self.bridge_attack_points(bridge)?;
+        let d = |p: [f32; 3]| {
+            let z = if three_d { p[2] - from[2] } else { 0.0 };
+            (p[0] - from[0]).powi(2) + (p[1] - from[1]).powi(2) + z * z
+        };
+        Some(if d(b) < d(a) { b } else { a })
+    }
     /// For each terrain bridge, whether its bridge object lives and is not rubble
     /// (W3DRadar::buildTerrainTexture's `workingBridge`).
     pub fn working_bridges(&self) -> Vec<bool> {

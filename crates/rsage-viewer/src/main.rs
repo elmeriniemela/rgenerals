@@ -4995,6 +4995,58 @@ mod installed_team_preparation {
         let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
         assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
+    /// Local integration: TerrainLogic::getBridgeAttackPoints on Killing Fields' train
+    /// bridge puts a point half the deck's width in from each end, and
+    /// Weapon::isWithinAttackRange measures a bridge victim to those points: a
+    /// Crusader beside the middle of the span is out of range, one off an end in it.
+    #[test]
+    fn stock_bridge_attack_range_reaches_its_end_points() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let world = |objects: serde_json::Value| {
+            let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+                "schema_version": 2, "rules": rsage_sim::RULES,
+                "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
+                "map_objects": true,
+                "terrain": {"map": "maps/killing fields/killing fields.map", "active_boundary": 0},
+                "objects": objects, "messages": [],
+                "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+            }))
+            .unwrap();
+            let mut player = crate::playback::Playback::new(prepared, false);
+            player.single_step();
+            player
+        };
+        let player = world(serde_json::json!([]));
+        let [a, b] = player.world.core().bridge_attack_points(1).unwrap();
+        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        assert!(length > 300.0, "{a:?} {b:?}");
+        let along = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        let side = [-along[1], along[0]];
+        let middle = [
+            (a[0] + b[0]) / 2.0 + side[0] * 60.0,
+            (a[1] + b[1]) / 2.0 + side[1] * 60.0,
+        ];
+        let end = [a[0] - along[0] * 100.0, a[1] - along[1] * 100.0];
+        let tank = |id: u32, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": 1, "unit": "AmericaTankCrusader",
+                "position": [at[0], at[1], 0.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let player = world(serde_json::json!([tank(5000, middle), tank(5001, end)]));
+        let core = player.world.core();
+        assert!(
+            !core.query(5000, 1).unwrap().within_range,
+            "beside the middle"
+        );
+        assert!(
+            core.query(5001, 1).unwrap().within_range,
+            "off the from end"
+        );
+    }
     /// Local integration: a falling ClusterMinesBomb dies under HeightDieUpdate's 60,
     /// lays its ring of ChinaClusterMines and plays its GenerationFX
     /// (WeaponFX_ClusterMineImpact) on itself (GenerateMinefieldBehavior::placeMines).
