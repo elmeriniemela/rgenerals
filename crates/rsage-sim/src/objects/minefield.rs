@@ -241,8 +241,21 @@ impl World {
                 mine.scoot_velocity[axis] += mine.scoot_acceleration[axis];
                 *value += mine.scoot_velocity[axis];
             }
-            // Scooting mines take the highest layer; bridges are not ported.
-            let ground = self.ground_height(p[0], p[1]);
+            // Scooting mines always go on the highest layer, slightly above a deck.
+            let layer = self
+                .terrain
+                .as_ref()
+                .map_or(crate::route::LAYER_GROUND, |t| {
+                    t.highest_layer_for_destination([p[0], p[1], 99999.0])
+                });
+            self.set_object_layer(index, layer);
+            let mut ground = self
+                .terrain
+                .as_ref()
+                .map_or(0.0, |t| t.layer_height(p[0], p[1], layer));
+            if layer != crate::route::LAYER_GROUND {
+                ground += 1.0;
+            }
             if p[2] < ground || mine.scoot_left <= 1 {
                 p[2] = ground;
             }
@@ -687,12 +700,17 @@ impl World {
     fn place_mine_at(&mut self, index: usize, at: [f32; 3], mine: usize, data: &GeneratorData) {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, origin) = (o.actor.id, o.actor.player, o.position);
-        let underwater = self.underwater(at);
-        let cliff = self
-            .terrain
-            .as_ref()
-            .and_then(|t| t.sample(at[0], at[1]).ok())
-            .is_some_and(|s| s.cliff);
+        // Water and cliffs only refuse a mine on the ground layer: a deck takes it.
+        let ground = self.terrain.as_ref().is_none_or(|t| {
+            t.highest_layer_for_destination([at[0], at[1], 99999.0]) == crate::route::LAYER_GROUND
+        });
+        let underwater = ground && self.underwater(at);
+        let cliff = ground
+            && self
+                .terrain
+                .as_ref()
+                .and_then(|t| t.sample(at[0], at[1]).ok())
+                .is_some_and(|s| s.cliff);
         if underwater || cliff {
             return;
         }

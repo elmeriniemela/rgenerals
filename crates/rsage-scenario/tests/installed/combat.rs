@@ -1872,3 +1872,36 @@ fn crusader_hulk_stays_on_the_bridge_deck() {
         ],
     }));
 }
+
+/// GenerateMinefieldBehavior::placeMineAt refuses water and cliffs only on the ground
+/// layer, and MinefieldBehavior scoots each mine onto the highest layer: China's
+/// Cluster Mines dropped on Winding River's KandaharBridge arm the deck.
+#[test]
+fn cluster_mines_land_on_a_bridge_deck() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "ChinaCommandCenter", [2500.0, 800.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [6, 1, {"type": "purchase_science", "science": "SCIENCE_ClusterMines"}],
+            [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponClusterMines", "position": [2060.0, 485.0, 60.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 908, "see": "A mine armed on the deck over the river", "unit": "ChinaClusterMine", "near": [2050.0, 483.0], "within": 3, "altitude": 49.5},
+            {"tick": 900, "object": 912, "see": "and another across it", "unit": "ChinaClusterMine", "near": [1996.0, 509.0], "within": 3, "altitude": 48.6},
+        ],
+    }));
+}

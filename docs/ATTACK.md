@@ -589,8 +589,10 @@ radius plus the mine's radius and step one mine diameter while the ring is below
 DistanceAroundObject. Box borders follow the object's own rotated rectangle, and other
 borders (or every border with AlwaysCircular) are circles. Neighbouring mines are one
 diameter apart. Jitter takes two random draws per mine and one more for its orientation.
-No mine goes in water (the pathfind cell's WATER kind stands in for `isUnderwater`), on a
-cliff or mostly under a structure.
+No mine goes in water (the pathfind cell's WATER kind stands in for `isUnderwater`) or on a
+cliff where the highest layer is the ground, nor mostly under a structure. Scooting mines
+take the highest layer at their spot and settle one above a bridge deck
+(`combat::cluster_mines_land_on_a_bridge_deck`).
 
 A mine holds NumVirtualMines charges. Contact by a relationship in DetonatedBy (ENEMIES
 NEUTRAL by default) fires DetonationWeapon. The checks run in this order: the
