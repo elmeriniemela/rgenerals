@@ -657,3 +657,69 @@ fn mobile_garrison_carries_its_riders_along_the_rails() {
         ],
     }));
 }
+
+/// CommandXlat's move hint (`isQuickPathAvailable`, clientSafeQuickDoesPathExistForUI):
+/// on Tournament Desert a Crusader can reach open ground but not a cliff cell, where
+/// the viewer shows the invalid cursor; Colonel Burton, with his cliff locomotor, can
+/// climb there.
+#[test]
+fn move_hint_refuses_cliffs_to_ground_units() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let object = |id: u32, unit: &str, at: [f32; 3]| {
+        json!({"id": id, "player": 1, "unit": unit, "position": at,
+            "module_tags": null,
+            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+    };
+    let load = |objects: Vec<serde_json::Value>| {
+        let scenario = json!({
+            "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": objects, "messages": [],
+        });
+        let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+        world.step(|_| {});
+        world
+    };
+    // A cliff cell deep inside a cliff, with open ground 60 to its west.
+    let world = load(vec![object(1, "AmericaTankCrusader", [1300.0, 760.0, 40.0])]);
+    let finder = world.core().pathfinder().unwrap();
+    let cliff_at = |x: f32, y: f32| finder.terrain().sample(x, y).is_ok_and(|s| s.cliff);
+    let cliff = (30..200)
+        .flat_map(|i| (30..260).map(move |j| [i as f32 * 10.0 + 5.0, j as f32 * 10.0 + 5.0, 0.0]))
+        .find(|p| {
+            [
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [-10.0, 0.0],
+                [0.0, 10.0],
+                [0.0, -10.0],
+            ]
+            .iter()
+            .all(|d| cliff_at(p[0] + d[0], p[1] + d[1]))
+                && (40..=80)
+                    .step_by(10)
+                    .all(|d| !cliff_at(p[0] - d as f32, p[1]))
+        })
+        .expect("Tournament Desert has cliffs");
+    let ground = [cliff[0] - 60.0, cliff[1], 40.0];
+    let world = load(vec![
+        object(1, "AmericaTankCrusader", ground),
+        object(
+            2,
+            "AmericaInfantryColonelBurton",
+            [ground[0], ground[1] + 10.0, 40.0],
+        ),
+    ]);
+    let core = world.core();
+    assert_eq!(
+        core.shroud_status(1, [cliff[0], cliff[1]]),
+        Some(rsage_sim::shroud::Status::Clear)
+    );
+    assert!(core.move_hint_reachable(1, &[1], [ground[0] - 20.0, ground[1], 0.0]));
+    assert!(!core.move_hint_reachable(1, &[1], cliff), "{cliff:?}");
+    assert!(core.move_hint_reachable(1, &[2], cliff), "{cliff:?}");
+    assert!(core.move_hint_reachable(1, &[1, 2], cliff), "{cliff:?}");
+}

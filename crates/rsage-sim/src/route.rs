@@ -3679,6 +3679,45 @@ impl Pathfinder {
         };
         layers.into_iter().find(|l| connects(l)).map(|l| l.layer)
     }
+    /// TerrainLogic's ground: cliff bits, heights and layers.
+    pub fn terrain(&self) -> &Terrain {
+        &self.terrain
+    }
+    /// `clientSafeQuickDoesPathExistForUI`: the move cursor's screen. No goals on
+    /// cliffs; uninitialized zones pass; otherwise the effective terrain zones (no
+    /// structures, which the player sees anyway) must match.
+    pub fn quick_does_path_exist_for_ui(
+        &self,
+        surfaces: u32,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> bool {
+        let destination_layer = self.terrain.layer_for_destination(to);
+        let from_layer = self.terrain.layer_for_destination(from);
+        let parent = self.get_clipped_cell_on(from_layer, from);
+        let goal = self.get_clipped_cell_on(destination_layer, to);
+        if self.cells[goal].kind == CELL_CLIFF {
+            return false;
+        }
+        let z = &self.zones;
+        if z.effective_zone(surfaces, false, self.cells[parent].zone) == 0
+            || z.effective_zone(surfaces, false, self.cells[goal].zone) == 0
+        {
+            return true;
+        }
+        let terrain = |zone| {
+            z.effective_terrain_zone(z.effective_zone(
+                surfaces,
+                false,
+                z.effective_terrain_zone(zone),
+            ))
+        };
+        let z1 = terrain(self.cells[parent].zone);
+        if z1 == 0 {
+            return true;
+        }
+        z1 == terrain(self.cells[goal].zone)
+    }
     /// `clientSafeQuickDoesPathExist`: zone-equivalence screen.
     pub fn quick_does_path_exist(&self, surfaces: u32, from: [f32; 3], to: [f32; 3]) -> bool {
         let destination_layer = self.terrain.layer_for_destination(to);

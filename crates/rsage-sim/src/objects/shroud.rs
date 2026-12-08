@@ -334,6 +334,33 @@ impl World {
         let (shroud, p) = (self.shroud.as_ref()?, self.partition.as_ref()?);
         Some(shroud.status(player, p.world_to_cell(position)))
     }
+    /// CommandXlat's move-hint test: a ground point the local player sees clear is
+    /// reachable when any selected unit passes `isQuickPathAvailable`
+    /// (`clientSafeQuickDoesPathExistForUI`), or has a cliff locomotor and the point
+    /// is a cliff cell. Fogged or shrouded points always pass.
+    pub fn move_hint_reachable(&self, player: u32, selection: &[u32], to: [f32; 3]) -> bool {
+        if self
+            .shroud_status(player, [to[0], to[1]])
+            .is_some_and(|s| s != Status::Clear)
+        {
+            return true;
+        }
+        let Some(finder) = &self.pathfinder else {
+            return true;
+        };
+        selection.iter().any(|&id| {
+            let Some(index) = self.index(id) else {
+                return false;
+            };
+            let Some(mover) = self.mover(index) else {
+                return false;
+            };
+            let from = self.objects[index].as_ref().unwrap().position;
+            finder.quick_does_path_exist_for_ui(mover.surfaces, from, to)
+                || (mover.surfaces & crate::pathfinding::LOCOMOTORSURFACE_CLIFF != 0
+                    && finder.terrain().sample(to[0], to[1]).is_ok_and(|s| s.cliff))
+        })
+    }
     pub(super) fn hash_shroud(&self, words: &mut Vec<u32>) {
         if let Some(s) = &self.shroud {
             s.hash_state(words);

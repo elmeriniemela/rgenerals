@@ -762,6 +762,10 @@ Chem Suit command and upgrade portrait. The cursor loads `MouseCursor.Texture` f
 retain the stock CUR palette, transparency, hotspot and ANI frame sequence/rates;
 client time advances them during pause. Selection, context commands and armed
 commands choose a cursor through the same command evaluation used for clicks.
+Hovering clear ground shows GenericInvalid instead of Move when no selected unit could
+path there. The test is `isQuickPathAvailable`'s `clientSafeQuickDoesPathExistForUI`,
+plus a cliff-locomotor unit over a cliff cell. Fogged or shrouded ground always shows
+Move (`movement::move_hint_refuses_cliffs_to_ground_units`).
 Edge scrolling selects the matching clockwise directional resource. The original
 W3D/DX8 cursor modes remain unported.
 Local integration decodes the installed cursor bank and Chem Suit image headlessly;

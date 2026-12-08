@@ -194,6 +194,20 @@ pub fn name<'a>(
         match input::context_message(player, pick) {
             Some(Message::DoAttackObject { .. }) => return "AttackObj",
             Some(Message::DoMoveTo { .. }) if alt => return "Waypoint",
+            // evaluateContextCommand: MSG_DO_INVALID_HINT where no selected unit
+            // could path to a clear spot.
+            Some(Message::DoMoveTo { position })
+                if matches!(pick, Some(Pick::Ground(_)))
+                    && !player.local.is_some_and(|local| {
+                        player.world.core().move_hint_reachable(
+                            local,
+                            &input::selection(player),
+                            position,
+                        )
+                    }) =>
+            {
+                return "GenericInvalid";
+            }
             Some(Message::DoMoveTo { .. }) => {
                 // Friendly selectable objects retain selection feedback.
                 if !matches!(pick, Some(Pick::Actor(id)) if player.world.core().object(id).is_some_and(|o| Some(o.actor.player) == player.local))
