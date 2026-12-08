@@ -159,8 +159,9 @@ power modules with that RequiredScience runs `onSpecialPowerCreation` and is the
 at once (`setReadyFrame`). `grantScience` (scripts, `GrantScienceUpgrade`) adds only an
 IsGrantable science. The skirmish AI spends points on a random AISideInfo SkillSet
 (`doUpgradesAndSkills`) and fires its powers at the richest enemy spot
-(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Not ported: the skill
-modifier.
+(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Skill points
+gained scale by the script's PLAYER_AFFECT_RECEIVING_EXPERIENCE modifier
+(`Player::setSkillPointsModifier`, rounded up).
 
 `CashBountyPower` raises the player's `m_cashBountyPercent` to its Bounty and never
 lowers it. This happens when its object is created and the player has the power's

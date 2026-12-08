@@ -4995,6 +4995,56 @@ mod installed_team_preparation {
         let text = crate::scene::bar_label(&player.control_bar, "ACADEMY:BuildAHero");
         assert!(!text.is_empty() && text != "ACADEMY:BuildAHero", "{text}");
     }
+    /// Local integration: the Nuke Silo's door (MissileLauncherBuildingUpdate) plays
+    /// DoorOpeningFX as it starts opening, runs its opening animation until one frame
+    /// before the power's ready frame (setAnimationLoopDuration) and hisses
+    /// (DoorOpenIdleAudio) only while open.
+    #[test]
+    fn stock_nuke_silo_door_plays_its_fx_loop_and_idle_sound() {
+        use rsage_sim::objects::launcher::Door;
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 11000,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "ChinaNuclearMissileLauncher", [1000.0, 1000.0]),
+                object(3, "ChinaPowerPlant", [1000.0, 700.0])],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        }))
+        .unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut opening = None;
+        while player.world.tick() < 10900 {
+            player.single_step();
+            let core = player.world.core();
+            let (door, frames) = core.launcher_animation(1).unwrap();
+            if door == Door::Opening && opening.is_none() {
+                let fx = core
+                    .effects()
+                    .iter()
+                    .any(|e| e.fx == "ChinaNuclearMissileLauncherDoorOpen" && e.object.is_none());
+                opening = Some((core.tick(), frames, fx));
+            }
+            assert_eq!(
+                core.launcher_idle_audio(1).as_deref(),
+                (door == Door::Open).then_some("BuildingNeutronMissileHiss")
+            );
+        }
+        let (tick, frames, fx) = opening.expect("the door opens");
+        assert!(fx, "DoorOpeningFX at the switch");
+        assert_eq!(tick + frames, 10800, "ready frame - 1");
+        assert_eq!(frames, 239);
+    }
     /// Local integration: a Terrorist entering a civilian sedan plays
     /// FX_MakeCarBombSuccess on it and gives it his VisionRange
     /// (ConvertToCarBombCrateCollide::executeCrateBehavior).

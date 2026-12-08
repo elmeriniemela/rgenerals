@@ -2517,6 +2517,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     open: uint(fields, "DoorOpenTime", 0),
                     wait_open: uint(fields, "DoorWaitOpenTime", 0),
                     closing: uint(fields, "DoorCloseTime", 0),
+                    fx: [
+                        "DoorClosedFX",
+                        "DoorOpeningFX",
+                        "DoorOpenFX",
+                        "DoorWaitingToCloseFX",
+                        "DoorClosingFX",
+                    ]
+                    .map(|f| field_text(fields, f).filter(|f| !f.eq_ignore_ascii_case("None"))),
+                    idle_audio: field_text(fields, "DoorOpenIdleAudio")
+                        .filter(|a| !a.is_empty() && !a.eq_ignore_ascii_case("NoSound")),
                 },
             },
             "EMPUpdate" => ModuleData::Emp {

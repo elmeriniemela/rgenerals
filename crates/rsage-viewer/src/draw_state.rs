@@ -58,6 +58,8 @@ pub struct Track {
     plan_phase: Option<(u8, rsage_sim::objects::battle_plan::Status)>,
     /// The SpecialAbilityUpdate `setAnimationCompletionTime` last applied.
     ability_completion: Option<(u32, u32)>,
+    /// MissileLauncherBuildingUpdate's door state last seen.
+    door: Option<rsage_sim::objects::launcher::Door>,
     pub recoils: [Vec<effects::Recoil>; 3],
     fx_frame: u32,
     /// W3DTruckDraw/W3DTankDraw tires, treads and their systems.
@@ -95,6 +97,7 @@ impl Track {
             pre_attack_slot: None,
             plan_phase: None,
             ability_completion: None,
+            door: None,
             recoils: Default::default(),
             fx_frame: 0,
             vehicle: Default::default(),
@@ -717,6 +720,7 @@ impl Binding {
             }
             flags.extend(core.model_flags(actor.id));
             let ability_completion = ability.and_then(|(_, c)| c);
+            let door = core.launcher_animation(actor.id);
             if let Some(c) = conditions.get(index) {
                 if c.jet_exhaust {
                     flags.push("JETEXHAUST");
@@ -809,6 +813,12 @@ impl Binding {
                     && ability_completion != tracks[at].ability_completion
                 {
                     ability_completion.map(|(_, frames)| frames)
+                } else if let Some((state, frames)) = door
+                    && Some(state) != tracks[at].door
+                    && frames > 0
+                {
+                    // MissileLauncherBuildingUpdate::switchToState.
+                    Some(frames)
                 } else {
                     None
                 };
@@ -841,6 +851,7 @@ impl Binding {
             tracks[at].sell_phase = sell_phase;
             tracks[at].plan_phase = plan_phase;
             tracks[at].ability_completion = ability_completion;
+            tracks[at].door = door.map(|(state, _)| state);
         }
         // Mesh instance regions use actor order, even after a deletion or production.
         tracks.sort_by_key(|t| order.get(&t.id));

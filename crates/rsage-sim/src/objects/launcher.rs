@@ -11,6 +11,13 @@ pub struct LauncherData {
     pub open: u32,
     pub wait_open: u32,
     pub closing: u32,
+    /// DoorClosedFX, DoorOpeningFX, DoorOpenFX, DoorWaitingToCloseFX and
+    /// DoorClosingFX, in `Door` order.
+    #[serde(default)]
+    pub fx: [Option<String>; 5],
+    /// DoorOpenIdleAudio, played while the door is open.
+    #[serde(default)]
+    pub idle_audio: Option<String>,
 }
 
 /// `DoorStateType`.
@@ -30,6 +37,9 @@ pub struct Launcher {
     pub door: Door,
     timeout_state: Door,
     timeout_frame: u32,
+    /// The state's `setAnimationLoopDuration` (`m_timeoutFrame - now`), when timed.
+    #[serde(default)]
+    loop_frames: u32,
 }
 
 impl Door {
@@ -56,8 +66,9 @@ impl World {
                 _ => None,
             })
     }
-    /// `switchToState`; the state FX, the open idle sound and the drawable's loop
-    /// duration are presentation.
+    /// `switchToState`: the state's timeout, its FXList at the silo (`doFXPos`) and
+    /// the drawable's loop duration over the time to the timeout. The open idle
+    /// sound plays while the door is open (`launcher_idle_audio`).
     fn switch_door(&mut self, index: usize, data: &LauncherData, to: Door) {
         let now = self.tick;
         let id = self.objects[index].as_ref().unwrap().actor.id;
@@ -86,7 +97,15 @@ impl World {
             door: to,
             timeout_state,
             timeout_frame,
+            loop_frames: if timeout_frame > 0 {
+                timeout_frame.wrapping_sub(now)
+            } else {
+                0
+            },
         };
+        if let Some(fx) = &data.fx[to as usize] {
+            self.death_fx(id, fx, false);
+        }
     }
     /// `MissileLauncherBuildingUpdate::update`.
     pub(super) fn update_missile_launcher(&mut self, index: usize, data: &LauncherData) -> u32 {
@@ -120,6 +139,20 @@ impl World {
         if let Some(data) = self.launcher_data(index).filter(|d| d.power == power) {
             self.switch_door(index, &data, Door::WaitingToClose);
         }
+    }
+    /// The door state and its animation loop duration in frames (0: untimed).
+    pub fn launcher_animation(&self, id: u32) -> Option<(Door, u32)> {
+        let door = self.launcher_door(id)?;
+        Some((door, self.object(id)?.launcher.loop_frames))
+    }
+    /// DoorOpenIdleAudio while the door is open (DOOR_OPEN starts it, every other
+    /// state removes it).
+    pub fn launcher_idle_audio(&self, id: u32) -> Option<String> {
+        let index = self.index(id)?;
+        if self.objects[index].as_ref()?.launcher.door != Door::Open {
+            return None;
+        }
+        self.launcher_data(index)?.idle_audio
     }
     /// The launcher's door state, for its drawing and tests.
     pub fn launcher_door(&self, id: u32) -> Option<Door> {

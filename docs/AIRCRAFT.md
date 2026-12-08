@@ -488,8 +488,12 @@ open for DoorWaitOpenTime, and then it closes over DoorCloseTime, or over half t
 to the next ready frame if that is shorter. Each state sets its DOOR_1 model condition
 (OPENING, WAITING_OPEN, WAITING_TO_CLOSE, CLOSING). Like other updates, it does not run
 while the silo is disabled, including when it is underpowered. Evidence
-`base::nuke_silo_door_opens_before_its_missile_is_ready`. Not ported: the state FX, the
-open idle sound and the animation loop duration.
+`base::nuke_silo_door_opens_before_its_missile_is_ready`. Each switch plays the state's
+FXList at the silo (DoorOpeningFX, DoorWaitingToCloseFX and the others, `doFXPos`) and,
+for a timed state, stretches the door animation over the frames to its timeout
+(`setAnimationLoopDuration`). DoorOpenIdleAudio starts when the door opens and stops
+at any other state. Evidence local integration
+`installed_team_preparation::stock_nuke_silo_door_plays_its_fx_loop_and_idle_sound`.
 
 ## Neutron missile
 

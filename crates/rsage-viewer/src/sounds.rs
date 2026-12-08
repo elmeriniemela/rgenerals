@@ -161,6 +161,8 @@ struct Unit {
     move_loop: Option<u32>,
     /// TurretAI::m_turretRotOrPitchSound's handle.
     turret: Option<u32>,
+    /// MissileLauncherBuildingUpdate's `m_openIdleAudio` handle.
+    door: Option<u32>,
     /// JetTakeoffOrLandingState::m_landingSoundPlayed.
     screeched: bool,
 }
@@ -1475,6 +1477,18 @@ impl Triggers {
             {
                 audio.remove(h);
             }
+            // MissileLauncherBuildingUpdate: DOOR_OPEN starts the idle sound unless
+            // it plays; every other state removes it.
+            match (world.launcher_idle_audio(id), u.door) {
+                (Some(name), None) => {
+                    u.door = Some(audio.add(&mut Event::object(&name, id), world));
+                }
+                (None, Some(h)) => {
+                    audio.remove(h);
+                    u.door = None;
+                }
+                _ => {}
+            }
             match s.landing {
                 Some(true) if !u.screeched => {
                     u.screeched = true;
@@ -1491,7 +1505,10 @@ impl Triggers {
         // Destroyed objects: Drawable's destructor, AIInternalMoveToState::onExit and
         // TurretAI's destructor stop their sounds.
         for u in units.into_values() {
-            for h in [u.handle, u.move_loop, u.turret].into_iter().flatten() {
+            for h in [u.handle, u.move_loop, u.turret, u.door]
+                .into_iter()
+                .flatten()
+            {
                 audio.remove(h);
             }
         }
