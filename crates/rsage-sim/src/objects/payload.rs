@@ -163,6 +163,12 @@ pub struct CannonData {
     pub fast_driving_speed: f32,
     #[serde(default)]
     pub double_click_delay: u32,
+    /// TotalScorchMarks and RevealRange: at each scorch mark the owner gets a look
+    /// at the beam's position.
+    #[serde(default)]
+    pub scorch_marks: u32,
+    #[serde(default)]
+    pub reveal_range: f32,
 }
 impl CannonData {
     /// LaserUpdate's WidthGrowTime growth and decay, evaluated by the simulation.
@@ -201,6 +207,11 @@ pub struct Beam {
     pub current: [f32; 3],
     /// `m_manualTargetMode`: a player drives the beam toward this destination.
     pub driving: Option<Driving>,
+    /// `m_scorchMarksMade` and `m_nextScorchMarkFrame`.
+    #[serde(default)]
+    pub scorches: u32,
+    #[serde(default)]
+    pub next_scorch: u32,
 }
 /// A player-driven beam's `m_overrideTargetDestination` and its last two
 /// driving-click frames; a script's beam follows a waypoint path instead
@@ -730,6 +741,8 @@ impl World {
             pulses: 0,
             current: target,
             driving: None,
+            scorches: 0,
+            next_scorch: birth,
         });
     }
     /// `initiateIntentToDoSpecialPower` without COMMAND_FIRED_BY_SCRIPT: a human
@@ -883,6 +896,18 @@ impl World {
                 )
             };
             beam.current = [x, y, self.ground_height_clamped([x, y, 0.0])];
+            // Each scorch mark (its scorch and GroundHitFX are the viewer's) also
+            // reveals the beam's position to its owner: doShroudReveal then
+            // undoShroudReveal, which leaves the cells fogged.
+            if beam.next_scorch <= now {
+                beam.scorches += 1;
+                let next = beam.scorches as f32 / data.scorch_marks as f32;
+                beam.next_scorch = beam.birth + (next * (beam.death - beam.birth) as f32) as u32;
+                if let Some(shroud) = &mut self.shroud {
+                    shroud.reveal([x, y], data.reveal_range, &[player]);
+                    shroud.undo_reveal([x, y], data.reveal_range, &[player]);
+                }
+            }
             if beam.next_pulse <= now {
                 beam.pulses += 1;
                 let per_pulse =

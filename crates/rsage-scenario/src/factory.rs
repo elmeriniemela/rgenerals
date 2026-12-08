@@ -1731,6 +1731,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         driving_speed: real(fields, "ManualDrivingSpeed", 0.0),
                         fast_driving_speed: real(fields, "ManualFastDrivingSpeed", 0.0),
                         double_click_delay: uint(fields, "DoubleClickToFastDriveDelay", 0),
+                        scorch_marks: uint(fields, "TotalScorchMarks", 0),
+                        reveal_range: real(fields, "RevealRange", 0.0),
                     }
                 },
             },

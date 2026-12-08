@@ -1505,3 +1505,30 @@ fn reinforcement_pad_delivers_its_controllers_faction_tank() {
         ],
     }));
 }
+
+/// ParticleUplinkCannonUpdate's RevealRange: each scorch mark gives the owner a look at
+/// the beam (doShroudReveal, then undoShroudReveal). Fired at open ground and driven onto
+/// an enemy Command Center far beyond the power's view object, the beam leaves the
+/// never-seen Command Center fogged rather than shrouded.
+#[test]
+fn particle_cannon_beam_reveals_what_it_burns() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+            [3, 1, "AmericaPowerPlant", [800.0, 700.0, 40.0]],
+            [4, 2, "AmericaCommandCenter", [1500.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+            [7310, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1500.0, 1000.0, 40.0], "source": null}],
+            [7320, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponParticleUplinkCannon", "position": [1500.0, 1000.0, 40.0], "source": null}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": false},
+        "expect": [
+            {"tick": 7290, "object": 4, "see": "The Command Center is far out of sight", "unseen_by": 1},
+            {"tick": 7600, "object": 4, "see": "The driven beam's looks left it fogged", "fogged_to": 1},
+        ],
+    }));
+}

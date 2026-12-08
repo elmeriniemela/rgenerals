@@ -4398,6 +4398,8 @@ mod tests {
                     swath_distance: 0.0,
                     swath_amplitude: 0.0,
                     remnant: None,
+                    scorch_marks: 0,
+                    reveal_range: 0.0,
                     driving_speed: 30.0,
                     fast_driving_speed: 300.0,
                     double_click_delay: 0,

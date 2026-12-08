@@ -582,7 +582,11 @@ DoubleClickToFastDriveDelay, never overshooting; a disabled cannon ignores the c
 (`aircraft::particle_cannon_beam_is_driven_onto_a_factory`). A point in the owner's black
 shroud is no destination (`ActionManager::canOverrideSpecialPowerDestination`); the click
 falls through to the other commands. Firing it
-from the shortcut bar selects the uplink, as for the Spectre. Script- and AI-fired beams walk the
+from the shortcut bar selects the uplink, as for the Spectre. Each of TotalScorchMarks
+scorch frames, spread over the beam's life, gives the owner a look of RevealRange at the
+beam (doShroudReveal then undoShroudReveal, leaving it fogged;
+`aircraft::particle_cannon_beam_reveals_what_it_burns`); the scorch and GroundHitFX are
+the viewer's. Script- and AI-fired beams walk the
 SwathOfDeath across the target. The charge-up statuses (CHARGING, PREPARING, ALMOST_READY, READY_TO_FIRE, then FIRING,
 POSTFIRE and PACKING) follow the power's ready frame less ReadyDelayTime, RaiseAntennaTime
 and BeginChargeTime; the logic publishes them with their sound loops, and the viewer draws
