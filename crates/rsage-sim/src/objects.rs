@@ -10455,7 +10455,7 @@ impl World {
         }
         let victim = self.objects[j].as_ref().unwrap();
         // setCorrectDamageState: a structure turning to rubble pathfinds as rubble
-        // (its rubble height and NO_COLLISIONS status are not ported).
+        // (NO_COLLISIONS follows from its damage state; the rubble height is not ported).
         if died && self.templates[victim.template].is_kind_of("STRUCTURE") {
             self.classify_footprint(j, false);
             self.classify_footprint(j, true);
