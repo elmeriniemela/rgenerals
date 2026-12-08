@@ -444,8 +444,9 @@ fn unit_crate_gives_free_crusaders() {
 }
 
 /// The battleship's bombardment (FireWeaponPower), ready after its 25 s ReloadTime,
-/// reloads its guns and shells the spot, at most MaxShotsToFire (3) shots, then
-/// stops.
+/// reloads its guns and shells the spot, at most MaxShotsToFire (3) volleys, then
+/// stops. Its turrets are linked (TurretsLinked), so each volley fires both the
+/// PRIMARY and SECONDARY guns.
 #[test]
 fn battleship_bombardment_fires_three_shots() {
     play(json!({
@@ -460,7 +461,7 @@ fn battleship_bombardment_fires_three_shots() {
         ],
         "expect": [
             {"tick": 759, "object": 901, "see": "The battleship waits out its 25 s reload", "shots": 0},
-            {"tick": 1100, "object": 901, "see": "It fired its three shots at the spot", "shots": 3, "state": "AI_IDLE"},
+            {"tick": 1100, "object": 901, "see": "It fired three volleys of two shells at the spot", "shots": 6, "state": "AI_IDLE"},
         ],
         "allowed_boundaries": [],
     }));

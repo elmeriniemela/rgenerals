@@ -471,8 +471,13 @@ above the victim. Evidence `base::china_cash_hack_steals_from_the_enemy`.
 `FireWeaponPower` (the campaign and shell map battleships): once its ReloadTime has
 passed, firing the power triggers it, reloads every weapon at once (`reloadAllAmmo`) and
 gives the AI an attack on the spot or object with at most MaxShotsToFire shots
-(`abilities::battleship_bombardment_fires_three_shots`). Not ported: pointing every
-turret at the target (`setTurretTargetPosition`). The attack aims the turrets as usual.
+(`abilities::battleship_bombardment_fires_three_shots`). Its AIUpdate sets
+`TurretsLinked`: the attack's aim state gives every turret the target (the AltTurret
+too, though it controls only SECONDARY), and each shot at a position fires every
+weapon slot in order without a readiness check, so a volley is two shells
+(AIAttackFireWeaponState's LINKED TURRETS block). An attack on an object fires only
+the current weapon, as in the original; FireWeaponPower's own
+`setTurretTargetPosition` adds nothing over the linked aim.
 
 ## Missile launcher doors
 

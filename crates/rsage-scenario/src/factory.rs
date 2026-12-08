@@ -134,7 +134,9 @@ fn turrets(fields: &[Entry]) -> Result<Vec<rsage_sim::turret::Data>> {
                 let Value::Block { fields: data, .. } = &turret.value else {
                     return Err(Error(format!("invalid {token} block")));
                 };
-                out.push(turret_data(data)?);
+                let mut turret = turret_data(data)?;
+                turret.linked = boolean(fields, "TurretsLinked", false);
+                out.push(turret);
             }
             _ => return Err(Error(format!("more than one {token} block"))),
         }
@@ -206,6 +208,8 @@ fn turret_data(data: &[Entry]) -> Result<rsage_sim::turret::Data> {
             min_pitch: real(data, "MinPhysicalPitch", 0.0),
             ground_unit_pitch: real(data, "GroundUnitPitch", 0.0),
         }),
+        // The AIUpdate's TurretsLinked, set by `turrets`.
+        linked: false,
     })
 }
 
@@ -3151,11 +3155,11 @@ mod turret_tests {
     /// Source-derived (TurretAIData, AIUpdateModuleData::parseTurret/parseAltTurret):
     /// `Turret` is TURRET_MAIN and `AltTurret` TURRET_ALT, each with its own slots; a
     /// block without TurretTurnRate turns at DEFAULT_TURN_RATE (0.01 rad/frame) and
-    /// one without ControlledWeaponSlots controls none.
+    /// one without ControlledWeaponSlots controls none. TurretsLinked links both.
     #[test]
     fn main_and_alt_turrets_parse_with_original_defaults() {
         let mut c = Catalog::empty();
-        let text = "Object Ship\nBehavior = AIUpdateInterface ai\nTurret\nTurretTurnRate = 180\nControlledWeaponSlots = PRIMARY\nEnd\nAltTurret\nControlledWeaponSlots = SECONDARY\nEnd\nEnd\nEnd\nObject Bare\nBehavior = AIUpdateInterface ai\nTurret\nEnd\nEnd\nEnd\n";
+        let text = "Object Ship\nBehavior = AIUpdateInterface ai\nTurret\nTurretTurnRate = 180\nControlledWeaponSlots = PRIMARY\nEnd\nAltTurret\nControlledWeaponSlots = SECONDARY\nEnd\nTurretsLinked = Yes\nEnd\nEnd\nObject Bare\nBehavior = AIUpdateInterface ai\nTurret\nEnd\nEnd\nEnd\n";
         c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
         let things = rsage_assets::data::objects::Things::build(&c).unwrap();
         let fields = |name: &str| things.get(name).unwrap().behaviors[0].module.fields.clone();
@@ -3165,10 +3169,12 @@ mod turret_tests {
         assert_eq!(ship[1].controlled_slots, 0b010);
         assert_eq!(ship[1].turn_rate, 0.01);
         assert_eq!(ship[1].recenter_frames, 60);
+        assert!(ship[0].linked && ship[1].linked, "TurretsLinked");
         let bare = turrets(&fields("Bare")).unwrap();
         assert_eq!(bare.len(), 1);
         assert_eq!(bare[0].controlled_slots, 0);
         assert_eq!(bare[0].turn_rate, 0.01);
+        assert!(!bare[0].linked);
     }
 }
 

@@ -8426,7 +8426,7 @@ impl World {
             }
         }
         if let Some(position) = effects.fired_position {
-            self.fire_at(index, 0, Some(position), emit);
+            self.fire_at_position(index, position, emit);
             if let Some(o) = self.objects[index].as_mut() {
                 o.ignoring_stealth = false;
             }
@@ -9910,6 +9910,33 @@ impl World {
             let o = self.objects[index].as_mut().unwrap();
             o.set_pre_attack_finished(tick + delay as u32);
             o.leech[slot] |= d.leech_range;
+        }
+    }
+    /// AIAttackFireWeaponState at a position: `fireCurrentWeapon`, or with linked
+    /// turrets every weapon slot in order (`fireWeapon` without a readiness check).
+    fn fire_at_position(&mut self, index: usize, position: [f32; 3], emit: &mut impl FnMut(Event)) {
+        let o = self.objects[index].as_ref().unwrap();
+        let linked = o.ai.as_ref().is_some_and(|a| a.turrets_linked());
+        if !linked {
+            self.fire_at(index, 0, Some(position), emit);
+            return;
+        }
+        let current = o.current_slot.get();
+        for slot in 0..3 {
+            let Some(o) = self.objects[index].as_ref() else {
+                return;
+            };
+            if o.weapons(&self.templates)
+                .and_then(|d| d.slot(slot))
+                .is_none()
+            {
+                continue;
+            }
+            o.current_slot.set(slot);
+            self.fire_at(index, 0, Some(position), emit);
+        }
+        if let Some(o) = self.objects[index].as_ref() {
+            o.current_slot.set(current);
         }
     }
     /// The ported weapon/body arithmetic for one shot.

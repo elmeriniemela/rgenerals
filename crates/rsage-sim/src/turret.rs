@@ -41,6 +41,10 @@ pub struct Data {
     /// while aiming and back to `natural_pitch` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch: Option<Pitch>,
+    /// The AIUpdate's `TurretsLinked`: every turret takes the attack's target and a
+    /// position shot fires all weapon slots.
+    #[serde(default)]
+    pub linked: bool,
 }
 fn unit_sweep_speed() -> [f32; 3] {
     [1.0; 3]
@@ -372,6 +376,14 @@ impl Turret {
     pub fn controls(&self, slot: usize) -> bool {
         self.data.controlled_slots & (1 << slot) != 0
     }
+    /// Whether the turret aims for weapon `slot`: it controls it, or the turrets are
+    /// linked (setTurretTargetObject/Position keep the target when linked).
+    pub fn aims_for(&self, slot: usize) -> bool {
+        self.data.linked || self.controls(slot)
+    }
+    pub fn linked(&self) -> bool {
+        self.data.linked
+    }
     /// ControlledWeaponSlots as a slot mask.
     pub fn controlled_slots(&self) -> u8 {
         self.data.controlled_slots
@@ -616,6 +628,7 @@ mod tests {
             controlled_slots: 0b111,
             fires_while_turning: false,
             pitch: None,
+            linked: false,
         }
     }
     fn ready(angle: f32) -> Inputs {

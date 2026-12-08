@@ -1365,8 +1365,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.fire_entered(firing, victim);
         if status == sm::CONTINUE {
             self.ai.attacking = true;
+            // AIAttackAimAtTargetState: linked turrets all take the target.
             for turret in self.turrets.iter_mut() {
-                let target = turret.controls(slot).then_some(victim);
+                let target = turret.aims_for(slot).then_some(victim);
                 let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
                 self.effects.weapon_calls.push(fire);
                 if fire.pre_fire && !self.ai.position_attack {
@@ -1489,7 +1490,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             .filter(|&t| self.world.exists(t) && !self.world.effectively_dead(t));
         self.ai.temporary_target = temporary;
         for turret in self.turrets.iter_mut() {
-            let target = turret.controls(slot).then_some(temporary.unwrap_or(victim));
+            let target = turret.aims_for(slot).then_some(temporary.unwrap_or(victim));
             let fire = turret.set_target(target, now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
             if fire.pre_fire && !self.ai.position_attack {
@@ -3292,6 +3293,10 @@ impl Ai {
                 .machine
                 .as_ref()
                 .is_some_and(|m| m.snapshot().current == Some(guard::IDLE))
+    }
+    /// `areTurretsLinked`.
+    pub fn turrets_linked(&self) -> bool {
+        self.turrets.iter().any(Turret::linked)
     }
     /// `getWhichTurretForCurWeapon` is valid: the turret controls weapon `slot`.
     pub fn turret_controls(&self, slot: usize) -> bool {
