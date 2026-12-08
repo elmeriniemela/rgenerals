@@ -763,3 +763,30 @@ fn standing_overlord_bunker_follows_its_firing_turret() {
         ],
     }));
 }
+
+/// OverlordContain::onCapture: a stolen Overlord's Battle Bunker, the front of its own
+/// contain list, changes sides with it (Object::setTeam). The Overlord is busy shelling
+/// the ground while the Hijacker walks up.
+#[test]
+fn hijacked_overlord_takes_its_bunker_along() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 2, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+            [2, 1, "GLAInfantryHijacker", [900.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 2, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordBattleBunker"}],
+            [490, 2, {"type": "do_force_attack_ground", "position": [500.0, 420.0, 40.0]}],
+            [500, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [501, 1, {"type": "enter", "target": 1}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 5000}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 495, "object": 3, "see": "The bunker rides on China's Overlord", "unit": "ChinaTankOverlordBattleBunker", "inside": 1, "player": 2},
+            {"tick": 900, "object": 1, "see": "The Hijacker stole the Overlord", "player": 1},
+            {"tick": 900, "object": 3, "see": "and its bunker with it", "inside": 1, "player": 1},
+        ],
+    }));
+}

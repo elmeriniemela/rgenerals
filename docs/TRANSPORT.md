@@ -90,8 +90,10 @@ turret. Evidence:
 `standing_overlord_bunker_follows_its_firing_turret` and the local
 `templates::tests::overlord_fire_point_sits_behind_its_turret_bone`. Not ported:
 creation during `onObjectCreated` rather than the first update, the stealth grant
-to the turret of a stealthed carrier, and `onCapture` handing the rider to the new
-owner. Point-defense
+to the turret of a stealthed carrier. On capture (any `setTeam`, a hijack included)
+the front of the Overlord's own contain list, its portable structure, changes sides
+with it (`OverlordContain::onCapture`; evidence
+`transport::hijacked_overlord_takes_its_bunker_along`). Point-defense
 lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).
 
 ## Helix

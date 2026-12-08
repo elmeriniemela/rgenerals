@@ -1687,12 +1687,18 @@ impl World {
         {
             self.set_object_team(rider, player);
         }
-        // OverlordContain::onCapture: the carried portable structure changes sides too.
+        // OverlordContain::onCapture: the front of its own contain list (the carried
+        // portable structure, not the bunker's riders) changes sides too.
         if old != player
             && self
                 .transport_data(index)
                 .is_some_and(|d| d.overlord.is_some())
-            && let Some(&rider) = self.riders(target).first()
+            && let Some(&rider) = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .contain
+                .as_ref()
+                .and_then(|c| c.riders.first())
         {
             self.set_object_team(rider, player);
         }
