@@ -139,8 +139,10 @@ helipad aircraft to its spot without adjusting the destination
 (`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
 Without the adjustment, the return keeps its locomotor goal at the approach point,
 so the port's jet passes it at full speed. It then finishes the landing path still
-high (27 over the runway's end, `raptor_countermeasures`) and settles there. The
-original's landing deceleration that would prevent this is not yet identified.
+high (27 over the runway's end, `raptor_countermeasures`, covering the landing path
+at about 200 units a second) and settles there. The original's MinSpeed landing cap
+(`setMaxSpeed(getMinSpeed())`, where the port caps at half the top speed) does not
+change this. The original's deceleration for a kept goal is not yet identified.
 
 ## Losing the airfield
 
