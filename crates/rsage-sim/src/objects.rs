@@ -9259,13 +9259,33 @@ impl World {
             if h.blade_fly_off > 0 {
                 h.blade_fly_off -= 1;
                 if h.blade_fly_off == 0 {
-                    // The blade bone position is drawable data: the FX (doFXPos)
-                    // and OCL start at the copter's position.
+                    // The blade bone's pristine position in the world
+                    // (convertBonePosToWorldPos); the FX (doFXPos) and OCL start there.
+                    let position = self.objects[index].as_ref().unwrap().position;
+                    let at = match heli.blade_offset {
+                        Some(offset) => {
+                            let transform = self.object_transform(id).unwrap_or_else(|| {
+                                let angle = self.object(id).map_or(0.0, |o| o.angle);
+                                crate::matrix::Matrix::from_yaw(position, angle)
+                            });
+                            let v = transform.rotate_vector(offset);
+                            let t = transform.translation();
+                            std::array::from_fn(|k| t[k] + v[k])
+                        }
+                        None => position,
+                    };
                     if let Some(fx) = &heli.fx[0] {
-                        self.death_fx(id, fx, false);
+                        self.effects.push(Effect {
+                            object: None,
+                            fx: fx.clone(),
+                            position: at,
+                            angle: None,
+                            player: None,
+                            concealed_by: vec![],
+                        });
                     }
                     if let Some(ocl) = &heli.ocl_blade {
-                        self.create_ocl(ocl, id);
+                        self.create_ocl_at(ocl, id, at, at, 0.0);
                     }
                     // EjectPilotDie::ejectPilot (its sounds are client side).
                     if let Some(ocl) = heli.ocl_eject_pilot.as_ref().filter(|_| level > 0) {

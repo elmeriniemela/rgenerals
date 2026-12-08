@@ -849,6 +849,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 {
                     data.bones = store.rappel_bones(vfs, &template.name)?;
                 }
+                // HelicopterSlowDeathBehavior's blade bone (getPristineBonePositions).
+                if let rsage_sim::objects::ModuleData::SlowDeath { data, .. } = &mut m.data
+                    && let Some(heli) = &mut data.heli
+                    && let Some(bone) = heli.blade_bone.clone()
+                {
+                    heli.blade_offset = store.state_bone(vfs, &template.name, "", &bone)?;
+                }
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
                     // Garrisons burst from their center and use garrison points.
                     if let Some(g) = &mut data.garrison {

@@ -204,8 +204,9 @@ RollRateDelta), runs the secondary OCL once DelaySecondaryFromInitialDeath has p
 still airborne, and on touching the ground runs the hit-ground OCL and starts PitchRate;
 DelayFinalBlowUpFromHitGround later the final OCL and destruction. Each OCL comes with
 its FX list (`FXOnGroundDeath`, `FXInitialDeath`, `FXSecondary`, `FXHitGround`,
-`FXFinalBlowUp`, doFXObj), as do the helicopter's: FXBlade (at the copter's position;
-the blade bone is not read), FXHitGround and FXFinalBlowUp
+`FXFinalBlowUp`, doFXObj), as do the helicopter's: FXBlade and OCLBlade at the
+BladeBoneName bone (its pristine default-model position through the copter's
+transform), FXHitGround and FXFinalBlowUp
 (`stock_comanche_crash_plays_its_death_fx`, local integration). Evidence:
 `aircraft::raptor_shot_down` (the ground death has no test). The roll and pitch are
 simulated but drawn yaw-only.
@@ -255,8 +256,8 @@ shrubbery crashes as if it had hit the ground (`hitATree`);
 ## Not ported
 
 JetAIUpdate's lock-on (LockonTime, its cursor and tick sound; no stock jet sets
-LockonTime). In the death spiral: the blade bone position (the blade FX and debris
-start at the copter) and bridge layers. The attached smoke trail and the death loop
+LockonTime). In the death spiral: bridge layers, and the blade bone of the
+drawable's current (damaged) model rather than the default one. The attached smoke trail and the death loop
 are the viewer's. The Comanche uses condition-selected
 rotor clips, including its damaged model; its canopy's environment mapping is drawn
 with stored UVs and later material passes are skipped.

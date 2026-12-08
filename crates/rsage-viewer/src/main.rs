@@ -5088,8 +5088,8 @@ mod installed_team_preparation {
         let mines = fx.expect("the GenerationFX plays");
         assert!(mines > 1, "after the mines are laid: {mines}");
     }
-    /// Local integration: HelicopterSlowDeathBehavior plays FXBlade as the rotor flies
-    /// off, FXHitGround as the shot-down Comanche lands and FXFinalBlowUp before its
+    /// Local integration: HelicopterSlowDeathBehavior plays FXBlade at the rotor's
+    /// Propeller01 bone as the rotor flies off, FXHitGround as the shot-down Comanche lands and FXFinalBlowUp before its
     /// hull replaces it, each with its OCL.
     #[test]
     fn stock_comanche_crash_plays_its_death_fx() {
@@ -5122,14 +5122,22 @@ mod installed_team_preparation {
         let mut player = crate::playback::Playback::new(prepared, false);
         player.world.core_mut().set_initial_health(1, 10).unwrap();
         let mut played = vec![];
+        let mut blade_above = None;
         while player.world.tick() < 900 && player.world.core().object(1).is_some() {
             player.single_step();
-            for e in player.world.core().effects() {
+            let core = player.world.core();
+            for e in core.effects() {
                 if e.fx.starts_with("FX_Helicopter") || e.fx == "FX_GroundedHelicopterBlowUp" {
                     played.push(e.fx.clone());
                 }
+                if e.fx == "FX_HelicopterBladeExplosion" {
+                    blade_above = core.object(1).map(|o| e.position[2] - o.position[2]);
+                }
             }
         }
+        // The rotor's Propeller01 bone, not the copter's origin.
+        let above = blade_above.expect("the blade flies off");
+        assert!(above > 2.0, "blade FX {above} above the copter");
         assert_eq!(
             played,
             [

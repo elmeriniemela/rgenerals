@@ -2771,6 +2771,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         ocl_final: name("OCLFinalBlowUp"),
                         fx: ["FXBlade", "FXHitGround", "FXFinalBlowUp"]
                             .map(|t| name(t).filter(|s| !s.eq_ignore_ascii_case("None"))),
+                        blade_bone: name("BladeBoneName"),
+                        blade_offset: None,
                         final_rubble: name("FinalRubbleObject"),
                     });
                     data

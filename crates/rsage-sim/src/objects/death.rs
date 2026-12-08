@@ -135,6 +135,12 @@ pub struct HeliDeath {
     /// FXBlade, FXHitGround and FXFinalBlowUp.
     #[serde(default)]
     pub fx: [Option<String>; 3],
+    /// BladeBoneName and its pristine position in the default model (host-prepared;
+    /// None when the model has no such bone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blade_bone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blade_offset: Option<[f32; 3]>,
     pub final_rubble: Option<String>,
 }
 /// HelicopterSlowDeathBehavior's runtime fields.
