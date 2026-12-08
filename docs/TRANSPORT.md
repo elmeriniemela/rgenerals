@@ -89,10 +89,11 @@ turret. Evidence:
 `overlord_bunker_rides_behind_its_turned_turret`,
 `standing_overlord_bunker_follows_its_firing_turret` and the local
 `templates::tests::overlord_fire_point_sits_behind_its_turret_bone`. Not ported:
-creation during `onObjectCreated` rather than the first update. The stealth grant
-to the portable structure of a stealthed Overlord or Helix
-(`OverlordContain::onContaining`, `HelixContain::onContaining`) is not ported
-either: no stock portable structure has a StealthUpdate. On capture (any `setTeam`, a hijack included)
+creation during `onObjectCreated` rather than the first update. A stealthed
+Overlord or Helix grants stealth to a portable structure it contains
+(`OverlordContain::onContaining`, `HelixContain::onContaining`). The structure's
+own StealthUpdate then governs it, so the rule is source-derived only: no stock
+portable structure has a StealthUpdate. On capture (any `setTeam`, a hijack included)
 the front of the Overlord's own contain list, its portable structure, changes sides
 with it (`OverlordContain::onCapture`; evidence
 `transport::hijacked_overlord_takes_its_bunker_along`). Point-defense
@@ -178,7 +179,8 @@ landable ground. It takes that layer, and takeoff returns it to the ground layer
 The combat drop's ropes fall to the same layer. Under Winding River's deck the
 riverbed is water, so a Chinook there lands on the bank, as in the original. This is
 source-derived only, since no stock map was checked for a deck over landable ground.
-Not ported: rotor presentation.
+The rotors are the model's looping condition animations
+([MODELS](MODELS.md#condition-models)).
 
 ### Combat drop
 

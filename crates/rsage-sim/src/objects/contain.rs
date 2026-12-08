@@ -1110,6 +1110,17 @@ impl World {
         if self.transport_data(ci).is_some_and(|d| d.helix) {
             self.objects[ri].as_mut().unwrap().garrisoned = true;
         }
+        // OverlordContain and HelixContain::onContaining: a stealthed carrier grants
+        // stealth to a portable structure; its own StealthUpdate governs it after.
+        if self
+            .transport_data(ci)
+            .is_some_and(|d| d.helix || d.overlord.is_some())
+            && self.templates[self.objects[ri].as_ref().unwrap().template]
+                .is_kind_of("PORTABLE_STRUCTURE")
+            && self.objects[ci].as_ref().unwrap().stealthed
+        {
+            self.receive_grant(ri, true, 0);
+        }
         self.redeploy_occupants(container);
         self.rider_changed(ci, ri, true);
         self.let_riders_upgrade_weapon_set(ci);
