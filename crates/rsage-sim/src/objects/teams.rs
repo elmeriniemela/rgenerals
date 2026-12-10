@@ -470,7 +470,8 @@ impl World {
             let Some(old) = o.team_instance else { continue };
             let old = &self.teams.as_ref().unwrap().instances[old as usize];
             let old_spec = &self.teams.as_ref().unwrap().specs[old.prototype];
-            if o.template != template
+            // Team::tryToRecruit: an equivalent template (any Technical chassis).
+            if !self.equivalent(o.template, template)
                 || o.actor.player != owner
                 || !old.active
                 || old.removed
