@@ -41,6 +41,7 @@ impl World {
             source_to_path: 0,
             max_z_delta: 1e10,
             ally_units_of: 0,
+            clear_cells_only: false,
         };
         for unit in &start.units {
             let mut rng = self.random.logic.clone();

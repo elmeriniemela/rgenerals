@@ -1274,6 +1274,7 @@ impl World {
                         source_to_path: 0,
                         max_z_delta: 1e10,
                         ally_units_of: 0,
+                        clear_cells_only: false,
                     };
                     let mut at = center;
                     if let Some(finder) = self.pathfinder.as_ref() {
@@ -1744,13 +1745,27 @@ impl World {
     pub(super) fn update_fire_weapon(&mut self, index: usize, slot: usize) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         let (id, position) = (o.actor.id, o.position);
-        let ModuleData::FireWeaponUpdate { weapon, .. } = &o.modules[slot] else {
+        let ModuleData::FireWeaponUpdate {
+            weapon,
+            exclusive_delay,
+            ..
+        } = &o.modules[slot]
+        else {
             return SLEEP_FOREVER;
         };
         let weapon = weapon.clone();
         let weapon = weapon.as_str();
         if o.actor.health <= 0.0 {
             return SLEEP_FOREVER;
+        }
+        // isOkayToFire: not on a site under construction, and not within
+        // ExclusiveWeaponDelay of the object's own last shot (getLastShotFiredFrame,
+        // 0 before any).
+        if self.under_construction(id)
+            || (*exclusive_delay > 0
+                && self.tick < o.last_shot().unwrap_or(0).saturating_add(*exclusive_delay))
+        {
+            return 1;
         }
         let Some(w) = self.retained.temp_weapons.get(weapon).cloned() else {
             return SLEEP_FOREVER;
@@ -2715,6 +2730,7 @@ impl World {
                             source_to_path: 0,
                             max_z_delta: 1e10,
                             ally_units_of: 0,
+                            clear_cells_only: false,
                         };
                         let mut rng = self.random.logic.clone();
                         let found = self.pathfinder.as_ref().map(|finder| {

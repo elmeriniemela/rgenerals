@@ -971,6 +971,11 @@ impl Store {
                         ocl,
                         upgrades,
                         location,
+                        adjust_to_passable: crate::factory::boolean(
+                            fields,
+                            "OCLAdjustPositionToPassable",
+                            false,
+                        ),
                     }
                 }
                 "CleanupAreaPower" => rsage_sim::special_power::Kind::CleanupArea {

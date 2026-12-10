@@ -507,6 +507,9 @@ pub enum ModuleData {
     FireWeaponUpdate {
         tag: String,
         weapon: String,
+        /// ExclusiveWeaponDelay in frames: the object's own shots suppress it this long.
+        #[serde(default)]
+        exclusive_delay: u32,
     },
     /// SmartBombTargetHomingUpdate: once a delivery hands it a target, the falling bomb
     /// slides toward it each frame by `1 - CourseCorrectionScalar`.
@@ -787,6 +790,10 @@ pub enum ModuleData {
     /// ProductionUpdate: the producer's queue, doors and exits.
     Production {
         tag: String,
+        /// DisabledTypesToProcess holds DISABLED_UNDERPOWERED (the Nuclear Missile
+        /// Launcher): production goes on without power.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        underpowered: bool,
     },
     /// Detached, free-willed one-shot SpawnBehavior (one unit through an exit).
     OneShotSpawn {
@@ -973,7 +980,7 @@ impl ModuleData {
             | Self::Physics { tag, .. }
             | Self::OneShotSpawn { tag, .. }
             | Self::Spawner { tag, .. }
-            | Self::Production { tag }
+            | Self::Production { tag, .. }
             | Self::Dock { tag, .. }
             | Self::Lifetime { tag }
             | Self::FiringTracker { tag }
@@ -3046,6 +3053,31 @@ fn uncrushable() -> i32 {
     255
 }
 impl World {
+    /// `UpdateModule::getDisabledTypesToProcess`: whether a module of a disabled object
+    /// still runs (`GameLogic::update` runs it when any of the object's disabled types
+    /// is in its mask). PhysicsBehavior is checked by its handle.
+    fn processes_disabled(module: &ModuleData, d: DisabledTypes) -> bool {
+        match module {
+            // DISABLEDMASK_ALL.
+            ModuleData::SlowDeath { .. }
+            | ModuleData::FiringTracker { .. }
+            | ModuleData::TempWeaponBonus { .. }
+            | ModuleData::StatusDamageHelper { .. }
+            | ModuleData::PropagandaTower { .. }
+            | ModuleData::Poisoned { .. }
+            | ModuleData::OclUpdate { .. } => true,
+            // BaseRegenerateUpdate: DISABLED_UNDERPOWERED.
+            ModuleData::BaseRegenerate { .. } => d.underpowered,
+            // The Spectre and Particle Cannon updates: SUBDUED, UNDERPOWERED, EMP, HACKED.
+            ModuleData::SpectreGunship { .. }
+            | ModuleData::SpectreDeployment { .. }
+            | ModuleData::ParticleCannon { .. } => d.subdued || d.underpowered || d.emp || d.hacked,
+            // ProductionUpdate's DisabledTypesToProcess (HELD is not a gate here).
+            ModuleData::Production { underpowered, .. } => *underpowered && d.underpowered,
+            // AIUpdate, AutoHeal, Countermeasures, Stealth and the rest: HELD or nothing.
+            _ => false,
+        }
+    }
     pub fn player_relationship(&self, from: u32, to: u32) -> crate::players::Relationship {
         use crate::players::Relationship;
         self.players
@@ -5712,6 +5744,7 @@ impl World {
                 source_to_path: 0,
                 max_z_delta: 1e10,
                 ally_units_of: 0,
+                clear_cells_only: false,
             };
             let mut rng = self.random.logic.clone();
             let found = self.find_position_around(landing, &options, &mut rng, pathfinder);
@@ -7953,7 +7986,9 @@ impl World {
                     .physics
                     .get(&reference.object)
                     .is_some_and(|(h, _)| *h == handle);
-                if !physics && !matches!(o.modules[slot], ModuleData::SlowDeath { .. }) {
+                if !physics
+                    && !Self::processes_disabled(&o.modules[slot], o.disabled_types(self.tick))
+                {
                     if matches!(
                         o.modules[slot],
                         ModuleData::AiUpdate {
@@ -9292,6 +9327,7 @@ impl World {
             source_to_path: 0,
             max_z_delta: 1e10,
             ally_units_of: me,
+            clear_cells_only: false,
         };
         let finder = self.pathfinder.as_ref()?;
         // On a bridge the crate appears right where the victim died.

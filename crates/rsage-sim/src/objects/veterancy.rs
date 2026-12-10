@@ -80,7 +80,14 @@ impl World {
         self.index(id).map(|index| self.weapon_bonus_flags(index))
     }
     /// `Weapon::computeBonus` for the weapon `o` holds.
-    pub(super) fn weapon_bonus(&self, o: &Object, flags: u32) -> Bonus {
+    pub(super) fn weapon_bonus(&self, o: &Object, mut flags: u32) -> Bonus {
+        // A container with WeaponBonusPassedToPassengers adds its own conditions.
+        if let Some(c) = o.contained_by.and_then(|c| self.index(c))
+            && Self::transport_data_of(self.objects[c].as_ref().unwrap())
+                .is_some_and(|d| d.bonus_to_passengers)
+        {
+            flags |= self.weapon_bonus_flags(c);
+        }
         match &self.veterancy {
             Some(rules) => rules.compute(
                 flags,

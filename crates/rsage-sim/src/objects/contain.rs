@@ -64,6 +64,10 @@ pub struct TransportData {
     /// `PassengersAllowedToFire`.
     #[serde(default)]
     pub passengers_fire: bool,
+    /// `WeaponBonusPassedToPassengers`: riders' weapons add the container's
+    /// weapon bonus conditions (the Battle Bus).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bonus_to_passengers: bool,
     /// TransportContain's `ArmedRidersUpgradeMyWeaponSet`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub armed_riders_upgrade: bool,

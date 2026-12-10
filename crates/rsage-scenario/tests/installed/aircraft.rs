@@ -1061,15 +1061,17 @@ fn command_center_strike_powers() {
             {"tick": 340, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
             {"tick": 360, "object": 902, "see": "They kill it", "dead": true},
             {"tick": 380, "object": 903, "see": "and the Crusader", "dead": true},
-            {"tick": 280, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
+            {"tick": 330, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
             {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
         ],
     }));
 }
 
 /// ParachuteContain lets the canopy and its rider take the highest layer under them
-/// and judges the landing cell on that layer: Rangers paradropped over Winding
-/// River's KandaharBridge land on the deck and live.
+/// and judges the landing cell on that layer. A Paradrop aimed at the middle of
+/// Winding River's KandaharBridge first moves to the nearest clear ground cell
+/// (OCLAdjustPositionToPassable searches the ground layer, where the river is), at the
+/// bridge's east end; the Rangers dropped over the deck's ramp land on it and live.
 #[test]
 fn paradropped_rangers_land_on_a_bridge_deck() {
     let promote = json!({
@@ -1094,9 +1096,8 @@ fn paradropped_rangers_land_on_a_bridge_deck() {
             [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [2060.0, 485.0, 60.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 700, "object": 906, "see": "A Ranger landed on the deck alive", "state": "AI_IDLE", "near": [2080.0, 490.0], "within": 5, "altitude": 47.7, "health": 180},
-            {"tick": 700, "object": 908, "see": "so did the next", "state": "AI_IDLE", "near": [2080.0, 471.0], "within": 5, "altitude": 47.7, "health": 180},
-            {"tick": 700, "object": 910, "see": "and the next, rather than drowning below", "state": "AI_IDLE", "near": [2060.0, 481.0], "within": 5, "altitude": 48.6, "health": 180},
+            {"tick": 700, "object": 912, "see": "A Ranger landed on the deck's ramp alive", "state": "AI_IDLE", "near": [2142.0, 427.0], "within": 2, "altitude": 42.5, "health": 180},
+            {"tick": 700, "object": 914, "see": "and the next higher up, rather than drowning below", "state": "AI_IDLE", "near": [2117.0, 416.0], "within": 2, "altitude": 45.7, "health": 180},
         ],
     }));
 }

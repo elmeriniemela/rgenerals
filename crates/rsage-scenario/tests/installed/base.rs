@@ -1134,3 +1134,25 @@ fn a_disabled_dozer_abandons_its_construction() {
         ],
     }));
 }
+
+/// The Nuclear Missile Launcher's ProductionUpdate lists DISABLED_UNDERPOWERED in its
+/// DisabledTypesToProcess, so without a power plant it still researches Uranium
+/// Shells (an IGNORES_UNDERPOWERED button); GameLogic::update skips other modules of
+/// an underpowered object.
+#[test]
+fn nuclear_missile_launcher_researches_without_power() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, "ChinaNuclearMissileLauncher", [500.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [6, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaUraniumShells"}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 1, "see": "The unpowered launcher took the $2500 research", "money": 7500, "queued": 1},
+            {"tick": 600, "object": 1, "see": "and a third of it is done", "progress": 33.0},
+        ],
+    }));
+}

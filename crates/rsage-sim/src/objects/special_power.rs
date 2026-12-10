@@ -478,6 +478,27 @@ impl World {
             self.fire_particle_cannon_on_path(index, waypoint);
         }
     }
+    /// OCLSpecialPower's OCLAdjustPositionToPassable: findPositionAround with
+    /// FPF_CLEAR_CELLS_ONLY out to MAX_ADJUST_RADIUS (500); the target itself when
+    /// nothing is found.
+    fn adjust_to_clear_cell(&mut self, target: [f32; 3]) -> [f32; 3] {
+        let options = crate::supply::FindOptions {
+            min_radius: 0.0,
+            max_radius: 500.0,
+            ignore: 0,
+            source_to_path: 0,
+            max_z_delta: 1e10,
+            ally_units_of: 0,
+            clear_cells_only: true,
+        };
+        let Some(finder) = self.pathfinder.as_ref() else {
+            return target;
+        };
+        let mut rng = self.random.logic.clone();
+        let found = self.find_position_around(target, &options, &mut rng, finder);
+        self.random.logic = rng;
+        found.unwrap_or(target)
+    }
     pub(super) fn do_special_power(&mut self, id: u32, power: &str, target: Target, forced: bool) {
         let Some(o) = self.object(id) else {
             return;
@@ -520,7 +541,9 @@ impl World {
                 ocl,
                 upgrades,
                 location,
+                adjust_to_passable,
             }) => {
+                let adjust = *adjust_to_passable;
                 let list = upgrades
                     .iter()
                     .find(|(science, _)| self.has_science(player, science))
@@ -529,6 +552,7 @@ impl World {
                 let origin = self.object(id).unwrap().position;
                 let (aim, angle) = match target {
                     Target::None => (origin, 0.0),
+                    Target::At(p, angle) if adjust => (self.adjust_to_clear_cell(p), angle),
                     Target::At(p, angle) => (p, angle),
                     Target::Object(t) => match self.object(t) {
                         Some(o) => (o.position, 0.0),

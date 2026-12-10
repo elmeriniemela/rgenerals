@@ -961,8 +961,9 @@ fn gla_scud_storm() {
 
 /// The Rebel Ambush's SUPERWEAPON_RebelAmbush1 CreateObject nugget places its four
 /// Rebels in a SpreadFormation: findPositionAround the target from a random minimum
-/// radius between MinDistanceAFormation 20 and MinDistanceBFormation 30. They land on
-/// good ground, so DiesOnBadLand spares them.
+/// radius between MinDistanceAFormation 20 and MinDistanceBFormation 30, after the
+/// power's OCLAdjustPositionToPassable search keeps the clear target (drawing its start
+/// angle). They land on good ground, so DiesOnBadLand spares them.
 #[test]
 fn gla_rebel_ambush() {
     let promote = json!({
@@ -986,10 +987,10 @@ fn gla_rebel_ambush() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponRebelAmbush", "position": [1600.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 20, "object": 905, "see": "The first Rebel appears 27 from the target", "unit": "GLAInfantryRebel", "near": [1574, 993], "within": 1},
-            {"tick": 20, "object": 906, "see": "the second 23 away", "unit": "GLAInfantryRebel", "near": [1589, 1020], "within": 1},
-            {"tick": 20, "object": 907, "see": "the third 26 away", "unit": "GLAInfantryRebel", "near": [1611, 976], "within": 1},
-            {"tick": 20, "object": 908, "see": "and the fourth 27 away", "unit": "GLAInfantryRebel", "near": [1596, 973], "within": 1},
+            {"tick": 20, "object": 905, "see": "The first Rebel appears 25 from the target", "unit": "GLAInfantryRebel", "near": [1592, 1024], "within": 1},
+            {"tick": 20, "object": 906, "see": "the second 23 away", "unit": "GLAInfantryRebel", "near": [1577, 996], "within": 1},
+            {"tick": 20, "object": 907, "see": "the third 29 away", "unit": "GLAInfantryRebel", "near": [1577, 1017], "within": 1},
+            {"tick": 20, "object": 908, "see": "and the fourth 27 away", "unit": "GLAInfantryRebel", "near": [1627, 999], "within": 1},
             {"tick": 20, "object": 909, "see": "There are only four", "removed": true},
             {"tick": 200, "object": 905, "see": "The Rebels live on good ground", "dead": false, "state": "AI_IDLE"},
         ],

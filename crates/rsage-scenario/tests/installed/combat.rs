@@ -426,7 +426,8 @@ fn missile_defender_squad() {
 /// the ECM tank's FireWeaponUpdate pulses ECMTankMissileJammer (SUBDUAL_MISSILE, radius
 /// 150). Each Missile Defender missile that enters it is subdued at once and jammed: it
 /// scatters to a random spot within 75 of its target and stops tracking. Missiles that
-/// cross the radius between two pulses still hit.
+/// cross the radius between two pulses still hit. ExclusiveWeaponDelay holds the
+/// pulses for the game's first second (getLastShotFiredFrame is 0 before any shot).
 #[test]
 fn ecm_tank_jams_incoming_missiles() {
     play(json!({
@@ -443,7 +444,7 @@ fn ecm_tank_jams_incoming_missiles() {
         "expect": [
             {"tick": 42, "object": 4, "see": "The first missile is jammed", "unit": "MissileDefenderMissile", "flags": ["JAMMED"]},
             {"tick": 100, "object": 3, "see": "The first volleys all scatter", "health": 300.0},
-            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 60.0},
+            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 260.0},
         ],
     }));
 }

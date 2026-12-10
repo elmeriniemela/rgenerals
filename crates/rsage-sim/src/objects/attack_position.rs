@@ -456,6 +456,7 @@ impl World {
             source_to_path: id,
             max_z_delta: 1e10,
             ally_units_of: 0,
+            clear_cells_only: false,
         };
         let mut rng = self.random.logic.clone();
         let spot = self.find_position_around(position, &options, &mut rng, finder);

@@ -941,3 +941,45 @@ fn hijacked_overlord_takes_its_bunker_along() {
         ],
     }));
 }
+
+/// The Battle Bus's WeaponBonusPassedToPassengers: a Rebel firing from a frenzied bus
+/// adds the bus's FRENZY_ONE to his own weapon bonus (Weapon::computeBonus), so he hits
+/// for 5.5 instead of the 5 a Rebel in an ordinary bus deals.
+#[test]
+fn battle_bus_passes_its_frenzy_to_its_riders() {
+    let script = json!({
+        "name": "Frenzy", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_use_command_button_on_nearest_type", "team": "teamplayer0",
+            "ability": "Command_Frenzy", "object_type": "GLAVehicleBattleBus"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionChinaTankGeneral", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "GLAVehicleBattleBus", [1100.0, 700.0, 0.0]],
+            [901, 1, "GLAVehicleBattleBus", [1900.0, 1100.0, 0.0]],
+            [902, 1, "GLAInfantryRebel", [1100.0, 670.0, 0.0]],
+            [903, 1, "GLAInfantryRebel", [1900.0, 1070.0, 0.0]],
+            [904, 2, "AmericaInfantryRanger", [1100.0, 790.0, 0.0]],
+            [905, 2, "AmericaInfantryRanger", [1900.0, 1190.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [2, 1, {"type": "enter", "target": 900}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [903]}],
+            [4, 1, {"type": "enter", "target": 901}],
+        ],
+        "expect": [
+            {"tick": 34, "object": 900, "see": "The near bus is frenzied", "bonuses": ["FRENZY_ONE"]},
+            {"tick": 34, "object": 902, "see": "with its Rebel aboard", "inside": 900},
+            {"tick": 166, "object": 904, "see": "Its Rebel's hits take 5.5 each", "health": 97.5},
+            {"tick": 166, "object": 905, "see": "the other bus's Rebel's take 5", "health": 105},
+        ],
+    }));
+}

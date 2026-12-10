@@ -70,6 +70,10 @@ pub enum Kind {
         ocl: String,
         upgrades: Vec<(String, String)>,
         location: CreateLocation,
+        /// OCLAdjustPositionToPassable: a location target moves to the nearest clear
+        /// pathfind cell within 500 (Paradrop, Rebel Ambush).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        adjust_to_passable: bool,
     },
     /// `SpyVisionSpecialPower`: BaseDuration, BonusDurationPerCaptured and MaxDuration
     /// in frames.

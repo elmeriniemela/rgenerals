@@ -302,6 +302,13 @@ occupants are not ported; no stock template has a CaveContain.
 (`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`,
 the `FireWeapon` nugget). Stock
 Paradrop, Daisy Cutter/MOAB, A-10 missile and supply-crate runs deliver through them.
+FireWeaponUpdate's isOkayToFire holds the weapon on a site under construction and for
+ExclusiveWeaponDelay after the object's own last shot (`getLastShotFiredFrame`, 0
+before any; the Microwave and ECM tanks). An OCLSpecialPower with
+OCLAdjustPositionToPassable (Paradrop, Rebel Ambush) first moves a location target to
+the nearest clear ground-layer pathfind cell within 500 (`findPositionAround` with
+FPF_CLEAR_CELLS_ONLY), so a drop aimed over water lands on the nearest bank
+(`aircraft::paradropped_rangers_land_on_a_bridge_deck`).
 The transport flies on its own locomotor and physics: it starts at its preferred height
 (StartAtPreferredHeight) and, with StartAtMaxSpeed, at full speed. Its state machine
 issues AI moves:

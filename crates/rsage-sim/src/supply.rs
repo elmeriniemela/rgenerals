@@ -549,6 +549,8 @@ pub struct FindOptions {
     /// FPF_IGNORE_ALLY_OR_NEUTRAL_UNITS with this relationship object (0: off):
     /// its non-enemy infantry and vehicles do not block.
     pub ally_units_of: u32,
+    /// FPF_CLEAR_CELLS_ONLY: only CELL_CLEAR pathfind cells.
+    pub clear_cells_only: bool,
 }
 
 #[cfg(test)]

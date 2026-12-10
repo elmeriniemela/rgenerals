@@ -1352,7 +1352,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     ..Default::default()
                 },
             },
-            "ProductionUpdate" => ModuleData::Production { tag },
+            "ProductionUpdate" => ModuleData::Production {
+                tag,
+                underpowered: flags(
+                    fields,
+                    "DisabledTypesToProcess",
+                    table::bit_names("DisabledMaskType::parseFromINI").unwrap_or(&[]),
+                    &[],
+                )
+                .iter()
+                .any(|n| n == "DISABLED_UNDERPOWERED"),
+            },
             "SpawnBehavior" if one_shot_spawn(fields).is_none() => ModuleData::Spawner {
                 tag,
                 data: rsage_sim::objects::spawn::SpawnData {
@@ -2015,6 +2025,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
                     _ => String::new(),
                 },
+                exclusive_delay: uint(fields, "ExclusiveWeaponDelay", 0),
             },
             "PoisonedBehavior" => ModuleData::Poisoned {
                 tag,
@@ -2410,6 +2421,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         turret_pivot: boolean(fields, "PassengersInTurret", false)
                             .then_some([0.0; 3]),
                         passengers_fire: boolean(fields, "PassengersAllowedToFire", false),
+                        bonus_to_passengers: boolean(
+                            fields,
+                            "WeaponBonusPassedToPassengers",
+                            false,
+                        ),
                         armed_riders_upgrade: boolean(
                             fields,
                             "ArmedRidersUpgradeMyWeaponSet",

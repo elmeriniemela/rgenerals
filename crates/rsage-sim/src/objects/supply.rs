@@ -551,7 +551,7 @@ impl World {
                         matches!(
                             k,
                             crate::pathfinding::CELL_IMPASSABLE | crate::pathfinding::CELL_WATER
-                        )
+                        ) || (options.clear_cells_only && k != crate::pathfinding::CELL_CLEAR)
                     }) {
                         continue;
                     }
