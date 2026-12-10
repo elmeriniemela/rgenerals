@@ -839,11 +839,14 @@ are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detai
 for the video panel's).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
-healing icon, the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
+healing icon, the Enthusiastic cross (Subliminal once SUBLIMINAL) of a unit in a
+propaganda tower's range below its box (`drawEnthusiastic`: full, three-quarter or half
+size for structures and huge vehicles, vehicles and the rest), the Disabled lightning (hacked, paralyzed, EMP, subdued or underpowered),
 the local player's ammo and container pips (`getContainerPipsToShow`: green for
 infantry, blue for other riders) under the selected or moused-over health bar, and
 the veterancy chevron (SCVeter1-3) of every visible ranked object, last. Battle plan
-icons are disabled for multiplayer in the original too. `Drawable::drawBombed` draws over
+icons are disabled for multiplayer in the original too. `Drawable::drawBombed` draws the
+CarBomb clock (half the box wide) on the local player's car bombs, and over
 every visible charge with a target (StickyBombUpdate) on the charge's own health box. A
 remote charge shows the blinking BombRemote light. A timed one adds the BombTimed clock
 over it, starting at the whole seconds left (at most its last frame) and stepping once a

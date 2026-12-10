@@ -3589,6 +3589,7 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         construct_percents(c, hud, view);
         healing_icons(c, hud, view);
         bombed_icons(c, hud, view);
+        enthusiastic_icons(c, hud, view);
         disabled_icons(c, hud, view);
         for &id in &ids {
             ammo_pips(c, hud, view, id);
@@ -3803,6 +3804,63 @@ fn healing_icons(c: &mut Canvas, hud: &Hud, view: &View) {
         );
     }
 }
+/// `Drawable::drawEnthusiastic`: a living unit in a propaganda tower's range
+/// (ENTHUSIASTIC, with the Subliminal art once SUBLIMINAL) shows its PING_PONG cross
+/// below the health box, a quarter of the way in: full size for a structure or huge
+/// vehicle, three quarters for a vehicle, half for the rest.
+fn enthusiastic_icons(c: &mut Canvas, hud: &Hud, view: &View) {
+    use rsage_sim::objects::bonus::{ENTHUSIASTIC, SUBLIMINAL};
+    let player = hud.player;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    for o in core.objects() {
+        let id = o.actor.id;
+        let flags = core.weapon_bonus_conditions(id).unwrap_or(0);
+        if o.actor.health <= 0.0
+            || flags & (1 << ENTHUSIASTIC) == 0
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let name = if flags & (1 << SUBLIMINAL) != 0 {
+            "Subliminal"
+        } else {
+            "Enthusiastic"
+        };
+        let (Some(anim), Some((origin, width, scale))) = (
+            crate::ui_art::Anim::of(&player.control_bar, name),
+            health_region(player, view, id),
+        ) else {
+            continue;
+        };
+        let start = if anim.randomize {
+            id as usize % anim.images.len()
+        } else {
+            0
+        };
+        let Some(region) = hud.art(anim.images[anim.frame(start, tick / anim.delay.max(1))]) else {
+            continue;
+        };
+        let t = &player.templates[o.template];
+        let size = if t.is_kind_of("STRUCTURE") || t.is_kind_of("HUGE_VEHICLE") {
+            1.0
+        } else if t.is_kind_of("VEHICLE") {
+            0.75
+        } else {
+            0.5
+        };
+        let [w, h] = region.size.map(|v| (v * size) as i32 as f32);
+        let x = (origin[0] + (width as i32 as f32) * 0.25 - w * 0.5) as i32 as f32;
+        // The health box is three pixels high.
+        let y = (origin[1] + 3.0 + h * 0.25) as i32 as f32;
+        c.image(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0; 3],
+        );
+    }
+}
 /// `Drawable::drawBombed` on every drawn charge (StickyBombUpdate) with a target: its own
 /// health box holds the BombRemote light, and for a timed bomb the BombTimed countdown
 /// over it, both 65% of the box wide and centered 5 pixels below its middle. The
@@ -3820,6 +3878,41 @@ fn bombed_icons(c: &mut Canvas, hud: &Hud, view: &View) {
     ) else {
         return;
     };
+    // The local player's car bomb carries the CarBomb clock, half the box wide.
+    if let Some(car) = crate::ui_art::Anim::of(&player.control_bar, "CarBomb") {
+        for o in core.objects() {
+            let id = o.actor.id;
+            if o.actor.health <= 0.0
+                || !core.car_bomb(id)
+                || Some(o.actor.player) != player.local
+                || !crate::presentation::presented(core, &o.actor)
+                || !crate::presentation::visible(player, view, o)
+            {
+                continue;
+            }
+            let Some((origin, width, scale)) = health_region(player, view, id) else {
+                continue;
+            };
+            let Some(region) = hud.art(car.images[car.frame(0, tick / car.delay.max(1))]) else {
+                continue;
+            };
+            let [w, h] = region.size;
+            let size = (width * 0.5) as i32 as f32;
+            let height = (size / w * h) as i32 as f32;
+            let x = (origin[0] + width * 0.5 - size * 0.5) as i32 as f32;
+            let y = ((origin[1] + 1.5) as i32 + BOMB_ICON_EXTRA_OFFSET) as f32;
+            c.image(
+                [
+                    x * scale[0],
+                    y * scale[1],
+                    size * scale[0],
+                    height * scale[1],
+                ],
+                region.uv,
+                [1.0; 3],
+            );
+        }
+    }
     for o in core.objects() {
         let id = o.actor.id;
         let Some((_, die, since)) = core.sticky_bomb(id) else {

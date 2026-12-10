@@ -652,7 +652,7 @@ picks the uncrushed crush point (center, or front or back at half the major radi
 along the victim's heading) nearest the crusher, and a crushed end turns the other
 into a total crush. A crush type with a sound draws the alarm's percent roll; the alarm
 plays outside the core. The result sets the FRONTCRUSHED/BACKCRUSHED conditions, which
-the viewer does not yet present (`movement::crusader_crushes_a_car`).
+pick the car's crushed models (`movement::crusader_crushes_a_car`).
 
 ## Burning
 

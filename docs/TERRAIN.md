@@ -516,7 +516,7 @@ ground classification; the rendered mesh remains independent of gameplay.
 
 `GameLogic::startNewGame` routes PROP and non-fence CLEARED_BY_BUILD scenery
 (except OPTIMIZED_TREE) through `W3DTerrainVisual::addProp`, selecting the model
-from its normal draw module for the time of day. `W3DPropDraw` also supplies
+from its normal draw module for the weather (SNOW) and time of day (NIGHT). `W3DPropDraw` also supplies
 ModelName directly. `W3DPropBuffer::addProp` applies template Scale, map angle
 and ground-relative elevation. Tournament Desert supplies 35 props of 12 types.
 Types share W3D geometry, materials and textures, with the original 64-type and

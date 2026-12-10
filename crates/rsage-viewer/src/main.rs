@@ -3033,13 +3033,16 @@ fn present_value(
         vfs,
         (&terrain.map.terrain.world.objects, player.map_props),
         &ground,
-        terrain
-            .map
-            .terrain
-            .world
-            .lighting
-            .as_ref()
-            .is_some_and(|l| l.time_of_day == 4),
+        (
+            terrain
+                .map
+                .terrain
+                .world
+                .lighting
+                .as_ref()
+                .is_some_and(|l| l.time_of_day == 4),
+            terrain.snow(),
+        ),
     );
     player.props = terrain.props.clone();
     let overrides = water::map_overrides(vfs, &terrain.map.path);

@@ -25,7 +25,7 @@ impl Props {
         vfs: &VirtualFileSystem,
         (objects, props): (&[MapObject], rsage_scenario::map_objects::MapProps),
         ground: &dyn Fn(f32, f32) -> f32,
-        night: bool,
+        (night, snow): (bool, bool),
     ) -> Self {
         let mut out = Self::default();
         let Ok(things) = rsage_assets::data::Things::build(catalog) else {
@@ -40,7 +40,7 @@ impl Props {
             if props.skips(t.is_kind_of("SHRUBBERY")) {
                 continue;
             }
-            let Some(name) = model_name(t, night, props.fluff_to_props) else {
+            let Some(name) = model_name(t, night, snow, props.fluff_to_props) else {
                 continue;
             };
             if out.objects.len() >= 4000 {
@@ -99,8 +99,14 @@ impl Props {
 }
 
 /// startNewGame puts props, and with `fluff` (forceFluffToProp) removable, non-fence
-/// fluff, into the prop buffer. W3DTerrainVisual selects its model for the time of day.
-fn model_name(t: &rsage_assets::data::ThingTemplate, night: bool, fluff: bool) -> Option<String> {
+/// fluff, into the prop buffer. W3DTerrainVisual::addProp selects its model for the
+/// weather (SNOW) and the time of day (NIGHT).
+fn model_name(
+    t: &rsage_assets::data::ThingTemplate,
+    night: bool,
+    snow: bool,
+    fluff: bool,
+) -> Option<String> {
     if !t.is_kind_of("OPTIMIZED_TREE")
         && (t.is_kind_of("PROP")
             || (fluff
@@ -111,8 +117,11 @@ fn model_name(t: &rsage_assets::data::ThingTemplate, night: bool, fluff: bool) -
                     == 0.0))
     {
         let draw = rsage_scenario::templates::draw(t).ok()??;
-        let flags = if night { &["NIGHT"][..] } else { &[] };
-        return crate::draw_state::matched(&draw, flags)
+        let flags: Vec<&str> = [(snow, "SNOW"), (night, "NIGHT")]
+            .into_iter()
+            .filter_map(|(on, flag)| on.then_some(flag))
+            .collect();
+        return crate::draw_state::matched(&draw, &flags)
             .map(|i| draw.condition_models[i].model.clone())
             .filter(|m| !m.is_empty());
     }
@@ -192,7 +201,7 @@ mod tests {
             .filter(|o| {
                 things
                     .get(&o.name)
-                    .is_some_and(|t| super::model_name(t, false, true).is_some())
+                    .is_some_and(|t| super::model_name(t, false, false, true).is_some())
             })
             .count();
         assert_eq!(
