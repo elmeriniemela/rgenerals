@@ -257,11 +257,17 @@ impl Playback {
         self.credit = 0;
         self.tick();
     }
-    pub fn advance(&mut self, elapsed: Duration) {
+    /// `time_multiplier` is the view's `m_timeMultiplier`: above 1 the original runs
+    /// the logic unlimited and draws one frame in that many at most 33 a second, so
+    /// that many logic frames pass a drawn frame.
+    pub fn advance(&mut self, elapsed: Duration, time_multiplier: i32) {
         if self.paused || self.finished() {
             return;
         }
-        let (numerator, denominator) = SPEEDS[self.speed];
+        let (mut numerator, denominator) = SPEEDS[self.speed];
+        if time_multiplier > 1 {
+            numerator *= time_multiplier as u32;
+        }
         // SET_FPS_LIMIT replaces the lobby's limit; 0 restores it.
         let script = (self.world.core().script_engine())
             .and_then(|e| e.presentation.fps_limit)
@@ -743,7 +749,7 @@ pub(crate) mod tests {
         };
         assert!(player.world.range_queries().unwrap().is_empty());
         draw(&player);
-        player.advance(Duration::from_secs(1));
+        player.advance(Duration::from_secs(1), 1);
         assert_eq!(player.world.tick(), 0);
         player.single_step();
         assert_eq!(player.world.range_queries().unwrap().len(), 1);
@@ -765,14 +771,14 @@ pub(crate) mod tests {
             expected.push(headless.checksum());
         }
         player.toggle_pause();
-        player.advance(Duration::from_secs(10));
+        player.advance(Duration::from_secs(10), 1);
         assert_eq!(player.world.tick(), 0);
         player.single_step();
         assert_eq!(player.world.checksum(), expected[0]);
         player.toggle_pause();
         let mut frame = 0;
         while !player.finished() {
-            player.advance(Duration::from_millis([7, 33, 250, 2, 48][frame % 5]));
+            player.advance(Duration::from_millis([7, 33, 250, 2, 48][frame % 5]), 1);
             player.faster();
             if frame % 3 == 0 {
                 player.slower();
@@ -816,7 +822,7 @@ pub(crate) mod tests {
         let hit = shot.iter().find(|a| a.id == event.target).unwrap();
         assert!(hit.hit_flash);
         assert_eq!(hit.health, event.health);
-        player.advance(Duration::from_secs(10)); // single-step paused the host
+        player.advance(Duration::from_secs(10), 1); // single-step paused the host
         assert_eq!(crate::presentation::actors(&player), shot);
         while !player.finished() {
             player.single_step();

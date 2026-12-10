@@ -1043,8 +1043,9 @@ The stock maps' other script calls:
     jitters per axis; the original's clamp discards its result. The angles turn the
     camera after its look-at, so picking and culling follow them.
 
-  Source-derived synthetic evidence: `script_camera::tests`, `cinematic::tests`
-  (letterbox, black-and-white, motion blur and shakers),
+  Source-derived synthetic evidence: `script_camera::tests` (time multipliers,
+  selection retargeting and default view included), `cinematic::tests`
+  (letterbox, black-and-white, motion blur, pan blur and shakers),
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
   `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
   Synthetic script/save integration:
@@ -1059,11 +1060,30 @@ The stock maps' other script calls:
   Lock lifetime, tether thresholds, surface-dependent heading and paused update
   order have source-derived synthetic checks in `script_camera::tests`; the map
   inventory includes both lock modes and both stop actions.
-  Camera defaults/slaving/selection retargeting, freeze-time and
-  visual speed, the waypoint-arrival condition, CAMERA_MOTION_BLUR_FOLLOW's pan, the red/green and cross-fade view filters, drawing a camera-locked object
+  - **CAMERA_SET_DEFAULT** (`setDefaultView`) makes the maximum height above the
+    ground MaxCameraHeight times its third parameter (at least MinCameraHeight);
+    the pitch is never read and the angle is commented out. CAMERA_MOVE_HOME and
+    CAMERA_SET_AUDIBLE_DISTANCE are empty in the original.
+  - **SET_VISUAL_SPEED_MULTIPLIER** sets the view's time multiplier; above 1 the
+    original runs the logic unlimited and draws one frame in that many, so the
+    viewer runs that many logic frames a drawn frame.
+    **CAMERA_MOD_SET_FINAL_SPEED_MULTIPLIER** eases a rotation's multiplier from
+    its start to the value, blends a path's points toward it by distance (each
+    path step takes the blend at its place), or sets it with nothing moving.
+  - **MOVE_CAMERA_TO_SELECTION** (`cameraModFinalMoveTo`) moves a path's later
+    points by the offset from its end to the selected drawables' mean (not
+    during a rotation; lengths and angles stay as set up).
+  - **CAMERA_MOTION_BLUR_FOLLOW** (FM_VIEW_MB_PAN_ALPHA plus a pan factor, under
+    1 meaning 30) sets the blur's copies each drawn logic frame from the view's
+    screen scroll since the previous look-at (`calcDeltaScroll`): 200 times its
+    length times the factor over 30, between half the factor and the factor,
+    stretched about the top center; END_FOLLOW then blurs toward the last scroll.
+  Camera slaving to an animated bone (CAMERA_ENABLE/DISABLE_SLAVE_MODE), the
+  red/green and cross-fade view filters, drawing a camera-locked object
   unfiltered over the black-and-white view, the real-zoom projection branch,
   DisableCameraMovement and client camera save/resume (letterbox and filter
-  included) or cross-map lifetime remain unported.
+  included) or cross-map lifetime remain unported. The path's waypoint-arrival
+  flag (`isCameraMovementAtWaypointAlongPath`) has no script condition.
 - **TEAM_PANIC** is TEAM_WANDER with SET_PANIC and AI_PANIC
   ([MOVEMENT](MOVEMENT.md#civilian-repulsors)).
 - **PLAYER_SET_RANKLEVELLIMIT** sets GameLogic's rank level limit (at least 1;

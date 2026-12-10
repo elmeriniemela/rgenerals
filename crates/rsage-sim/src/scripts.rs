@@ -2061,7 +2061,12 @@ impl CameraMotion {
             | CameraRequest::LetterBox { .. }
             | CameraRequest::BlackWhite { .. }
             | CameraRequest::Shaker { .. }
-            | CameraRequest::ScreenShake { .. } => {}
+            | CameraRequest::ScreenShake { .. }
+            | CameraRequest::MotionBlurFollow { .. }
+            | CameraRequest::Default { .. }
+            | CameraRequest::TimeMultiplier { .. }
+            | CameraRequest::FinalTimeMultiplier { .. }
+            | CameraRequest::FinalMoveToSelection => {}
         }
     }
     /// One update of the view (`W3DView::update`): a lock (while its object exists)
@@ -2294,6 +2299,29 @@ pub enum CameraRequest {
     },
     /// CAMERA_MOTION_BLUR_END_FOLLOW: FM_VIEW_MB_END_PAN_ALPHA.
     MotionBlurEndFollow,
+    /// CAMERA_MOTION_BLUR_FOLLOW: FM_VIEW_MB_PAN_ALPHA plus the pan factor (under 1
+    /// is DEFAULT_PAN_FACTOR).
+    MotionBlurFollow {
+        factor: i32,
+    },
+    /// CAMERA_SET_DEFAULT (`setDefaultView`): the maximum height above the ground
+    /// becomes MaxCameraHeight times `max_height` (at least the minimum). Its pitch
+    /// (`m_defaultPitchAngle`) is never read and its angle is commented out.
+    Default {
+        max_height: f32,
+    },
+    /// SET_VISUAL_SPEED_MULTIPLIER (`setTimeMultiplier`): the client draws one frame
+    /// in this many and stops limiting the frame rate.
+    TimeMultiplier {
+        value: i32,
+    },
+    /// CAMERA_MOD_SET_FINAL_SPEED_MULTIPLIER (`cameraModFinalTimeMultiplier`).
+    FinalTimeMultiplier {
+        value: i32,
+    },
+    /// MOVE_CAMERA_TO_SELECTION (`doModCameraMoveToSelection`): the client's
+    /// selected drawables' mean position becomes the path's end.
+    FinalMoveToSelection,
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

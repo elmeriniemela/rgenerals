@@ -1599,7 +1599,8 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
-                self.player.advance(elapsed);
+                let multiplier = self.script_camera.time_multiplier.0;
+                self.player.advance(elapsed, multiplier);
                 self.transition_credit = (self.transition_credit + elapsed.as_secs_f32()).min(0.25);
                 while self.transition_credit >= 1.0 / 30.0 {
                     self.transition_credit -= 1.0 / 30.0;
@@ -1711,6 +1712,17 @@ impl ApplicationHandler for App<'_> {
                     0.8
                 };
                 self.script_camera.clock_ms = cinematic::now_ms();
+                // doModCameraMoveToSelection's mean of the selected drawables.
+                let core = self.player.world.core();
+                let positions: Vec<[f32; 3]> = input::selection(&self.player)
+                    .iter()
+                    .filter_map(|&id| core.object(id).map(|o| o.position))
+                    .collect();
+                self.script_camera.selection_center = (!positions.is_empty()).then(|| {
+                    let n = positions.len() as f32;
+                    let sum = |k: usize| positions.iter().map(|p| p[k]).sum::<f32>() / n;
+                    [sum(0), sum(1)]
+                });
                 let scripted = script_camera::frame(
                     &mut self.script_camera,
                     self.player.world.core(),

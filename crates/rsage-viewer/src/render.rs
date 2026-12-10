@@ -824,19 +824,21 @@ impl Renderer {
                 let rows = camera.view_rows();
                 let mut quad = Canvas::default();
                 let mut draws: Vec<(&wgpu::RenderPipeline, std::ops::Range<u32>)> = vec![];
-                let mut add = |pipeline, scale: f32, color| {
-                    let at = |v: f32| (v - 0.5) * scale + 0.5;
+                let mut add = |pipeline, [su, sv]: [f32; 2], [cu, cv]: [f32; 2], color| {
+                    let u = |v: f32| (v - cu) * su + cu;
+                    let v = |x: f32| (x - cv) * sv + cv;
                     let start = quad.vertices.len() as u32;
-                    let uv = [at(0.0), at(0.0), at(1.0), at(rows / HEIGHT)];
+                    let uv = [u(0.0), v(0.0), u(1.0), v(rows / HEIGHT)];
                     quad.quad([0.0, 0.0, WIDTH, rows], uv, color, false);
                     draws.push((pipeline, start..quad.vertices.len() as u32));
                 };
+                const CENTER: [f32; 2] = [0.5, 0.5];
                 match filter {
                     // ScreenDefaultFilter::postRender: the texture drawn opaque.
-                    None => add(&self.blur[0], 1.0, [1.0; 4]),
+                    None => add(&self.blur[0], [1.0; 2], CENTER, [1.0; 4]),
                     // FM_VIEW_BW_BLACK_AND_WHITE multiplies by white.
                     Some(ViewFilter::BlackWhite(value)) => {
-                        add(&self.monochrome, 1.0, [1.0, 1.0, 1.0, value]);
+                        add(&self.monochrome, [1.0; 2], CENTER, [1.0, 1.0, 1.0, value]);
                     }
                     Some(ViewFilter::MotionBlur {
                         count,
@@ -846,15 +848,22 @@ impl Renderer {
                     }) => {
                         // The image zooms by sqrt(1 - count / 60 * 0.9); up to 30 copies
                         // each zoom further (0.99, saturated 0.98) at alpha 0x15
-                        // (saturated 0x09, more past 30 and at the peak). A pan without
-                        // a prior scroll has no direction, so it draws the image alone.
-                        let mut scale = if pan {
+                        // (saturated 0x09, more past 30 and at the peak). A pan draws
+                        // the image unzoomed and stretches its copies about the pan's
+                        // center (u by 0.006 more); one without a prior scroll has no
+                        // direction, so it draws the image alone.
+                        let center = pan.unwrap_or(CENTER);
+                        let mut scale = if pan.is_some() {
                             1.0
                         } else {
                             (1.0 - count as f32 / 60.0 * 0.9).sqrt()
                         };
-                        add(&self.blur[0], scale, [1.0; 4]);
-                        let limit = if pan { 0 } else { count.clamp(0, 30) };
+                        let mut stretch = scale;
+                        add(&self.blur[0], [stretch, scale], center, [1.0; 4]);
+                        let limit = match pan {
+                            Some(c) if !c[0].is_finite() || !c[1].is_finite() => 0,
+                            _ => count.clamp(0, 30),
+                        };
                         let mut alpha = if additive { 0x09 } else { 0x15 };
                         if additive && count > limit {
                             alpha += (count - limit) / 5;
@@ -863,9 +872,13 @@ impl Renderer {
                             alpha += 60;
                         }
                         let copies = &self.blur[if additive { 2 } else { 1 }];
+                        let factor = if additive { 0.98 } else { 0.99 };
+                        let extra = if pan.is_some() { 0.006 } else { 0.0 };
                         for _ in 0..limit {
-                            scale *= if additive { 0.98 } else { 0.99 };
-                            add(copies, scale, [1.0, 1.0, 1.0, alpha as f32 / 255.0]);
+                            scale *= factor;
+                            stretch *= factor + extra;
+                            let color = [1.0, 1.0, 1.0, alpha as f32 / 255.0];
+                            add(copies, [stretch, scale], center, color);
                         }
                     }
                 }

@@ -5,7 +5,8 @@
 //! view's black-and-white filter, which `ScreenBWFilter::set` fades a drawn frame at a
 //! time over the action's frames and switches off once faded out. The motion blur
 //! actions (`doCameraMotionBlur`, `doCameraMotionBlurJump`) replace it with
-//! ScreenMotionBlurFilter's zoom blur, and CAMERA_ADD_SHAKER_AT adds a C3 camera
+//! ScreenMotionBlurFilter's zoom blur (CAMERA_MOTION_BLUR_FOLLOW and _END_FOLLOW: its pan
+//! blur), and CAMERA_ADD_SHAKER_AT adds a C3 camera
 //! shaker (`CameraShakeSystemClass`).
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 
@@ -33,6 +34,8 @@ pub struct Bars {
 /// `ScreenMotionBlurFilter`'s MAX_COUNT and COUNT_STEP.
 const BLUR_MAX_COUNT: i32 = 60;
 const BLUR_COUNT_STEP: i32 = 5;
+/// `ScreenMotionBlurFilter`'s DEFAULT_PAN_FACTOR.
+const DEFAULT_PAN_FACTOR: i32 = 30;
 
 /// The tactical view's filter slot (`m_viewFilter`): one filter at a time.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -52,12 +55,13 @@ pub enum ViewFilter {
     BlackWhite(f32),
     /// `ScreenMotionBlurFilter::postRender`: `skip` reuses the last rendered scene,
     /// `count` (`m_maxCount`) zooms the image and its trailing copies, and `additive`
-    /// saturates them; `pan` draws the image unzoomed.
+    /// saturates them; a pan draws the image unzoomed and its copies about the pan's
+    /// texture-space center.
     MotionBlur {
         skip: bool,
         count: i32,
         additive: bool,
-        pan: bool,
+        pan: Option<[f32; 2]>,
     },
 }
 
@@ -67,6 +71,11 @@ struct Blur {
     additive: bool,
     zoom_to: bool,
     pan: bool,
+    /// FM_VIEW_MB_PAN_ALPHA (rather than FM_VIEW_MB_END_PAN_ALPHA) and `m_panFactor`.
+    follow: bool,
+    pan_factor: i32,
+    /// `m_priorDelta`: the last followed pan's screen scroll.
+    prior_delta: [f32; 2],
     count: i32,
     decrement: bool,
     skip_render: bool,
@@ -153,6 +162,9 @@ impl Cinematic {
             additive: saturate,
             zoom_to: jump.is_some(),
             pan: false,
+            follow: false,
+            pan_factor: self.blur.pan_factor,
+            prior_delta: self.blur.prior_delta,
             count: if out { BLUR_MAX_COUNT } else { 0 },
             decrement: out,
             skip_render: false,
@@ -167,9 +179,30 @@ impl Cinematic {
         self.blur.additive = false;
         self.blur.zoom_to = false;
         self.blur.pan = true;
+        self.blur.follow = false;
         self.blur.decrement = false;
         self.blur.skip_render = false;
         self.blur.drawn = None;
+    }
+    /// CAMERA_MOTION_BLUR_FOLLOW: FM_VIEW_MB_PAN_ALPHA plus `factor` (under 1 is
+    /// DEFAULT_PAN_FACTOR); `setup` restarts the count, which each drawn frame sets
+    /// from the view's scroll.
+    pub fn motion_blur_follow(&mut self, factor: i32) {
+        self.slot = Slot::MotionBlur;
+        let b = &mut self.blur;
+        b.additive = false;
+        b.zoom_to = false;
+        b.pan = true;
+        b.follow = true;
+        b.pan_factor = if factor < 1 {
+            DEFAULT_PAN_FACTOR
+        } else {
+            factor
+        };
+        b.count = 0;
+        b.decrement = false;
+        b.skip_render = false;
+        b.drawn = None;
     }
     /// One client frame of the black-and-white fade (`ScreenBWFilter::set`): the
     /// blend, None once off. A finished fade-out clears the view filter that frame.
@@ -201,8 +234,12 @@ impl Cinematic {
     /// `lookAt`. Motion blur steps its count once per logic frame: up to MAX_COUNT
     /// (jumping there, or ending without a jump), then down below 1; every frame
     /// between ends skips the next scene render. Redraws within a logic frame
-    /// repeat its step over the kept scene.
-    pub fn draw(&mut self, tick: u32) -> (Option<ViewFilter>, Option<[f32; 3]>) {
+    /// repeat its step over the kept scene. A followed pan sets the count from the
+    /// view's scroll since the last update in screen units (`calcDeltaScroll`):
+    /// 200 times its length times the pan factor over 30, between half the factor
+    /// and the factor; the end of a pan blurs toward the last scroll, one copy
+    /// fewer a frame until under 2.
+    pub fn draw(&mut self, tick: u32, scroll: [f32; 2]) -> (Option<ViewFilter>, Option<[f32; 3]>) {
         match self.slot {
             Slot::None => (None, None),
             Slot::BlackWhite => (Some(ViewFilter::BlackWhite(self.fade_value)), None),
@@ -219,7 +256,8 @@ impl Cinematic {
                 )) = b.drawn
                     && frame == tick
                 {
-                    let skip = true;
+                    // A pan never skips the scene render.
+                    let skip = pan.is_none();
                     return (
                         Some(ViewFilter::MotionBlur {
                             skip,
@@ -233,8 +271,26 @@ impl Cinematic {
                 let skip = b.skip_render;
                 let mut go_on = true;
                 let mut look = None;
+                let mut center = None;
                 b.skip_render = false;
-                if b.pan {
+                if b.pan && b.follow {
+                    let len = scroll[0].hypot(scroll[1]);
+                    let factor = b.pan_factor;
+                    b.count = (len * 200.0 * factor as f32 / DEFAULT_PAN_FACTOR as f32) as i32;
+                    if b.count < factor / 2 {
+                        b.count = factor / 2;
+                    }
+                    if b.count > factor {
+                        b.count = factor;
+                    }
+                    b.decrement = false;
+                    b.prior_delta = scroll;
+                    center = Some([0.5, 0.0]);
+                } else if b.pan {
+                    let [dx, dy] = b.prior_delta;
+                    let len = dx.hypot(dy);
+                    center = Some([0.5 + 0.5 * (dx / len), 0.5 - 0.5 * (dy / len)]);
+                    b.decrement = false;
                     b.count -= 1;
                     go_on = b.count >= 2;
                 } else if b.decrement {
@@ -261,7 +317,7 @@ impl Cinematic {
                     skip,
                     count: b.count,
                     additive: b.additive,
-                    pan: b.pan,
+                    pan: center,
                 };
                 b.drawn = Some((tick, filter));
                 if !go_on {
@@ -441,26 +497,26 @@ mod tests {
     fn motion_blur_jump_zooms_in_jumps_and_zooms_out() {
         let mut c = Cinematic::default();
         c.motion_blur(true, false, Some([10.0, 20.0, 0.0]));
-        assert_eq!(blur(c.draw(1).0), (false, 5));
+        assert_eq!(blur(c.draw(1, [0.0; 2]).0), (false, 5));
         // A second draw in the same logic frame holds the count.
-        assert_eq!(blur(c.draw(1).0), (true, 5));
+        assert_eq!(blur(c.draw(1, [0.0; 2]).0), (true, 5));
         let mut tick = 2;
         let mut look = None;
         while look.is_none() {
-            let (filter, at) = c.draw(tick);
+            let (filter, at) = c.draw(tick, [0.0; 2]);
             assert!(blur(filter).0, "frozen between the ends");
             look = at;
             tick += 1;
         }
         assert_eq!((tick, look), (13, Some([10.0, 20.0, 0.0])));
         // The peak leaves the next scene to render, then freezes it again.
-        assert_eq!(blur(c.draw(tick).0), (false, 55));
+        assert_eq!(blur(c.draw(tick, [0.0; 2]).0), (false, 55));
         for t in tick + 1..tick + 11 {
-            assert!(blur(c.draw(t).0).0);
+            assert!(blur(c.draw(t, [0.0; 2]).0).0);
         }
-        let (last, at) = c.draw(tick + 11);
+        let (last, at) = c.draw(tick + 11, [0.0; 2]);
         assert_eq!((blur(last), at), ((true, 0), None));
-        assert_eq!(c.draw(tick + 12), (None, None));
+        assert_eq!(c.draw(tick + 12, [0.0; 2]), (None, None));
     }
 
     /// Source-derived: zoom-in alone ends at the peak without a jump; zoom-out
@@ -474,30 +530,62 @@ mod tests {
         c.motion_blur(true, true, None);
         c.black_white(false, 10);
         for tick in 1..12 {
-            assert_eq!(blur(c.draw(tick).0).1, tick as i32 * 5);
+            assert_eq!(blur(c.draw(tick, [0.0; 2]).0).1, tick as i32 * 5);
         }
         assert_eq!(
-            c.draw(12),
+            c.draw(12, [0.0; 2]),
             (
                 Some(ViewFilter::MotionBlur {
                     skip: true,
                     count: 60,
                     additive: true,
-                    pan: false,
+                    pan: None,
                 }),
                 None
             )
         );
-        assert_eq!(c.draw(13), (None, None));
+        assert_eq!(c.draw(13, [0.0; 2]), (None, None));
         c.motion_blur(false, false, None);
-        assert_eq!(blur(c.draw(14).0), (false, 55));
+        assert_eq!(blur(c.draw(14, [0.0; 2]).0), (false, 55));
         c.motion_blur_end_follow();
-        assert_eq!(blur(c.draw(14).0), (false, 54));
+        assert_eq!(blur(c.draw(14, [0.0; 2]).0), (false, 54));
         for count in (2..54).rev() {
-            assert_eq!(blur(c.draw(68 - count as u32).0).1, count);
+            assert_eq!(blur(c.draw(68 - count as u32, [0.0; 2]).0).1, count);
         }
-        assert_eq!(blur(c.draw(67).0).1, 1);
-        assert_eq!(c.draw(68), (None, None));
+        assert_eq!(blur(c.draw(67, [0.0; 2]).0).1, 1);
+        assert_eq!(c.draw(68, [0.0; 2]), (None, None));
+    }
+
+    /// Source-derived FM_VIEW_MB_PAN_ALPHA and FM_VIEW_MB_END_PAN_ALPHA: a followed
+    /// pan's count follows the scroll between half the factor and the factor about
+    /// the top center; ending it blurs toward the last scroll one copy fewer a frame.
+    #[test]
+    fn motion_blur_follow_tracks_the_scroll_and_ends_toward_it() {
+        let mut c = Cinematic::default();
+        c.motion_blur_follow(0);
+        let pan = |filter: Option<ViewFilter>| match filter {
+            Some(ViewFilter::MotionBlur {
+                skip: false,
+                count,
+                additive: false,
+                pan: Some(center),
+            }) => (count, center),
+            other => panic!("{other:?}"),
+        };
+        // No scroll: half of DEFAULT_PAN_FACTOR.
+        assert_eq!(pan(c.draw(1, [0.0; 2]).0), (15, [0.5, 0.0]));
+        // 0.125 * 200 * 30 / 30 = 25.
+        assert_eq!(pan(c.draw(2, [0.0, 0.125]).0), (25, [0.5, 0.0]));
+        assert_eq!(pan(c.draw(3, [0.6, 0.8]).0).0, 30);
+        c.motion_blur_follow(8);
+        assert_eq!(pan(c.draw(4, [0.5, 0.0]).0).0, 8);
+        c.motion_blur_end_follow();
+        assert_eq!(pan(c.draw(5, [0.0; 2]).0), (7, [1.0, 0.5]));
+        for (tick, count) in (6..11).zip((2..7).rev()) {
+            assert_eq!(pan(c.draw(tick, [0.0; 2]).0).0, count);
+        }
+        assert_eq!(pan(c.draw(11, [0.0; 2]).0).0, 1);
+        assert_eq!(c.draw(12, [0.0; 2]), (None, None));
     }
 
     /// Source-derived CameraShakeSystemClass: a shaker reaches a camera within its

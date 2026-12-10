@@ -90,6 +90,8 @@ pub struct Camera {
     offset_z: f32,
     camera_height: f32,
     pub control: CameraControl,
+    /// `m_maxHeightAboveGround` once `setDefaultView` scaled it (else MaxCameraHeight).
+    max_height: Option<f32>,
     /// `InGameUI::isScrolling` and the last scroll's length (`m_scrollAmount`).
     pub scrolling: bool,
     scroll_amount: f32,
@@ -148,6 +150,7 @@ impl Camera {
             offset_z: target[1] + camera_height,
             camera_height,
             control: CameraControl::default(),
+            max_height: None,
             scrolling: false,
             scroll_amount: 0.0,
             terrain: None,
@@ -238,7 +241,7 @@ impl Camera {
         }
         let desired = (under + self.height) / self.offset_z;
         let speed = 1.0 - (1.0 - self.control.adjust_speed.clamp(0.0, 1.0f32)).powf(frames);
-        let [min, max] = self.control.heights;
+        let (min, max) = (self.control.heights[0], self.max_height());
         let adjust = !scripted
             && (!self.scrolling
                 || self.scroll_amount < SCROLL_AMOUNT_CUTOFF
@@ -312,11 +315,21 @@ impl Camera {
     }
     /// `cameraModFinalZoom` and `resetCamera` use MaxCameraHeight at the destination.
     pub(crate) fn script_default_zoom(&self, at: [f32; 2]) -> f32 {
-        (self.height_around(at[0], at[1]) + self.control.heights[1]) / self.offset_z
+        (self.height_around(at[0], at[1]) + self.max_height()) / self.offset_z
+    }
+    /// `m_maxHeightAboveGround`.
+    fn max_height(&self) -> f32 {
+        self.max_height.unwrap_or(self.control.heights[1])
+    }
+    /// `W3DView::setDefaultView`: MaxCameraHeight times `scale`, at least the minimum.
+    pub(crate) fn set_default_view(&mut self, scale: f32) {
+        let [min, max] = self.control.heights;
+        let max = max * scale;
+        self.max_height = Some(if min > max { min } else { max });
     }
     /// `W3DView::setHeightAboveGround` within Min and MaxCameraHeight (`m_zoomLimited`).
     pub fn set_height_above_ground(&mut self, height: f32) {
-        let [min, max] = self.control.heights;
+        let (min, max) = (self.control.heights[0], self.max_height());
         self.height = if self.zoom_limited {
             height.clamp(min, max.max(min))
         } else {
@@ -372,7 +385,7 @@ impl Camera {
     /// `setZoomToDefault`: MaxCameraHeight above the highest terrain around.
     pub fn zoom_to_default(&mut self) {
         let [x, y] = self.look_at();
-        let max = self.control.heights[1];
+        let max = self.max_height();
         self.zoom = (self.height_around(x, y) + max) / self.offset_z;
         self.height = max;
         self.constrain();

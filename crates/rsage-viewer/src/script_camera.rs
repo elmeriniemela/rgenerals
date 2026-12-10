@@ -93,6 +93,8 @@ pub struct Path {
     total: f32,
     shutter: i32,
     shutter_left: i32,
+    /// `m_mcwpInfo.timeMultiplier`: each point's time multiplier.
+    multipliers: Vec<i32>,
 }
 impl Path {
     /// `moveCameraTo(destination, ms, shutter, orient = true, ease in, ease out)` from
@@ -144,6 +146,7 @@ impl Path {
             total: 0.0,
             shutter,
             shutter_left: shutter,
+            multipliers: vec![1; count + 2],
         };
         path.setup(angle);
         path
@@ -268,6 +271,32 @@ impl Path {
             }
         }
     }
+    /// `setupWaypointPath`'s time multipliers: the view's current one at every point.
+    fn set_multiplier(&mut self, multiplier: i32) {
+        self.multipliers.fill(multiplier);
+    }
+    /// `cameraModFinalTimeMultiplier` on a path: each later point blends toward
+    /// `value` by its distance along the path.
+    fn final_multiplier(&mut self, value: i32) {
+        let mut distance = 0.0;
+        for i in 0..self.count {
+            distance += self.lengths[i];
+            let factor2 = distance / self.total;
+            let factor1 = 1.0 - factor2;
+            let blended = self.multipliers[i + 1] as f32 * factor1 + value as f32 * factor2;
+            self.multipliers[i + 1] = (0.5 + blended).floor() as i32;
+        }
+    }
+    /// `cameraModFinalMoveTo`: the path's points after the first move by the offset
+    /// from its end to `at` (lengths and angles stay as set up).
+    fn final_move_to(&mut self, at: [f32; 2]) {
+        let end = self.waypoints[self.count];
+        let delta = [at[0] - end[0], at[1] - end[1]];
+        for point in &mut self.waypoints[2..=self.count] {
+            point[0] += delta[0];
+            point[1] += delta[1];
+        }
+    }
     /// Whether a one-millisecond move happens at once (`moveAlongWaypointPath(1)`).
     pub fn instant(&self) -> bool {
         self.total_ms == 1.0
@@ -283,6 +312,7 @@ impl Path {
                     at: self.waypoints[n],
                     angle: self.angles[n],
                     ground: self.ground[n],
+                    multiplier: None,
                 }),
                 true,
             );
@@ -344,6 +374,11 @@ impl Path {
                 at: result,
                 angle: new_angle,
                 ground: self.ground[s] * factor1 + self.ground[s + 1] * factor2,
+                multiplier: Some(
+                    (0.5 + self.multipliers[s] as f32 * factor1
+                        + self.multipliers[s + 1] as f32 * factor2)
+                        .floor() as i32,
+                ),
             }),
             false,
         )
@@ -355,6 +390,8 @@ pub struct Pose {
     at: [f32; 2],
     angle: f32,
     ground: f32,
+    /// The view's new time multiplier, if it changes.
+    multiplier: Option<i32>,
 }
 
 /// Zoom/pitch/rotation use integer frame counts, unlike waypoint movement's ms.
@@ -398,11 +435,28 @@ struct Rotation {
     object: Option<u32>,
     last_position: [f32; 2],
     hold: i32,
+    /// `m_rcInfo.startTimeMultiplier` and `endTimeMultiplier`.
+    multipliers: [i32; 2],
+}
+impl Rotation {
+    /// `m_timeMultiplier` at `factor` of the turn.
+    fn multiplier(&self, factor: f32) -> i32 {
+        let [start, end] = self.multipliers;
+        start + (0.5 + (end - start) as f32 * factor).floor() as i32
+    }
 }
 #[derive(Debug)]
 struct Lock {
     object: u32,
     tether: Option<f32>,
+}
+/// W3DView's `m_timeMultiplier`, 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimeMultiplier(pub i32);
+impl Default for TimeMultiplier {
+    fn default() -> Self {
+        Self(1)
+    }
 }
 /// Client-only W3DView state. Locks update before zoom, pitch, then rotation OR path.
 #[derive(Debug, Default)]
@@ -424,6 +478,13 @@ pub struct State {
     pub shakers: crate::cinematic::Shakers,
     /// SCREEN_SHAKE's CameraShakeType requests for `W3DView::shake` at the view.
     pub screen_shakes: Vec<usize>,
+    /// `m_timeMultiplier`: above 1 the client draws one frame in this many and runs
+    /// the logic unlimited (W3DDisplay::draw, GameEngine::update).
+    pub time_multiplier: TimeMultiplier,
+    /// `m_previousLookAtPosition`, for the pan blur's scroll.
+    previous_look_at: [f32; 2],
+    /// The mean position of the client's selected drawables, set before `frame`.
+    pub selection_center: Option<[f32; 2]>,
 }
 impl State {
     fn active(&self) -> bool {
@@ -450,8 +511,9 @@ impl State {
             ease_in,
             ease_out,
         );
+        path.set_multiplier(self.time_multiplier.0);
         if path.instant() {
-            apply(&mut path, 1.0, camera);
+            apply(&mut path, 1.0, camera, &mut self.time_multiplier);
         }
         self.path = Some(path);
         self.rotation = None;
@@ -533,6 +595,9 @@ impl State {
                     shutter,
                     [ease_in, ease_out],
                 );
+                if let Some(path) = &mut self.path {
+                    path.set_multiplier(self.time_multiplier.0);
+                }
                 self.rotation = None;
             }
             CameraRequest::LookToward { at } | CameraRequest::FinalLookToward { at } => {
@@ -540,7 +605,7 @@ impl State {
                     let final_only = matches!(request, CameraRequest::FinalLookToward { .. });
                     path.look_toward([at[0], at[1]], final_only);
                     if !final_only && path.instant() {
-                        apply(path, 1.0, camera);
+                        apply(path, 1.0, camera, &mut self.time_multiplier);
                     }
                 }
             }
@@ -598,6 +663,7 @@ impl State {
                     object: None,
                     last_position: [0.0; 2],
                     hold: 0,
+                    multipliers: [self.time_multiplier.0; 2],
                 });
                 self.path = None;
             }
@@ -627,6 +693,7 @@ impl State {
                     object: None,
                     last_position: [0.0; 2],
                     hold: 0,
+                    multipliers: [self.time_multiplier.0; 2],
                 });
                 self.path = None;
             }
@@ -652,6 +719,7 @@ impl State {
                     object: Some(object),
                     last_position: pos,
                     hold: (hold.trunc().max(0.0) / FRAME_MS).floor() as i32,
+                    multipliers: [self.time_multiplier.0; 2],
                 });
                 self.path = None;
             }
@@ -736,12 +804,34 @@ impl State {
                 jump,
             } => self.cinematic.motion_blur(zoom_in, saturate, jump),
             CameraRequest::MotionBlurEndFollow => self.cinematic.motion_blur_end_follow(),
+            CameraRequest::MotionBlurFollow { factor } => self.cinematic.motion_blur_follow(factor),
+            CameraRequest::Default { max_height } => camera.set_default_view(max_height),
+            CameraRequest::TimeMultiplier { value } => self.time_multiplier.0 = value,
+            // The zoom and pitch end multipliers are never read.
+            CameraRequest::FinalTimeMultiplier { value } => {
+                if let Some(r) = &mut self.rotation {
+                    r.multipliers[1] = value;
+                } else if let Some(p) = &mut self.path {
+                    p.final_multiplier(value);
+                } else {
+                    self.time_multiplier.0 = value;
+                }
+            }
+            // A rotation about a point keeps its place.
+            CameraRequest::FinalMoveToSelection => {
+                if let (None, Some(path), Some(at)) =
+                    (&self.rotation, &mut self.path, self.selection_center)
+                {
+                    path.final_move_to(at);
+                }
+            }
         }
     }
     fn update_lock(
         &mut self,
         core: &rsage_sim::objects::World,
         camera: &mut crate::terrain::Camera,
+        running: bool,
     ) {
         let Some(lock) = &self.lock else {
             self.follow_factor = 0.0;
@@ -756,6 +846,10 @@ impl State {
         };
         self.follow_factor = (self.follow_factor + 0.05).min(1.0);
         let at = camera.look_at();
+        // Paused or script-frozen time keeps the previous position.
+        if running && !core.script_engine().is_some_and(|e| e.freeze_by_script) {
+            self.previous_look_at = at;
+        }
         let [x, y, z] = object.position;
         let (dx, dy) = (x - at[0], y - at[1]);
         let ratio = if let Some(play) = lock.tether {
@@ -789,7 +883,7 @@ impl State {
         self.snap_immediate = false;
     }
     fn step(&mut self, core: &rsage_sim::objects::World, camera: &mut crate::terrain::Camera) {
-        self.update_lock(core, camera);
+        self.update_lock(core, camera, true);
         if let Some(z) = &mut self.zoom {
             let (v, done) = z.step();
             camera.script_zoom(v);
@@ -804,6 +898,9 @@ impl State {
                 self.pitch = None;
             }
         }
+        if self.rotation.is_some() || self.path.is_some() {
+            self.previous_look_at = camera.look_at();
+        }
         if let Some(r) = &mut self.rotation {
             let (value, done) = r.tween.step();
             if r.track {
@@ -815,26 +912,32 @@ impl State {
                 if dx.hypot(dy) >= 0.1 {
                     let angle = heading(dx, dy).unwrap();
                     let value = if r.tween.frame <= r.tween.frames {
-                        norm(
-                            camera.angle()
-                                + norm(angle - camera.angle())
-                                    * r.tween
-                                        .ease
-                                        .at(r.tween.frame as f32 / r.tween.frames as f32),
-                        )
+                        let factor = r
+                            .tween
+                            .ease
+                            .at(r.tween.frame as f32 / r.tween.frames as f32);
+                        self.time_multiplier.0 = r.multiplier(factor);
+                        norm(camera.angle() + norm(angle - camera.angle()) * factor)
                     } else {
                         angle
                     };
                     camera.script_angle(value);
                 }
             } else {
+                if r.tween.frame <= r.tween.frames {
+                    let factor = r
+                        .tween
+                        .ease
+                        .at(r.tween.frame as f32 / r.tween.frames as f32);
+                    self.time_multiplier.0 = r.multiplier(factor);
+                }
                 camera.script_angle(if done { value } else { norm(value) });
             }
             if r.tween.frame >= r.tween.frames + r.hold {
                 self.rotation = None;
             }
         } else if let Some(path) = &mut self.path
-            && apply(path, FRAME_MS, camera)
+            && apply(path, FRAME_MS, camera, &mut self.time_multiplier)
         {
             self.path = None;
         }
@@ -876,7 +979,7 @@ pub fn frame(
         }
     }
     if first == now {
-        state.update_lock(core, camera);
+        state.update_lock(core, camera, false);
     }
     state.tick = now;
     scripted || state.active()
@@ -888,7 +991,8 @@ pub fn view_filter(
     tick: u32,
     camera: &mut crate::terrain::Camera,
 ) -> Option<crate::cinematic::ViewFilter> {
-    let (filter, look) = state.cinematic.draw(tick);
+    let scroll = delta_scroll(state.previous_look_at, camera);
+    let (filter, look) = state.cinematic.draw(tick, scroll);
     if let Some(at) = look {
         state.path = None;
         state.rotation = None;
@@ -896,10 +1000,34 @@ pub fn view_filter(
     }
     filter
 }
-fn apply(path: &mut Path, ms: f32, camera: &mut crate::terrain::Camera) -> bool {
+/// `calcDeltaScroll`: the screen movement (in normalized device units) from the
+/// previous look-at point to the current one, both on the ground level plane;
+/// zero if either is outside the view.
+fn delta_scroll(previous: [f32; 2], camera: &crate::terrain::Camera) -> [f32; 2] {
+    let ground = camera.target()[1];
+    let rows = camera.view_rows();
+    let device = |[x, y]: [f32; 2]| {
+        let [px, py] = camera.project([x, ground, y])?;
+        let inside = (0.0..=crate::render::WIDTH).contains(&px) && (0.0..=rows).contains(&py);
+        inside.then(|| [px / crate::render::WIDTH * 2.0 - 1.0, 1.0 - py / rows * 2.0])
+    };
+    match (device(previous), device(camera.look_at())) {
+        (Some(a), Some(b)) => [b[0] - a[0], b[1] - a[1]],
+        _ => [0.0; 2],
+    }
+}
+fn apply(
+    path: &mut Path,
+    ms: f32,
+    camera: &mut crate::terrain::Camera,
+    multiplier: &mut TimeMultiplier,
+) -> bool {
     let (moved, done) = path.advance(ms, camera.angle());
     if let Some(p) = moved {
         camera.script_pose(p.at, p.ground, p.angle);
+        if let Some(m) = p.multiplier {
+            multiplier.0 = m;
+        }
     }
     done
 }
@@ -1620,6 +1748,118 @@ mod tests {
         }
         close(camera.zoom_ratio(), desired);
         assert_eq!(camera.look_at(), [600.0, 0.0]);
+    }
+
+    /// Source-derived W3DView time multiplier: set alone it applies at once; a
+    /// rotation eases from its start to the final multiplier, a path blends each
+    /// point's multiplier by distance (`cameraModFinalTimeMultiplier`).
+    #[test]
+    fn time_multipliers_follow_rotations_and_paths() {
+        let core = world();
+        let mut camera = camera();
+        let mut state = State::default();
+        assert_eq!(state.time_multiplier.0, 1);
+        let request = |state: &mut State, camera: &mut crate::terrain::Camera, r| {
+            state.request(r, &core, camera);
+        };
+        request(
+            &mut state,
+            &mut camera,
+            CameraRequest::FinalTimeMultiplier { value: 3 },
+        );
+        assert_eq!(state.time_multiplier.0, 3);
+        request(
+            &mut state,
+            &mut camera,
+            CameraRequest::TimeMultiplier { value: 1 },
+        );
+        let rotate = CameraRequest::Rotate {
+            rotations: 0.25,
+            milliseconds: 330.0,
+            ease_in: 0.0,
+            ease_out: 0.0,
+        };
+        request(&mut state, &mut camera, rotate);
+        request(
+            &mut state,
+            &mut camera,
+            CameraRequest::FinalTimeMultiplier { value: 5 },
+        );
+        for _ in 0..5 {
+            state.step(&core, &mut camera);
+        }
+        assert_eq!(state.time_multiplier.0, 3); // 1 + floor(0.5 + 4 * 0.5)
+        for _ in 0..5 {
+            state.step(&core, &mut camera);
+        }
+        assert_eq!(state.time_multiplier.0, 5);
+        assert!(state.rotation.is_none());
+        request(
+            &mut state,
+            &mut camera,
+            CameraRequest::TimeMultiplier { value: 1 },
+        );
+        state.start_move(&mut camera, [300.0, 0.0, 0.0], 330.0, 0.0, 0.0);
+        request(
+            &mut state,
+            &mut camera,
+            CameraRequest::FinalTimeMultiplier { value: 4 },
+        );
+        assert_eq!(state.path.as_ref().unwrap().multipliers[1..3], [1, 4]);
+        for _ in 0..4 {
+            state.step(&core, &mut camera);
+        }
+        assert_eq!(state.time_multiplier.0, 2); // floor(0.5 + 0.6 + 1.6)
+        for _ in 0..5 {
+            state.step(&core, &mut camera);
+        }
+        assert_eq!(state.time_multiplier.0, 4); // floor(0.5 + 0.1 + 3.6)
+    }
+
+    /// Source-derived `cameraModFinalMoveTo` (MOVE_CAMERA_TO_SELECTION): a path ends
+    /// at the selection's mean, a rotation or an empty selection ignores it; and
+    /// `setDefaultView` scales MaxCameraHeight, at least MinCameraHeight.
+    #[test]
+    fn selection_retargets_paths_and_default_view_scales_the_height() {
+        let core = world();
+        let mut camera = camera();
+        let mut state = State::default();
+        state.start_move(&mut camera, [300.0, 0.0, 0.0], 330.0, 0.0, 0.0);
+        state.request(CameraRequest::FinalMoveToSelection, &core, &mut camera);
+        assert_eq!(state.path.as_ref().unwrap().waypoints[2], [300.0, 0.0]);
+        state.selection_center = Some([300.0, 100.0]);
+        state.request(CameraRequest::FinalMoveToSelection, &core, &mut camera);
+        for _ in 0..12 {
+            state.step(&core, &mut camera);
+        }
+        assert_eq!(camera.look_at(), [300.0, 100.0]);
+        let rotate = CameraRequest::Rotate {
+            rotations: 0.25,
+            milliseconds: 330.0,
+            ease_in: 0.0,
+            ease_out: 0.0,
+        };
+        state.request(rotate, &core, &mut camera);
+        state.selection_center = Some([0.0; 2]);
+        state.request(CameraRequest::FinalMoveToSelection, &core, &mut camera);
+        assert_eq!(camera.look_at(), [300.0, 100.0]);
+
+        camera.control.heights = [120.0, 310.0];
+        let zoom = |camera: &crate::terrain::Camera| camera.script_default_zoom([0.0; 2]);
+        let full = zoom(&camera);
+        state.request(
+            CameraRequest::Default { max_height: 0.5 },
+            &core,
+            &mut camera,
+        );
+        let half = zoom(&camera);
+        state.request(
+            CameraRequest::Default { max_height: 0.1 },
+            &core,
+            &mut camera,
+        );
+        let least = zoom(&camera);
+        close((full - half) / (half - least), 155.0 / 35.0);
     }
 
     /// Source-derived setup's zero-ms move/look/final modifiers, reset's default

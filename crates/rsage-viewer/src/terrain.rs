@@ -5451,20 +5451,20 @@ mod tests {
         close(clouds.offset, [-0.98, -0.97]); // 99 seconds of W3D sync time.
         let mut player = crate::playback::tests::playback();
         player.toggle_pause();
-        player.advance(std::time::Duration::from_secs(1));
+        player.advance(std::time::Duration::from_secs(1), 1);
         assert_eq!(player.clouds.offset, [0.0; 4]);
         player.single_step();
         close(player.clouds.offset, [-0.00066, -0.00099]);
         let offset = player.clouds.offset;
-        player.advance(std::time::Duration::from_secs(1));
+        player.advance(std::time::Duration::from_secs(1), 1);
         assert_eq!(player.clouds.offset, offset);
         player.toggle_pause();
         player.faster();
-        player.advance(std::time::Duration::from_millis(100));
+        player.advance(std::time::Duration::from_millis(100), 1);
         // At 2x, playback caps a redraw at four accepted ticks and drops backlog.
         assert_eq!(player.world.tick(), 5);
         close(player.clouds.offset, [-0.00330, -0.00495]);
-        player.advance(std::time::Duration::ZERO);
+        player.advance(std::time::Duration::ZERO, 1);
         assert_eq!(player.world.tick(), 5);
         close(player.clouds.offset, [-0.00330, -0.00495]);
         player.restart();

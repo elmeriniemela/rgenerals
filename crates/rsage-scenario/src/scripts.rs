@@ -1170,6 +1170,25 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "CAMERA_MOTION_BLUR_END_FOLLOW" => Action::Camera {
             request: CameraRequest::MotionBlurEndFollow,
         },
+        "CAMERA_MOTION_BLUR_FOLLOW" => Action::Camera {
+            request: CameraRequest::MotionBlurFollow { factor: int(0) },
+        },
+        "CAMERA_SET_DEFAULT" => Action::Camera {
+            request: CameraRequest::Default {
+                max_height: a.parameters[2].real,
+            },
+        },
+        "SET_VISUAL_SPEED_MULTIPLIER" => Action::Camera {
+            request: CameraRequest::TimeMultiplier { value: int(0) },
+        },
+        "CAMERA_MOD_SET_FINAL_SPEED_MULTIPLIER" => Action::Camera {
+            request: CameraRequest::FinalTimeMultiplier { value: int(0) },
+        },
+        "MOVE_CAMERA_TO_SELECTION" => Action::Camera {
+            request: CameraRequest::FinalMoveToSelection,
+        },
+        // doCameraMoveHome and doCameraSetAudibleDistance are empty.
+        "CAMERA_MOVE_HOME" | "CAMERA_SET_AUDIBLE_DISTANCE" => Action::NoOp,
         "CAMERA_BW_MODE_BEGIN" | "CAMERA_BW_MODE_END" => Action::Camera {
             request: CameraRequest::BlackWhite {
                 begin: name == "CAMERA_BW_MODE_BEGIN",
@@ -1911,12 +1930,47 @@ mod tests {
                 vec![],
                 CameraRequest::MotionBlurEndFollow,
             ),
+            (
+                "CAMERA_MOTION_BLUR_FOLLOW",
+                vec![int(12)],
+                CameraRequest::MotionBlurFollow { factor: 12 },
+            ),
+            // setDefaultView reads only the maximum height.
+            (
+                "CAMERA_SET_DEFAULT",
+                vec![real(0.5), real(30.0), real(0.75)],
+                CameraRequest::Default { max_height: 0.75 },
+            ),
+            (
+                "SET_VISUAL_SPEED_MULTIPLIER",
+                vec![int(4)],
+                CameraRequest::TimeMultiplier { value: 4 },
+            ),
+            (
+                "CAMERA_MOD_SET_FINAL_SPEED_MULTIPLIER",
+                vec![int(2)],
+                CameraRequest::FinalTimeMultiplier { value: 2 },
+            ),
+            (
+                "MOVE_CAMERA_TO_SELECTION",
+                vec![],
+                CameraRequest::FinalMoveToSelection,
+            ),
         ] {
             assert_eq!(
                 action(&call(name, parameters), None),
                 Action::Camera { request }
             );
         }
+        // doCameraMoveHome and doCameraSetAudibleDistance are empty.
+        assert_eq!(
+            action(&call("CAMERA_MOVE_HOME", vec![]), None),
+            Action::NoOp
+        );
+        assert_eq!(
+            action(&call("CAMERA_SET_AUDIBLE_DISTANCE", vec![real(9.0)]), None),
+            Action::NoOp
+        );
         assert_eq!(
             action(
                 &call(
