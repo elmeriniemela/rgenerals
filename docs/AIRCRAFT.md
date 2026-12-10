@@ -293,7 +293,7 @@ through its command button and compares upgraded and ordinary sorties.
 where the frame number modulo `CrashThroughBunkerFXFrequency` is 1
 (`aircraft::bunker_buster_plays_its_crash_and_detonation_fx`). The seismic terrain
 heave is compiled out of the original (`DO_SEISMIC_SIMULATIONS`). `CaveContain`
-occupant handling is not ported.
+occupants are not ported; no stock template has a CaveContain.
 
 ## Payload delivery
 

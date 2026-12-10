@@ -6395,6 +6395,8 @@ impl World {
             return Default::default();
         }
         let (_, physics) = self.physics.get_mut(&id).unwrap();
+        // doLocomotor calls Locomotor::setPhysicsOptions whatever the goal type.
+        physics.set_extra_friction(loco.extra_friction());
         let alive = self.objects[self.lookup[id as usize].unwrap() as usize]
             .as_ref()
             .unwrap()
