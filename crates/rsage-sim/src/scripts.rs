@@ -737,6 +737,11 @@ pub enum Action {
         ability: String,
         filter: EnemyFilter,
     },
+    /// SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE with a GREATER(_EQUAL) comparison.
+    AttackNearestValue {
+        team: String,
+        value: i32,
+    },
     /// SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT.
     CommandButtonOnMostValuable {
         team: String,

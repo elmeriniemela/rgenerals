@@ -37,6 +37,7 @@ mod heal;
 pub mod hijack;
 pub mod railed;
 pub mod tensile;
+mod value_map;
 pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 pub mod academy;
@@ -1894,6 +1895,9 @@ pub struct Object {
     special_powers: Vec<crate::special_power::Timer>,
     /// `m_partitionLastLook` and `m_partitionRevealAllLastLook`.
     last_look: Option<shroud::Look>,
+    /// `m_partitionLastValue`.
+    #[serde(default)]
+    last_value: Option<value_map::ValueMark>,
     last_reveal_all: Option<shroud::Look>,
     /// Whether the last look skipped ShroudRevealToAllRange as stealthed and
     /// undetected (the stealth status bits Object::setStatus relooks on).
@@ -4615,6 +4619,7 @@ impl World {
             object_upgrades: Default::default(),
             special_powers: vec![],
             last_look: None,
+            last_value: None,
             last_reveal_all: None,
             reveal_hidden: false,
             shroud_clearing_range: None,
@@ -6061,6 +6066,64 @@ impl World {
                     )
                 });
             }
+        }
+    }
+    /// AIGroup::groupAttackMoveToPosition: every member gets the destination; those
+    /// unable to attack plainly move.
+    pub(super) fn group_attack_move(
+        &mut self,
+        members: &[u32],
+        position: [f32; 3],
+        source: CommandSource,
+    ) {
+        for &id in members {
+            let o = self.object(id).unwrap();
+            let mobile = self.is_mobile(o);
+            let attacker = self.is_able_to_attack(o);
+            // aiDoCommand: a runway jet takes off first and a packed Hacker
+            // unpacks, holding the order.
+            let cmd = if attacker {
+                JetCommand::AttackMove(position)
+            } else {
+                JetCommand::MoveTo(position)
+            };
+            if self.jet_gate(id, source, cmd) || self.hack_gate(id, source, cmd) {
+                continue;
+            }
+            self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = *data
+                else {
+                    unreachable!()
+                };
+                if attacker {
+                    ai.attack_move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        position,
+                        mobile,
+                        forbid_player_commands,
+                        source,
+                    )
+                } else {
+                    ai.move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        position,
+                        mobile,
+                        forbid_player_commands,
+                        source,
+                    )
+                }
+            });
         }
     }
     /// aiAttackMoveToPosition for one unit.
@@ -7687,63 +7750,8 @@ impl World {
                 self.group_add_waypoint(&members, position);
             }
             Message::DoAttackMoveTo { position } => {
-                // groupAttackMoveToPosition: every member gets the clicked destination;
-                // those unable to attack plainly move.
                 let Some(members) = group else { return };
-                for id in members {
-                    let o = self.object(id).unwrap();
-                    let mobile = self.is_mobile(o);
-                    let attacker = self.is_able_to_attack(o);
-                    // aiDoCommand: a runway jet takes off first and a packed Hacker
-                    // unpacks, holding the order.
-                    let source = CommandSource::Player;
-                    let cmd = if attacker {
-                        JetCommand::AttackMove(position)
-                    } else {
-                        JetCommand::MoveTo(position)
-                    };
-                    if self.jet_gate(id, source, cmd) || self.hack_gate(id, source, cmd) {
-                        continue;
-                    }
-                    self.command(
-                        id,
-                        CommandSource::Player,
-                        |ai, view, rng, effects, data, ctx| {
-                            let ModuleData::AiUpdate {
-                                forbid_player_commands,
-                                ..
-                            } = *data
-                            else {
-                                unreachable!()
-                            };
-                            if attacker {
-                                ai.attack_move_to_position(
-                                    view,
-                                    id,
-                                    rng,
-                                    effects,
-                                    ctx,
-                                    position,
-                                    mobile,
-                                    forbid_player_commands,
-                                    CommandSource::Player,
-                                )
-                            } else {
-                                ai.move_to_position(
-                                    view,
-                                    id,
-                                    rng,
-                                    effects,
-                                    ctx,
-                                    position,
-                                    mobile,
-                                    forbid_player_commands,
-                                    CommandSource::Player,
-                                )
-                            }
-                        },
-                    );
-                }
+                self.group_attack_move(&members, position, CommandSource::Player);
             }
             Message::DoGuardPosition { position, mode } => {
                 // groupGuardPosition: every member with an AI guards the point.

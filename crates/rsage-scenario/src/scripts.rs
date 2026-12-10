@@ -1276,6 +1276,14 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
                 },
             }
         }
+        // Other comparisons leave the original's location unset (not ported).
+        "SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE" => match Comparison::from_index(int(1)) {
+            Some(Comparison::GreaterEqual | Comparison::Greater) => Action::AttackNearestValue {
+                team: s(0),
+                value: int(2),
+            },
+            _ => Action::NoOp,
+        },
         "SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT" => {
             Action::CommandButtonOnMostValuable {
                 team: s(0),

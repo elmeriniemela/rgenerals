@@ -177,9 +177,15 @@ no window. TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED and the _NEAREST_ENEMY_UNIT/_ENEM
 _ENEMY_BUILDING_CLASS/_GARRISONED_BUILDING/_KINDOF variants press the button at the named unit or
 the nearest valid enemy target; SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT at the
 enemy with the highest BuildCost in range. TEAM_COLLECT_NEARBY_FOR_TEAM and
-PLAYER_CREATE_TEAM_FROM_CAPTURED_UNITS do nothing, as in the original. Not ported:
-SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE (the partition's cash-value grid) and
-NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH (no stock map uses either).
+PLAYER_CREATE_TEAM_FROM_CAPTURED_UNITS do nothing, as in the original.
+SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE attack-moves the team to the first cell, breadth
+first from its center, whose enemy cash value (each object's BuildCost spread over its
+vision range at its last cell maintenance, `Object::addValue`) exceeds the value; the
+target is the cell index times the cell size, as in the original, and nothing is ordered
+for other comparisons or without such a cell, where the original's location is unset
+(`base::team_attack_moves_to_the_nearest_enemy_value`). Not ported:
+NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH (a Tomahawk missile's AI following a waypoint
+path; no stock map uses it).
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per

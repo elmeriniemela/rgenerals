@@ -1611,6 +1611,9 @@ impl World {
                     ability,
                     filter,
                 } => self.team_use_command_button_on_nearest_enemy(engine, team, ability, filter),
+                Action::AttackNearestValue { team, value } => {
+                    self.skirmish_attack_nearest_value(engine, team, *value)
+                }
                 Action::CommandButtonOnMostValuable {
                     team,
                     ability,

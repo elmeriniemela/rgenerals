@@ -1283,3 +1283,33 @@ fn script_skill_points_factories_and_quick_victory() {
         ],
     }));
 }
+
+/// SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE (getNearestGroupWithValue over the
+/// partition cells' cash value): the Ranger's team attack-moves toward the nearest cell
+/// whose enemy value (the war factory's BuildCost, spread over its vision range) is
+/// above the required value.
+#[test]
+fn team_attack_moves_to_the_nearest_enemy_value() {
+    let attack = json!({
+        "name": "Attack", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "attack_nearest_value", "team": "teamplayer0", "value": 1000}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaInfantryRanger", [1000.0, 700.0, 0.0]],
+            [901, 2, "AmericaWarFactory", [1600.0, 1200.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [attack], "groups": []}],
+        "expect": [
+            {"tick": 5, "object": 900, "see": "The script attack-moves the Ranger's team", "state": "AI_ATTACK_MOVE_TO"},
+            {"tick": 1800, "object": 900, "see": "It stops at the valued cell beside the war factory", "state": "AI_IDLE", "near": [1611, 1040], "within": 10},
+        ],
+    }));
+}

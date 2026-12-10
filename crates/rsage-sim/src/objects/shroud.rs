@@ -119,6 +119,8 @@ impl World {
     }
     /// `Object::handleShroud`: unlook, then look (shrouders are not ported).
     pub(super) fn handle_shroud(&mut self, id: u32) {
+        // handlePartitionCellMaintenance also refreshes the cash value map.
+        self.handle_value_map(id);
         if self.shroud.is_none() {
             return;
         }
