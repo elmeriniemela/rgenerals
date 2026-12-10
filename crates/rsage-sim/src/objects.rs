@@ -49,6 +49,7 @@ pub mod countermeasures;
 pub mod damage_weapon;
 pub mod emp;
 pub mod firestorm;
+mod firing_tracker;
 mod height_die;
 pub mod landmark;
 pub mod launcher;
@@ -2235,9 +2236,15 @@ pub struct Object {
     status_damage: Option<String>,
     /// WEAPONBONUSCONDITION_TARGET_FAERIE_FIRE, set by FiringTracker::shotFired.
     target_faerie_fire: bool,
-    /// FiringTracker `m_victimID` and `m_consecutiveShots` (no continuous-fire coast).
+    /// FiringTracker `m_victimID` and `m_consecutiveShots`.
     firing_victim: Option<u32>,
     consecutive_shots: u32,
+    /// FiringTracker `m_frameToStartCooldown` (0 = none).
+    #[serde(default)]
+    cooldown_at: u32,
+    /// MODELCONDITION_CONTINUOUS_FIRE_SLOW/MEAN/FAST: 0 none, then 1–3.
+    #[serde(default)]
+    continuous_fire: u8,
     /// The current locomotor set is SET_TAXIING.
     /// The current locomotor set (`m_curLocomotorSet`).
     loco_set: u8,
@@ -4617,6 +4624,8 @@ impl World {
             target_faerie_fire: false,
             firing_victim: None,
             consecutive_shots: 0,
+            cooldown_at: 0,
+            continuous_fire: 0,
             loco_set: LOCOMOTORSET_NORMAL,
             producer: 0,
             jet: None,
@@ -10390,7 +10399,6 @@ impl World {
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
         let reload_time_shared = o.weapons(&self.templates).unwrap().reload_time_shared;
-        let auto_reload_when_idle = d.auto_reload_when_idle;
         let return_to_base = d.return_to_base;
         let damage_status = d.damage_status.clone();
         let scatter_targets = d.scatter_targets.clone();
@@ -10566,20 +10574,7 @@ impl World {
             // Object::fireCurrentWeapon releases temporary locks on clip reload.
             source.weapon_lock = None;
         }
-        // FiringTracker::shotFired: each shot pushes back the idle forced reload.
-        if auto_reload_when_idle > 0 {
-            source.force_reload_at = tick + auto_reload_when_idle;
-            self.wake_firing_tracker(index, tick + auto_reload_when_idle);
-        }
-        self.faerie_fire_shot(index, j.map(|_| target));
-        // FiringTracker::shotFired: a new victim starts the count over.
-        let o = self.objects[index].as_mut().unwrap();
-        let victim = j.map(|_| target);
-        if victim == o.firing_victim {
-            o.consecutive_shots += 1;
-        } else {
-            (o.firing_victim, o.consecutive_shots) = (victim, 1);
-        }
+        self.shot_fired(index, slot, j.map(|_| target));
         match (hit, blast) {
             (Some(hit), _) => self.finish_hit(id, j.unwrap(), hit, &death_type, emit),
             (None, Some(weapon)) => self.fire_blast(
@@ -10603,22 +10598,6 @@ impl World {
             if b.1 == 0 {
                 *b = (b.0 + 1, barrels.shots);
             }
-        }
-    }
-    /// FiringTracker::shotFired's `setWakeFrame(calcTimeToSleep())` for the forced
-    /// reload (no continuous-fire coast or looping fire sound is ported).
-    fn wake_firing_tracker(&mut self, index: usize, frame: u32) {
-        let o = self.objects[index].as_ref().unwrap();
-        let Some(slot) = o
-            .modules
-            .iter()
-            .position(|m| matches!(m, ModuleData::FiringTracker { .. }))
-        else {
-            return;
-        };
-        if let Some(h) = self.module_handle(index, slot) {
-            self.scheduler
-                .set_wake_delay(h, self.tick, frame - self.tick);
         }
     }
     /// `Object::reloadAllAmmo(TRUE)`: every weapon not on a full clip reloads now.
@@ -10648,23 +10627,6 @@ impl World {
             };
             *ready_at = now;
             *reloading = true;
-        }
-    }
-    /// FiringTracker::update: after `AutoReloadWhenIdle` without a shot every weapon
-    /// reloads at once (`reloadAllAmmo(TRUE)`); then sleep until the next timer.
-    fn update_firing_tracker(&mut self, index: usize) -> u32 {
-        let now = self.tick;
-        let o = self.objects[index].as_ref().unwrap();
-        if o.force_reload_at != 0 && now >= o.force_reload_at {
-            self.reload_all_ammo(index);
-            let o = self.objects[index].as_mut().unwrap();
-            o.force_reload_at = 0;
-        }
-        let o = self.objects[index].as_ref().unwrap();
-        if o.force_reload_at == 0 {
-            SLEEP_FOREVER
-        } else {
-            o.force_reload_at - now
         }
     }
     /// ActiveBody::attemptDamage's health change for one victim: armor adjustment
@@ -11274,6 +11236,7 @@ impl World {
                     .for_each(&mut word);
                 }
                 word(o.force_reload_at);
+                word(o.cooldown_at);
             }
             for (&slot, state) in &o.structure_death {
                 word(slot as u32);

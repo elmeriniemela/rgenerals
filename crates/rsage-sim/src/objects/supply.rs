@@ -179,6 +179,7 @@ impl World {
         if o.conditions.attacking {
             flags.push("ATTACKING");
         }
+        flags.extend(Self::continuous_fire_flag(o));
         flags.extend(super::deploy::flag(o.deploy.0));
         // SlavedUpdate's repair arm.
         flags.extend(Self::slave_arm_flag(o));

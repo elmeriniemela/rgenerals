@@ -207,11 +207,6 @@ impl World {
         if reloaded && source.weapon_lock.is_some_and(|(_, permanent)| !permanent) {
             source.weapon_lock = None;
         }
-        // FiringTracker::shotFired.
-        if victim == source.firing_victim {
-            source.consecutive_shots += 1;
-        } else {
-            (source.firing_victim, source.consecutive_shots) = (victim, 1);
-        }
+        self.shot_fired(index, slot, victim);
     }
 }

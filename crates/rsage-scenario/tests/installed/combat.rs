@@ -1981,7 +1981,7 @@ fn overlord_gattling_cannon_waits_for_a_target_to_return() {
         "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
         "expect": [
             {"tick": 1100, "object": 3, "see": "The cannon still holds the departed tank", "unit": "ChinaTankOverlordGattlingCannon", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 1100, "object": 2, "see": "out of its range", "health": 227.0},
+            {"tick": 1100, "object": 2, "see": "out of its range, hurt by the spun-up gun", "health": 196.0},
             {"tick": 1490, "object": 2, "see": "and shoots it on its return", "state": "AI_DEAD"},
         ],
     }));
@@ -2011,5 +2011,38 @@ fn computer_infantry_does_not_chase_aircraft() {
             {"tick": 320, "object": 901, "see": "The Missile Defender fires on the Chinook", "state": "AI_ATTACK_OBJECT", "shots": 8},
             {"tick": 440, "object": 901, "see": "and lets it go rather than chase it", "state": "AI_IDLE", "near": [1000.0, 1000.0], "within": 1}
         ]
+    }));
+}
+
+/// Source-derived FiringTracker continuous fire: a Gattling Tank (DelayBetweenShots
+/// 400 ms) firing at one building spins up after ContinuousFireOne (2) shots to
+/// CONTINUOUS_FIRE_MEAN (rate of fire 200%) and after ContinuousFireTwo (6) to
+/// CONTINUOUS_FIRE_FAST (300%): shots 12, then 6, then 4 frames apart. Once it stops,
+/// ContinuousFireCoast (1 s) past its next possible shot it drops to the
+/// CONTINUOUS_FIRE_SLOW barrels for a second, then rests.
+#[test]
+fn gattling_tank_spins_up_and_down() {
+    play(json!({
+        "objects": [
+            [1, "ChinaTankGattling", [450.0, 560.0, 40.0]],
+            [2, "AmericaPowerPlant", [560.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+            [100, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 1, "see": "The first shot", "shots": 1, "bonuses": []},
+            {"tick": 33, "object": 1, "see": "The second came 12 frames later", "shots": 2, "bonuses": []},
+            {"tick": 34, "object": 1, "see": "The third spins it up", "shots": 3, "bonuses": ["CONTINUOUS_FIRE_MEAN"], "flags": ["ATTACKING", "CONTINUOUS_FIRE_MEAN"]},
+            {"tick": 40, "object": 1, "see": "Now 6 frames apart", "shots": 4},
+            {"tick": 57, "object": 1, "see": "Two more at the mean rate", "shots": 6, "bonuses": ["CONTINUOUS_FIRE_MEAN"]},
+            {"tick": 58, "object": 1, "see": "The seventh spins it to full speed", "shots": 7, "bonuses": ["CONTINUOUS_FIRE_FAST"]},
+            {"tick": 62, "object": 1, "see": "Now 4 frames apart", "shots": 8},
+            {"tick": 131, "object": 1, "see": "Stopped, it coasts", "state": "AI_IDLE", "shots": 17, "bonuses": ["CONTINUOUS_FIRE_FAST"]},
+            {"tick": 135, "object": 1, "see": "then spins down", "bonuses": [], "flags": ["CONTINUOUS_FIRE_SLOW"]},
+            {"tick": 170, "object": 1, "see": "and rests a second later", "flags": []},
+        ],
     }));
 }

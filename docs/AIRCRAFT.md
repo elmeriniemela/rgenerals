@@ -26,7 +26,7 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 | Step | Source | Rust |
 |---|---|---|
 | Weapon slots | `WeaponSet`: every slot whose weapon is in the ported subset keeps its own `Weapon` state (clip, next-shot frame, reload); `chooseBestWeaponForTarget` sets the current weapon, which fires, ranges and pre-attacks | `SlotWeapon`, `Definitions::slot`, `Object::current_slot`/`slots` |
-| Idle reload | `FiringTracker::shotFired`/`update`: `AutoReloadWhenIdle` after the last shot forces `reloadAllAmmo(TRUE)` | `wake_firing_tracker`, `update_firing_tracker` |
+| Idle reload | `FiringTracker::shotFired`/`update`: `AutoReloadWhenIdle` after the last shot forces `reloadAllAmmo(TRUE)` | `shot_fired`, `update_firing_tracker` |
 | Approach | `computeAttackPath`: an airborne flyer does not pathfind; `Weapon::computeApproachTarget` (90% of the range along the 2D boundary vector) and, for HOVER, `Pathfinder::adjustTargetDestination`; a one-leg path | `AttackQuery::approach_target`, `adjust_aircraft_target_destination`, `compute_attack_path` |
 | View | `outOfWeaponRangeObject` and the approach skip the obstacle view check unless doing ground movement | `attack.rs`, `motion.rs` |
 | Aim | A zero-rate turret falls through to the body's aim (`AIAttackAimAtTargetState`); a locomotor with a nonzero MinSpeed (WINGS) cannot turn in place (`m_canTurnInPlace`), so it steers explicitly at the victim every frame and keeps that goal on exit | `Ai::set_turret`, `Turret::turns`, `AttackTarget::turn_in_place` |

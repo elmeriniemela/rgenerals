@@ -621,6 +621,15 @@ every bonus change restarts a running weapon delay under the new rate of fire
 boundary (no stock weapon sets one), and status damage from projectiles and blasts is not ported. The laser
 beam is not presented.
 
+Continuous fire (`FiringTracker::shotFired`, `speedUp`, `coolDown`): shots in a row at
+one victim, or at a new one before the coast runs out, count up. More than
+`ContinuousFireOne` sets CONTINUOUS_FIRE_MEAN and more than `ContinuousFireTwo`
+CONTINUOUS_FIRE_FAST, the exclusive weapon bonuses the Gattling weapons' `WeaponBonus`
+lines scale the rate of fire with. Each shot sets the cooldown frame to the next possible
+shot plus `ContinuousFireCoast`; a shot below the current level's count, or the update past
+that frame, drops a spinning gun to the CONTINUOUS_FIRE_SLOW model state for a second and
+then to rest, and the count starts over. Evidence: `combat::gattling_tank_spins_up_and_down`.
+
 ## Crushing
 
 `SquishCollide::onCollide`: a crusher (locomotor `CrusherLevel`) that does not consider the

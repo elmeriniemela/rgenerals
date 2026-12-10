@@ -355,6 +355,8 @@ fn blank_weapon(name: &str) -> SlotWeapon {
             bounding_circle_radius: 0.0,
         }),
         auto_reload_when_idle: 0,
+        continuous_fire: [i32::MAX; 2],
+        continuous_fire_coast: 0,
         aim_delta: 0.0,
         return_to_base: false,
         shows_ammo_pips: false,
@@ -631,21 +633,19 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
             // Presentation, or status effects with no ported reaction yet.
-            "FireFX"
-            | "VeterancyFireFX"
-            | "FireSound"
-            | "FireSoundLoopTime"
-            | "LaserName"
-            | "LaserBoneName"
-            | "MinWeaponSpeed"
-            | "ScaleWeaponSpeed"
-            | "HitStoredTarget"
-            | "SuspendFXDelay"
-            | "MissileCallsOnDie"
-            | "ScatterLength"
-            | "ContinuousFireOne"
-            | "ContinuousFireTwo"
-            | "ContinuousFireCoast" => {}
+            "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "LaserName"
+            | "LaserBoneName" | "MinWeaponSpeed" | "ScaleWeaponSpeed" | "HitStoredTarget"
+            | "SuspendFXDelay" | "MissileCallsOnDie" | "ScatterLength" => {}
+            "ContinuousFireOne" | "ContinuousFireTwo" => match v {
+                Value::Int(n) => {
+                    d.continuous_fire[usize::from(e.token == "ContinuousFireTwo")] = *n
+                }
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
+            "ContinuousFireCoast" => match v {
+                Value::UInt(frames) => d.continuous_fire_coast = *frames,
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
             "ScatterTarget" => match v {
                 Value::Reals(xy) => d.scatter_targets.push([xy[0], xy[1]]),
                 _ => return Err(Error(format!("unsupported {}", e.token))),

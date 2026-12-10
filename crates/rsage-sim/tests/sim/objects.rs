@@ -110,6 +110,8 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
                 bonus: None,
                 anti: rsage_sim::weapon_set::ANTI_GROUND,
                 auto_reload_when_idle: 0,
+                continuous_fire: [i32::MAX; 2],
+                continuous_fire_coast: 0,
                 aim_delta: 0.0,
                 return_to_base: false,
                 shows_ammo_pips: false,

@@ -520,6 +520,8 @@ pub(crate) mod tests {
                     continue_attack_range: 0.0,
                     death_type: "NORMAL".into(),
                     auto_reload_when_idle: 0,
+                    continuous_fire: [i32::MAX; 2],
+                    continuous_fire_coast: 0,
                     aim_delta: 0.0,
                     return_to_base: false,
                     shows_ammo_pips: false,

@@ -57,6 +57,14 @@ pub struct SlotWeapon {
     pub bonus: Option<crate::veterancy::BonusSet>,
     pub range: Option<geometry::RangeDefinition>,
     pub auto_reload_when_idle: u32,
+    /// `ContinuousFireOne` / `ContinuousFireTwo`: consecutive shots that reach
+    /// CONTINUOUS_FIRE_MEAN / FAST (INT_MAX when unset).
+    #[serde(default = "no_continuous_fire")]
+    pub continuous_fire: [i32; 2],
+    /// `ContinuousFireCoast` in frames: how long past the next possible shot the
+    /// spin-up holds without firing.
+    #[serde(default)]
+    pub continuous_fire_coast: u32,
     pub aim_delta: f32,
     pub return_to_base: bool,
     #[serde(default)]
@@ -66,6 +74,9 @@ pub struct SlotWeapon {
     /// `AllowAttackGarrisonedBldgs` (or SURRENDER damage).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub attack_garrisoned: bool,
+}
+fn no_continuous_fire() -> [i32; 2] {
+    [i32::MAX; 2]
 }
 impl Definitions {
     /// Whether slot `slot` holds a weapon (`m_weapons[slot]`), firing or not: a
