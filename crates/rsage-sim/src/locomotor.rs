@@ -134,8 +134,8 @@ pub struct Thrust {
     pub preferred_height_damping: f32,
 }
 /// Airborne HOVER and WINGS controller inputs: `moveTowardsPositionOther` and
-/// `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water surfaces are unported;
-/// pitch/roll is client presentation (`sway`).
+/// `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT (over the water surface where the
+/// ground is under water); pitch/roll is client presentation (`sway`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Air {
@@ -450,6 +450,9 @@ pub struct Inputs {
     /// OBJECT_STATUS_DECK_HEIGHT_OFFSET's getCarrierDeckHeight: the airborne test
     /// measures from the carrier deck.
     pub deck_offset: f32,
+    /// handleBehaviorZ's surface: `getSurfaceHtAtPt` (the water over the ground) for
+    /// SURFACE_RELATIVE_HEIGHT, the highest layer below for RELATIVE_TO_HIGHEST_LAYER.
+    pub surface: f32,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Result {
@@ -780,7 +783,7 @@ impl Locomotor {
             position,
             angle,
             physics,
-            ground,
+            input.surface,
             input.damaged,
             input.goal,
         );
@@ -1279,7 +1282,7 @@ impl Locomotor {
         angle
     }
     /// handleBehaviorZ for Z_SURFACE_RELATIVE_HEIGHT; NO_Z_MOTIVE_FORCE does nothing.
-    /// `surface` is the terrain height (water surfaces are unported).
+    /// `surface` is the ground or water height (`getSurfaceHtAtPt`) or the layer's.
     #[allow(clippy::too_many_arguments)]
     fn handle_behavior_z(
         &mut self,
@@ -1802,6 +1805,7 @@ impl Locomotor {
                     stunned: false,
                     no_slow_down: false,
                     deck_offset: 0.0,
+                    surface,
                 };
                 angle = self.move_hover(now, position, angle, physics, input);
             }

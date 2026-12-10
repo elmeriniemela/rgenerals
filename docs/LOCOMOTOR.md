@@ -128,8 +128,9 @@ cliff cell still moves to the nearest legal cell like the original. The diagonal
 overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
-`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces
-remain unported (body
+`AllowAirborneMotiveForce` replaces a misspelled host token. SURFACE_RELATIVE_HEIGHT
+measures the preferred height from `getSurfaceHtAtPt`: the water table where the ground
+is under it, else the ground (`aircraft::comanche_flies_over_the_water_surface`; body
 pitch and roll are client presentation, [VIEWER](VIEWER.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 

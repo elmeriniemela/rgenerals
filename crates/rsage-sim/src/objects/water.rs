@@ -24,6 +24,22 @@ impl World {
         let water = self.pathfinder.as_ref()?.water();
         water.polygons().iter().position(|p| p.name == name)
     }
+    /// `Locomotor::getSurfaceHtAtPt`: the water height where the ground is under water
+    /// (`TerrainLogic::isUnderwater`), else the ground height.
+    pub(super) fn surface_height(
+        terrain: Option<&crate::terrain::Terrain>,
+        pathfinder: Option<&crate::route::Pathfinder>,
+        x: f32,
+        y: f32,
+    ) -> f32 {
+        let ground = terrain
+            .and_then(|t| t.sample(x, y).ok())
+            .map_or(0.0, |s| s.height);
+        pathfinder
+            .and_then(|p| p.water_height(x, y))
+            .filter(|&w| ground < w)
+            .unwrap_or(ground)
+    }
     pub(super) fn water_height(&self, polygon: usize) -> f32 {
         self.pathfinder.as_ref().unwrap().water().polygons()[polygon].points[0][2] as f32
     }

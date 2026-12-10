@@ -253,13 +253,13 @@ they run. NAMED_SET_REPULSOR and TEAM_SET_REPULSOR set the flag from scripts. So
 ## USA dozer orders
 
 Dozer 143 backs west at 1 s, drives east around map structures at 5 s, stops at
-12 s and resumes at 15 s (`movement::dozer_move_map`). G shows structure footprints. The original single-vehicle
-individual fallback applies below MinVehiclesForGroup (stock 4); multiple vehicles
-and mixed groups remain explicit boundaries. FOUR_WHEELS uses live pathfinder
+12 s and resumes at 15 s (`movement::dozer_move_map`). G shows structure footprints. Vehicle groups below
+MinVehiclesForGroup (stock 4) move individually; larger ones form the columns above.
+FOUR_WHEELS uses live pathfinder
 projection checks and PhysicsBehavior ([LOCOMOTOR](LOCOMOTOR.md#usa-dozer-wheels)).
 DozerAIUpdate calls base AI first and remains scheduled every frame. Its idle timer
-resets on commands/nonidle base states; bored repair/mine searches after BoredTime
-are explicit boundaries. Construction, economy, repair and mine tasks remain open.
+resets on commands/nonidle base states; the bored repair and mine searches and the
+dozer's tasks are in [CONSTRUCTION](CONSTRUCTION.md).
 
 The static stock model needs no idle/movement clip; its tires, suspension and chassis
 motion are client presentation ([MODELS](MODELS.md#static-dozer)).

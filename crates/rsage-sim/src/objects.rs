@@ -6321,6 +6321,20 @@ impl World {
         {
             layer = t.highest_layer_for_destination(position);
         }
+        // Z_SURFACE_RELATIVE_HEIGHT flies over the water where the ground is under it.
+        let water_surface = loco
+            .definition()
+            .air
+            .as_ref()
+            .is_some_and(|a| !a.highest_layer)
+            .then(|| {
+                Self::surface_height(
+                    self.terrain.as_deref(),
+                    self.pathfinder.as_ref(),
+                    position[0],
+                    position[1],
+                )
+            });
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
         let allow_invalid = self.objects[index]
             .as_ref()
@@ -6384,6 +6398,7 @@ impl World {
                         stunned: physics.stunned(),
                         no_slow_down,
                         deck_offset,
+                        surface: water_surface.unwrap_or(ground),
                     },
                     |p| {
                         mover.is_none_or(|m| {
@@ -6406,8 +6421,9 @@ impl World {
                         .as_ref()
                         .unwrap()
                         .layer_height(position[0], position[1], layer);
+                let surface = water_surface.unwrap_or(ground);
                 let turned =
-                    loco.maintain_air(self.tick, position, angle, physics, ground, damaged);
+                    loco.maintain_air(self.tick, position, angle, physics, surface, damaged);
                 let handle = *handle;
                 if turned != angle {
                     self.set_orientation(id, turned)

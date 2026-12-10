@@ -657,7 +657,13 @@ impl World {
             return;
         }
         let position = self.object(id).unwrap().position;
-        let surface = self.ground_height(position[0], position[1]);
+        // getSurfaceHtAtPt: the water table where the ground is under it.
+        let surface = Self::surface_height(
+            self.terrain.as_deref(),
+            self.pathfinder.as_ref(),
+            position[0],
+            position[1],
+        );
         let m = self.missile_mut(id);
         let command = if m.ai.on_path {
             let path = m.ai.path.as_mut().expect("on-path goal has a path");

@@ -1664,3 +1664,24 @@ fn aircraft_path_around_a_tall_building() {
         ],
     }));
 }
+
+/// A SURFACE_RELATIVE_HEIGHT helicopter keeps its preferred height over the water,
+/// not over the riverbed beneath it (`Locomotor::getSurfaceHtAtPt`): a Comanche
+/// crossing Winding River beside the bridge climbs about 50 above the bed mid-river.
+#[test]
+fn comanche_flies_over_the_water_surface() {
+    play(json!({
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [
+            [1, "AmericaVehicleComanche", [2420.0, 650.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1640.0, 650.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 1, "see": "Mid-river it flies over the water, high above the bed", "near": [2012, 665], "within": 3, "altitude": 152.4},
+            {"tick": 250, "object": 1, "see": "and holds 100 over the far bank", "state": "AI_IDLE", "altitude": 100.0},
+        ],
+    }));
+}
