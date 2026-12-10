@@ -57,6 +57,9 @@ pub struct SlotWeapon {
     pub bonus: Option<crate::veterancy::BonusSet>,
     pub range: Option<geometry::RangeDefinition>,
     pub auto_reload_when_idle: u32,
+    /// CapableOfFollowingWaypoints (findWaypointFollowingCapableWeapon).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_waypoints: bool,
     /// `ContinuousFireOne` / `ContinuousFireTwo`: consecutive shots that reach
     /// CONTINUOUS_FIRE_MEAN / FAST (INT_MAX when unset).
     #[serde(default = "no_continuous_fire")]

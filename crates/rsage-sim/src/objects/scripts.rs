@@ -1611,6 +1611,9 @@ impl World {
                     ability,
                     filter,
                 } => self.team_use_command_button_on_nearest_enemy(engine, team, ability, filter),
+                Action::NamedFireWeaponFollowingPath { unit, path } => {
+                    self.named_fire_weapon_following_path(unit, path)
+                }
                 Action::AttackNearestValue { team, value } => {
                     self.skirmish_attack_nearest_value(engine, team, *value)
                 }

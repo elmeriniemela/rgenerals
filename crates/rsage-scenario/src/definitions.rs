@@ -355,6 +355,7 @@ fn blank_weapon(name: &str) -> SlotWeapon {
             bounding_circle_radius: 0.0,
         }),
         auto_reload_when_idle: 0,
+        follows_waypoints: false,
         continuous_fire: [i32::MAX; 2],
         continuous_fire_coast: 0,
         aim_delta: 0.0,
@@ -508,8 +509,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             | "ProjectileDetonationFX"
             | "ProjectileExhaust"
             | "VeterancyProjectileExhaust" => {}
-            // Waypoint attacks are not ported; the flag only matters to them.
-            "CapableOfFollowingWaypoints" => {}
+            "CapableOfFollowingWaypoints" => d.follows_waypoints = matches!(v, Value::Bool(true)),
             "AttackRange" => {
                 let value = finite(&e.token, v.real())?;
                 if value < 0.0 {

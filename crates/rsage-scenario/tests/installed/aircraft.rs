@@ -1686,3 +1686,35 @@ fn comanche_flies_over_the_water_surface() {
         ],
     }));
 }
+
+/// NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH (doNamedFireWeaponFollowingWaypointPath):
+/// a Tomahawk launcher force-fires its CapableOfFollowingWaypoints missile at its own
+/// position, and the missile's AI follows Golden Oasis's MarketPath from the waypoint
+/// closest to the launcher (AIFollowWaypointPathState) until it strikes the town.
+#[test]
+fn scripted_tomahawk_follows_a_waypoint_path() {
+    let script = json!({
+        "name": "Fire", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "create_object", "unit": "Launcher", "template": "AmericaVehicleTomahawk", "team": "teamplayer0", "position": [1250.0, 1400.0, 0.0], "angle": 0.0},
+            {"type": "named_fire_weapon_following_path", "unit": "Launcher", "path": "MarketPath"},
+        ],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/golden oasis/golden oasis.map", "active_boundary": 0},
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 60, "object": 503, "see": "The missile heads for the path's closest waypoint, not its launch spot", "near": [1483, 1581], "within": 3},
+            {"tick": 96, "object": 503, "see": "and nears it over the market", "near": [1597, 1774], "within": 3},
+            {"tick": 120, "object": 502, "see": "The launcher is unharmed", "health": 180.0},
+        ],
+    }));
+}

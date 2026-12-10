@@ -188,7 +188,7 @@ impl World {
         }
         let m = self.missile_mut(id);
         // StateMachine::clear: the current state's onExit, then internalClear.
-        if m.ai.state == AiState::MoveTo {
+        if matches!(m.ai.state, AiState::MoveTo | AiState::FollowPath) {
             m.ai.movement_complete = true;
         }
         m.ai.goal_object = goal;
@@ -624,7 +624,9 @@ impl World {
             m.ai.movement_complete = true;
             m.ai.temporary = None;
         }
-        if self.missile(id).unwrap().ai.state == AiState::MoveTo {
+        if self.missile(id).unwrap().ai.state == AiState::FollowPath {
+            self.missile_update_follow(id);
+        } else if self.missile(id).unwrap().ai.state == AiState::MoveTo {
             let done = self.missile_update_move(id);
             if done {
                 // AIInternalMoveToState::onExit, then AIIdleState::onEnter.
@@ -637,6 +639,80 @@ impl World {
         }
         self.missile_after_machine(id);
     }
+    /// `privateFollowWaypointPath(CMD_FROM_SCRIPT)` for a missile: clear the machine
+    /// (the move state's onExit), then AIFollowWaypointPathState::onEnter from
+    /// `waypoint` (its goal position, computeGoal and AIInternalMoveToState::onEnter).
+    /// The last segment's precise-Z locomotor setting is not ported.
+    pub(super) fn missile_follow_path(&mut self, id: u32, waypoint: usize) {
+        let goal = self.waypoint_location(waypoint);
+        let m = self.missile_mut(id);
+        if m.ai.dead {
+            return;
+        }
+        if matches!(m.ai.state, AiState::MoveTo | AiState::FollowPath) || m.ai.temporary.is_some() {
+            m.ai.movement_complete = true;
+        }
+        m.ai.temporary = None;
+        m.ai.goal_object = None;
+        m.ai.state = AiState::FollowPath;
+        m.ai.waypoint = Some(waypoint);
+        m.ai.prior_waypoint = None;
+        m.ai.goal_position = goal;
+        self.missile_enter_move(id);
+    }
+    /// AIFollowWaypointPathState::update: the machine goal is the current waypoint;
+    /// when the move to it finishes, getNextWaypoint draws a link (never straight
+    /// back) and the move restarts, or the path is done and the AI idles.
+    fn missile_update_follow(&mut self, id: u32) {
+        let Some(current) = self.missile(id).unwrap().ai.waypoint else {
+            return;
+        };
+        let here = self.waypoint_location(current);
+        self.missile_mut(id).ai.goal_position = here;
+        if !self.missile_update_move(id) {
+            return;
+        }
+        let prior = self.missile(id).unwrap().ai.prior_waypoint;
+        let links = self
+            .waypoints
+            .get(current)
+            .map_or(vec![], |w| w.links.clone());
+        let has_next = match links.as_slice() {
+            [] => false,
+            [only] => prior != Some(*only),
+            _ => true,
+        };
+        let next = has_next.then(|| {
+            let n = links.len() as i32;
+            let which = match links.iter().position(|&l| Some(l) == prior) {
+                Some(skip) => {
+                    let which = self.random.logic.int(0, n - 2);
+                    if which == skip as i32 { n - 1 } else { which }
+                }
+                None => self.random.logic.int(0, n - 1),
+            };
+            links[which as usize]
+        });
+        self.missile_mut(id).ai.prior_waypoint = Some(current);
+        match next {
+            Some(w) => {
+                let goal = self.waypoint_location(w);
+                let m = self.missile_mut(id);
+                m.ai.waypoint = Some(w);
+                m.ai.goal_position = goal;
+                self.missile_enter_move(id);
+            }
+            None => {
+                // STATE_SUCCESS: AIInternalMoveToState::onExit, then AIIdleState.
+                let offset = self.random.logic.int(0, IDLE_COUNTDOWN_DELAY) as u32;
+                let m = self.missile_mut(id);
+                m.ai.movement_complete = true;
+                m.ai.state = AiState::Idle;
+                m.ai.waypoint = None;
+                m.ai.idle_offset = offset;
+            }
+        }
+    }
     /// The rest of `AIUpdateInterface::update` after the state machine.
     fn missile_after_machine(&mut self, id: u32) {
         let now = self.tick;
@@ -647,7 +723,7 @@ impl World {
             m.ai.movement_complete = false;
         }
         if m.ai.dead && m.ai.state != AiState::Dead {
-            if m.ai.state == AiState::MoveTo {
+            if matches!(m.ai.state, AiState::MoveTo | AiState::FollowPath) {
                 m.ai.movement_complete = true;
             }
             m.ai.state = AiState::Dead;

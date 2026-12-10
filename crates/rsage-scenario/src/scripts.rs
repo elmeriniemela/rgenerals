@@ -1277,6 +1277,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             }
         }
         // Other comparisons leave the original's location unset (not ported).
+        "NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH" => Action::NamedFireWeaponFollowingPath {
+            unit: s(0),
+            path: s(1),
+        },
         "SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE" => match Comparison::from_index(int(1)) {
             Some(Comparison::GreaterEqual | Comparison::Greater) => Action::AttackNearestValue {
                 team: s(0),

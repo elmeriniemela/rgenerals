@@ -10379,6 +10379,49 @@ impl World {
             o.current_slot.set(current);
         }
     }
+    /// doNamedFireWeaponFollowingWaypointPath: the unit's last CapableOfFollowingWaypoints
+    /// weapon (findWaypointFollowingCapableWeapon, from the highest slot) is force-fired
+    /// at the unit's own position (Weapon::forceFireWeapon), and its missile follows
+    /// the path from the waypoint closest to the unit. The shot's event log entry is
+    /// not reported.
+    pub(super) fn named_fire_weapon_following_path(&mut self, unit: &str, path: &str) {
+        let Some(o) = self.unit_named(unit) else {
+            return;
+        };
+        let (id, position) = (o.actor.id, o.position);
+        let Some(waypoint) = self.closest_waypoint_on_path(position, path) else {
+            return;
+        };
+        let o = self.object(id).unwrap();
+        let Some(slot) = (0..3).rev().find(|&s| {
+            o.weapons(&self.templates)
+                .and_then(|d| d.weapon(s))
+                .is_some_and(|w| w.follows_waypoints)
+        }) else {
+            return;
+        };
+        let index = self.index(id).unwrap();
+        let before: Vec<u32> = self
+            .projectiles
+            .as_ref()
+            .map_or(vec![], |p| p.missiles.keys().copied().collect());
+        let o = self.objects[index].as_ref().unwrap();
+        let current = o.current_slot.get();
+        o.current_slot.set(slot);
+        self.fire_at(index, 0, Some(position), &mut |_| {});
+        if let Some(o) = self.objects[index].as_ref() {
+            o.current_slot.set(current);
+        }
+        let missile = self.projectiles.as_ref().and_then(|p| {
+            p.missiles
+                .iter()
+                .find(|(k, m)| !before.contains(k) && m.launcher == id)
+                .map(|(k, _)| *k)
+        });
+        if let Some(missile) = missile {
+            self.missile_follow_path(missile, waypoint);
+        }
+    }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
         self.fire_at(index, target, None, emit);

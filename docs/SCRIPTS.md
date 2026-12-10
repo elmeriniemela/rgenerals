@@ -183,9 +183,13 @@ first from its center, whose enemy cash value (each object's BuildCost spread ov
 vision range at its last cell maintenance, `Object::addValue`) exceeds the value; the
 target is the cell index times the cell size, as in the original, and nothing is ordered
 for other comparisons or without such a cell, where the original's location is unset
-(`base::team_attack_moves_to_the_nearest_enemy_value`). Not ported:
-NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH (a Tomahawk missile's AI following a waypoint
-path; no stock map uses it).
+(`base::team_attack_moves_to_the_nearest_enemy_value`).
+NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH force-fires the unit's last
+CapableOfFollowingWaypoints weapon at its own position, and the missile's AI follows the
+path from the waypoint closest to the unit (AIFollowWaypointPathState: the machine goal
+is the current waypoint, so the missile's lock distance applies to it, and each finished
+leg draws a next link); the shot's event log entry and the last leg's precise-Z
+locomotor setting are not ported (`aircraft::scripted_tomahawk_follows_a_waypoint_path`).
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per

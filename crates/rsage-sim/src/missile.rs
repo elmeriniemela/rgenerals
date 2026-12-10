@@ -65,6 +65,8 @@ pub enum State {
 pub enum AiState {
     Idle,
     MoveTo,
+    /// AI_FOLLOW_WAYPOINT_PATH (a script's NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH).
+    FollowPath,
     Dead,
 }
 
@@ -136,6 +138,11 @@ pub struct Ai {
     pub idle_offset: u32,
     /// A temporary AI_MOVE_TO state's end frame (`m_temporaryStateFramEnd`).
     pub temporary: Option<u32>,
+    /// AIFollowWaypointPathState `m_currentWaypoint` / `m_priorWaypoint`.
+    #[serde(default)]
+    pub waypoint: Option<usize>,
+    #[serde(default)]
+    pub prior_waypoint: Option<usize>,
 }
 
 impl Missile {
@@ -183,6 +190,8 @@ impl Missile {
                 dead: false,
                 idle_offset: 0,
                 temporary: None,
+                waypoint: None,
+                prior_waypoint: None,
             },
         }
     }

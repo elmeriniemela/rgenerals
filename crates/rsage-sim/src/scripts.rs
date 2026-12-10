@@ -737,6 +737,11 @@ pub enum Action {
         ability: String,
         filter: EnemyFilter,
     },
+    /// NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH.
+    NamedFireWeaponFollowingPath {
+        unit: String,
+        path: String,
+    },
     /// SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE with a GREATER(_EQUAL) comparison.
     AttackNearestValue {
         team: String,
