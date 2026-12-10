@@ -727,3 +727,29 @@ fn move_hint_refuses_cliffs_to_ground_units() {
     assert!(core.move_hint_reachable(1, &[2], cliff), "{cliff:?}");
     assert!(core.move_hint_reachable(1, &[1, 2], cliff), "{cliff:?}");
 }
+
+/// GameData's GroupMoveClickToGatherAreaFactor (0.5): a player's group move tightens
+/// the group only when the click lands in the middle half of the box around its
+/// members (AIGroup::groupMoveToPosition's ScaleRect2D). A click inside the box but
+/// near its edge moves the Rangers normally.
+#[test]
+fn group_gathers_only_on_a_click_near_its_middle() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1000.0, 650.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1100.0, 650.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1000.0, 750.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1100.0, 750.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3, 4]}],
+            [30, 1, {"type": "do_move_to", "position": [1090.0, 700.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 32, "object": 1, "see": "Ranger 1 moves without tightening", "state": "AI_MOVE_TO"},
+            {"tick": 32, "object": 2, "see": "Ranger 2 moves without tightening", "state": "AI_MOVE_TO"},
+            {"tick": 32, "object": 3, "see": "Ranger 3 moves without tightening", "state": "AI_MOVE_TO"},
+            {"tick": 32, "object": 4, "see": "Ranger 4 moves without tightening", "state": "AI_MOVE_TO"},
+        ],
+    }));
+}

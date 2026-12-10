@@ -748,7 +748,7 @@ impl Globals {
                 min_vehicles: int(&ai, "MinVehiclesForGroup", 4),
                 min_distance: real(&ai, "MinDistanceForGroup", 100.0),
                 distance_requires_group: real(&ai, "DistanceRequiresGroup", 0.0),
-                click_to_gather: real(&game, "GroupMoveClickToGatherFactor", 1.0),
+                click_to_gather: real(&game, "GroupMoveClickToGatherAreaFactor", 1.0),
                 skirmish_fudge: real(&ai, "SkirmishGroupFudgeDistance", 0.0),
             },
             collide: rsage_sim::objects::CollideConfig {

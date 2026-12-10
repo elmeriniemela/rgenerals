@@ -153,7 +153,7 @@ inside the scaled group rectangle gathers the members. X stops; the viewer
 keeps a replayable session.
 
 AIData supplies MinInfantryForGroup, MinDistanceForGroup and DistanceRequiresGroup;
-GameData supplies GroupMoveClickToGatherFactor. The ground search uses diameter six
+GameData supplies GroupMoveClickToGatherAreaFactor (0.5: only a click in the middle half of the members' box gathers them, `movement::group_gathers_only_on_a_click_near_its_middle`). The ground search uses diameter six
 and its original narrowing costs/optimization. Column placement retains the three/
 five-column threshold, priority balancing, stagger, corner waypoints and map clamps.
 The iterator prepends insertions and merges stably: equal-distance ties reverse
