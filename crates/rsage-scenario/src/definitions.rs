@@ -387,6 +387,8 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     let mut scatter_target_scalar = 0.0;
     // ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff.
     let mut shock = [0.0f32; 3];
+    // MinWeaponSpeed (WeaponTemplate's raw 999999 default) and ScaleWeaponSpeed.
+    let (mut min_speed, mut scale_speed) = (999_999.0f32, false);
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
         rsage_sim::projectile::AFFECTS_ALLIES
@@ -542,6 +544,8 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 // A zero speed is the original's instant delivery.
                 speed = (value > 0.0).then_some(value);
             }
+            "MinWeaponSpeed" => min_speed = finite(&e.token, v.real())?,
+            "ScaleWeaponSpeed" => scale_speed = matches!(v, Value::Bool(true)),
             "DamageDealtAtSelfPosition" => d.blast_at_self = matches!(v, Value::Bool(true)),
             // parseAllVetLevelsAsciiString stays raw tokens in the catalog.
             "ProjectileDetonationOCL" => {
@@ -634,8 +638,8 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             }
             // Presentation, or status effects with no ported reaction yet.
             "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "LaserName"
-            | "LaserBoneName" | "MinWeaponSpeed" | "ScaleWeaponSpeed" | "HitStoredTarget"
-            | "SuspendFXDelay" | "MissileCallsOnDie" | "ScatterLength" => {}
+            | "LaserBoneName" | "HitStoredTarget" | "SuspendFXDelay" | "MissileCallsOnDie"
+            | "ScatterLength" => {}
             "ContinuousFireOne" | "ContinuousFireTwo" => match v {
                 Value::Int(n) => {
                     d.continuous_fire[usize::from(e.token == "ContinuousFireTwo")] = *n
@@ -680,6 +684,14 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 template,
                 // WeaponTemplate's "effectively instant" default.
                 speed: speed.unwrap_or(999_999.0),
+                scale_speed: scale_speed.then(|| {
+                    let range = d.range.as_ref();
+                    [
+                        range.map_or(0.0, |r| r.minimum_range),
+                        range.map_or(0.0, |r| r.attack_range),
+                        min_speed,
+                    ]
+                }),
                 scatter,
                 scatter_infantry,
                 primary_radius,
@@ -711,6 +723,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 d.blast = Some(rsage_sim::projectile::Weapon {
                     template: String::new(),
                     speed: 0.0,
+                    scale_speed: None,
                     scatter: 0.0,
                     scatter_infantry: 0.0,
                     primary_radius,

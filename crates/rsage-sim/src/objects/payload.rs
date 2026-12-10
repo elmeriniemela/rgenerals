@@ -1721,6 +1721,7 @@ impl World {
                 template: String::new(),
                 stream: None,
                 speed: 0.0,
+                scale_speed: None,
                 scatter: 0.0,
                 scatter_infantry: 0.0,
                 primary_radius: w.primary_radius,

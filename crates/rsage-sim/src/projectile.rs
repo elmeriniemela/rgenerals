@@ -76,6 +76,11 @@ pub struct Weapon {
     pub stream: Option<String>,
     /// WeaponSpeed per logic frame.
     pub speed: f32,
+    /// ScaleWeaponSpeed: MinimumAttackRange, AttackRange and MinWeaponSpeed (per
+    /// frame); the launch speed grows from the minimum speed at the minimum range to
+    /// WeaponSpeed at the full range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_speed: Option<[f32; 3]>,
     /// ScatterRadius.
     pub scatter: f32,
     /// ScatterRadiusVsInfantry.
@@ -334,6 +339,20 @@ fn oriented_yaw(direction: P3) -> f32 {
     atan2(row1, row0)
 }
 
+impl Weapon {
+    /// `projectileFireAtObjectOrPosition`'s m_flightPathSpeed from the shell at `start`
+    /// to the aim point `end` (2D center distance).
+    fn launch_speed(&self, start: P3, end: P3) -> f32 {
+        let Some([min_range, max_range, min_speed]) = self.scale_speed else {
+            return self.speed;
+        };
+        let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+        let range = (dx * dx + dy * dy).sqrt();
+        let ratio = (range - min_range) / (max_range - min_range);
+        ratio * (self.speed - min_speed) + min_speed
+    }
+}
+
 impl Flight {
     /// `projectileFireAtObjectOrPosition` once the shell sits at `start`.
     /// `highest(a, b)` is `estimateTerrainExtremesAlongLine`'s maximum (None off map).
@@ -362,7 +381,7 @@ impl Flight {
             lifespan_frame,
             path: vec![],
             segments: 0,
-            speed: weapon.speed,
+            speed: weapon.launch_speed(start, end),
             start,
             end,
             step: 0,

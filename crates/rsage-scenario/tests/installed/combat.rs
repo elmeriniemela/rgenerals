@@ -2046,3 +2046,30 @@ fn gattling_tank_spins_up_and_down() {
         ],
     }));
 }
+
+/// Source-derived DumbProjectileBehavior::projectileFireAtObjectOrPosition with
+/// ScaleWeaponSpeed: an Inferno Cannon's shell at a Crusader 100 away (a fifth of the
+/// way from MinimumAttackRange 50 to AttackRange 300) flies at 110 (MinWeaponSpeed 75
+/// plus a fifth of the 175 to WeaponSpeed 250), a slow high lob that lands well after a
+/// full-speed shell would.
+#[test]
+fn inferno_cannon_lobs_a_short_shot_slowly() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaVehicleInfernoCannon", [400.0, 560.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [500.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [3, 2, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 17, "object": 1, "see": "The cannon is about to fire", "shots": 0},
+            {"tick": 18, "object": 1, "see": "It fires", "shots": 1},
+            {"tick": 84, "object": 2, "see": "The shell is still in the air 66 frames later", "health": 480.0},
+            {"tick": 85, "object": 2, "see": "It lands", "health": 450.0},
+        ],
+    }));
+}
