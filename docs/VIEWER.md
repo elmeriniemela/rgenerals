@@ -62,7 +62,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 
 | Control | Action |
 |---|---|
-| Left click on an object | Select your unit or structure (Shift adds, or deselects an already selected one: MSG_REMOVE_FROM_SELECTED_GROUP; double click takes every on-screen unit of that type); with a selection, the context command instead when the object has one (below) |
+| Left click on an object | Select your unit or structure (Shift adds, or deselects an already selected one: MSG_REMOVE_FROM_SELECTED_GROUP; double click, without Ctrl, on a unit takes it and its equivalents on screen, across the map with Alt, keeping the old selection with Shift); with a selection, the context command instead when the object has one (below) |
 | Left click on the ground | Default scheme: the selection's context command; alternate scheme: deselect |
 | Left drag | Box-select your units |
 | Ctrl plus click on the ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)); the left button in the default scheme, the right in the alternate one |
@@ -75,7 +75,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Production queue button | Cancel that entry |
 | General button (top right of the bar) | Open/close the generals' promotions |
 | Ctrl+digit, digit, Shift+digit, Alt+digit | Assign, select, add to the selection, look at a control group (a second select or add press within 20 frames looks at it; Alt+0 does nothing, as in `SelectionXlat`) |
-| E | Add the selection's types on screen, else across the map (`selectUnitsMatchingCurrentSelection`) |
+| E | Add the selection's equivalent types (`isEquivalentTo`: reskins and build variations, so every Technical chassis; any car bomb with a car bomb) on screen, else across the map, saying GUI:SelectedAcrossScreen, SelectedAcrossMap or NothingSelected (`selectUnitsMatchingCurrentSelection`) |
 | Q / W | Select all units / all aircraft on screen, else across the map (no dozers, harvesters or IGNORES_SELECT_ALL) |
 | Ctrl+Right/Left, Ctrl+Up/Down | Select and look at the next/previous unit or worker |
 | Ctrl+H, H | Select your hero, look at your Command Center (else your most expensive structure) |

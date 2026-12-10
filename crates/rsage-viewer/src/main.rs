@@ -910,11 +910,33 @@ impl App<'_> {
         let double = self
             .last_click
             .filter(|(at, _)| now.duration_since(*at) < Duration::from_millis(DOUBLE_CLICK_MS));
+        // SelectionXlat MSG_MOUSE_LEFT_DOUBLE_CLICK (not in force attack mode, on a
+        // local mass-selectable unit): select it alone, then its equivalents on
+        // screen (across the map with Alt); Shift keeps the old selection too.
         if let (Some(input::Pick::Actor(id)), Some((_, Some(last)))) = (pick, double)
             && id == last
+            && !self.ctrl
+            && input::mass_selectable_local(&self.player, id)
         {
-            let group = input::same_type_on_screen(&self.terrain, &self.player, id);
-            self.select(group);
+            let old = if self.shift {
+                input::selection(&self.player)
+            } else {
+                vec![]
+            };
+            let found = input::matching(&self.terrain, &self.player, &[id], Some(!self.alt));
+            if let Some(label) = found.label(&self.player) {
+                self.message(label);
+            }
+            self.select(vec![id]);
+            if let Some(message) = found.message() {
+                self.send(message);
+            }
+            if !old.is_empty() {
+                self.send(rsage_sim::objects::Message::CreateSelectedGroup {
+                    new_group: false,
+                    objects: old,
+                });
+            }
             self.last_click = None;
             return;
         }
@@ -1516,8 +1538,11 @@ impl ApplicationHandler for App<'_> {
                 // CommandMap.ini; the viewer's own keys use Ctrl+Shift.
                 let action = match code {
                     KeyCode::KeyE if !ctrl => {
-                        let view = &self.terrain;
-                        if let Some(message) = input::select_matching(view, &self.player) {
+                        let found = input::select_matching(&self.terrain, &self.player);
+                        if let Some(label) = found.label(&self.player) {
+                            self.message(label);
+                        }
+                        if let Some(message) = found.message() {
                             self.send(message);
                         }
                         None
@@ -4259,7 +4284,7 @@ mod installed_team_preparation {
                 objects: vec![3],
             },
         );
-        let message = input::select_matching(&view, &player).unwrap();
+        let message = input::select_matching(&view, &player).message().unwrap();
         apply(&mut player, message);
         let mut rangers = selected(&player);
         rangers.sort_unstable();

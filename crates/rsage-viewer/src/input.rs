@@ -268,34 +268,93 @@ pub fn command_center_view(player: &Playback) -> Option<[f32; 2]> {
     center.or(best.map(|(_, at)| at))
 }
 /// `InGameUI::selectUnitsMatchingCurrentSelection` (E): add the not yet selected,
-/// mass-selectable local units of the selection's templates on screen, or across the
-/// map when the screen adds none.
-pub fn select_matching(view: &View, player: &Playback) -> Option<Message> {
+/// mass-selectable local units equivalent to the selection's templates on screen, or
+/// across the map when the screen adds none, with the GUI message that says where.
+pub fn select_matching(view: &View, player: &Playback) -> Matching {
+    match matching(view, player, &selection(player), Some(true)) {
+        Matching::Screen(None) => matching(view, player, &selection(player), Some(false)),
+        found => found,
+    }
+}
+/// What `selectMatchingAcrossRegion` found for `selected`: nothing useful selected
+/// (GUI:NothingSelected), or the newly selected units on screen or across the map.
+pub enum Matching {
+    Nothing,
+    Screen(Option<Message>),
+    Map(Option<Message>),
+}
+impl Matching {
+    /// selectMatchingAcrossScreen/AcrossMap's message; across the map, adding none
+    /// still says so unless the first selected object is a structure.
+    pub fn label(&self, player: &Playback) -> Option<&'static str> {
+        match self {
+            Matching::Nothing => Some("GUI:NothingSelected"),
+            Matching::Screen(Some(_)) => Some("GUI:SelectedAcrossScreen"),
+            Matching::Screen(None) => None,
+            Matching::Map(Some(_)) => Some("GUI:SelectedAcrossMap"),
+            Matching::Map(None) => {
+                let core = player.world.core();
+                let structure = ui_selection(player)
+                    .first()
+                    .and_then(|&id| core.object(id))
+                    .is_some_and(|o| kind(player, o, "STRUCTURE"));
+                (!structure).then_some("GUI:SelectedAcrossMap")
+            }
+        }
+    }
+    pub fn message(self) -> Option<Message> {
+        match self {
+            Matching::Screen(m) | Matching::Map(m) => m,
+            Matching::Nothing => None,
+        }
+    }
+}
+/// `InGameUI::selectMatchingAcrossRegion` over the screen (`Some(true)`) or the map:
+/// `similarUnitSelection` takes the local, uncontained, mass-selectable units not yet
+/// selected whose template is equivalent to a selected one's (any car bomb when a car
+/// bomb is selected).
+pub fn matching(
+    view: &View,
+    player: &Playback,
+    selected: &[u32],
+    screen: Option<bool>,
+) -> Matching {
     let core = player.world.core();
-    let local = player.local?;
-    let selected = selection(player);
-    let templates: Vec<usize> = selected
+    let Some(local) = player.local else {
+        return Matching::Nothing;
+    };
+    let mine: Vec<&Object> = selected
         .iter()
         .filter_map(|&id| core.object(id))
         .filter(|o| o.actor.player == local)
-        .map(|o| o.template)
         .collect();
-    if templates.is_empty() {
-        return None;
+    if mine.is_empty() {
+        return Matching::Nothing;
     }
-    let names: Vec<&str> = templates
-        .iter()
-        .map(|&t| player.templates[t].name.as_str())
-        .collect();
+    let car_bomb = mine.iter().any(|o| core.car_bomb(o.actor.id));
     let keep = |o: &Object| {
-        names.contains(&player.templates[o.template].name.as_str())
+        let t = &player.templates[o.template];
+        (mine
+            .iter()
+            .any(|m| t.is_equivalent_to(&player.templates[m.template]))
+            || (car_bomb && core.car_bomb(o.actor.id)))
             && !selected.contains(&o.actor.id)
             && !kind(player, o, "STRUCTURE")
     };
-    mass_select(view, player, keep).map(|objects| Message::CreateSelectedGroup {
+    let found = if screen == Some(true) {
+        on_screen(view, player, &keep)
+    } else {
+        across_map(player, &keep)
+    };
+    let message = (!found.is_empty()).then_some(Message::CreateSelectedGroup {
         new_group: false,
-        objects,
-    })
+        objects: found,
+    });
+    if screen == Some(true) {
+        Matching::Screen(message)
+    } else {
+        Matching::Map(message)
+    }
 }
 /// MSG_META_SELECT_ALL (Q) and SELECT_ALL_AIRCRAFT (W): the selection is dropped when
 /// any member does not fit (Patch 1.03), then `selectAllUnitsByType` adds the local,
@@ -338,17 +397,23 @@ pub fn select_all(view: &View, player: &Playback, aircraft: bool) -> Vec<Message
 /// The local, living, selectable, uncontained units passing `keep` on screen, else
 /// across the map; none when both are empty.
 fn mass_select(view: &View, player: &Playback, keep: impl Fn(&Object) -> bool) -> Option<Vec<u32>> {
-    let on_screen = on_screen_units(view, player, |o, p| {
+    let found = on_screen(view, player, &keep);
+    if !found.is_empty() {
+        return Some(found);
+    }
+    let all = across_map(player, &keep);
+    (!all.is_empty()).then_some(all)
+}
+fn on_screen(view: &View, player: &Playback, keep: &impl Fn(&Object) -> bool) -> Vec<u32> {
+    on_screen_units(view, player, |o, p| {
         keep(o)
             && (0.0..=crate::render::WIDTH).contains(&p[0])
             && (0.0..=crate::render::HEIGHT).contains(&p[1])
-    });
-    if !on_screen.is_empty() {
-        return Some(on_screen);
-    }
+    })
+}
+fn across_map(player: &Playback, keep: &impl Fn(&Object) -> bool) -> Vec<u32> {
     let core = player.world.core();
-    let all: Vec<u32> = core
-        .objects()
+    core.objects()
         .filter(|o| {
             Some(o.actor.player) == player.local
                 && o.actor.health > 0.0
@@ -357,8 +422,7 @@ fn mass_select(view: &View, player: &Playback, keep: impl Fn(&Object) -> bool) -
                 && keep(o)
         })
         .map(|o| o.actor.id)
-        .collect();
-    (!all.is_empty()).then_some(all)
+        .collect()
 }
 fn under_construction(player: &Playback, id: u32) -> bool {
     player
@@ -559,16 +623,14 @@ pub fn box_select(view: &View, player: &Playback, from: [f32; 2], to: [f32; 2]) 
         !kind(player, o, "STRUCTURE") && (x0..=x1).contains(&p[0]) && (y0..=y1).contains(&p[1])
     })
 }
-/// Double click: every on-screen unit of the clicked unit's template.
-pub fn same_type_on_screen(view: &View, player: &Playback, id: u32) -> Vec<u32> {
-    let Some(template) = player.world.core().object(id).map(|o| o.template) else {
-        return vec![];
-    };
-    let name = &player.templates[template].name;
-    on_screen_units(view, player, |o, p| {
-        player.templates[o.template].name == *name
-            && (0.0..=crate::render::WIDTH).contains(&p[0])
-            && (0.0..=crate::render::HEIGHT).contains(&p[1])
+/// A living local unit the player may mass-select (`isMassSelectable`, not a structure).
+pub fn mass_selectable_local(player: &Playback, id: u32) -> bool {
+    let core = player.world.core();
+    core.object(id).is_some_and(|o| {
+        Some(o.actor.player) == player.local
+            && o.actor.health > 0.0
+            && core.selectable(id)
+            && !kind(player, o, "STRUCTURE")
     })
 }
 fn on_screen_units(

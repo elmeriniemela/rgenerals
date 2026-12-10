@@ -695,9 +695,11 @@ impl World {
             {
                 continue;
             }
-            // isEquivalentTo and an ALLIES relationship (reskins are not ported).
+            // isEquivalentTo and an ALLIES relationship.
             if weapon.affects & proj::AFFECTS_NOT_SIMILAR != 0
-                && source_template == Some(victim.template)
+                && source_template.is_some_and(|t| {
+                    self.templates[t].is_equivalent_to(&self.templates[victim.template])
+                })
                 && self.player_allies(victim.actor.player, blast.player)
             {
                 continue;

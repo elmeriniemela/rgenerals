@@ -1420,6 +1420,9 @@ pub struct ThingTemplate {
     /// ThingFactory::newObject picks one of these (logic random) when present.
     #[serde(default)]
     pub build_variations: Vec<String>,
+    /// ObjectReskin's original template (`m_reskinnedFrom`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reskinned_from: Option<String>,
     /// KindOf names the ported logic tests.
     #[serde(default)]
     pub kind_of: Vec<String>,
@@ -1455,6 +1458,21 @@ pub struct ThingTemplate {
 impl ThingTemplate {
     pub fn is_kind_of(&self, kind: &str) -> bool {
         self.kind_of.iter().any(|k| k == kind)
+    }
+    /// `ThingTemplate::isEquivalentTo`: the same template, a reskin of the other (or
+    /// both of one original), or a build variation of the other.
+    pub fn is_equivalent_to(&self, other: &ThingTemplate) -> bool {
+        let variation = |a: &ThingTemplate, b: &ThingTemplate| {
+            a.build_variations
+                .iter()
+                .any(|v| v.eq_ignore_ascii_case(&b.name))
+        };
+        self.name == other.name
+            || self.reskinned_from.as_deref() == Some(other.name.as_str())
+            || other.reskinned_from.as_deref() == Some(self.name.as_str())
+            || (self.reskinned_from.is_some() && self.reskinned_from == other.reskinned_from)
+            || variation(self, other)
+            || variation(other, self)
     }
     /// `findWeaponTemplateSet`: the set an object with `flags` uses.
     pub fn weapon_set(&self, flags: u32) -> Option<usize> {
@@ -11848,5 +11866,34 @@ mod selection_tests {
             Message::RemoveFromSelectedGroup { objects: vec![1] },
         );
         assert_eq!(w.selection(1), [2]);
+    }
+}
+
+#[cfg(test)]
+mod equivalence_tests {
+    use super::*;
+
+    /// Source-derived ThingTemplate::isEquivalentTo: the Technical's chassis are
+    /// reskins of chassis one and build variations of the Technical.
+    #[test]
+    fn technical_chassis_are_equivalent() {
+        let t = |name: &str, from: Option<&str>, variations: &[&str]| ThingTemplate {
+            name: name.into(),
+            reskinned_from: from.map(Into::into),
+            build_variations: variations.iter().map(|v| (*v).into()).collect(),
+            ..Default::default()
+        };
+        let technical = t("Technical", None, &["ChassisOne", "ChassisTwo"]);
+        let one = t("ChassisOne", None, &[]);
+        let two = t("ChassisTwo", Some("ChassisOne"), &[]);
+        let three = t("ChassisThree", Some("ChassisOne"), &[]);
+        let ranger = t("Ranger", None, &[]);
+        assert!(two.is_equivalent_to(&three));
+        assert!(one.is_equivalent_to(&three));
+        assert!(three.is_equivalent_to(&one));
+        assert!(technical.is_equivalent_to(&two));
+        assert!(two.is_equivalent_to(&technical));
+        assert!(!ranger.is_equivalent_to(&one));
+        assert!(!one.is_equivalent_to(&ranger));
     }
 }
