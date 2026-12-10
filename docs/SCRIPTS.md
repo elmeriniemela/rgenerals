@@ -156,8 +156,9 @@ neutral, on-map warehouse within the area radius plus the distance) and
 SUPPLY_SOURCE_ATTACKED (AIPlayer::isSupplySourceAttacked; false without an AI). The midway
 special power conditions, MISSION_ATTEMPTS, the defunct PLAYER_SELECTED_GENERAL pair and the
 caseless UNIT/TEAM_COMPLETED_SEQUENTIAL_EXECUTION are always false, as nothing notifies a
-midway power and evaluateMissionAttempts returns false; HAS_FINISHED_VIDEO is client side and
-not ported. Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
+midway power and evaluateMissionAttempts returns false; HAS_FINISHED_VIDEO is false too, since
+the original's notifyOfCompletedVideo calls are commented out. DEBUG_CRASH_BOX (debug builds
+only) and OBSOLETE_SCRIPT_1/2 do nothing. Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (lowering first resets the rank, `resetRank`: the player keeps only the intrinsic and rank-one sciences and points), base/unit construction switches (Player::allowedToBuild for every player: build orders are refused, and ProductionUpdate cancels and refunds a disallowed queued unit other than a dozer; AIPlayer::queueDozer turns units on for the moment it queues one), SKIRMISH_BUILD_BUILDING,
 AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds, AI_PLAYER_BUILD_UPGRADE,

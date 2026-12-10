@@ -370,6 +370,9 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
         | "DEFUNCT_PLAYER_SELECTED_GENERAL_FROM_NAMED"
         | "UNIT_COMPLETED_SEQUENTIAL_EXECUTION"
         | "TEAM_COMPLETED_SEQUENTIAL_EXECUTION" => Condition::False,
+        // Nothing notifies a completed video: both notifyOfCompletedVideo calls are
+        // commented out in the original ("sync error source").
+        "HAS_FINISHED_VIDEO" => Condition::False,
         "PLAYER_BUILT_UPGRADE" | "PLAYER_BUILT_UPGRADE_FROM_NAMED" => {
             Condition::PlayerBuiltUpgrade {
                 player: s(0),
@@ -1277,6 +1280,9 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             }
         }
         // Other comparisons leave the original's location unset (not ported).
+        // DEBUG_CRASH_BOX shows a message only in debug builds; the obsolete actions
+        // have no case (the default does nothing).
+        "DEBUG_CRASH_BOX" | "OBSOLETE_SCRIPT_1" | "OBSOLETE_SCRIPT_2" => Action::NoOp,
         "NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH" => Action::NamedFireWeaponFollowingPath {
             unit: s(0),
             path: s(1),
