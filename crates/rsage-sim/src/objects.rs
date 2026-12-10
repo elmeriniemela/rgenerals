@@ -1530,6 +1530,8 @@ pub enum Message {
     CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
     /// MSG_DESTROY_SELECTED_GROUP: clear the selection.
     DestroySelectedGroup,
+    /// MSG_REMOVE_FROM_SELECTED_GROUP: deselect these objects.
+    RemoveFromSelectedGroup { objects: Vec<u32> },
     /// MSG_PURCHASE_SCIENCE.
     PurchaseScience { science: String },
     /// MSG_DO_SPECIAL_POWER: the source object, else the selected group.
@@ -7461,6 +7463,7 @@ impl World {
         if !matches!(
             record.message,
             Message::CreateSelectedGroup { .. }
+                | Message::RemoveFromSelectedGroup { .. }
                 | Message::QueueUnitCreate { .. }
                 | Message::QueueUpgrade { .. }
         ) {
@@ -7571,6 +7574,18 @@ impl World {
             }
             Message::DestroySelectedGroup => {
                 self.selections.remove(&player);
+            }
+            Message::RemoveFromSelectedGroup { objects } => {
+                // GameLogic::deselectObject: each found object leaves a fresh group.
+                for id in objects {
+                    if self.object(id).is_none() {
+                        continue;
+                    }
+                    self.create_group();
+                    if let Some(selection) = self.selections.get_mut(&player) {
+                        selection.retain(|&s| s != id);
+                    }
+                }
             }
             Message::CreateSelectedGroup { new_group, objects } => {
                 let mut first = true;
@@ -11787,4 +11802,51 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
 
 fn half() -> f32 {
     0.5
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    /// Source-derived GameLogicDispatch MSG_REMOVE_FROM_SELECTED_GROUP: a Shift click on
+    /// a selected unit takes it out of the selection and keeps the rest.
+    #[test]
+    fn remove_from_selected_group_deselects_only_those_objects() {
+        let unit = ThingTemplate {
+            name: "unit".into(),
+            kind_of: vec!["SELECTABLE".into()],
+            ..Default::default()
+        };
+        let sphere = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        let mut w = bonus::tests::world(
+            vec![unit],
+            &[sphere],
+            &[("unit", [40.0, 40.0, 0.0]), ("unit", [60.0, 60.0, 0.0])],
+        );
+        let send = |w: &mut World, message| {
+            w.dispatch(MessageRecord {
+                tick: w.tick,
+                player: 1,
+                message,
+            })
+        };
+        send(
+            &mut w,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![1, 2],
+            },
+        );
+        assert_eq!(w.selection(1), [1, 2]);
+        send(
+            &mut w,
+            Message::RemoveFromSelectedGroup { objects: vec![1] },
+        );
+        assert_eq!(w.selection(1), [2]);
+    }
 }

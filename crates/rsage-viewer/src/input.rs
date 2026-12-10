@@ -532,6 +532,15 @@ pub fn send(player: &mut Playback, message: Message) -> Result<MessageRecord, St
 pub fn select_message(player: &Playback, pick: Option<Pick>, add: bool) -> Option<Message> {
     let core = player.world.core();
     match pick {
+        // SelectionXlat: a prefer-selection (Shift) click on an already selected
+        // object deselects it.
+        Some(Pick::Actor(id))
+            if add
+                && core.object(id)?.actor.player == player.local?
+                && selection(player).contains(&id) =>
+        {
+            Some(Message::RemoveFromSelectedGroup { objects: vec![id] })
+        }
         Some(Pick::Actor(id)) if core.object(id)?.actor.player == player.local? => {
             Some(Message::CreateSelectedGroup {
                 new_group: !add,

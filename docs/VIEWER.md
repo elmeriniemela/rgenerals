@@ -62,7 +62,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 
 | Control | Action |
 |---|---|
-| Left click on an object | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); with a selection, the context command instead when the object has one (below) |
+| Left click on an object | Select your unit or structure (Shift adds, or deselects an already selected one: MSG_REMOVE_FROM_SELECTED_GROUP; double click takes every on-screen unit of that type); with a selection, the context command instead when the object has one (below) |
 | Left click on the ground | Default scheme: the selection's context command; alternate scheme: deselect |
 | Left drag | Box-select your units |
 | Ctrl plus click on the ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)); the left button in the default scheme, the right in the alternate one |

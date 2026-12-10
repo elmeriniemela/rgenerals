@@ -653,6 +653,14 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             if *new_group { "" } else { " ADD" }
         ),
         Message::DestroySelectedGroup => "DESELECT".into(),
+        Message::RemoveFromSelectedGroup { objects } => format!(
+            "DESELECT [{}]",
+            objects
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
         Message::PurchaseScience { science } => format!("PURCHASE {science}"),
         Message::DoSpecialPower { power, .. } => format!("POWER {power}"),
         Message::DoSpecialPowerAtLocation {
