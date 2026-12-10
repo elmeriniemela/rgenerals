@@ -166,7 +166,7 @@ impl World {
         let Some(ai) = self.ai_index(owner) else {
             return;
         };
-        if !self.ai_ref(ai).can_build_units {
+        if !self.can_build_kind(self.ai_ref(ai).player, false) {
             return;
         }
         let singleton = self.players.as_ref().unwrap().teams[prototype].singleton;

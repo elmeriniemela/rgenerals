@@ -129,7 +129,10 @@ impl World {
         let Some(index) = self.index(vehicle) else {
             return;
         };
-        self.objects[index].as_mut().unwrap().unmanned = false;
+        let v = self.objects[index].as_mut().unwrap();
+        v.unmanned = false;
+        // Object::setCaptured, for SKIRMISH_PLAYER_HAS_COMPARISON_CAPTURED_UNITS.
+        v.captured = true;
         self.defect(vehicle, player, 0);
         if self
             .object(vehicle)

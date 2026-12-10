@@ -115,7 +115,10 @@ impl World {
         {
             return;
         }
-        // Economy orders temporarily enable unit building even when scripts disable it.
+        // Unit building is turned on for a moment, then restored.
+        let player = self.ai_ref(i).player;
+        let units = self.can_build_kind(player, false);
+        self.set_can_build(player, None, Some(true));
         for t in 0..self.templates.len() {
             if self.templates[t].is_kind_of("DOZER") && self.ai_find_factory(i, t, true).is_some() {
                 self.ai_prepend_order(i, t, false);
@@ -123,6 +126,7 @@ impl World {
                 break;
             }
         }
+        self.set_can_build(player, None, Some(units));
     }
 
     /// Player::onUnitCreated: notifyOfObjectCreationOrDestruction, then
@@ -342,7 +346,7 @@ impl World {
                 k += 1;
             }
         }
-        if !self.ai_ref(i).can_build_units {
+        if !self.can_build_kind(self.ai_ref(i).player, false) {
             return;
         }
         self.team_production_timer(i);

@@ -249,8 +249,6 @@ fn world() -> World {
             structure_timer: 2,
             build_delay: 0,
             ready: false,
-            can_build_base: false,
-            can_build_units: true,
             team_delay: 0,
             team_seconds: None,
             supply_attack_check: 0,
@@ -272,6 +270,7 @@ fn world() -> World {
         }],
         angles: vec![0.0; 2].into(),
     }));
+    w.set_can_build(1, Some(false), None);
     w
 }
 
@@ -381,14 +380,14 @@ fn factory_choice_rejection_duplicate_suppression_and_cancellation_accounting() 
 #[test]
 fn factory_loss_retries_once_units_enable_and_callback_completes_in_lockstep() {
     let mut w = world();
-    w.ai_set_can_build(1, None, Some(false));
+    w.set_can_build(1, None, Some(false));
     w.ai_queue_dozer(0); // temporary economy override buys the first builder
     w.kill_object(10);
     w.destroy(10).unwrap();
     assert_eq!(w.money(1), 1000); // producer removal refunded it
     w.ai_update_economy(0);
     assert_eq!(w.ai_ref(0).build_queue[0].factory, Some(10));
-    w.ai_set_can_build(1, None, Some(true));
+    w.set_can_build(1, None, Some(true));
     w.ai_update_economy(0); // validateFactory clears missing factory
     assert_eq!(w.ai_ref(0).build_queue[0].factory, None);
     w.ai(0).team_delay = 0;
@@ -644,11 +643,12 @@ fn authored_selection_limits_condition_copy_and_empty_instance_cleanup() {
 #[test]
 fn scripted_teams_reject_disabled_missing_factories_but_can_wait_for_money() {
     let mut w = authored_world(1, 1, 100);
-    w.ai(0).can_build_units = false;
+    let p = w.ai_ref(0).player;
+    w.set_can_build(p, None, Some(false));
     w.build_authored_team(1, true, None);
     w.build_authored_team(999, true, None);
     assert!(w.ai_ref(0).build_queue.is_empty());
-    w.ai(0).can_build_units = true;
+    w.set_can_build(p, None, Some(true));
     w.construction
         .as_mut()
         .unwrap()
@@ -965,7 +965,8 @@ fn mission_ai_prepends_factories_and_skips_the_skirmish_hooks() {
         vec![(Some(10), 0), (Some(20), 0), (None, 2), (None, 2)]
     );
 
-    w.ai(0).can_build_base = true;
+    let p = w.ai_ref(0).player;
+    w.set_can_build(p, Some(true), None);
     w.ai(0).structure_timer = 500;
     w.ai(0).build_delay = 5;
     w.ai_do_base_building(0);

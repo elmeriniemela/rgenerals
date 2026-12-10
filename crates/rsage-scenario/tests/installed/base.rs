@@ -1182,3 +1182,44 @@ fn a_factory_exit_moves_a_parked_ally_aside() {
         ],
     }));
 }
+
+/// PLAYER_DISABLE_UNIT_CONSTRUCTION (Player::setUnitsShouldBuild, allowedToBuild): the
+/// barracks' queued Ranger is cancelled and refunded by ProductionUpdate, and a new
+/// order is refused. PLAYER_HAS_SCIENCEPURCHASEPOINTS sees the starting point.
+#[test]
+fn disabling_unit_construction_cancels_the_queue() {
+    let disable = json!({
+        "name": "Disable", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 2,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "unit_construction", "player": "<This Player>", "enabled": false}],
+        "false_actions": [],
+    });
+    let points = json!({
+        "name": "Points", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "science_purchase_points", "player": "<This Player>", "points": 1}]],
+        "actions": [{"type": "give_money", "player": "<This Player>", "amount": 1}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaBarracks", [1250.0, 700.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [disable, points], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}],
+            [100, 1, {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 2}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 900, "see": "The point paid $1 and the Ranger is queued", "money": 9776, "queued": 1},
+            {"tick": 61, "object": 900, "see": "Disabled units: the Ranger is cancelled and refunded", "money": 10001, "queued": 0},
+            {"tick": 110, "object": 900, "see": "and a new order is refused", "money": 10001, "queued": 0},
+        ],
+    }));
+}

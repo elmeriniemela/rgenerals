@@ -2242,6 +2242,9 @@ pub struct Object {
     /// FiringTracker `m_frameToStartCooldown` (0 = none).
     #[serde(default)]
     cooldown_at: u32,
+    /// Object::isCaptured (OBJECT_STATUS CAPTURED): crewed from unmanned by an enemy.
+    #[serde(default)]
+    captured: bool,
     /// MODELCONDITION_CONTINUOUS_FIRE_SLOW/MEAN/FAST: 0 none, then 1–3.
     #[serde(default)]
     continuous_fire: u8,
@@ -2876,9 +2879,13 @@ pub struct World {
     /// last check, riders then).
     #[serde(default)]
     transport_statuses: Vec<(u32, u32, usize)>,
-    /// ScriptEngine's triggered and completed special power notes, taken once read.
-    powers_triggered: Vec<(u32, String)>,
-    powers_completed: Vec<(u32, String)>,
+    /// ScriptEngine's triggered and completed special power notes (player, power,
+    /// source object), taken once read.
+    powers_triggered: Vec<(u32, String, u32)>,
+    powers_completed: Vec<(u32, String, u32)>,
+    /// Player `m_canBuildBase` / `m_canBuildUnits` a script turned off: [base, units].
+    #[serde(default)]
+    build_disabled: BTreeMap<u32, [bool; 2]>,
     /// The damage type of the hit whose onDie is running is DAMAGE_CRUSH.
     dying_from_crush: bool,
     /// `enableLoadSounds(FALSE)` while a transport creates its payload.
@@ -4056,6 +4063,7 @@ impl World {
             transport_statuses: vec![],
             powers_triggered: vec![],
             powers_completed: vec![],
+            build_disabled: BTreeMap::new(),
             dying_from_crush: false,
             quiet_loads: false,
             victory: None,
@@ -4625,6 +4633,7 @@ impl World {
             firing_victim: None,
             consecutive_shots: 0,
             cooldown_at: 0,
+            captured: false,
             continuous_fire: 0,
             loco_set: LOCOMOTORSET_NORMAL,
             producer: 0,
@@ -9084,8 +9093,8 @@ impl World {
                 {
                     // ScriptEngine::notifyOfCompletedSpecialPower (by the owner).
                     let o = self.objects[index].as_ref().unwrap();
-                    if o.power_creator.flatten().is_some() {
-                        self.powers_completed.push((o.actor.player, power));
+                    if let Some(creator) = o.power_creator.flatten() {
+                        self.powers_completed.push((o.actor.player, power, creator));
                     }
                 }
                 ModuleData::Parachute {

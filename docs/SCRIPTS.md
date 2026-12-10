@@ -144,10 +144,21 @@ since `setTriggerAreaFlagsForChangeInPosition` tests the previous position),
 NAMED_INSIDE/OUTSIDE_AREA (the truncated position in the polygon) and
 NAMED_ENTERED/EXITED_AREA (`didEnter`/`didExit`, never for INERT),
 NAMED_OWNED_BY_PLAYER and TEAM_OWNED_BY_PLAYER (the controlling player),
-the object status conditions (see the mission calls below) and PLAYER_BUILT_UPGRADE (consumes the
-production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
+the object status conditions (see the mission calls below), PLAYER_BUILT_UPGRADE and
+PLAYER_TRIGGERED/COMPLETED_SPECIAL_POWER (each consumes one notification; the _FROM_NAMED forms
+only the named source's, and are false once it is gone), PLAYER_CAN_PURCHASE_SCIENCE,
+PLAYER_HAS_SCIENCEPURCHASEPOINTS, SKIRMISH_COMMAND_BUTTON_READY_ALL/PARTIAL,
+SKIRMISH_NAMED_AREA_EXIST, SKIRMISH_PLAYER_HAS_COMPARISON_CAPTURED_UNITS (team members a
+crew took over from unmanned, Object::setCaptured), SKIRMISH_PLAYER_HAS_DISCOVERED_PLAYER (a
+team member partly clear to the other player), SKIRMISH_PLAYER_HAS_PREREQUISITE_TO_BUILD
+(Player::canBuild for any type), SKIRMISH_SUPPLIES_VALUE_WITHIN_DISTANCE (the richest
+neutral, on-map warehouse within the area radius plus the distance) and
+SUPPLY_SOURCE_ATTACKED (AIPlayer::isSupplySourceAttacked; false without an AI). The midway
+special power conditions and MISSION_ATTEMPTS are always false, as nothing notifies a
+midway power and evaluateMissionAttempts returns false; HAS_FINISHED_VIDEO is client side and
+not ported. Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
-PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (lowering first resets the rank, `resetRank`: the player keeps only the intrinsic and rank-one sciences and points), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
+PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (lowering first resets the rank, `resetRank`: the player keeps only the intrinsic and rank-one sciences and points), base/unit construction switches (Player::allowedToBuild for every player: build orders are refused, and ProductionUpdate cancels and refunds a disallowed queued unit other than a dozer; AIPlayer::queueDozer turns units on for the moment it queues one), SKIRMISH_BUILD_BUILDING,
 AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds, AI_PLAYER_BUILD_UPGRADE,
 AI_PLAYER_BUILD_TYPE_NEAREST_TEAM (buildSpecificBuildingNearestTeam: only an illegal
 first spot is searched around, so a legal one builds nothing, as written),

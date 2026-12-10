@@ -534,12 +534,31 @@ impl World {
             }
             return Eval::Value(ready);
         }
+        if let Condition::SupplySourceAttacked { player: side } = c {
+            let attacked = self
+                .script_player(current, side)
+                .and_then(|p| self.ai_index(p))
+                .and_then(|i| self.ai_supply_source_attacked(i));
+            return Eval::Value(attacked.is_some());
+        }
+        if let Condition::CommandButtonReady { team, button, all } = c {
+            return Eval::Value(self.team_command_button_ready(engine, team, button, *all));
+        }
         if let Condition::SpecialPowerUsed {
             player: side,
             power,
             completed,
+            source,
         } = c
         {
+            // A named source that is gone no longer has an ID to match.
+            let source = match source {
+                Some(name) => match self.unit_named(name) {
+                    Some(o) => Some(o.actor.id),
+                    None => return Eval::Value(false),
+                },
+                None => None,
+            };
             let Some(p) = self.script_player(current, side) else {
                 return Eval::Value(false);
             };
@@ -548,7 +567,9 @@ impl World {
             } else {
                 &mut self.powers_triggered
             };
-            let at = notes.iter().position(|(q, n)| *q == p && n == power);
+            let at = notes
+                .iter()
+                .position(|(q, n, s)| *q == p && n == power && source.is_none_or(|x| x == *s));
             if let Some(at) = at {
                 notes.remove(at);
             }
@@ -828,20 +849,80 @@ impl World {
             Condition::PlayerBuiltUpgrade {
                 player: side,
                 upgrade,
-            } => match player(side) {
-                // isUpgradeComplete(removeFromList, any source).
-                Some(p) => match engine
-                    .completed_upgrades
-                    .iter()
-                    .position(|(q, n, _)| *q == p && n == upgrade)
-                {
+                source,
+            } => match (player(side), source.as_ref().map(|n| this.unit_named(n))) {
+                // A named source that is gone no longer has an ID to match.
+                (_, Some(None)) | (None, _) => false,
+                // isUpgradeComplete(removeFromList, the source or any).
+                (Some(p), source) => match engine.completed_upgrades.iter().position(|(q, n, s)| {
+                    *q == p
+                        && n == upgrade
+                        && source.is_none_or(|o| o.is_some_and(|o| o.actor.id == *s))
+                }) {
                     Some(at) => {
                         engine.completed_upgrades.remove(at);
                         true
                     }
                     None => false,
                 },
-                None => false,
+            },
+            Condition::CanPurchaseScience {
+                player: side,
+                science,
+            } => player(side).is_some_and(|p| this.can_purchase_science(p, science)),
+            Condition::SciencePurchasePoints {
+                player: side,
+                points,
+            } => player(side).is_some_and(|p| {
+                this.ranks
+                    .get(&p)
+                    .is_some_and(|r| r.purchase_points >= *points)
+            }),
+            Condition::NamedAreaExists { area } => {
+                this.qualified_trigger_area(current, area).is_some()
+            }
+            Condition::CapturedUnits {
+                player: side,
+                comparison,
+                count,
+            } => player(side).is_some_and(|p| {
+                let n = this
+                    .objects()
+                    .filter(|o| o.actor.player == p && o.team_instance.is_some() && o.captured)
+                    .count() as i32;
+                comparison.test(n, *count)
+            }),
+            Condition::DiscoveredPlayer { player: side, by } => match (player(side), player(by)) {
+                (Some(p), Some(by)) => this.objects().any(|o| {
+                    o.actor.player == p
+                        && o.team_instance.is_some()
+                        && this.partly_clear_to(o.actor.id, by)
+                }),
+                _ => false,
+            },
+            Condition::PrerequisiteToBuild {
+                player: side,
+                types,
+            } => player(side).is_some_and(|p| {
+                engine.types(types).iter().any(|name| {
+                    this.template_index(name)
+                        .is_some_and(|t| this.player_can_build(p, t))
+                })
+            }),
+            Condition::SuppliesWithinDistance {
+                player: side,
+                distance,
+                area,
+                value,
+            } => match (
+                player(side),
+                this.qualified_trigger_area(current, area)
+                    .and_then(|a| this.trigger_area_shape(a)),
+            ) {
+                (Some(p), Some((center, radius))) => {
+                    this.richest_neutral_warehouse(p, center, radius + distance) > *value
+                }
+                _ => false,
             },
             Condition::Power {
                 player: side,
@@ -1045,6 +1126,8 @@ impl World {
                 .and_then(|p| this.ranks.get(&p))
                 .is_some_and(|r| r.sciences.contains(science)),
             Condition::SpecialPowerUsed { .. }
+            | Condition::SupplySourceAttacked { .. }
+            | Condition::CommandButtonReady { .. }
             | Condition::SupplySourceSafe { .. }
             | Condition::TechBuildingNear { .. }
             | Condition::SpecialPowerReady { .. }
@@ -1124,6 +1207,23 @@ impl World {
         teams.instances.iter().any(|t| {
             !t.removed && t.entered_or_exited && registry.teams[t.prototype].owner == player
         })
+    }
+    /// evaluateSkirmishSuppliesWithinDistancePerimeter's search: structures neutral to
+    /// the player and on the map within `range` (2D from `center`); the largest
+    /// warehouse cash (Player::getSupplyBoxValue is the GameData box value).
+    fn richest_neutral_warehouse(&self, player: u32, center: [f32; 3], range: f32) -> f32 {
+        self.objects()
+            .filter(|o| {
+                let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
+                self.templates[o.template].is_kind_of("STRUCTURE")
+                    && o.actor.player != player
+                    && self.player_relationship(player, o.actor.player)
+                        == crate::players::Relationship::Neutral
+                    && !self.off_map(o.position)
+                    && dx * dx + dy * dy <= range * range
+            })
+            .filter_map(|o| self.warehouse_cash(o.actor.id))
+            .fold(0.0, |max, cash| max.max(cash as f32))
     }
     /// evaluateSkirmishSupplySourceSafe: re-evaluated at most every two seconds;
     /// Player::isSupplySourceSafe is true for a non-AI player.
@@ -2320,12 +2420,12 @@ impl World {
                 }
                 Action::BaseConstruction { player, enabled } => {
                     if let Some(p) = self.script_player(current, player) {
-                        self.ai_set_can_build(p, Some(*enabled), None);
+                        self.set_can_build(p, Some(*enabled), None);
                     }
                 }
                 Action::UnitConstruction { player, enabled } => {
                     if let Some(p) = self.script_player(current, player) {
-                        self.ai_set_can_build(p, None, Some(*enabled));
+                        self.set_can_build(p, None, Some(*enabled));
                     }
                 }
                 Action::DrawSkyBox { draw } => engine.draw_sky_box = *draw,

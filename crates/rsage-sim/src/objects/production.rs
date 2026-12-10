@@ -372,6 +372,24 @@ impl World {
         if sold {
             return SLEEP_NONE;
         }
+        // A unit a script no longer allows is cancelled and refunded (dozers stay).
+        if head.upgrade.is_none() {
+            let (template, id) = (head.template, head.id);
+            if !self.allowed_to_build(player, template)
+                && !self.templates[template].is_kind_of("DOZER")
+            {
+                self.cancel_unit(player, producer, id);
+                return SLEEP_NONE;
+            }
+        }
+        let q = self
+            .production
+            .as_mut()
+            .unwrap()
+            .queues
+            .get_mut(&producer)
+            .unwrap();
+        let head = q.entries.first_mut().unwrap();
         head.frames += 1;
         if let Some(name) = head.upgrade.clone() {
             // UpgradeTemplate::calcTimeToBuild: BuildTime in frames, no power penalty.

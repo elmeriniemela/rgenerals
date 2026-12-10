@@ -123,13 +123,58 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             player: s(0),
             science: s(1),
         },
-        "PLAYER_TRIGGERED_SPECIAL_POWER" | "PLAYER_COMPLETED_SPECIAL_POWER" => {
-            Condition::SpecialPowerUsed {
-                player: s(0),
-                power: s(1),
-                completed: CONDITIONS[c.kind].value == "PLAYER_COMPLETED_SPECIAL_POWER",
+        "PLAYER_TRIGGERED_SPECIAL_POWER"
+        | "PLAYER_COMPLETED_SPECIAL_POWER"
+        | "PLAYER_TRIGGERED_SPECIAL_POWER_FROM_NAMED"
+        | "PLAYER_COMPLETED_SPECIAL_POWER_FROM_NAMED" => Condition::SpecialPowerUsed {
+            player: s(0),
+            power: s(1),
+            completed: name.starts_with("PLAYER_COMPLETED"),
+            source: name.ends_with("_FROM_NAMED").then(|| s(2)),
+        },
+        // Nothing notifies a midway power, and evaluateMissionAttempts is false.
+        "PLAYER_MIDWAY_SPECIAL_POWER"
+        | "PLAYER_MIDWAY_SPECIAL_POWER_FROM_NAMED"
+        | "MISSION_ATTEMPTS" => Condition::False,
+        "PLAYER_CAN_PURCHASE_SCIENCE" => Condition::CanPurchaseScience {
+            player: s(0),
+            science: s(1),
+        },
+        "PLAYER_HAS_SCIENCEPURCHASEPOINTS" => Condition::SciencePurchasePoints {
+            player: s(0),
+            points: int(1),
+        },
+        "SKIRMISH_COMMAND_BUTTON_READY_ALL" | "SKIRMISH_COMMAND_BUTTON_READY_PARTIAL" => {
+            Condition::CommandButtonReady {
+                team: s(1),
+                button: s(2),
+                all: name == "SKIRMISH_COMMAND_BUTTON_READY_ALL",
             }
         }
+        "SKIRMISH_NAMED_AREA_EXIST" => Condition::NamedAreaExists { area: s(1) },
+        "SKIRMISH_PLAYER_HAS_COMPARISON_CAPTURED_UNITS" => match comparison(1) {
+            Some(comparison) => Condition::CapturedUnits {
+                player: s(0),
+                comparison,
+                count: int(2),
+            },
+            None => Condition::False,
+        },
+        "SKIRMISH_PLAYER_HAS_DISCOVERED_PLAYER" => Condition::DiscoveredPlayer {
+            player: s(0),
+            by: s(1),
+        },
+        "SKIRMISH_PLAYER_HAS_PREREQUISITE_TO_BUILD" => Condition::PrerequisiteToBuild {
+            player: s(0),
+            types: s(1),
+        },
+        "SKIRMISH_SUPPLIES_VALUE_WITHIN_DISTANCE" => Condition::SuppliesWithinDistance {
+            player: s(0),
+            distance: c.parameters[1].real,
+            area: s(2),
+            value: c.parameters[3].real,
+        },
+        "SUPPLY_SOURCE_ATTACKED" => Condition::SupplySourceAttacked { player: s(0) },
         "PLAYER_HAS_OBJECT_COMPARISON" => match comparison(1) {
             Some(comparison) => Condition::PlayerHasObjects {
                 player: s(0),
@@ -320,10 +365,13 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
         }
         // evaluatePlayerDestroyedNOrMoreBuildings is unimplemented: always false.
         "PLAYER_DESTROYED_N_BUILDINGS_PLAYER" | "ENEMY_SIGHTED" => Condition::False,
-        "PLAYER_BUILT_UPGRADE" => Condition::PlayerBuiltUpgrade {
-            player: s(0),
-            upgrade: s(1),
-        },
+        "PLAYER_BUILT_UPGRADE" | "PLAYER_BUILT_UPGRADE_FROM_NAMED" => {
+            Condition::PlayerBuiltUpgrade {
+                player: s(0),
+                upgrade: s(1),
+                source: (name == "PLAYER_BUILT_UPGRADE_FROM_NAMED").then(|| s(2)),
+            }
+        }
         "UNIT_HEALTH" => match comparison(1) {
             Some(comparison) => Condition::UnitHealth {
                 unit: s(0),

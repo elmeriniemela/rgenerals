@@ -108,8 +108,6 @@ pub struct Player {
     pub structure_timer: i32,
     pub build_delay: i32,
     pub ready: bool,
-    pub can_build_base: bool,
-    pub can_build_units: bool,
     pub team_delay: i32,
     pub team_timer: i32,
     /// `m_teamSeconds` once a script set it (SET_BASE_CONSTRUCTION_SPEED); AIData's
@@ -215,8 +213,6 @@ impl World {
                 structure_timer: 2,
                 build_delay: 0,
                 ready: false,
-                can_build_base: true,
-                can_build_units: true,
                 team_delay: 0,
                 team_seconds: None,
                 supply_attack_check: 0,
@@ -523,22 +519,24 @@ impl World {
         }
     }
     /// Player::setCanBuildBase / setCanBuildUnits.
-    pub(super) fn ai_set_can_build(
-        &mut self,
-        player: u32,
-        base: Option<bool>,
-        units: Option<bool>,
-    ) {
-        let Some(i) = self.ai_index(player) else {
-            return;
-        };
-        let ai = self.ai(i);
+    pub(super) fn set_can_build(&mut self, player: u32, base: Option<bool>, units: Option<bool>) {
+        let flags = self.build_disabled.entry(player).or_default();
         if let Some(b) = base {
-            ai.can_build_base = b;
+            flags[0] = !b;
         }
         if let Some(u) = units {
-            ai.can_build_units = u;
+            flags[1] = !u;
         }
+    }
+    /// Player::getCanBuildBase (`structure`) / getCanBuildUnits.
+    pub(super) fn can_build_kind(&self, player: u32, structure: bool) -> bool {
+        self.build_disabled
+            .get(&player)
+            .is_none_or(|f| !f[usize::from(!structure)])
+    }
+    /// Player::allowedToBuild: a script may turn off structures or units.
+    pub(super) fn allowed_to_build(&self, player: u32, template: usize) -> bool {
+        self.can_build_kind(player, self.templates[template].is_kind_of("STRUCTURE"))
     }
     /// Player::update in player order, after the pathfind queue:
     /// AISkirmishPlayer::update (base building, ready/build queues, team
@@ -564,7 +562,7 @@ impl World {
     }
     /// AISkirmishPlayer::doBaseBuilding (AIPlayer's lacks the three second cap).
     fn ai_do_base_building(&mut self, i: usize) {
-        if !self.ai(i).can_build_base {
+        if !self.can_build_kind(self.ai_ref(i).player, true) {
             return;
         }
         let ai = self.ai(i);
@@ -1074,7 +1072,7 @@ impl World {
     /// AIPlayer::isSupplySourceAttacked, checked at most every ten frames: the first
     /// cash generator, dozer or harvester of the player's teams damaged within the
     /// last ten frames, while the player was attacked within them.
-    fn ai_supply_source_attacked(&mut self, i: usize) -> Option<u32> {
+    pub(in crate::objects) fn ai_supply_source_attacked(&mut self, i: usize) -> Option<u32> {
         const SCAN_RATE: u32 = 10;
         let now = self.tick;
         if now == 0 {

@@ -700,9 +700,12 @@ impl World {
             })
             .unwrap_or(0)
     }
-    /// Player::canBuild's buildable status: never BSTATUS_NO, and BSTATUS_ONLY_BY_AI
-    /// only for a computer player.
+    /// Player::canBuild's allowedToBuild and buildable status: never BSTATUS_NO, and
+    /// BSTATUS_ONLY_BY_AI only for a computer player.
     pub(super) fn can_build_status(&self, player: u32, template: usize) -> bool {
+        if !self.allowed_to_build(player, template) {
+            return false;
+        }
         let computer = self
             .players
             .as_ref()
@@ -713,6 +716,17 @@ impl World {
             3 => computer,
             _ => true,
         }
+    }
+    /// Player::canBuild: allowed, buildable, prerequisites met (unless ignored) and
+    /// below any MaxSimultaneousOfType.
+    pub(super) fn player_can_build(&self, player: u32, template: usize) -> bool {
+        if !self.can_build_status(player, template) {
+            return false;
+        }
+        if self.buildable_status(template) == 1 {
+            return true;
+        }
+        self.prerequisites_met(player, template) && self.can_build_more_of_type(player, template)
     }
     /// ProductionPrerequisite::isSatisfied for every object prerequisite: a living,
     /// finished object of the player's for each group; BSTATUS_IGNORE_PREREQUISITES

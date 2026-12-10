@@ -61,10 +61,62 @@ pub enum Condition {
         science: String,
     },
     /// isSpecialPowerTriggered / isSpecialPowerComplete: the note is taken once read.
+    /// The _FROM_NAMED forms take only the named source's note (false once it died).
     SpecialPowerUsed {
         player: String,
         power: String,
         completed: bool,
+        source: Option<String>,
+    },
+    /// PLAYER_CAN_PURCHASE_SCIENCE (isCapableOfPurchasingScience).
+    CanPurchaseScience {
+        player: Side,
+        science: String,
+    },
+    /// PLAYER_HAS_SCIENCEPURCHASEPOINTS: at least that many purchase points.
+    SciencePurchasePoints {
+        player: Side,
+        points: i32,
+    },
+    /// SKIRMISH_COMMAND_BUTTON_READY_ALL / _PARTIAL (CommandButton::isReady over the
+    /// team members with the button's power, or every member for an upgrade button).
+    CommandButtonReady {
+        team: String,
+        button: String,
+        all: bool,
+    },
+    /// SKIRMISH_NAMED_AREA_EXIST.
+    NamedAreaExists {
+        area: String,
+    },
+    /// SKIRMISH_PLAYER_HAS_COMPARISON_CAPTURED_UNITS over the player's team members.
+    CapturedUnits {
+        player: Side,
+        comparison: Comparison,
+        count: i32,
+    },
+    /// SKIRMISH_PLAYER_HAS_DISCOVERED_PLAYER: a team member of the player is (partly)
+    /// clear to the other player.
+    DiscoveredPlayer {
+        player: Side,
+        by: Side,
+    },
+    /// SKIRMISH_PLAYER_HAS_PREREQUISITE_TO_BUILD (ObjectTypes::canBuildAny).
+    PrerequisiteToBuild {
+        player: Side,
+        types: String,
+    },
+    /// SKIRMISH_SUPPLIES_VALUE_WITHIN_DISTANCE: the richest neutral warehouse within
+    /// the area's radius plus the distance holds more than the value.
+    SuppliesWithinDistance {
+        player: Side,
+        distance: f32,
+        area: String,
+        value: f32,
+    },
+    /// SUPPLY_SOURCE_ATTACKED (AIPlayer::isSupplySourceAttacked).
+    SupplySourceAttacked {
+        player: Side,
     },
     True,
     False,
@@ -246,6 +298,7 @@ pub enum Condition {
     PlayerBuiltUpgrade {
         player: Side,
         upgrade: String,
+        source: Option<String>,
     },
     /// UNIT_HEALTH: the named unit's rounded health percentage.
     UnitHealth {

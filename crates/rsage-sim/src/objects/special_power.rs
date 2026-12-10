@@ -849,7 +849,7 @@ impl World {
         // SpecialPowerCompletionDie's.
         if let Some(o) = self.object(id) {
             self.powers_triggered
-                .push((o.actor.player, power.to_owned()));
+                .push((o.actor.player, power.to_owned(), id));
         }
         self.start_power_recharge(id, slot, power);
     }
