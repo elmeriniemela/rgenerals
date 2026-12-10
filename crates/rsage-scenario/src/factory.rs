@@ -1977,6 +1977,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         false,
                     ),
                     use_rider_stealth: boolean(fields, "UseRiderStealth", false),
+                    // INI::parseVelocityReal: per second to per frame.
+                    move_threshold: real(fields, "MoveThresholdSpeed", 0.0)
+                        / LOGICFRAMES_PER_SECOND as f32,
                 }
             }
             "StealthDetectorUpdate" => ModuleData::StealthDetector {

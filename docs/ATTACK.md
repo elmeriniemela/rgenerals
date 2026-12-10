@@ -540,8 +540,14 @@ AIRCRAFT kind and CMD_FROM_SCRIPT as its own source (scripts command as AI).
 
 ## Stealth
 
-`StealthUpdate` sets STEALTHED for innate stealth units once allowed for StealthDelay
-(StealthForbiddenConditions: attacking, moving, firing, taking damage).
+`StealthUpdate` sets STEALTHED for innate stealth units once allowed for StealthDelay.
+StealthForbiddenConditions (`allowedToStealth`): ATTACKING forbids it while
+OBJECT_STATUS_IS_FIRING_WEAPON is set (the attack's fire state, not its approach);
+FIRING_PRIMARY, SECONDARY and TERTIARY forbid any firing when all three are named, else
+only a named slot that shot this frame or the last; MOVING forbids a physics speed above
+MoveThresholdSpeed; RIDERS_ATTACKING forbids it while a container whose passengers may
+fire holds an attacking rider; TAKING_DAMAGE forbids it for a frame after damage. Burton
+(FIRING_PRIMARY) stays stealthed while knifing (`combat::burton_stays_stealthed_while_knifing`).
 `StealthDetectorUpdate` scans DetectionRange (else the template's VisionRange times the sight
 scalar; `combat::spy_drone_reveals_burton_to_a_crusader`) every DetectionRate and
 keeps enemies in it DETECTED until the next scan, if they carry every ExtraRequiredKindOf

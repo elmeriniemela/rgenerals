@@ -478,6 +478,9 @@ pub enum ModuleData {
         /// UseRiderStealth: the first rider's stealth rules decide (`calcStealthOwner`).
         #[serde(default)]
         use_rider_stealth: bool,
+        /// MoveThresholdSpeed per frame: MOVING forbids stealth above this speed.
+        #[serde(default)]
+        move_threshold: f32,
         /// DisguiseFX and DisguiseRevealFX (`doFXPos` at the model swap) and
         /// DisguiseTransitionTime and DisguiseRevealTransitionTime in frames.
         #[serde(default)]

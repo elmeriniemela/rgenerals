@@ -1353,6 +1353,33 @@ fn stealthed_burton_holds_idle_fire_and_stops() {
     }));
 }
 
+/// Burton's StealthForbiddenConditions = FIRING_PRIMARY: walking up to a Ranger and
+/// stabbing it with his secondary knife keeps him stealthed (StealthUpdate's
+/// ATTACKING and FIRING tests read OBJECT_STATUS_IS_FIRING_WEAPON and the slot's
+/// last shot frame), but his primary machine gun reveals him.
+#[test]
+fn burton_stays_stealthed_while_knifing() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [1150.0, 1300.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [90, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 2147483647}],
+            [300, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 89, "object": 1, "see": "Burton is stealthed", "stealthed": true},
+            {"tick": 255, "object": 1, "see": "He stabs the first Ranger unseen", "shots": 1, "stealthed": true},
+            {"tick": 270, "object": 2, "see": "which dies", "dead": true},
+            {"tick": 480, "object": 1, "see": "He walks up to the second still unseen", "stealthed": true},
+            {"tick": 484, "object": 1, "see": "but his machine gun gives him away", "shots": 2, "stealthed": false},
+        ],
+    }));
+}
+
 /// StealthDetectorUpdate without a DetectionRange scans the detector's VisionRange: an
 /// enemy Spy Drone (ShroudClearingRange 0, VisionRange 250) keeps a stealthed Colonel
 /// Burton detected, so a Crusader driving up beside it acquires and shells him, while

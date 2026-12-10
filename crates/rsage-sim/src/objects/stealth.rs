@@ -9,6 +9,7 @@ pub const STEALTH_NOT_MOVING: u32 = 1 << 1;
 pub const STEALTH_NOT_USING_ABILITY: u32 = 1 << 2;
 pub const STEALTH_NOT_FIRING: u32 = 7 << 3;
 pub const STEALTH_NOT_TAKING_DAMAGE: u32 = 1 << 7;
+pub const STEALTH_NOT_RIDERS_ATTACKING: u32 = 1 << 8;
 
 /// `StealthDetectorUpdateModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -279,26 +280,67 @@ impl World {
     }
     /// `StealthUpdate::allowedToStealth`.
     fn allowed_to_stealth(&self, o: &Object, forbidden: u32) -> bool {
-        if forbidden & STEALTH_NOT_ATTACKING != 0 && o.conditions.attacking {
+        // OBJECT_STATUS_IS_FIRING_WEAPON: the attack's fire state (not its approach).
+        let firing = o.ai.as_ref().is_some_and(Ai::firing);
+        if forbidden & STEALTH_NOT_ATTACKING != 0 && firing {
             return false;
         }
-        if forbidden & STEALTH_NOT_FIRING != 0 && o.conditions.firing {
-            return false;
+        // Firing any weapon when all three slots are named, else only a named slot
+        // that shot this frame or the last (`Weapon::getLastShotFrame`).
+        if forbidden & STEALTH_NOT_FIRING != 0 && firing {
+            if forbidden & STEALTH_NOT_FIRING == STEALTH_NOT_FIRING {
+                return false;
+            }
+            let last_frame = self.tick.wrapping_sub(1);
+            for slot in 0..3 {
+                let shot = match slot {
+                    0 => o.last_shot,
+                    s => o.slots[s - 1].last_shot,
+                };
+                if forbidden & (1 << (3 + slot)) != 0 && shot.is_some_and(|f| f >= last_frame) {
+                    return false;
+                }
+            }
         }
         if forbidden & STEALTH_NOT_TAKING_DAMAGE != 0
             && o.last_damage_source.is_some()
             && o.last_damage_frame >= self.tick.saturating_sub(1)
+            // Healing is not damage here.
+            && o.last_damage_type != Some(crate::damage_types::DamageType::Healing)
         {
             return false;
         }
-        let moving =
-            o.ai.as_ref()
-                .and_then(|ai| ai.motion())
-                .is_some_and(|m| m.is_moving());
         // Inside a container that is not a garrison nothing stealths.
         if o.contained_by.is_some_and(|c| !self.garrisonable(c)) {
             return false;
         }
+        // RIDERS_ATTACKING: a container whose passengers may fire and any rider has
+        // OBJECT_STATUS_IS_ATTACKING (`isAnyRiderAttacking`).
+        if forbidden & STEALTH_NOT_RIDERS_ATTACKING != 0
+            && Self::transport_data_of(o).is_some_and(|d| {
+                d.garrison.is_some()
+                    || ((d.passengers_fire || o.passengers_fire_upgrade)
+                        && o.contained_by.is_none())
+            })
+            && self.riders(o.actor.id).iter().any(|&r| {
+                self.object(r)
+                    .and_then(|r| r.ai.as_ref())
+                    .is_some_and(Ai::attacking)
+            })
+        {
+            return false;
+        }
+        // MOVING: the physics velocity above this module's MoveThresholdSpeed.
+        let threshold = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth { move_threshold, .. } => Some(*move_threshold),
+            _ => None,
+        });
+        let moving = threshold.is_some_and(|t| {
+            self.physics.get(&o.actor.id).is_some_and(|(_, p)| {
+                let v = p.snapshot().velocity;
+                (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() > t
+            })
+        });
         // OBJECT_STATUS_SCRIPT_UNSTEALTHED: a script disabled stealth.
         !(forbidden & STEALTH_NOT_MOVING != 0 && moving) && !o.script_unstealthed
     }
@@ -648,6 +690,7 @@ mod tests {
             hint_firing: false,
             order_idle_attack: false,
             use_rider_stealth: false,
+            move_threshold: 0.0,
             disguise_fx: None,
             reveal_fx: None,
             transition: 0,
