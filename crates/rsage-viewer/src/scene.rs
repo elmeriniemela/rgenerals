@@ -407,6 +407,8 @@ pub struct Hud<'a> {
     pub groups: &'a [Vec<u32>; 10],
     /// `Radar::m_event`.
     pub radar_events: &'a [crate::sounds::RadarEvent],
+    /// WinUAttack is disabled by the radar attack glow.
+    pub attack_glow: bool,
     /// InGameUI's script movie frame (MOVIE_PLAY_RADAR), drawn in LeftHUD.
     pub radar_movie: Option<&'a std::sync::Arc<crate::movie::Frame>>,
     /// QuitMenu.wnd is up (ToggleQuitMenu).
@@ -439,6 +441,7 @@ impl<'a> Hud<'a> {
             options: None,
             groups: &NO_GROUPS,
             radar_events: &[],
+            attack_glow: false,
             radar_movie: None,
             quit: false,
             quit_prefix: QUIT,
@@ -608,7 +611,11 @@ pub fn draw(hud: &Hud) -> Canvas {
             |name, w| options_shown(name, w, values).then(|| rect(w)),
             hud.cursor,
         );
-        if let Some(label) = under.and_then(|i| bar.windows[i].tooltip.as_deref()) {
+        // Mouse::drawTooltip draws nothing during a script fade.
+        if let Some(label) = under
+            .filter(|_| c.fade.is_none())
+            .and_then(|i| bar.windows[i].tooltip.as_deref())
+        {
             let tip = CursorTip::new(bar_label(bar, label));
             draw_cursor_tooltip(
                 &mut c,
@@ -2931,8 +2938,15 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         };
         gadget(c, hud, at, images, true);
     }
+    // ControlBarScheme::init: the enabled image, and UAttackButtonHightlited while
+    // the radar attack glow disables the window.
     if let Some(at) = placed(player, Some(s), "WinUAttack") {
-        hud.image(c, s.image("UAttackButtonEnable"), at);
+        let image = if hud.attack_glow {
+            "UAttackButtonHightlited"
+        } else {
+            "UAttackButtonEnable"
+        };
+        hud.image(c, s.image(image), at);
     }
 }
 /// MoneyDisplay: `GUI:ControlBarMoneyDisplay`, centered (`InGameUI::update`).
@@ -3477,6 +3491,7 @@ pub const TOOLTIP_BACK: [f32; 4] = TIP_BACK;
 fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     if hud.drag.is_some()
+        || c.fade.is_some()
         || tooltip_sweep(hud.still_ms, TIP_DELAY, 0.0).is_none()
         || hit_test(player, view.radar.as_ref(), hud.generals, hud.cursor).is_some()
     {

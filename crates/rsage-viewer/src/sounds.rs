@@ -258,8 +258,31 @@ pub struct Radar {
     pub events: Vec<RadarEvent>,
     next: usize,
     last: Option<usize>,
+    /// ControlBar's radar attack glow: the frames left and whether WinUAttack is
+    /// enabled (its normal image; disabled shows the highlighted one).
+    pub glow: Option<(u32, bool)>,
 }
 impl Radar {
+    /// `ControlBar::triggerRadarAttackGlow`: RADAR_ATTACK_GLOW_FRAMES, starting disabled.
+    fn trigger_glow(&mut self) {
+        self.glow = Some((150, false));
+    }
+    /// `ControlBar::updateRadarAttackGlow`, once a client frame: the window flips every
+    /// RADAR_ATTACK_GLOW_NUM_TIMES frames and is enabled again at the end.
+    pub fn update_glow(&mut self) {
+        if let Some((left, enabled)) = &mut self.glow {
+            *left -= 1;
+            if *left == 0 {
+                self.glow = None;
+            } else if *left % 15 == 0 {
+                *enabled = !*enabled;
+            }
+        }
+    }
+    /// WinUAttack shows its disabled (highlighted) image.
+    pub fn glowing(&self) -> bool {
+        self.glow.is_some_and(|(_, enabled)| !enabled)
+    }
     /// `createEvent` with its default four seconds to live.
     fn create(&mut self, kind: u8, frame: u32, at: [f32; 3]) {
         let die = frame + 30 * 4;
@@ -1183,6 +1206,7 @@ impl Triggers {
         {
             return;
         }
+        self.radar.trigger_glow();
         let t = &world.templates()[template];
         let structure = "RadarNotifyStructureUnderAttackSound";
         if t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE") {
@@ -1987,6 +2011,25 @@ mod tests {
     /// Radar::tryUnderAttackEvent. The local Ranger under fire makes one under-attack
     /// event and one radar sound however many hits land; the original's unparenthesized
     /// distance makes a far event within ten seconds count as close.
+    #[test]
+    /// Source-derived ControlBar::triggerRadarAttackGlow/updateRadarAttackGlow: the
+    /// window starts disabled, flips every 15 frames and is enabled after 150.
+    fn radar_attack_glow_flashes_for_five_seconds() {
+        let mut radar = Radar::default();
+        radar.trigger_glow();
+        let lit: Vec<bool> = (0..150)
+            .map(|_| {
+                let lit = radar.glowing();
+                radar.update_glow();
+                lit
+            })
+            .collect();
+        assert!(lit[..15].iter().all(|&l| l));
+        assert!(lit[15..30].iter().all(|&l| !l));
+        assert!(lit[30]);
+        assert!(lit[135..].iter().all(|&l| !l));
+        assert!(radar.glow.is_none());
+    }
     #[test]
     fn under_attack_sounds_follow_the_radar_events() {
         let mut catalog = crate::eva::tests::catalog();

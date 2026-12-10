@@ -1672,6 +1672,7 @@ impl ApplicationHandler for App<'_> {
                     self.terrain.camera.shaker_angles =
                         self.script_camera.shakers.step([eye[0], eye[2], eye[1]]);
                     self.ui_frame += 1;
+                    self.triggers.radar.update_glow();
                     // WaterTracksRenderSystem::update steps every drawn frame.
                     self.player.waves.advance();
                     // ScriptActions::doDisableInput (DISABLE_INPUT, victory, defeat):
@@ -1928,6 +1929,7 @@ impl ApplicationHandler for App<'_> {
                         options: self.options,
                         groups: &self.groups,
                         radar_events: &self.triggers.radar.events,
+                        attack_glow: self.triggers.radar.glowing(),
                         radar_movie: self.radar_movie.as_ref().map(|m| &m.frame),
                         quit: self.quit || self.quit_closing,
                         quit_prefix: self.quit_prefix(),

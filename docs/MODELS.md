@@ -588,8 +588,7 @@ gunner and gun sit on the truck's Dum_Turret this way, and their muzzle bones
 carry the offset (local integration
 `stock_technical_gunner_module_attaches_to_the_turret_bone`). The original
 caches the offset once per module data from its public bones; rsage finds any
-bone by name. W3DDependencyModelDraw, condition-specific and alternate turret
-bones remain boundaries. Shared bindings
+bone by name. Condition-specific and alternate turret bones remain boundaries. Shared bindings
 also consume [transport/rappel](TRANSPORT.md#lifecycle) and
 [parachute](AIRCRAFT.md#payload-delivery) conditions. Cliff-climbing/rappelling
 and physical freefall after canopy destruction remain boundaries.

@@ -1209,7 +1209,7 @@ The stock maps' other script calls:
   - SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED counts the player's occupied
     garrisonable objects.
 
-The tooltip hiding during a fade is not ported. Evidence:
+The mouse tooltip is not drawn during a fade (`Mouse::drawTooltip`). Evidence:
 - source-derived `scripts::camera_fade_rises_holds_and_falls`
 - source-derived `script_camera::tests` (viewer)
 - source-derived `shroud::tests::border_switch_carries_fog_and_sight_over` and
