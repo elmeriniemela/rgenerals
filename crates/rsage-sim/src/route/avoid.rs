@@ -45,6 +45,39 @@ impl Pathfinder {
         }
         allies
     }
+    /// moveAlliesAwayFromDestination: the allies whose cells lie on the line from the
+    /// mover to `destination` (on the destination's layer when the mover is on the
+    /// ground) and that are not moving, busy or using an ability, in line order.
+    pub fn allies_on_line(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        from: [f32; 3],
+        destination: [f32; 3],
+    ) -> Vec<u32> {
+        let layer = if mover.layer == LAYER_GROUND {
+            self.layer_for_destination(destination)
+        } else {
+            mover.layer
+        };
+        let (s, _) = self.world_to_cell(from);
+        let (e, _) = self.world_to_cell(destination);
+        let mut allies = vec![];
+        self.iterate_cells_along_line(s, e, layer, |pf, _, to, _, _| {
+            let other = pf.pos_unit(to);
+            if other != 0
+                && other != mover.id
+                && other != mover.ignored_obstacle
+                && units.exists(other)
+                && units.allies(mover.id, other)
+                && units.idle_for_destination(other)
+            {
+                allies.push(other);
+            }
+            0
+        });
+        allies
+    }
     /// getMoveAwayFromPath: A* from the mover to the nearest cell whose box (the
     /// mover's and the other unit's `other` radius and centering) touches no segment
     /// of `avoid` or `avoid2` and where the mover fits; at least one cell away.

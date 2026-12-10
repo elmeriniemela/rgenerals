@@ -144,6 +144,9 @@ pub struct Motion {
     /// OBJECT_STATUS_IMMOBILE (a stopped scuttling Combat Bike): moves fail at once.
     #[serde(default)]
     pub immobile: bool,
+    /// The AI is in AI_FOLLOW_EXITPRODUCTION_PATH (computePath's exit-factory case).
+    #[serde(default)]
+    exit_production: bool,
     /// AIInternalMoveToState::onEnter's startMoveSound calls (presentation only).
     move_sounds: u32,
 }
@@ -204,6 +207,7 @@ impl Motion {
             allow_invalid: false,
             rider8: false,
             immobile: false,
+            exit_production: false,
             ultra_accurate: false,
             no_slow_down: false,
         }
@@ -615,6 +619,19 @@ impl Motion {
         {
             // Starting off the map: no pathfinding, just a straight path.
             return self.compute_quick_path(ctx, destination);
+        }
+        // Exiting a factory: a straight path out, and the idle allies standing on its
+        // line step away (moveAlliesAwayFromDestination). Later legs pathfind normally.
+        if self.exit_production
+            && self.mover.can_path_through_units
+            && self.compute_quick_path(ctx, destination)
+        {
+            let allies =
+                ctx.finder
+                    .allies_on_line(&self.mover, ctx.units, ctx.position, destination);
+            ctx.move_away.extend(allies);
+            self.mover.can_path_through_units = false;
+            return true;
         }
         let mover = self.mover;
         ctx.finder.set_ignore_obstacle(mover.ignored_obstacle);
@@ -1717,6 +1734,7 @@ impl Follow {
             return crate::state_machine::FAILURE;
         };
         self.st.goal = goal;
+        m.exit_production = exit_production;
         if exit_production {
             m.mover.can_path_through_units = true;
             self.st.adjusts_destination = false;
@@ -1782,6 +1800,7 @@ impl Follow {
     pub fn exit(&mut self, m: &mut Motion) {
         self.st.on_exit(m);
         m.mover.can_path_through_units = false;
+        m.exit_production = false;
     }
 }
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]

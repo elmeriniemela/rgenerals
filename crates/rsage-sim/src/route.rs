@@ -786,6 +786,11 @@ pub trait Units {
     fn can_move_aside(&self, _id: u32) -> bool {
         false
     }
+    /// moveAlliesDestinationCallback's test: an AI that is not moving, busy or using
+    /// an ability.
+    fn idle_for_destination(&self, _id: u32) -> bool {
+        false
+    }
     /// The object's position (doPathfind reads the repulsors' positions).
     fn position(&self, _id: u32) -> Option<[f32; 3]> {
         None

@@ -320,8 +320,8 @@ impl World {
             .and_then(|t| t.science.as_ref())
             .is_some_and(|s| !self.has_science(player, s))
     }
-    /// `ScriptActions::doSkirmishFireSpecialPowerAtMostCost`: every ready module of the
-    /// player's fires at `AIPlayer::computeSuperweaponTarget`'s most valuable spot.
+    /// `ScriptActions::doSkirmishFireSpecialPowerAtMostCost`: the first ready module of
+    /// each of the player's teams fires at `AIPlayer::computeSuperweaponTarget`'s most valuable spot.
     pub(super) fn fire_special_power_at_most_cost(&mut self, player: u32, power: &str) {
         let Some(enemy) = self.skirmish_enemy(player) else {
             return;
@@ -337,10 +337,14 @@ impl World {
             })
             .map(|o| o.actor.id)
             .collect();
+        // Each team (instance) fires its first ready source only.
+        let mut fired = Vec::new();
         for id in sources {
-            if !self.special_power_status(id, power).is_some_and(|s| s.0) {
+            let team = self.object(id).map(|o| (o.team, o.team_instance));
+            if fired.contains(&team) || !self.special_power_status(id, power).is_some_and(|s| s.0) {
                 continue;
             }
+            fired.push(team);
             let Some(at) = self.compute_superweapon_target(enemy, radius) else {
                 return;
             };

@@ -1156,3 +1156,29 @@ fn nuclear_missile_launcher_researches_without_power() {
         ],
     }));
 }
+
+/// Source-derived AIUpdateInterface::computePath's exit-factory case: a Crusader leaving
+/// its War Factory takes a straight path out (AI_FOLLOW_EXITPRODUCTION_PATH may path
+/// through units), and the idle Crusader parked on that line steps aside
+/// (Pathfinder::moveAlliesAwayFromDestination) instead of blocking the door.
+#[test]
+fn a_factory_exit_moves_a_parked_ally_aside() {
+    play(json!({
+        "money": [[1, 2000]],
+        "objects": [
+            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaTankCrusader", [500.0, 463.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 404, "object": 3, "see": "The parked Crusader waits on the exit line", "state": "AI_IDLE", "near": [505, 465], "within": 1},
+            {"tick": 404, "object": 4, "see": "The new Crusader rolls out of the door", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440, 470], "within": 1},
+            {"tick": 470, "object": 3, "see": "The parked Crusader has stepped aside", "state": "AI_IDLE", "near": [526, 494], "within": 2},
+            {"tick": 560, "object": 4, "see": "The new Crusader stops where the exit path ends", "state": "AI_IDLE", "near": [520, 460], "within": 2},
+        ],
+    }));
+}

@@ -158,7 +158,8 @@ granted or from a promotion, runs `Player::addScience`: each of the player's spe
 power modules with that RequiredScience runs `onSpecialPowerCreation` and is then ready
 at once (`setReadyFrame`). `grantScience` (scripts, `GrantScienceUpgrade`) adds only an
 IsGrantable science. The skirmish AI spends points on a random AISideInfo SkillSet
-(`doUpgradesAndSkills`) and fires its powers at the richest enemy spot
+(`doUpgradesAndSkills`) and fires the first ready source of each of its teams at
+the richest enemy spot
 (SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). A Sneak Attack
 there moves to the first legal site for its ReferenceObject in rings around that spot
 (`calcClosestConstructionZoneLocation`); a spot that is already clear counts as a failure

@@ -3232,6 +3232,13 @@ impl Units for UnitsView<'_> {
                 && o.abilities.is_empty()
         })
     }
+    fn idle_for_destination(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            o.ai.as_ref()
+                .is_some_and(|a| !a.is_moving() && !a.is_busy())
+                && o.abilities.is_empty()
+        })
+    }
 }
 
 /// Outputs of the movement services after one AI callback chain.
