@@ -1611,6 +1611,60 @@ impl World {
                     ability,
                     filter,
                 } => self.team_use_command_button_on_nearest_enemy(engine, team, ability, filter),
+                Action::NamedEmoticon {
+                    unit,
+                    emoticon,
+                    seconds,
+                } => {
+                    if let Some(object) = self.unit_named(unit).map(|o| o.actor.id) {
+                        let request = UiRequest::Emoticon {
+                            object,
+                            name: emoticon.clone(),
+                            frames: (seconds * 30.0) as i32,
+                        };
+                        engine.ui.push((self.tick, request));
+                    }
+                }
+                Action::TeamEmoticon {
+                    team,
+                    emoticon,
+                    seconds,
+                } => {
+                    if let Some(instance) = self.script_team(engine, team) {
+                        for object in self.team_members(instance) {
+                            let request = UiRequest::Emoticon {
+                                object,
+                                name: emoticon.clone(),
+                                frames: (seconds * 30.0) as i32,
+                            };
+                            engine.ui.push((self.tick, request));
+                        }
+                    }
+                }
+                Action::ForceSelect {
+                    team,
+                    template,
+                    center,
+                    sound,
+                } => {
+                    let best = self.script_team(engine, team).and_then(|instance| {
+                        self.team_members(instance)
+                            .into_iter()
+                            .filter(|&id| {
+                                self.object(id)
+                                    .is_some_and(|o| self.templates[o.template].name == *template)
+                            })
+                            .min()
+                    });
+                    if let Some(object) = best {
+                        let request = UiRequest::ForceSelect {
+                            object,
+                            center: *center,
+                            sound: sound.clone(),
+                        };
+                        engine.ui.push((self.tick, request));
+                    }
+                }
                 Action::NamedFireWeaponFollowingPath { unit, path } => {
                     self.named_fire_weapon_following_path(unit, path)
                 }

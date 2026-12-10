@@ -654,6 +654,10 @@ impl<'a> Audio<'a> {
         let gain = ((self.volumes[2] * 0.8 * 100.0) as i32 + 1) as f32 / 100.0;
         self.movie = Some(self.mixer.start(Clip::Pcm(Arc::new(pcm)), [gain; 2], 1.0));
     }
+    /// The file system the sounds (and script movies) load from.
+    pub fn vfs(&self) -> &'a VirtualFileSystem {
+        self.vfs
+    }
     pub fn stop_movie(&mut self) {
         if let Some(id) = self.movie.take() {
             self.mixer.stop(id);

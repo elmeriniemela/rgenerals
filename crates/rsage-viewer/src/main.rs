@@ -137,6 +137,11 @@ struct App<'a> {
     /// The script camera requests handled, the move in progress and the logic tick it
     /// last advanced on.
     script_camera: script_camera::State,
+    /// Video.ini's movies, loaded at the first script movie.
+    movie_library: Option<movie::Library>,
+    /// Display's and InGameUI's script movies (MOVIE_PLAY_FULLSCREEN, _RADAR).
+    screen_movie: Option<movie::Stream>,
+    radar_movie: Option<movie::Stream>,
     /// The shell map's game behind the menus: no HUD, input or cursor; the frame draws
     /// `overlay` (the shell's windows) over the world.
     backdrop: bool,
@@ -375,6 +380,7 @@ impl App<'_> {
                 self.sound_suspends = 0;
                 self.audio_removals = 0;
                 self.script_camera = script_camera::State::default();
+                (self.screen_movie, self.radar_movie) = (None, None);
                 self.volume_overrides = 0;
                 player.restart();
                 player.paused = false;
@@ -721,6 +727,50 @@ impl App<'_> {
         p.in_game.message(&p.control_bar, label, frame);
     }
     /// An interface sound of the local player.
+    /// The scripts' client requests InGameUi collected: script movies open over
+    /// the display (Display::playMovie) or in the radar window (InGameUI::playMovie)
+    /// and play to their last frame; OBJECT_FORCE_SELECT deselects everything,
+    /// selects the object, plays its sound and centers the view at once if asked.
+    fn script_requests(&mut self, seconds: f32) {
+        for (name, radar) in std::mem::take(&mut self.player.in_game.movies) {
+            let vfs = self.audio.vfs();
+            let library = self
+                .movie_library
+                .get_or_insert_with(|| movie::Library::load(vfs));
+            let mut stream = library.open(vfs, &name);
+            if let Some(pcm) = stream.as_mut().and_then(movie::Stream::take_audio) {
+                self.audio.play_movie(pcm);
+            }
+            if radar {
+                self.radar_movie = stream;
+            } else {
+                self.screen_movie = stream;
+            }
+        }
+        for movie in [&mut self.screen_movie, &mut self.radar_movie] {
+            if let Some(stream) = movie {
+                stream.advance(seconds);
+                if stream.finished() {
+                    *movie = None;
+                }
+            }
+        }
+        for (object, center, sound) in std::mem::take(&mut self.player.in_game.force_selects) {
+            let Some(position) = self.player.world.core().object(object).map(|o| o.position) else {
+                continue;
+            };
+            self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+            self.send(rsage_sim::objects::Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![object],
+            });
+            self.ui(&sound);
+            if center {
+                self.script_camera
+                    .move_to_now(&mut self.terrain.camera, position);
+            }
+        }
+    }
     fn ui(&mut self, name: &str) {
         let core = self.player.world.core();
         let local = self.player.local;
@@ -1609,6 +1659,13 @@ impl ApplicationHandler for App<'_> {
                     // the view filter's fade.
                     self.player.bar_slide.advance();
                     self.script_camera.cinematic.filter_frame();
+                    // W3DDisplay::draw counts the cinematic text's frames down.
+                    if let Some(text) = &mut self.player.in_game.cinematic {
+                        text.frames -= 1;
+                        if text.frames == 0 {
+                            self.player.in_game.cinematic = None;
+                        }
+                    }
                     let eye = self.terrain.camera.eye();
                     self.terrain.camera.shaker_angles =
                         self.script_camera.shakers.step([eye[0], eye[2], eye[1]]);
@@ -1711,6 +1768,8 @@ impl ApplicationHandler for App<'_> {
                 } else {
                     0.8
                 };
+                self.script_requests(seconds);
+                let t = &mut self.terrain;
                 self.script_camera.clock_ms = cinematic::now_ms();
                 // doModCameraMoveToSelection's mean of the selected drawables.
                 let core = self.player.world.core();
@@ -1853,6 +1912,7 @@ impl ApplicationHandler for App<'_> {
                         options: self.options,
                         groups: &self.groups,
                         radar_events: &self.triggers.radar.events,
+                        radar_movie: self.radar_movie.as_ref().map(|m| &m.frame),
                         quit: self.quit || self.quit_closing,
                         quit_prefix: self.quit_prefix(),
                         save_enabled: !self.input_disabled(),
@@ -1892,6 +1952,14 @@ impl ApplicationHandler for App<'_> {
                     };
                     message.draw(&mut canvas, &skin);
                 }
+                // drawVideoBuffer: Display's script movie over the whole screen.
+                if let Some(movie) = &self.screen_movie {
+                    canvas.videos.push(render::VideoDraw {
+                        rect: [0.0, 0.0, render::WIDTH, render::HEIGHT],
+                        after: canvas.vertices.len(),
+                        frame: movie.frame.clone(),
+                    });
+                }
                 // renderLetterBox draws black over the interface and the mouse.
                 let screen = self.terrain.camera.screen;
                 let clock = cinematic::now_ms();
@@ -1902,6 +1970,30 @@ impl ApplicationHandler for App<'_> {
                     canvas.fill([0.0, 0.0, w, rows], [0.0, 0.0, 0.0, bars.alpha]);
                     if bars.bottom {
                         canvas.fill([0.0, h - rows, w, h], [0.0, 0.0, 0.0, bars.alpha]);
+                    }
+                }
+                // The cinematic text over the black: white, wrapped centered 20 pixels
+                // inside the display, at 90% of its height and centered (20 pixels in
+                // when wider).
+                if let Some(cinematic) = &self.player.in_game.cinematic {
+                    let [px, py] = text::pixel();
+                    let font = &cinematic.font;
+                    let lines = text::wrap(font, &cinematic.text, render::WIDTH - 20.0 * px);
+                    let widest = lines
+                        .iter()
+                        .map(|l| text::width(font, l))
+                        .fold(0.0, f32::max);
+                    let x = if widest > render::WIDTH {
+                        20.0 * px
+                    } else {
+                        ((render::WIDTH / px - widest / px) / 2.0).trunc() * px
+                    };
+                    let mut y = (render::HEIGHT / py * 0.9).trunc() * py;
+                    canvas.offset = [0.0; 2];
+                    for line in &lines {
+                        let indent = (widest - text::width(font, line)) / 2.0;
+                        canvas.text(x + indent, y, font, line, [1.0; 4]);
+                        y += text::height(font);
                     }
                 }
                 canvas.view_filter = script_camera::view_filter(
@@ -3382,6 +3474,9 @@ impl<'a> Host<'a> {
             sound_suspends: 0,
             audio_removals: 0,
             script_camera: script_camera::State::default(),
+            movie_library: None,
+            screen_movie: None,
+            radar_movie: None,
             volume_overrides: 0,
             volume_drag: None,
             groups: Default::default(),

@@ -518,6 +518,15 @@ impl State {
         self.path = Some(path);
         self.rotation = None;
     }
+    /// `moveCameraTo(position, 0, 0, FALSE, 0, 0)` (OBJECT_FORCE_SELECT's centering):
+    /// an unoriented move that keeps the angle.
+    pub fn move_to_now(&mut self, camera: &mut crate::terrain::Camera, destination: [f32; 3]) {
+        let angle = camera.angle();
+        self.start_move(camera, destination, 0.0, 0.0, 0.0);
+        if let Some(path) = &mut self.path {
+            path.angles.fill(angle);
+        }
+    }
     fn final_scalar(
         &mut self,
         camera: &crate::terrain::Camera,

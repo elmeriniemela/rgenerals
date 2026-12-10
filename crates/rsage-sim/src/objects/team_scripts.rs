@@ -4457,6 +4457,61 @@ mod tests {
     /// Source-derived doTeamSetUnmanned, evaluateSkirmishUnownedFactionUnitComparison,
     /// deleteAllUnmanned, evaluateUnitHasEmptied's previous-frame record,
     /// doTeamRemoveAllOverrideRelations and doSetStoppingDistance's early return.
+    /// Source-derived doNamedEmoticon, doTeamEmoticon (every member, seconds
+    /// truncated to frames) and doForceObjectSelection (the team's member of the
+    /// template with the lowest ID; none without one) as client requests.
+    #[test]
+    fn emoticons_and_forced_selection_reach_the_client() {
+        use crate::scripts::UiRequest;
+        let mut w = world(vec![], &[]);
+        w.named.push(("hero".into(), 1));
+        let mut engine = w.scripts.take().unwrap();
+        let actions = [
+            Action::NamedEmoticon {
+                unit: "hero".into(),
+                emoticon: "Emoticon_Alarm".into(),
+                seconds: 1.51,
+            },
+            Action::TeamEmoticon {
+                team: "attackers".into(),
+                emoticon: "Emoticon_Happy".into(),
+                seconds: -1.0,
+            },
+            Action::ForceSelect {
+                team: "attackers".into(),
+                template: "Rock".into(),
+                center: true,
+                sound: "Select".into(),
+            },
+            Action::ForceSelect {
+                team: "attackers".into(),
+                template: "Tree".into(),
+                center: false,
+                sound: String::new(),
+            },
+        ];
+        w.execute_actions(&mut engine, 2, &actions);
+        let emoticon = |object, name: &str, frames| UiRequest::Emoticon {
+            object,
+            name: name.into(),
+            frames,
+        };
+        let requests: Vec<_> = engine.ui.iter().map(|(_, r)| r.clone()).collect();
+        assert_eq!(
+            requests,
+            [
+                emoticon(1, "Emoticon_Alarm", 45),
+                emoticon(1, "Emoticon_Happy", -30),
+                emoticon(3, "Emoticon_Happy", -30),
+                UiRequest::ForceSelect {
+                    object: 3,
+                    center: true,
+                    sound: "Select".into(),
+                },
+            ]
+        );
+    }
+
     #[test]
     fn unmanned_units_emptied_transports_and_override_relations() {
         use super::super::scripts::Eval;

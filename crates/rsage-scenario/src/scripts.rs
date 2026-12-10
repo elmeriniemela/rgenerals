@@ -1580,6 +1580,35 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
                 milliseconds: int(1),
             },
         },
+        "DISPLAY_CINEMATIC_TEXT" => Action::Ui {
+            request: UiRequest::CinematicText {
+                label: s(0),
+                font: s(1),
+                seconds: int(2),
+            },
+        },
+        "MOVIE_PLAY_FULLSCREEN" | "MOVIE_PLAY_RADAR" => Action::Ui {
+            request: UiRequest::Movie {
+                name: s(0),
+                radar: name == "MOVIE_PLAY_RADAR",
+            },
+        },
+        "NAMED_SET_EMOTICON" => Action::NamedEmoticon {
+            unit: s(0),
+            emoticon: s(1),
+            seconds: a.parameters[2].real,
+        },
+        "TEAM_SET_EMOTICON" => Action::TeamEmoticon {
+            team: s(0),
+            emoticon: s(1),
+            seconds: a.parameters[2].real,
+        },
+        "OBJECT_FORCE_SELECT" => Action::ForceSelect {
+            team: s(0),
+            template: s(1),
+            center: int(2) != 0,
+            sound: s(3),
+        },
         "DISPLAY_TEXT" => Action::Ui {
             request: UiRequest::Message { label: s(0) },
         },
@@ -1962,6 +1991,48 @@ mod tests {
                 Action::Camera { request }
             );
         }
+        // Client presentation requests keep their parameters.
+        let text = |value: &str| parameter("TEXT_STRING", value);
+        assert_eq!(
+            action(
+                &call(
+                    "DISPLAY_CINEMATIC_TEXT",
+                    vec![text("MAP:Title"), text("Arial - Size:16"), int(3)]
+                ),
+                None
+            ),
+            Action::Ui {
+                request: UiRequest::CinematicText {
+                    label: "MAP:Title".into(),
+                    font: "Arial - Size:16".into(),
+                    seconds: 3,
+                }
+            }
+        );
+        assert_eq!(
+            action(&call("MOVIE_PLAY_RADAR", vec![text("Intro")]), None),
+            Action::Ui {
+                request: UiRequest::Movie {
+                    name: "Intro".into(),
+                    radar: true,
+                }
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "OBJECT_FORCE_SELECT",
+                    vec![text("team"), text("Unit"), boolean(true), text("Beep")]
+                ),
+                None
+            ),
+            Action::ForceSelect {
+                team: "team".into(),
+                template: "Unit".into(),
+                center: true,
+                sound: "Beep".into(),
+            }
+        );
         // doCameraMoveHome and doCameraSetAudibleDistance are empty.
         assert_eq!(
             action(&call("CAMERA_MOVE_HOME", vec![]), None),

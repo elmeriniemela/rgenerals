@@ -920,6 +920,22 @@ The stock maps' other script calls:
   ENABLE/DISABLE_COUNTDOWN_TIMER_DISPLAY** keep InGameUI's named timers in the
   engine state by counter name, so saves keep them, as the original's InGameUI xfer
   does.
+- **DISPLAY_CINEMATIC_TEXT** shows the label in white at 90% of the display height,
+  centered and wrapped 20 pixels inside it, over the letterbox for 30 drawn frames
+  a second. Its font parse (`doDisplayCinematicText`) appends the string's rest
+  after every other character of the name, so no real face matches and the
+  default (sans) face is used at the size after the ':' (bold with "[Bold]").
+- **MOVIE_PLAY_FULLSCREEN** plays the Video.ini movie over the whole display
+  (`Display::playMovie`) and **MOVIE_PLAY_RADAR** in the radar's LeftHUD window
+  instead of the radar (`InGameUI::playMovie`, `W3DLeftHUDDraw`), each to its last
+  frame; HAS_FINISHED_VIDEO stays false, since the original removed the notice.
+- **NAMED_SET_EMOTICON and TEAM_SET_EMOTICON** (`Drawable::setEmoticon`) clear the
+  object's emoticon and set the named Anim2D for the seconds times 30 (negative:
+  forever); it draws at its own size centered on the health box, standing on it,
+  for dead objects too, under the icon UI's fade and DRAWICON rules.
+- **OBJECT_FORCE_SELECT** takes the team's member of the template with the lowest
+  ID; the client deselects everything, selects it (as a new selected group),
+  plays the sound and, if asked, moves the camera there at once keeping its angle.
 - **AUDIO_OVERRIDE_VOLUME_TYPE and the two restore actions** queue
   `setAudioEventVolumeOverride` calls. The viewer sets the volume of matching
   playing events at once and of later ones as they are added. A restore removes
@@ -1078,7 +1094,8 @@ The stock maps' other script calls:
     screen scroll since the previous look-at (`calcDeltaScroll`): 200 times its
     length times the factor over 30, between half the factor and the factor,
     stretched about the top center; END_FOLLOW then blurs toward the last scroll.
-  Camera slaving to an animated bone (CAMERA_ENABLE/DISABLE_SLAVE_MODE), the
+  Camera slaving to an animated bone (CAMERA_ENABLE/DISABLE_SLAVE_MODE, the only
+  undecoded actions), the
   red/green and cross-fade view filters, drawing a camera-locked object
   unfiltered over the black-and-white view, the real-zoom projection branch,
   DisableCameraMovement and client camera save/resume (letterbox and filter

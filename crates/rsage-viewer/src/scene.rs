@@ -407,6 +407,8 @@ pub struct Hud<'a> {
     pub groups: &'a [Vec<u32>; 10],
     /// `Radar::m_event`.
     pub radar_events: &'a [crate::sounds::RadarEvent],
+    /// InGameUI's script movie frame (MOVIE_PLAY_RADAR), drawn in LeftHUD.
+    pub radar_movie: Option<&'a std::sync::Arc<crate::movie::Frame>>,
     /// QuitMenu.wnd is up (ToggleQuitMenu).
     pub quit: bool,
     /// The quit menu's layout: QuitMenu.wnd, or a replay's QuitNoSave.wnd.
@@ -437,6 +439,7 @@ impl<'a> Hud<'a> {
             options: None,
             groups: &NO_GROUPS,
             radar_events: &[],
+            radar_movie: None,
             quit: false,
             quit_prefix: QUIT,
             save_enabled: true,
@@ -516,7 +519,22 @@ pub fn draw(hud: &Hud) -> Canvas {
                 hud.image(&mut c, Some(name), at);
             }
         }
-        if let Some(view) = hud.view {
+        // W3DLeftHUDDraw: InGameUI's video buffer replaces the radar.
+        if let (Some(frame), Some(w)) = (hud.radar_movie, window(player, &format!("{BAR}LeftHUD")))
+        {
+            let [x0, y0, x1, y1] = w.rect;
+            let [dx, dy] = c.offset;
+            c.videos.push(crate::render::VideoDraw {
+                rect: [
+                    x0 as f32 + dx,
+                    y0 as f32 + dy,
+                    (x1 - x0) as f32,
+                    (y1 - y0) as f32,
+                ],
+                after: c.vertices.len(),
+                frame: frame.clone(),
+            });
+        } else if let Some(view) = hud.view {
             radar(&mut c, player, view, hud.radar_events);
         }
         let context = context(player);
@@ -3565,6 +3583,7 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         for &id in &ids {
             health_bar(c, player, view, id);
         }
+        emoticons(c, hud, view);
         construct_percents(c, hud, view);
         healing_icons(c, hud, view);
         bombed_icons(c, hud, view);
@@ -3693,6 +3712,43 @@ fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
         rect(1.0, 1.0, (width - 2.0) * ratio, 1.0),
         [color[0], color[1], color[2], 1.0],
     );
+}
+/// `Drawable::drawEmoticon` for every drawn object, dead or alive, with a script
+/// emoticon: its Anim2D from the frame it was set, at the frame's own size, centered
+/// on the health box and standing on its bottom edge.
+fn emoticons(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    let tick = player.world.tick();
+    for (&id, (name, since, _)) in &player.in_game.emoticons {
+        let Some(o) = core.object(id) else {
+            continue;
+        };
+        if !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let (Some(anim), Some((origin, width, scale))) = (
+            crate::ui_art::Anim::of(&player.control_bar, name),
+            health_region(player, view, id),
+        ) else {
+            continue;
+        };
+        let frame = anim.frame(0, tick.saturating_sub(*since) / anim.delay.max(1));
+        let Some(region) = hud.art(anim.images[frame]) else {
+            continue;
+        };
+        let [w, h] = region.size;
+        // The health box is three pixels high.
+        let x = (origin[0] + width * 0.5 - w * 0.5) as i32 as f32;
+        let y = origin[1] + 3.0 - h;
+        c.image(
+            [x * scale[0], y * scale[1], w * scale[0], h * scale[1]],
+            region.uv,
+            [1.0; 3],
+        );
+    }
 }
 /// `Drawable::drawHealing` for every drawn, living object: its `TheDrawableIconNames`
 /// animation (StructureHeal, VehicleHeal or DefaultHeal, the wrench or cross) at the

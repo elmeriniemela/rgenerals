@@ -2,8 +2,10 @@
 //! `update`'s fade, `postDraw`), the superweapon countdowns (`addSuperweapon`,
 //! `postDraw`) and floating text (`addFloatingText`, `updateFloatingText`,
 //! `drawFloatingText`), the scripts' military subtitle (`militarySubtitle`), named
-//! timers (`addNamedTimer`) and popup message (`popupMessage`). Presentation only;
-//! nothing feeds back into the world but the popup's pause, which the host applies.
+//! timers (`addNamedTimer`) and popup message (`popupMessage`), plus the scripts'
+//! Display cinematic text, movies, drawable emoticons and forced selections for the
+//! host. Presentation only; nothing feeds back into the world but the popup's pause
+//! and a forced selection, which the host applies.
 use std::collections::BTreeSet;
 
 use rsage_scenario::templates::ControlBar;
@@ -141,6 +143,64 @@ pub struct InGameUi {
     pub pause_request: bool,
     /// The script engine's InGameUI requests already handled.
     requests: usize,
+    /// Display's `m_cinematicText`, font and `m_cinematicTextFrames`.
+    pub cinematic: Option<CinematicText>,
+    /// Each drawable's ICON_EMOTICON: its Anim2D, creation frame and
+    /// `m_keepTillFrame` (None: forever).
+    pub emoticons: std::collections::BTreeMap<u32, (String, u32, Option<u32>)>,
+    /// Script movies for the host to open: the label and whether it plays in the
+    /// radar window (InGameUI) rather than over the display.
+    pub movies: Vec<(String, bool)>,
+    /// OBJECT_FORCE_SELECT requests for the host: object, center and sound.
+    pub force_selects: Vec<(u32, bool, String)>,
+}
+
+/// DISPLAY_CINEMATIC_TEXT's text, font and frames left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CinematicText {
+    pub text: String,
+    pub font: crate::text::Font,
+    pub frames: i32,
+}
+
+/// `doDisplayCinematicText`'s parse of "Name - Size: n [Bold]". The name loop
+/// appends the rest of the string after every other character until a '-' (or a
+/// space at an even step), so the name is never a real face and the font library
+/// falls back to its default; the size is the digits after the ':'.
+pub fn cinematic_font(spec: &str) -> (String, i32, bool) {
+    let b = spec.as_bytes();
+    let at = |i: usize| b.get(i).copied().unwrap_or(0);
+    let mut name = String::new();
+    let mut c = 0;
+    while c <= b.len() {
+        if at(c) == b' ' {
+            break;
+        }
+        c += 1;
+        if at(c - 1) == b'-' {
+            break;
+        }
+        name.push_str(spec.get(c..).unwrap_or(""));
+        c += 1;
+    }
+    while c < b.len() && at(c) != b':' {
+        c += 1;
+    }
+    c += 1;
+    let digits: String = spec
+        .get(c.min(b.len())..)
+        .unwrap_or("")
+        .chars()
+        .take_while(|&ch| ch != ' ')
+        .collect();
+    // atoi: leading digits (with a sign) only.
+    let number: String = digits
+        .chars()
+        .enumerate()
+        .take_while(|&(i, ch)| ch.is_ascii_digit() || (i == 0 && (ch == '-' || ch == '+')))
+        .map(|(_, ch)| ch)
+        .collect();
+    (name, number.parse().unwrap_or(0), spec.ends_with("[Bold]"))
 }
 
 /// One `UnicodeString::format` argument.
@@ -465,6 +525,10 @@ impl InGameUi {
         let frame = core.tick();
         self.update(bar, frame);
         self.update_caption(bar, frame);
+        // drawEmoticon clears an expired emoticon; a destroyed drawable loses its own.
+        self.emoticons.retain(|id, (_, _, until)| {
+            core.object(*id).is_some() && until.is_none_or(|u| u >= frame)
+        });
         if let Some(engine) = core.script_engine() {
             for (_, request) in engine.ui.iter().skip(self.requests) {
                 match request {
@@ -478,6 +542,38 @@ impl InGameUi {
                             t.script_hidden = *hidden;
                         }
                     }
+                    UiRequest::CinematicText {
+                        label,
+                        font,
+                        seconds,
+                    } => {
+                        let (name, size, bold) = cinematic_font(font);
+                        let size = size.max(0) as u32;
+                        let font = crate::text::Font { name, size, bold };
+                        self.cinematic = Some(CinematicText {
+                            text: text(bar, label).to_owned(),
+                            font: crate::text::adjust(&font, bar.font_adjustment),
+                            frames: 30 * seconds,
+                        });
+                    }
+                    UiRequest::Movie { name, radar } => self.movies.push((name.clone(), *radar)),
+                    // setEmoticon clears the old one, then sets a known Anim2D.
+                    UiRequest::Emoticon {
+                        object,
+                        name,
+                        frames,
+                    } => {
+                        self.emoticons.remove(object);
+                        if crate::ui_art::Anim::of(bar, name).is_some() {
+                            let until = (*frames >= 0).then(|| frame + *frames as u32);
+                            self.emoticons.insert(*object, (name.clone(), frame, until));
+                        }
+                    }
+                    UiRequest::ForceSelect {
+                        object,
+                        center,
+                        sound,
+                    } => self.force_selects.push((*object, *center, sound.clone())),
                     // popupMessage: x and y clamped to percent, the width to 50.
                     UiRequest::Popup {
                         label,
@@ -1022,6 +1118,26 @@ mod tests {
     /// oldest out, and with the stock 75000 ms delay (two frames by the integer
     /// division) alpha drops by floor(age / 100) every frame, so a message lasts 277
     /// frames.
+    /// Source-derived doDisplayCinematicText: the name loop keeps appending the
+    /// string's rest (never a real face), the size is the digits after ':', and a
+    /// "[Bold]" ending makes it bold.
+    #[test]
+    fn cinematic_font_parses_like_the_original() {
+        assert_eq!(
+            cinematic_font("Arial - Size:12 [Bold]"),
+            (
+                "rial - Size:12 [Bold]al - Size:12 [Bold] - Size:12 [Bold]".into(),
+                12,
+                true
+            )
+        );
+        assert_eq!(cinematic_font("Courier - Size: 9").1, 0);
+        assert_eq!(
+            cinematic_font("Times - Size:20"),
+            ("imes - Size:20es - Size:20 - Size:20".into(), 20, false)
+        );
+    }
+
     #[test]
     fn messages_alternate_colors_and_fade() {
         let bar = bar();

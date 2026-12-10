@@ -1495,6 +1495,24 @@ pub enum Action {
     Ui {
         request: UiRequest,
     },
+    /// NAMED_SET_EMOTICON and TEAM_SET_EMOTICON: `(Int)(seconds * 30)` frames.
+    NamedEmoticon {
+        unit: String,
+        emoticon: String,
+        seconds: f32,
+    },
+    TeamEmoticon {
+        team: String,
+        emoticon: String,
+        seconds: f32,
+    },
+    /// OBJECT_FORCE_SELECT: the team's member of the template with the lowest ID.
+    ForceSelect {
+        team: String,
+        template: String,
+        center: bool,
+        sound: String,
+    },
     /// DISPLAY_COUNTDOWN_TIMER / DISPLAY_COUNTER (`addNamedTimer`): the counter's
     /// value under the text label, as minutes and seconds or a count.
     ShowNamedTimer {
@@ -1892,6 +1910,31 @@ pub enum UiRequest {
     /// NAMED_HIDE/SHOW_SPECIAL_POWER_DISPLAY: the object's superweapon timers'
     /// m_hiddenByScript.
     SuperweaponHidden { object: u32, hidden: bool },
+    /// DISPLAY_CINEMATIC_TEXT (`setCinematicText`, `setCinematicFont`,
+    /// `setCinematicTextFrames`): the label in the "Name - Size: n [Bold]" font for
+    /// 30 drawn frames a second.
+    CinematicText {
+        label: String,
+        font: String,
+        seconds: i32,
+    },
+    /// MOVIE_PLAY_FULLSCREEN (`Display::playMovie`) and MOVIE_PLAY_RADAR
+    /// (`InGameUI::playMovie`, drawn in the radar's window).
+    Movie { name: String, radar: bool },
+    /// NAMED/TEAM_SET_EMOTICON (`Drawable::setEmoticon`): the Anim2D over the
+    /// object's health box for the frames (negative: forever).
+    Emoticon {
+        object: u32,
+        name: String,
+        frames: i32,
+    },
+    /// OBJECT_FORCE_SELECT (`doForceObjectSelection`): the client selects the object
+    /// alone, plays the sound and, if `center`, moves the camera to it at once.
+    ForceSelect {
+        object: u32,
+        center: bool,
+        sound: String,
+    },
 }
 /// One InGameUI named timer (`NamedTimerInfo`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
