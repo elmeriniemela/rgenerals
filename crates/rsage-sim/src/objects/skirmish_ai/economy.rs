@@ -138,11 +138,10 @@ impl World {
         let Some(i) = self.ai_index(player) else {
             return;
         };
-        let found = self
-            .ai_ref(i)
-            .build_queue
-            .iter()
-            .position(|o| o.factory == Some(factory) && o.template == template && !o.completed);
+        // isEquivalentTo: an order for the Technical takes the chassis it built.
+        let found = self.ai_ref(i).build_queue.iter().position(|o| {
+            o.factory == Some(factory) && self.equivalent(template, o.template) && !o.completed
+        });
         if let Some(k) = found {
             let gatherer = self.ai(i).build_queue[k].gatherer;
             self.ai(i).build_queue[k].done += 1;

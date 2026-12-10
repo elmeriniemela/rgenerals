@@ -60,11 +60,11 @@ impl World {
     }
     /// Player::canBuildMoreOfType: living objects of the type plus, for mobile types,
     /// queued entries of every living producer of that player.
-    /// `countExisting`'s match: the same template, or one sharing its
+    /// `countExisting`'s match: an equivalent template, or one sharing its
     /// `MaxSimultaneousLinkKey`.
     pub(super) fn same_type(&self, template: usize, other: usize) -> bool {
         let specs = &self.construction.as_ref().unwrap().specs;
-        other == template
+        self.equivalent(template, other)
             || specs[template]
                 .link
                 .as_ref()
@@ -167,7 +167,10 @@ impl World {
         let total = spec
             .quantity
             .iter()
-            .find(|(name, _)| name == unit)
+            .find(|(name, _)| {
+                self.template_index(name)
+                    .is_some_and(|t| self.equivalent(t, template))
+            })
             .map_or(1, |(_, n)| *n);
         let cost = self.build_cost(player, template);
         self.construction
@@ -476,11 +479,12 @@ impl World {
                 continue;
             }
             self.exit_unit(producer, template, &spec, exit_door);
-            // The new object (the newest of this template the producer made).
+            // The new object (the newest of this template, or a build variation of
+            // it, the producer made).
             let first = self.queue_mut(producer).entries[0].produced == 0;
             let object = self
                 .objects()
-                .filter(|o| o.producer == producer && o.template == template)
+                .filter(|o| o.producer == producer && self.equivalent(o.template, template))
                 .map(|o| o.actor.id)
                 .max();
             if let Some(object) = object {
