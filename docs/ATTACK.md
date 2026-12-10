@@ -164,7 +164,11 @@ attacker's. Their aim input is alive-only, as for movers.
 `LeechRangeWeapon` (Burton's knife) skips both tests once it has wound up or fired
 (`hasLeechRange`) until the attack exits (`clearLeechRangeModeForAllWeapons`), so
 `combat::burton_knife_stab_lands_on_a_ranger_walking_away` lands the stab on a Ranger
-that walks off mid wind-up. The portable-structure ContinueState chase is not ported.
+that walks off mid wind-up. A PORTABLE_STRUCTURE that can attack and is not IMMOBILE (a
+rider such as the Overlord's Gattling Cannon) uses the same aim and fire tests, but its
+chase is a ContinueState that hands back to aim once `inWeaponRangeObject` holds again:
+the rider keeps its target while it is out of range and fires when it returns, as
+`combat::overlord_gattling_cannon_waits_for_a_target_to_return` shows.
 
 ## Turning to aim
 

@@ -73,7 +73,7 @@ A waypoint path whose goal lies off the map (outside the maximum pathfind extent
 lets the locomotor leave the map and appends the goal to the path once it comes
 back (`AIFollowWaypointPathState::computeGoal`, `Path::appendNode`).
 
-Recorded as diagnostics and never approximated: aircraft paths, source undefined reads described below, damaged locomotor speeds and climbing
+Recorded as diagnostics and never approximated: source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
 
 ## Moving allies out of the way

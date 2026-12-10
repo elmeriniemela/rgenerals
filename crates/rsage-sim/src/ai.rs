@@ -2742,6 +2742,11 @@ impl Ai {
     }
     /// AIAttackAimAtTargetState leaves aiming to a turret that can turn; a zero-rate
     /// turret (the Comanche's) falls through to the body's own aim.
+    /// A KINDOF_PORTABLE_STRUCTURE, KINDOF_CAN_ATTACK object that is not
+    /// KINDOF_IMMOBILE: its attack machine's chase waits for the victim to return.
+    pub fn set_portable(&mut self) {
+        self.attack = Attack::portable();
+    }
     pub fn set_turret(&mut self, data: turret::Data, now: u32, rng: &mut Random) {
         let turret = Turret::new(data, now, rng);
         if turret.turns() {

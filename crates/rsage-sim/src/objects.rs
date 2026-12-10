@@ -4246,6 +4246,13 @@ impl World {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
                     module.set_jet(j, helipad);
                 }
+                let t = &self.templates[template];
+                if t.is_kind_of("PORTABLE_STRUCTURE")
+                    && t.is_kind_of("CAN_ATTACK")
+                    && !t.is_kind_of("IMMOBILE")
+                {
+                    module.set_portable();
+                }
                 for &data in turrets {
                     module.set_turret(data, now, &mut self.random.logic);
                 }

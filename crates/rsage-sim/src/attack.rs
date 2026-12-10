@@ -13,6 +13,8 @@ pub const FIRE: u32 = 3;
 const OUT_OF_RANGE: u32 = 0;
 const WANT_TO_SQUISH: u32 = 1;
 const CANNOT_ATTACK: u32 = 2;
+/// inWeaponRangeObject (a portable structure's CHASE).
+const IN_RANGE: u32 = 3;
 
 /// Movement services for a ground mover's attack machine.
 pub struct Mobile<'a, 'c> {
@@ -77,6 +79,9 @@ pub struct Attack {
     /// AIAttackState's m_follow (AIGuardAttackAggressorState's attack).
     follow: bool,
     approach: Approach,
+    /// A KINDOF_PORTABLE_STRUCTURE attacker riding a mobile object: CHASE waits.
+    #[serde(default)]
+    portable: bool,
 }
 struct Bound<'a, 'm, 'c, C: Context> {
     aiming: &'a mut bool,
@@ -89,6 +94,8 @@ struct Bound<'a, 'm, 'c, C: Context> {
     turreted: u8,
     /// The immobile graph: CHASE is a FailureState.
     immobile: bool,
+    /// The portable-structure graph: CHASE is a ContinueState.
+    portable: bool,
     follow: bool,
 }
 impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
@@ -116,6 +123,9 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         sm::CONTINUE
     }
     fn update(&mut self, state: u32) -> i32 {
+        if state == CHASE && self.portable {
+            return sm::CONTINUE;
+        }
         if state == CHASE && self.immobile {
             return sm::FAILURE;
         }
@@ -209,7 +219,11 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     }
     fn condition(&mut self, _: u32, condition: u32) -> bool {
         if self.immobile {
-            return condition == OUT_OF_RANGE && self.context.out_of_range();
+            return match condition {
+                OUT_OF_RANGE => self.context.out_of_range(),
+                IN_RANGE => !self.context.out_of_range(),
+                _ => false,
+            };
         }
         let Some(m) = self.mobile.as_deref_mut().filter(|m| !m.held) else {
             return false;
@@ -250,6 +264,7 @@ impl Default for Attack {
             turreted: 0,
             follow: false,
             approach: Approach::default(),
+            portable: false,
         }
     }
 }
@@ -313,6 +328,59 @@ impl Attack {
             turreted: 0,
             follow: false,
             approach: Approach::default(),
+            portable: false,
+        }
+    }
+    /// The AttackStateMachine of a KINDOF_PORTABLE_STRUCTURE, KINDOF_CAN_ATTACK rider
+    /// (an Overlord's or Helix's gattling cannon or bunker): it cannot move, so
+    /// leaving weapon range enters CHASE_TARGET, a ContinueState that returns to AIM
+    /// once the victim is in range again (`inWeaponRangeObject`).
+    pub fn portable() -> Self {
+        let conditions = || {
+            vec![
+                Transition {
+                    condition: OUT_OF_RANGE,
+                    destination: CHASE,
+                },
+                Transition {
+                    condition: CANNOT_ATTACK,
+                    destination: sm::EXIT_FAILURE,
+                },
+            ]
+        };
+        static GRAPH: std::sync::OnceLock<Machine> = std::sync::OnceLock::new();
+        let machine = GRAPH
+            .get_or_init(|| {
+                Machine::new(vec![
+                    Definition {
+                        id: AIM,
+                        success: FIRE,
+                        failure: sm::EXIT_FAILURE,
+                        transitions: conditions(),
+                    },
+                    Definition {
+                        id: FIRE,
+                        success: AIM,
+                        failure: AIM,
+                        transitions: conditions(),
+                    },
+                    Definition {
+                        id: CHASE,
+                        success: sm::EXIT_FAILURE,
+                        failure: sm::EXIT_FAILURE,
+                        transitions: vec![Transition {
+                            condition: IN_RANGE,
+                            destination: AIM,
+                        }],
+                    },
+                ])
+                .unwrap()
+            })
+            .clone();
+        Self {
+            machine,
+            portable: true,
+            ..Self::default()
         }
     }
     pub fn is_mobile(&self) -> bool {
@@ -397,6 +465,7 @@ impl Attack {
                 mobile: None,
                 turreted: self.turreted,
                 immobile: !self.mobile,
+                portable: self.portable,
                 follow: self.follow,
             },
         );
@@ -419,6 +488,7 @@ impl Attack {
                 mobile,
                 turreted: self.turreted,
                 immobile: !self.mobile,
+                portable: self.portable,
                 follow: self.follow,
             },
         )
@@ -440,6 +510,7 @@ impl Attack {
             mobile,
             turreted: self.turreted,
             immobile: !self.mobile,
+            portable: self.portable,
             follow: self.follow,
         };
         let status = self.machine.update(now, &mut b);
@@ -464,6 +535,7 @@ impl Attack {
                     mobile,
                     turreted: self.turreted,
                     immobile: !self.mobile,
+                    portable: self.portable,
                     follow: self.follow,
                 },
             )
@@ -488,6 +560,7 @@ impl Attack {
             mobile: None,
             turreted: self.turreted,
             immobile: !self.mobile,
+            portable: self.portable,
             follow: self.follow,
         };
         self.machine.update(now, &mut b);

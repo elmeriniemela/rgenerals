@@ -192,8 +192,8 @@ impl World {
             m.ai.movement_complete = true;
         }
         m.ai.goal_object = goal;
-        // setGoalObject copies the object's position; setGoalPositionClipped keeps an
-        // in-map position (the map extent clip is not ported).
+        // setGoalObject copies the object's position; setGoalPositionClipped clips
+        // only player commands, so the AI's missile goal stays where it is.
         m.ai.goal_position = position;
         m.ai.state = AiState::MoveTo;
         self.missile_enter_move(id);

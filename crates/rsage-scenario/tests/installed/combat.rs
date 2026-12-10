@@ -1931,3 +1931,30 @@ fn cluster_mines_land_on_a_bridge_deck() {
         ],
     }));
 }
+
+/// AttackStateMachine gives a PORTABLE_STRUCTURE that can attack a ContinueState chase:
+/// the Overlord's Gattling Cannon keeps its target while a Crusader drives out of range,
+/// and opens fire again as soon as the tank comes back.
+#[test]
+fn overlord_gattling_cannon_waits_for_a_target_to_return() {
+    play(json!({
+        "objects": [
+            [1, 1, "ChinaTankOverlord", [500.0, 560.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [900.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ChinaOverlordGattlingCannon"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [610, 2, {"type": "do_move_to", "position": [680.0, 560.0, 40.0]}],
+            [880, 2, {"type": "do_move_to", "position": [1000.0, 560.0, 40.0]}],
+            [1150, 2, {"type": "do_move_to", "position": [680.0, 560.0, 40.0]}],
+        ],
+        "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
+        "expect": [
+            {"tick": 1100, "object": 3, "see": "The cannon still holds the departed tank", "unit": "ChinaTankOverlordGattlingCannon", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 1100, "object": 2, "see": "out of its range", "health": 227.0},
+            {"tick": 1490, "object": 2, "see": "and shoots it on its return", "state": "AI_DEAD"},
+        ],
+    }));
+}
