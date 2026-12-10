@@ -485,6 +485,8 @@ pub struct State {
     previous_look_at: [f32; 2],
     /// The mean position of the client's selected drawables, set before `frame`.
     pub selection_center: Option<[f32; 2]>,
+    /// `m_isCameraSlaved` with its object and bone name.
+    pub slave: Option<(u32, String)>,
 }
 impl State {
     fn active(&self) -> bool {
@@ -827,6 +829,11 @@ impl State {
                 }
             }
             // A rotation about a point keeps its place.
+            // A missing object ends slave mode at the next update.
+            CameraRequest::Slave { object, bone } => {
+                self.slave = object.map(|o| (o, bone));
+            }
+            CameraRequest::Unslave => self.slave = None,
             CameraRequest::FinalMoveToSelection => {
                 if let (None, Some(path), Some(at)) =
                     (&self.rotation, &mut self.path, self.selection_center)
@@ -971,7 +978,7 @@ pub fn frame(
             if *at > tick {
                 break;
             }
-            state.request(*request, core, camera);
+            state.request(request.clone(), core, camera);
             state.handled += 1;
         }
         // GameClient selection tracking calls lookAt before Display updates views.
@@ -1852,6 +1859,19 @@ mod tests {
         state.selection_center = Some([0.0; 2]);
         state.request(CameraRequest::FinalMoveToSelection, &core, &mut camera);
         assert_eq!(camera.look_at(), [300.0, 100.0]);
+
+        // Slave mode keeps its object and bone; a missing object or disabling ends it.
+        let slave = |object| CameraRequest::Slave {
+            object,
+            bone: "CAMERA".into(),
+        };
+        state.request(slave(Some(7)), &core, &mut camera);
+        assert_eq!(state.slave, Some((7, "CAMERA".into())));
+        state.request(CameraRequest::Unslave, &core, &mut camera);
+        assert_eq!(state.slave, None);
+        state.request(slave(Some(7)), &core, &mut camera);
+        state.request(slave(None), &core, &mut camera);
+        assert_eq!(state.slave, None);
 
         camera.control.heights = [120.0, 310.0];
         let zoom = |camera: &crate::terrain::Camera| camera.script_default_zoom([0.0; 2]);

@@ -1060,7 +1060,8 @@ The stock maps' other script calls:
     camera after its look-at, so picking and culling follow them.
 
   Source-derived synthetic evidence: `script_camera::tests` (time multipliers,
-  selection retargeting and default view included), `cinematic::tests`
+  selection retargeting, default view and slave mode included),
+  `camera::tests::slaved_camera_uses_the_bone_transform`, `cinematic::tests`
   (letterbox, black-and-white, motion blur, pan blur and shakers),
   `camera::tests::scripted_ground_pitch_and_bounds_use_the_native_transform` and
   `scripts::tests::camera_actions_preserve_native_time_units_and_named_targets`.
@@ -1094,8 +1095,11 @@ The stock maps' other script calls:
     screen scroll since the previous look-at (`calcDeltaScroll`): 200 times its
     length times the factor over 30, between half the factor and the factor,
     stretched about the top center; END_FOLLOW then blurs toward the last scroll.
-  Camera slaving to an animated bone (CAMERA_ENABLE/DISABLE_SLAVE_MODE, the only
-  undecoded actions), the
+  - **CAMERA_ENABLE_SLAVE_MODE** (`cameraEnableSlaveMode`) makes each view update
+    take the named object's bone transform from its first sampled draw module as
+    the camera transform, its translation the view position, until the object is
+    gone or CAMERA_DISABLE_SLAVE_MODE; without the bone the built camera stays.
+  The
   red/green and cross-fade view filters, drawing a camera-locked object
   unfiltered over the black-and-white view, the real-zoom projection branch,
   DisableCameraMovement and client camera save/resume (letterbox and filter

@@ -90,6 +90,9 @@ pub struct Camera {
     offset_z: f32,
     camera_height: f32,
     pub control: CameraControl,
+    /// CAMERA_ENABLE_SLAVE_MODE's bone transform in game space (`m_isCameraSlaved`),
+    /// which replaces the built camera transform.
+    slave: Option<[[f32; 4]; 3]>,
     /// `m_maxHeightAboveGround` once `setDefaultView` scaled it (else MaxCameraHeight).
     max_height: Option<f32>,
     /// `InGameUI::isScrolling` and the last scroll's length (`m_scrollAmount`).
@@ -151,6 +154,7 @@ impl Camera {
             camera_height,
             control: CameraControl::default(),
             max_height: None,
+            slave: None,
             scrolling: false,
             scroll_amount: 0.0,
             terrain: None,
@@ -316,6 +320,14 @@ impl Camera {
     /// `cameraModFinalZoom` and `resetCamera` use MaxCameraHeight at the destination.
     pub(crate) fn script_default_zoom(&self, at: [f32; 2]) -> f32 {
         (self.height_around(at[0], at[1]) + self.max_height()) / self.offset_z
+    }
+    /// W3DView's slave mode: the bone's transform is "slammed into the camera" and
+    /// its translation becomes the view's position; None stops it.
+    pub(crate) fn set_slave(&mut self, transform: Option<[[f32; 4]; 3]>) {
+        if let Some(m) = transform {
+            self.target = [m[0][3], m[2][3], m[1][3]];
+        }
+        self.slave = transform;
     }
     /// `m_maxHeightAboveGround`.
     fn max_height(&self) -> f32 {
@@ -538,6 +550,14 @@ impl Camera {
             up = new_up;
             forward = new_back.map(|v| -v);
         }
+        // A slaved camera's W3D transform: x right, y up and z back, in game space.
+        if let Some(m) = self.slave {
+            let column = |j: usize| [m[0][j], m[2][j], m[1][j]];
+            eye = column(3);
+            right = column(0);
+            up = column(1);
+            forward = column(2).map(|v| -v);
+        }
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
         // W3DView's 50-degree horizontal field of view; the vertical follows the
         // tactical view's aspect (`setHeight`'s Set_Aspect_Ratio).
@@ -560,6 +580,33 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Source-derived W3DView slave mode: the bone's W3D transform (looking down its
+    /// -z) replaces the camera, its translation becomes the view position, and
+    /// clearing it restores the built camera.
+    #[test]
+    fn slaved_camera_uses_the_bone_transform() {
+        let mut camera = Camera::looking_at([500.0, 20.0, 500.0], 0.0, 0.6, 300.0);
+        let built = camera.vectors();
+        let bone = [
+            [1.0, 0.0, 0.0, 100.0],
+            [0.0, 1.0, 0.0, 200.0],
+            [0.0, 0.0, 1.0, 300.0],
+        ];
+        camera.set_slave(Some(bone));
+        assert_eq!(camera.eye(), [100.0, 300.0, 200.0]);
+        assert_eq!(camera.look_at(), [100.0, 200.0]);
+        let [x, y] = camera.project([100.0, 0.0, 200.0]).unwrap();
+        assert!((x - WIDTH / 2.0).abs() < 1e-3);
+        assert!((y - camera.view_rows() / 2.0).abs() < 1e-3);
+        // Game +y is up on the screen, +x to the right.
+        let up = camera.project([100.0, 0.0, 250.0]).unwrap();
+        let right = camera.project([150.0, 0.0, 200.0]).unwrap();
+        assert!(up[1] < y && right[0] > x);
+        camera.set_slave(None);
+        let forward = camera.vectors()[3];
+        assert!((0..3).all(|k| (forward[k] - built[3][k]).abs() < 1e-5));
+    }
 
     /// Source-derived W3DView::buildCameraTransform: ground interpolation keeps the
     /// map's camera offset fixed, FX pitch raises the look direction or shortens its

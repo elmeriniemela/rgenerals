@@ -1329,6 +1329,11 @@ pub enum Action {
     Camera {
         request: CameraRequest,
     },
+    /// CAMERA_ENABLE_SLAVE_MODE: the named object's bone drives the camera.
+    CameraSlave {
+        unit: String,
+        bone: String,
+    },
     /// MAP_REVEAL_ALL_PERM (doRevealMapEntirePermanently): for the named player, or
     /// with none for every human player.
     MapRevealAllPermanently {
@@ -2109,7 +2114,9 @@ impl CameraMotion {
             | CameraRequest::Default { .. }
             | CameraRequest::TimeMultiplier { .. }
             | CameraRequest::FinalTimeMultiplier { .. }
-            | CameraRequest::FinalMoveToSelection => {}
+            | CameraRequest::FinalMoveToSelection
+            | CameraRequest::Slave { .. }
+            | CameraRequest::Unslave => {}
         }
     }
     /// One update of the view (`W3DView::update`): a lock (while its object exists)
@@ -2219,7 +2226,7 @@ pub struct NamedReveal {
 }
 
 /// A script's camera request (ScriptActions to TheTacticalView).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CameraRequest {
     Lock {
@@ -2365,6 +2372,15 @@ pub enum CameraRequest {
     /// MOVE_CAMERA_TO_SELECTION (`doModCameraMoveToSelection`): the client's
     /// selected drawables' mean position becomes the path's end.
     FinalMoveToSelection,
+    /// CAMERA_ENABLE_SLAVE_MODE (`cameraEnableSlaveMode`): each view update the
+    /// camera takes the named object's bone transform from its first draw module,
+    /// until the object is gone (None: no such object now).
+    Slave {
+        object: Option<u32>,
+        bone: String,
+    },
+    /// CAMERA_DISABLE_SLAVE_MODE.
+    Unslave,
 }
 /// `ScriptEngine::TFade`: how the fade blends with the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

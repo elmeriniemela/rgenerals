@@ -2455,7 +2455,15 @@ impl World {
                         ));
                     }
                 }
-                Action::Camera { request } => engine.push_camera((self.steps(), *request)),
+                Action::Camera { request } => engine.push_camera((self.steps(), request.clone())),
+                Action::CameraSlave { unit, bone } => {
+                    let object = self.unit_named(unit).map(|o| o.actor.id);
+                    let request = crate::scripts::CameraRequest::Slave {
+                        object,
+                        bone: bone.clone(),
+                    };
+                    engine.push_camera((self.steps(), request));
+                }
                 Action::MapRevealAllPermanently { player } => {
                     let players = self.vision_players(current, player);
                     if let Some(shroud) = self.shroud.as_mut() {

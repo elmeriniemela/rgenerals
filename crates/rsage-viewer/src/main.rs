@@ -1788,6 +1788,18 @@ impl ApplicationHandler for App<'_> {
                     &mut t.camera,
                     tracking,
                 );
+                // Slave mode: a gone object ends it; its first draw module's bone
+                // transform replaces the camera's (none without such a bone).
+                let core = self.player.world.core();
+                if (self.script_camera.slave.as_ref())
+                    .is_some_and(|(id, _)| core.object(*id).is_none())
+                {
+                    self.script_camera.slave = None;
+                }
+                let slave = self.script_camera.slave.as_ref().and_then(|(id, bone)| {
+                    (self.player.particles.as_ref()).and_then(|p| p.bone_world(core, *id, bone))
+                });
+                self.terrain.camera.set_slave(slave);
                 // doLetterBoxMode's HideControlBar(TRUE) and ShowControlBar(FALSE).
                 for show in std::mem::take(&mut self.script_camera.cinematic.bar) {
                     if show {

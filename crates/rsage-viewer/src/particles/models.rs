@@ -118,6 +118,21 @@ impl Models {
     }
 }
 impl Particles {
+    /// `clientOnly_getRenderObjBoneTransform` on the object's first draw module with
+    /// sampled bones: the bone's world transform this frame.
+    pub fn bone_world(
+        &self,
+        core: &rsage_sim::objects::World,
+        id: u32,
+        bone: &str,
+    ) -> Option<[[f32; 4]; 3]> {
+        let (names, bones) = self.models.poses.get(&id)?.0.first()?;
+        let local = bones.get(*names.get(&bone.to_ascii_lowercase())?)?;
+        let o = core.object(id)?;
+        let mut m = core.object_transform(id).unwrap_or(IDENTITY);
+        set_translation(&mut m, o.position);
+        Some(Matrix::mul(&m, local).0)
+    }
     /// Drops the reused bone samples, so the next frame samples every bone afresh.
     #[cfg(test)]
     pub fn forget_samples(&mut self) {

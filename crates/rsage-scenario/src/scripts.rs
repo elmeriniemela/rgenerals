@@ -1187,6 +1187,13 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "MOVE_CAMERA_TO_SELECTION" => Action::Camera {
             request: CameraRequest::FinalMoveToSelection,
         },
+        "CAMERA_ENABLE_SLAVE_MODE" => Action::CameraSlave {
+            unit: s(0),
+            bone: s(1),
+        },
+        "CAMERA_DISABLE_SLAVE_MODE" => Action::Camera {
+            request: CameraRequest::Unslave,
+        },
         // doCameraMoveHome and doCameraSetAudibleDistance are empty.
         "CAMERA_MOVE_HOME" | "CAMERA_SET_AUDIBLE_DISTANCE" => Action::NoOp,
         "CAMERA_BW_MODE_BEGIN" | "CAMERA_BW_MODE_END" => Action::Camera {
@@ -2031,6 +2038,19 @@ mod tests {
                 template: "Unit".into(),
                 center: true,
                 sound: "Beep".into(),
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "CAMERA_ENABLE_SLAVE_MODE",
+                    vec![text("Plane"), text("CAMERA01")]
+                ),
+                None
+            ),
+            Action::CameraSlave {
+                unit: "Plane".into(),
+                bone: "CAMERA01".into(),
             }
         );
         // doCameraMoveHome and doCameraSetAudibleDistance are empty.
