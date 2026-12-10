@@ -5418,10 +5418,7 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
         frame: core.tick(),
         ..GameResult::default()
     };
-    result.script_victory = core
-        .script_engine()
-        .and_then(|e| e.ending.window)
-        .is_some_and(|(o, _)| o == rsage_sim::scripts::Outcome::Victory);
+    result.script_victory = core.script_engine().is_some_and(|e| e.ending.victorious);
     let Some(registry) = core.players() else {
         return result;
     };

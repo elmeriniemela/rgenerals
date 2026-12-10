@@ -1495,7 +1495,11 @@ impl World {
                     }
                 }
                 Action::Call { name } => self.call_subroutine(engine, current, name),
-                Action::AddObjectType { list, object } => {
+                Action::AddObjectType {
+                    list,
+                    object,
+                    remove,
+                } => {
                     let i = match engine.object_lists.iter().position(|l| l.0 == *list) {
                         Some(i) => i,
                         None => {
@@ -1504,10 +1508,114 @@ impl World {
                         }
                     };
                     let types = &mut engine.object_lists[i].1;
-                    if !types.contains(object) {
+                    if *remove {
+                        if let Some(at) = types.iter().position(|t| t == object) {
+                            types.remove(at);
+                        }
+                    } else if !types.contains(object) {
                         types.push(object.clone());
                     }
+                    if engine.object_lists[i].1.is_empty() {
+                        engine.object_lists.remove(i);
+                    }
                 }
+                Action::NamedAddSpecialPowerCountdown {
+                    unit,
+                    power,
+                    seconds,
+                } => self.named_add_special_power_countdown(unit, power, *seconds),
+                Action::AddSkillPoints { player, points } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.add_skill_points_for_kill(p, *points);
+                    }
+                }
+                Action::TeamRemoveOverrideRelationToTeam { team, other } => {
+                    if let (Some(a), Some(b)) = (
+                        self.script_team(engine, team),
+                        self.script_team(engine, other),
+                    ) && let Some(t) = self.teams.as_mut()
+                    {
+                        t.instances[a as usize].relations.remove(&b);
+                    }
+                }
+                Action::NamedReceiveUpgrade { unit, upgrade } => {
+                    if let Some(index) = self.unit_named(unit).and_then(|o| self.index(o.actor.id))
+                        && self.retained.upgrades.contains_key(upgrade)
+                    {
+                        let o = self.objects[index].as_mut().unwrap();
+                        o.object_upgrades.insert(upgrade.clone());
+                        self.update_upgrade_modules(index);
+                    }
+                }
+                Action::PlayerObjectsEnabled {
+                    player,
+                    object,
+                    enabled,
+                } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        let ids: Vec<u32> = self
+                            .objects()
+                            .filter(|o| {
+                                o.actor.player == p
+                                    && o.team_instance.is_some()
+                                    && self.templates[o.template].name == *object
+                            })
+                            .map(|o| o.actor.id)
+                            .collect();
+                        for id in ids {
+                            self.object_panel_flag(id, "Enabled", *enabled);
+                        }
+                    }
+                }
+                Action::QuickVictory => {
+                    // closeWindows, doDisableInput, SetVictorious and
+                    // startQuickEndGameTimer.
+                    let e = &mut engine.ending;
+                    e.window = None;
+                    e.input_disabled = true;
+                    e.victorious = true;
+                    e.end_timer = Some(1);
+                }
+                Action::TeamSpinForFrames { team, frames } => {
+                    if let Some(instance) = self.script_team(engine, team)
+                        && let Some(chain) =
+                            engine.sequential.iter_mut().find(|c| c[0].team == instance)
+                    {
+                        chain[0].frames_to_wait = *frames;
+                    }
+                }
+                Action::UnitGuardForFrames { unit, frames } => {
+                    if let Some(id) = self.unit_named(unit).map(|o| o.actor.id) {
+                        self.named_guard(unit);
+                        if let Some(chain) = engine
+                            .sequential
+                            .iter_mut()
+                            .find(|c| c[0].object == Some(id))
+                        {
+                            chain[0].frames_to_wait = *frames;
+                        }
+                    }
+                }
+                Action::PlayerGarrisonAll { player } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.player_garrison_all(p);
+                    }
+                }
+                Action::TeamAllUseCommandButtonOnNamed {
+                    team,
+                    ability,
+                    unit,
+                } => self.team_all_use_command_button_on_named(engine, team, ability, unit),
+                Action::TeamUseCommandButtonOnNearestEnemy {
+                    team,
+                    ability,
+                    filter,
+                } => self.team_use_command_button_on_nearest_enemy(engine, team, ability, filter),
+                Action::CommandButtonOnMostValuable {
+                    team,
+                    ability,
+                    range,
+                } => self.skirmish_command_button_on_most_valuable(engine, team, ability, *range),
                 Action::BuildTeam { team } => {
                     // doBuildTeam resolves a prototype literally; <This Team> is
                     // special only to getTeamNamed, which this action does not call.
@@ -2481,6 +2589,7 @@ impl World {
                         }
                         _ => {
                             e.input_disabled = true;
+                            e.victorious |= *outcome == Outcome::Victory;
                             let shown = if observer || e.local_defeat_shown {
                                 Outcome::Observer
                             } else {

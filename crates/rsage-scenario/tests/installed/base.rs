@@ -1223,3 +1223,63 @@ fn disabling_unit_construction_cancels_the_queue() {
         ],
     }));
 }
+
+/// PLAYER_ADD_SKILLPOINTS promotes the player (Player::addSkillPoints), so
+/// PLAYER_HAS_SCIENCEPURCHASEPOINTS sees the new rank's point; PLAYER_DISABLE_FACTORIES
+/// script-disables the player's barracks (Player::setObjectsEnabled), which stops its
+/// production; QUICKVICTORY ends the game on the next frame without a window.
+#[test]
+fn script_skill_points_factories_and_quick_victory() {
+    let start = json!({
+        "name": "Start", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [
+            {"type": "add_skill_points", "player": "<This Player>", "points": 1000},
+            {"type": "set_timer", "counter": "disable", "frames": 60},
+            {"type": "set_timer", "counter": "win", "frames": 150},
+        ],
+        "false_actions": [],
+    });
+    let points = json!({
+        "name": "Points", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "science_purchase_points", "player": "<This Player>", "points": 2}]],
+        "actions": [{"type": "give_money", "player": "<This Player>", "amount": 1}],
+        "false_actions": [],
+    });
+    let disable = json!({
+        "name": "Disable", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "timer_expired", "counter": "disable"}]],
+        "actions": [{"type": "player_objects_enabled", "player": "<This Player>", "object": "AmericaBarracks", "enabled": false}],
+        "false_actions": [],
+    });
+    let win = json!({
+        "name": "Win", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "timer_expired", "counter": "win"}]],
+        "actions": [{"type": "quick_victory"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaBarracks", [1250.0, 700.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [start, points, disable, win], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 900, "see": "The rank 2 point paid $1; the Ranger is queued", "money": 9776, "queued": 1, "progress": 1.3, "ending": "none"},
+            {"tick": 100, "object": 900, "see": "The script-disabled barracks stopped building", "queued": 1, "progress": 18.0},
+            {"tick": 148, "object": 900, "see": "and stays stopped", "progress": 18.0, "ending": "none"},
+            {"tick": 152, "object": 900, "see": "QUICKVICTORY ended the game at once", "ending": "over"},
+        ],
+    }));
+}

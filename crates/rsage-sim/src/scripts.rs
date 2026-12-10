@@ -671,9 +671,77 @@ pub enum Action {
     Call {
         name: String,
     },
+    /// OBJECTLIST_ADDOBJECTTYPE / OBJECTLIST_REMOVEOBJECTTYPE
+    /// (doObjectTypeListMaintenance: a list left empty is dropped).
     AddObjectType {
         list: String,
         object: String,
+        #[serde(default)]
+        remove: bool,
+    },
+    /// NAMED_ADD_SPECIAL_POWER_COUNTDOWN: the module's ready frame moves by the seconds.
+    NamedAddSpecialPowerCountdown {
+        unit: String,
+        power: String,
+        seconds: i32,
+    },
+    /// PLAYER_ADD_SKILLPOINTS (Player::addSkillPoints).
+    AddSkillPoints {
+        player: Side,
+        points: i32,
+    },
+    /// TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM.
+    TeamRemoveOverrideRelationToTeam {
+        team: String,
+        other: String,
+    },
+    /// NAMED_RECEIVE_UPGRADE (Object::giveUpgrade).
+    NamedReceiveUpgrade {
+        unit: String,
+        upgrade: String,
+    },
+    /// PLAYER_ENABLE_FACTORIES / PLAYER_DISABLE_FACTORIES (Player::setObjectsEnabled:
+    /// the team members of the template get OBJECT_STATUS_SCRIPT_DISABLED).
+    PlayerObjectsEnabled {
+        player: Side,
+        object: String,
+        enabled: bool,
+    },
+    /// QUICKVICTORY: the game ends victorious on the next frame, with no window.
+    QuickVictory,
+    /// TEAM_SPIN_FOR_FRAMECOUNT: the team's sequential script waits the frames.
+    TeamSpinForFrames {
+        team: String,
+        frames: i32,
+    },
+    /// UNIT_GUARD_FOR_FRAMECOUNT: the unit guards its position and its sequential
+    /// script waits the frames.
+    UnitGuardForFrames {
+        unit: String,
+        frames: i32,
+    },
+    /// PLAYER_GARRISON_ALL_BUILDINGS (Player::garrisonAllUnits).
+    PlayerGarrisonAll {
+        player: Side,
+    },
+    /// TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED.
+    TeamAllUseCommandButtonOnNamed {
+        team: String,
+        ability: String,
+        unit: String,
+    },
+    /// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT, _GARRISONED_BUILDING,
+    /// _KINDOF, _ENEMY_BUILDING and _ENEMY_BUILDING_CLASS.
+    TeamUseCommandButtonOnNearestEnemy {
+        team: String,
+        ability: String,
+        filter: EnemyFilter,
+    },
+    /// SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT.
+    CommandButtonOnMostValuable {
+        team: String,
+        ability: String,
+        range: f32,
     },
     BuildTeam {
         team: String,
@@ -2311,9 +2379,19 @@ pub struct Ending {
     pub close_timer: Option<i32>,
     /// m_shownMPLocalDefeatWindow.
     pub local_defeat_shown: bool,
+    /// CampaignManager::SetVictorious (VICTORY and QUICKVICTORY).
+    #[serde(default)]
+    pub victorious: bool,
     /// `!InGameUI::getInputEnabled`: doDisableInput (the game's end or DISABLE_INPUT)
     /// until ENABLE_INPUT.
     pub input_disabled: bool,
+}
+/// The target filters of the TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_* enemy actions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+pub struct EnemyFilter {
+    pub structure: bool,
+    pub garrisonable: bool,
+    pub kind: Option<String>,
 }
 /// `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE`.
 pub const FRAMES_TO_SHOW_WIN_LOSE_MESSAGE: i32 = 120;

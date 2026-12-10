@@ -1199,10 +1199,85 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             warehouse: s(0),
             cash: int(1),
         },
-        "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
+        "OBJECTLIST_ADDOBJECTTYPE" | "OBJECTLIST_REMOVEOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),
+            remove: name == "OBJECTLIST_REMOVEOBJECTTYPE",
         },
+        "NAMED_ADD_SPECIAL_POWER_COUNTDOWN" => Action::NamedAddSpecialPowerCountdown {
+            unit: s(0),
+            power: s(1),
+            seconds: int(2),
+        },
+        "PLAYER_ADD_SKILLPOINTS" => Action::AddSkillPoints {
+            player: s(0),
+            points: int(1),
+        },
+        "TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM" => Action::TeamRemoveOverrideRelationToTeam {
+            team: s(0),
+            other: s(1),
+        },
+        "NAMED_RECEIVE_UPGRADE" => Action::NamedReceiveUpgrade {
+            unit: s(0),
+            upgrade: s(1),
+        },
+        "PLAYER_ENABLE_FACTORIES" | "PLAYER_DISABLE_FACTORIES" => Action::PlayerObjectsEnabled {
+            player: s(0),
+            object: s(1),
+            enabled: name == "PLAYER_ENABLE_FACTORIES",
+        },
+        "QUICKVICTORY" => Action::QuickVictory,
+        "TEAM_SPIN_FOR_FRAMECOUNT" => Action::TeamSpinForFrames {
+            team: s(0),
+            frames: int(1),
+        },
+        "UNIT_GUARD_FOR_FRAMECOUNT" => Action::UnitGuardForFrames {
+            unit: s(0),
+            frames: int(1),
+        },
+        "PLAYER_GARRISON_ALL_BUILDINGS" => Action::PlayerGarrisonAll { player: s(0) },
+        // doCollectNearbyForTeam is unimplemented and doCreateTeamFromCapturedUnits
+        // only looks up the team.
+        "TEAM_COLLECT_NEARBY_FOR_TEAM" | "PLAYER_CREATE_TEAM_FROM_CAPTURED_UNITS" => Action::NoOp,
+        "TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED" => Action::TeamAllUseCommandButtonOnNamed {
+            team: s(0),
+            ability: s(1),
+            unit: s(2),
+        },
+        "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_UNIT"
+        | "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_GARRISONED_BUILDING"
+        | "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_KINDOF"
+        | "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING"
+        | "TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_ENEMY_BUILDING_CLASS" => {
+            let kinds = rsage_assets::data::table::names("KindOfMaskType::s_bitNameList");
+            let kind = name.ends_with("KINDOF") || name.ends_with("CLASS");
+            let kind = kind.then(|| {
+                usize::try_from(int(2))
+                    .ok()
+                    .and_then(|k| kinds.and_then(|n| n.get(k)))
+                    .map(|k| k.to_string())
+            });
+            match kind {
+                // An unknown KindOf bit matches nothing.
+                Some(None) => Action::NoOp,
+                kind => Action::TeamUseCommandButtonOnNearestEnemy {
+                    team: s(0),
+                    ability: s(1),
+                    filter: rsage_sim::scripts::EnemyFilter {
+                        structure: name.contains("BUILDING"),
+                        garrisonable: name.ends_with("GARRISONED_BUILDING"),
+                        kind: kind.flatten(),
+                    },
+                },
+            }
+        }
+        "SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT" => {
+            Action::CommandButtonOnMostValuable {
+                team: s(0),
+                ability: s(1),
+                range: a.parameters[2].real,
+            }
+        }
         "SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST" => Action::FireSpecialPowerAtMostCost {
             player: s(0),
             power: s(1),
@@ -1677,6 +1752,9 @@ pub fn abilities(lists: &[List]) -> Vec<String> {
                     | Action::TeamUseCommandButtonOnNamed { ability, .. }
                     | Action::TeamUseCommandButton { ability, .. }
                     | Action::TeamUseCommandButtonOnNearestType { ability, .. }
+                    | Action::TeamAllUseCommandButtonOnNamed { ability, .. }
+                    | Action::TeamUseCommandButtonOnNearestEnemy { ability, .. }
+                    | Action::CommandButtonOnMostValuable { ability, .. }
                     | Action::TeamHuntWithButton { ability, .. }
                     | Action::TeamUseCommandButtonAtWaypoint { ability, .. }
                     | Action::NamedUseCommandButtonAtWaypoint { ability, .. } => {

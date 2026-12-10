@@ -492,6 +492,131 @@ impl World {
         }
     }
     /// doTeamUseCommandButtonOnNearestObjectType: the team's source of the button
+    /// The team's AI group, the button, its source (getSpecialPowerSourceObject, else
+    /// getCommandButtonSourceObject) and the group's center, as each
+    /// TEAM_ALL_USE_COMMANDBUTTON action starts.
+    fn team_button_source(
+        &self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+    ) -> Option<(Vec<u32>, Button, u32, [f32; 3])> {
+        let instance = self.script_team(engine, team)?;
+        let group = self.team_group(instance);
+        let button = self.retained.command_buttons.get(ability).cloned()?;
+        let source = group
+            .iter()
+            .copied()
+            .find(|&id| match &button.special_power {
+                Some(power) => self
+                    .object(id)
+                    .is_some_and(|o| o.special_powers.iter().any(|t| &t.power == power)),
+                None => self.command_set_has_kind(id, &button.command),
+            })?;
+        let center = self.group_center(&group)?;
+        Some((group, button, source, center))
+    }
+    /// doTeamUseCommandButtonOnNamed: every member presses the button at the named
+    /// unit when the source may use it there.
+    pub(super) fn team_all_use_command_button_on_named(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+        unit: &str,
+    ) {
+        let Some((group, button, source, _)) = self.team_button_source(engine, team, ability)
+        else {
+            return;
+        };
+        let Some(target) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        if self.command_button_valid_on(source, &button, target) {
+            for id in group {
+                self.do_command_button_at_object(id, &button, target);
+            }
+        }
+    }
+    /// doTeamUseCommandButtonOnNearestEnemy / ...GarrisonedBuilding / ...Kindof /
+    /// ...Building / ...BuildingClass: the enemy nearest the team's center (2D) that
+    /// the button may target, on the source's side of the map edge, optionally a
+    /// STRUCTURE, a garrisonable one (PartitionFilterGarrisonable) or of a KindOf.
+    pub(super) fn team_use_command_button_on_nearest_enemy(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+        filter: &crate::scripts::EnemyFilter,
+    ) {
+        let Some((group, button, source, center)) = self.team_button_source(engine, team, ability)
+        else {
+            return;
+        };
+        let player = self.object(source).unwrap().actor.player;
+        let Some(partition) = self.partition.as_ref() else {
+            return;
+        };
+        let distance = |id: u32| {
+            let p = self.object(id)?.position;
+            Some((p[0] - center[0]).powi(2) + (p[1] - center[1]).powi(2))
+        };
+        let found = partition.closest(0, center, REALLY_FAR, distance, |id| {
+            let (Some(o), Some(s)) = (self.object(id), self.object(source)) else {
+                return false;
+            };
+            let t = &self.templates[o.template];
+            self.player_relationship(player, o.actor.player)
+                == crate::players::Relationship::Enemies
+                && (!filter.structure || t.is_kind_of("STRUCTURE"))
+                && (!filter.garrisonable || self.garrisonable(id))
+                && filter.kind.as_ref().is_none_or(|k| t.is_kind_of(k))
+                && self.command_button_valid_on(source, &button, id)
+                && self.off_map(o.position) == self.off_map(s.position)
+        });
+        let Some(target) = found else { return };
+        for id in group {
+            self.do_command_button_at_object(id, &button, target);
+        }
+    }
+    /// doSkirmishCommandButtonOnMostValuable: the enemy within `range` (2D) of the
+    /// team's center the button may target with the highest BuildCost (the stable
+    /// ITER_SORTED_EXPENSIVE_TO_CHEAP keeps the first of equals); every member presses
+    /// the button at it. The all-members parameter is unused, as in the original.
+    pub(super) fn skirmish_command_button_on_most_valuable(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        ability: &str,
+        range: f32,
+    ) {
+        let Some((group, button, source, center)) = self.team_button_source(engine, team, ability)
+        else {
+            return;
+        };
+        let s = self.object(source).unwrap();
+        let (player, side) = (s.actor.player, self.off_map(s.position));
+        let costs = &self.construction.as_ref().unwrap().specs;
+        let mut best: Option<(u32, i64)> = None;
+        for o in self.objects() {
+            let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
+            if dx * dx + dy * dy <= range * range
+                && self.player_relationship(player, o.actor.player)
+                    == crate::players::Relationship::Enemies
+                && self.off_map(o.position) == side
+                && self.command_button_valid_on(source, &button, o.actor.id)
+            {
+                let cost = i64::from(costs[o.template].cost);
+                if best.is_none_or(|(_, c)| cost > c) {
+                    best = Some((o.actor.id, cost));
+                }
+            }
+        }
+        let Some((target, _)) = best else { return };
+        for id in group {
+            self.do_command_button_at_object(id, &button, target);
+        }
+    }
     /// picks the enemy, neutral or own object of the type (a template, else each type
     /// of an object list) nearest the team's center that the button may target, and
     /// every member presses the button at it.
@@ -502,24 +627,8 @@ impl World {
         ability: &str,
         object_type: &str,
     ) {
-        let Some(instance) = self.script_team(engine, team) else {
-            return;
-        };
-        let group = self.team_group(instance);
-        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
-            return;
-        };
-        // getSpecialPowerSourceObject, else getCommandButtonSourceObject.
-        let source = group
-            .iter()
-            .copied()
-            .find(|&id| match &button.special_power {
-                Some(power) => self
-                    .object(id)
-                    .is_some_and(|o| o.special_powers.iter().any(|t| &t.power == power)),
-                None => self.command_set_has_kind(id, &button.command),
-            });
-        let (Some(source), Some(center)) = (source, self.group_center(&group)) else {
+        let Some((group, button, source, center)) = self.team_button_source(engine, team, ability)
+        else {
             return;
         };
         let player = self.object(source).unwrap().actor.player;

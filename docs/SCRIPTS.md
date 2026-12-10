@@ -164,6 +164,21 @@ AI_PLAYER_BUILD_TYPE_NEAREST_TEAM (buildSpecificBuildingNearestTeam: only an ill
 first spot is searched around, so a legal one builds nothing, as written),
 TEAM_SET_ATTITUDE, TEAM_STOP_SEQUENTIAL_SCRIPT and RECRUIT_TEAM (an inactive instance
 recruits within the given radius, then activates). BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
+OBJECTLIST_REMOVEOBJECTTYPE drops a list left empty; NAMED_ADD_SPECIAL_POWER_COUNTDOWN moves
+the module's ready frame; PLAYER_ADD_SKILLPOINTS promotes through Player::addSkillPoints;
+PLAYER_ENABLE/DISABLE_FACTORIES set OBJECT_STATUS_SCRIPT_DISABLED on the player's team members of
+the template; NAMED_RECEIVE_UPGRADE gives the object upgrade; TEAM_REMOVE_OVERRIDE_RELATION_TO_TEAM
+clears a team override; TEAM_SPIN_FOR_FRAMECOUNT and UNIT_GUARD_FOR_FRAMECOUNT (guarding its
+position) hold the sequential script; PLAYER_GARRISON_ALL_BUILDINGS sends each AI team member to
+the farthest enterable structure from (50, 50, 50), since every aiEnter in the original's
+near-to-far loop replaces the last; QUICKVICTORY ends the game victorious on the next frame with
+no window. TEAM_ALL_USE_COMMANDBUTTON_ON_NAMED and the _NEAREST_ENEMY_UNIT/_ENEMY_BUILDING/
+_ENEMY_BUILDING_CLASS/_GARRISONED_BUILDING/_KINDOF variants press the button at the named unit or
+the nearest valid enemy target; SKIRMISH_PERFORM_COMMANDBUTTON_ON_MOST_VALUABLE_OBJECT at the
+enemy with the highest BuildCost in range. TEAM_COLLECT_NEARBY_FOR_TEAM and
+PLAYER_CREATE_TEAM_FROM_CAPTURED_UNITS do nothing, as in the original. Not ported:
+SKIRMISH_ATTACK_NEAREST_GROUP_WITH_VALUE (the partition's cash-value grid) and
+NAMED_FIRE_WEAPON_FOLLOWING_WAYPOINT_PATH (no stock map uses either).
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per

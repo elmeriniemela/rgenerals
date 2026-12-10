@@ -2204,6 +2204,37 @@ impl World {
         }
         Some(id)
     }
+    /// Player::garrisonAllUnits: each AI team member tries every structure in
+    /// ITER_SORTED_NEAR_TO_FAR order from (50, 50, 50) — one entered by another player
+    /// or that the member cannot enter (canEnterObject, with capacity) is skipped —
+    /// and each aiEnter replaces the last, so the farthest valid building wins.
+    pub(super) fn player_garrison_all(&mut self, player: u32) {
+        let origin = [50.0f32, 50.0, 50.0];
+        let mut buildings: Vec<(u32, f32)> = self
+            .objects()
+            .filter(|o| self.templates[o.template].is_kind_of("STRUCTURE"))
+            .map(|o| {
+                let d = (0..3).map(|k| (o.position[k] - origin[k]).powi(2)).sum();
+                (o.actor.id, d)
+            })
+            .collect();
+        buildings.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let members: Vec<u32> = self
+            .objects()
+            .filter(|o| o.actor.player == player && o.team_instance.is_some() && o.ai.is_some())
+            .map(|o| o.actor.id)
+            .collect();
+        for id in members {
+            let chosen = buildings.iter().rev().find(|&&(b, _)| {
+                let o = self.object(b).unwrap();
+                self.player_who_entered(o).is_none_or(|p| p == player)
+                    && self.can_enter_object(id, b, true)
+            });
+            if let Some(&(b, _)) = chosen {
+                self.group_enter(&[id], b);
+            }
+        }
+    }
     /// doNamedStopSpecialPowerCountdown: the unit's module of the power pauses or
     /// resumes its countdown.
     pub(super) fn named_pause_special_power(&mut self, unit: &str, power: &str, pause: bool) {
