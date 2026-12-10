@@ -433,7 +433,7 @@ impl World {
     /// `Object::doSpecialPowerUsingWaypoints` from a script (forced) and
     /// `SpecialPowerModule::doSpecialPowerUsingWaypoints`: a disabled object or a
     /// paused module does nothing. The Particle Cannon follows the path; a
-    /// SpecialAbilityUpdate's waypoint intent is not ported; others only trigger.
+    /// SpecialAbilityUpdate runs as a no-target command; others only trigger.
     pub(super) fn do_special_power_using_waypoints(
         &mut self,
         id: u32,
@@ -460,8 +460,16 @@ impl World {
             self.retained.special_power_specs[template].kinds.get(slot),
             Some(Kind::SpecialAbility)
         );
+        // A SpecialAbilityUpdate gets neither target object nor position: it runs as
+        // a no-target command (m_noTargetCommand) and starts the attack itself.
         if ability && !cannon {
-            self.boundary(id, "special power along waypoints: ability not ported");
+            if self.initiate_spectre(id, power, Target::None, false) {
+                return;
+            }
+            match self.ability_slot(id, power) {
+                Some(ability) => self.initiate_ability(id, ability, Target::None),
+                None => self.boundary(id, "special power: ability kind not ported"),
+            }
             return;
         }
         self.trigger_special_power(id, slot, power, None);

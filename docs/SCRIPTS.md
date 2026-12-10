@@ -861,7 +861,8 @@ The stock maps' other script calls:
   - starts at that waypoint and drives at its fast speed toward a random link;
   - heads on to a random link of each waypoint it reaches.
 
-  Other SpecialAbilityUpdate powers along a path are not ported.
+  A SpecialAbilityUpdate power gets neither target nor position, so it runs as a
+  no-target command (`m_noTargetCommand`).
 - **ADD_TO_MSEC_TIMER and SUB_FROM_MSEC_TIMER** add or remove seconds, as frames
   rounded up. **SET_DEFAULT_ATTACK_PRIORITY** sets the set's default priority.
   **SET_BASE_CONSTRUCTION_SPEED** replaces AIData's TeamSeconds for the AI
