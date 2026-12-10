@@ -3498,6 +3498,11 @@ impl ai::World for View<'_> {
     fn held(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| o.held)
     }
+    fn airborne_aircraft(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            o.airborne_target && self.0.templates[o.template].is_kind_of("AIRCRAFT")
+        })
+    }
     fn unarmed(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| {
             let t = &self.0.templates[o.template];

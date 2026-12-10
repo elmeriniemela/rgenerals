@@ -463,6 +463,10 @@ pub trait World {
     fn held(&self, _id: u32) -> bool {
         false
     }
+    /// KINDOF_AIRCRAFT and isAirborneTarget.
+    fn airborne_aircraft(&self, _id: u32) -> bool {
+        false
+    }
     /// The current weapon set names no weapons (chooseWeapon always fails).
     fn unarmed(&self, _id: u32) -> bool {
         false
@@ -854,6 +858,8 @@ struct Bound<'a, 'c, W: World> {
     last_source: Option<CommandSource>,
     /// The nested machine being run, if any (it has its own goal object).
     nest: Nest,
+    /// The outer machine's current state when the callback chain began.
+    outer: Option<u32>,
 }
 /// Which nested machine a callback chain runs inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1030,6 +1036,7 @@ fn mobile<'x, 'c, W: World>(
     victim: u32,
     position: Option<[f32; 3]>,
     last_source: Option<CommandSource>,
+    no_air_chase: bool,
     motion: Option<&'x mut Motion>,
     ctx: Option<&'x mut motion::Ctx<'c>>,
 ) -> Option<attack::Mobile<'x, 'c>> {
@@ -1048,6 +1055,7 @@ fn mobile<'x, 'c, W: World>(
         target,
         // Only a human player's auto-acquired attack refuses to chase.
         from_ai: last_source == Some(CommandSource::Ai) && !world.ai_controlled(id),
+        no_air_chase,
         held: world.held(id),
     })
 }
@@ -1352,6 +1360,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let from_ai =
             self.chase_source() == Some(CommandSource::Ai) && !self.world.ai_controlled(self.id);
         let held = self.world.held(self.id);
+        let no_air_chase = self.no_air_chase(victim);
         let mut mobile = match (
             self.attack.is_mobile(),
             self.motion.as_deref_mut(),
@@ -1362,6 +1371,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 ctx,
                 target,
                 from_ai,
+                no_air_chase,
                 held,
             }),
             _ => None,
@@ -1469,6 +1479,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             victim,
             self.ai.position_attack.then_some(self.ai.goal_position),
             self.chase_source(),
+            self.no_air_chase(victim),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -1543,6 +1554,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             victim,
             self.ai.position_attack.then_some(self.ai.goal_position),
             self.chase_source(),
+            self.no_air_chase(victim),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -1587,6 +1599,15 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     }
     /// The command source the attack's approach and pursuit test: an allowed chase
     /// or a retaliation behaves as a player's attack.
+    /// AIAttackApproachTargetState::onEnter: outside AI_GUARD_RETALIATE, a computer
+    /// player's unit does not chase an airborne aircraft unless it is hunting.
+    fn no_air_chase(&self, victim: u32) -> bool {
+        !self.ai.guard.retaliate
+            && self.world.ai_controlled(self.id)
+            && self.outer != Some(AI_HUNT)
+            && !self.ai.position_attack
+            && self.world.airborne_aircraft(victim)
+    }
     fn chase_source(&self) -> Option<CommandSource> {
         self.last_source
             .filter(|_| !self.ai.allowed_to_chase && !self.ai.guard.retaliate)
@@ -3018,6 +3039,7 @@ impl Ai {
             ctx,
             last_source: self.last_source,
             nest: Nest::None,
+            outer: self.machine.snapshot().current,
         };
         let result = f(&mut self.machine, &mut b);
         // friend_setLastCommandSource calls made by state callbacks persist.

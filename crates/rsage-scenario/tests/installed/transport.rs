@@ -385,6 +385,33 @@ fn humvee_riders_attack_building() {
     }));
 }
 
+/// A held rider is not mobile (`Object::isMobile`), so a rider ordered through its
+/// Humvee to attack a building out of its range cannot approach: its attack fails at
+/// once and, never picking a structure by itself, it holds fire while the Humvee
+/// drives up and shoots.
+#[test]
+fn humvee_rider_drops_an_attack_out_of_range() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [800.0, 800.0, 40.0]],
+            [2, 1, "AmericaInfantryMissileDefender", [760.0, 800.0, 40.0]],
+            [3, 2, "AmericaPowerPlant", [1250.0, 800.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [100, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [101, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 103, "object": 2, "see": "The rider dropped the order at once", "inside": 1, "state": "AI_IDLE"},
+            {"tick": 400, "object": 1, "see": "The Humvee drove up and fired on the power plant", "min_shots": 1},
+            {"tick": 400, "object": 2, "see": "while its rider held fire", "inside": 1, "shots": 0},
+        ],
+    }));
+}
+
 /// A Troop Crawler ordered to attack an enemy Ranger drives into range; its Red Guards
 /// jump out and fight while wounded ones climb back in.
 #[test]

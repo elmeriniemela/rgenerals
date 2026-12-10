@@ -1958,3 +1958,30 @@ fn overlord_gattling_cannon_waits_for_a_target_to_return() {
         ],
     }));
 }
+
+/// AIAttackApproachTargetState::onEnter: a computer player's unit does not chase an
+/// airborne aircraft unless it hunts. A computer Missile Defender shoots at a passing
+/// Chinook and stays put once the Chinook flies out of range.
+#[test]
+fn computer_infantry_does_not_chase_aircraft() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}
+        ]},
+        "objects": [
+            [900, 1, "AmericaVehicleChinook", [1000.0, 600.0, 40.0]],
+            [901, 2, "AmericaInfantryMissileDefender", [1000.0, 1000.0, 40.0]]
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [1, 1, {"type": "do_move_to", "position": [1000.0, 900.0, 40.0]}],
+            [250, 1, {"type": "do_move_to", "position": [1000.0, 200.0, 40.0]}]
+        ],
+        "expect": [
+            {"tick": 320, "object": 901, "see": "The Missile Defender fires on the Chinook", "state": "AI_ATTACK_OBJECT", "shots": 8},
+            {"tick": 440, "object": 901, "see": "and lets it go rather than chase it", "state": "AI_IDLE", "near": [1000.0, 1000.0], "within": 1}
+        ]
+    }));
+}

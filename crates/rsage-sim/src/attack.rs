@@ -23,8 +23,10 @@ pub struct Mobile<'a, 'c> {
     pub target: AttackTarget,
     /// getLastCommandSource() == CMD_FROM_AI.
     pub from_ai: bool,
+    /// A computer player's unit outside a hunt, attacking an airborne aircraft.
+    pub no_air_chase: bool,
     /// A DISABLED_HELD rider: its locomotor still turns it to aim, but it is not
-    /// mobile, so it never chases.
+    /// mobile, so its approach cannot compute a path and the attack fails.
     pub held: bool,
 }
 #[derive(Debug, Clone, Copy)]
@@ -111,7 +113,14 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         if state == APPROACH {
             let m = self.mobile.as_deref_mut().expect("approach needs movement");
             let target = m.target;
-            return self.approach.on_enter(m.motion, m.ctx, &target, m.from_ai);
+            return self.approach.on_enter(
+                m.motion,
+                m.ctx,
+                &target,
+                m.from_ai,
+                m.no_air_chase,
+                !m.held,
+            );
         }
         if state == AIM {
             *self.aiming = true;
@@ -225,7 +234,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                 _ => false,
             };
         }
-        let Some(m) = self.mobile.as_deref_mut().filter(|m| !m.held) else {
+        let Some(m) = self.mobile.as_deref_mut() else {
             return false;
         };
         match condition {

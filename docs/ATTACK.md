@@ -137,8 +137,11 @@ victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
 `adjustToPossibleDestination` near the victim, ignores the victim as
 an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
 two-node path when the line is passable. Auto-acquired human Rangers fail the
-original non-contact chase gate when targets leave range; guard/deploy
-exceptions and `findClosestPath` remain unsupported.
+original non-contact chase gate when targets leave range. Outside AI_GUARD_RETALIATE,
+a computer player's unit that is not hunting fails the approach to an airborne
+aircraft instead (`combat::computer_infantry_does_not_chase_aircraft`), and an object
+that is not mobile (a held rider) fails it in `computePath`. Deploy exceptions and
+`findClosestPath` remain unsupported.
 
 Contact weapons (`isContactWeapon`: undersized range under one cell, such as
 Colonel Burton's knife) follow the original approach: the attacker ignores its

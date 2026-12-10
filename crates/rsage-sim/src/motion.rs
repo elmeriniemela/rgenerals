@@ -1554,6 +1554,8 @@ impl Approach {
         ctx: &mut Ctx,
         target: &AttackTarget,
         from_ai: bool,
+        no_air_chase: bool,
+        mobile: bool,
     ) -> i32 {
         use crate::state_machine::{FAILURE, SUCCESS};
         if !target.exists {
@@ -1567,6 +1569,13 @@ impl Approach {
         if from_ai && !target.query.is_contact() {
             // Human, non-contact weapon, !isAllowedToChase, not GUARD_RETALIATE:
             // original AIAttackApproachTargetState fails instead of pursuing.
+            return FAILURE;
+        }
+        if no_air_chase {
+            return FAILURE;
+        }
+        // computePath: an object that is not mobile cannot approach.
+        if !mobile {
             return FAILURE;
         }
         let mut repath = ApproachRepath {
