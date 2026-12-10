@@ -18,8 +18,10 @@
 //! `hasAttackedMeAndICanReturnFire` first need `isAbleToAttack`, which the weaponless
 //! stock Hijackers (the only templates setting them) never are.
 //!
-//! Explicit boundaries:
-//! crates (the guard crate state ends at once), and the machine lock. An aggressor
+//! The guard crate state ends at once: `checkForCrateToPickup` clears
+//! `m_crateCreated` before looking it up, so it never finds a crate.
+//!
+//! Explicit boundaries: the machine lock. An aggressor
 //! attack uses the ported approach rather than the `follow` variant.
 use super::{Bound, Nest, World, set_team_target_object, team_target_object};
 use crate::motion::MoveState;

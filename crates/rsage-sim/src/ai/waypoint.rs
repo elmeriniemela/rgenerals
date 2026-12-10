@@ -581,7 +581,8 @@ impl<W: World> Bound<'_, '_, W> {
         });
         self.waypoint_enter(slot)
     }
-    /// `AIAttackFollowWaypointPathState::update` (crates are not ported).
+    /// `AIAttackFollowWaypointPathState::update` (`checkForCrateToPickup` never finds a
+    /// crate in the original).
     pub(super) fn attack_follow_update(&mut self, slot: usize) -> i32 {
         let now = self.world.now();
         let mut force_retarget = false;
@@ -730,8 +731,8 @@ impl<W: World> Bound<'_, '_, W> {
         self.run_nest(Nest::Hunt, |m, b| m.initialize(now, b))
     }
     /// `AIAttackSquadState::update`: while the nested machine attacks it runs every
-    /// frame; once idle the next victim is chosen, and none left succeeds. Crate
-    /// pickups are not ported.
+    /// frame; once idle the next victim is chosen, and none left succeeds. The original's
+    /// crate pickup never happens (`checkForCrateToPickup` never finds a crate).
     pub(super) fn attack_squad_update(&mut self) -> i32 {
         let now = self.world.now();
         if self.ai.hunt.machine.is_none() {

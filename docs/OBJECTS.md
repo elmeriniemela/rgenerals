@@ -79,14 +79,12 @@ test multiple updates per object and heap reordering.
 Range, weapon/body arithmetic, attack state and scheduling run together. Damage
 uses the target's projected armor and maximum health (coefficient 1.0 for targets
 outside that projection). Health zero does not remove the object's modules.
-A SlowDeath stub marks the AI dead; the next scheduled AI update enters and locks
-AI_DEAD after running its existing state. Deselect-on-death is applied, but death
-module applicability, selection RNG, timers and kill/experience callbacks remain
-unported. A filtered object without SlowDeath does not enter AI_DEAD. Explicit
-destruction unregisters updates and leaves an object-table tombstone without
-changing other IDs or module handles.
-This is an explicit lifecycle API, not original death callbacks or full factory
-creation/deletion. There is no ID reuse or dynamic spawning yet.
+SlowDeathBehavior marks the AI dead; the next scheduled AI update enters and locks
+AI_DEAD after running its existing state. Die modules run in behavior order under
+their DieMux filters (see the death sections below; kill experience is in
+[UPGRADES](UPGRADES.md)). Destruction unregisters updates and leaves an object-table
+tombstone without changing other IDs or module handles; IDs are never reused, as in
+the original.
 
 Attack callbacks receive a world/ID provider, resolving live target life, range
 and weapon readiness. Scenario `aim_inputs` are an explicit synthetic provider

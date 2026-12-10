@@ -562,7 +562,7 @@ impl World {
         }
         id < other
     }
-    /// `AIUpdateInterface::calculateMaxBlockedSpeed` (formations are not ported).
+    /// `AIUpdateInterface::calculateMaxBlockedSpeed`.
     fn calculate_max_blocked_speed(&self, id: u32, other: u32) -> f32 {
         let current = self.motion_of(id).unwrap().cur_max_blocked_speed();
         let (ours, theirs) = (self.heading(id), self.heading(other));
@@ -588,7 +588,13 @@ impl World {
         if d <= 0.0 {
             return current;
         }
-        (away / d).min(current)
+        let mut max_speed = away / d;
+        // Don't let formations crowd each other.
+        let formation = self.object(other).unwrap().formation_id;
+        if formation != 0 && self.object(id).unwrap().formation_id == formation {
+            max_speed *= 0.55;
+        }
+        max_speed.min(current)
     }
     /// `AIUpdateInterface::blockedBy`: whether `other` blocks this mover.
     fn blocked_by(&self, id: u32, other: u32) -> bool {

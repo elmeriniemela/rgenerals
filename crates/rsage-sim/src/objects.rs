@@ -1422,7 +1422,7 @@ pub struct ThingTemplate {
     /// FenceWidth: Pathfinder::classifyFence footprints.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
-    /// VisionRange (Object::getVisionRange; script vision changes are not ported).
+    /// VisionRange (the template default; `Object::setVisionRange` changes override it).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub vision_range: f32,
     /// FenceXOffset.
