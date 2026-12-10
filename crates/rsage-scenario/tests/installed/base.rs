@@ -1077,3 +1077,34 @@ fn crippled_supply_warehouse_kills_its_docker_and_heals() {
         ],
     }));
 }
+
+/// ActionManager::canResumeConstructionOf lets an allied dozer resume a site, but
+/// DozerActionDoActionState fails a build for another player's site: the ally drives to
+/// the unfinished plant and only waits there, until its owner's dozer finishes it.
+#[test]
+fn an_allied_dozer_cannot_build_an_allys_site() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1}
+        ]},
+        "objects": [
+            [900, 1, "AmericaVehicleDozer", [1000.0, 850.0, 40.0]],
+            [901, 2, "AmericaVehicleDozer", [1000.0, 1100.0, 40.0]]
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [1, 2, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [1150.0, 1000.0, 0.0], "angle": 0.0}],
+            [150, 2, {"type": "do_stop"}],
+            [200, 1, {"type": "resume_construction", "target": 906}],
+            [400, 2, {"type": "resume_construction", "target": 906}]
+        ],
+        "expect": [
+            {"tick": 390, "object": 900, "see": "The allied dozer reaches the stopped plant", "near": [1105.0, 975.0], "within": 3},
+            {"tick": 390, "object": 906, "see": "but does not build it", "player": 2, "construction": 2.8333335},
+            {"tick": 1100, "object": 906, "see": "Its owner's dozer finishes it", "construction": -1.0}
+        ]
+    }));
+}

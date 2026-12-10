@@ -688,20 +688,18 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
                 }
                 return Some(Message::DoAttackObject { target });
             }
+            // CommandXlat's order: resume construction, dock, then repair.
+            if any(&|m| core.can_resume_construction_of(m.actor.id, target)) {
+                return Some(Message::ResumeConstruction { target });
+            }
             if any(&|m| core.truck_boxes(m.actor.id).is_some())
                 && (core.warehouse_boxes(target).is_some()
                     || (own && kind(player, o, "FS_SUPPLY_CENTER")))
             {
                 return Some(Message::Dock { target });
             }
-            if own && any(&|m| kind(player, m, "DOZER")) && kind(player, o, "STRUCTURE") {
-                let max = player.world.max_health(target);
-                if under_construction(player, target) {
-                    return Some(Message::ResumeConstruction { target });
-                }
-                if o.actor.health < max {
-                    return Some(Message::DoRepair { target });
-                }
+            if any(&|m| core.can_player_repair(m.actor.id, target)) {
+                return Some(Message::DoRepair { target });
             }
             if any(&|m| core.can_get_repaired_at(m.actor.id, target)) {
                 return Some(Message::GetRepaired { target });

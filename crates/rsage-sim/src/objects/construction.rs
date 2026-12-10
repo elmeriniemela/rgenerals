@@ -972,10 +972,6 @@ impl World {
         if self.objects[index].as_ref().unwrap().actor.health <= 0.0 {
             return;
         }
-        if !task.repair && goal.actor.player != self.objects[index].as_ref().unwrap().actor.player {
-            self.cancel_build_task(id);
-            return;
-        }
         // DozerAIUpdate::update: the current repair is cancelled once canRepairObject
         // fails (the target is whole, dead, hostile or under construction).
         if task.repair
@@ -1106,6 +1102,15 @@ impl World {
                     self.complete_build_task(id);
                     return;
                 }
+            }
+            // DozerActionDoActionState::update fails a build for another player's
+            // site (an ally's resumed one, or a site that changed sides) back to the
+            // primary idle state. The task stays pending, so the dozer returns to the
+            // dock and fails again, and stays the site's builder.
+            Stage::Action
+                if goal.actor.player != self.objects[index].as_ref().unwrap().actor.player =>
+            {
+                task.stage = Stage::Idle;
             }
             Stage::Action => {
                 if task.subtask == 0 {
@@ -1417,6 +1422,38 @@ impl World {
         o.ai.as_ref()
             .is_some_and(|ai| ai.allowed(&View(self), id, forbid, source))
     }
+    /// `ActionManager::canResumeConstructionOf` without its shroud test: an allied
+    /// living dozer and a site under construction that no builder is currently building.
+    pub fn can_resume_construction_of(&self, id: u32, target: u32) -> bool {
+        let (Some(me), Some(goal), Some(c)) =
+            (self.object(id), self.object(target), &self.construction)
+        else {
+            return false;
+        };
+        let Some(site) = c.report.sites.get(&target) else {
+            return false;
+        };
+        // ActionManager checks the previous builder's CURRENT task, not just a
+        // pending order. Group members can replace a builder still in primary idle.
+        let building = self.object(site.builder).is_some()
+            && c.report
+                .tasks
+                .get(&site.builder)
+                .is_some_and(|t| t.stage != Stage::Idle && t.target == target);
+        self.templates[me.template].is_kind_of("DOZER")
+            && self.allied(me, goal)
+            && site.under_construction
+            && !Self::effectively_dead(me)
+            && !building
+    }
+    /// InGameUI's ACTIONTYPE_REPAIR_OBJECT: `canRepairObject` (any non-enemy) while no
+    /// other dozer is the target's sole healing benefactor.
+    pub fn can_player_repair(&self, id: u32, target: u32) -> bool {
+        let (Some(me), Some(goal)) = (self.object(id), self.object(target)) else {
+            return false;
+        };
+        self.can_repair_object(me, goal) && self.sole_benefactor(target).is_none_or(|h| h == id)
+    }
     pub(super) fn resume_construction(&mut self, id: u32, target: u32, source: CommandSource) {
         let Some(o) = self.object(id) else {
             return;
@@ -1438,31 +1475,7 @@ impl World {
         if !self.build_task_current(id) {
             self.build_idle(id);
         }
-        let Some(c) = &self.construction else {
-            return;
-        };
-        let Some(site) = c.report.sites.get(&target) else {
-            return;
-        };
-        let me = self.object(id).unwrap();
-        let Some(goal) = self.object(target) else {
-            return;
-        };
-        if !self.templates[me.template].is_kind_of("DOZER")
-            || me.actor.player != goal.actor.player
-            || !site.under_construction
-            || Self::effectively_dead(me)
-        {
-            return;
-        }
-        // ActionManager checks the previous builder's CURRENT task, not just a
-        // pending order. Group members can replace a builder still in primary idle.
-        if self.object(site.builder).is_some()
-            && c.report
-                .tasks
-                .get(&site.builder)
-                .is_some_and(|t| t.stage != Stage::Idle && t.target == target)
-        {
+        if !self.can_resume_construction_of(id, target) {
             return;
         }
         self.new_build_task(id, target);

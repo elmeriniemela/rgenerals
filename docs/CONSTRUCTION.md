@@ -62,13 +62,19 @@ The USA base-expansion test (`base::base_expansion`) builds a barracks, a supply
 factory in sequence; the factory prerequisite and the refused site beside a supply pile are
 checked with stock data.
 
-The following source-derived ordering governs resume/cancel within the current
-same-owner scope; alliances remain unported. Entry points are in
-[SOURCE_INDEX](SOURCE_INDEX.md).
+The following source-derived ordering governs resume and cancel. Entry points are in
+[SOURCE_INDEX](SOURCE_INDEX.md). An allied dozer may resume a site
+(`canResumeConstructionOf`) and becomes its builder, but `DozerActionDoActionState`
+fails a build for another player's site back to the primary idle state with the task
+still pending, so the ally drives to the dock and waits there; the owner's dozer can
+take over whenever the ally's task is not current
+(`base::an_allied_dozer_cannot_build_an_allys_site`). The viewer's context command
+follows CommandXlat's order (resume, dock, then repair of any non-enemy structure no
+other dozer is repairing).
 
 | Trigger | Ordered behavior | Original source |
 |---|---|---|
-| Resume | Check dozer/site predicates; a previous builder blocks takeover only with a current build task, allowing later group members to replace a pending order. | `ActionManager::canResumeConstructionOf`, `AIGroup::groupResumeConstruction`, `DozerAIUpdate::aiDoCommand` |
+| Resume | Check dozer/site predicates (an allied dozer); a previous builder blocks takeover only with a current build task, allowing later group members to replace a pending order. | `ActionManager::canResumeConstructionOf`, `AIGroup::groupResumeConstruction`, `DozerAIUpdate::aiDoCommand` |
 | Builder takeover | The move-state sole-builder check retires the losing task; missing targets fail through build states before task cancellation. | `DozerAIUpdate.cpp`: move/pick states, internal task completion/cancellation |
 | Cancel | Require one selected owned unfinished structure; deposit full current cost with unsigned wrapping, then kill with UNRESISTABLE/NORMAL damage. | `GameLogicDispatch.cpp`: MSG_DOZER_CANCEL_CONSTRUCT; `Money::deposit`, `Object::kill` |
 | Death and removal | Run die filters in behavior order; DestroyDie queues end-of-tick destruction. Remove partition/footprint, scheduler handles and site ownership there; completed structures also remove energy. | `Object::onDie`, `DestroyDie::onDie`, `GameLogic::destroyObject`/`processDestroyList`, `Player::becomingTeamMember` |
