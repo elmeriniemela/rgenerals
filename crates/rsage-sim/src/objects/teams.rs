@@ -559,9 +559,10 @@ impl World {
                     let Some(template) = self.template_index(&u.name) else {
                         continue;
                     };
+                    // Team::countObjectsByThingTemplate: equivalent templates count.
                     let count = members
                         .iter()
-                        .filter(|&&m| self.object(m).unwrap().template == template)
+                        .filter(|&&m| self.equivalent(self.object(m).unwrap().template, template))
                         .count() as i32;
                     if count < u.max && self.ai_find_factory(ai, template, false).is_some() {
                         chosen = Some((id as u32, template, *members.last().unwrap()));

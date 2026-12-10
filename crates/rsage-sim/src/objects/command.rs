@@ -709,9 +709,9 @@ impl World {
         // replaces it.
         let mut best: Option<(u32, f32)> = None;
         for name in types {
-            if !self.templates.iter().any(|t| t.name == name) {
+            let Some(wanted) = self.template_index(&name) else {
                 continue;
-            }
+            };
             let Some(partition) = self.partition.as_ref() else {
                 return;
             };
@@ -728,7 +728,7 @@ impl World {
                 (o.actor.player == player
                     || self.player_relationship(player, o.actor.player)
                         != crate::players::Relationship::Allies)
-                    && self.templates[o.template].name == name
+                    && self.equivalent(o.template, wanted)
                     && self.command_button_valid_on(source, &button, id)
                     && self.off_map(o.position) == self.off_map(s.position)
             });

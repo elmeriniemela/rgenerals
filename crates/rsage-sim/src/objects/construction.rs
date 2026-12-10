@@ -757,11 +757,14 @@ impl World {
         if !spec.sciences.iter().all(|s| self.has_science(player, s)) {
             return false;
         }
+        // calcNumPrereqUnitsOwned's countObjectsByThingTemplate: equivalent templates
+        // count.
         spec.prerequisites.iter().all(|group| {
+            let group = self.templates_named(group);
             self.objects().any(|o| {
                 o.actor.player == player
                     && o.actor.health > 0.0
-                    && group.contains(&self.templates[o.template].name)
+                    && group.iter().any(|&t| self.equivalent(o.template, t))
                     && c.report
                         .sites
                         .get(&o.actor.id)

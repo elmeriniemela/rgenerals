@@ -95,8 +95,17 @@ resets per-object runtime state without rebuilding the graph.
 ## Templates and presentation
 
 Both hosts use the factory templates. Each template's weapon and armor sets supply
-the attack subset's weapon, armor and range data. Weapon bonuses are accepted
-but inactive, because no bonus condition provider is ported.
+the attack subset's weapon, armor and range data; weapon bonuses are in
+[UPGRADES](UPGRADES.md#weapon-bonuses).
+
+Templates keep ObjectReskin's original, so `ThingTemplate::isEquivalentTo` holds for
+the same template, a reskin and its original, two reskins of one original, and a
+build variation and its parent (every Technical chassis, the angry mob's reskins).
+The original's equivalent-template users follow it: countObjectsByThingTemplate
+(production prerequisites, script unit counts, auto-reinforcing teams),
+PartitionFilterThing (the move-towards-nearest and command-button-on-nearest script
+actions), NOT_SIMILAR splash and the matching selections. Map object overrides
+(`getFinalOverride`) are not modeled. Synthetic `equivalence_tests`.
 
 Scenario objects may select module tags (helpers are always created); such a
 privileged selection does not claim a complete stock Ranger. The factory check

@@ -1264,10 +1264,11 @@ impl World {
         let Some(center) = self.group_center(&group) else {
             return;
         };
-        let names = engine.types(types);
+        // PartitionFilterThing: equivalent templates match.
+        let names = self.templates_named(&engine.types(types));
         let goal = self
             .objects()
-            .filter(|o| names.iter().any(|n| *n == self.templates[o.template].name))
+            .filter(|o| names.iter().any(|&t| self.equivalent(o.template, t)))
             .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
             .map(|o| {
                 let p = o.position;
@@ -2756,10 +2757,11 @@ impl World {
         let Some(area) = self.qualified_trigger_area(current, area) else {
             return;
         };
-        let names = engine.types(types);
+        // PartitionFilterThing: equivalent templates match.
+        let names = self.templates_named(&engine.types(types));
         let goal = self
             .objects()
-            .filter(|o| names.iter().any(|n| *n == self.templates[o.template].name))
+            .filter(|o| names.iter().any(|&t| self.equivalent(o.template, t)))
             .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
             .map(|o| {
                 let p = o.position;

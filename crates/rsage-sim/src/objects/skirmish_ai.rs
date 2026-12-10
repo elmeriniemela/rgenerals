@@ -270,6 +270,17 @@ impl World {
     pub(super) fn template_index(&self, name: &str) -> Option<usize> {
         self.templates.iter().position(|t| t.name == name)
     }
+    /// The templates `names` find (`TheThingFactory->findTemplate`), unknown ones dropped.
+    pub(super) fn templates_named<S: AsRef<str>>(&self, names: &[S]) -> Vec<usize> {
+        names
+            .iter()
+            .filter_map(|n| self.template_index(n.as_ref()))
+            .collect()
+    }
+    /// `ThingTemplate::isEquivalentTo` between template indices.
+    pub(super) fn equivalent(&self, a: usize, b: usize) -> bool {
+        a == b || self.templates[a].is_equivalent_to(&self.templates[b])
+    }
     fn ground(&self, x: f32, y: f32) -> f32 {
         self.terrain
             .as_ref()

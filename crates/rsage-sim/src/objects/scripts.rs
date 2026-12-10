@@ -421,12 +421,14 @@ impl World {
             .find(|p| p.kind == crate::players::Kind::Human)
             .map(|p| p.id)
     }
-    /// Player::countObjectsByThingTemplate (dead included, under construction not).
+    /// Player::countObjectsByThingTemplate (dead included, under construction not;
+    /// equivalent templates count).
     pub(super) fn count_player_objects(&self, player: u32, types: &[String]) -> i32 {
         let sites = self.construction.as_ref().map(|c| &c.report.sites);
+        let types = self.templates_named(types);
         self.objects()
             .filter(|o| o.actor.player == player)
-            .filter(|o| types.iter().any(|t| *t == self.templates[o.template].name))
+            .filter(|o| types.iter().any(|&t| self.equivalent(o.template, t)))
             .filter(|o| {
                 !sites
                     .and_then(|s| s.get(&o.actor.id))
@@ -482,9 +484,10 @@ impl World {
     /// countObjectsByThingTemplate(ignoreDead): living, finished objects.
     fn count_living_objects(&self, player: u32, types: &[String]) -> i32 {
         let sites = self.construction.as_ref().map(|c| &c.report.sites);
+        let types = self.templates_named(types);
         self.objects()
             .filter(|o| o.actor.player == player && !World::effectively_dead(o))
-            .filter(|o| types.iter().any(|t| *t == self.templates[o.template].name))
+            .filter(|o| types.iter().any(|&t| self.equivalent(o.template, t)))
             .filter(|o| {
                 !sites
                     .and_then(|s| s.get(&o.actor.id))
