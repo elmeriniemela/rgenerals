@@ -293,6 +293,31 @@ fn gla_demo_traps() {
     }));
 }
 
+/// A demo trap's blast carries a shockwave (ShockWaveAmount, ShockWaveRadius,
+/// ShockWaveTaperOff): an Overlord that survives it is lifted, shoved away from the
+/// trap and spun before it settles (Object::attemptDamage, PhysicsBehavior::applyShock
+/// and applyRandomRotation).
+#[test]
+fn gla_demo_trap_shockwave_throws_a_tank() {
+    play(json!({
+        "objects": [
+            [1, 1, "Demo_GLADemoTrap", [1000, 1000, 40.0]],
+            [2, 2, "ChinaTankOverlord", [1040, 1000, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "switch_weapons", "slot": 2}],
+            [5, 1, {"type": "switch_weapons", "slot": 0}],
+        ],
+        "expect": [
+            {"tick": 35, "object": 2, "see": "The Overlord waits by the trap", "near": [1045, 1005], "within": 0.5, "facing": 0, "health": 1100},
+            {"tick": 41, "object": 2, "see": "The blast lifts it", "altitude": 1.1, "health": 400},
+            {"tick": 77, "object": 2, "see": "and it lands shoved away and turned", "near": [1051, 1006], "within": 1, "altitude": 0, "facing": 306},
+        ],
+        "allowed_boundaries": [],
+    }));
+}
+
 /// The Toxin Tractor contaminates the ground: once its spray stops, a poison field
 /// stays for ten seconds per second of spraying (FireOCLAfterWeaponCooldownUpdate).
 #[test]

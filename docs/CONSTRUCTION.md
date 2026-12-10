@@ -82,7 +82,7 @@ other dozer is repairing).
 | Cancel | Require one selected owned unfinished structure; deposit full current cost with unsigned wrapping, then kill with UNRESISTABLE/NORMAL damage. | `GameLogicDispatch.cpp`: MSG_DOZER_CANCEL_CONSTRUCT; `Money::deposit`, `Object::kill` |
 | Death and removal | Run die filters in behavior order; DestroyDie queues end-of-tick destruction. Remove partition/footprint, scheduler handles and site ownership there; completed structures also remove energy. | `Object::onDie`, `DestroyDie::onDie`, `GameLogic::destroyObject`/`processDestroyList`, `Player::becomingTeamMember` |
 
-Death OCL/FX/script callbacks remain explicitly unsupported.
+Death effects follow the object's die modules ([OBJECTS](OBJECTS.md)).
 
 ## Presentation and evidence
 
@@ -129,8 +129,9 @@ check compares CLI/world checksums every tick, model groups, authoritative place
 and restart without opening a window. No stock-executable oracle or
 agent visual/GPU verification is claimed.
 
-That test omits map-object spawning. Handicap/faction cost bonuses and sabotage
-remain open; footprint clearing is under [Clearing the footprint](#clearing-the-footprint).
+That test omits map-object spawning. Cost modifiers are in [UPGRADES](UPGRADES.md) and
+sabotage in [ATTACK](ATTACK.md); the side `HANDICAP_*` multipliers are not read (no stock
+map sets one). Footprint clearing is under [Clearing the footprint](#clearing-the-footprint).
 Sources are indexed in [SOURCE_INDEX](SOURCE_INDEX.md); coverage in [STATUS](STATUS.md).
 
 ## Selling structures

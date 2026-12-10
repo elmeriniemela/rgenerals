@@ -733,6 +733,8 @@ impl Binding {
                 }
                 for (set, flag) in [
                     (c.loaded, "LOADED"),
+                    (c.stunned_flailing, "STUNNED_FLAILING"),
+                    (c.stunned, "STUNNED"),
                     (c.rappelling, "RAPPELLING"),
                     (c.panicking, "PANICKING"),
                     (c.freefall, "FREEFALL"),

@@ -369,7 +369,7 @@ RebuildHoleExposeDie for the hole; TransferAttackers is not parsed and keeps its
 Yes). Evidence `abilities::sneak_attack_tunnel_keeps_its_damage_and_attackers`. Not
 ported (recorded as boundaries when reached): PutInContainer other than a parachute,
 object collision
-response, stun. Landing runs no collide module (all but ParachuteContain ignore the
+response. Shockwave stun is in [ATTACK](ATTACK.md#weapons-armor-and-damage). Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
 times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks draw

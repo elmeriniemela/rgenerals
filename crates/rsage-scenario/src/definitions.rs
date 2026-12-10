@@ -383,6 +383,8 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
     let mut stream = None;
     let mut historic = (0, 0, 0.0, String::new());
     let mut scatter_target_scalar = 0.0;
+    // ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff.
+    let mut shock = [0.0f32; 3];
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
         rsage_sim::projectile::AFFECTS_ALLIES
@@ -639,9 +641,6 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
             | "ScaleWeaponSpeed"
             | "HitStoredTarget"
             | "SuspendFXDelay"
-            | "ShockWaveAmount"
-            | "ShockWaveRadius"
-            | "ShockWaveTaperOff"
             | "MissileCallsOnDie"
             | "ScatterLength"
             | "ContinuousFireOne"
@@ -652,6 +651,9 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                 _ => return Err(Error(format!("unsupported {}", e.token))),
             },
             "ScatterTargetScalar" => scatter_target_scalar = finite(&e.token, v.real())?,
+            "ShockWaveAmount" => shock[0] = finite(&e.token, v.real())?,
+            "ShockWaveRadius" => shock[1] = finite(&e.token, v.real())?,
+            "ShockWaveTaperOff" => shock[2] = finite(&e.token, v.real())?,
             "LeechRangeWeapon" => d.leech_range = matches!(v, Value::Bool(true)),
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             "ContinueAttackRange" => d.continue_attack_range = finite(&e.token, v.real())?,
@@ -689,6 +691,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     .then_some([min_pitch, max_pitch]),
                 detonation_ocl,
                 stream,
+                shock: (shock[0] > 0.0).then_some(shock),
                 historic: (historic.1 > 0).then(|| rsage_sim::projectile::Historic {
                     name: d.weapon.clone(),
                     time: historic.0,
@@ -719,6 +722,7 @@ fn apply_weapon(fields: &[Entry], d: &mut SlotWeapon) -> Result<()> {
                     detonation_ocl: None,
                     historic: None,
                     stream: None,
+                    shock: (shock[0] > 0.0).then_some(shock),
                 });
             }
         }
@@ -806,6 +810,13 @@ pub fn temp_weapon(
         primary_radius: real("PrimaryDamageRadius"),
         secondary_radius: real("SecondaryDamageRadius"),
         secondary_damage: real("SecondaryDamage"),
+        shock: (real("ShockWaveAmount") > 0.0).then(|| {
+            [
+                real("ShockWaveAmount"),
+                real("ShockWaveRadius"),
+                real("ShockWaveTaperOff"),
+            ]
+        }),
         affects,
         // WeaponTemplate::parseShotDelay gives a [min, max] frame pair.
         delay_frames: match last("DelayBetweenShots").map(|e| &e.value) {

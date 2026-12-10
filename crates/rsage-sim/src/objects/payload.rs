@@ -113,6 +113,9 @@ pub struct TempWeapon {
     pub primary_radius: f32,
     pub secondary_radius: f32,
     pub secondary_damage: f32,
+    /// ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff, with a positive amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shock: Option<[f32; 3]>,
     pub affects: u32,
     pub delay_frames: u32,
     /// Shots between `reload_frames` waits.
@@ -1727,6 +1730,7 @@ impl World {
                 pitch: None,
                 detonation_ocl: None,
                 historic: None,
+                shock: w.shock,
             },
             damage: w.damage,
             damage_type: w.damage_type,

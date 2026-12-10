@@ -651,6 +651,14 @@ impl World {
             victims.push((primary, 0.0));
         }
         let source_template = self.object(blast.source).map(|o| o.template);
+        let source_position = self.object(blast.source).map(|o| o.position);
+        // Object::attemptDamage pushes the victim with the weapon's shockwave after the
+        // body takes the damage.
+        let shock = |w: &mut Self, id: u32| {
+            if let Some(shock) = weapon.shock {
+                w.apply_shockwave(id, source_position, shock);
+            }
+        };
         for (id, distance_squared) in victims {
             let filtered = Some(id) != blast.primary;
             let kill_self =
@@ -668,17 +676,18 @@ impl World {
                 if let Some(hit) = self.hit(j, HUGE_DAMAGE, blast.damage_type) {
                     self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
                 }
+                shock(self, id);
                 continue;
             }
             if !filtered {
-                if !victim.has_body || Self::effectively_dead(victim) {
-                    continue;
-                }
-                if let Some((j, hit)) =
-                    self.hit_from(blast.launcher, j, primary_damage, blast.damage_type)
+                if victim.has_body
+                    && !Self::effectively_dead(victim)
+                    && let Some((j, hit)) =
+                        self.hit_from(blast.launcher, j, primary_damage, blast.damage_type)
                 {
                     self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
                 }
+                shock(self, id);
                 continue;
             }
             if weapon.affects & proj::AFFECTS_NOT_AIRBORNE != 0
@@ -709,13 +718,67 @@ impl World {
                 secondary_damage
             };
             // ActiveBody::attemptDamage ignores objects without a body and dead ones.
-            if !victim.has_body || Self::effectively_dead(victim) {
-                continue;
-            }
-            if let Some((j, hit)) = self.hit_from(blast.launcher, j, amount, blast.damage_type) {
+            if victim.has_body
+                && !Self::effectively_dead(victim)
+                && let Some((j, hit)) = self.hit_from(blast.launcher, j, amount, blast.damage_type)
+            {
                 self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
             }
+            shock(self, id);
         }
+    }
+    /// `Object::attemptDamage`'s shockwave: an object with physics that is neither an
+    /// airborne target nor a projectile is pushed away from the damage source, tapered
+    /// by its distance, lifted as hard as it is pushed, spun and stunned.
+    fn apply_shockwave(&mut self, id: u32, source: Option<[f32; 3]>, shock: [f32; 3]) {
+        let [amount, radius, taper] = shock;
+        if radius <= 0.0 || !self.physics.contains_key(&id) {
+            return;
+        }
+        let Some(o) = self.object(id) else { return };
+        if o.airborne_target || self.templates[o.template].is_kind_of("PROJECTILE") {
+            return;
+        }
+        // The vector from the source to the victim, straight up when they coincide
+        // (or the source is gone).
+        let mut vector = source.map_or([0.0; 3], |s| {
+            [
+                o.position[0] - s[0],
+                o.position[1] - s[1],
+                o.position[2] - s[2],
+            ]
+        });
+        if vector.iter().all(|v| v.abs() < 1.0e-6) {
+            vector[2] = 1.0;
+        }
+        let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let scalar = length(vector);
+        let from_center = (scalar / radius).min(1.0);
+        let multiplier = 1.0 - from_center * (1.0 - taper);
+        let mut force = vector.map(|v| v / scalar * amount * multiplier);
+        force[2] = length(force);
+        // applyShock: less the ShockResistance.
+        let physics = &self.physics[&id].1;
+        let resisted = 1.0 - physics.definition().shock[0].clamp(0.0, 1.0);
+        self.physics_force(id, force.map(|f| f * resisted));
+        // applyRandomRotation: nothing for a stick-to-ground object, else three integer
+        // draws of -1, 0 or 1 (GameLogicRandomValue).
+        let stick = self
+            .locomotors
+            .get(&id)
+            .is_some_and(|l| l.definition().stick_to_ground);
+        let physics = &mut self.physics.get_mut(&id).unwrap().1;
+        if !stick {
+            let r = [(); 3].map(|_| self.random.logic.int(-1, 1) as f32);
+            physics.apply_random_rotation(r);
+        }
+        physics.set_stunned(true);
+        let index = self.index(id).unwrap();
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .conditions
+            .stunned_flailing = true;
     }
 }
 

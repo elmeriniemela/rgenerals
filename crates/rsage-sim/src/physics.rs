@@ -114,7 +114,13 @@ pub struct Snapshot {
     pub current_overlap: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_overlap: Option<u32>,
+    /// IS_STUNNED: set by a shockwave, cleared once the object is nearly still or
+    /// no longer significantly above the terrain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned: bool,
 }
+/// STUN_RELIEF_EPSILON.
+const STUN_RELIEF_EPSILON: f32 = 0.5;
 fn is_still(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
 }
@@ -145,6 +151,13 @@ pub struct Result {
     pub orientation: Option<f32>,
     /// `KillWhenRestingOnGround` fired: the caller kills the object.
     pub kill: bool,
+    /// The stun ended this step (MODELCONDITION_STUNNED clears).
+    pub stun_cleared: bool,
+    /// A stunned object reached the ground (STUNNED_FLAILING becomes STUNNED).
+    pub stun_grounded: bool,
+    /// A stunned object bounced: `testStunnedUnitForDestruction`, with whether it
+    /// lies upside down.
+    pub stun_landing: Option<bool>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ObjectReport {
@@ -293,6 +306,14 @@ impl Physics {
         if vx + vy >= 0.0 { speed } else { -speed }
     }
     /// `clearAcceleration`.
+    /// `setStunned`.
+    pub fn set_stunned(&mut self, stunned: bool) {
+        self.state.stunned = stunned;
+    }
+    /// `getIsStunned`.
+    pub fn stunned(&self) -> bool {
+        self.state.stunned
+    }
     pub fn clear_acceleration(&mut self) {
         self.state.acceleration = [0.0; 3];
     }
@@ -401,9 +422,9 @@ impl Physics {
         new_z: f32,
         ground_z: f32,
         object: &Matrix,
-    ) -> Option<f32> {
+    ) -> (Option<f32>, Option<bool>) {
         if !(self.state.bounce && new_z <= ground_z) {
-            return None;
+            return (None, None);
         }
         let stiffness = self.definition.ground_stiffness.clamp(0.01, 0.99);
         let vz = self.state.velocity[2];
@@ -413,6 +434,10 @@ impl Physics {
         }
         let force = self.state.extras.0 * desired;
         self.damp(0.7);
+        // testStunnedUnitForDestruction reads the transform after setAngles: rolled
+        // over when it was upside down.
+        let z = object.z_vector()[2];
+        let upside_down = if vz < 0.0 { z <= 0.0 } else { z < 0.0 };
         if vz < 0.0 {
             // setAngles(yaw, 0, roll flipped when upside down): only its Z rotation
             // survives the righting after the bounce, but the round trip through
@@ -427,11 +452,11 @@ impl Physics {
             self.set_angles(position, yaw, 0.0, roll);
         }
         if force > 0.0 {
-            Some(force)
+            (Some(force), self.state.stunned.then_some(upside_down))
         } else {
             // m_originalAllowBounce is never initialized in the original; zero here.
             self.state.bounce = false;
-            None
+            (None, None)
         }
     }
     /// `PhysicsBehavior::update`. `position` and `direction` are the object's; the
@@ -453,6 +478,7 @@ impl Physics {
         let mut active_vz = 0.0;
         let mut orientation = None;
         let mut bounce_force = None;
+        let (mut stun_cleared, mut stun_grounded, mut stun_landing) = (false, false, None);
         if !inputs.held {
             let object = {
                 let mut m = self.rotation.unwrap_or(Matrix([
@@ -510,6 +536,17 @@ impl Physics {
                     row[3] += self.state.velocity[i];
                 }
             }
+            if self.state.stunned
+                && (self
+                    .state
+                    .velocity
+                    .iter()
+                    .all(|v| v.abs() < STUN_RELIEF_EPSILON)
+                    || !significant)
+            {
+                self.state.stunned = false;
+                stun_cleared = true;
+            }
             if self.has_rates() {
                 let factor = self.definition.pitch_roll_yaw_factor;
                 let [yaw_rate, mut pitch_rate, roll_rate] = self.state.rates.map(|r| r * factor);
@@ -530,7 +567,8 @@ impl Physics {
                 mtx.rotate_z(yaw_rate);
             }
             let ground_z = ground(mtx.0[0][3], mtx.0[1][3]);
-            bounce_force = self.handle_bounce(old_z, mtx.0[2][3], ground_z, &object);
+            (bounce_force, stun_landing) =
+                self.handle_bounce(old_z, mtx.0[2][3], ground_z, &object);
             active_vz = self.state.velocity[2];
             if mtx.0[2][3] <= ground_z {
                 let dz = ground_z - mtx.0[2][3];
@@ -541,6 +579,7 @@ impl Physics {
                 mtx.0[2][3] = ground_z;
                 // This flag is always cleared once the object hits the ground.
                 self.state.allow_to_fall = false;
+                stun_grounded = self.state.stunned;
             } else if inputs.stick_to_ground && !self.state.allow_to_fall && !self.state.in_freefall
             {
                 mtx.0[2][3] = ground_z;
@@ -597,6 +636,9 @@ impl Physics {
             falling_damage,
             orientation,
             kill,
+            stun_cleared,
+            stun_grounded,
+            stun_landing,
             sleep: self.sleep_time(now, position, ground_z),
         }
     }

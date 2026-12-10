@@ -56,7 +56,7 @@ ForceAttackObj or ForceAttackGround, and INVALID_SHOT (no anti mask for the targ
 fixed unit out of range, or no weapon) shows GenericInvalid. A unit that cannot attack at
 all sends no hint, so the cursor keeps its last shape
 (`cursor::tests::context_and_pending_command_cursors`).
-Ground-position DEPLOY weapons report an explicit unsupported boundary.
+A DEPLOY weapon fired at a position is an ordinary shot (`beginAssault(NULL)`).
 
 ## Original path and implemented boundary
 
@@ -242,6 +242,18 @@ the attack states (ATTACK) and the scheduler ([SCHEDULER](OBJECTS.md#sleepy-upda
 Gameplay tests such as `combat::crusader_duel` and `combat::ranger_move_attack` exercise
 them. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
+
+A weapon's ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff (MOAB, nukes, fuel-air
+and Aurora bombs, demo traps, bunker busters) shove every blast victim after its body is
+damaged, dead or alive (`Object::attemptDamage`): one with physics that is neither an
+airborne target nor a PROJECTILE is pushed along the source-to-victim vector (straight up
+without a source), tapered linearly to TaperOff at the radius, lifted as hard as it is
+pushed, scaled by `1 - ShockResistance`, spun by three -1/0/1 draws unless it sticks to
+the ground, and stunned (STUNNED_FLAILING). A stunned object's locomotor does not move it;
+landing swaps the condition for STUNNED, and settling below half a unit per frame clears
+both. A stunned bounce kills it when it lies upside down, is off the map, or is on a
+cliff or in water its locomotor cannot cross (`testStunnedUnitForDestruction`). Evidence
+`abilities::gla_demo_trap_shockwave_throws_a_tank`.
 
 ### Damage estimates and special damage
 

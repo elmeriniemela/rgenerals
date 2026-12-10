@@ -1757,6 +1757,12 @@ pub struct Conditions {
     /// MODELCONDITION_PANICKING: AIPanicState and AIMoveAwayFromRepulsorsState.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub panicking: bool,
+    /// MODELCONDITION_STUNNED_FLAILING: a shockwave's victim until it lands stunned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned_flailing: bool,
+    /// MODELCONDITION_STUNNED: a stunned victim on the ground.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stunned: bool,
     /// MODELCONDITION_SECOND_LIFE: the landed Battle Bus hulk.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_life: bool,
@@ -6375,7 +6381,7 @@ impl World {
                         desired_speed: speed,
                         damaged,
                         blocked,
-                        stunned: false,
+                        stunned: physics.stunned(),
                         no_slow_down,
                         deck_offset,
                     },
@@ -8471,6 +8477,16 @@ impl World {
                 terrain.layer_height(x, y, layer) + deck
             },
         );
+        {
+            let c = &mut self.objects[index].as_mut().unwrap().conditions;
+            if result.stun_cleared {
+                c.stunned = false;
+            }
+            if result.stun_grounded {
+                c.stunned_flailing = false;
+                c.stunned = true;
+            }
+        }
         if in_freefall && self.physics[&id].1.snapshot().was_airborne {
             let o = self.objects[index].as_mut().unwrap();
             o.freefall_disabled = true;
@@ -8506,6 +8522,25 @@ impl World {
             );
             self.set_orientation(id, refreshed_angle)
                 .expect("physics transform yaw");
+        }
+        // PhysicsBehavior::testStunnedUnitForDestruction on a stunned bounce: upside
+        // down, off the map, or on a cliff or in water it has no locomotor for.
+        if let Some(upside_down) = result.stun_landing {
+            let p = result.position;
+            let surfaces = self.mover(index).map(|m| m.surfaces);
+            let lacks = |bit: u32| surfaces.is_some_and(|s| s & bit == 0);
+            let cliff = self
+                .terrain
+                .as_ref()
+                .and_then(|t| t.sample(p[0], p[1]).ok())
+                .is_some_and(|s| s.cliff);
+            if upside_down
+                || self.off_map(p)
+                || (cliff && lacks(crate::pathfinding::LOCOMOTORSURFACE_CLIFF))
+                || (self.underwater(p) && lacks(crate::pathfinding::LOCOMOTORSURFACE_WATER))
+            {
+                self.kill_object(id);
+            }
         }
         // obj->onCollide(NULL) for anything else: every collide module but
         // ParachuteContain ignores the ground; doBounceSound is audio.

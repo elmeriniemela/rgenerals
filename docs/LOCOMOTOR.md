@@ -186,7 +186,7 @@ Held riders skip physics. `ALLOW_TO_FALL` and `IS_IN_FREEFALL` override ground
 sticking until landing; freefall disables the object and supplies the shared
 `FREEFALL` draw condition. Ground contact applies `FALLING` damage with `SPLATTED`
 death and clears freefall. Canopy release is owned by
-[AIRCRAFT](AIRCRAFT.md#payload-delivery). Stun state, deck/layer handling and general
+[AIRCRAFT](AIRCRAFT.md#payload-delivery). A stunned object does not move ([ATTACK](ATTACK.md#weapons-armor-and-damage)). Deck/layer handling and general
 landing callbacks remain open. No overlap is treated as a collision.
 The module remains a stub in worlds without logical terrain.
 

@@ -90,6 +90,9 @@ pub struct Weapon {
     /// MinTargetPitch / MaxTargetPitch when the weapon is pitch limited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch: Option<[f32; 2]>,
+    /// ShockWaveAmount, ShockWaveRadius and ShockWaveTaperOff, with a positive amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shock: Option<[f32; 3]>,
 }
 
 /// A weapon's historic bonus: `count` detonations within `radius` (2D) and `time`
