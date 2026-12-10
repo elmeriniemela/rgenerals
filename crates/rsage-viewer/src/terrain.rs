@@ -562,6 +562,10 @@ pub fn rally_marker(player: &crate::playback::Playback) -> Option<[f32; 3]> {
 }
 /// A rally line's points and its node marker positions.
 pub type RallyPath = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+/// W3DBibBuffer's highlighted (red) bib texture.
+pub const BIB_TEXTURE: &str = "TBRedBib.tga";
+/// The bibs one frame draws: an illegal ghost's and its blocker's.
+const MAX_BIBS: usize = 2;
 /// The waypoint node marker model (`W3DWaypointBuffer`'s SCMNode).
 pub const WAYPOINT_NODE: &str = "SCMNode";
 /// `W3DWaypointBuffer::drawWaypoints`: in waypoint mode (Alt held) each selected
@@ -1032,6 +1036,9 @@ pub struct View {
     ),
     /// The local player's ghost objects.
     pub ghosts: crate::ghost::Memory,
+    /// This frame's highlighted faction bibs (W3DBibBuffer): an illegal placement's
+    /// and its blocker's corners, in game axes.
+    pub bibs: Vec<[[f32; 3]; 4]>,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
@@ -1122,6 +1129,7 @@ impl View {
             decals: vec![],
             terrain_decal_sizes: vec![],
             decal_images: Default::default(),
+            bibs: vec![],
             casters: vec![],
             slot_casters: vec![],
             ghosts: Default::default(),
@@ -2122,6 +2130,7 @@ impl View {
             soft_water: self.display.soft_water,
             tracks: &player.tracks,
             waves: &player.waves,
+            bibs: &self.bibs,
             // m_useShadowDecals and m_useShadowVolumes.
             decals: if self.display.shadow_decals {
                 self.decal_shadows(player)
@@ -3346,6 +3355,7 @@ pub struct ModelFrame<'a> {
     tracks: &'a crate::tracks::Tracks,
     /// The map's shore waves.
     waves: &'a crate::waves::Waves,
+    bibs: &'a [[[f32; 3]; 4]],
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
     /// This frame's shadow volume triangles (viewer axes).
@@ -3443,6 +3453,10 @@ pub struct Gpu {
     wave_vertices: wgpu::Buffer,
     wave_indices: wgpu::Buffer,
     wave_count: u32,
+    /// W3DBibBuffer: this frame's red bib quads (six vertices each).
+    bib_pipeline: wgpu::RenderPipeline,
+    bib_vertices: wgpu::Buffer,
+    bib_count: u32,
     track_revision: Option<u32>,
     decal_pipeline: wgpu::RenderPipeline,
     decal_vertices: wgpu::Buffer,
@@ -4000,6 +4014,12 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let bib_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("faction bibs"),
+            size: (MAX_BIBS * 6 * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let wave_indices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shore wave indices"),
             size: (crate::waves::Waves::MAX_WAVES * 6 * 4) as u64,
@@ -4216,6 +4236,39 @@ impl Gpu {
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_bridge"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        // W3DBibBuffer's SC_ALPHA_DETAIL: PASS_ALWAYS without depth writes, alpha
+        // blended, two-sided, outside the shroud.
+        let bib_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("faction bibs"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_bib"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&vertex_layout),
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::terrain::DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_bib"),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -4630,6 +4683,9 @@ impl Gpu {
             wave_vertices,
             wave_indices,
             wave_count: 0,
+            bib_pipeline,
+            bib_vertices,
+            bib_count: 0,
             track_vertices,
             track_indices,
             track_binds,
@@ -4713,6 +4769,7 @@ impl Gpu {
             soft_water,
             tracks,
             waves,
+            bibs,
             decals,
             volumes,
             particles: (particle_vertices, particle_batches),
@@ -4751,6 +4808,25 @@ impl Gpu {
             self.track_draws = draws;
             self.track_revision = Some(tracks.revision);
         }
+        // W3DBibBuffer::addBib: corners 0..3 with UVs (0,1) (1,1) (1,0) (0,0),
+        // triangles 0 1 2 and 0 2 3.
+        const BIB_UV: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let v: Vec<Vertex> = bibs
+            .iter()
+            .take(MAX_BIBS)
+            .flat_map(|c| [0, 1, 2, 0, 2, 3].map(|k| (c[k], BIB_UV[k])))
+            .map(|(p, uv)| Vertex {
+                position: [p[0], p[2], p[1]],
+                normal: [0.0, 1.0, 0.0],
+                uv,
+                blend_uv: uv,
+                blend_alpha: 1.0,
+                classification: -1.0,
+                local_light: [0.0; 3],
+            })
+            .collect();
+        queue.write_buffer(&self.bib_vertices, 0, bytemuck::cast_slice(&v));
+        self.bib_count = v.len() as u32;
         self.wave_count = 0;
         if !waves.is_empty() && self.water.shows_waves(soft_water) {
             let (v, i) = waves.mesh(|x, y| water.and_then(|w| w.height(x, y)));
@@ -4928,6 +5004,17 @@ impl Gpu {
                 pass.set_bind_group(2, bind, &[]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
+        // W3DBibBuffer::renderBibs follows the bridges and waypoints.
+        if !self.show_grid
+            && self.bib_count != 0
+            && let Some(bind) = self.track_binds.get(BIB_TEXTURE)
+        {
+            pass.set_pipeline(&self.bib_pipeline);
+            pass.set_bind_group(2, bind, &[]);
+            pass.set_vertex_buffer(0, self.bib_vertices.slice(..));
+            pass.draw(0..self.bib_count, 0..1);
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         if !self.show_grid && !self.track_draws.is_empty() {

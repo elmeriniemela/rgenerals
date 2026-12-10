@@ -2019,18 +2019,24 @@ impl ApplicationHandler for App<'_> {
                 );
                 self.laps.lap("hud");
                 let placement = self.placement();
-                let ghost = placement
-                    .as_ref()
-                    .map(|(unit, builder, at, angle)| terrain::Ghost {
+                self.terrain.bibs.clear();
+                let ghost = placement.as_ref().map(|(unit, builder, at, angle)| {
+                    let core = self.player.world.core();
+                    let (legal, blocker) = core.placement_preview(*builder, unit, *at, *angle);
+                    // InGameUI: an illegal spot draws the ghost's red bib and one on
+                    // the object in the way.
+                    if !legal {
+                        let ghost = core.bib_corners(Err((unit, *at, *angle)), 0.0);
+                        let them = blocker.and_then(|(id, extra)| core.bib_corners(Ok(id), extra));
+                        self.terrain.bibs.extend(ghost.into_iter().chain(them));
+                    }
+                    terrain::Ghost {
                         unit,
                         position: *at,
                         angle: *angle,
-                        legal: self
-                            .player
-                            .world
-                            .core()
-                            .placement_preview_legal(*builder, unit, *at, *angle),
-                    });
+                        legal,
+                    }
+                });
                 self.laps.lap("ghost");
                 self.terrain.waypoint_mode = self.alt;
                 if let Some(renderer) = &mut self.renderer {
@@ -3087,6 +3093,11 @@ fn present_value(
         if let Ok(t) = rsage_assets::texture::load_mipmapped(vfs, &name) {
             terrain.track_images.insert(name, t.image);
         }
+    }
+    if let Ok(t) = rsage_assets::texture::load(vfs, terrain::BIB_TEXTURE) {
+        terrain
+            .track_images
+            .insert(terrain::BIB_TEXTURE.into(), t.image);
     }
     // WaterTracksRenderSystem::loadTracks: the map's `.wak` beside it.
     if let Some(stem) = map

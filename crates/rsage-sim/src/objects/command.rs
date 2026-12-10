@@ -354,21 +354,23 @@ impl World {
     }
     /// The placement ghost's legality (`InGameUI` with IGNORE_STEALTHED): an unseen
     /// stealthed enemy does not turn it red. Placing there still fails, without
-    /// telling why (FAIL_STEALTHED_WITHOUT_FEEDBACK).
-    pub fn placement_preview_legal(
+    /// telling why (FAIL_STEALTHED_WITHOUT_FEEDBACK). An illegal spot also names the
+    /// object the original highlights with a red bib and the bib's extra width.
+    pub fn placement_preview(
         &self,
         builder: u32,
         unit: &str,
         p: [f32; 3],
         angle: f32,
-    ) -> bool {
+    ) -> (bool, Option<(u32, f32)>) {
         let Some(o) = self.object(builder) else {
-            return false;
+            return (false, None);
         };
         let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
-            return false;
+            return (false, None);
         };
-        self.construction.is_some()
+        let mut bib = None;
+        let legal = self.construction.is_some()
             && self
                 .shroud_revealed(o.actor.player, p)
                 .and_then(|_| {
@@ -379,9 +381,49 @@ impl World {
                         p,
                         angle,
                         true,
+                        &mut bib,
                     )
                 })
-                .is_ok()
+                .is_ok();
+        (legal, bib)
+    }
+    /// `W3DTerrainVisual::addFactionBib` (an object, its geometry and transform) or
+    /// `addFactionBibDrawable` (a template placed at `at`, its template geometry): the
+    /// footprint's corners grown by FactoryExtraBibWidth plus `extra`, the front edge
+    /// also by FactoryExitWidth (a non-box uses its major radius both ways), through
+    /// the transform.
+    pub fn bib_corners(
+        &self,
+        of: Result<u32, (&str, [f32; 3], f32)>,
+        extra: f32,
+    ) -> Option<[[f32; 3]; 4]> {
+        let c = self.construction.as_ref()?;
+        let (template, geometry, m) = match of {
+            Ok(id) => {
+                let o = self.object(id)?;
+                let e = self.partition.as_ref()?.entry(id)?;
+                (o.template, e.geometry, self.object_transform(id)?)
+            }
+            Err((unit, at, angle)) => {
+                let template = self.templates.iter().position(|t| t.name == unit)?;
+                let mut m = crate::matrix::IDENTITY;
+                let (s, co) = (
+                    rsage_compat::numeric::sin(angle),
+                    rsage_compat::numeric::cos(angle),
+                );
+                m.0[0] = [co, -s, 0.0, at[0]];
+                m.0[1] = [s, co, 0.0, at[1]];
+                m.0[2] = [0.0, 0.0, 1.0, at[2]];
+                (template, c.specs[template].geometry, m)
+            }
+        };
+        let spec = &c.specs[template];
+        Some(bib_quad(
+            geometry,
+            spec.exit_width,
+            spec.bib_width + extra,
+            &m,
+        ))
     }
     /// `BuildAssistant::canMakeUnit` without side effects, in its order: the player's
     /// count limit, prerequisites, then `canQueueCreateUnit`'s queue room and runway
@@ -1141,5 +1183,72 @@ impl World {
         {
             dock.boxes = (cash as f32 / value).ceil() as i32;
         }
+    }
+}
+
+/// The bib's corners: the footprint grown by `grow`, the front (+x) edge also by
+/// `exit`, through `m` (a non-box uses its major radius both ways).
+fn bib_quad(
+    geometry: crate::partition::Geometry,
+    exit: f32,
+    grow: f32,
+    m: &crate::matrix::Matrix,
+) -> [[f32; 3]; 4] {
+    let x = geometry.major;
+    let y = if geometry.shape == crate::partition::Shape::Box {
+        geometry.minor
+    } else {
+        x
+    };
+    let front = x + exit + grow;
+    let t = m.translation();
+    [
+        [-x - grow, -y - grow],
+        [front, -y - grow],
+        [front, y + grow],
+        [-x - grow, y + grow],
+    ]
+    .map(|[cx, cy]| {
+        let r = m.rotate_vector([cx, cy, 0.0]);
+        [r[0] + t[0], r[1] + t[1], r[2] + t[2]]
+    })
+}
+
+#[cfg(test)]
+mod bib_tests {
+    use super::*;
+
+    /// Source-derived (W3DTerrainVisual::addFactionBib): a box factory's bib reaches
+    /// FactoryExitWidth further out its front, here turned to face +y.
+    #[test]
+    fn faction_bib_grows_the_footprint_and_reaches_out_the_exit() {
+        let geometry = crate::partition::Geometry {
+            shape: crate::partition::Shape::Box,
+            small: false,
+            major: 30.0,
+            minor: 20.0,
+        };
+        let mut m = crate::matrix::IDENTITY;
+        m.0[0] = [0.0, -1.0, 0.0, 100.0];
+        m.0[1] = [1.0, 0.0, 0.0, 200.0];
+        m.0[2] = [0.0, 0.0, 1.0, 5.0];
+        let q = bib_quad(geometry, 15.0, 2.0, &m);
+        assert_eq!(
+            q,
+            [
+                [122.0, 168.0, 5.0],
+                [122.0, 247.0, 5.0],
+                [78.0, 247.0, 5.0],
+                [78.0, 168.0, 5.0],
+            ]
+        );
+        let round = crate::partition::Geometry {
+            shape: crate::partition::Shape::Cylinder,
+            ..geometry
+        };
+        assert_eq!(
+            bib_quad(round, 0.0, 0.0, &crate::matrix::IDENTITY)[2][1],
+            30.0
+        );
     }
 }

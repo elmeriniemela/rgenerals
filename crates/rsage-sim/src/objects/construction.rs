@@ -219,10 +219,13 @@ impl World {
         p: [f32; 3],
         a: f32,
     ) -> Result<(), &'static str> {
-        self.legal_build_ignoring(player, builder, template, p, a, false)
+        self.legal_build_ignoring(player, builder, template, p, a, false, &mut None)
     }
     /// `legal_build` with IGNORE_STEALTHED: the placement preview (InGameUI) passes
     /// over a non-allied object that is stealthed, undetected and not disguised.
+    /// `bib` receives the object the original gives a highlighted bib
+    /// (`addFactionBib(them, TRUE)`) and its extra width.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn legal_build_ignoring(
         &self,
         player: u32,
@@ -231,6 +234,7 @@ impl World {
         p: [f32; 3],
         a: f32,
         ignore_stealthed: bool,
+        bib: &mut Option<(u32, f32)>,
     ) -> Result<(), &'static str> {
         let c = self.construction.as_ref().unwrap();
         let spec = &c.specs[template];
@@ -276,6 +280,7 @@ impl World {
                     || other.disabled(self.tick)
                     || rel == Relationship::Enemies
                 {
+                    *bib = Some((other.actor.id, 0.0));
                     return Err("construction: objects in the way");
                 }
             }
@@ -333,6 +338,7 @@ impl World {
             let collide =
                 |p, g, q, h| build::collides(p, g, spec.height, a, q, h, os.height, e.angle);
             if collide(p, bounds, other.position, his) {
+                *bib = Some((other.actor.id, 0.0));
                 return Err("construction: structure bib overlap");
             }
             if self.templates[other.template].is_kind_of("IMMOBILE") {
@@ -353,6 +359,7 @@ impl World {
                         && os.exit_width > 0.0
                         && collide(ep, exit, hep, hexit))
                 {
+                    *bib = Some((other.actor.id, 0.0));
                     return Err("construction: factory exit overlap");
                 }
             }
@@ -416,6 +423,7 @@ impl World {
                     height,
                     e.angle,
                 ) {
+                    *bib = Some((near.actor.id, c.rules.supply_border));
                     return Err("construction: too close to supplies");
                 }
             }

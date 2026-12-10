@@ -228,7 +228,11 @@ following the window aspect. The camera follows `W3DView` and `LookAtTranslator`
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
 a ghost facing the template's `PlacementViewAngle` (`placeBuildAvailable`) follows the cursor in its normal colors when `isLocationLegalToBuild` passes,
-and red when placement is illegal; press to anchor,
+and red when placement is illegal. An illegal spot also lays `TBRedBib` faction bibs
+(`W3DBibBuffer`: PASS_ALWAYS over the terrain, lit by ambient plus diffuse) under the
+ghost (`addFactionBibDrawable`) and under the object in the way (`addFactionBib`): the
+footprint grown by `FactoryExtraBibWidth` (plus `SupplyBuildBorder` for a too-near
+supply source), its front by `FactoryExitWidth`. Press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
 buttons arm the next ground click. An armed guard or targeted special power button
 shows its InGameUI radius cursor under the mouse (`setRadiusCursor`): the button's
