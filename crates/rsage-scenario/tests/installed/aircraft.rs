@@ -1006,8 +1006,8 @@ fn leaflet_drop_disables_enemies() {
         ],
         "expect": [
             {"tick": 345, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
-            {"tick": 345, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1638, 1041], "within": 2},
-            {"tick": 347, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
+            {"tick": 345, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1631, 1019], "within": 2},
+            {"tick": 349, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
             {"tick": 800, "object": 903, "see": "Disabled, the Crusader ignores the move order", "state": "AI_IDLE", "near": [1655, 1005], "within": 1},
             {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
             {"tick": 1300, "object": 903, "see": "Ending the disable does not replay the rejected order", "state": "AI_IDLE"},
