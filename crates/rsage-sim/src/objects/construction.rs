@@ -254,12 +254,18 @@ impl World {
                     Some(_) => self.player_relationship(player, other.actor.player),
                     None => Relationship::Neutral,
                 };
-                if ignore_stealthed
-                    && rel != Relationship::Allies
+                // An unseen stealthed object: the preview (IGNORE_STEALTHED) passes
+                // over it; placing (FAIL_STEALTHED_WITHOUT_FEEDBACK) still fails on it,
+                // but as LBC_GENERIC_FAILURE without its bib.
+                let mut feedback = true;
+                if rel != Relationship::Allies
                     && self.stealthed_undetected(other.actor.id)
                     && other.disguised.is_none()
                 {
-                    continue;
+                    if ignore_stealthed {
+                        continue;
+                    }
+                    feedback = false;
                 }
                 // Patch 1.01: a busy ally (using an ability or AI_BUSY) is not moved.
                 if rel == Relationship::Allies
@@ -280,6 +286,9 @@ impl World {
                     || other.disabled(self.tick)
                     || rel == Relationship::Enemies
                 {
+                    if !feedback {
+                        return Err("construction: generic failure");
+                    }
                     *bib = Some((other.actor.id, 0.0));
                     return Err("construction: objects in the way");
                 }

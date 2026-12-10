@@ -860,9 +860,11 @@ impl App<'_> {
                 self.message(label);
                 return;
             }
-            if !core.placement_legal(builder, &unit, position, angle) {
-                // The builder says it cannot build there; the anchor is let go.
+            if let Some(label) = core.placement_refusal(builder, &unit, position, angle) {
+                // displayCantBuildMessage says why, the builder says it cannot build
+                // there, and the anchor is let go.
                 self.triggers.no_build(&mut self.audio, core, builder);
+                self.message(label);
                 if let input::Mode::Place { anchor, .. } = &mut self.mode {
                     *anchor = None;
                 }

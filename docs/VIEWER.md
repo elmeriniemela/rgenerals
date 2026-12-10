@@ -233,7 +233,11 @@ and red when placement is illegal. An illegal spot also lays `TBRedBib` faction 
 ghost (`addFactionBibDrawable`) and under the object in the way (`addFactionBib`): the
 footprint grown by `FactoryExtraBibWidth` (plus `SupplyBuildBorder` for a too-near
 supply source), its front by `FactoryExitWidth`. Press to anchor,
-drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
+drag to rotate, release to build, right click to cancel. A refused release shows
+`displayCantBuildMessage`'s reason (GUI:CantBuildRestrictedTerrain, NotFlatEnough,
+ObjectsInTheWay, TooCloseToSupplies, NoClearPath, Shroud, else CantBuildThere) with the
+builder's VoiceNoBuild and NoCanDoSound; an unseen stealthed object in the way fails
+as CantBuildThere without a bib (FAIL_STEALTHED_WITHOUT_FEEDBACK). Attack-move, guard and rally
 buttons arm the next ground click. An armed guard or targeted special power button
 shows its InGameUI radius cursor under the mouse (`setRadiusCursor`): the button's
 `RadiusCursorType` names the `*RadiusCursor` `RadiusDecal` (GUARD_AREA for guard

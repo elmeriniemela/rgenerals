@@ -340,17 +340,42 @@ impl World {
     }
     /// isLocationLegalToBuild for the placement preview: what `construct` will accept.
     pub fn placement_legal(&self, builder: u32, unit: &str, p: [f32; 3], angle: f32) -> bool {
+        self.placement_refusal(builder, unit, p, angle).is_none()
+    }
+    /// PlaceEventTranslator's isLocationLegalToBuild on release, as
+    /// `InGameUI::displayCantBuildMessage` names its LegalBuildCode; None when legal.
+    pub fn placement_refusal(
+        &self,
+        builder: u32,
+        unit: &str,
+        p: [f32; 3],
+        angle: f32,
+    ) -> Option<&'static str> {
+        const THERE: &str = "GUI:CantBuildThere";
         let Some(o) = self.object(builder) else {
-            return false;
+            return Some(THERE);
         };
         let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
-            return false;
+            return Some(THERE);
         };
-        self.construction.is_some()
-            && self
-                .shroud_revealed(o.actor.player, p)
-                .and_then(|_| self.legal_build(o.actor.player, Some(builder), template, p, angle))
-                .is_ok()
+        if self.construction.is_none() {
+            return Some(THERE);
+        }
+        let error = self
+            .shroud_revealed(o.actor.player, p)
+            .and_then(|_| self.legal_build(o.actor.player, Some(builder), template, p, angle))
+            .err()?;
+        Some(match error.trim_start_matches("construction: ") {
+            "restricted terrain" | "too close to map edge" => "GUI:CantBuildRestrictedTerrain",
+            "not flat enough" => "GUI:CantBuildNotFlatEnough",
+            "objects in the way" | "structure bib overlap" | "factory exit overlap" => {
+                "GUI:CantBuildObjectsInTheWay"
+            }
+            "too close to supplies" => "GUI:CantBuildTooCloseToSupplies",
+            "no clear path" | "no ground mover" => "GUI:CantBuildNoClearPath",
+            "shroud" => "GUI:CantBuildShroud",
+            _ => THERE,
+        })
     }
     /// The placement ghost's legality (`InGameUI` with IGNORE_STEALTHED): an unseen
     /// stealthed enemy does not turn it red. Placing there still fails, without
