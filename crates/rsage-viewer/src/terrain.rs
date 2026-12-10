@@ -2121,6 +2121,7 @@ impl View {
             water: player.world.core().pathfinder().map(|p| p.water()),
             soft_water: self.display.soft_water,
             tracks: &player.tracks,
+            waves: &player.waves,
             // m_useShadowDecals and m_useShadowVolumes.
             decals: if self.display.shadow_decals {
                 self.decal_shadows(player)
@@ -3343,6 +3344,8 @@ pub struct ModelFrame<'a> {
     /// m_showSoftWaterEdge.
     soft_water: bool,
     tracks: &'a crate::tracks::Tracks,
+    /// The map's shore waves.
+    waves: &'a crate::waves::Waves,
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
     /// This frame's shadow volume triangles (viewer axes).
@@ -3435,6 +3438,11 @@ pub struct Gpu {
     track_binds: std::collections::HashMap<String, wgpu::BindGroup>,
     /// This frame's tracks: texture and index range.
     track_draws: Vec<(String, std::ops::Range<u32>)>,
+    /// WaterTracksRenderSystem: this frame's wave quads and their index count.
+    wave_pipeline: wgpu::RenderPipeline,
+    wave_vertices: wgpu::Buffer,
+    wave_indices: wgpu::Buffer,
+    wave_count: u32,
     track_revision: Option<u32>,
     decal_pipeline: wgpu::RenderPipeline,
     decal_vertices: wgpu::Buffer,
@@ -3986,6 +3994,18 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let wave_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shore waves"),
+            size: (crate::waves::Waves::MAX_WAVES * 4 * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let wave_indices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shore wave indices"),
+            size: (crate::waves::Waves::MAX_WAVES * 6 * 4) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let track_indices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain track indices"),
             size: (crate::tracks::MAX_TRACKS * (crate::tracks::MAX_EDGES - 1) * 6 * 4) as u64,
@@ -4210,6 +4230,9 @@ impl Gpu {
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
         let track_pipeline = make_pipeline("vs_track", "fs_track", true);
+        // WaterTracksRenderSystem::flush: _PresetAlphaShader without culling,
+        // PRELIT_DIFFUSE with white vertices, then the shroud.
+        let wave_pipeline = make_pipeline("vs_wave", "fs_track", true);
         // renderShadows: volumes counted in the stencil without color or depth writes,
         // in two passes over every volume: camera-facing faces increment (D3DCULL_CW,
         // INCR), then the others decrement (D3DCULL_CCW, DECRSAT). A single two-sided
@@ -4603,6 +4626,10 @@ impl Gpu {
             tree_draws,
             tree_revision: view.forest.revision,
             track_pipeline,
+            wave_pipeline,
+            wave_vertices,
+            wave_indices,
+            wave_count: 0,
             track_vertices,
             track_indices,
             track_binds,
@@ -4685,6 +4712,7 @@ impl Gpu {
             water,
             soft_water,
             tracks,
+            waves,
             decals,
             volumes,
             particles: (particle_vertices, particle_batches),
@@ -4722,6 +4750,25 @@ impl Gpu {
             queue.write_buffer(&self.track_indices, 0, bytemuck::cast_slice(&i));
             self.track_draws = draws;
             self.track_revision = Some(tracks.revision);
+        }
+        self.wave_count = 0;
+        if !waves.is_empty() && self.water.shows_waves(soft_water) {
+            let (v, i) = waves.mesh(|x, y| water.and_then(|w| w.height(x, y)));
+            let v: Vec<Vertex> = v
+                .iter()
+                .map(|(p, uv, a)| Vertex {
+                    position: [p[0], p[2], p[1]],
+                    normal: [0.0, 1.0, 0.0],
+                    uv: *uv,
+                    blend_uv: *uv,
+                    blend_alpha: *a,
+                    classification: -1.0,
+                    local_light: [0.0; 3],
+                })
+                .collect();
+            queue.write_buffer(&self.wave_vertices, 0, bytemuck::cast_slice(&v));
+            queue.write_buffer(&self.wave_indices, 0, bytemuck::cast_slice(&i));
+            self.wave_count = i.len() as u32;
         }
         if forest.revision != self.tree_revision && forest.types.len() == self.tree_draws.len() {
             let (vertices, indices, ranges) = forest.mesh();
@@ -5023,6 +5070,18 @@ impl Gpu {
             if let Some(m) = &self.sky_box {
                 m.draw(&mut pass, &sky_box, false, camera);
                 pass.set_bind_group(0, &self.bind_group, &[]);
+            }
+            // W3DWater::render flushes the shore waves after the sky box.
+            if self.wave_count != 0
+                && let Some(bind) = self.track_binds.get(crate::waves::TEXTURE)
+            {
+                pass.set_bind_group(1, &self.empty_bind, &[]);
+                pass.set_pipeline(&self.wave_pipeline);
+                pass.set_bind_group(2, bind, &[]);
+                pass.set_vertex_buffer(0, self.wave_vertices.slice(..));
+                pass.set_index_buffer(self.wave_indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..self.wave_count, 0, 0..1);
+                pass.set_bind_group(2, &self.texture_bind, &[]);
             }
         }
         // W3DParticleSystemManager renders after the scene's objects.

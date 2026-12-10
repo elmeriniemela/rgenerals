@@ -45,6 +45,7 @@ mod transition;
 mod tree;
 mod ui_art;
 mod water;
+mod waves;
 
 use clap::Parser;
 use playback::Playback;
@@ -1671,6 +1672,8 @@ impl ApplicationHandler for App<'_> {
                     self.terrain.camera.shaker_angles =
                         self.script_camera.shakers.step([eye[0], eye[2], eye[1]]);
                     self.ui_frame += 1;
+                    // WaterTracksRenderSystem::update steps every drawn frame.
+                    self.player.waves.advance();
                     // ScriptActions::doDisableInput (DISABLE_INPUT, victory, defeat):
                     // deselectAllDrawables, clearAttackMoveToMode, setWaypointMode(FALSE)
                     // and LookAtTranslator::resetModes.
@@ -3083,6 +3086,19 @@ fn present_value(
     for name in player.tracks.kinds.iter().flatten().map(|(t, _)| t.clone()) {
         if let Ok(t) = rsage_assets::texture::load_mipmapped(vfs, &name) {
             terrain.track_images.insert(name, t.image);
+        }
+    }
+    // WaterTracksRenderSystem::loadTracks: the map's `.wak` beside it.
+    if let Some(stem) = map
+        .as_deref()
+        .and_then(|m| m.get(..m.len().saturating_sub(4)))
+        && let Ok(bytes) = vfs.read(&format!("{stem}.wak"))
+    {
+        player.waves = waves::Waves::parse(&bytes);
+        if !player.waves.is_empty()
+            && let Ok(t) = rsage_assets::texture::load_mipmapped(vfs, waves::TEXTURE)
+        {
+            terrain.track_images.insert(waves::TEXTURE.into(), t.image);
         }
     }
     Ok((player, terrain, catalog))

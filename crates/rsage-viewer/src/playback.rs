@@ -59,6 +59,8 @@ pub struct Playback {
     pub props: crate::prop::Props,
     /// Tread and tire marks (presentation only).
     pub tracks: crate::tracks::Tracks,
+    /// The map's shore waves (presentation only).
+    pub waves: crate::waves::Waves,
     /// Jet and helicopter body sway (presentation only).
     pub sway: crate::sway::Sway,
     /// The latest `flashAsSelected` of each drawable: logic frame and, for a capture
@@ -136,6 +138,7 @@ impl Playback {
             forest: Default::default(),
             props: Default::default(),
             tracks: Default::default(),
+            waves: Default::default(),
             sway: Default::default(),
             flashes: Default::default(),
             selected: vec![],

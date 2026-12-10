@@ -565,6 +565,25 @@ pairing, quad order and V scaling. Local integration
 campaign map's `map.ini` textures; `scripts::tests::sky_box_and_radar_actions_set_their_flags`
 checks the script actions. GPU output has not been compared with the retail game.
 
+### Shore waves
+
+`WaterTracksRenderSystem::loadTracks` reads the `.wak` file beside the map: 20-byte
+records of a start, an end and a `waveType`, counted by the last four bytes. 24 stock
+maps have one, among them the shell map, md_usa02, md_usa05, md_chi02 and md_gla03.
+A record that repeats a bound wave is skipped but still uses up a count. Each wave
+(`waveTypeInfo`: pond, ocean, close ocean, close ocean double or radial) starts its
+`m_waveDistance` behind the start point and runs along start->end. Its front widens
+from the initial fraction of its final width, reaches the beach, decelerates to a stop
+at the start point and retreats. Meanwhile its back compresses forward and the wave
+fades over `m_fadeMs`, then the cycle restarts. Wave types with a second-wave offset
+add a second, mirrored wave that far into its cycle. Every drawn frame advances the
+waves 33 ms, including while paused. The quads draw on `wave256.tga` with white
+vertices and the wave's alpha, 1.5 above the water under the wave's tail, two-sided
+and shrouded, after the water and sky box. They draw only with the soft water edge on
+and a nonzero TransparentWaterDepth. Source-derived
+`waves::tests::wak_waves_travel_to_the_beach_and_fade` and local integration
+`waves::tests::stock_wak_files_load`. Not ported: the D3D z-bias of 8.
+
 ## Bridges
 
 Road bridges come from map BRIDGE_POINT1/POINT2 pairs (`W3DBridgeBuffer::loadBridges`,

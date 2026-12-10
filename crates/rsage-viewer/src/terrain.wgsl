@@ -126,6 +126,12 @@ struct Sway { waves: array<vec4<f32>, 11>, };
     out.color=clamp(camera.terrain.ambient.rgb+camera.terrain.diffuse[0].rgb*0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     return out;
 }
+// WaterTracksObj: white PRELIT_DIFFUSE vertices with the wave's alpha.
+@vertex fn vs_wave(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32, @location(6) local_light: vec3<f32>) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification, local_light);
+    out.color=vec3<f32>(1.0);
+    return out;
+}
 // Track texture times diffuse, its alpha times the edge fade; the shroud pass follows.
 @fragment fn fs_track(in: Out) -> @location(0) vec4<f32> {
     let texel = textureSample(terrain_texture, terrain_sampler, in.uv);

@@ -679,6 +679,11 @@ impl Gpu {
         out
     }
     /// The frame and m_showSoftWaterEdge.
+    /// WaterTracksRenderSystem::flush draws only with the soft water edge on and a
+    /// nonzero TransparentWaterDepth.
+    pub fn shows_waves(&self, soft: bool) -> bool {
+        soft && self.depth != 0.0
+    }
     pub fn update(
         &mut self,
         queue: &wgpu::Queue,

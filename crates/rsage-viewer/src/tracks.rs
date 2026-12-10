@@ -20,9 +20,11 @@ const BRIDGE_OFFSET_FACTOR: f32 = 0.25;
 
 /// A model's pristine bone translations by lowercase name.
 pub type Bones = Vec<(String, [f32; 3])>;
-/// Track vertices (game position, uv, alpha), indices, and per-track texture and range.
+/// A track or wave vertex: game position, uv and alpha.
+pub type MeshVertex = ([f32; 3], [f32; 2], f32);
+/// Track vertices, indices, and per-track texture and range.
 pub type Mesh = (
-    Vec<([f32; 3], [f32; 2], f32)>,
+    Vec<MeshVertex>,
     Vec<u32>,
     Vec<(String, std::ops::Range<u32>)>,
 );
