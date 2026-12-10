@@ -623,8 +623,9 @@ POSTFIRE and PACKING) follow the power's ready frame less ReadyDelayTime, RaiseA
 and BeginChargeTime; the logic publishes them with their sound loops, and the viewer draws
 their UNPACKING, DEPLOYED and PACKING antenna conditions and client effects
 ([VIEWER](VIEWER.md#particles)). Scripted waypoint paths (`m_scriptedWaypointMode`) come only
-from the `*_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH` actions, which no skirmish script uses;
-they are not ported (milestone 8).
+from NAMED_USE_COMMANDBUTTON_ABILITY_USING_WAYPOINT_PATH: the beam starts at the path's
+closest waypoint and drives on to random linked ones (`fire_particle_cannon_on_path`, synthetic
+`scripted_particle_beam_follows_its_waypoint_path`).
 
 ## Aircraft draw conditions
 
