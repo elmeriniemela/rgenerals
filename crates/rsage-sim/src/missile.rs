@@ -13,7 +13,7 @@ pub const APPROACH_HEIGHT: f32 = 10.0;
 /// `m_nextTargetTrackTime`'s and `m_fuelExpirationDate`'s "never".
 pub const NEVER: u32 = 0x7fff_ffff;
 
-/// `MissileAIUpdateModuleData` (jamming and countermeasures are boundaries).
+/// `MissileAIUpdateModuleData`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Data {
@@ -37,6 +37,12 @@ pub struct Data {
     pub garrison_hit_kill: Option<crate::projectile::GarrisonHitKill>,
     /// CloseEnoughDist of the THRUST locomotor (getCloseEnoughDist).
     pub close_enough: f32,
+    /// DistanceScatterWhenJammed.
+    #[serde(default = "default_jammed_scatter")]
+    pub jammed_scatter: f32,
+}
+fn default_jammed_scatter() -> f32 {
+    75.0
 }
 
 /// `MissileStateType`, in the original order (`m_state >= IGNITION` compares it).
@@ -94,6 +100,9 @@ pub struct Missile {
     pub decoy_frame: u32,
     /// `m_noDamage`: a decoyed missile's detonation deals no damage.
     pub no_damage: bool,
+    /// MODELCONDITION_JAMMED, set by `projectileNowJammed`.
+    #[serde(default)]
+    pub jammed: bool,
     /// `Object::getLayer`: the bridge layer the missile flies over, else the ground.
     #[serde(default = "ground_layer")]
     pub layer: u8,
@@ -157,6 +166,7 @@ impl Missile {
             hidden: false,
             decoy_frame: 0,
             no_damage: false,
+            jammed: false,
             layer: crate::route::LAYER_GROUND,
             ai: Ai {
                 state: AiState::Idle,

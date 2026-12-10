@@ -271,6 +271,7 @@ fn missile_ai(
         kill_self_delay: uint(fields, "KillSelfDelay", 3),
         garrison_hit_kill: garrison_hit_kill(fields),
         close_enough,
+        jammed_scatter: real(fields, "DistanceScatterWhenJammed", 75.0),
     })
 }
 

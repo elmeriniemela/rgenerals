@@ -404,6 +404,36 @@ impl World {
             self.missile_target_gone(id);
         }
     }
+    /// `MissileAIUpdate::projectileNowJammed` (ActiveBody::onSubdualChange of a
+    /// subdued projectile): JAMMED, then a move to the tracked goal object's position
+    /// (else the goal position) scattered by up to DistanceScatterWhenJammed along
+    /// each axis, on the ground of its highest layer. The missile stops tracking and
+    /// forgets its victim. `m_isJammed` is never set, so every new subdual repeats it.
+    pub(super) fn missile_jammed(&mut self, id: u32) {
+        let Some(m) = self.missile(id) else {
+            return;
+        };
+        let scatter = m.data.jammed_scatter;
+        let goal = m.ai.goal_object.and_then(|g| self.object(g));
+        let mut target = match goal {
+            Some(g) if m.tracking => g.position,
+            _ => m.ai.goal_position,
+        };
+        target[0] += self.random.logic.real(-scatter, scatter);
+        target[1] += self.random.logic.real(-scatter, scatter);
+        if let Some(t) = self.terrain.as_ref() {
+            let layer = t.highest_layer_for_destination(target);
+            target[2] = t.layer_height(target[0], target[1], layer);
+        }
+        let m = self.missile_mut(id);
+        m.jammed = true;
+        m.ai.goal_object = None;
+        self.missile_move_to(id, None, target);
+        let m = self.missile_mut(id);
+        m.tracking = false;
+        m.original_target = target;
+        m.victim = None;
+    }
     /// `airborneTargetGone`.
     fn missile_target_gone(&mut self, id: u32) {
         let now = self.tick;

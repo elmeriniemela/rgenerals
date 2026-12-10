@@ -168,10 +168,17 @@ the ground while still over that bridge has gone through the deck: it moves 2 ab
 the deck and detonates there, so a missile aimed under a bridge hits the bridge
 (`particles::tests::stock_tomahawk_detonates_on_the_bridge_deck_above_its_target`).
 
+A missile whose subdual damage reaches its health is jammed
+(`ActiveBody::onSubdualChange` calling `MissileAIUpdate::projectileNowJammed`) instead of
+being disabled: it stops tracking, aims at a random spot within
+`DistanceScatterWhenJammed` of its target on the ground, and draws JAMMED. China's ECM
+Tank pulses `ECMTankMissileJammer` subdual damage at enemy projectiles, so missiles
+inside its radius scatter while those crossing it between pulses still hit
+(`combat::ecm_tank_jams_incoming_missiles`).
+
 ### Not ported
 
-Jamming scatter (`projectileNowJammed` on a subdued missile; no stock weapon deals
-subdual damage), water surface
+Water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack. The World records each step's weapon detonations for
 the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The

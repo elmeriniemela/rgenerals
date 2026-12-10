@@ -422,6 +422,32 @@ fn missile_defender_squad() {
     }));
 }
 
+/// Source-derived ActiveBody::onSubdualChange and MissileAIUpdate::projectileNowJammed:
+/// the ECM tank's FireWeaponUpdate pulses ECMTankMissileJammer (SUBDUAL_MISSILE, radius
+/// 150). Each Missile Defender missile that enters it is subdued at once and jammed: it
+/// scatters to a random spot within 75 of its target and stops tracking. Missiles that
+/// cross the radius between two pulses still hit.
+#[test]
+fn ecm_tank_jams_incoming_missiles() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaInfantryMissileDefender", [500.0, 500.0, 40.0]],
+            [1, "AmericaInfantryMissileDefender", [500.0, 520.0, 40.0]],
+            [2, "ChinaTankECM", [700.0, 510.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2]}],
+            [2, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 42, "object": 4, "see": "The first missile is jammed", "unit": "MissileDefenderMissile", "flags": ["JAMMED"]},
+            {"tick": 100, "object": 3, "see": "The first volleys all scatter", "health": 300.0},
+            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 60.0},
+        ],
+    }));
+}
+
 /// A Patriot cannot acquire or obey attack orders until its paused construction completes.
 #[test]
 fn patriot_waits_for_construction() {

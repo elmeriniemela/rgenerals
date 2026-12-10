@@ -223,6 +223,9 @@ impl World {
         if o.enemy_near.is_some_and(|e| e.near) {
             flags.push("ENEMYNEAR");
         }
+        if self.missile(id).is_some_and(|m| m.jammed) {
+            flags.push("JAMMED");
+        }
         flags
     }
     /// Boxes a supply truck carries.

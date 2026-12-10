@@ -433,8 +433,9 @@ docking conditions. A map whose WorldInfo `weather` is SNOWY sets SNOW on every
 drawable (`Object::friend_bindToDrawable` with ForceModelsToFollowWeather), as the
 map's night lighting sets NIGHT. A USA skirmish never reaches the other conditions:
 SPECIAL_CHEERING needs a LAN or online game (`MSG_META_ALL_CHEER`), PREORDER the
-original's Preorder registry key (`SkirmishGameOptionsMenu`), JAMMED China's ECM
-(`MissileAIUpdate`) and DISGUISED GLA's disguise (`StealthUpdate`).
+original's Preorder registry key (`SkirmishGameOptionsMenu`) and DISGUISED GLA's
+disguise (`StealthUpdate`). A missile jammed by China's ECM draws JAMMED
+([PROJECTILE](PROJECTILE.md)).
 
 ## Static dozer
 

@@ -379,6 +379,8 @@ impl World {
         damage: f32,
         damage_type: crate::damage_types::DamageType,
     ) -> Hit {
+        let projectile =
+            self.templates[self.objects[j].as_ref().unwrap().template].is_kind_of("PROJECTILE");
         let o = self.objects[j].as_mut().unwrap();
         let body = o.modules.iter().find_map(|m| match m {
             ModuleData::ActiveBody { subdual, .. } => *subdual,
@@ -387,8 +389,19 @@ impl World {
         if let Some((cap, rate, _)) = body
             && damage > 0.0
         {
+            let was = o.max_health <= o.subdual_damage;
             o.subdual_damage = (o.subdual_damage + damage).min(cap);
-            o.subdued = o.max_health <= o.subdual_damage;
+            let now = o.max_health <= o.subdual_damage;
+            // onSubdualChange: a projectile is never DISABLED_SUBDUED; it is jammed.
+            if projectile {
+                if now && !was {
+                    let id = o.actor.id;
+                    self.missile_jammed(id);
+                }
+            } else {
+                o.subdued = now;
+            }
+            let o = self.objects[j].as_mut().unwrap();
             o.subdual_countdown = rate;
             o.gaining_subdual = true;
             let id = o.actor.id;
@@ -423,11 +436,12 @@ impl World {
             }) else {
                 continue;
             };
+            let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
             o.subdual_countdown = o.subdual_countdown.saturating_sub(1);
             if o.subdual_countdown == 0 {
                 o.subdual_countdown = rate;
                 o.subdual_damage -= amount;
-                o.subdued = o.max_health <= o.subdual_damage;
+                o.subdued = !projectile && o.max_health <= o.subdual_damage;
                 o.gaining_subdual = false;
             }
             if o.subdual_damage > 0.0 {
