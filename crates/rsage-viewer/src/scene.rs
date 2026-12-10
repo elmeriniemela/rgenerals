@@ -2653,6 +2653,8 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
         Context::Command { id, queue: false }
         | Context::UnderConstruction(id)
         | Context::OclTimer(id) => Some(id),
+        // populateMultiSelect: setPortraitByObject of the first unsold member.
+        Context::MultiSelect => crate::input::multi_select_portrait(player),
         _ => None,
     };
     let Some(id) = portrait else {

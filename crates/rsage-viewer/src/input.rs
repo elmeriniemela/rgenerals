@@ -932,6 +932,9 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
     let Some(&first) = group.first() else {
         return vec![];
     };
+    if group.len() > 1 {
+        return multi_select_slots(player, &group);
+    }
     // populateOCLTimer: Command_Sell, or Command_SetRallyPoint on an AUTO_RALLYPOINT
     // tech building; another tech building has no button.
     if group.len() == 1 && ocl_timer_context(player, first) {
@@ -1024,26 +1027,113 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             });
             continue;
         }
-        let Some(mut entry) = slot_of(player, first, *slot, name) else {
+        let Some(entry) = slot_of(player, first, *slot, name) else {
             continue;
         };
-        if group.len() > 1 {
-            if !entry.button.has_option("OK_FOR_MULTI_SELECT")
-                || !group[1..]
-                    .iter()
-                    .all(|&id| set(id).iter().any(|(_, n)| n == name))
-            {
+        slots.push(entry);
+    }
+    slots
+}
+/// The selection in InGameUI's order: `selectDrawable` pushes to the front, so the
+/// most recently selected object comes first.
+pub fn ui_selection(player: &Playback) -> Vec<u32> {
+    let mut group = bar_selection(player);
+    group.reverse();
+    group
+}
+/// The multi-select portrait object (`populateMultiSelect`): the first unsold member in
+/// InGameUI's order.
+pub fn multi_select_portrait(player: &Playback) -> Option<u32> {
+    let core = player.world.core();
+    ui_selection(player)
+        .into_iter()
+        .find(|&id| core.object(id).is_some_and(|o| !o.sold()))
+}
+/// `ControlBar::populateMultiSelect` and `updateContextMultiSelect`. Commands are common
+/// per slot: the first unsold member (in InGameUI's order) offers its OK_FOR_MULTI_SELECT
+/// buttons and every later one keeps a slot only with the same button there. A member
+/// without a CommandSet clears every slot. ATTACK_MOVE is the exception: a member with it
+/// fills an empty slot and a member without it keeps it (but a different first button
+/// in that slot stays). A slot hides when any member's availability hides it; it is
+/// enabled when any member can do it, else it shows the last member's state.
+fn multi_select_slots(player: &Playback, group: &[u32]) -> Vec<Slot> {
+    const MAX_COMMANDS: usize = 14;
+    let core = player.world.core();
+    let members: Vec<u32> = group
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&id| core.object(id).is_some_and(|o| !o.sold()))
+        .collect();
+    let attack_move = |name: &Option<String>| {
+        name.as_ref()
+            .and_then(|n| core.command_button(n))
+            .is_some_and(|b| b.command == "ATTACK_MOVE")
+    };
+    let mut common: [Option<String>; MAX_COMMANDS] = Default::default();
+    for (index, &id) in members.iter().enumerate() {
+        let set = core.command_set_buttons(id);
+        if set.is_empty() {
+            common = Default::default();
+            continue;
+        }
+        let at = |slot: usize| {
+            set.iter()
+                .find(|(s, _)| *s == slot + 1)
+                .map(|(_, n)| n.clone())
+                .filter(|n| core.command_button(n).is_some())
+        };
+        for (i, entry) in common.iter_mut().enumerate() {
+            let command = at(i);
+            if index == 0 {
+                *entry = command.filter(|n| {
+                    core.command_button(n)
+                        .is_some_and(|b| b.has_option("OK_FOR_MULTI_SELECT"))
+                });
                 continue;
             }
-            // Ready when any member can do it.
-            if group
-                .iter()
-                .any(|&id| core.command_availability(id, &entry.button) == Availability::Ready)
-            {
-                entry.availability = Availability::Ready;
+            let attack = attack_move(&command) || attack_move(entry);
+            if attack && entry.is_none() {
+                *entry = command;
+            } else if command != *entry && !attack {
+                *entry = None;
             }
         }
-        slots.push(entry);
+    }
+    let mut slots = vec![];
+    for (i, name) in common.iter().enumerate() {
+        let Some(name) = name else { continue };
+        let Some(button) = core.command_button(name).cloned() else {
+            continue;
+        };
+        let mut hidden = false;
+        let mut last = Availability::Ready;
+        let mut any = false;
+        for &id in &members {
+            let a = core.command_availability(id, &button);
+            if a == Availability::Hidden {
+                hidden = true;
+                break;
+            }
+            any |= a == Availability::Ready;
+            last = a;
+        }
+        if hidden {
+            continue;
+        }
+        let first = members[0];
+        let (label, hotkey) = split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
+        slots.push(Slot {
+            slot: i + 1,
+            cost: core
+                .object(first)
+                .and_then(|o| core.command_cost(o.actor.player, &button)),
+            button,
+            label,
+            hotkey,
+            availability: if any { Availability::Ready } else { last },
+            rider: None,
+        });
     }
     slots
 }
@@ -1570,6 +1660,51 @@ mod tests {
             "{offset:?}"
         );
     }
+    /// Source-derived populateMultiSelect on stock command sets: the pilot, selected
+    /// last, leads InGameUI's list and gives the portrait; only its Stop is common, but
+    /// the ranger's ATTACK_MOVE fills the pilot's empty slot 11.
+    #[test]
+    fn stock_multi_select_keeps_attack_move_from_any_member() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let unit = |id: u32, unit: &str, x: f32| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [unit(1, "AmericaInfantryRanger", 1000.0), unit(2, "AmericaInfantryPilot", 1020.0)],
+            "messages": [{"tick": 2, "player": 1, "message":
+                {"type": "create_selected_group", "new_group": true, "objects": [1, 2]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        while player.world.tick() < 4 {
+            player.single_step();
+        }
+        assert_eq!(super::ui_selection(&player), [2, 1]);
+        assert_eq!(super::multi_select_portrait(&player), Some(2));
+        let slots: Vec<(usize, String)> = super::command_slots(&player)
+            .into_iter()
+            .map(|s| (s.slot, s.button.name))
+            .collect();
+        assert_eq!(
+            slots,
+            [
+                (11, "Command_AttackMove".into()),
+                (14, "Command_Stop".into())
+            ]
+        );
+    }
+
     #[test]
     fn a_ray_enters_the_turned_footprint_box_low_on_its_near_side() {
         // View space (x, height, y): a 40 x 20 box turned 90 degrees spans 20 in x

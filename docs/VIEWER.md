@@ -246,7 +246,14 @@ ScatterTargetScalar (ATTACK_SCATTER_AREA, the Comanche's rocket pods) or
 ContinueAttackRange (ATTACK_CONTINUE_AREA, CLEARMINES), without weapon bonuses.
 A double-click guard (`triggerDoubleClickAttackMoveGuardHint`) shows the ForceAttackGround
 cursor and the GUARD_AREA decal at the clicked point for ten client frames, its opacity a
-tenth of the remaining timer. Radar-window positions are not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
+tenth of the remaining timer. Radar-window positions are not ported. A group shows the commands common per slot (`populateMultiSelect`): InGameUI lists the
+most recently selected object first, and that first unsold member gives the portrait and
+offers its OK_FOR_MULTI_SELECT buttons. Each later member keeps a slot only if it has the
+same button there, and a member without a CommandSet clears every slot. ATTACK_MOVE is the
+exception: any member's fills an empty slot, and a member without it keeps it. A slot hides
+if any member hides it. It is enabled if any member can use it; otherwise it shows the
+last member's state (`updateContextMultiSelect`,
+`input::tests::stock_multi_select_keeps_attack_move_from_any_member`).
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: unported commands
 stay gray, a rising model stands in
@@ -839,9 +846,8 @@ over it, starting at the whole seconds left (at most its last frame) and steppin
 second. Both are 65% of the box wide, sized from the clock's frame, 5 pixels below the
 box's middle. Evidence: the `charge` expectation of
 `abilities::burton_timed_charge_counts_down_over_its_target` and `ui_art::tests`.
-Emoticons and captions are not drawn: in a skirmish only script actions that neither
-SkirmishScripts.scb nor MultiplayerScripts.scb uses set emoticons, and captions belong to
-network-game beacons. A container's EXIT_CONTAINER buttons and
+Script emoticons are drawn ([SCRIPTS](SCRIPTS.md)); captions belong to network-game
+beacons and are not drawn. A container's EXIT_CONTAINER buttons and
 the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject`).
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
