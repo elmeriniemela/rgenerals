@@ -10283,7 +10283,7 @@ impl World {
             *reloading = false;
         }
     }
-    /// `Weapon::processRequestAssistance`: equal objects of the player within the
+    /// `Weapon::processRequestAssistance`: equivalent objects of the player within the
     /// 2D range that have an AssistedTargetingUpdate and are free to assist.
     fn request_assistance(&mut self, id: u32, victim: u32, range: f32) {
         let me = self.object(id).unwrap();
@@ -10291,7 +10291,11 @@ impl World {
         let tick = self.tick;
         let helpers: Vec<u32> = self
             .objects()
-            .filter(|o| o.actor.id != id && o.actor.player == player && o.template == template)
+            .filter(|o| {
+                o.actor.id != id
+                    && o.actor.player == player
+                    && self.equivalent(o.template, template)
+            })
             .filter(|o| {
                 let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);
                 dx * dx + dy * dy <= range * range

@@ -935,7 +935,13 @@ impl World {
         // RiderChangeContain::isValidContainerFor: listed riders only, never once scuttled.
         let data = self.transport_data(self.index(target).unwrap()).unwrap();
         if !data.rider_change.is_empty()
-            && (t.scuttle_at.is_some() || !data.rider_change.iter().any(|r| r.0 == ot.name))
+            && (t.scuttle_at.is_some()
+                || !data.rider_change.iter().any(|r| {
+                    r.0 == ot.name
+                        || self
+                            .template_index(&r.0)
+                            .is_some_and(|t| self.templates[t].is_equivalent_to(ot))
+                }))
         {
             return false;
         }
@@ -2412,8 +2418,16 @@ impl World {
         else {
             return;
         };
-        let name = &self.templates[self.objects[ri].as_ref().unwrap().template].name;
-        let Some((_, n, commands)) = data.rider_change.iter().find(|r| &r.0 == name).cloned()
+        // isEquivalentTo, as RiderChangeContain matches its riders.
+        let template = self.objects[ri].as_ref().unwrap().template;
+        let Some((_, n, commands)) = data
+            .rider_change
+            .iter()
+            .find(|r| {
+                self.template_index(&r.0)
+                    .is_some_and(|t| self.equivalent(t, template))
+            })
+            .cloned()
         else {
             return;
         };
