@@ -1636,3 +1636,31 @@ fn particle_cannon_beam_reveals_what_it_burns() {
         ],
     }));
 }
+
+/// Source-derived (Pathfinder::getAircraftPath): aircraft path around buildings marked
+/// KINDOF_AIRCRAFT_PATH_AROUND. A Comanche crossing a Euro highrise jogs to the side at
+/// its bounding radius plus two cells (`segmentIntersectsTallBuilding`), and a Raptor
+/// sent onto the building flies to a spot 100 plus that radius off it
+/// (`circleClipsTallBuilding`, WINGS only).
+#[test]
+fn aircraft_path_around_a_tall_building() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [2, 1000, "EuroHighrise", [600.0, 500.0, 40.0]],
+            [3, 1, "AmericaVehicleComanche", [300.0, 500.0, 40.0]],
+            [4, 1, "AmericaJetRaptor", [300.0, 540.0, 140.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [2, 1, {"type": "do_move_to", "position": [900.0, 500.0, 0.0]}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [4, 1, {"type": "do_move_to", "position": [600.0, 500.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 3, "see": "The Comanche swings wide of the highrise", "near": [574, 572], "within": 3},
+            {"tick": 190, "object": 3, "see": "and reaches its destination", "state": "AI_IDLE", "near": [902, 510], "within": 3},
+            {"tick": 100, "object": 4, "see": "The Raptor stops off the building", "state": "AI_IDLE", "near": [648, 688], "within": 3},
+        ],
+    }));
+}

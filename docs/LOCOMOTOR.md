@@ -113,16 +113,23 @@ PreferredHeight 100) runs through the same wrapper. Motion is the original
 slowdown, braking at `Braking`); `handleBehaviorZ` and `calcLiftToUseAtPt` apply
 mass-scaled lift against gravity after every move or hold, and `maintainCurrentPositionHover`
 brakes a drifting hold. Airborne objects never count as blocked. Yaw keeps the
-transform-row rounding after idle physics refreshes. Flying movers build the
-two-node `getAircraftPath` immediately (`canComputeQuickPath`), measure
+transform-row rounding after idle physics refreshes. Flying movers build their path immediately (`canComputeQuickPath`); for
+KINDOF_AIRCRAFT it is `getAircraftPath`. That path starts at the destination's
+height and jogs around each KINDOF_AIRCRAFT_PATH_AROUND building whose obstacle cells
+it crosses: three points at the building's bounding radius plus two cells, up to 20
+segment checks (`segmentIntersectsTallBuilding`). A WINGS flyer first moves a
+destination within 100 of such a building to 100 plus that radius off it
+(`circleClipsTallBuilding`). A Chinook does not avoid its combat-drop target
+(`getBuildingToNotPathAround`). Evidence:
+`aircraft::aircraft_path_around_a_tall_building`. They measure
 `computeFlightDistToGoal`, skip ground goal/occupancy bookkeeping and the ground
 arrival sanity check, and `checkForAdjust` assumes aircraft paths exist; a goal on a
 cliff cell still moves to the nearest legal cell like the original. The diagonal
 overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
-`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces and
-tall-building path jogs remain unported (body
+`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces
+remain unported (body
 pitch and roll are client presentation, [VIEWER](VIEWER.md#playing)); its transport flight is in [TRANSPORT](TRANSPORT.md#chinook-transport-flight).
 Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 

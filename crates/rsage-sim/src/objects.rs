@@ -3162,6 +3162,25 @@ impl Units for UnitsView<'_> {
     fn position(&self, id: u32) -> Option<[f32; 3]> {
         self.0.object(id).map(|o| o.position)
     }
+    fn path_around(&self, id: u32) -> Option<([f32; 3], f32)> {
+        let o = self.0.object(id)?;
+        if !self.0.templates[o.template].is_kind_of("AIRCRAFT_PATH_AROUND") {
+            return None;
+        }
+        Some((o.position, self.0.bounding_circle_radius(o.template)?))
+    }
+    fn closest_path_around(&self, position: [f32; 3], radius: f32) -> Option<u32> {
+        self.0.partition.as_ref()?.closest(
+            0,
+            position,
+            radius,
+            |other| {
+                let (center, bounding) = self.path_around(other)?;
+                Some(crate::geometry::boundary_distance(position, center, 0.0, bounding).0)
+            },
+            |_| true,
+        )
+    }
     fn can_move_aside(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| {
             o.ai.as_ref()
@@ -5154,6 +5173,12 @@ impl World {
             airborne: spec.locomotor.air.is_some() || self.jet_module(index),
             aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
             adjusts_aircraft_destination: spec.locomotor.air.is_some(),
+            wings: spec
+                .locomotor
+                .air
+                .as_ref()
+                .is_some_and(|a| a.wings.is_some()),
+            not_path_around: 0,
             // Object::m_layer as set before the mover existed (a map object on a deck).
             layer: Self::object_layer(o),
             minor_radius: self.partition.as_ref().and_then(|p| p.entry(id)).map_or(
@@ -5321,6 +5346,11 @@ impl World {
         o.loco_set = set;
         if let Some(motion) = o.ai.as_mut().and_then(Ai::motion_mut) {
             motion.mover.adjusts_aircraft_destination = spec.locomotor.air.is_some();
+            motion.mover.wings = spec
+                .locomotor
+                .air
+                .as_ref()
+                .is_some_and(|a| a.wings.is_some());
             motion.set_close_enough_3d(spec.close_enough_3d);
             motion.set_locomotor(
                 spec.surfaces,

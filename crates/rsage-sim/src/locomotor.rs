@@ -133,10 +133,9 @@ pub struct Thrust {
     pub preferred_height: f32,
     pub preferred_height_damping: f32,
 }
-/// Airborne HOVER controller inputs: `moveTowardsPositionHover` (OTHER motion, zero
-/// minimum speed) and `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water
-/// surfaces and ultra-accurate/precise-Z landing modes are unported; pitch/roll is
-/// client presentation (`sway`).
+/// Airborne HOVER and WINGS controller inputs: `moveTowardsPositionOther` and
+/// `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water surfaces are unported;
+/// pitch/roll is client presentation (`sway`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Air {
@@ -145,8 +144,7 @@ pub struct Air {
     pub preferred_height: f32,
     pub preferred_height_damping: f32,
     pub speed_limit_z: f32,
-    /// WINGS appearance (jets): MinSpeed and CirclingRadius. Its flight is not
-    /// ported yet; only the taxiing set moves a jet.
+    /// WINGS appearance (jets): MinSpeed and CirclingRadius.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wings: Option<Wings>,
     /// ZAxisBehavior RELATIVE_TO_HIGHEST_LAYER (the drones): on the ground layer the

@@ -733,10 +733,37 @@ pub struct Mover {
     pub aircraft: bool,
     /// isAircraftThatAdjustsDestination: current HOVER or WINGS locomotor.
     pub adjusts_aircraft_destination: bool,
+    /// The current locomotor's appearance is WINGS (getAircraftPath clips the
+    /// destination off tall buildings).
+    #[serde(default)]
+    pub wings: bool,
+    /// AIUpdateInterface::getBuildingToNotPathAround (0 = INVALID_ID): a Chinook's
+    /// combat-drop target.
+    #[serde(default)]
+    pub not_path_around: u32,
     /// Object::getLayer: LAYER_GROUND or the bridge layer it stands on.
     pub layer: u8,
     /// GeometryInfo::getMinorRadius (objectInteractsWithBridgeLayer/End).
     pub minor_radius: f32,
+}
+
+/// computeNormalRadialOffset: the point `radius` from `center` along the normal of
+/// `from`→`to` on the center's side of it, at the center's height.
+fn normal_radial_offset(from: [f32; 3], to: [f32; 3], center: [f32; 3], radius: f32) -> [f32; 3] {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let (ox, oy) = (center[0] - from[0], center[1] - from[1]);
+    let cross = dx * oy - dy * ox;
+    let mut normal = if cross > 0.0 { [dy, -dx] } else { [-dy, dx] };
+    // Coord3D::normalize leaves a zero vector unchanged.
+    let length = (normal[0] * normal[0] + normal[1] * normal[1]).sqrt();
+    if length != 0.0 {
+        normal = [normal[0] / length, normal[1] / length];
+    }
+    [
+        center[0] + normal[0] * radius,
+        center[1] + normal[1] * radius,
+        center[2],
+    ]
 }
 
 /// Object queries the original pathfinder makes through TheGameLogic.
@@ -761,6 +788,15 @@ pub trait Units {
     }
     /// The object's position (doPathfind reads the repulsors' positions).
     fn position(&self, _id: u32) -> Option<[f32; 3]> {
+        None
+    }
+    /// A KINDOF_AIRCRAFT_PATH_AROUND object's position and bounding circle radius.
+    fn path_around(&self, _id: u32) -> Option<([f32; 3], f32)> {
+        None
+    }
+    /// `getClosestObject(pos, radius, FROM_BOUNDINGSPHERE_2D)` over
+    /// KINDOF_AIRCRAFT_PATH_AROUND objects.
+    fn closest_path_around(&self, _position: [f32; 3], _radius: f32) -> Option<u32> {
         None
     }
 }
@@ -1112,13 +1148,6 @@ impl Path {
             });
             path.set_next_optimized(tail, Some(tail + 1));
         }
-        path
-    }
-    /// Pathfinder::getAircraftPath without tall-building jogs (KINDOF_AIRCRAFT_PATH_AROUND
-    /// and WINGS clipping are unported): start at the destination's height, marked optimized.
-    pub fn aircraft(from: [f32; 3], destination: [f32; 3]) -> Self {
-        let mut path = Self::quick(from, destination);
-        path.optimized = true;
         path
     }
     /// Path::computeFlightDistToGoal: distance and goal for straight flying paths.
@@ -3500,6 +3529,143 @@ impl Pathfinder {
             y += yinc2;
         }
         out
+    }
+    /// Pathfinder::getAircraftPath: a straight path from the object (at the
+    /// destination's height) that jogs around KINDOF_AIRCRAFT_PATH_AROUND buildings
+    /// crossing it, up to 20 segment checks; a WINGS flyer's destination is first
+    /// moved off a tall building within 100 of it (`circleClipsTallBuilding`). The
+    /// mover's `not_path_around` building is ignored.
+    pub fn aircraft_path(
+        &mut self,
+        units: &dyn Units,
+        mover: &Mover,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Path {
+        let avoid = mover.not_path_around;
+        let mut destination = to;
+        if mover.wings {
+            const RADIUS: f32 = 100.0;
+            if let Some(tall) = units.closest_path_around(to, RADIUS)
+                && let Some((center, bounding)) = units.path_around(tall)
+            {
+                let radius = bounding + 2.0 * CELL_SIZE;
+                destination = normal_radial_offset(from, to, center, RADIUS + radius);
+                if let Some(other) = units.closest_path_around(destination, RADIUS)
+                    && other != tall
+                    && let Some((center, bounding)) = units.path_around(other)
+                {
+                    let radius = bounding + 2.0 * CELL_SIZE;
+                    destination = normal_radial_offset(from, destination, center, RADIUS + radius);
+                }
+            }
+        }
+        let mut path = Path::default();
+        path.prepend(destination, LAYER_GROUND);
+        path.prepend([from[0], from[1], to[2]], LAYER_GROUND);
+        let mut limit = 20;
+        let mut cur = 0;
+        while cur + 1 < path.nodes.len() {
+            if let Some(inserts) =
+                self.segment_intersects_tall_building(units, &mut path, cur, avoid)
+            {
+                for (k, pos) in inserts.into_iter().enumerate() {
+                    path.nodes.insert(
+                        cur + 1 + k,
+                        PathNode {
+                            pos,
+                            layer: LAYER_GROUND,
+                            can_optimize: false,
+                            next_optimized: None,
+                            next_optimized_dist: 0.0,
+                            next_optimized_dir: [0.0; 2],
+                        },
+                    );
+                }
+                // Continue from the middle jog point; its next is the last one.
+                cur += 2;
+            }
+            cur += 1;
+            limit -= 1;
+            if limit < 0 {
+                break;
+            }
+        }
+        for node in 0..path.nodes.len().saturating_sub(1) {
+            path.set_next_optimized(node, Some(node + 1));
+        }
+        path.optimized = true;
+        path
+    }
+    /// Pathfinder::segmentIntersectsTallBuilding: the three jog points around the
+    /// first KINDOF_AIRCRAFT_PATH_AROUND obstacle cell on the segment from node `cur`
+    /// to the next. A segment ending inside the building's radius (bounding circle
+    /// plus two cells, with 2% slack) first moves its end node to the radius and is
+    /// checked again; a start inside it is moved out for the jog computation only.
+    fn segment_intersects_tall_building(
+        &mut self,
+        units: &dyn Units,
+        path: &mut Path,
+        cur: usize,
+        ignore: u32,
+    ) -> Option<[[f32; 3]; 3]> {
+        let mut from = path.nodes[cur].pos;
+        let mut to = path.nodes[cur + 1].pos;
+        let mut building = None;
+        for _ in 0..2 {
+            let (s, _) = self.world_to_cell(from);
+            let (e, _) = self.world_to_cell(to);
+            let ret = self.iterate_cells_along_line(s, e, LAYER_GROUND, |pf, _, cell, _, _| {
+                if pf.cells[cell].kind != CELL_OBSTACLE || !pf.has_info(cell) {
+                    return 0;
+                }
+                let obstacle = pf.info(cell).obstacle;
+                if obstacle == ignore || units.path_around(obstacle).is_none() {
+                    return 0;
+                }
+                building = Some(obstacle);
+                1
+            });
+            let Some((center, bounding)) = building
+                .filter(|_| ret != 0)
+                .and_then(|b| units.path_around(b))
+            else {
+                continue;
+            };
+            let radius = bounding + 2.0 * CELL_SIZE;
+            let push_out = |p: [f32; 3]| -> Option<[f32; 3]> {
+                let mut delta = [p[0] - center[0], p[1] - center[1]];
+                let length = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
+                if length > radius * 0.98 {
+                    return None;
+                }
+                if length < 0.1 {
+                    delta[0] = 1.0;
+                }
+                let length = (delta[0] * delta[0] + delta[1] * delta[1]).sqrt();
+                if length != 0.0 {
+                    delta = [delta[0] / length, delta[1] / length];
+                }
+                Some([
+                    center[0] + delta[0] * radius,
+                    center[1] + delta[1] * radius,
+                    p[2],
+                ])
+            };
+            if let Some(moved) = push_out(to) {
+                to = moved;
+                path.nodes[cur + 1].pos = to;
+                continue;
+            }
+            if let Some(moved) = push_out(from) {
+                from = moved;
+            }
+            let second = normal_radial_offset(from, to, center, radius);
+            let first = normal_radial_offset(from, second, center, radius);
+            let third = normal_radial_offset(second, to, center, radius);
+            return Some([first, second, third]);
+        }
+        None
     }
     fn iterate_cells_along_line(
         &mut self,

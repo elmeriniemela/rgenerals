@@ -756,6 +756,8 @@ impl<W: World> Bound<'_, '_, W> {
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };
+        // ChinookAIUpdate::getBuildingToNotPathAround: the drop target in both states.
+        m.mover.not_path_around = self.ai.goal_object.unwrap_or(0);
         let st = self.ai.chinook.as_mut().unwrap();
         if state == MOVE_TO_COMBAT_DROP {
             self.effects.ultra_accurate = Some(true);
@@ -893,6 +895,9 @@ impl<W: World> Bound<'_, '_, W> {
         }
     }
     pub(super) fn chinook_drop_exit(&mut self, state: u32) {
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.mover.not_path_around = 0;
+        }
         let st = self.ai.chinook.as_mut().unwrap();
         if state == MOVE_TO_COMBAT_DROP {
             self.effects.preferred_height = Some(st.old_height);

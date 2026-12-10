@@ -582,8 +582,14 @@ impl Motion {
             }
         }
         self.destroy_path();
-        self.path = Some(if self.mover.airborne {
-            Path::aircraft(ctx.position, destination)
+        // KINDOF_AIRCRAFT that is not a projectile: getAircraftPath.
+        self.path = Some(if self.mover.airborne && self.mover.aircraft {
+            ctx.finder
+                .aircraft_path(ctx.units, &self.mover, ctx.position, destination)
+        } else if self.mover.airborne {
+            let mut path = Path::quick(ctx.position, destination);
+            path.optimized = true;
+            path
         } else {
             Path::quick(ctx.position, destination)
         });

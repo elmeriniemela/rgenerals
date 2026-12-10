@@ -52,6 +52,8 @@ fn aircraft_destinations_reserve_separately_from_ground_units() {
         airborne: false,
         aircraft: false,
         adjusts_aircraft_destination: false,
+        wings: false,
+        not_path_around: 0,
         layer: rsage_sim::route::LAYER_GROUND,
         minor_radius: 7.0,
     };
@@ -118,6 +120,8 @@ fn bridge_layer_carries_a_path_over_a_trench() {
         airborne: false,
         aircraft: false,
         adjusts_aircraft_destination: false,
+        wings: false,
+        not_path_around: 0,
         layer: LAYER_GROUND,
         minor_radius: 7.0,
     };
@@ -210,6 +214,8 @@ fn stuck_mover_patches_around_a_parked_ally_onto_its_old_path() {
         airborne: false,
         aircraft: false,
         adjusts_aircraft_destination: false,
+        wings: false,
+        not_path_around: 0,
         layer: LAYER_GROUND,
         minor_radius: 7.0,
     };

@@ -102,6 +102,8 @@ pub fn infantry() -> Mover {
         airborne: false,
         aircraft: false,
         adjusts_aircraft_destination: false,
+        wings: false,
+        not_path_around: 0,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
         downhill_only: false,
         layer: rsage_sim::route::LAYER_GROUND,
