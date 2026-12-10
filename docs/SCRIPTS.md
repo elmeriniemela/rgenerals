@@ -1182,8 +1182,8 @@ The stock maps' other script calls:
   - SOUND_AMBIENT_PAUSE and RESUME do nothing, as MilesAudioManager's
     `pauseAmbient` is empty. DEBUG_MESSAGE_BOX and DEBUG_STRING do nothing
     without the script debugger.
-  - SHOW_WEATHER is kept but has no effect, because the viewer draws no falling
-    snow (`SnowManager`).
+  - SHOW_WEATHER hides or shows the map's falling weather (`SnowManager::setVisible`,
+    [VIEWER](VIEWER.md#weather)).
 - **CAMEO_FLASH** gives the command button half-second flashes, made even. Every
   tenth client frame a shown button steps its count and toggles the Cameo_push
   overlay (`ControlBar::update`).

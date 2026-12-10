@@ -34,6 +34,7 @@ mod scorch;
 mod script_camera;
 mod shadow;
 mod shell;
+mod snow;
 mod sounds;
 mod sway;
 mod terrain;
@@ -2121,6 +2122,20 @@ impl ApplicationHandler for App<'_> {
                                 &mut batches,
                             );
                         }
+                    }
+                    // W3DParticleSystemManager::doParticles draws the weather after the
+                    // particle systems, unless SHOW_WEATHER hid it.
+                    if let Some(p) = &self.player.particles
+                        && (self.player.world.core().script_engine())
+                            .and_then(|e| e.presentation.weather)
+                            .unwrap_or(true)
+                    {
+                        p.lib.snow.geometry(
+                            self.player.world.tick(),
+                            &self.terrain.camera,
+                            &mut vertices,
+                            &mut batches,
+                        );
                     }
                     // m_useHeatEffects: the heat smudges after everything else.
                     if self.display_settings.heat_effects

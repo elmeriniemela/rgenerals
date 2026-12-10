@@ -1135,3 +1135,21 @@ bone-distributed FX using the last client pose when the garrison clears.
 full stock charge/fire cycle, sampled attachment locations, beam geometry and
 scorching through teardown on Tournament Desert. Existing stock-data gameplay tests
 cover the corresponding authoritative cannon, flashbang and aircraft lifecycles.
+
+## Weather
+
+`W3DSnowManager` draws a map's falling snow or rain. Weather.ini's `Weather` block
+leaves it off; the map.ini override turns it on for twelve stock maps, including
+md_usa03, md_chi05, gc_chinaboss (snow) and Winding River and gc_lasergeneral (rain).
+An emitter grid of `1 / SnowBoxDensity` spacing spans a SnowBoxDimensions box around the
+camera. Each emitter's flake falls SnowVelocity a second from a ceiling half a box above
+the camera, starting from a 64x64 table of random heights. Its height wraps within the
+box, and it sways by SnowAmplitude sines of its height. Time advances 33 ms each logic
+frame, so the weather holds while the game is paused. The flakes draw after the
+particle systems as alpha-blended camera-facing squares in SnowTexture. Point sprites
+are SnowPointSize times the view's pixel height over their distance, clamped to
+SnowMinPointSize..SnowMaxPointSize pixels; with SnowPointSprites off they are
+SnowQuadSize quads swayed in view space. The original culls emitter sub-boxes against
+the frustum and the terrain's visible box; the viewer culls each flake. Evidence:
+source-derived `snow::tests::flakes_fall_from_the_ceiling_and_wrap_in_the_box` and
+local integration `snow::tests::stock_map_ini_turns_on_the_weather`.

@@ -601,6 +601,8 @@ pub struct Library {
     /// IRBrightParticleSysName, IRBeaconParticleSysName and IRGridParticleSysName,
     /// and the default model's pristine IRParticleSysBone.
     pub detectors: Vec<Option<([String; 4], [f32; 3])>>,
+    /// The map's weather (`TheSnowManager`).
+    pub snow: crate::snow::Snow,
     max_particles: usize,
 }
 impl Library {
@@ -623,6 +625,7 @@ impl Library {
             lib.templates.insert(block.name().to_owned(), Arc::new(t));
         }
         lib.shake = traces::ShakeData::parse(catalog);
+        lib.snow = crate::snow::Snow::new(crate::snow::Weather::parse(catalog));
         lib.special = special::Library::load(catalog, templates, vfs);
         lib.hits = hits::Library::load(catalog, templates);
         for block in catalog.of_kind("FXList") {
@@ -1105,6 +1108,7 @@ impl Library {
                     .flatten()
                     .map(|d| d.texture.clone()),
             )
+            .chain(self.snow.texture())
             .filter(|t| !t.is_empty())
             .collect();
         names.sort();
