@@ -159,7 +159,10 @@ power modules with that RequiredScience runs `onSpecialPowerCreation` and is the
 at once (`setReadyFrame`). `grantScience` (scripts, `GrantScienceUpgrade`) adds only an
 IsGrantable science. The skirmish AI spends points on a random AISideInfo SkillSet
 (`doUpgradesAndSkills`) and fires its powers at the richest enemy spot
-(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Skill points
+(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). A Sneak Attack
+there moves to the first legal site for its ReferenceObject in rings around that spot
+(`calcClosestConstructionZoneLocation`); a spot that is already clear counts as a failure
+there, so it holds fire (`abilities::script_sneak_attack_finds_room_beside_the_enemy_base`). Skill points
 gained scale by the script's PLAYER_AFFECT_RECEIVING_EXPERIENCE modifier
 (`Player::setSkillPointsModifier`, rounded up).
 

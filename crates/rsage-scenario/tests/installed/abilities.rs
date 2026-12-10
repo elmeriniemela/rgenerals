@@ -1165,3 +1165,41 @@ fn planted_charges_ping_their_countdown() {
         "{pings:?}"
     );
 }
+
+/// SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST with the Sneak Attack, as the Hard GLA AI's
+/// "GLA Sneak Attack Fire" script: the most valuable spot is the enemy Command Center,
+/// where the tunnel cannot stand, so Player::calcClosestConstructionZoneLocation walks
+/// rings around it for a legal site for the power's ReferenceObject
+/// (GLASneakAttackTunnelNetwork) and the start structure appears there.
+#[test]
+fn script_sneak_attack_finds_room_beside_the_enemy_base() {
+    let script = json!({
+        "name": "Sneak", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 2,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "fire_special_power_at_most_cost", "player": "<This Player>", "power": "SuperweaponSneakAttack"}],
+        "false_actions": [],
+    });
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionGLA", "start": 1, "ai": true},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote, script], "groups": []}],
+        "messages": [
+            [40, 1, {"type": "purchase_science", "science": "SCIENCE_SneakAttack"}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 145, "see": "The enemy Command Center is the most valuable spot", "unit": "AmericaCommandCenter", "near": [1011, 2103], "within": 1},
+            {"tick": 200, "object": 148, "see": "so the tunnel starts at the nearest legal site beside it", "unit": "GLASneakAttackTunnelNetworkStart", "near": [1091, 2183], "within": 1},
+        ],
+    }));
+}

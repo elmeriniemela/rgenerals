@@ -74,6 +74,10 @@ pub enum Kind {
         /// pathfind cell within 500 (Paradrop, Rebel Ambush).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         adjust_to_passable: bool,
+        /// ReferenceObject: the structure a scripted Sneak Attack must find room for
+        /// (`getReferenceThingTemplate`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reference: Option<String>,
     },
     /// `SpyVisionSpecialPower`: BaseDuration, BonusDurationPerCaptured and MaxDuration
     /// in frames.

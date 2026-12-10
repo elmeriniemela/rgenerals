@@ -143,7 +143,7 @@ pub struct System {
     pub rules: Rules,
     pub players: Vec<Player>,
     /// Per template: PlacementViewAngle.
-    angles: Arc<[f32]>,
+    pub(super) angles: Arc<[f32]>,
 }
 
 fn normalize(v: [f32; 2]) -> [f32; 2] {
@@ -1375,7 +1375,7 @@ impl World {
         ai.warehouse = Some(best);
     }
     /// isLocationLegalToBuild(NO_OBJECT_OVERLAP) without a builder.
-    fn ai_object_overlap(&self, template: usize, p: [f32; 3], angle: f32) -> bool {
+    pub(super) fn ai_object_overlap(&self, template: usize, p: [f32; 3], angle: f32) -> bool {
         let spec = &self.construction.as_ref().unwrap().specs[template];
         self.objects().any(|o| {
             let t = &self.templates[o.template];

@@ -344,8 +344,83 @@ impl World {
             let Some(at) = self.compute_superweapon_target(enemy, radius) else {
                 return;
             };
+            // A Sneak Attack must find room for its ReferenceObject
+            // (Player::calcClosestConstructionZoneLocation); failing that it holds fire.
+            let mut at = at;
+            if template.kind == "SPECIAL_SNEAK_ATTACK"
+                && let Some(reference) = self.power_reference(id, power)
+            {
+                match self.closest_construction_zone(player, &reference, at) {
+                    Some(q) => at = q,
+                    None => continue,
+                }
+            }
             self.do_special_power(id, power, Target::At(at, 0.0), false);
         }
+    }
+    /// OCLSpecialPower's ReferenceObject for `power` on `id`.
+    fn power_reference(&self, id: u32, power: &str) -> Option<String> {
+        let o = self.object(id)?;
+        let slot = o.special_powers.iter().position(|t| t.power == power)?;
+        match self.retained.special_power_specs[o.template]
+            .kinds
+            .get(slot)?
+        {
+            Kind::Ocl { reference, .. } => reference.clone(),
+            _ => None,
+        }
+    }
+    /// `AIPlayer::calcClosestConstructionZoneLocation`. Quirks kept: a spot whose first,
+    /// overlap-only test passes is a failure (`valid` stays false), and each edge's
+    /// second test does not stop its loop, so it only counts on the loop's last step.
+    fn closest_construction_zone(
+        &self,
+        player: u32,
+        reference: &str,
+        at: [f32; 3],
+    ) -> Option<[f32; 3]> {
+        let template = self.template_index(reference)?;
+        let angle = self.skirmish.as_ref()?.angles[template];
+        if !self.ai_object_overlap(template, at, angle) {
+            return None;
+        }
+        let legal = |x: f32, y: f32| {
+            self.legal_build(player, None, template, [x, y, at[2]], angle)
+                .is_ok()
+        };
+        let cell = crate::pathfinding::CELL_SIZE;
+        let mut ring = 0.0;
+        while ring < 2.0 * 20.0 * cell {
+            let offset = ring / 2.0;
+            let mut found = None;
+            let y = at[1] - offset;
+            let mut x = at[0] - offset;
+            while x <= at[0] + offset {
+                if legal(x, y) {
+                    found = Some([x, y]);
+                    break;
+                }
+                found = legal(x, y + ring).then_some([x, y + ring]);
+                x += cell;
+            }
+            if found.is_none() {
+                let x = at[0] - offset;
+                let mut y = at[1] - offset;
+                while y <= at[1] + offset {
+                    if legal(x, y) {
+                        found = Some([x, y]);
+                        break;
+                    }
+                    found = legal(x + ring, y).then_some([x + ring, y]);
+                    y += cell;
+                }
+            }
+            if let Some([x, y]) = found {
+                return Some([x, y, at[2]]);
+            }
+            ring += 2.0 * cell;
+        }
+        None
     }
     /// `AIPlayer::computeSuperweaponTarget`: a grid of up to 10x10 over the enemy's
     /// structures (else the map), scanned from a random corner.
@@ -542,6 +617,7 @@ impl World {
                 upgrades,
                 location,
                 adjust_to_passable,
+                ..
             }) => {
                 let adjust = *adjust_to_passable;
                 let list = upgrades

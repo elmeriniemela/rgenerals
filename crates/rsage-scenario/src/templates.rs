@@ -976,6 +976,7 @@ impl Store {
                             "OCLAdjustPositionToPassable",
                             false,
                         ),
+                        reference: crate::ocl::text_field(fields, "ReferenceObject"),
                     }
                 }
                 "CleanupAreaPower" => rsage_sim::special_power::Kind::CleanupArea {
