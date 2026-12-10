@@ -77,6 +77,12 @@ pub struct PlayerRank {
     /// `m_skillPointsModifier` (PLAYER_AFFECT_RECEIVING_EXPERIENCE; None is 1).
     #[serde(default)]
     pub skill_modifier: Option<f32>,
+    /// The PlayerTemplate's IntrinsicSciences and IntrinsicSciencePurchasePoints,
+    /// which `resetRank` restores.
+    #[serde(default)]
+    pub intrinsic: Vec<String>,
+    #[serde(default)]
+    pub intrinsic_points: i32,
 }
 impl PlayerRank {
     /// `resetRank`: rank one with its grants and the template's intrinsic sciences.
@@ -93,6 +99,8 @@ impl PlayerRank {
             disabled: BTreeSet::new(),
             hidden: BTreeSet::new(),
             skill_modifier: None,
+            intrinsic: intrinsic.to_vec(),
+            intrinsic_points,
         }
     }
     pub fn has(&self, science: &str) -> bool {
@@ -116,17 +124,22 @@ impl PlayerRank {
             self.set_level(rules, self.level + 1);
         }
     }
-    /// `setRankLevel` clamped to the ranks and RankLevelLimit. False: a lower rank,
-    /// whose `resetRank` is not ported.
-    pub fn set_rank_level(&mut self, rules: &Rules, level: i32, limit: i32) -> bool {
+    /// `setRankLevel` clamped to the ranks and RankLevelLimit. A lower rank first
+    /// loses everything (`resetRank`: rank one, its points and the intrinsic and
+    /// rank-one sciences; the disabled and hidden sciences and the experience
+    /// modifier stay), then climbs to the new rank.
+    pub fn set_rank_level(&mut self, rules: &Rules, level: i32, limit: i32) {
         let level = level.clamp(1, rules.ranks.len() as i32).min(limit);
         if level < self.level {
-            return false;
+            let mut reset = Self::new(rules, &self.intrinsic, self.intrinsic_points);
+            reset.disabled = std::mem::take(&mut self.disabled);
+            reset.hidden = std::mem::take(&mut self.hidden);
+            reset.skill_modifier = self.skill_modifier;
+            *self = reset;
         }
         if level > self.level {
             self.set_level(rules, level);
         }
-        true
     }
     /// `setRankLevel` upward.
     fn set_level(&mut self, rules: &Rules, level: i32) {
@@ -269,7 +282,12 @@ mod tests {
             (q.level, q.skill_points),
             (1, rules.rank(1).unwrap().needed)
         );
-        assert!(q.set_rank_level(&rules, 3, 1) && q.level == 1);
+        q.set_rank_level(&rules, 3, 1);
+        assert_eq!(q.level, 1);
+        // Lowering the rank loses the purchases and points, then climbs again.
+        p.set_rank_level(&rules, 2, 1000);
+        assert_eq!((p.level, p.purchase_points), (2, 2));
+        assert!(p.has("Faction") && p.has("Rank1") && !p.has("Tank") && !p.has("Better"));
         // PLAYER_AFFECT_RECEIVING_EXPERIENCE: the points scale, rounded up; 0 stops them.
         let mut r = PlayerRank::new(&rules, &["Faction".into()], 0);
         r.skill_modifier = Some(0.5);

@@ -1864,9 +1864,7 @@ impl World {
                     {
                         let before = rank.sciences.clone();
                         let level = rank.level + *delta;
-                        if !rank.set_rank_level(&rules, level, self.rank_level_limit) {
-                            self.script_boundary(engine, "action", "PLAYER_ADD_RANKLEVEL lowering");
-                        }
+                        rank.set_rank_level(&rules, level, self.rank_level_limit);
                         self.rank_sciences_added(p, &before);
                     }
                 }
@@ -2305,9 +2303,7 @@ impl World {
                         && let Some(rank) = self.ranks.get_mut(&p)
                     {
                         let before = rank.sciences.clone();
-                        if !rank.set_rank_level(&rules, *level, self.rank_level_limit) {
-                            self.script_boundary(engine, "action", "PLAYER_SET_RANKLEVEL lowering");
-                        }
+                        rank.set_rank_level(&rules, *level, self.rank_level_limit);
                         self.rank_sciences_added(p, &before);
                     }
                 }

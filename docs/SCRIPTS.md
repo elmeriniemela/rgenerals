@@ -147,7 +147,7 @@ NAMED_OWNED_BY_PLAYER and TEAM_OWNED_BY_PLAYER (the controlling player),
 the object status conditions (see the mission calls below) and PLAYER_BUILT_UPGRADE (consumes the
 production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
-PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (raising only; lowering, `resetRank`, is a boundary), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
+PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (lowering first resets the rank, `resetRank`: the player keeps only the intrinsic and rank-one sciences and points), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
 AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds, AI_PLAYER_BUILD_UPGRADE,
 AI_PLAYER_BUILD_TYPE_NEAREST_TEAM (buildSpecificBuildingNearestTeam: only an illegal
 first spot is searched around, so a legal one builds nothing, as written),
@@ -1063,7 +1063,7 @@ The stock maps' other script calls:
   every object of one player to another's default team, then all of its money.
   Beacons are skipped in the original; no offline object is one.
 - **SET_TRAIN_HELD** holds a RailroadBehavior train at its station.
-- **PLAYER_ADD_RANKLEVEL** raises the rank like PLAYER_SET_RANKLEVEL.
+- **PLAYER_ADD_RANKLEVEL** changes the rank by its delta like PLAYER_SET_RANKLEVEL.
 - **Stopping distance**: NAMED_SET_STOPPING_DISTANCE and SET_STOPPING_DISTANCE set
   the current locomotor's close-enough distance when it is at least 0.5. The team
   version stops at the first member without an AI or locomotor.
