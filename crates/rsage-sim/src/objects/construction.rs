@@ -922,6 +922,24 @@ impl World {
             self.objects[i].as_mut().unwrap().conditions.constructing = false;
         }
     }
+    /// Object::onDisabledEdge: a dozer becoming disabled (EMP, subdual, a sniped
+    /// driver, a hack) says goodbye to its current task so someone else can do it.
+    /// Checked from its AI update, which a disabled object skips but retries every frame.
+    pub(super) fn dozer_disabled_edge(&mut self, index: usize) {
+        let now = self.tick;
+        let o = self.objects[index].as_mut().unwrap();
+        let id = o.actor.id;
+        let disabled = o.disabled(now);
+        let was = std::mem::replace(&mut o.dozer_disabled, disabled);
+        let current = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.tasks.get(&id))
+            .is_some_and(|t| t.stage != Stage::Idle);
+        if disabled && !was && current {
+            self.cancel_build_task(id);
+        }
+    }
     /// DozerAIUpdate::update and its action state: the mine-clearing weapon set
     /// while there is no task, none while a task's action goes on, back again once
     /// it completes.
@@ -932,6 +950,7 @@ impl World {
                 .as_ref()
                 .and_then(|c| c.report.tasks.get(&id).map(|t| t.stage))
         };
+        self.dozer_disabled_edge(index);
         if task(self).is_none() {
             self.set_mine_clearing_detail(index, true);
             return;
@@ -1107,8 +1126,10 @@ impl World {
             // site (an ally's resumed one, or a site that changed sides) back to the
             // primary idle state. The task stays pending, so the dozer returns to the
             // dock and fails again, and stays the site's builder.
+            // A sniped (unmanned) dozer fails its action the same way.
             Stage::Action
-                if goal.actor.player != self.objects[index].as_ref().unwrap().actor.player =>
+                if goal.actor.player != self.objects[index].as_ref().unwrap().actor.player
+                    || self.objects[index].as_ref().unwrap().unmanned =>
             {
                 task.stage = Stage::Idle;
             }

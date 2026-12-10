@@ -56,7 +56,10 @@ require an extra contribution: the stock first plant takes 601 contributions for
 its 600-frame calculated duration. Completion sets percent to the original `-1`,
 clears construction flags, adds power/build/spend accounting, refreshes the path
 footprint and orders the dozer to leave. Player move/stop interrupts an active task;
-the original site's active-construction flag remains set on interruption.
+the original site's active-construction flag remains set on interruption. A dozer
+becoming disabled (EMP, subdual, a sniped driver, a hack) cancels its current task
+(`Object::onDisabledEdge`), checked from its skipped AI update, and an unmanned dozer
+fails its action (`base::a_disabled_dozer_abandons_its_construction`).
 
 The USA base-expansion test (`base::base_expansion`) builds a barracks, a supply center and a war
 factory in sequence; the factory prerequisite and the refused site beside a supply pile are

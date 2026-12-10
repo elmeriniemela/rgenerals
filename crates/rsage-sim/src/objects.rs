@@ -1842,6 +1842,9 @@ pub struct Object {
     /// `!AIUpdateInterface::m_isRecruitable` (the "AI Recruitable" panel flag).
     #[serde(default)]
     pub unrecruitable: bool,
+    /// The dozer's disabledness at its last update, for `Object::onDisabledEdge`.
+    #[serde(default)]
+    dozer_disabled: bool,
     /// The last recorded damage's `m_sourceTemplate`.
     #[serde(default)]
     last_damage_template: Option<usize>,
@@ -4341,6 +4344,7 @@ impl World {
             custom_color: None,
             script_unstealthed: false,
             unrecruitable: false,
+            dozer_disabled: false,
             last_damage_type: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
@@ -7925,6 +7929,15 @@ impl World {
                     .get(&reference.object)
                     .is_some_and(|(h, _)| *h == handle);
                 if !physics && !matches!(o.modules[slot], ModuleData::SlowDeath { .. }) {
+                    if matches!(
+                        o.modules[slot],
+                        ModuleData::AiUpdate {
+                            dozer_bored_frames: Some(_),
+                            ..
+                        }
+                    ) {
+                        self.dozer_disabled_edge(index);
+                    }
                     self.scheduler.finish_update(self.tick, SLEEP_NONE as i32);
                     continue;
                 }

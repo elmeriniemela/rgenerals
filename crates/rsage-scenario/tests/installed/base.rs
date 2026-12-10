@@ -1108,3 +1108,29 @@ fn an_allied_dozer_cannot_build_an_allys_site() {
         ]
     }));
 }
+
+/// Object::onDisabledEdge cancels a dozer's current task when it becomes disabled: an
+/// ECM Tank subdues a dozer building a power plant, and once the dozer recovers the
+/// plant stays half built until it is ordered back.
+#[test]
+fn a_disabled_dozer_abandons_its_construction() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, 1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]],
+            [2, 2, "ChinaTankECM", [350.0, 800.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [500.0, 500.0, 0.0], "angle": 0.0}],
+            [300, 2, {"type": "do_attack_object", "target": 1}],
+            [500, 2, {"type": "do_move_to", "position": [350.0, 1000.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 400, "object": 3, "see": "The dozer builds the plant", "construction": 45.66672},
+            {"tick": 1000, "object": 1, "see": "The subdued dozer recovered", "state": "AI_IDLE", "near": [454.0, 495.0], "within": 1},
+            {"tick": 1000, "object": 3, "see": "but dropped the plant half built", "construction": 49.83342},
+        ],
+    }));
+}

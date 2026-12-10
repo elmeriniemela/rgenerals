@@ -140,8 +140,8 @@ two-node path when the line is passable. Auto-acquired human Rangers fail the
 original non-contact chase gate when targets leave range. Outside AI_GUARD_RETALIATE,
 a computer player's unit that is not hunting fails the approach to an airborne
 aircraft instead (`combat::computer_infantry_does_not_chase_aircraft`), and an object
-that is not mobile (a held rider) fails it in `computePath`. Deploy exceptions and
-`findClosestPath` remain unsupported.
+that is not mobile (a held rider) fails it in `computePath`. An assault transport's
+deployed riders may chase (`isAllowedToChase`). `findClosestPath` remains unsupported.
 
 Contact weapons (`isContactWeapon`: undersized range under one cell, such as
 Colonel Burton's knife) follow the original approach: the attacker ignores its
