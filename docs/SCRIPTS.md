@@ -154,7 +154,8 @@ team member partly clear to the other player), SKIRMISH_PLAYER_HAS_PREREQUISITE_
 (Player::canBuild for any type), SKIRMISH_SUPPLIES_VALUE_WITHIN_DISTANCE (the richest
 neutral, on-map warehouse within the area radius plus the distance) and
 SUPPLY_SOURCE_ATTACKED (AIPlayer::isSupplySourceAttacked; false without an AI). The midway
-special power conditions and MISSION_ATTEMPTS are always false, as nothing notifies a
+special power conditions, MISSION_ATTEMPTS, the defunct PLAYER_SELECTED_GENERAL pair and the
+caseless UNIT/TEAM_COMPLETED_SEQUENTIAL_EXECUTION are always false, as nothing notifies a
 midway power and evaluateMissionAttempts returns false; HAS_FINISHED_VIDEO is client side and
 not ported. Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,

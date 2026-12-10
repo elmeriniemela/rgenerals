@@ -365,6 +365,11 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
         }
         // evaluatePlayerDestroyedNOrMoreBuildings is unimplemented: always false.
         "PLAYER_DESTROYED_N_BUILDINGS_PLAYER" | "ENEMY_SIGHTED" => Condition::False,
+        // Defunct (DEBUG_CRASH, false) or without a case (the default: false).
+        "DEFUNCT_PLAYER_SELECTED_GENERAL"
+        | "DEFUNCT_PLAYER_SELECTED_GENERAL_FROM_NAMED"
+        | "UNIT_COMPLETED_SEQUENTIAL_EXECUTION"
+        | "TEAM_COMPLETED_SEQUENTIAL_EXECUTION" => Condition::False,
         "PLAYER_BUILT_UPGRADE" | "PLAYER_BUILT_UPGRADE_FROM_NAMED" => {
             Condition::PlayerBuiltUpgrade {
                 player: s(0),
