@@ -1996,7 +1996,10 @@ impl World {
                 let Some(o) = self.object(member) else {
                     continue;
                 };
-                if o.template == transport_template || self.contained_by(member).is_some() {
+                // isEquivalentTo: another chassis of the transport is a transport too.
+                if self.equivalent(o.template, transport_template)
+                    || self.contained_by(member).is_some()
+                {
                     continue;
                 }
                 let mut pos = origin;
@@ -2044,7 +2047,7 @@ impl World {
             if o.ai.is_none() {
                 continue;
             }
-            let ours = o.template == transport_template;
+            let ours = self.equivalent(o.template, transport_template);
             let held = o.held;
             if ours && delivery.is_some() {
                 // The first transport's module delivers each time: the extra
