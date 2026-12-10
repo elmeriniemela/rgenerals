@@ -2168,6 +2168,9 @@ impl Store {
                     behavior_z.as_str(),
                     "SURFACE_RELATIVE_HEIGHT" | "RELATIVE_TO_HIGHEST_LAYER"
                 );
+        // WaterWaveLocomotor: AIR-only OTHER at an ABSOLUTE_HEIGHT, moved as HOVER.
+        let other_air = air_surfaces && appearance == "OTHER" && behavior_z == "ABSOLUTE_HEIGHT";
+        let hover = hover || other_air;
         // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
         let thrust = air_surfaces
             && appearance == "THRUST"
@@ -2277,6 +2280,8 @@ impl Store {
                         })
                         .transpose()?,
                     highest_layer: behavior_z == "RELATIVE_TO_HIGHEST_LAYER",
+                    absolute: other_air,
+                    other: other_air,
                 })
             } else {
                 None

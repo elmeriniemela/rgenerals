@@ -2312,10 +2312,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ]
                 .map(|field| int(fields, field, 100)),
             },
-            "DamDie" => ModuleData::UnportedDie {
+            "DamDie" => ModuleData::DamDie {
                 tag,
-                name: m.module.name.clone(),
                 mux: die_mux(fields)?,
+            },
+            "WaveGuideUpdate" => ModuleData::WaveGuide {
+                tag,
+                data: rsage_sim::objects::wave_guide::Data {
+                    delay: real(fields, "WaveDelay", 0.0),
+                    y_size: real(fields, "YSize", 0.0),
+                    spacing: real(fields, "LinearWaveSpacing", 0.0),
+                    bend: real(fields, "WaveBendMagnitude", 0.0),
+                    preferred_height: real(fields, "PreferredHeight", 0.0),
+                    damage_radius: real(fields, "DamageRadius", 0.0),
+                    damage_amount: real(fields, "DamageAmount", 0.0),
+                    topple_force: real(fields, "ToppleForce", 0.0),
+                    splash_frequency: int(fields, "RandomSplashSoundFrequency", 0),
+                    splash_sound: field_text(fields, "RandomSplashSound").unwrap_or_default(),
+                },
             },
             "TransportContain"
             | "GarrisonContain"

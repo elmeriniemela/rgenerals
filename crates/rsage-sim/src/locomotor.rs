@@ -151,6 +151,14 @@ pub struct Air {
     /// preferred height is over the highest layer below, such as a bridge deck.
     #[serde(default)]
     pub highest_layer: bool,
+    /// ZAxisBehavior ABSOLUTE_HEIGHT (the dam flood's WaterWaveLocomotor): the
+    /// preferred height is over zero, not the surface.
+    #[serde(default)]
+    pub absolute: bool,
+    /// Appearance OTHER (WaterWaveLocomotor): moves as HOVER (`moveTowardsPositionOther`)
+    /// but holds position with maintainCurrentPositionOther's 2D velocity scrub.
+    #[serde(default)]
+    pub other: bool,
 }
 /// LocomotorTemplate's pitch/roll presentation fields (angles in radians). Only the
 /// client reads them; the simulation never does.
@@ -1303,6 +1311,8 @@ impl Locomotor {
         }
         let mut preferred = if self.precise_z {
             goal[2]
+        } else if air.absolute {
+            air.preferred_height
         } else {
             air.preferred_height + surface
         };
@@ -1812,7 +1822,12 @@ impl Locomotor {
             self.handle_behavior_z(now, position, angle, physics, surface, damaged, maintain);
             return angle;
         }
-        if physics.motive(now) {
+        if self.definition.air.as_ref().is_some_and(|a| a.other) {
+            // maintainCurrentPositionOther: stop.
+            if physics.motive(now) {
+                physics.scrub_velocity_2d(0.0);
+            }
+        } else if physics.motive(now) {
             let actual_speed = physics.forward_speed_2d([
                 rsage_compat::numeric::cos(angle),
                 rsage_compat::numeric::sin(angle),

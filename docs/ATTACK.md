@@ -1020,7 +1020,7 @@ Storm's missile does the harm), a zero AttackRange (`DummyWeapon`) and ANTI_GROU
 ranges up to the stock 1,000,000 sentinels. A set outside the ported subset loads without
 weapons, records a `weapon set:` boundary when an object selects it, and appears in
 `rsage sim factory --json`'s `definition_failures` (the same for `armor set:`); the stock
-report lists only the WaveGuide's WaterWaveLocomotor (the unplaced dam flood). Weapons without a projectile
+report lists none. Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary

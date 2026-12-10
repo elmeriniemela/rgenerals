@@ -179,6 +179,10 @@ impl World {
         if o.conditions.attacking {
             flags.push("ATTACKING");
         }
+        // WaveGuideUpdate::doDamage's MODELCONDITION_FLOODED on a wet victim.
+        if o.wet {
+            flags.push("FLOODED");
+        }
         flags.extend(Self::continuous_fire_flag(o));
         flags.extend(super::deploy::flag(o.deploy.0));
         // SlavedUpdate's repair arm.

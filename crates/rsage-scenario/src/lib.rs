@@ -1473,7 +1473,7 @@ fn world_gaps(
                 // Every object's defection helper acts only on script defection
                 // (campaign, milestone 8).
                 ModuleData::Stub { name, .. } if name == "ObjectDefectionHelper" => {}
-                ModuleData::Stub { name, .. } | ModuleData::UnportedDie { name, .. } => {
+                ModuleData::Stub { name, .. } => {
                     why.insert(name.clone());
                 }
                 ModuleData::Upgrade {
@@ -1688,7 +1688,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     }
                     rsage_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
                 },
-                ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
+                ModuleData::DamDie { .. } => ("DamDie", true),
+                ModuleData::WaveGuide { .. } => ("WaveGuideUpdate", true),
                 ModuleData::ClientOnly { name, .. } => (name.as_str(), true),
                 ModuleData::FxListDie { .. } => ("FXListDie", true),
                 ModuleData::EjectPilot { .. } => ("EjectPilotDie", true),

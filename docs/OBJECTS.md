@@ -519,8 +519,16 @@ drawable's shadows. `ReorientToppledRubble` (statues and walls) stands the dead 
 upright again at its fallen top (`presentation::tests::stock_toppled_palm_draws_its_tilt`).
 `ToppleLeftOrRightOnly` (campaign fences) topples only to whichever side of the
 object's facing is closer, and leaves the pathfinder at once, before it moves.
-Evidence: `combat::a_tank_topples_a_tree`. Not ported: `WaveGuideUpdate`'s flood (only the unplaced civilian
-dam's DamDie creates it). Neutron blasts topple trees ([AIRCRAFT](AIRCRAFT.md)); avalanches
+Evidence: `combat::a_tank_topples_a_tree`. The dam flood: `DamDie` clears DISABLED_DEFAULT on every
+WAVEGUIDE, which `WaveGuideUpdate` sets on its own first update. After WaveDelay the wave
+follows the `WaveGuide1` waypoint path (a branch or a lone point destroys it) and is destroyed
+within ten pathfind cells of its end. Each frame its parabolic front of shape points floods
+everything within DamageRadius below PreferredHeight (bridges at any height; bridge towers and
+waveguides never) on the side its quirky dot product selects: once per victim it marks FLOODED,
+topples it without bounce or FX and deals DamageAmount of WATER damage. A random splash sound
+rolls every half second (`wave_guide::tests`, synthetic and source-derived). The water grid
+push, spray, shore and bridge particles, the looping sound and the bridge art swap are client
+side and not ported; no stock Zero Hour map places the dam. Neutron blasts topple trees ([AIRCRAFT](AIRCRAFT.md)); avalanches
 topple shrubs as below.
 
 ## Avalanches

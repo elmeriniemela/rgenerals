@@ -99,6 +99,7 @@ mod upgrade;
 mod veterancy;
 mod victory;
 pub mod water;
+pub mod wave_guide;
 pub use body::MapProperties;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
@@ -635,11 +636,15 @@ pub enum ModuleData {
         #[serde(default = "crush_percents")]
         percents: [i32; 3],
     },
-    /// A die module whose effects are not ported (recorded when it applies).
-    UnportedDie {
+    /// DamDie: enables every waveguide.
+    DamDie {
         tag: String,
-        name: String,
         mux: death::DieMux,
+    },
+    /// WaveGuideUpdate.
+    WaveGuide {
+        tag: String,
+        data: wave_guide::Data,
     },
     DiagnosticSleep {
         tag: String,
@@ -965,7 +970,8 @@ impl ModuleData {
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
             | Self::UpgradeDie { tag, .. }
-            | Self::UnportedDie { tag, .. }
+            | Self::DamDie { tag, .. }
+            | Self::WaveGuide { tag, .. }
             | Self::PowerCompletionDie { tag, .. }
             | Self::CrushDie { tag, .. }
             | Self::ClientOnly { tag, .. }
@@ -2215,6 +2221,15 @@ pub struct Object {
     script_status: ScriptStatus,
     /// PhysicsBehavior IS_IN_FREEFALL has applied DISABLED_FREEFALL.
     freefall_disabled: bool,
+    /// DISABLED_DEFAULT (a waveguide until its dam dies).
+    #[serde(default)]
+    default_disabled: bool,
+    /// OBJECT_STATUS_WET: a dam-break wave flooded it (MODELCONDITION_FLOODED).
+    #[serde(default)]
+    pub wet: bool,
+    /// WaveGuideUpdate's state.
+    #[serde(default)]
+    wave_guide: Option<Box<wave_guide::State>>,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
     /// AutoFindHealingUpdate::m_nextScanFrames.
@@ -2399,6 +2414,7 @@ impl Object {
             || self.script_status.unpowered
             || self.subdued
             || self.freefall_disabled
+            || self.default_disabled
             || self.paralyzed_until > now
             || self.emp_until > now
             || self.hacked
@@ -4602,6 +4618,9 @@ impl World {
             indestructible: false,
             script_status: ScriptStatus::default(),
             freefall_disabled: false,
+            default_disabled: false,
+            wet: false,
+            wave_guide: None,
             heal_soonest: BTreeMap::new(),
             heal_scan: 0,
             spawn_states: BTreeMap::new(),
@@ -8295,6 +8314,10 @@ impl World {
                     self.update_auto_find_healing(index, &data)
                 }
                 ModuleData::FiringTracker { .. } => self.update_firing_tracker(index),
+                ModuleData::WaveGuide { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_wave_guide(index, &data)
+                }
                 ModuleData::StatusDamageHelper { .. } => {
                     // StatusDamageHelper::update: sleep driven, so the timer is done.
                     self.objects[index].as_mut().unwrap().status_damage = None;
@@ -8362,7 +8385,7 @@ impl World {
                 | ModuleData::UpgradeDie { .. }
                 | ModuleData::EjectPilot { .. }
                 | ModuleData::VeterancyGain { .. }
-                | ModuleData::UnportedDie { .. }
+                | ModuleData::DamDie { .. }
                 | ModuleData::PowerCompletionDie { .. }
                 | ModuleData::CrushDie { .. }
                 | ModuleData::BridgeTower { .. } => {
@@ -9085,8 +9108,8 @@ impl World {
                         self.sound(id, SoundSource::PerUnit("SoundEject"), Some(p), None);
                     }
                 }
-                ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
-                    self.boundary(id, "death: die module effects not ported");
+                ModuleData::DamDie { mux, .. } if mux.applicable(death, level, &status) => {
+                    self.dam_die();
                 }
                 ModuleData::CrushDie {
                     mux,
@@ -11558,7 +11581,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::FxListDie { .. }
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UpgradeDie { .. }
-        | ModuleData::UnportedDie { .. }
+        | ModuleData::DamDie { .. }
         | ModuleData::PowerCompletionDie { .. }
         | ModuleData::CrushDie { .. }
         | ModuleData::BridgeTower { .. } => !update,
@@ -11581,6 +11604,18 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
         ModuleData::Poisoned { .. } => update,
+        ModuleData::WaveGuide { data, .. } => {
+            update
+                && [
+                    data.delay,
+                    data.y_size,
+                    data.spacing,
+                    data.bend,
+                    data.damage_radius,
+                ]
+                .iter()
+                .all(|v| v.is_finite())
+        }
         ModuleData::Countermeasures { data, .. } => {
             update
                 && data.arc_angle.is_finite()

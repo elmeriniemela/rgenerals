@@ -148,6 +148,12 @@ CloseEnoughDist3D measures 3D arrival. These paths are covered by the stock
 [drone tests](UPGRADES.md#drones). Aircraft goals are owned by [PATHFINDING](PATHFINDING.md);
 runway flight and THRUST missiles by [AIRCRAFT](AIRCRAFT.md) and [PROJECTILE](PROJECTILE.md).
 
+The dam flood's `WaterWaveLocomotor` (appearance OTHER, Surfaces AIR, ABSOLUTE_HEIGHT,
+PreferredHeight 10.4) moves with `moveTowardsPositionOther` like HOVER. Its lift aims at
+the preferred height over zero rather than the surface, and `maintainCurrentPositionOther`
+holds position by scrubbing the 2D velocity to zero; the flood is in
+[OBJECTS](OBJECTS.md#toppling).
+
 ## Ground force and translation physics
 
 Terrain-backed object worlds now run the original PhysicsBehavior force,
