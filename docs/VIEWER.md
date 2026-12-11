@@ -364,7 +364,8 @@ It starts when a menu other than the score screen or the credits shows
 (MainMenuInit). It ends, with its sounds, when a game starts or the credits open. The
 score screen, the credits and a shell without a shell map show BlankWindow.wnd
 instead. Evidence: local integration
-`installed_team_preparation::stock_shell_map_scripts_move_the_camera`. Its options, career statistics and last lobby scenario live in `artifacts/`
+`installed_team_preparation::stock_shell_map_scripts_move_the_camera` and
+`stock_shell_map_keeps_the_shell_audio_and_cursors`. Its options, career statistics and last lobby scenario live in `artifacts/`
 (`skirmish-options.json`, `skirmish-stats.json`, `skirmish.json`).
 
 - **Movies** (TheVideoPlayer, `BinkVideoPlayer`, Video.ini): a label's Bink file

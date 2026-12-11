@@ -3510,18 +3510,22 @@ impl<'a> Host<'a> {
         if !backdrop && !matches!(recorder, Recorder::Playback(_)) {
             player.retaliation = Some(self.controls.retaliation);
         }
-        // The shell map's game is silent; its devices stay the shell's.
-        let audio = match self.audio.take() {
-            _ if backdrop => audio::Audio::new(vfs, audio::Bank::load(&catalog), false),
-            Some(audio) => audio,
-            None => self.new_audio(&catalog),
+        // The shell map's game is silent; the shell keeps its devices while it runs.
+        let audio = if backdrop {
+            audio::Audio::new(vfs, audio::Bank::load(&catalog), false)
+        } else if let Some(audio) = self.audio.take() {
+            audio
+        } else {
+            self.new_audio(&catalog)
         };
         let mut triggers = sounds::Triggers::load(&catalog, &player.templates);
         triggers.map_ambient = player.map_ambient.clone();
-        let cursors = match self.cursors.take() {
-            _ if backdrop => Default::default(),
-            Some(cursors) => cursors,
-            None => cursor::Bank::load(&player.control_bar, vfs)?,
+        let cursors = if backdrop {
+            Default::default()
+        } else if let Some(cursors) = self.cursors.take() {
+            cursors
+        } else {
+            cursor::Bank::load(&player.control_bar, vfs)?
         };
         let app = App {
             player,
@@ -4962,6 +4966,40 @@ mod installed_team_preparation {
             crate::presentation::model_house(&player, 1, false)
         );
         assert_ne!(house(&player, 4), humvee);
+    }
+    /// Local integration: Shell::showShellMap leaves the shell's one AudioManager and
+    /// cursors in place, so the menus keep their sounds and music.
+    #[test]
+    fn stock_shell_map_keeps_the_shell_audio_and_cursors() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        let bank = super::audio::Bank::load(&catalog);
+        let mut host = super::Host {
+            vfs,
+            export: Default::default(),
+            paused: false,
+            shell: None,
+            app: None,
+            window: None,
+            renderer: None,
+            audio: Some(super::audio::Audio::new(vfs, bank, false)),
+            cursors: Some(Default::default()),
+            controls: Default::default(),
+            display: Default::default(),
+            last: std::time::Instant::now(),
+            next_redraw: std::time::Instant::now(),
+            error: None,
+            backdrop: None,
+            backdrop_tried: false,
+        };
+        // The shell's menu sounds and cursor outlive the shell map's start.
+        assert!(host.new_backdrop().unwrap().is_some());
+        assert!(host.audio.is_some());
+        assert!(host.cursors.is_some());
     }
 
     #[test]
