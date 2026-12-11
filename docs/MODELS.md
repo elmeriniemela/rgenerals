@@ -20,7 +20,9 @@ multiple clips still reject.
 `AIRngr_SKN` in its default W3DModelDraw condition. Its idle animations reference
 `AIRngr_SKL`; the W3D HLOD itself names that skeleton. The loader resolves the
 hierarchy file through the same verified VFS, including base-game fallback and
-Zero Hour overrides. This asset inspection is separate from the live viewer's
+Zero Hour overrides. As in `GameFileClass::Set_Name`, a model, hierarchy or clip
+under `Data/English/Art/W3D` wins over `Art/W3D` (the Toxin Terrorist's
+`UITRST_SKNP`). This asset inspection is separate from the live viewer's
 [condition-state selection](#condition-models).
 
 The local model contains a 172-vertex / 155-triangle skinned body and a

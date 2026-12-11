@@ -151,6 +151,14 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     );
     assert_eq!(model.bounds_min, [1.0, 0.0, 0.0]);
     assert_eq!(model.bounds_max, [1.0, 3.0, 3.0]);
+    // GameFileClass::Set_Name: the language's Data/<lang>/Art/W3D copy wins.
+    let localized = zh.join("data/english/art/w3d");
+    fs::create_dir_all(&localized).unwrap();
+    fs::write(localized.join("skn.w3d"), self::model(1, 2)).unwrap();
+    let english = w3d::load(&mount(), "art/w3d/skn.w3d").unwrap();
+    assert_eq!(english.files[0].path, "data/english/art/w3d/skn.w3d");
+    assert_eq!(english.files[1].path, "art/w3d/skl.w3d");
+    fs::remove_dir_all(zh.join("data")).unwrap();
     // Synthetic model: sampling reuses geometry storage and matches a fresh sample.
     let clip = w3d::animation::decode(&raw_animation(&[], 4)).unwrap();
     let mut workspace = w3d::animation::Workspace::default();

@@ -1079,8 +1079,20 @@ pub struct FileInfo {
 fn read(vfs: &VirtualFileSystem, path: &str) -> Result<FileInfo> {
     read_chunks(vfs, path, true)
 }
-fn read_chunks(vfs: &VirtualFileSystem, path: &str, meshes: bool) -> Result<FileInfo> {
+/// `GameFileClass::Set_Name`: a .w3d under Art/W3D is first looked up in the
+/// language's Data/<lang>/Art/W3D folder (localized models such as UITRST_SKNP).
+pub(crate) fn localized_path(vfs: &VirtualFileSystem, path: &str) -> Result<String> {
     let path = normalize_path(path)?;
+    if let Some(name) = path.strip_prefix("art/w3d/") {
+        let localized = format!("data/english/art/w3d/{name}");
+        if vfs.source(&localized).is_ok() {
+            return Ok(localized);
+        }
+    }
+    Ok(path)
+}
+fn read_chunks(vfs: &VirtualFileSystem, path: &str, meshes: bool) -> Result<FileInfo> {
+    let path = localized_path(vfs, path)?;
     let source = vfs.source(&path)?.clone();
     if source.size > MAX_BYTES as u64 {
         return Err(Error("W3D stored size limit".into()));

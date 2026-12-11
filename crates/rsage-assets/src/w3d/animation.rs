@@ -231,7 +231,7 @@ pub fn hierarchy(model: &LoadedModel) -> Result<&Hierarchy> {
         .ok_or_else(|| Error("animation requires model hierarchy".into()))
 }
 pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<LoadedClip> {
-    let path = normalize_path(path)?;
+    let path = localized_path(vfs, path)?;
     let source = vfs.source(&path)?.clone();
     if source.size > MAX_BYTES as u64 {
         return Err(Error("animation stored size limit".into()));
@@ -255,10 +255,10 @@ pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<
     } else if let Some(count) = declared_pivots(&data, &clip.hierarchy)? {
         count
     } else {
-        let path = normalize_path(&format!(
-            "art/w3d/{}.w3d",
-            clip.hierarchy.to_ascii_lowercase()
-        ))?;
+        let path = localized_path(
+            vfs,
+            &format!("art/w3d/{}.w3d", clip.hierarchy.to_ascii_lowercase()),
+        )?;
         let source = vfs.source(&path)?.clone();
         if source.size > MAX_BYTES as u64 {
             return Err(Error("animation hierarchy stored size limit".into()));
