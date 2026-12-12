@@ -13,8 +13,8 @@ building its Humvee is ordered to attack.
 | Step | Source | Rust |
 |---|---|---|
 | Order | MSG_ENTER `groupEnter` -> `privateEnter` (`canEnterObject`, DONT_CHECK_CAPACITY) | `Message::Enter`, `Ai::enter_object` |
-| Approach | `AIEnterState`: AIInternalMoveToState to the container, `ignoreObstacle`, no destination adjustment; CHECK_CAPACITY each frame, and a goal turned enemy (a building the enemy garrisoned first) is attacked from the last command source instead (`getCanAttackObject`, `aiAttackObject`); HELD succeeds; close-enough forced entry | `ai.rs` AI_ENTER, `Effects::enter_attack` |
-| Contact | `processContactList` -> `OpenContain::onCollide` (enter target, `isValidContainerFor`) | `process_contacts` enter pairs, `contain_on_collide` |
+| Approach | `AIEnterState`: AIInternalMoveToState to the container, `ignoreObstacle`, no destination adjustment; CHECK_CAPACITY each frame, and a goal turned enemy (a building the enemy garrisoned first) is attacked from the last command source instead (`getCanAttackObject`, `aiAttackObject`); HELD succeeds; `setAllowInvalidPosition` from enter to exit, so a unit boarding a vessel off the shore may leave legal ground; forced entry only within the container's minor (box) or major radius | `ai.rs` AI_ENTER, `Effects::enter_attack` |
+| Contact | `processContactList` -> `OpenContain::onCollide` (enter target, `isValidContainerFor`; no airborne test, so a ground unit boards a hovering LCAC) | `process_contacts` enter pairs, `contain_on_collide` |
 | Ride | `addToContain`: out of partition/pathfinder, `onContaining` (DISABLED_HELD, extra slots), `onContainedBy` (unselectable) | `add_to_contain` |
 | Regenerate | `TransportContain::update`: `HealthRegen%PerSec` of max health per frame via `attemptHealing` | `update_transport` |
 | Fire points | `redeployOccupants`/`putObjAtNextFirePoint` on entry and every container transform change: riders, last first, at the cycling FIREPOINTnn bones (else the container's position) | `redeploy_occupants`, `container_moved` |

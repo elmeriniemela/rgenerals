@@ -457,6 +457,11 @@ impl World {
             }
         }
     }
+    /// The ID a map or script name (`objectName`, CREATE_NAMED_*) was given, while
+    /// that object lives.
+    pub fn object_named(&self, name: &str) -> Option<u32> {
+        self.unit_named(name).map(|o| o.actor.id)
+    }
     /// getUnitNamed: <This Object> is the calling or condition object, which only
     /// build-list and object sequential scripts set (neither is ported); a destroyed
     /// object's name stays cached without its object.

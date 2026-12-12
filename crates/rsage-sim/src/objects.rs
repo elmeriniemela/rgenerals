@@ -10129,11 +10129,27 @@ impl World {
         {
             teams.instances[instance as usize].common_target = target;
         }
+        // AIEnterState::update: only when within the container's minor radius (a
+        // box) or major radius (else) of its center.
         if let Some(container) = effects.force_contain
             && self
                 .index(container)
                 .and_then(|i| self.transport_data(i))
                 .is_some()
+            && let (Some(rider), Some(goal), Some(entry)) = (
+                self.object(id),
+                self.object(container),
+                self.partition.as_ref().and_then(|p| p.entry(container)),
+            )
+            && {
+                let radius = match entry.geometry.shape {
+                    crate::partition::Shape::Box => entry.geometry.minor,
+                    _ => entry.geometry.major,
+                };
+                let dx = rider.position[0] - goal.position[0];
+                let dy = rider.position[1] - goal.position[1];
+                dx * dx + dy * dy < radius * radius
+            }
         {
             self.add_to_contain(container, id);
         }

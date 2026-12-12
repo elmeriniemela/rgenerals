@@ -996,7 +996,7 @@ impl World {
             .is_some_and(|a| a.contains([p[0] as i32, p[1] as i32]))
     }
     /// ContainModuleInterface::getContainMax() - getContainCount().
-    pub(super) fn contain_free_slots(&self, id: u32) -> Option<usize> {
+    pub fn contain_free_slots(&self, id: u32) -> Option<usize> {
         let o = self.object(id)?;
         let data = Self::transport_data_of(o)?;
         let count = o.contain.as_ref().map_or(0, |c| c.riders.len()) as i32;

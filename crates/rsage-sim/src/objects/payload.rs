@@ -66,6 +66,11 @@ pub struct ParachuteData {
     pub cog: [f32; 3],
     #[serde(default)]
     pub attach: [f32; 3],
+    /// OpenContain's AllowInsideKindOf and ForbidInsideKindOf.
+    #[serde(default)]
+    pub allow_inside: Vec<String>,
+    #[serde(default)]
+    pub forbid_inside: Vec<String>,
 }
 /// One `ParachuteContain`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -2580,7 +2585,7 @@ impl World {
             self.delivery_move(payload, move_to);
         }
     }
-    fn parachute_data(&self, id: u32) -> ParachuteData {
+    pub(super) fn parachute_data(&self, id: u32) -> ParachuteData {
         self.object(id)
             .and_then(|o| {
                 o.modules.iter().find_map(|m| match m {

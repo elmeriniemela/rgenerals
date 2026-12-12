@@ -123,6 +123,11 @@ with the ratio kept, and it holds the SOLO_HUMAN_* or SOLO_AI_* weapon bonus con
 OBJECT_ALLOW_BONUSES removes or reapplies it on every object and sets it for new ones
 (`campaign_easy_difficulty_bonuses`, local integration).
 
+Campaign missions are checked by walkthrough tests in the installed `campaign` module:
+the human player's orders, read from the map's objectives and scripts, play the mission
+to its victory script, and the next Campaign.ini mission then starts without a
+boundary (local integration; `usa01_walkthrough_reaches_victory` for `md_usa01`).
+
 ## Engine
 
 The host converts each player's list (`rsage_scenario::scripts`): a lobby player's copy

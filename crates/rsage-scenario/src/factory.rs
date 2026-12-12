@@ -1346,10 +1346,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 damage_percent: real(fields, "DamagePercentToUnits", 0.0),
                 burned_death: boolean(fields, "BurnedDeathToUnits", true),
                 mux: die_mux(fields)?,
-                data: rsage_sim::objects::payload::ParachuteData {
-                    open_distance: real(fields, "ParachuteOpenDist", 0.0),
-                    low_altitude_damping: real(fields, "LowAltitudeDamping", 0.2),
-                    ..Default::default()
+                data: {
+                    let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                    rsage_sim::objects::payload::ParachuteData {
+                        open_distance: real(fields, "ParachuteOpenDist", 0.0),
+                        low_altitude_damping: real(fields, "LowAltitudeDamping", 0.2),
+                        allow_inside: flags(fields, "AllowInsideKindOf", kinds, &[]),
+                        forbid_inside: flags(fields, "ForbidInsideKindOf", kinds, &[]),
+                        ..Default::default()
+                    }
                 },
             },
             "ProductionUpdate" => ModuleData::Production {

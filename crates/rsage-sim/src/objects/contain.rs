@@ -746,10 +746,22 @@ impl World {
         let (Some(c), Some(r)) = (self.object(container), self.object(rider)) else {
             return false;
         };
+        let t = &self.templates[r.template];
+        if self.is_parachute(container) {
+            // ParachuteContain::isValidContainerFor: OpenContain's kind and relationship
+            // tests (every relationship is allowed by default), a transport slot or
+            // INFANTRY/PARACHUTABLE, and one rider at a time.
+            let data = self.parachute_data(container);
+            return data.allow_inside.iter().any(|k| t.is_kind_of(k))
+                && !data.forbid_inside.iter().any(|k| t.is_kind_of(k))
+                && (t.transport_slots != 0
+                    || t.is_kind_of("INFANTRY")
+                    || t.is_kind_of("PARACHUTABLE"))
+                && self.riders(container).is_empty();
+        }
         let Some(data) = self.transport_data(self.index(container).unwrap()) else {
             return false;
         };
-        let t = &self.templates[r.template];
         // HelixContain::isValidContainerFor: a portable structure while it has none.
         if data.helix && t.is_kind_of("PORTABLE_STRUCTURE") && c.portable_rider.is_none() {
             return true;
@@ -1016,16 +1028,6 @@ impl World {
             }
         }
         if !self.valid_container_for(container, other, true) {
-            return;
-        }
-        if let (Some(c), Some(o)) = (self.object(container), self.object(other))
-            && self
-                .index(container)
-                .and_then(|i| self.mover(i))
-                .is_some_and(|m| m.airborne)
-            && self.height_above_terrain(c) > 0.0
-            && self.height_above_terrain(o) <= 0.0
-        {
             return;
         }
         self.add_to_contain(container, other);

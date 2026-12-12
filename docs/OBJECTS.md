@@ -438,7 +438,7 @@ not acquire it. `VeterancyGainCreate` raises a trainable creation to at least it
 `StartingLevel` when its player has the `ScienceRequired` (or none is named). A
 helicopter's death spiral ejects a veteran pilot (`OCLEjectPilot`) when its blades fly
 off. An OCL `PutInContainer` creates the container first, puts the first creation in it
-(a ParachuteContain holds one rider) and handles the container last; a contained
+(a ParachuteContain takes one rider at a time: `isValidContainerFor` applies OpenContain's AllowInsideKindOf/ForbidInsideKindOf, then needs a transport slot or INFANTRY/PARACHUTABLE) and handles the container last; a contained
 creation skips the placement dispositions (its container places it). The parachute
 falls and drifts as paradrops do ([AIRCRAFT](AIRCRAFT.md)) without the nugget's force, and
 lets the pilot go on landing.

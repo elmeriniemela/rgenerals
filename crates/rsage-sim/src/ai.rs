@@ -1627,10 +1627,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let Some(position) = self.world.facts(goal).map(|f| f.position) else {
             return sm::FAILURE;
         };
-        // setAllowInvalidPosition is a locomotor flag the ported legs ignore.
+        // ignoreObstacle(goal), and setAllowInvalidPosition so a ground rider may
+        // drive into a container parked on water or off the map.
         match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
             (Some(m), Some(c)) => {
                 m.mover.ignored_obstacle = goal;
+                m.set_allow_invalid_position(true);
                 m.enter_move_with(&mut self.ai.enter, c, position, false)
             }
             _ => sm::FAILURE,
@@ -2245,9 +2247,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if state == AI_ENTER
             && let Some(m) = self.motion.as_deref_mut()
         {
-            // AIEnterState::onExit: AIInternalMoveToState::onExit, ignoreObstacle(NULL).
+            // AIEnterState::onExit: AIInternalMoveToState::onExit, ignoreObstacle(NULL),
+            // setAllowInvalidPosition(false).
             self.ai.enter.on_exit(m);
             m.mover.ignored_obstacle = 0;
+            m.set_allow_invalid_position(false);
         }
         if state == AI_MOVE_TO
             && let Some(m) = self.motion.as_deref_mut()
