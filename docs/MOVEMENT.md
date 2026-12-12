@@ -1,6 +1,6 @@
 # Ground move orders
 
-Selected Rangers and a single USA dozer given ordinary move GameMessages now follow the original
+Selected Rangers and a single USA dozer given ordinary move GameMessages follow the original
 route through the original AI path: group dispatch, destination adjustment and goal
 occupancy, the pathfind queue, `findPath`, path following and arrival back to
 AI_IDLE. Evidence is source-derived/synthetic plus local stock-data integration; no

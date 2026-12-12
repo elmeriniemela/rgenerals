@@ -99,7 +99,7 @@ shading never enter simulation state. Runtime LOD selection and full render-obje
 behavior remain open; lighting/materials, animation, condition models and shadows
 have their own sections below.
 
-The combat viewer now reuses this geometry for two instances following shared-core
+The combat viewer reuses this geometry for two instances following shared-core
 health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
 The live viewer uses the [condition animation state machine](#condition-models).
 

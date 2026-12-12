@@ -8,7 +8,7 @@ a selected weapon whose firing path is unported still records a boundary.
 
 ## Ground-position attacks
 
-`MSG_DO_FORCE_ATTACK_GROUND` now reaches `AIGroup::groupAttackPosition`,
+`MSG_DO_FORCE_ATTACK_GROUND` reaches `AIGroup::groupAttackPosition`,
 `privateAttackPosition` and AI_ATTACK_POSITION. Ctrl+left click on empty ground
 in the viewer sends this message. The gun keeps attacking the fixed location until
 stopped, replaced by another order or out of ammunition; it never adopts an object
@@ -83,7 +83,7 @@ The source path is `GameLogicDispatch.cpp::MSG_DO_ATTACK_OBJECT` →
 resolves the victim and selected group, releases temporary weapon locks, and
 uses `CMD_FROM_PLAYER`. Group code handles membership/target ordering; private
 attack sets the goal/source, enters attack state, then sets max shot count.
-The object world now implements this command/group/outer-state subset; see
+The object world implements this command/group/outer-state subset; see
 [OBJECTS](OBJECTS.md#message-and-frame-loop).
 
 The implementation covers the child state transitions and selected callbacks:

@@ -635,7 +635,7 @@ it rewrites the file at start, every 10 s of game time, after a restart and on e
 with the messages so far and the tick reached as its tick limit. It drops the
 source's review and expectations; replay it with
 `target/release/rsage sim run artifacts/sessions/session.json`, or through the frame
-path with [WORKFLOW](WORKFLOW.md#viewer-frame-cost).
+path with [Frame cost](#frame-cost).
 
 Model animation and condition states: [MODELS](MODELS.md#condition-models).
 
@@ -1172,3 +1172,46 @@ SnowQuadSize quads swayed in view space. The original culls emitter sub-boxes ag
 the frustum and the terrain's visible box; the viewer culls each flake. Evidence:
 source-derived `snow::tests::flakes_fall_from_the_ceiling_and_wrap_in_the_box` and
 local integration `snow::tests::stock_map_ini_turns_on_the_weather`.
+
+## Frame cost
+
+Evaluate viewer performance headlessly, in the release build the user plays. This stock
+AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
+printing per-phase milliseconds, write volume and the slowest frame's top phases
+every 30 s of game time, and failing when the deterministic write budget is
+exceeded:
+
+```bash
+cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
+```
+
+For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
+offscreen 1920x1200 texture (no window; agents may run it), waiting for the GPU after
+every frame. It prints the CPU phases plus encode, upload, submit (which includes
+wgpu's `CommandEncoder::finish`) and gpu (the wait):
+
+```bash
+cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
+```
+
+To reproduce a viewer session, replay the session the viewer keeps (the latest
+session, to the tick it reached; [Input path](#input-path)) through the same
+frame path and offscreen draw, comparing its phases with that session's `perf.log`:
+
+```bash
+cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
+```
+
+To find what a phase spends its time on, sample the same test built with debug
+symbols (the `profiling` profile) and read the hottest call paths:
+
+```bash
+cargo test --profile profiling --locked -p rsage-viewer --bin rsage-viewer --no-run
+cd crates/rsage-viewer && perf record -e cpu-clock:u -F 49 --call-graph dwarf,16384 --user-callchains -o ../../target/perf.data ../../target/profiling/deps/rsage_viewer-<hash> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
+perf report -i target/perf.data --no-children --percent-limit 1 --stdio
+```
+
+`World::step` has no host clocks (simulation stays clock-free); sample it this way.
+Timings vary by machine and are not asserted. The fixed camera and empty HUD
+differ from play, and swapchain acquire/present stay unmeasured. The user's
+`perf.log` confirms those.

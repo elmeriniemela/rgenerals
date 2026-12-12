@@ -58,7 +58,7 @@ Producers and produced units draw with their condition models
 
 Source-derived reading with stock data; no stock-executable oracle.
 
-Detached, free-willed one-shot `SpawnBehavior` now spawns the supply center's free
+Detached, free-willed one-shot `SpawnBehavior` spawns the supply center's free
 Chinook through its normal exit, polling every 15 frames after construction. It
 notifies the AI before exiting; paid production notifies after exiting. The spawn
 costs nothing and survives its parent's death; other SpawnBehavior modes remain

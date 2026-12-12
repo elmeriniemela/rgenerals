@@ -36,14 +36,16 @@ cargo test --profile checked --locked -p rsage-scenario --test installed
 For documentation-only edits, run these individual checks:
 
 ```bash
-cargo test --profile checked --locked -p rsage-compat --test docs documents_live_in_docs_and_local_links_resolve -- --exact
-cargo test --profile checked --locked -p rsage-compat --test docs status_and_next_stay_brief_and_linked -- --exact
+cargo test --profile checked --locked -p rsage-compat --test reference docs::documents_live_in_docs_and_local_links_resolve -- --exact
+cargo test --profile checked --locked -p rsage-compat --test reference docs::status_and_next_stay_brief_and_linked -- --exact
 ```
 
 ## Compact diagnostics and gameplay tests
 
-Keep output bounded: save long output under `target/` and inspect the first failure
-with `rg -n -m1 -A20 'panicked|^error' target/test.log`.
+Keep output bounded: overwrite the single `target/test.log` with long output and
+inspect the first failure with `rg -n -m1 -A20 'panicked|^error' target/test.log`.
+Never copy sources under `target/`; remove probes and D23 throwaway generators there
+when the task ends.
 
 Query terrain before placing buildings; underground buildings block LOS:
 
@@ -59,49 +61,6 @@ Assert stable, fully ported outcomes: ownership, containment, money, power,
 construction, queues, experience and deaths with tick slack. Avoid intermediate
 movement, transient altitudes, exact fight health/shot counts and unfinished AI
 outcomes. Determinism is rsage's own (D37).
-
-## Viewer frame cost
-
-Evaluate viewer performance headlessly. This stock
-AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
-printing per-phase milliseconds, write volume and the slowest frame's top phases
-every 30 s of game time, and failing when the deterministic write budget is
-exceeded:
-
-```bash
-cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
-```
-
-For the GPU side, the same skirmish is drawn through `Renderer::draw` into an
-offscreen 1920x1200 texture (no window; agents may run it), waiting for the GPU after
-every frame. It prints the CPU phases plus encode, upload, submit (which includes
-wgpu's `CommandEncoder::finish`) and gpu (the wait):
-
-```bash
-cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
-```
-
-To reproduce a viewer session, replay the session the viewer keeps (the latest
-session, to the tick it reached; [VIEWER](VIEWER.md#input-path)) through the same
-frame path and offscreen draw, comparing its phases with that session's `perf.log`:
-
-```bash
-cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
-```
-
-To find what a phase spends its time on, sample the same test built with debug
-symbols (the `profiling` profile) and read the hottest call paths:
-
-```bash
-cargo test --profile profiling --locked -p rsage-viewer --bin rsage-viewer --no-run
-cd crates/rsage-viewer && perf record -e cpu-clock:u -F 49 --call-graph dwarf,16384 --user-callchains -o ../../target/perf.data ../../target/profiling/deps/rsage_viewer-<hash> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
-perf report -i target/perf.data --no-children --percent-limit 1 --stdio
-```
-
-`World::step` has no host clocks (simulation stays clock-free); sample it this way.
-Timings vary by machine and are not asserted. The fixed camera and empty HUD
-differ from play, and swapchain acquire/present stay unmeasured. The user's
-`perf.log` ([VIEWER](VIEWER.md)) confirms those.
 
 ## Known setup pitfalls
 
@@ -142,7 +101,8 @@ group of related fixes, not one small refinement at a time.
 
 Skip cosmetic polish, speculative refactors and repeated re-verification of
 unchanged code. Fold small follow-up fixes into the next batch instead of
-committing them alone.
+committing them alone. Do not commit investigations that change nothing for the
+player; a known difference gets one sentence in its feature doc.
 
 ## Documentation ownership
 

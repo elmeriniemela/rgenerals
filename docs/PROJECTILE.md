@@ -151,7 +151,7 @@ The missile is created like a shell (next object ID, partition, physics) and its
 state machine draws its idle offsets on creation; the THRUST locomotor's three
 constructor draws follow (the original draws them first; the values are unused by
 THRUST, so the generator state matches). Damage uses the weapon's `DeathType`, which
-die modules now receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draws,
+die modules receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draws,
 OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR).
 
 The read-only object transform exposes the thrust heading using the yaw/pitch

@@ -42,7 +42,7 @@ visual comparison.
 
 ## Stock base tiles
 
-Map inspection now also loads `BlendTileData` versions 7–8. This preserves signed
+Map inspection also loads `BlendTileData` versions 7–8. This preserves signed
 16-bit tile/blend/cliff references, texture-class order, and version 7's short cliff
 bitmask row. Unsupported versions, malformed references, missing textures, class
 dimensions and atlas overflow fail explicitly. Blend/extra records are validated

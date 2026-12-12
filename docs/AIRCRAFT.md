@@ -137,15 +137,9 @@ Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
 `raptor_ordered_onto_its_airfield_lands`. JetOrHeliReturnForLandingState flies a
 helipad aircraft to its spot without adjusting the destination
 (`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
-Without the adjustment, the return keeps its locomotor goal at the approach point,
-so the port's jet passes it at full speed. In `raptor_countermeasures`, the damaged
-Raptor then covers the 140-unit landing path in 21 frames. Braking 10 barely slows it
-toward the MinSpeed cap (`setMaxSpeed(getMinSpeed())`; the port caps at half the top
-speed). LiftDamaged 80 plus gravity lets it drop only from 100 to 55. The TAXIING
-ground locomotor then cannot move it while it is airborne, and AerodynamicFriction
-holds its fall to about 4 units a second. The source reading finds the same numbers
-in the original, so what keeps the original's landings low is not yet identified.
-Fast diagonal returns, about 230 units a second at a 220-degree heading, come from
+Known difference: without that adjustment a returning runway jet passes the approach
+point at full speed and finishes its landing path high (`raptor_countermeasures`);
+the original's landing deceleration is not ported. Fast diagonal returns come from
 the `getForwardSpeed2D` quirk ([LOCOMOTOR](LOCOMOTOR.md)).
 
 ## Losing the airfield
@@ -413,7 +407,7 @@ the falling bomb's correction and blast (source-derived and local integration).
 
 ## Spectre Gunship
 
-The Command Center's Spectre power now deploys its aircraft, selects it, inserts it
+The Command Center's Spectre power deploys its aircraft, selects it, inserts it
 into an orbit, fires its cannons and departs when OrbitTime expires. Right click
 with the ship selected to redirect its fire. The destination is constrained to
 AttackAreaRadius minus TargetingReticleRadius around the original power location;

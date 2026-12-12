@@ -25,7 +25,7 @@ review; prefer timings and results that already exist.
 
 1. Read the repository's agent instructions and workflow documentation the way a
    new agent would, noting each step that costs time or context.
-2. If a previous review exists, re-check each finding against the current tree.
+2. If a previous review exists in `artifacts/`, re-check each finding against the current tree.
    Drop resolved ones; repeat only what is still true, with fresh evidence.
 3. Inventory instead of reading everything: list every document, tool, script,
    test suite, generated artifact and instruction file with its size.
@@ -97,5 +97,5 @@ are constraints, not defects. Recommend making them cheaper, never weaker.
 4. One short paragraph on the **highest-leverage change** for faster verified progress.
 
 Anchor every finding in evidence gathered this run; label estimates as estimates.
-Overwrite `docs/ADVERSARIAL_REVIEW.md` with the result. Do not link the review
+Overwrite `artifacts/adversarial-review.md` (git-ignored) with the result. Do not link the review
 from task briefs.

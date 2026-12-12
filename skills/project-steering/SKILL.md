@@ -104,5 +104,5 @@ decision only with concrete evidence, and name the decision.
 5. One short paragraph on the **biggest strategic risk** to reaching a full port.
 
 Anchor every finding in evidence gathered this run; label estimates as
-estimates. Overwrite `docs/STEERING.md` with the result. Do not link the review
+estimates. Overwrite `artifacts/steering.md` (git-ignored) with the result. Do not link the review
 from task briefs.

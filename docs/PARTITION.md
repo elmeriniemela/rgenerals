@@ -1,6 +1,6 @@
 # Position and partition lifecycle
 
-Terrain-backed object worlds now own the source-derived PartitionManager spatial
+Terrain-backed object worlds own the source-derived PartitionManager spatial
 registration and position broad phase. This is a movement prerequisite; commands
 still hold at the Locomotor/Pathfinder boundary. Evidence is synthetic,
 source-derived and local stock-data integration, not stock-executable parity.
@@ -127,7 +127,7 @@ not original XferCRC. Object worlds without terrain keep v3.
 
 CLI and viewer read `partition` and every-tick `tick_partition` from the same core.
 
-The single-result FASTER_GCO closest-object search now serves idle acquisition:
+The single-result FASTER_GCO closest-object search serves idle acquisition:
 source radius buckets, COI deduplication, strict boundary distance and first
 successful radius/tie ordering; iterator/priority sorting remains open.
 
@@ -140,4 +140,4 @@ collision-only updates, immobile objects, out-of-map transitions, duplicate
 registration, unregister-before-update and cloning. Object tests change positions
 headlessly and verify immediate range changes, deferred membership, checksum
 identity, orientation, destruction and RNG isolation.
-[Physics](LOCOMOTOR.md#ground-force-and-translation-physics) now extends the partition fixture.
+[Physics](LOCOMOTOR.md#ground-force-and-translation-physics) extends the partition fixture.

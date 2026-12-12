@@ -156,7 +156,7 @@ holds position by scrubbing the 2D velocity to zero; the flood is in
 
 ## Ground force and translation physics
 
-Terrain-backed object worlds now run the original PhysicsBehavior force,
+Terrain-backed object worlds run the original PhysicsBehavior force,
 friction, gravity, translation and sleep path. This is synthetic/source-derived plus local integration evidence, not
 stock-executable verification or completed move-command gameplay.
 

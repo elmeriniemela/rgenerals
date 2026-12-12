@@ -200,7 +200,7 @@ mood check by StealthDelay plus a 0..30 frame draw (groupIdle); spawn slaves are
 stopped with their master.
 
 AI_IDLE enters with the original 0..60 offset draw and mood reset; target
-acquisition now follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). AI_MOVE_TO keeps its goal but holds position at the
+acquisition follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). AI_MOVE_TO keeps its goal but holds position at the
 locomotor/pathfinder boundary. AI_ATTACK_OBJECT wraps the child aim/fire machine,
 returns idle after a kill or a child-machine failure.
 [ATTACK](ATTACK.md) describes the original state path. Boundary notes are diagnostic

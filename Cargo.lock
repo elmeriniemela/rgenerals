@@ -1885,7 +1885,6 @@ name = "rsage-compat"
 version = "0.1.0"
 dependencies = [
  "libm",
- "rsage-assets",
  "serde",
  "serde_json",
 ]
