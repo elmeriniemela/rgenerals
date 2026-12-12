@@ -12,7 +12,7 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
 ## Architecture
 
 - **Reference:** the original Zero Hour source for rules, formulas, timings, update
-  order and AI decisions; the stock game, by user play-testing, for look and feel.
+  order, AI decisions and look and feel; stock data for content.
   Known gameplay differences are recorded in the owning feature doc.
 - **One authoritative core.** `rsage-sim` is the deterministic simulation: the
   original 30 Hz logic frame, object/module update order and sleepy-update heap,
@@ -50,8 +50,8 @@ installed tests reach no unlisted boundary.
    and the `rsage` CLI.
 2. **Headless combat:** stock definitions, the object factory, the command path and
    combat between stock units.
-3. **Stock map terrain:** a stock map's terrain with its original tiles, blends,
-   cliffs, lighting, water and props.
+3. **Stock map terrain:** folded into 7c, whose presentation-gap inventory owns the
+   remaining terrain rendering.
 4. **Interactive combat sandbox:** select stock units, move them and fight.
 5. **Base-building sandbox:** a construction unit, supplies, a base, production and
    an opponent.
@@ -61,7 +61,7 @@ installed tests reach no unlisted boundary.
    (build, train, upgrade, science, power) to work without a stub-backed or boundary
    path; gameplay tests must also cover behavior and lifecycle limits recorded in the
    owning feature docs.
-   Closed by the user's sign-off. Gaps left for other maps and the shell move on:
+   Closed. Gaps left for other maps and the shell move on:
    bridge destruction and repair ([TERRAIN](TERRAIN.md#bridges)), other maps'
    BoneFX ([VIEWER](VIEWER.md#particles)) and rendering
    ([TERRAIN](TERRAIN.md#remaining-scope)) to 7b; the shell map, tooltips, chat and
@@ -70,29 +70,40 @@ installed tests reach no unlisted boundary.
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert. `skirmish::faction_tech_tree_backlogs`
      lists each faction's reachable unported modules and definitions, most-reached
-     first; a faction is done when its list is empty and the user signs off after
-     play-testing. Entry criterion: combat
+     first; a faction is done when its list is empty and installed tests pin its stock
+     AI's landmarks (first structures, first team, first attack wave) in tick windows
+     derived from its scripts, `AIData.ini` and build list, not from rsage's own
+     runs. Entry criterion: combat
      definitions (weapon sets, turrets, bodies) come from the original modules, with
      no template-name special cases and load failures reported as boundaries.
      From 7a on, world state serializes and a recorded command stream replays to the
      same state in a fresh process (brought forward from milestone 9).
    - **7b, maps:** bridges, grid water, railroads and the stock skirmish map list.
    - **7c, presentation:** the original visuals, effects, UI, audio and animation
-     selection.
+     selection, including the stock map terrain of milestone 3. An installed inventory
+     lists the client modules, FX, particle features, W3D chunk kinds and WND gadgets
+     that stock content reaches without a port, ranked by how many templates and maps
+     reach each; 7c is done when the list is empty.
 8. **Campaign and Challenge:** one complete Zero Hour campaign mission first
    (objectives, scripts, briefings, required audio/video), then every Zero Hour
-   mission and Generals Challenge opponent.
-9. **Persistence and multiplayer:** save/resume, rsage replays, and LAN/direct-IP
-   matches between rsage clients. Builds on 7a's state serialization and
+   mission and Generals Challenge opponent. A mission is complete when an installed
+   walkthrough test, whose commands and placed units satisfy each objective read
+   from the map's scripts, reaches its victory script and the next mission's start
+   without a boundary.
+9. **Persistence and multiplayer:** save/resume and rsage replays (done), and
+   LAN/direct-IP matches between rsage clients. The lockstep network core comes
+   before milestone 8 closes (D22): rsage peers exchange frame-delayed GameMessages
+   and compare per-frame checksums, checked headlessly by installed tests. Builds on 7a's state serialization and
    cross-process replay check; requires a recorded setup and command stream that
    reproduces the same state across runs, builds and clients, and a deterministic
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).
    Original save/replay formats and mixed stock/rsage multiplayer are out of scope (D32).
 10. **Complete release:** the complete Zero Hour game with original presentation and
     gameplay: content coverage, rsage replay/save round trips, determinism across
-    rsage clients, controlled visual comparisons and user play-testing against the
-    stock game, with remaining gameplay differences resolved or documented.
+    rsage clients and controlled visual comparisons, with remaining gameplay
+    differences resolved or documented.
 
 Online-service replacements, WorldBuilder and external utilities are deferred. The
-release goal is gameplay a human player cannot tell apart from the original, judged by
-play-testing alongside the stock game rather than executable state comparison.
+release goal is gameplay a human player cannot tell apart from the original, judged
+against the original source's rules and stock data rather than executable state
+comparison.

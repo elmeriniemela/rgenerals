@@ -241,7 +241,7 @@ selection, weak-light folding, infantry scales and point parameters. Naga valida
 shaders and host/shader vertex, storage and uniform layouts without a GPU. Local
 integration tests prepare the stock USA catalog, retain animation source indices
 across passes, freeze fog snapshots and exercise the skirmish's CPU write budget
-and windowless GPU draw path. Appearance still requires the user's play-test.
+and windowless GPU draw path. They do not assess the appearance.
 
 The local-integration test
 `w3d::material_inventory_tests::stock_material_inventory_reports_used_and_rejected_branches`

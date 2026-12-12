@@ -1,8 +1,8 @@
 # Status: capabilities and coverage
 
 Milestones 1, 2, 4, 5 and 6 of [PLAN](PLAN.md#milestones) are done (4 to 6 for USA);
-3 is a [preview](TERRAIN.md#remaining-scope). Milestone 7a, the full roster's
-gameplay, is active.
+3 is folded into 7c. 7a's backlogs are empty; its AI landmarks, milestone 8 and
+milestone 9's lockstep network core (active) remain, in the D22 order.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
@@ -55,6 +55,6 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Road and landmark bridges: meshes and pathfinding layers | Subset | D, S, L | [TERRAIN](TERRAIN.md#bridges) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
-| Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
+| Other factions' full rosters and AI | Subset | D, L | [PLAN](PLAN.md) |
 | Campaign missions from the shell; Generals Challenge | Campaign and Challenge start subsets | D, L | [VIEWER](VIEWER.md#game-shell) |
 | rsage saves and replays; LAN/direct IP | Saves and replays done; LAN/direct IP not started | D, S, L | [VIEWER](VIEWER.md#saves) |

@@ -548,7 +548,7 @@ fn usa_ai_builds_under_a_parked_spy_drone() {
 /// unported modules, upgrade effects, powers, weapon/armor sets and movement its
 /// buildings, units, AI build list and scripts reach on Tournament Desert, most-reached
 /// gap first, with the number of templates reaching it. A faction's gameplay is
-/// complete when its list is empty and the user signs off after play-testing. Porting a
+/// complete when its list is empty and its source-derived AI landmarks pass. Porting a
 /// gap shrinks the lists, and this table is updated with them.
 #[test]
 fn faction_tech_tree_backlogs() {

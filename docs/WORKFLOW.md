@@ -62,7 +62,7 @@ outcomes. Determinism is rsage's own (D37).
 
 ## Viewer frame cost
 
-Evaluate viewer performance headlessly instead of asking for play-tests. This stock
+Evaluate viewer performance headlessly. This stock
 AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
 printing per-phase milliseconds, write volume and the slowest frame's top phases
 every 30 s of game time, and failing when the deterministic write budget is
@@ -81,9 +81,9 @@ wgpu's `CommandEncoder::finish`) and gpu (the wait):
 cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_render_offscreen -- --exact --nocapture
 ```
 
-To reproduce a play-test, replay the session the viewer keeps (the user's latest
-play-test, to the tick it reached; [VIEWER](VIEWER.md#input-path)) through the same
-frame path and offscreen draw, comparing its phases with that play-test's `perf.log`:
+To reproduce a viewer session, replay the session the viewer keeps (the latest
+session, to the tick it reached; [VIEWER](VIEWER.md#input-path)) through the same
+frame path and offscreen draw, comparing its phases with that session's `perf.log`:
 
 ```bash
 cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
@@ -116,8 +116,8 @@ differ from play, and swapchain acquire/present stay unmeasured. The user's
 
 ## Viewer (user only)
 
-The user plays the playable skirmishes (`scenarios/skirmish-play*.json`); agents never
-run this launch. Controls: [VIEWER](VIEWER.md).
+The playable skirmishes (`scenarios/skirmish-play*.json`) launch the viewer; agents
+never run this launch. Controls: [VIEWER](VIEWER.md).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json

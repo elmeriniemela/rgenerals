@@ -82,7 +82,7 @@ struct Args {
     paused: bool,
     #[arg(
         long,
-        help = "Session scenario the viewer keeps rewriting with this play-test",
+        help = "Session scenario the viewer keeps rewriting with this session",
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
@@ -211,8 +211,8 @@ impl App<'_> {
             self.laps.add("events", start.elapsed());
         }
     }
-    /// Rewrites the session scenario with this play-test's messages up to the tick
-    /// reached, so it always replays the latest play-test, and a recorded game's Last
+    /// Rewrites the session scenario with this session's messages up to the tick
+    /// reached, so it always replays the latest session, and a recorded game's Last
     /// Replay with them (RecorderClass flushes each frame's commands; this file is
     /// rewritten on the session's schedule and at the game's end).
     fn save_session(&mut self) {
@@ -7285,7 +7285,7 @@ mod installed_team_preparation {
     /// instances, particle geometry, frame) and its GPU write decisions (`Uploads`).
     /// Each 30 s window prints per-phase milliseconds and write volume; the
     /// deterministic write volume and count must stay within budget. Run it after
-    /// presentation changes instead of a play-test; `perf.log` confirms the GPU side.
+    /// presentation changes; `perf.log` confirms the GPU side.
     #[test]
     fn skirmish_frames_stay_within_the_write_budget() {
         const TICKS: u32 = 5400;
@@ -7477,7 +7477,7 @@ mod installed_team_preparation {
         }
     }
 
-    /// Local integration: replays the user's latest play-test, the session the viewer
+    /// Local integration: replays the latest viewer session, the one the viewer
     /// keeps in `artifacts/sessions/session.json`, to the tick it reached, through the
     /// same frame path and offscreen draw as `skirmish_frames_render_offscreen` (CPU
     /// phases only without a GPU adapter). Reproduces a reported `perf.log` headlessly

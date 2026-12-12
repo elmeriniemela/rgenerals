@@ -41,8 +41,7 @@ CLI inventories.
      `docs/SOURCE_INDEX.md` and file sizes under
      `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code` (for example
      `GameEngine/Source/GameLogic/{AI,Object,ScriptEngine,Map,System}`).
-   - Evidence level per capability in STATUS, and which gameplay outcomes the
-     user has play-tested against the stock game.
+   - Evidence level per capability in STATUS.
 
 ## What to inspect
 

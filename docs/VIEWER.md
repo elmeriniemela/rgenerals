@@ -630,7 +630,7 @@ collision types themselves (the selectable and structure filters stand in for
 PICK_TYPE). `stock_picking_hits_drawn_geometry` (local integration) checks a Ranger's
 box and a Crusader's hull and barrel. The local player
 owns the first non-map object. The viewer keeps the session scenario (default
-`artifacts/sessions/session.json`, `--export` overrides) as the latest play-test only:
+`artifacts/sessions/session.json`, `--export` overrides) as the latest session only:
 it rewrites the file at start, every 10 s of game time, after a restart and on exit,
 with the messages so far and the tick reached as its tick limit. It drops the
 source's review and expectations; replay it with
@@ -1036,7 +1036,7 @@ selection voice for its owner only and streams Game_USA_01 without a device; sto
 Stock-data gameplay also checks tick-anchored module sound transitions in
 `base::strategy_center_plan`, `aircraft::particle_cannon`,
 `aircraft::veteran_comanche_pilot_parachutes_down` and `aircraft::raptor_shot_down`.
-Headless evidence does not assess the listening experience; that needs a user play-test.
+Headless evidence does not assess the listening experience.
 
 ## Particles
 
@@ -1141,8 +1141,8 @@ its object, and other weapons are made as they fire. The nuke's radiation field 
 the only stock weapon with SuspendFXDelay, so its cloud appears after ten seconds.
 Like every FX, these clouds do not play under the shroud
 (`particles::tests::stock_field_weapons_play_fire_fx_after_suspend_delay`).
-Textures missing from the install draw nothing. Visual equivalence still requires user
-play-testing; headless tests do not assess the rendered appearance.
+Textures missing from the install draw nothing. Headless tests do not assess the
+rendered appearance.
 
 Evidence is source-derived and local integration. The synthetic tracer test checks
 travel, length and additive fading. `stock_patriot_and_crusader_fire_explode_damage_and_kill`

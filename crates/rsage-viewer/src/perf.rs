@@ -1,5 +1,5 @@
 //! Host frame timing (`perf.log` beside the session export) for diagnosing lag in
-//! play-tests. It reads clocks only on the host and never feeds the world.
+//! viewer sessions. It reads clocks only on the host and never feeds the world.
 use std::io::Write;
 use std::time::{Duration, Instant};
 

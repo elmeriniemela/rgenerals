@@ -742,8 +742,7 @@ subobjects, which change draw cost but not the picture, are not ported; shadow l
 in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
-Only Tournament Desert has been play-tested against the original; other maps'
-rendering is unverified by the user. `skirmish::map_backlogs` lists, for each official
+Other maps' rendering has fewer installed checks than Tournament Desert's. `skirmish::map_backlogs` lists, for each official
 multiplayer map in MapCache.ini, what loading it with two AI players reaches that is
 not ported (`rsage_scenario::map_gaps`: map object modules, what they create, script
 conditions and actions) or why it does not start; a map's gameplay is complete when its

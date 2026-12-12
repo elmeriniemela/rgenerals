@@ -636,7 +636,7 @@ pub(crate) mod tests {
     pub(crate) fn playback() -> Playback {
         object_playback(vec![])
     }
-    /// Synthetic: the kept session is the source scenario with this play-test's
+    /// Synthetic: the kept session is the source scenario with this session's
     /// messages, ending at the tick reached and without the source's expectations.
     #[test]
     fn the_session_ends_at_the_tick_reached() {

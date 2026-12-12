@@ -1,25 +1,30 @@
-# Next: campaign mission boundaries
+# Next: lockstep network core
 
-Milestone 7a ([PLAN](PLAN.md#milestones)) waits on the user's per-faction play-test
-sign-off. Milestone 7b's backlogs are empty, and 7c owns the original visuals.
-The shell starts Zero Hour campaign missions (milestone 8), and every Campaign.ini map
-runs its first two minutes without unported boundaries (`rsage sim run` with `--notes`
-on each map as a `map_sides` scenario). Play further into the missions (longer tick
-limits) for the next boundaries and port them from the original sources.
-Fix new play-test reports first, tracing original call sites
-(D32 in [DECISIONS](DECISIONS.md)).
+Milestone 9 ([PLAN](PLAN.md#milestones)) comes first in the D22 order
+([DECISIONS](DECISIONS.md)): its saves and replays are done, and LAN/direct-IP play
+between rsage clients is not started. Port the original GameNetwork lockstep core:
+the frame-delayed command exchange (ConnectionManager, FrameData, run-ahead), the
+per-frame CRC exchange and the desync report, between rsage cores. Peers exchange
+the same GameMessages the viewer records; the simulation stays free of network I/O.
+Then milestone 8's campaign walkthroughs and 7a's source-derived AI landmarks follow.
 
 ## Outcome
 
-- The Zero Hour campaign missions play without reaching unported boundaries.
+- Two rsage peers, first in one process and then as two processes over UDP loopback,
+  play a stock AI-versus-AI skirmish with identical checksums every frame; one peer
+  runs a different build profile.
+- A forced divergence is reported as a desync on the frame it happens.
 
 ## First reads
 
-- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), [OBJECTS](OBJECTS.md) and
+- [STATUS](STATUS.md), [PLAN](PLAN.md#architecture), D25, D26, D32 and D37 in
+  [DECISIONS](DECISIONS.md), [VIEWER](VIEWER.md#saves) and
   [WORKFLOW](WORKFLOW.md#verification).
-- The reached modules' original sources via [SOURCE_INDEX](SOURCE_INDEX.md).
+- GameNetwork's ConnectionManager, FrameData, FrameDataManager, NetCommandList and
+  GameLogic's CRC check under `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code`.
 
 ## Acceptance
 
-- Source-derived synthetic Rust tests cover each ported module. Relevant exact
-  tests, formatting and Clippy pass.
+- Installed tests cover the in-process and two-process matches and the desync report;
+  source-derived synthetic Rust tests cover the frame-delay and command ordering.
+  Relevant exact tests, formatting and Clippy pass.

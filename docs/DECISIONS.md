@@ -27,12 +27,11 @@
   Behavior registration and AI sleep providers remain open.
 
 - **D22 — Follow the active milestone priority.** New tasks follow
-  [PLAN](PLAN.md#milestones), whose USA play-test fixes come before
-  expanding the roster; they override the parking below for USA on
-  Tournament Desert. Otherwise park the terrain index order, custom blend edges, extra
-  blends, cliff UV, water rendering, props and further animation/material work until
-  milestone 7c, a gameplay task that needs them, or the user asks. Bridges, grid water and railroads are gameplay (pathfinding layers, map
-  objects) and belong to milestone 7b. Stock-data loading and spot values are enough
+  [PLAN](PLAN.md#milestones) in this order: milestone 9's lockstep network core,
+  milestone 8's campaign walkthroughs, 7a's source-derived AI landmarks, then 7c's
+  ranked presentation gaps. Presentation work waits for 7c unless a gameplay task
+  needs it or the user asks. Bridges, grid water and railroads are gameplay
+  (pathfinding layers, map objects) and belong to milestone 7b. Stock-data loading and spot values are enough
   evidence for parse tables.
 
 - **D23 — Generate repetitive tables; interpret them literally.** FieldParse, block,
@@ -113,8 +112,7 @@
   apart from the viewer's skirmish preparation test.
 
 - **D36 — Commit messages are the change log.** NEXT holds only the following task
-  (rewritten when it changes), and no document tracks finished work or review state. The user plays the playable
-  skirmishes and reports problems as tasks.
+  (rewritten when it changes), and no document tracks finished work or review state.
 
 - **D37 — rsage pins its own determinism.** There are no C++ oracles or recorded
   vectors. Simulation transcendental math goes through `rsage-compat::numeric`
