@@ -1083,7 +1083,7 @@ pub struct View {
     bones: std::cell::RefCell<
         std::collections::HashMap<(usize, String), Option<rsage_assets::w3d::Matrix>>,
     >,
-    slot_names: std::cell::RefCell<Option<(usize, std::rc::Rc<SlotNames>)>>,
+    slot_names: std::cell::RefCell<Option<(usize, std::sync::Arc<SlotNames>)>>,
     pub plan: Plan,
     pub map: LoadedMap,
     standard_lights: Vec<crate::light::Point>,
@@ -2787,7 +2787,7 @@ impl View {
     }
     /// Each static model slot by unit, and each unit's slots (its own and its `:@`
     /// condition models) in slot order; rebuilt when the slots change.
-    fn slot_names(&self) -> std::rc::Rc<SlotNames> {
+    fn slot_names(&self) -> std::sync::Arc<SlotNames> {
         let mut cached = self.slot_names.borrow_mut();
         if let Some((count, names)) = &*cached
             && *count == self.static_models.len()
@@ -2801,7 +2801,7 @@ impl View {
             let base = m.unit.split(":@").next().unwrap_or(&m.unit);
             names.1.entry(base.into()).or_default().push(i);
         }
-        let names = std::rc::Rc::new(names);
+        let names = std::sync::Arc::new(names);
         *cached = Some((self.static_models.len(), names.clone()));
         names
     }

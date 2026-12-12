@@ -717,6 +717,8 @@ pub struct Shell {
     pub art_dirty: bool,
     /// The shell map's game runs behind the menus, so no BlankWindow backdrop.
     pub shell_map: bool,
+    /// The host is loading the shell map's world.
+    pub shell_map_loading: bool,
     handler: Handler,
     w: Windows,
     screen: Screen,
@@ -901,6 +903,7 @@ impl Shell {
             art,
             art_dirty: true,
             shell_map: false,
+            shell_map_loading: false,
             handler,
             w: Windows::default(),
             screen: Screen::Main,
@@ -3030,6 +3033,12 @@ impl Shell {
     /// updates the career (the score screen's SkirmishBattleHonors update).
     /// MainMenuInit's `showShellMap(TRUE)`: every screen but the score screen, which
     /// shows over its own BlankWindow while the finished game is cleared.
+    /// The shell map loads from the title screen on (ShellGameLoadScreen shows while
+    /// it loads).
+    pub fn wants_shell_map(&self) -> bool {
+        self.shows_shell_map()
+            || (self.title.is_some() && self.intro.is_none() && self.pending_movie.is_none())
+    }
     pub fn shows_shell_map(&self) -> bool {
         !self.in_intro()
             && !matches!(
@@ -3410,10 +3419,10 @@ impl Shell {
             if self.intro.is_some() || self.pending_movie.is_some() {
                 self.advance_intro(elapsed);
             } else if let Some(title) = &mut self.title {
-                // ShellGameLoadScreen::init holds the title for three seconds before
-                // the shell map loads.
+                // ShellGameLoadScreen::init holds the title for three seconds, and
+                // it stays until the shell map has loaded.
                 *title += elapsed;
-                if *title + 1e-3 >= 3.0 {
+                if *title + 1e-3 >= 3.0 && !self.shell_map_loading {
                     self.title = None;
                     self.w
                         .hidden
@@ -5584,7 +5593,8 @@ mod tests {
     }
     /// Local integration: the intro plays EALogoMovie, then (Escape skipping the
     /// Sizzle) ShellGameLoadScreen's TitleScreen with the legal text holds three
-    /// seconds before the shell map and menus.
+    /// seconds, and until the shell map it starts loading has loaded, before the
+    /// shell map and menus.
     #[test]
     fn installed_intro_ends_on_the_title_screen() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -5607,8 +5617,11 @@ mod tests {
         assert!(shell.intro.is_none());
         let canvas = shell.draw();
         assert!(canvas.videos.is_empty() && !canvas.vertices.is_empty());
-        run(&mut shell, 2);
+        assert!(shell.wants_shell_map());
+        shell.shell_map_loading = true;
+        run(&mut shell, 4);
         assert!(!shell.shows_shell_map());
+        shell.shell_map_loading = false;
         run(&mut shell, 1);
         assert!(shell.shows_shell_map());
         assert_eq!(shell.screen, Screen::Main);

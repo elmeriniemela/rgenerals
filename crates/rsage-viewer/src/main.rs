@@ -54,7 +54,7 @@ use scene::Action;
 use std::{
     error::Error,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 use winit::{
@@ -2997,6 +2997,58 @@ fn shell_map(
     });
     Some((name, source))
 }
+/// A scenario's world as `present_value` prepares it.
+type Built = (Playback, terrain::View, rsage_assets::data::Catalog);
+/// The loader thread's work: the shell map at the display settings, or a game's
+/// scenario under its name.
+enum Job {
+    ShellMap(display::Settings),
+    Game(serde_json::Value, String),
+}
+enum Loaded {
+    ShellMap(Result<Option<(String, serde_json::Value, Built)>, String>),
+    Game(Result<Built, String>),
+}
+/// The host's ends of the loader thread's channels.
+struct Loader {
+    jobs: mpsc::Sender<Job>,
+    loaded: mpsc::Receiver<Loaded>,
+}
+fn load(vfs: &rsage_assets::vfs::VirtualFileSystem, job: Job) -> Loaded {
+    match job {
+        Job::ShellMap(settings) => Loaded::ShellMap(
+            (|| -> Result<_, Box<dyn Error>> {
+                let catalog = rsage_assets::data::Catalog::load(vfs)?;
+                let Some((name, source)) = shell_map(vfs, &catalog, &settings) else {
+                    return Ok(None);
+                };
+                let built = present_value(vfs, source.clone(), &name)?;
+                Ok(Some((name, source, built)))
+            })()
+            .map_err(|error| error.to_string()),
+        ),
+        Job::Game(source, name) => {
+            Loaded::Game(present_value(vfs, source, &name).map_err(|error| error.to_string()))
+        }
+    }
+}
+/// A game whose world the loader thread is building, with what its start needs.
+struct Starting {
+    source: serde_json::Value,
+    name: String,
+    path: PathBuf,
+    saved: Option<String>,
+    recorder: Recorder,
+    fps: u32,
+    campaign: Option<campaign::State>,
+    failed: Failed,
+}
+/// Where a failed start returns: the lobby's Start, or a save's or replay's load.
+#[derive(Clone, Copy)]
+enum Failed {
+    Start,
+    Load,
+}
 /// GameLogic::startNewGame outside a multiplayer game: the camera looks at the map's
 /// InitialCameraPosition waypoint.
 fn initial_camera(player: &Playback, view: &mut terrain::View) {
@@ -3260,6 +3312,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         error: None,
         backdrop: None,
         backdrop_tried: false,
+        backdrop_loading: false,
+        starting: None,
+        loader: None,
     };
     // The original's `-file` starts straight in the game; otherwise the shell.
     match args.scenario {
@@ -3271,7 +3326,23 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             }
         }
     }
-    EventLoop::new()?.run_app(&mut host)?;
+    // The loader thread builds the shell map's and games' worlds while the window
+    // keeps answering the desktop and drawing the title or load screen.
+    std::thread::scope(|scope| {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let (outbox, loaded) = mpsc::channel();
+        scope.spawn(move || {
+            for job in inbox {
+                if outbox.send(load(vfs, job)).is_err() {
+                    break;
+                }
+            }
+        });
+        host.loader = Some(Loader { jobs, loaded });
+        let result = EventLoop::new().and_then(|event_loop| event_loop.run_app(&mut host));
+        host.loader = None;
+        result
+    })?;
     if let Some(app) = &mut host.app {
         app.save_session();
         if let Some(error) = app.error.take() {
@@ -3339,6 +3410,11 @@ struct Host<'a> {
     /// The shell map's game drawn behind the menus.
     backdrop: Option<Box<App<'a>>>,
     backdrop_tried: bool,
+    /// The shell map's world is on the loader thread.
+    backdrop_loading: bool,
+    starting: Option<Starting>,
+    /// None runs the loads on this thread (tests).
+    loader: Option<Loader>,
 }
 impl<'a> Host<'a> {
     fn new_audio(&self, catalog: &rsage_assets::data::Catalog) -> audio::Audio<'a> {
@@ -3395,33 +3471,132 @@ impl<'a> Host<'a> {
             return;
         }
         self.backdrop_tried = true;
-        match self.new_backdrop() {
-            Ok(app) => self.backdrop = app.map(Box::new),
-            Err(error) => eprintln!("Shell map: {error}"),
+        self.backdrop_loading = true;
+        let presets =
+            (self.shell.as_ref()).map_or_else(Default::default, |s| display::Presets::load(&s.bar));
+        self.submit(Job::ShellMap(self.display.settings(&presets)));
+    }
+    /// A load on the loader thread, or at once without one.
+    fn submit(&mut self, job: Job) {
+        let job = match &self.loader {
+            Some(loader) => match loader.jobs.send(job) {
+                Ok(()) => return,
+                Err(mpsc::SendError(job)) => job,
+            },
+            None => job,
+        };
+        let loaded = load(self.vfs, job);
+        self.receive(loaded);
+    }
+    /// The loader thread's finished loads.
+    fn poll_loader(&mut self) {
+        while let Some(loaded) = (self.loader.as_ref()).and_then(|l| l.loaded.try_recv().ok()) {
+            self.receive(loaded);
         }
-        if let Some(mut renderer) = self.renderer.take() {
-            self.upload_shell(&mut renderer);
-            self.renderer = Some(renderer);
+    }
+    fn receive(&mut self, loaded: Loaded) {
+        match loaded {
+            Loaded::ShellMap(result) => {
+                // A game started meanwhile ends the shell map.
+                if !std::mem::take(&mut self.backdrop_loading) {
+                    return;
+                }
+                match result.and_then(|built| {
+                    built
+                        .map(|(name, source, built)| self.backdrop_app(name, source, built))
+                        .transpose()
+                        .map_err(|error| error.to_string())
+                }) {
+                    Ok(app) => self.backdrop = app.map(Box::new),
+                    Err(error) => eprintln!("Shell map: {error}"),
+                }
+                if let Some(mut renderer) = self.renderer.take() {
+                    self.upload_shell(&mut renderer);
+                    self.renderer = Some(renderer);
+                }
+                self.last = Instant::now();
+            }
+            Loaded::Game(result) => {
+                let Some(starting) = self.starting.take() else {
+                    return;
+                };
+                let (failed, path) = (starting.failed, starting.path.clone());
+                if let Err(error) =
+                    (result.map_err(Into::into)).and_then(|built| self.finish_game(starting, built))
+                {
+                    self.game_failed(failed, &path, &error.to_string());
+                }
+                self.last = Instant::now();
+            }
         }
-        self.last = Instant::now();
     }
     /// Shell::showShellMap: GameData `ShellMapName` as a GAME_SHELL game with the map's
     /// own sides, teams and scripts, the camera at its InitialCameraPosition.
-    fn new_backdrop(&mut self) -> Result<Option<App<'a>>, Box<dyn Error>> {
-        let catalog = rsage_assets::data::Catalog::load(self.vfs)?;
-        let presets =
-            (self.shell.as_ref()).map_or_else(Default::default, |s| display::Presets::load(&s.bar));
-        let settings = self.display.settings(&presets);
-        let Some((name, source)) = shell_map(self.vfs, &catalog, &settings) else {
-            return Ok(None);
-        };
-        let mut app = self.new_app(source, name, Recorder::None, true)?;
+    fn backdrop_app(
+        &mut self,
+        name: String,
+        source: serde_json::Value,
+        built: Built,
+    ) -> Result<App<'a>, Box<dyn Error>> {
+        let mut app = self.new_app(source, name, Recorder::None, true, built)?;
         initial_camera(&app.player, &mut app.terrain);
-        Ok(Some(app))
+        Ok(app)
     }
     /// GameLogic::startNewGame of a scenario at the lobby's FPS limit, a loaded save
-    /// or a replay's playback.
+    /// or a replay's playback, on this thread (the original's `-file`).
     fn start_game(&mut self, start: Start, fps: u32) -> Result<(), Box<dyn Error>> {
+        let starting = self.prepare_game(start, fps, None, Failed::Start)?;
+        let built = present_value(self.vfs, starting.source.clone(), &starting.name)?;
+        self.finish_game(starting, built)
+    }
+    /// The same start with its world built on the loader thread while the load
+    /// screen draws.
+    fn begin_game(
+        &mut self,
+        start: Start,
+        fps: u32,
+        campaign: Option<campaign::State>,
+        failed: Failed,
+    ) {
+        let path = match &start {
+            Start::Scenario(p) | Start::Save(p) | Start::Replay(p) => p.clone(),
+        };
+        match self.prepare_game(start, fps, campaign, failed) {
+            Ok(starting) => {
+                let job = Job::Game(starting.source.clone(), starting.name.clone());
+                self.starting = Some(starting);
+                self.submit(job);
+            }
+            Err(error) => self.game_failed(failed, &path, &error.to_string()),
+        }
+    }
+    /// A start that failed returns to the lobby with the error, or a load to the main
+    /// menu with GUI:ErrorLoadingGame.
+    fn game_failed(&mut self, failed: Failed, path: &std::path::Path, error: &str) {
+        let Some(shell) = &mut self.shell else {
+            return;
+        };
+        match failed {
+            Failed::Start => {
+                eprintln!("Starting the skirmish: {error}");
+                shell.requests.clear();
+                shell.start_failed(error);
+            }
+            Failed::Load => {
+                eprintln!("Loading {}: {error}", path.display());
+                shell.forget_launch();
+                shell.load_failed(&path.display().to_string());
+            }
+        }
+    }
+    /// The start's scenario read and the shell map ended before its world loads.
+    fn prepare_game(
+        &mut self,
+        start: Start,
+        fps: u32,
+        campaign: Option<campaign::State>,
+        failed: Failed,
+    ) -> Result<Starting, Box<dyn Error>> {
         let (source, path, saved, recorder) = match start {
             Start::Scenario(path) => {
                 let mut source: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
@@ -3461,9 +3636,31 @@ impl<'a> Host<'a> {
             audio.reset();
         }
         self.backdrop_tried = false;
+        self.backdrop_loading = false;
         self.load_progress(LOAD_PROGRESS_START);
-        let name = path.display().to_string();
-        let mut app = self.new_app(source, name, recorder, false)?;
+        Ok(Starting {
+            name: path.display().to_string(),
+            source,
+            path,
+            saved,
+            recorder,
+            fps,
+            campaign,
+            failed,
+        })
+    }
+    /// The rest of startNewGame once the world has loaded.
+    fn finish_game(&mut self, starting: Starting, built: Built) -> Result<(), Box<dyn Error>> {
+        let Starting {
+            source,
+            name,
+            saved,
+            recorder,
+            fps,
+            campaign,
+            ..
+        } = starting;
+        let mut app = self.new_app(source, name, recorder, false, built)?;
         self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
             app.player.load(&world)?;
@@ -3471,6 +3668,7 @@ impl<'a> Host<'a> {
         self.load_progress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
         app.player.paused = self.paused;
         app.player.fps = fps;
+        app.campaign = campaign;
         // startNewGame ends with ShowControlBar(FALSE).
         app.show_control_bar();
         app.save_session();
@@ -3503,7 +3701,7 @@ impl<'a> Host<'a> {
             eprintln!("Load screen: {error}");
         }
     }
-    /// A game's App over its scenario, without devices; `backdrop` is the shell map's
+    /// A game's App over its loaded scenario, without devices; `backdrop` is the shell map's
     /// game behind the menus (Shell::showShellMap), with no HUD, input or sound.
     fn new_app(
         &mut self,
@@ -3511,9 +3709,9 @@ impl<'a> Host<'a> {
         name: String,
         recorder: Recorder,
         backdrop: bool,
+        (mut player, terrain, catalog): Built,
     ) -> Result<App<'a>, Box<dyn Error>> {
         let vfs = self.vfs;
-        let (mut player, terrain, catalog) = present_value(vfs, source.clone(), &name)?;
         // A replay sends nothing of its own.
         if !backdrop && !matches!(recorder, Recorder::Playback(_)) {
             player.retaliation = Some(self.controls.retaliation);
@@ -3694,9 +3892,6 @@ impl<'a> Host<'a> {
         if let Some(shell) = &mut self.shell {
             shell.forget_launch();
         }
-        let path = match &start {
-            Start::Scenario(p) | Start::Save(p) | Start::Replay(p) => p.clone(),
-        };
         // CampaignManager::xfer's load; a mission save (GameState::loadGame) then
         // starts its mission's map anew, as MSG_NEW_GAME at the saved difficulty and
         // rank points.
@@ -3714,15 +3909,7 @@ impl<'a> Host<'a> {
                 return Ok(());
             }
         }
-        if let Err(error) = self.start_game(start, 30) {
-            eprintln!("Loading {}: {error}", path.display());
-            if let Some(shell) = &mut self.shell {
-                shell.forget_launch();
-                shell.load_failed(&path.display().to_string());
-            }
-        } else if let Some(app) = &mut self.app {
-            app.campaign = info.and_then(|i| i.campaign);
-        }
+        self.begin_game(start, 30, info.and_then(|i| i.campaign), Failed::Load);
         self.last = Instant::now();
         Ok(())
     }
@@ -3775,15 +3962,7 @@ impl<'a> Host<'a> {
                 }
                 shell::Request::Start { scenario, fps } => {
                     let campaign = self.shell.as_ref().and_then(|s| s.campaign_state());
-                    if let Err(error) = self.start_game(Start::Scenario(scenario), fps) {
-                        eprintln!("Starting the skirmish: {error}");
-                        if let Some(shell) = &mut self.shell {
-                            shell.requests.clear();
-                            shell.start_failed(&error.to_string());
-                        }
-                    } else if let Some(app) = &mut self.app {
-                        app.campaign = campaign;
-                    }
+                    self.begin_game(Start::Scenario(scenario), fps, campaign, Failed::Start);
                     return;
                 }
                 shell::Request::Quit => event_loop.exit(),
@@ -3851,7 +4030,11 @@ impl<'a> Host<'a> {
     /// One shell frame: its 30 Hz updates, the map preview, the window draw and the
     /// interface sounds.
     fn shell_frame(&mut self, event_loop: &ActiveEventLoop) {
-        if self.renderer.is_some() && self.shell.as_ref().is_some_and(|s| s.shows_shell_map()) {
+        self.poll_loader();
+        if self.app.is_some() {
+            return;
+        }
+        if self.renderer.is_some() && self.shell.as_ref().is_some_and(|s| s.wants_shell_map()) {
             self.show_shell_map();
         }
         let now = Instant::now();
@@ -3861,6 +4044,7 @@ impl<'a> Host<'a> {
             return;
         };
         shell.shell_map = self.backdrop.is_some();
+        shell.shell_map_loading = self.backdrop_loading;
         shell.advance(elapsed);
         shell.load_preview(self.vfs);
         shell.load_movies(self.vfs);
@@ -5024,9 +5208,13 @@ mod installed_team_preparation {
             error: None,
             backdrop: None,
             backdrop_tried: false,
+            backdrop_loading: false,
+            starting: None,
+            loader: None,
         };
         // The shell's menu sounds and cursor outlive the shell map's start.
-        assert!(host.new_backdrop().unwrap().is_some());
+        host.show_shell_map();
+        assert!(host.backdrop.is_some());
         assert!(host.audio.is_some());
         assert!(host.cursors.is_some());
     }

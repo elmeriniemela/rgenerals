@@ -378,7 +378,10 @@ instead. Evidence: local integration
   GUI:EACopyright under it for at least 5 seconds in all and 3 with the copyright
   (`Display::playLogoMovie`), then Sizzle, which Escape skips; then the shell map's
   first load, ShellGameLoadScreen.wnd with TitleScreen and the legal text
-  (`GUI:EACopyright`) and no bar, holds three seconds (`firstLoad`) before the menus. Not
+  (`GUI:EACopyright`) and no bar, holds three seconds (`firstLoad`) and until the shell
+  map has loaded before the menus. The shell map's and games' worlds load on a loader
+  thread while the window keeps drawing the title or load screen, so the desktop
+  never sees the window hang. Not
   ported: Bink's alpha plane, RDFT audio and revisions other than `i`. The load
   screens' LoadScreenAmbient loop is silent in Zero Hour (INIZH.big comments out
   its sounds).
