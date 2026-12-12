@@ -4569,6 +4569,7 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
+        let mut shared = crate::model::Shared::default();
         let model = model.map(|(m, plan)| {
             crate::model::Gpu::new(
                 device,
@@ -4576,6 +4577,7 @@ impl Gpu {
                 format,
                 (&layout, &texture_layout),
                 &shader,
+                &mut shared,
                 (m, plan),
                 (
                     &view.house_colors,
@@ -4609,6 +4611,7 @@ impl Gpu {
                         format,
                         (&layout, &texture_layout),
                         &shader,
+                        &mut shared,
                         (&m.model, &m.plan),
                         (
                             &view.house_colors,
@@ -4628,6 +4631,7 @@ impl Gpu {
                         format,
                         (&layout, &texture_layout),
                         &shader,
+                        &mut shared,
                         (&m.model, &m.plan),
                         (&[], 0),
                     )
@@ -4640,6 +4644,7 @@ impl Gpu {
                     format,
                     (&layout, &texture_layout),
                     &shader,
+                    &mut shared,
                     (&s.kind.model, &s.kind.plan),
                     (&[], 0),
                 )

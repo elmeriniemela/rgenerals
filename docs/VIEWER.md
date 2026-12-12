@@ -381,7 +381,9 @@ instead. Evidence: local integration
   (`GUI:EACopyright`) and no bar, holds three seconds (`firstLoad`) and until the shell
   map has loaded before the menus. The shell map's and games' worlds load on a loader
   thread while the window keeps drawing the title or load screen, so the desktop
-  never sees the window hang. Not
+  never sees the window hang; meanwhile the bar rises a step every half second up
+  to 80, as startNewGame's map object loop raises it. A map's models share their
+  GPU pipelines and textures, so the upload after the load takes about a second. Not
   ported: Bink's alpha plane, RDFT audio and revisions other than `i`. The load
   screens' LoadScreenAmbient loop is silent in Zero Hour (INIZH.big comments out
   its sounds).

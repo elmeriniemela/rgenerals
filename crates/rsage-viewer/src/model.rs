@@ -464,7 +464,7 @@ const DEPTH_COMPARE: [wgpu::CompareFunction; 8] = [
 ];
 
 /// Only states used by this model (and its stealth copies) need GPU pipelines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct PipelineKey {
     source: u8,
     destination: u8,
@@ -604,13 +604,26 @@ impl Uploads {
         changed
     }
 }
+/// What one map's models share on the GPU: the material layouts, each pipeline
+/// state and each texture with its house color layers, built once instead of per
+/// model (a map's thousands of models would otherwise take seconds to upload).
+#[derive(Default)]
+pub struct Shared {
+    layouts: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    pipelines: std::collections::HashMap<(PipelineKey, u32), wgpu::RenderPipeline>,
+    textures: std::collections::HashMap<TextureKey, wgpu::TextureView>,
+}
+/// A texture's file, its name's recoloring and its house color layer count.
+type TextureKey = (String, String, Option<String>, [u32; 2], usize, usize);
 impl Gpu {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         layouts: (&wgpu::BindGroupLayout, &wgpu::BindGroupLayout),
         shader: &wgpu::ShaderModule,
+        shared: &mut Shared,
         model_plan: (&LoadedModel, &Plan),
         // The player colors and the template's behind-building role.
         house_occlusion: (&[[f32; 3]], u32),
@@ -637,63 +650,73 @@ impl Gpu {
             read_mask: 0xff,
             write_mask: write,
         };
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("stock model material layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(208),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(336),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+        let (texture_layout, layout) = shared.layouts.get_or_insert_with(|| {
+            let texture_layout =
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("stock model material layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2Array,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 2,
+                            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: wgpu::BufferSize::new(208),
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::VERTEX,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                                has_dynamic_offset: false,
+                                min_binding_size: wgpu::BufferSize::new(336),
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 4,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2Array,
+                                multisampled: false,
+                            },
+                            count: None,
+                        },
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 5,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("stock material pipeline layout"),
+                bind_group_layouts: &[Some(layouts.0), Some(&texture_layout), Some(layouts.1)],
+                immediate_size: 0,
+            });
+            (texture_layout, layout)
         });
+        let (texture_layout, layout) = (texture_layout.clone(), layout.clone());
         let instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("model instances and object light environments"),
             size: (4096 * size_of::<crate::terrain::Instance>()) as u64,
@@ -701,11 +724,6 @@ impl Gpu {
                 | wgpu::BufferUsages::STORAGE
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("stock material pipeline layout"),
-            bind_group_layouts: &[Some(layouts.0), Some(&texture_layout), Some(layouts.1)],
-            immediate_size: 0,
         });
         let keys: std::collections::BTreeSet<_> = plan
             .batches
@@ -725,44 +743,49 @@ impl Gpu {
         let pipelines = keys
             .into_iter()
             .map(|key| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("stock model material pass"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: shader,
-                        entry_point: Some("vs_model"),
-                        compilation_options: Default::default(),
-                        buffers: &BUFFER_LAYOUTS,
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: if key.two_sided {
-                            None
-                        } else {
-                            Some(wgpu::Face::Back)
+                let made = |key: PipelineKey| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("stock model material pass"),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module: shader,
+                            entry_point: Some("vs_model"),
+                            compilation_options: Default::default(),
+                            buffers: &BUFFER_LAYOUTS,
                         },
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: crate::terrain::DEPTH_FORMAT,
-                        depth_write_enabled: Some(key.depth_write),
-                        depth_compare: Some(DEPTH_COMPARE[key.depth as usize]),
-                        stencil: stencil.clone(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: shader,
-                        entry_point: Some("fs_model"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: key.blend(),
-                            write_mask: wgpu::ColorWrites::COLOR,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: if key.two_sided {
+                                None
+                            } else {
+                                Some(wgpu::Face::Back)
+                            },
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: crate::terrain::DEPTH_FORMAT,
+                            depth_write_enabled: Some(key.depth_write),
+                            depth_compare: Some(DEPTH_COMPARE[key.depth as usize]),
+                            stencil: stencil.clone(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: shader,
+                            entry_point: Some("fs_model"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format,
+                                blend: key.blend(),
+                                write_mask: wgpu::ColorWrites::COLOR,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
+                (shared.pipelines.entry((key, write)))
+                    .or_insert_with(|| made(key))
+                    .clone()
             })
             .collect();
         let upload = |layers: &[rsage_assets::texture::Image]| {
@@ -809,6 +832,17 @@ impl Gpu {
             .textures
             .iter()
             .map(|t| {
+                let key = (
+                    t.path.clone(),
+                    t.requested_name.to_ascii_lowercase(),
+                    t.sha256.clone(),
+                    [t.image.width, t.image.height],
+                    t.image.lower_mips.len(),
+                    house_colors.len(),
+                );
+                if let Some(view) = shared.textures.get(&key) {
+                    return view.clone();
+                }
                 let mut layers = vec![t.image.clone()];
                 if recolorable(&t.requested_name) {
                     // All layers share the full mip chain, regenerated after recoloring.
@@ -819,7 +853,9 @@ impl Gpu {
                             .map(|c| t.image.recolored(&t.requested_name, *c)),
                     );
                 }
-                upload(&layers)
+                let view = upload(&layers);
+                shared.textures.insert(key, view.clone());
+                view
             })
             .collect();
         let white = upload(&[rsage_assets::texture::Image {

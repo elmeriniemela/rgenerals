@@ -3042,6 +3042,9 @@ struct Starting {
     fps: u32,
     campaign: Option<campaign::State>,
     failed: Failed,
+    /// startNewGame's map object loop: the bar's step and when it last rose.
+    progress: i32,
+    stepped: Instant,
 }
 /// Where a failed start returns: the lobby's Start, or a save's or replay's load.
 #[derive(Clone, Copy)]
@@ -3490,6 +3493,16 @@ impl<'a> Host<'a> {
     }
     /// The loader thread's finished loads.
     fn poll_loader(&mut self) {
+        // startNewGame's object loop raises the bar a step every half second up to
+        // LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS while the world loads.
+        if let (Some(starting), Some(shell)) = (&mut self.starting, &mut self.shell)
+            && starting.stepped.elapsed() > Duration::from_millis(500)
+            && starting.progress < LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS
+        {
+            starting.progress += 1;
+            starting.stepped = Instant::now();
+            shell.load_progress(starting.progress);
+        }
         while let Some(loaded) = (self.loader.as_ref()).and_then(|l| l.loaded.try_recv().ok()) {
             self.receive(loaded);
         }
@@ -3647,6 +3660,8 @@ impl<'a> Host<'a> {
             fps,
             campaign,
             failed,
+            progress: LOAD_PROGRESS_START,
+            stepped: Instant::now(),
         })
     }
     /// The rest of startNewGame once the world has loaded.
