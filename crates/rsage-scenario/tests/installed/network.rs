@@ -1,0 +1,281 @@
+//! The lockstep network core: two rsage peers play one Tournament Desert match, each
+//! peer's orders reaching both worlds through the frame-delayed command exchange.
+//! Skips without the local content profile.
+use crate::common::vfs;
+use rsage_scenario::World;
+use rsage_scenario::network::{Packet, Peer};
+use rsage_sim::objects::{Message, MessageRecord};
+use serde_json::{Value, json};
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+const UNTIL: u32 = 3000;
+const PEER_ENV: &str = "RSAGE_NETWORK_PEER";
+
+/// Two human USA players, each with a few placed units next to their bases.
+fn world() -> Option<World> {
+    let vfs = vfs()?;
+    let aim = json!({"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false});
+    let unit = |id: u32, player: u32, unit: &str, [x, y, z]: [f32; 3]| json!({"id": id, "player": player, "unit": unit, "position": [x, y, z], "aim_inputs": aim, "module_tags": null});
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": UNTIL,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            unit(900, 1, "AmericaTankCrusader", [1100.0, 800.0, 40.0]),
+            unit(901, 1, "AmericaTankCrusader", [1140.0, 800.0, 40.0]),
+            unit(902, 1, "AmericaVehicleDozer", [1100.0, 700.0, 40.0]),
+            unit(903, 1, "AmericaWarFactory", [1350.0, 600.0, 40.0]),
+            unit(950, 2, "AmericaTankCrusader", [1100.0, 1900.0, 40.0]),
+            unit(951, 2, "AmericaTankCrusader", [1140.0, 1900.0, 40.0]),
+            unit(952, 2, "AmericaVehicleDozer", [1100.0, 2000.0, 40.0]),
+            unit(953, 2, "AmericaWarFactory", [1350.0, 2150.0, 40.0]),
+        ],
+        "messages": [],
+    });
+    Some(rsage_scenario::load_value(vfs, scenario).unwrap().initial)
+}
+
+/// The orders slot `slot`'s player gives, by the frame it gives them on.
+fn orders(slot: usize) -> Vec<(u32, Message)> {
+    let (base, target, site) = match slot {
+        0 => (900, [1100.0, 1900.0, 40.0], [1200.0, 450.0, 40.0]),
+        _ => (950, [1100.0, 800.0, 40.0], [900.0, 2150.0, 40.0]),
+    };
+    [
+        (1, json!({"type": "create_selected_group", "new_group": true, "objects": [base, base + 1]})),
+        (2, json!({"type": "do_attack_move_to", "position": target})),
+        (5, json!({"type": "create_selected_group", "new_group": true, "objects": [base + 2]})),
+        (6, json!({"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": site, "angle": 0.0})),
+        (10, json!({"type": "create_selected_group", "new_group": true, "objects": [base + 3]})),
+        (11, json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1})),
+        (900, json!({"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 2})),
+    ]
+    .into_iter()
+    .map(|(tick, message): (u32, Value)| (tick, serde_json::from_value(message).unwrap()))
+    .collect()
+}
+
+/// One peer's host loop state: its world, the orders not yet given and the
+/// checksum after each frame.
+struct Host {
+    peer: Peer,
+    world: World,
+    orders: Vec<(u32, Message)>,
+    sums: Vec<u32>,
+}
+impl Host {
+    fn new(slot: usize, world: World) -> Self {
+        let mut orders = orders(slot);
+        orders.reverse();
+        Self {
+            peer: Peer::new(slot, vec![Some(1), Some(2)], 1, 30),
+            world,
+            orders,
+            sums: vec![],
+        }
+    }
+    fn done(&self) -> bool {
+        self.world.tick() >= UNTIL
+    }
+    /// Gives the orders due this frame, then runs the frame once every command is in.
+    fn update(&mut self) {
+        if self.done() {
+            return;
+        }
+        while self
+            .orders
+            .last()
+            .is_some_and(|(t, _)| *t <= self.world.tick())
+        {
+            let (_, message) = self.orders.pop().unwrap();
+            self.peer.send(self.world.tick(), message);
+        }
+        if self.peer.update(&mut self.world, |_| {}) {
+            self.sums.push(self.world.checksum());
+        }
+    }
+}
+
+/// Plays both peers in one process, delivering every datagram at once, until both
+/// reach `until` or `diverge` returns true.
+fn play_in_process(hosts: &mut [Host; 2], mut before: impl FnMut(&mut [Host; 2]), until: u32) {
+    let mut passes = 0;
+    while hosts.iter().any(|h| h.world.tick() < until) {
+        before(hosts);
+        for host in hosts.iter_mut() {
+            if host.world.tick() < until {
+                host.update();
+            }
+        }
+        for from in 0..2 {
+            for (to, packet) in hosts[from].peer.outgoing() {
+                let packet = Packet::decode(&packet.encode()).unwrap();
+                hosts[to].peer.receive(packet);
+            }
+        }
+        passes += 1;
+        assert!(
+            passes < 4 * until,
+            "the peers stalled at {}",
+            hosts[0].world.tick()
+        );
+    }
+}
+
+/// Source-derived (Network, ConnectionManager, FrameData): each player's orders,
+/// given on one peer only, reach both worlds 30 frames (the starting run-ahead)
+/// later in the same order, and the worlds agree on every frame's checksum, which
+/// each peer also exchanges and compares every frame (MSG_LOGIC_CRC, interval 1).
+#[test]
+fn two_peers_in_one_process_keep_identical_checksums() {
+    let (Some(a), Some(b)) = (world(), world()) else {
+        return;
+    };
+    let mut hosts = [Host::new(0, a), Host::new(1, b)];
+    play_in_process(&mut hosts, |_| {}, UNTIL);
+    let [a, b] = &hosts;
+    assert_eq!(a.sums.len(), UNTIL as usize);
+    assert!(a.sums == b.sums, "the peers' checksums differ");
+    assert!(a.peer.desync().is_none() && b.peer.desync().is_none());
+    let messages = a.world.core().messages();
+    assert_eq!(messages, b.world.core().messages());
+    let given: Vec<(u32, u32)> = (0..2)
+        .flat_map(|slot| {
+            orders(slot)
+                .into_iter()
+                .map(move |(t, _)| (t + 30, slot as u32 + 1))
+        })
+        .collect();
+    let mut played: Vec<(u32, u32)> = messages.iter().map(|m| (m.tick, m.player)).collect();
+    let mut given = given;
+    given.sort();
+    played.sort();
+    assert_eq!(played, given);
+    // Both players' orders took effect: each dozer built a power plant and each war
+    // factory its first Crusader.
+    let core = a.world.core();
+    for player in [1, 2] {
+        let count = |unit: &str| {
+            core.objects()
+                .filter(|o| o.actor.player == player && core.templates()[o.template].name == unit)
+                .count()
+        };
+        assert_eq!(count("AmericaPowerPlant"), 1, "player {player}");
+        assert!(count("AmericaVehicleHumvee") == 1, "player {player}");
+    }
+}
+
+/// Source-derived (GameLogic::processCommandList, Network::setSawCRCMismatch): an
+/// order queued on one peer's world alone makes the worlds diverge; both peers report
+/// the desync with the first frame whose checksums differ, when the CRCs taken then
+/// execute a run-ahead later.
+#[test]
+fn a_forced_divergence_is_reported_as_a_desync() {
+    let (Some(a), Some(b)) = (world(), world()) else {
+        return;
+    };
+    let mut hosts = [Host::new(0, a), Host::new(1, b)];
+    let mut forced = false;
+    let force = |hosts: &mut [Host; 2]| {
+        if !forced && hosts[1].world.tick() == 200 {
+            let message = serde_json::from_value(
+                json!({"type": "create_selected_group", "new_group": true, "objects": [952]}),
+            )
+            .unwrap();
+            let record = MessageRecord {
+                tick: 200,
+                player: 2,
+                message,
+            };
+            hosts[1].world.core_mut().queue_message(record).unwrap();
+            forced = true;
+        }
+    };
+    play_in_process(&mut hosts, force, 300);
+    let first = (0..300)
+        .find(|&i| hosts[0].sums[i] != hosts[1].sums[i])
+        .expect("the worlds diverge") as u32
+        + 1;
+    assert_eq!(first, 201);
+    for host in &hosts {
+        let desync = host.peer.desync().expect("a desync is reported");
+        assert_eq!((desync.crc_frame, desync.frame), (first, first + 30));
+        assert_eq!(desync.crcs.len(), 2);
+    }
+}
+
+/// Plays one peer of the two-process match over UDP loopback, learning the other
+/// peer's address from its first datagram when `other` is None.
+fn play_over_udp(slot: usize, socket: &UdpSocket, other: Option<SocketAddr>) -> Vec<u32> {
+    let mut host = Host::new(slot, world().unwrap());
+    let mut addresses = [None, None];
+    addresses[1 - slot] = other;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(1)))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(600);
+    while !host.done() {
+        host.update();
+        host.peer.exchange_udp(socket, &mut addresses).unwrap();
+        assert!(
+            Instant::now() < deadline,
+            "slot {slot} stalled at {}",
+            host.world.tick()
+        );
+    }
+    // Stay until the other peer has every command it needs.
+    let linger = Instant::now() + Duration::from_secs(5);
+    while !host.peer.settled() && Instant::now() < linger {
+        host.peer.exchange_udp(socket, &mut addresses).unwrap();
+    }
+    assert!(host.peer.desync().is_none(), "{:?}", host.peer.desync());
+    host.sums
+}
+
+/// Source-derived, local integration: the same match as two processes over UDP
+/// loopback (this test binary runs itself again as the second peer). Each peer
+/// checks the other's CRC every frame, and the per-frame checksum lists agree.
+#[test]
+fn two_processes_over_udp_loopback_keep_identical_checksums() {
+    if let Ok(port) = std::env::var(PEER_ENV) {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let other = format!("127.0.0.1:{port}").parse().unwrap();
+        let sums = play_over_udp(1, &socket, Some(other));
+        println!(
+            "rsage-network-sums {}",
+            serde_json::to_string(&sums).unwrap()
+        );
+        return;
+    }
+    if vfs().is_none() {
+        return;
+    }
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "network::two_processes_over_udp_loopback_keep_identical_checksums",
+            "--exact",
+            "--nocapture",
+        ])
+        .env(PEER_ENV, port.to_string())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let sums = play_over_udp(0, &socket, None);
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "the second peer failed:\n{text}");
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix("rsage-network-sums "))
+        .expect("the second peer reports its checksums");
+    let other: Vec<u32> = serde_json::from_str(line).unwrap();
+    assert_eq!(sums.len(), UNTIL as usize);
+    assert!(sums == other, "the processes' checksums differ");
+}

@@ -729,6 +729,10 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("RALLY #{object} {:.0} {:.0}", position[0], position[1])
         }
         Message::CancelUnitCreate { production_id } => format!("CANCEL QUEUED #{production_id}"),
+        Message::SelfDestruct { transfer } => format!(
+            "SELF DESTRUCT{}",
+            if *transfer { " (TRANSFER)" } else { "" }
+        ),
     };
     format!("T{} P{} {}", r.tick, r.player, body)
 }

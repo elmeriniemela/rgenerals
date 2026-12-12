@@ -34,6 +34,34 @@ fn lobby_allies_share_vision_healing_and_victory() {
     }));
 }
 
+/// Source-derived GameLogicDispatch MSG_SELF_DESTRUCT, as a quitting LAN player sends
+/// it: the living mutual ally takes the player's units and money
+/// (transferAssetsFromThat); without a transfer the player's objects die (killPlayer).
+#[test]
+fn a_quitting_player_hands_its_army_to_an_ally() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1}
+        ]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [1000.0, 1000.0, 40.0]],
+            [901, 2, "AmericaTankCrusader", [1100.0, 1000.0, 40.0]]
+        ],
+        "messages": [
+            [10, 1, {"type": "self_destruct", "transfer": true}],
+            [20, 2, {"type": "self_destruct", "transfer": false}]
+        ],
+        "expect": [
+            {"tick": 9, "object": 900, "see": "player 1's Crusader before the quit", "player": 1, "money": 10000},
+            {"tick": 12, "object": 900, "see": "the ally now commands it and holds both players' money", "player": 2, "dead": false, "money": 20000},
+            {"tick": 25, "object": 901, "see": "a player quitting without an ally loses its army", "dead": true}
+        ]
+    }));
+}
+
 /// Source-derived SquishCollide::onCollide: a crusher does not crush what it considers
 /// an ally, even another player's infantry, as `crusader_crush` does an enemy's.
 #[test]

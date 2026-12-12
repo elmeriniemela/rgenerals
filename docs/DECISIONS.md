@@ -27,9 +27,9 @@
   Behavior registration and AI sleep providers remain open.
 
 - **D22 — Follow the active milestone priority.** New tasks follow
-  [PLAN](PLAN.md#milestones) in this order: milestone 9's lockstep network core,
-  milestone 8's campaign walkthroughs, 7a's source-derived AI landmarks, then 7c's
-  ranked presentation gaps. Presentation work waits for 7c unless a gameplay task
+  [PLAN](PLAN.md#milestones) in this order: milestone 8's campaign walkthroughs,
+  7a's source-derived AI landmarks, milestone 9's viewer LAN games over the network
+  core, then 7c's ranked presentation gaps. Presentation work waits for 7c unless a gameplay task
   needs it or the user asks. Bridges, grid water and railroads are gameplay
   (pathfinding layers, map objects) and belong to milestone 7b. Stock-data loading and spot values are enough
   evidence for parse tables.

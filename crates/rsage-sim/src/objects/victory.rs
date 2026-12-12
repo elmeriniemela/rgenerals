@@ -265,6 +265,31 @@ impl World {
     pub fn radar_refreshes(&self) -> u32 {
         self.radar_refreshes
     }
+    /// GameLogicDispatch's MSG_SELF_DESTRUCT: with `transfer`, the first other player
+    /// (in player list order) mutually allied and not defeated takes the player's
+    /// assets (`transferAssetsFromThat`) before the player is killed; without one, or
+    /// without `transfer`, the player is just killed.
+    pub(super) fn self_destruct(&mut self, player: u32, transfer: bool) {
+        if transfer {
+            let ids: Vec<u32> = self
+                .players
+                .as_ref()
+                .map(|r| r.players.iter().map(|p| p.id).collect())
+                .unwrap_or_default();
+            let heir = ids.into_iter().find(|&other| {
+                other != player
+                    && self.player_relationship(player, other)
+                        == crate::players::Relationship::Allies
+                    && self.player_relationship(other, player)
+                        == crate::players::Relationship::Allies
+                    && !self.single_player_defeated(other)
+            });
+            if let Some(heir) = heir {
+                self.transfer_assets(player, heir);
+            }
+        }
+        self.kill_player(player);
+    }
     /// `Player::killPlayer`: containers dump their riders (`Team::evacuateTeam`), no
     /// more useful OCL spawns, every remaining object dies (tech buildings turn
     /// neutral), and the money is withdrawn. A garrisoned civilian building returns to

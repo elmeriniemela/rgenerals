@@ -1,8 +1,8 @@
 # Status: capabilities and coverage
 
 Milestones 1, 2, 4, 5 and 6 of [PLAN](PLAN.md#milestones) are done (4 to 6 for USA);
-3 is folded into 7c. 7a's backlogs are empty; its AI landmarks, milestone 8 and
-milestone 9's lockstep network core (active) remain, in the D22 order.
+3 is folded into 7c. 7a's backlogs are empty; milestone 9's network core is done.
+Milestone 8 (active), 7a's AI landmarks and milestone 9's viewer LAN games remain.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
@@ -29,7 +29,8 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Skirmish scripts, the stock USA AI's whole Tournament Desert game; victory conditions | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Live viewer: playable skirmish input, minimap, fog, audio, music | Preview | S, L | [VIEWER](VIEWER.md) |
 | Command bar; game shell (main menu, skirmish lobby, map select, score screen, honors); campaign and Challenge starts | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
-| rsage saves and replays (done); LAN/direct IP (not started) | Partial | D, S, L | [VIEWER](VIEWER.md#saves) |
+| rsage saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |
+| Lockstep network core between rsage peers (headless, UDP); LAN lobby in the viewer not started | Subset | S, D, L | [NETWORK](NETWORK.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and AI | Subset | D, L | [PLAN](PLAN.md) |

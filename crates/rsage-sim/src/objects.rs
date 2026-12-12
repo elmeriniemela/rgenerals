@@ -1663,6 +1663,9 @@ pub enum Message {
     CancelUpgrade { upgrade: String },
     /// MSG_SET_RALLY_POINT: object ID and location argument; no selection involved.
     SetRallyPoint { object: u32, position: [f32; 3] },
+    /// MSG_SELF_DESTRUCT: a quitting LAN player (`exitQuitMenu`) or a surrender
+    /// (`transfer`), or the network's DestroyPlayer (not `transfer`).
+    SelfDestruct { transfer: bool },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -7524,6 +7527,7 @@ impl World {
             Message::SetRallyPoint { object, position } => {
                 self.set_rally_point(object, position);
             }
+            Message::SelfDestruct { transfer } => self.self_destruct(player, transfer),
             Message::CancelUnitCreate { production_id } => {
                 if let Some(group) = group
                     && group.len() == 1

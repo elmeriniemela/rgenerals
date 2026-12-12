@@ -10,6 +10,7 @@ mod common;
 mod content;
 mod fog;
 mod movement;
+mod network;
 mod skirmish;
 mod stock;
 mod transport;

@@ -7,6 +7,7 @@ pub mod expect;
 pub mod factory;
 pub mod lobby;
 pub mod map_objects;
+pub mod network;
 pub mod ocl;
 pub mod pathfinding;
 pub mod players;

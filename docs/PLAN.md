@@ -91,9 +91,9 @@ installed tests reach no unlisted boundary.
    from the map's scripts, reaches its victory script and the next mission's start
    without a boundary.
 9. **Persistence and multiplayer:** save/resume and rsage replays (done), and
-   LAN/direct-IP matches between rsage clients. The lockstep network core comes
-   before milestone 8 closes (D22): rsage peers exchange frame-delayed GameMessages
-   and compare per-frame checksums, checked headlessly by installed tests. Builds on 7a's state serialization and
+   LAN/direct-IP matches between rsage clients. The lockstep network core is done
+   ([NETWORK](NETWORK.md)): rsage peers exchange frame-delayed GameMessages and
+   compare per-frame checksums, checked headlessly by installed tests. Builds on 7a's state serialization and
    cross-process replay check; requires a recorded setup and command stream that
    reproduces the same state across runs, builds and clients, and a deterministic
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).
