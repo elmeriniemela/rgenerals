@@ -121,13 +121,16 @@ player's difficulty bonus when created (`Object::initObject`,
 with the ratio kept, and it holds the SOLO_HUMAN_* or SOLO_AI_* weapon bonus condition
 (stock: the human has 150%/100%/80% health, the computer 80%/100%/120% rate of fire).
 OBJECT_ALLOW_BONUSES removes or reapplies it on every object and sets it for new ones
-(`campaign_easy_difficulty_bonuses`, local integration).
+(`campaign_easy_difficulty_bonuses`, local integration). The factor is the creating
+player's: a unit made for a computer side and handed over by TEAM_TRANSFER_TO_PLAYER
+keeps it (md_usa03's Burton stays at 200).
 
 Campaign missions are checked by walkthrough tests in the installed `campaign` module:
 the human player's orders, read from the map's objectives and scripts, play the mission
 to its victory script, and the next Campaign.ini mission then starts without a
-boundary (local integration; `usa01_walkthrough_reaches_victory` and
-`usa02_walkthrough_reaches_victory` for `md_usa01` and `md_usa02`).
+boundary (local integration; `usa01_walkthrough_reaches_victory`,
+`usa02_walkthrough_reaches_victory` and `usa03_walkthrough_reaches_victory` for
+`md_usa01` to `md_usa03`).
 
 ## Engine
 

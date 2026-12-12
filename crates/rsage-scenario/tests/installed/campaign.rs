@@ -653,3 +653,273 @@ fn attack_buildings(w: &World, player: u32) -> Vec<Message> {
         None => vec![],
     }
 }
+
+/// The human's armed enemies within `r` of `p`.
+fn enemies_near(w: &World, p: [f32; 3], r: f32) -> Vec<(u32, [f32; 3])> {
+    let core = w.core();
+    let human = human(w);
+    core.objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.health > 0.0
+                && core.player_relationship(human, o.actor.player)
+                    == rsage_sim::players::Relationship::Enemies
+                && t.weapon_sets.iter().any(|s| s.definitions.is_some())
+                && core.contained_by(o.actor.id).is_none()
+                && hypot(o.position[0] - p[0], o.position[1] - p[1]) < r
+        })
+        .map(|o| (o.actor.id, o.position))
+        .collect()
+}
+
+/// The squad (Burton excepted) attack-moves on the first living building of `names`
+/// while Burton, once idle, plants timed charges on it.
+fn raze(w: &World, names: &[&str]) -> Vec<Message> {
+    let Some(target) = names
+        .iter()
+        .filter_map(|n| named(w, n))
+        .find(|&id| w.core().object(id).is_some_and(|o| o.actor.health > 0.0))
+    else {
+        return vec![];
+    };
+    let p = w.core().object(target).unwrap().position;
+    let burton = named(w, "Burton");
+    let squad: Vec<u32> = strike_force(w)
+        .into_iter()
+        .filter(|&id| Some(id) != burton)
+        .collect();
+    let mut m = vec![
+        select(&squad),
+        message(json!({"type": "do_attack_move_to", "position": p})),
+    ];
+    if let Some(burton) = burton.filter(|&b| idle(w, b)) {
+        m.push(select(&[burton]));
+        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonTimedCharges", "target": target, "source": null})));
+    }
+    m
+}
+
+/// The squad's Missile Defenders and vehicles, the units that hurt buildings, attack
+/// `target` together.
+fn heavy_at(w: &World, squad: &[u32], target: u32) -> Vec<Message> {
+    let heavy = heavy(w, squad);
+    if heavy.is_empty() {
+        return vec![];
+    }
+    vec![
+        select(&heavy),
+        message(json!({"type": "do_attack_object", "target": target})),
+    ]
+}
+
+fn heavy(w: &World, squad: &[u32]) -> Vec<u32> {
+    let core = w.core();
+    squad
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let t = &core.templates()[core.object(id).unwrap().template];
+            t.name == "AmericaInfantryMissileDefender" || t.is_kind_of("VEHICLE")
+        })
+        .collect()
+}
+
+/// POW Camp 02's unmanned captured vehicles (Unman POW02 Vehicles) by the camp.
+fn captured_vehicles(w: &World) -> Vec<(u32, [f32; 3])> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.health > 0.0
+                && o.disabled_types(w.tick()).unmanned
+                && hypot(o.position[0] - 1350.0, o.position[1] - 2100.0) < 300.0
+        })
+        .map(|o| (o.actor.id, o.position))
+        .collect()
+}
+
+/// The squad's infantry other than Burton, who could crew a captured vehicle.
+fn crews(w: &World) -> Vec<u32> {
+    let burton = named(w, "Burton");
+    let core = w.core();
+    strike_force(w)
+        .into_iter()
+        .filter(|&id| Some(id) != burton)
+        .filter(|&id| core.templates()[core.object(id).unwrap().template].is_kind_of("INFANTRY"))
+        .collect()
+}
+
+/// Each captured vehicle gets the nearest free infantryman sent into it
+/// (canEnterObject's unmanned case makes him its driver).
+fn crew_captured_vehicles(w: &World) -> Vec<Message> {
+    let mut crews = crews(w);
+    let mut m = vec![];
+    for (vehicle, p) in captured_vehicles(w) {
+        let Some(i) = (0..crews.len()).min_by(|&a, &b| {
+            let d = |id: u32| {
+                let q = w.core().object(id).unwrap().position;
+                hypot(q[0] - p[0], q[1] - p[1])
+            };
+            d(crews[a]).total_cmp(&d(crews[b]))
+        }) else {
+            break;
+        };
+        m.push(select(&[crews.swap_remove(i)]));
+        m.push(message(json!({"type": "enter", "target": vehicle})));
+    }
+    m
+}
+
+/// Burton, who must survive, leapfrogs behind his squad along `route`. At the first
+/// waypoint from the one nearest Burton with armed enemies within 450, the squad
+/// attack-moves on the nearest one while Burton walks (staying stealthed) to the last
+/// waypoint before it; once only structures are left there, its Missile Defenders
+/// and vehicles attack them.
+fn escort_burton(w: &World, route: &[[f32; 3]]) -> Vec<Message> {
+    let Some(burton) = named(w, "Burton") else {
+        return vec![];
+    };
+    let squad: Vec<u32> = strike_force(w)
+        .into_iter()
+        .filter(|&id| id != burton)
+        .collect();
+    let b = w.core().object(burton).unwrap().position;
+    let start = (0..route.len())
+        .min_by(|&i, &j| {
+            let d = |p: [f32; 3]| hypot(p[0] - b[0], p[1] - b[1]);
+            d(route[i]).total_cmp(&d(route[j]))
+        })
+        .unwrap();
+    let contested = (start..route.len())
+        .find(|&i| !enemies_near(w, route[i], 450.0).is_empty())
+        .unwrap_or(route.len());
+    let mut m = vec![];
+    let burton_to = contested
+        .checked_sub(1)
+        .filter(|&i| i >= start)
+        .map(|i| route[i]);
+    if contested < route.len() {
+        let c = if squad.is_empty() {
+            w.core().object(burton).unwrap().position
+        } else {
+            center(w, &squad)
+        };
+        let near = enemies_near(w, route[contested], 450.0);
+        let core = w.core();
+        let structure =
+            |id: u32| core.templates()[core.object(id).unwrap().template].is_kind_of("STRUCTURE");
+        let only_structures = near.iter().all(|&(id, _)| structure(id));
+        let (target, p) = near
+            .into_iter()
+            .min_by(|a, b| {
+                hypot(a.1[0] - c[0], a.1[1] - c[1]).total_cmp(&hypot(b.1[0] - c[0], b.1[1] - c[1]))
+            })
+            .unwrap();
+        if squad.is_empty() {
+        } else if only_structures {
+            m.extend(heavy_at(w, &squad, target));
+        } else {
+            m.push(select(&squad));
+            m.push(message(json!({"type": "do_attack_move_to", "position": p})));
+        }
+    }
+    if let Some(safe) = burton_to {
+        m.push(select(&[burton]));
+        m.push(message(json!({"type": "do_move_to", "position": safe})));
+    }
+    m
+}
+
+/// Whether `id`'s AI is idle, as its unit card shows.
+fn idle(w: &World, id: u32) -> bool {
+    w.ai_views()
+        .and_then(|v| v.into_iter().find(|a| a.id == id))
+        .is_some_and(|a| a.state == Some("AI_IDLE"))
+}
+
+/// The strike force attack-moves to `to`.
+fn attack_move(w: &World, to: [f32; 3]) -> Vec<Message> {
+    let force = strike_force(w);
+    if force.is_empty() {
+        return vec![];
+    }
+    vec![
+        select(&force),
+        message(json!({"type": "do_attack_move_to", "position": to})),
+    ]
+}
+
+/// Source-derived walkthrough of the third USA mission (md_usa03, Easy), following
+/// its scripts' objectives: Burton's squad destroys POW Camp 01's barracks, stinger
+/// and tunnel (POW1 Base Cleared frees the prisoners), Burton reaches the School Area
+/// once PEnemy has left it (Spawn School Reinforcers), which opens the whole map
+/// (SUB-Secret Lab Objective Inform); Pathfinders crew POW Camp 02's unmanned
+/// captured tanks (Unman POW02 Vehicles), and with them the squad clears the GLA's
+/// final defenses until Burton, stealthed, reaches the End Game Mountain Area
+/// (Burton Reaches Lab), whose ending dialog and avalanche cinematic reach VICTORY.
+#[test]
+fn usa03_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_usa03/md_usa03.map", "easy") else {
+        return;
+    };
+    let steps = [
+        Step {
+            name: "free POW Camp 01",
+            repeat: Some(300),
+            ready: |w| flag(w, "INTRO_DONE"),
+            orders: |w| {
+                raze(
+                    w,
+                    &[
+                        "POW Camp 01 Tunnel",
+                        "POW Camp 01 Barracks",
+                        "POW Camp 01 Stinger",
+                    ],
+                )
+            },
+        },
+        Step {
+            name: "crew the captured vehicles",
+            repeat: Some(300),
+            ready: |w| flag(w, "Objective 1 Completed"),
+            orders: crew_captured_vehicles,
+        },
+        Step {
+            name: "rescue the school",
+            repeat: Some(300),
+            ready: |w| captured_vehicles(w).is_empty() || crews(w).is_empty(),
+            orders: |w| attack_move(w, [2456.0, 1208.0, 10.0]),
+        },
+        Step {
+            name: "race to the lab",
+            repeat: Some(300),
+            ready: |w| flag(w, "BOOL-RescuedSchool"),
+            orders: |w| {
+                let route = [
+                    [2300.0, 1450.0, 20.0],
+                    [1516.0, 1975.0, 20.0],
+                    [1450.0, 2650.0, 30.0],
+                    [1450.0, 2950.0, 30.0],
+                ];
+                escort_burton(w, &route)
+            },
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        60_000,
+    );
+    assert!(flag(&w, "BOOL-Begin End Cinematic"), "{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_usa04/md_usa04.map");
+}
