@@ -2418,11 +2418,18 @@ fn prepare_value(
     for t in pending {
         let template = &player.templates[t];
         let draw = template.draw.as_ref().unwrap();
-        // Templates that may appear later: a model that cannot load just stays undrawn.
-        let model = match load_model(vfs, template, draw) {
+        // Templates that may appear later: a model that cannot load just stays undrawn,
+        // silently where the original draws nothing either.
+        let path = format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase());
+        let model = match rsage_assets::w3d::load(vfs, &path) {
             Ok(model) => model,
             Err(error) => {
-                eprintln!("not drawn: {error}");
+                if !rsage_assets::w3d::absent_in_original(&error) {
+                    eprintln!(
+                        "not drawn: {}: model {}: {error}",
+                        template.name, draw.model
+                    );
+                }
                 continue;
             }
         };
@@ -2857,6 +2864,7 @@ fn prepare_model_anim(
                     );
                     clips.insert(animation.name.clone(), clip);
                 }
+                Err(error) if rsage_assets::w3d::absent_in_original(&error) => {}
                 Err(error) => eprintln!("not animated: {} {}: {error}", model.name, animation.name),
             }
         }
@@ -4966,6 +4974,27 @@ mod installed_team_preparation {
             crate::presentation::model_house(&player, 1, false)
         );
         assert_ne!(house(&player, 4), humvee);
+    }
+    /// Local integration: stock draws whose model or clip the original's asset manager
+    /// cannot create (a box-only mine, `Model = NULL`, INI clips absent from their
+    /// files) stay undrawn without a diagnostic; a localized model still loads.
+    #[test]
+    fn stock_models_the_original_cannot_create_are_skipped_silently() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let absent = |path: &str| {
+            rsage_assets::w3d::absent_in_original(&rsage_assets::w3d::load(vfs, path).unwrap_err())
+        };
+        assert!(absent("art/w3d/examinegroup.w3d"));
+        assert!(absent("art/w3d/null.w3d"));
+        let bomber = rsage_assets::w3d::load(vfs, "art/w3d/nvcbomber_d.w3d").unwrap();
+        let clip = crate::rifle::clip_path("NVCBOMBER_D.NVCBOMBER_D").unwrap();
+        let error = rsage_assets::w3d::animation::load(vfs, &clip, &bomber).unwrap_err();
+        assert!(rsage_assets::w3d::absent_in_original(&error));
+        assert!(rsage_assets::w3d::load(vfs, "art/w3d/uitrst_sknp.w3d").is_ok());
     }
     /// Local integration: Shell::showShellMap leaves the shell's one AudioManager and
     /// cursors in place, so the menus keep their sounds and music.

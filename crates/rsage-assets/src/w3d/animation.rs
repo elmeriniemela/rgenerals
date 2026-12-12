@@ -83,6 +83,8 @@ pub struct Clip {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pivot_count: Option<usize>,
 }
+/// The file holds no animation at all (stock INI names some clips that do not exist).
+pub const NOT_FOUND: &str = "animation not found";
 pub fn decode(data: &[u8]) -> Result<Clip> {
     if data.is_empty() || data.len() > MAX_BYTES {
         return Err(Error("animation size limit".into()));
@@ -91,9 +93,14 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
     // Construction scaffolds embed their raw clip beside the hierarchy/meshes.
     // A standalone clip and an embedded clip share the same channel decoder.
     let mut animations = list.iter().filter(|c| matches!(c.id, 0x200 | 0x280));
-    let root = animations
-        .next()
-        .ok_or_else(|| Error("unsupported animation: require raw or compressed W3D".into()))?;
+    let Some(root) = animations.next() else {
+        // A morph animation (W3D_CHUNK_MORPH_ANIMATION) is an unported format.
+        return Err(Error(if list.iter().any(|c| c.id == 0x2c0) {
+            "unsupported animation: require raw or compressed W3D".into()
+        } else {
+            NOT_FOUND.into()
+        }));
+    };
     if animations.next().is_some() {
         return Err(Error(
             "unsupported animation: ambiguous embedded clips".into(),

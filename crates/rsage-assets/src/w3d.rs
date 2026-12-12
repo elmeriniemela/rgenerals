@@ -1079,6 +1079,16 @@ pub struct FileInfo {
 fn read(vfs: &VirtualFileSystem, path: &str) -> Result<FileInfo> {
     read_chunks(vfs, path, true)
 }
+/// Every subobject is a box, a hidden mesh or an absent local helper.
+pub const NOTHING_VISIBLE: &str = "W3D model has no visible supported meshes";
+/// Load failures where the original's asset manager draws or animates nothing as
+/// well (`Create_Render_Obj` or `Get_HAnim` returns NULL in a release build): a
+/// missing file, a model with nothing visible, or a file without an animation.
+pub fn absent_in_original(error: &Error) -> bool {
+    error.0.starts_with("virtual file not found")
+        || error.0 == NOTHING_VISIBLE
+        || error.0 == animation::NOT_FOUND
+}
 /// `GameFileClass::Set_Name`: a .w3d under Art/W3D is first looked up in the
 /// language's Data/<lang>/Art/W3D folder (localized models such as UITRST_SKNP).
 pub(crate) fn localized_path(vfs: &VirtualFileSystem, path: &str) -> Result<String> {
@@ -1382,7 +1392,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         });
     }
     if meshes.is_empty() {
-        return Err(Error("W3D model has no visible supported meshes".into()));
+        return Err(Error(NOTHING_VISIBLE.into()));
     }
     let parents = files
         .iter()

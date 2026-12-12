@@ -22,7 +22,12 @@ multiple clips still reject.
 hierarchy file through the same verified VFS, including base-game fallback and
 Zero Hour overrides. As in `GameFileClass::Set_Name`, a model, hierarchy or clip
 under `Data/English/Art/W3D` wins over `Art/W3D` (the Toxin Terrorist's
-`UITRST_SKNP`). This asset inspection is separate from the live viewer's
+`UITRST_SKNP`). A model or clip the original's asset manager cannot create
+either stays undrawn or unanimated without a viewer diagnostic: a missing file, a
+model with nothing visible (the box-only `EXAMineGroup`) or a file without an
+animation (stock INI clips such as `NVCBOMBER_D.NVCBOMBER_D`); a morph animation
+is still reported as unsupported. Evidence: local integration
+`stock_models_the_original_cannot_create_are_skipped_silently`. This asset inspection is separate from the live viewer's
 [condition-state selection](#condition-models).
 
 The local model contains a 172-vertex / 155-triangle skinned body and a
