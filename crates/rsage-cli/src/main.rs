@@ -156,7 +156,8 @@ fn json(value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
+/// The output file outside both installations, replacing any earlier one.
+fn open_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
     let absolute = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -194,7 +195,8 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
     }
     Ok(OpenOptions::new()
         .write(true)
-        .create_new(true)
+        .create(true)
+        .truncate(true)
         .open(absolute)?)
 }
 
@@ -215,7 +217,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
             let start = Instant::now();
             let audit = profile::audit(&generals, &zero_hour, provenance)?;
             if let Some(output) = output {
-                let mut file = new_output(&output, &audit.profile)?;
+                let mut file = open_output(&output, &audit.profile)?;
                 serde_json::to_writer_pretty(&mut file, &audit.profile)?;
                 writeln!(file)?;
             }
@@ -467,7 +469,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     #[test]
-    fn output_protection_and_no_overwrite() {
+    fn output_protection_and_overwrite() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../target/test-cli/{}", std::process::id()));
         let zh = base.join("zh");
@@ -482,16 +484,18 @@ mod tests {
             files: vec![],
         };
         let base = fs::canonicalize(&base).unwrap();
-        assert!(new_output(&profile.zero_hour.join("new/report.json"), &profile).is_err());
+        assert!(open_output(&profile.zero_hour.join("new/report.json"), &profile).is_err());
         assert!(!profile.zero_hour.join("new").exists());
-        assert!(new_output(&base.join("../escape.json"), &profile).is_err());
+        assert!(open_output(&base.join("../escape.json"), &profile).is_err());
         let output = base.join("reports/report.json");
-        drop(new_output(&output, &profile).unwrap());
-        assert!(new_output(&output, &profile).is_err());
+        drop(open_output(&output, &profile).unwrap());
+        fs::write(&output, "old").unwrap();
+        drop(open_output(&output, &profile).unwrap());
+        assert_eq!(fs::read(&output).unwrap(), b"");
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&profile.zero_hour, base.join("linked")).unwrap();
-            assert!(new_output(&base.join("linked/report.json"), &profile).is_err());
+            assert!(open_output(&base.join("linked/report.json"), &profile).is_err());
         }
         fs::remove_dir_all(base).unwrap();
     }

@@ -5,8 +5,8 @@
 
 - **D2 — Explicit content allowlists.** Profiles pin captured files by SHA-256 and
   expose lookup provenance. User-supplied clean data is recorded as such, without
-  automatically certifying version or authenticity. Content writes target separate
-  locations and never overwrite existing files.
+  automatically certifying version or authenticity. Content writes target locations
+  outside the installations and replace an earlier output there.
 
 - **D3 — Preserve source quirks.** RNG ADC aliasing, per-call XferCRC padding, endian
   handling, and separate logic/client/audio streams are kept as ported. CRC here is

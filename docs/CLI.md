@@ -6,7 +6,7 @@ machine-readable report.
 
 | Command | Purpose |
 |---|---|
-| `rsage assets audit --generals <dir> --zero-hour <dir> [--output <new file>]` | Inventory and hash both installations; `--output` writes a new content profile |
+| `rsage assets audit --generals <dir> --zero-hour <dir> [--output <file>]` | Inventory and hash both installations; `--output` writes the content profile, replacing an existing one |
 | `rsage assets list [prefix]` | Effective virtual files, their winning and shadowed sources |
 | `rsage assets definitions [--object <name>]` | Load every stock INI definition; one resolved thing template |
 | `rsage assets map <map> [--world]` | Decode a map's heights and chunk inventory; `--world` emits objects, sides, teams and waypoints |
