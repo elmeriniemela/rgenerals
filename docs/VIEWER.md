@@ -381,8 +381,10 @@ instead. Evidence: local integration
   (`GUI:EACopyright`) and no bar, holds three seconds (`firstLoad`) and until the shell
   map has loaded before the menus. The shell map's and games' worlds load on a loader
   thread while the window keeps drawing the title or load screen, so the desktop
-  never sees the window hang; meanwhile the bar rises a step every half second up
-  to 80, as startNewGame's map object loop raises it. A map's models share their
+  never sees the window hang; meanwhile the loader reports its load steps to the
+  bar up to 80 (LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS), each at its rough share
+  of the load, where the original steps it through its object loop. Models load
+  on every core. A map's models share their
   GPU pipelines and textures, so the upload after the load takes about a second. Not
   ported: Bink's alpha plane, RDFT audio and revisions other than `i`. The load
   screens' LoadScreenAmbient loop is silent in Zero Hour (INIZH.big comments out

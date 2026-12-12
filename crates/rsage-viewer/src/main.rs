@@ -2324,13 +2324,29 @@ fn occlusion_roles(
         .map(|u| (u.to_owned(), role(u)))
         .collect()
 }
+#[cfg(test)]
 fn prepare_value(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     scenario: serde_json::Value,
     name: &str,
     inspect: bool,
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
+    prepare_reporting(vfs, scenario, name, inspect, &|_| {})
+}
+/// `prepare_value` reporting its load steps (`progress`, GameLogic's LoadProgress).
+fn prepare_reporting(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    scenario: serde_json::Value,
+    name: &str,
+    inspect: bool,
+    progress: &dyn Fn(i32),
+) -> Result<(Playback, terrain::View), Box<dyn Error>> {
     let prepared = rsage_scenario::load_value(vfs, scenario)?;
+    // The map, its sides and its objects stand; the original's drawables load their
+    // models in its object loop (LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS up to
+    // LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS), here the steps below, each at its
+    // rough share of the load time.
+    progress(LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS);
     let map = prepared.map.clone().ok_or_else(|| {
         format!("{name} has no map and is headless-only; run it with `rsage sim run`")
     })?;
@@ -2441,7 +2457,10 @@ fn prepare_value(
             anim: None,
         });
     }
-    // Every ConditionState model other than the default (findBestInfo picks one).
+    progress(35);
+    // Every ConditionState model other than the default (findBestInfo picks one),
+    // loaded on every core.
+    let mut wanted: Vec<(String, String)> = vec![];
     for template in player.templates.iter() {
         let Some(draw) = &template.draw else { continue };
         for name in draw
@@ -2454,19 +2473,27 @@ fn prepare_value(
                 continue;
             }
             let key = terrain::condition_key(&template.name, name);
-            if view.static_models.iter().any(|m| m.unit == key) {
+            if view.static_models.iter().any(|m| m.unit == key)
+                || wanted.iter().any(|(k, _)| *k == key)
+            {
                 continue;
             }
-            let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
-            if let Ok(model) = rsage_assets::w3d::load(vfs, &path) {
-                let plan = model::prepare(&model);
-                view.static_models.push(terrain::StaticModel {
-                    unit: key,
-                    model,
-                    plan,
-                    anim: None,
-                });
-            }
+            wanted.push((key, format!("art/w3d/{}.w3d", name.to_ascii_lowercase())));
+        }
+    }
+    let loaded = par_map(&wanted, |(_, path)| {
+        let model = rsage_assets::w3d::load(vfs, path).ok()?;
+        let plan = model::prepare(&model);
+        Some((model, plan))
+    });
+    for ((key, _), loaded) in wanted.into_iter().zip(loaded) {
+        if let Some((model, plan)) = loaded {
+            view.static_models.push(terrain::StaticModel {
+                unit: key,
+                model,
+                plan,
+                anim: None,
+            });
         }
     }
     if let Ok(model) = rsage_assets::w3d::load(vfs, "art/w3d/scmnode.w3d") {
@@ -2588,7 +2615,9 @@ fn prepare_value(
         }
     }
     view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
+    progress(45);
     load_auxiliary_models(vfs, &player, &mut view)?;
+    progress(60);
     view.inspect = inspect;
     view.update_fog(&player);
     attach_model_states(vfs, &mut player, &mut view);
@@ -2968,7 +2997,7 @@ fn present(
     path: &std::path::Path,
 ) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
     let scenario = serde_json::from_slice(&std::fs::read(path)?)?;
-    present_value(vfs, scenario, &path.display().to_string())
+    present_value(vfs, scenario, &path.display().to_string(), &|_| {})
 }
 /// GameData `ShellMapName` and its GAME_SHELL scenario: the map's own sides, teams,
 /// scripts and objects, with the detail settings' trees and fluff (not multiplayer).
@@ -3007,6 +3036,8 @@ enum Job {
 }
 enum Loaded {
     ShellMap(Result<Option<(String, serde_json::Value, Built)>, String>),
+    /// A load step of the game being built.
+    Progress(i32),
     Game(Result<Built, String>),
 }
 /// The host's ends of the loader thread's channels.
@@ -3014,7 +3045,7 @@ struct Loader {
     jobs: mpsc::Sender<Job>,
     loaded: mpsc::Receiver<Loaded>,
 }
-fn load(vfs: &rsage_assets::vfs::VirtualFileSystem, job: Job) -> Loaded {
+fn load(vfs: &rsage_assets::vfs::VirtualFileSystem, job: Job, progress: &dyn Fn(i32)) -> Loaded {
     match job {
         Job::ShellMap(settings) => Loaded::ShellMap(
             (|| -> Result<_, Box<dyn Error>> {
@@ -3022,13 +3053,13 @@ fn load(vfs: &rsage_assets::vfs::VirtualFileSystem, job: Job) -> Loaded {
                 let Some((name, source)) = shell_map(vfs, &catalog, &settings) else {
                     return Ok(None);
                 };
-                let built = present_value(vfs, source.clone(), &name)?;
+                let built = present_value(vfs, source.clone(), &name, &|_| {})?;
                 Ok(Some((name, source, built)))
             })()
             .map_err(|error| error.to_string()),
         ),
         Job::Game(source, name) => {
-            Loaded::Game(present_value(vfs, source, &name).map_err(|error| error.to_string()))
+            Loaded::Game(present_value(vfs, source, &name, progress).map_err(|e| e.to_string()))
         }
     }
 }
@@ -3042,15 +3073,40 @@ struct Starting {
     fps: u32,
     campaign: Option<campaign::State>,
     failed: Failed,
-    /// startNewGame's map object loop: the bar's step and when it last rose.
-    progress: i32,
-    stepped: Instant,
 }
 /// Where a failed start returns: the lobby's Start, or a save's or replay's load.
 #[derive(Clone, Copy)]
 enum Failed {
     Start,
     Load,
+}
+/// `f` over `items` on every core, in the items' order (independent asset loads).
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = vec![];
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            break done;
+                        };
+                        done.push((i, f(item)));
+                    }
+                })
+            })
+            .collect();
+        let mut all: Vec<_> = workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("asset load panicked"))
+            .collect();
+        all.sort_by_key(|(i, _)| *i);
+        all.into_iter().map(|(_, r)| r).collect()
+    })
 }
 /// GameLogic::startNewGame outside a multiplayer game: the camera looks at the map's
 /// InitialCameraPosition waypoint.
@@ -3064,12 +3120,13 @@ fn present_value(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     scenario: serde_json::Value,
     name: &str,
+    progress: &dyn Fn(i32),
 ) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
     let map = scenario
         .pointer("/terrain/map")
         .and_then(|m| m.as_str())
         .map(str::to_owned);
-    let (mut player, mut terrain) = prepare_value(vfs, scenario, name, false)?;
+    let (mut player, mut terrain) = prepare_reporting(vfs, scenario, name, false, progress)?;
     let mut catalog = rsage_assets::data::Catalog::load(vfs)?;
     if let Some(map) = &map {
         catalog.load_map_overrides(vfs, map)?;
@@ -3082,6 +3139,7 @@ fn present_value(
     let mut particles = particles::Particles::new(Arc::new(library));
     particles.prepare_models(vfs, &player.model_states);
     player.particles = Some(particles);
+    progress(70);
     // The templates whose drawables carry a SwayClientUpdate.
     if let Ok(things) = rsage_assets::data::Things::build(&catalog) {
         player.sway.swaying = player
@@ -3103,6 +3161,7 @@ fn present_value(
             .map_or(0.0, |s| s.height)
     };
     terrain.roads = road::load(&catalog, vfs, &terrain.map.terrain);
+    progress(74);
     let object_lights = terrain
         .map
         .terrain
@@ -3160,6 +3219,7 @@ fn present_value(
             m.bounds_max[1] - m.bounds_min[1],
         ])
     });
+    progress(77);
     terrain.casters = shadow::casters(&catalog, &player.templates, &mut |model| {
         rsage_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
     });
@@ -3272,6 +3332,7 @@ fn save_display(display: &display::Display) -> Result<(), Box<dyn Error>> {
 /// The double click interval for selecting the same type and the guard click.
 /// GameLogic.h's LoadProgress steps reached between this host's load stages.
 const LOAD_PROGRESS_START: i32 = 0;
+const LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS: i32 = 21;
 const LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS: i32 = 80;
 const LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS: i32 = 90;
 const LOAD_PROGRESS_END: i32 = 100;
@@ -3336,7 +3397,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let (outbox, loaded) = mpsc::channel();
         scope.spawn(move || {
             for job in inbox {
-                if outbox.send(load(vfs, job)).is_err() {
+                let progress = |step| drop(outbox.send(Loaded::Progress(step)));
+                if outbox.send(load(vfs, job, &progress)).is_err() {
                     break;
                 }
             }
@@ -3488,21 +3550,11 @@ impl<'a> Host<'a> {
             },
             None => job,
         };
-        let loaded = load(self.vfs, job);
+        let loaded = load(self.vfs, job, &|_| {});
         self.receive(loaded);
     }
     /// The loader thread's finished loads.
     fn poll_loader(&mut self) {
-        // startNewGame's object loop raises the bar a step every half second up to
-        // LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS while the world loads.
-        if let (Some(starting), Some(shell)) = (&mut self.starting, &mut self.shell)
-            && starting.stepped.elapsed() > Duration::from_millis(500)
-            && starting.progress < LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS
-        {
-            starting.progress += 1;
-            starting.stepped = Instant::now();
-            shell.load_progress(starting.progress);
-        }
         while let Some(loaded) = (self.loader.as_ref()).and_then(|l| l.loaded.try_recv().ok()) {
             self.receive(loaded);
         }
@@ -3528,6 +3580,13 @@ impl<'a> Host<'a> {
                     self.renderer = Some(renderer);
                 }
                 self.last = Instant::now();
+            }
+            Loaded::Progress(step) => {
+                if self.starting.is_some()
+                    && let Some(shell) = &mut self.shell
+                {
+                    shell.load_progress(step);
+                }
             }
             Loaded::Game(result) => {
                 let Some(starting) = self.starting.take() else {
@@ -3559,7 +3618,7 @@ impl<'a> Host<'a> {
     /// or a replay's playback, on this thread (the original's `-file`).
     fn start_game(&mut self, start: Start, fps: u32) -> Result<(), Box<dyn Error>> {
         let starting = self.prepare_game(start, fps, None, Failed::Start)?;
-        let built = present_value(self.vfs, starting.source.clone(), &starting.name)?;
+        let built = present_value(self.vfs, starting.source.clone(), &starting.name, &|_| {})?;
         self.finish_game(starting, built)
     }
     /// The same start with its world built on the loader thread while the load
@@ -3660,8 +3719,6 @@ impl<'a> Host<'a> {
             fps,
             campaign,
             failed,
-            progress: LOAD_PROGRESS_START,
-            stepped: Instant::now(),
         })
     }
     /// The rest of startNewGame once the world has loaded.

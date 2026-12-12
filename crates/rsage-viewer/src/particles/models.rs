@@ -71,48 +71,59 @@ impl Models {
         vfs: &rsage_assets::vfs::VirtualFileSystem,
         bindings: &[(String, Binding)],
     ) {
-        for (_, binding) in bindings {
-            for state in &binding.states {
-                let key = state.model.to_ascii_lowercase();
-                if key.is_empty() {
-                    continue;
+        // The models first, then their clips, each loaded on every core.
+        let mut keys: Vec<String> = vec![];
+        for state in bindings.iter().flat_map(|(_, b)| &b.states) {
+            let key = state.model.to_ascii_lowercase();
+            if !key.is_empty() && !self.assets.contains_key(&key) && !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        let loaded = crate::par_map(&keys, |key| {
+            let model = w3d::load(vfs, &format!("art/w3d/{key}.w3d")).ok()?;
+            let bind = animation::bind_clip(&model).ok()?;
+            let names = animation::hierarchy(&model).map_or_else(
+                |_| HashMap::new(),
+                |tree| {
+                    (tree.pivots.iter().enumerate())
+                        .map(|(i, p)| (p.name.to_ascii_lowercase(), i))
+                        .collect()
+                },
+            );
+            Some(Model {
+                model,
+                bind,
+                clips: HashMap::new(),
+                names: Arc::new(names),
+            })
+        });
+        for (key, model) in keys.into_iter().zip(loaded) {
+            if let Some(model) = model {
+                self.assets.insert(key, model);
+            }
+        }
+        let mut clips: Vec<(String, String)> = vec![];
+        for state in bindings.iter().flat_map(|(_, b)| &b.states) {
+            let key = state.model.to_ascii_lowercase();
+            let Some(m) = self.assets.get(&key) else {
+                continue;
+            };
+            for a in &state.animations {
+                let wanted = (key.clone(), a.name.clone());
+                if !m.clips.contains_key(&a.name) && !clips.contains(&wanted) {
+                    clips.push(wanted);
                 }
-                if !self.assets.contains_key(&key) {
-                    let Ok(model) = w3d::load(vfs, &format!("art/w3d/{key}.w3d")) else {
-                        continue;
-                    };
-                    let Ok(bind) = animation::bind_clip(&model) else {
-                        continue;
-                    };
-                    let names = animation::hierarchy(&model).map_or_else(
-                        |_| HashMap::new(),
-                        |tree| {
-                            (tree.pivots.iter().enumerate())
-                                .map(|(i, p)| (p.name.to_ascii_lowercase(), i))
-                                .collect()
-                        },
-                    );
-                    self.assets.insert(
-                        key.clone(),
-                        Model {
-                            model,
-                            bind,
-                            clips: HashMap::new(),
-                            names: Arc::new(names),
-                        },
-                    );
-                }
-                let m = self.assets.get_mut(&key).unwrap();
-                for a in &state.animations {
-                    if m.clips.contains_key(&a.name) {
-                        continue;
-                    }
-                    if let Ok(loaded) = crate::rifle::clip_path(&a.name)
-                        .and_then(|p| animation::load(vfs, &p, &m.model))
-                    {
-                        m.clips.insert(a.name.clone(), loaded);
-                    }
-                }
+            }
+        }
+        let assets = &self.assets;
+        let loaded = crate::par_map(&clips, |(key, name)| {
+            crate::rifle::clip_path(name)
+                .and_then(|p| animation::load(vfs, &p, &assets[key].model))
+                .ok()
+        });
+        for ((key, name), clip) in clips.into_iter().zip(loaded) {
+            if let (Some(clip), Some(m)) = (clip, self.assets.get_mut(&key)) {
+                m.clips.insert(name, clip);
             }
         }
     }
