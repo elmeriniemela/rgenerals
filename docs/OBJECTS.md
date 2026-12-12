@@ -107,6 +107,12 @@ PartitionFilterThing (the move-towards-nearest and command-button-on-nearest scr
 actions), NOT_SIMILAR splash and the matching selections. Map object overrides
 (`getFinalOverride`) are not modeled. Synthetic `equivalence_tests`.
 
+A world loads the templates its objects, teams, scripts and starts can reach,
+not every template as the original does. Skirmish starts and, in a single player
+game, the map's objects and team units add everything their command sets build,
+followed through the produced units' own command sets, so a mission's dozer and
+factories offer their whole tech tree.
+
 Scenario objects may select module tags (helpers are always created); such a
 privileged selection does not claim a complete stock Ranger. The factory check
 creates every stock template with its full module list.

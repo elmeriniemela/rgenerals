@@ -9,7 +9,10 @@ use rsage_scenario::World;
 use rsage_sim::objects::{Message, MessageRecord};
 use serde_json::json;
 
-const HUMAN: u32 = 1002;
+/// The mission's human player.
+fn human(w: &World) -> u32 {
+    w.core().local_player().unwrap()
+}
 
 fn mission(map: &str, difficulty: &str) -> Option<World> {
     let vfs = vfs()?;
@@ -42,10 +45,11 @@ fn area_contains(w: &World, area: &str, p: [f32; 3]) -> bool {
 /// The human's living, selectable units of `kind` that ride in nothing.
 fn army(w: &World, kind: &str) -> Vec<u32> {
     let core = w.core();
+    let human = human(w);
     core.objects()
         .filter(|o| {
             let t = &core.templates()[o.template];
-            o.actor.player == HUMAN
+            o.actor.player == human
                 && o.actor.health > 0.0
                 && t.is_kind_of(kind)
                 && t.is_kind_of("SELECTABLE")
@@ -124,7 +128,7 @@ fn walk(
         if input && let Some(message) = pending.pop() {
             let record = MessageRecord {
                 tick: w.tick(),
-                player: HUMAN,
+                player: human(w),
                 message,
             };
             w.core_mut().queue_message(record).unwrap();
@@ -134,14 +138,28 @@ fn walk(
     log
 }
 
+/// The campaign's next mission loads and plays its first second without a boundary.
+fn next_mission_starts(map: &str) {
+    let mut w = mission(map, "easy").unwrap();
+    while w.tick() < 30 {
+        w.step(|_| {});
+    }
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{map}: {:?}",
+        w.core().boundaries()
+    );
+}
+
 fn named(w: &World, name: &str) -> Option<u32> {
     w.core().object_named(name)
 }
 
 fn of_unit(w: &World, unit: &str) -> u32 {
     let core = w.core();
+    let human = human(w);
     core.objects()
-        .find(|o| o.actor.player == HUMAN && core.templates()[o.template].name == unit)
+        .find(|o| o.actor.player == human && core.templates()[o.template].name == unit)
         .unwrap()
         .actor
         .id
@@ -358,4 +376,280 @@ fn usa01_walkthrough_reaches_victory() {
         "{:?}",
         w.core().boundaries()
     );
+    next_mission_starts("maps/md_usa02/md_usa02.map");
+}
+
+/// A legal site for `unit` from `dozer` nearest `near`, as a player slides the
+/// placement preview until it turns green.
+fn site(w: &World, dozer: u32, unit: &str, near: [f32; 2]) -> [f32; 3] {
+    for r in 0..12 {
+        for k in 0..(8 * r).max(1) {
+            let a = k as f32 * std::f32::consts::TAU / (8 * r).max(1) as f32;
+            let p = [
+                near[0] + 40.0 * r as f32 * rsage_compat::numeric::cos(a),
+                near[1] + 40.0 * r as f32 * rsage_compat::numeric::sin(a),
+                0.0,
+            ];
+            if w.core().placement_legal(dozer, unit, p, 0.0) {
+                return p;
+            }
+        }
+    }
+    panic!("no site for {unit} near {near:?}");
+}
+
+/// The human's finished structure of `unit`.
+fn built(w: &World, unit: &str) -> Option<u32> {
+    let core = w.core();
+    let human = human(w);
+    core.objects()
+        .find(|o| {
+            o.actor.player == human
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == unit
+                && core.construction_percent(o.actor.id) < 0.0
+        })
+        .map(|o| o.actor.id)
+}
+
+/// The human's dozer builds `unit` at a legal site near `near`.
+fn construct(w: &World, unit: &str, near: [f32; 2]) -> Vec<Message> {
+    let Some(&dozer) = army(w, "DOZER").first() else {
+        return vec![];
+    };
+    vec![
+        select(&[dozer]),
+        message(
+            json!({"type": "dozer_construct", "unit": unit, "position": site(w, dozer, unit, near), "angle": 0.0}),
+        ),
+    ]
+}
+
+/// The human's units able to fight, aircraft included.
+fn strike_force(w: &World) -> Vec<u32> {
+    let core = w.core();
+    let human = human(w);
+    core.objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.player == human
+                && o.actor.health > 0.0
+                && t.is_kind_of("SELECTABLE")
+                && (t.is_kind_of("VEHICLE") || t.is_kind_of("INFANTRY"))
+                && !t.is_kind_of("DOZER")
+                && !t.is_kind_of("HARVESTER")
+                && !t.is_kind_of("TRANSPORT")
+                && core.contained_by(o.actor.id).is_none()
+                && !core
+                    .team_name(o.actor.id)
+                    .is_some_and(|t| t.starts_with("Truck"))
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// Source-derived walkthrough of the second USA mission (md_usa02, Easy), following
+/// its scripts' objectives: once the intro hands over control the player's Rangers,
+/// Burton and sentry drones (and each reinforcement wave) clear the road to the
+/// Warehouse Lot of the GLA technicals and the Warehouse Guards, so a convoy truck
+/// reaches it (Trucks to Warehouse). The dozer that then arrives builds a base whose
+/// Crusaders destroy every GLA_attackers 'GLA_Buildings' structure (Start Win
+/// Sequence), and the Win counter reaches VICTORY.
+#[test]
+fn usa02_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_usa02/md_usa02.map", "easy") else {
+        return;
+    };
+    let steps = [
+        Step {
+            name: "secure the road",
+            repeat: Some(600),
+            ready: |w| flag(w, "INTRO_DONE"),
+            orders: |w| {
+                vec![
+                    select(&strike_force(w)),
+                    message(
+                        json!({"type": "do_attack_move_to", "position": [2100.0, 2150.0, 11.0]}),
+                    ),
+                ]
+            },
+        },
+        Step {
+            name: "command the base",
+            repeat: Some(300),
+            ready: |w| flag(w, "Trucks to Warehouse"),
+            orders: command_usa02_base,
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        80_000,
+    );
+    eprintln!("{log:?}");
+    assert!(flag(&w, "Trucks to Warehouse"));
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_usa03/md_usa03.map");
+}
+
+/// The human's money.
+fn money(w: &World) -> u32 {
+    let report = w.core().construction_report().unwrap();
+    report.players.get(&human(w)).map_or(0, |p| p.money)
+}
+
+/// The human's Chinooks within reach of `center` (the reinforcement transports
+/// wait off the map).
+fn supply_chinooks(w: &World, center: u32) -> usize {
+    let core = w.core();
+    let c = core.object(center).unwrap().position;
+    core.objects()
+        .filter(|o| {
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == "AmericaVehicleChinook"
+                && hypot(o.position[0] - c[0], o.position[1] - c[1]) < 600.0
+        })
+        .count()
+}
+
+/// The queue length of `producer`.
+fn queued(w: &World, producer: u32) -> usize {
+    w.core()
+        .production_report()
+        .and_then(|p| p.queues.get(&producer))
+        .map_or(0, |q| q.entries.len())
+}
+
+/// Once the trucks reach the lot, the player builds a power plant, supply center
+/// and war factory with the dozer, buys two more supply Chinooks, keeps the factory
+/// making Crusaders and holds the army at the base until twenty stand, then sends
+/// it against GLA_attackers' buildings while eight or more remain.
+fn command_usa02_base(w: &World) -> Vec<Message> {
+    const BASE: [f32; 3] = [650.0, 1300.0, 26.0];
+    let mut m = vec![];
+    let count = |unit: &str| {
+        let core = w.core();
+        core.objects()
+            .filter(|o| {
+                o.actor.player == human(w)
+                    && o.actor.health > 0.0
+                    && core.templates()[o.template].name == unit
+            })
+            .count()
+    };
+    let plan = [
+        ("AmericaPowerPlant", None, [560.0, 1150.0], 800),
+        (
+            "AmericaSupplyCenter",
+            Some("AmericaPowerPlant"),
+            [430.0, 1250.0],
+            2000,
+        ),
+        (
+            "AmericaWarFactory",
+            Some("AmericaSupplyCenter"),
+            [600.0, 1500.0],
+            2000,
+        ),
+    ];
+    if let Some((unit, _, near, _)) = plan.iter().find(|(unit, needs, _, cost)| {
+        count(unit) == 0 && needs.is_none_or(|n| built(w, n).is_some()) && money(w) >= *cost
+    }) {
+        m.extend(construct(w, unit, *near));
+    }
+    if let Some(center) = built(w, "AmericaSupplyCenter")
+        && supply_chinooks(w, center) < 3
+        && queued(w, center) == 0
+        && money(w) >= 1200
+        && built(w, "AmericaWarFactory").is_some()
+    {
+        m.push(select(&[center]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaVehicleChinook", "production_id": w.tick()})));
+    }
+    if let Some(factory) = built(w, "AmericaWarFactory")
+        && queued(w, factory) < 2
+        && money(w) >= 900
+    {
+        m.push(select(&[factory]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": w.tick() + 1})));
+    }
+    let force = strike_force(w);
+    let tanks = force
+        .iter()
+        .filter(|&&id| {
+            w.core().templates()[w.core().object(id).unwrap().template].name
+                == "AmericaTankCrusader"
+        })
+        .count();
+    let away = !force.is_empty() && {
+        let c = center(w, &force);
+        hypot(c[0] - BASE[0], c[1] - BASE[1]) > 1200.0
+    };
+    if tanks >= 20 || (away && tanks >= 8) {
+        m.extend(attack_buildings(w, 1006));
+    } else if !force.is_empty() {
+        m.push(select(&force));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": BASE}),
+        ));
+    }
+    m
+}
+
+/// The strike force attacks `player`'s nearest structure of the mission's
+/// 'GLA_Buildings' list.
+fn attack_buildings(w: &World, player: u32) -> Vec<Message> {
+    const LIST: [&str; 12] = [
+        "FakeGLAArmsDealer",
+        "FakeGLABarracks",
+        "FakeGLABlackMarket",
+        "FakeGLACommandCenter",
+        "FakeGLASupplyStash",
+        "GLAArmsDealer",
+        "GLABarracks",
+        "GLABlackMarket",
+        "GLACommandCenter",
+        "GLAPalace",
+        "GLAScudStorm",
+        "GLASupplyStash",
+    ];
+    let units = strike_force(w);
+    if units.is_empty() {
+        return vec![];
+    }
+    let from = center(w, &units);
+    let core = w.core();
+    let target = core
+        .objects()
+        .filter(|o| {
+            o.actor.player == player
+                && o.actor.health > 0.0
+                && LIST.contains(&core.templates()[o.template].name.as_str())
+        })
+        .min_by(|a, b| {
+            let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+            d(a.position).total_cmp(&d(b.position))
+        });
+    match target {
+        Some(t) if hypot(t.position[0] - from[0], t.position[1] - from[1]) < 400.0 => vec![
+            select(&units),
+            message(json!({"type": "do_attack_object", "target": t.actor.id})),
+        ],
+        Some(t) => vec![
+            select(&units),
+            message(json!({"type": "do_attack_move_to", "position": t.position})),
+        ],
+        None => vec![],
+    }
 }

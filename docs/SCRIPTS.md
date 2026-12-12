@@ -126,7 +126,8 @@ OBJECT_ALLOW_BONUSES removes or reapplies it on every object and sets it for new
 Campaign missions are checked by walkthrough tests in the installed `campaign` module:
 the human player's orders, read from the map's objectives and scripts, play the mission
 to its victory script, and the next Campaign.ini mission then starts without a
-boundary (local integration; `usa01_walkthrough_reaches_victory` for `md_usa01`).
+boundary (local integration; `usa01_walkthrough_reaches_victory` and
+`usa02_walkthrough_reaches_victory` for `md_usa01` and `md_usa02`).
 
 ## Engine
 

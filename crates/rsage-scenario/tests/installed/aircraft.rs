@@ -431,9 +431,8 @@ fn raptor_force_fire_sortie() {
 }
 
 /// The Supply Drop Zone calls a cargo plane every two minutes; six crates parachute toward
-/// it (ParachuteDirectly, ultra-accurate) and pay out on landing. The last canopy opens
-/// within its 2D CloseEnoughDist of the zone, so its move ends at once and the cargo
-/// plane's speed carries it past the pad.
+/// it (ParachuteDirectly, ultra-accurate) from the plane's bomb bay bone and pay out on
+/// landing.
 #[test]
 fn supply_drop_zone() {
     play(json!({
@@ -444,8 +443,7 @@ fn supply_drop_zone() {
         ],
         "expect": [
             {"tick": 3599, "object": 1, "see": "The first timer has not run out yet", "money": 5000},
-            {"tick": 4600, "object": 1, "see": "Five crates landed on the zone and paid $250 each", "money": 6250},
-            {"tick": 4600, "object": 14, "see": "The last crate lies beyond the pad", "near": [1000, 1061], "within": 5},
+            {"tick": 4600, "object": 1, "see": "Six crates landed on the zone and paid $250 each", "money": 6500},
         ],
     }));
 }

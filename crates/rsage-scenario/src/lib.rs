@@ -479,6 +479,19 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 }
             }
         }
+        // A mission's players build from what the map and its teams give them (the
+        // original loads every template): follow their command sets.
+        if single_player {
+            let mut roots = wanted.clone();
+            roots.sort();
+            roots.dedup();
+            wanted.extend(
+                store
+                    .tech_tree(&roots)
+                    .into_iter()
+                    .filter(|unit| store.move_spec(unit).is_ok()),
+            );
+        }
         for setup in &ai_setups {
             wanted.extend(
                 setup

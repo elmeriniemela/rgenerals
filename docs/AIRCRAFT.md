@@ -562,8 +562,8 @@ ProjectileObject report a boundary.
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's
 cargo plane delivers crates onto it. The crates' canopies steer to the zone
 (ParachuteDirectly). One that opens within its 2D CloseEnoughDist of the zone ends its
-move at once and drifts on the plane's speed, so in `aircraft::supply_drop_zone` the
-last of six crates lands beyond the pad. `CrateCollide`: a crate on the ground (or touching a
+move at once and drifts on the plane's speed; dropped from the bomb bay bone, all six
+crates of `aircraft::supply_drop_zone` land on the pad. `CrateCollide`: a crate on the ground (or touching a
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
 `HealCrateCollide`, `VeterancyCrateCollide` or `SalvageCrateCollide`, then goes.
 `UnitCrateCollide` gives the picker's player UnitCount objects of UnitName, each placed
