@@ -1123,11 +1123,12 @@ impl Path {
         }
     }
     /// AIUpdateInterface::computeQuickPath's ground path: start (at the destination's
-    /// height) linked straight to the destination; not optimized.
-    pub fn quick(from: [f32; 3], destination: [f32; 3]) -> Self {
+    /// height, on the object's `layer`) linked straight to the destination on the
+    /// ground layer; not optimized. A unit on a bridge deck keeps its bridge layer.
+    pub fn quick(from: [f32; 3], layer: u8, destination: [f32; 3]) -> Self {
         let mut path = Self::default();
         path.prepend(destination, LAYER_GROUND);
-        path.prepend([from[0], from[1], destination[2]], LAYER_GROUND);
+        path.prepend([from[0], from[1], destination[2]], layer);
         path.set_next_optimized(0, Some(1));
         path
     }

@@ -591,11 +591,11 @@ impl Motion {
             ctx.finder
                 .aircraft_path(ctx.units, &self.mover, ctx.position, destination)
         } else if self.mover.airborne {
-            let mut path = Path::quick(ctx.position, destination);
+            let mut path = Path::quick(ctx.position, self.mover.layer, destination);
             path.optimized = true;
             path
         } else {
-            Path::quick(ctx.position, destination)
+            Path::quick(ctx.position, self.mover.layer, destination)
         });
         self.path_timestamp = ctx.now;
         self.blocked_frames = 0;
@@ -1219,7 +1219,7 @@ impl Motion {
                 }
             }
             self.destroy_path();
-            self.path = Some(Path::quick(ctx.position, approach));
+            self.path = Some(Path::quick(ctx.position, self.mover.layer, approach));
             self.path_timestamp = ctx.now;
             self.blocked_frames = 0;
             self.blocked_and_stuck = false;

@@ -219,7 +219,7 @@ impl World {
         m.ai.movement_complete = false;
         // computePath -> requestPath -> computeQuickPath (flying projectiles).
         m.ai.waiting = true;
-        crate::missile::quick_path(&mut m.ai.path, position, move_goal);
+        crate::missile::quick_path(&mut m.ai.path, position, m.layer, move_goal);
         m.ai.desired_speed = crate::motion::FAST_AS_POSSIBLE;
     }
     /// The machine goal object's position and half its `getMaxHeightAbovePosition`.
@@ -854,7 +854,7 @@ impl World {
             m.ai.on_path = true;
         }
         m.ai.waiting = true;
-        crate::missile::quick_path(&mut m.ai.path, position, move_goal);
+        crate::missile::quick_path(&mut m.ai.path, position, m.layer, move_goal);
         m.ai.movement_complete = false;
         m.ai.on_path = true;
         // getLocomotorDistanceToGoal: FROM_CENTER_3D to the path's last node.

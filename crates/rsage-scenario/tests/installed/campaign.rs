@@ -105,10 +105,12 @@ fn walk(
     while !done(w) {
         assert!(
             w.tick() < limit,
-            "stalled after {:?} at {}; boundaries {:?}",
+            "stalled after {:?} at {}; boundaries {:?}; pending {} ending {:?}",
             log.last(),
             w.tick(),
-            w.core().boundaries()
+            w.core().boundaries(),
+            pending.len(),
+            w.core().script_engine().unwrap().ending
         );
         let input = !w.core().script_engine().unwrap().ending.input_disabled;
         if input && pending.is_empty() {
@@ -418,9 +420,16 @@ fn all_built(w: &World, unit: &str) -> Vec<u32> {
         .collect()
 }
 
-/// The human's dozer builds `unit` at a legal site near `near`.
+/// An idle dozer of the human's (else its first, such as a gathering worker) builds
+/// `unit` at a legal site near `near`.
 fn construct(w: &World, unit: &str, near: [f32; 2]) -> Vec<Message> {
-    let Some(&dozer) = army(w, "DOZER").first() else {
+    let dozers = army(w, "DOZER");
+    let Some(dozer) = dozers
+        .iter()
+        .copied()
+        .find(|&d| idle(w, d))
+        .or(dozers.first().copied())
+    else {
         return vec![];
     };
     vec![
@@ -1219,8 +1228,18 @@ fn derricks_near(w: &World, p: [f32; 2], r: f32) -> Vec<u32> {
 
 /// Each of `targets` gets the nearest idle Ranger sent to capture it.
 fn capture_ids(w: &World, targets: &[u32]) -> Vec<Message> {
+    capture_with(
+        w,
+        "AmericaInfantryRanger",
+        "SpecialAbilityRangerCaptureBuilding",
+        targets,
+    )
+}
+
+/// Each of `targets` gets the nearest idle `unit` sent to capture it with `power`.
+fn capture_with(w: &World, unit: &str, power: &str, targets: &[u32]) -> Vec<Message> {
     let core = w.core();
-    let mut rangers: Vec<u32> = units_of(w, "AmericaInfantryRanger")
+    let mut rangers: Vec<u32> = units_of(w, unit)
         .into_iter()
         .filter(|&id| idle(w, id))
         .collect();
@@ -1237,7 +1256,7 @@ fn capture_ids(w: &World, targets: &[u32]) -> Vec<Message> {
             break;
         };
         m.push(select(&[rangers.swap_remove(i)]));
-        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": target, "source": null})));
+        m.push(message(json!({"type": "do_special_power_at_object", "power": power, "target": target, "source": null})));
     }
     m
 }
@@ -1299,8 +1318,8 @@ const TOXIN: [&str; 4] = [
 ];
 
 /// The army attack-moves on the first toxin structure the human does not own and the
-/// Rangers follow it; once the player sees no enemy within 350 of the structure, the Rangers
-/// capture it.
+/// Rangers follow its unit nearest the structure; once the player sees no enemy within
+/// 350 of the structure, the Rangers capture it.
 fn take_toxin(w: &World, army: Vec<u32>) -> Vec<Message> {
     let Some(&target) = uncaptured(w, &TOXIN).first() else {
         return vec![];
@@ -1319,11 +1338,18 @@ fn take_toxin(w: &World, army: Vec<u32>) -> Vec<Message> {
         .count();
     if seen == 0 {
         m.extend(capture_ids(w, &[target]));
-    } else if !rangers.is_empty() && !army.is_empty() {
+    } else if let Some(lead) = army.iter().copied().min_by(|&a, &b| {
+        let d = |id: u32| {
+            let q = w.core().object(id).unwrap().position;
+            hypot(q[0] - p[0], q[1] - p[1])
+        };
+        d(a).total_cmp(&d(b))
+    }) && !rangers.is_empty()
+    {
+        // The Rangers stay behind the unit nearest the structure.
+        let q = w.core().object(lead).unwrap().position;
         m.push(select(&rangers));
-        m.push(message(
-            json!({"type": "do_attack_move_to", "position": center(w, &army)}),
-        ));
+        m.push(message(json!({"type": "do_attack_move_to", "position": q})));
     }
     m
 }
@@ -1465,22 +1491,20 @@ fn structures_of(w: &World, player: u32, unit: &str) -> Vec<u32> {
 /// gather at the supply dock nearest it, the arms dealers make Scorpions and the
 /// barracks RPG troopers.
 fn gla_production(w: &World, gatherers: usize) -> Vec<Message> {
+    gla_economy(w, gatherers, true, true)
+}
+
+/// Idle GLA workers dock at the supply dock with boxes left nearest `cc`.
+fn gla_gather(w: &World, cc: Option<u32>, workers: Vec<u32>) -> Vec<Message> {
     let mut m = vec![];
-    let workers = units_of(w, "GLAInfantryWorker");
-    let cc = built(w, "GLACommandCenter");
-    if let Some(cc) = cc
-        && workers.len() + queued(w, cc) < gatherers
-        && queued(w, cc) == 0
-        && money(w) >= 200
-    {
-        m.push(select(&[cc]));
-        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryWorker", "production_id": w.tick()})));
-    }
     let core = w.core();
     let from = cc.map_or([0.0; 3], |id| core.object(id).unwrap().position);
     let dock = core
         .objects()
-        .filter(|o| core.templates()[o.template].name == "SupplyDock")
+        .filter(|o| {
+            core.templates()[o.template].name == "SupplyDock"
+                && core.warehouse_boxes(o.actor.id).is_none_or(|b| b > 0)
+        })
         .min_by(|a, b| {
             let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
             d(a.position).total_cmp(&d(b.position))
@@ -1493,12 +1517,40 @@ fn gla_production(w: &World, gatherers: usize) -> Vec<Message> {
         m.push(select(&idle_workers));
         m.push(message(json!({"type": "dock", "target": dock})));
     }
-    for (k, (producer, unit, cost)) in [
-        ("GLAArmsDealer", "GLATankScorpion", 600),
-        ("GLABarracks", "GLAInfantryTunnelDefender", 300),
-    ]
-    .into_iter()
-    .enumerate()
+    m
+}
+
+/// gla_production, training army units only when `units` and RPG troopers only
+/// with `infantry` (workers always).
+fn gla_economy(w: &World, gatherers: usize, units: bool, infantry: bool) -> Vec<Message> {
+    let mut m = vec![];
+    let workers = units_of(w, "GLAInfantryWorker");
+    let cc = built(w, "GLACommandCenter");
+    if let Some(cc) = cc
+        && workers.len() + queued(w, cc) < gatherers
+        && queued(w, cc) == 0
+        && money(w) >= 200
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryWorker", "production_id": w.tick()})));
+    }
+    m.extend(gla_gather(w, cc, workers));
+    if !units {
+        return m;
+    }
+    // Without infantry the arms dealers alternate Quad Cannons (against the
+    // enemy's infantry) with Scorpions.
+    let vehicle = if !infantry
+        && units_of(w, "GLAVehicleQuadCannon").len() < units_of(w, "GLATankScorpion").len()
+    {
+        ("GLAArmsDealer", "GLAVehicleQuadCannon", 700)
+    } else {
+        ("GLAArmsDealer", "GLATankScorpion", 600)
+    };
+    for (k, (producer, unit, cost)) in [vehicle, ("GLABarracks", "GLAInfantryTunnelDefender", 300)]
+        .into_iter()
+        .enumerate()
+        .take(if infantry { 2 } else { 1 })
     {
         for p in all_built(w, producer) {
             if queued(w, p) < 2 && money(w) >= cost {
@@ -1506,6 +1558,43 @@ fn gla_production(w: &World, gatherers: usize) -> Vec<Message> {
                 m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
             }
         }
+    }
+    m
+}
+
+/// The GLA barracks researches Upgrade_InfantryCaptureBuilding, trains up to `rebels`
+/// GLAInfantryRebels, and idle Rebels capture the named `targets` the human does not
+/// own (SpecialAbilityRebelCaptureBuilding).
+fn rebel_capture(w: &World, rebels: usize, targets: &[&str]) -> Vec<Message> {
+    let Some(barracks) = built(w, "GLABarracks") else {
+        return vec![];
+    };
+    let mut m = vec![];
+    let state = w.core().upgrades_of(human(w));
+    let have =
+        |set: fn(&rsage_sim::upgrade::PlayerState) -> &std::collections::BTreeSet<String>| {
+            state.is_some_and(|s| set(s).contains("Upgrade_InfantryCaptureBuilding"))
+        };
+    let done = have(|s| &s.completed);
+    if !done && !have(|s| &s.in_production) && money(w) >= 1000 {
+        m.push(select(&[barracks]));
+        m.push(message(
+            json!({"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}),
+        ));
+    } else if units_of(w, "GLAInfantryRebel").len() < rebels
+        && queued(w, barracks) < 2
+        && money(w) >= 150
+    {
+        m.push(select(&[barracks]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryRebel", "production_id": w.tick() + 3})));
+    }
+    if done {
+        m.extend(capture_with(
+            w,
+            "GLAInfantryRebel",
+            "SpecialAbilityRebelCaptureBuilding",
+            &uncaptured(w, targets),
+        ));
     }
     m
 }
@@ -1637,4 +1726,373 @@ fn gla01_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_gla02/md_gla02.map");
+}
+
+/// md_gla02's strike force without the Rebels that capture its derricks and the
+/// radar vans that scan from the base.
+fn gla02_army(w: &World) -> Vec<u32> {
+    let mut others = units_of(w, "GLAInfantryRebel");
+    others.extend(units_of(w, "GLAVehicleRadarVan"));
+    strike_force(w)
+        .into_iter()
+        .filter(|id| !others.contains(id))
+        .collect()
+}
+
+/// md_gla02's economy and base: idle workers gather; while the base plan waits on
+/// nothing, the command center, arms dealers and barracks train and the Rebels capture
+/// the derricks, otherwise the money goes to the next structure.
+fn gla02_orders(w: &World) -> Vec<Message> {
+    let mut plan = gla02_plan();
+    // A second stash by expansion 2's supply dock once workers gathering there have
+    // revealed it.
+    const STASH: [f32; 2] = [1250.0, 350.0];
+    if w.core()
+        .shroud_status(human(w), STASH)
+        .is_some_and(|s| s != rsage_sim::shroud::Status::Shrouded)
+    {
+        plan.push(("GLASupplyStash", None, STASH, 1500));
+    }
+    // A home tunnel for the Sneak Attack once the sneak attack base has fallen.
+    if gla02_standing(w, "Enemy sneak attack CC").is_none() {
+        plan.push(("GLATunnelNetwork", None, [2300.0, 1000.0], 800));
+    }
+    let base = build_base(w, &plan);
+    // Vehicles only: the enemy's stealthed snipers pick off infantry.
+    let mut m = gla_economy(w, 6, base.is_empty(), false);
+    if base.is_empty() {
+        m.extend(rebel_capture(w, 3, &GLA02_WELLS));
+    }
+    m.extend(base);
+    m
+}
+
+/// The named md_gla02 command center while it stands and the player does not own it.
+fn gla02_standing(w: &World, name: &str) -> Option<u32> {
+    uncaptured(w, &[name]).first().copied()
+}
+
+/// md_gla02's economy, with the army attack-moving on the named command center and
+/// attacking it once within 400, or holding at the base without one standing.
+fn gla02_assault(w: &World, name: Option<&str>) -> Vec<Message> {
+    let mut m = gla02_orders(w);
+    let units = gla02_army(w);
+    if units.is_empty() {
+        return m;
+    }
+    const BASE: [f32; 3] = [2400.0, 800.0, 0.0];
+    let Some(cc) = name.and_then(|n| gla02_standing(w, n)) else {
+        m.push(select(&units));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": BASE}),
+        ));
+        return m;
+    };
+    let p = w.core().object(cc).unwrap().position;
+    // The sneak attack base lies across the river: the army gathers by the fallen GPS
+    // scrambler base, clear of the demo-trapped valley, and crosses by its bridge;
+    // else it gathers by its own base.
+    let staging = match name {
+        Some("Enemy sneak attack CC") => [2400.0, 2800.0, 0.0],
+        _ => BASE,
+    };
+    let reach = hypot(staging[0] - p[0], staging[1] - p[1]);
+    let within = |id: u32, q: [f32; 3], r: f32| {
+        let o = w.core().object(id).unwrap().position;
+        hypot(o[0] - q[0], o[1] - q[1]) < r
+    };
+    // Fighting once any unit is on its way on from the staging point.
+    let fighting = units.iter().any(|&id| within(id, p, reach - 100.0));
+    let gathered = units
+        .iter()
+        .filter(|&&id| within(id, staging, 400.0))
+        .count();
+    let go = fighting || (units.len() >= 12 && gathered * 3 >= units.len() * 2);
+    // Units still far off (reinforcements) gather while the front attacks.
+    let (front, rear): (Vec<u32>, Vec<u32>) = units
+        .iter()
+        .partition(|&&id| go && (!fighting || within(id, p, reach + 300.0)));
+    if !rear.is_empty() {
+        m.push(select(&rear));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": staging}),
+        ));
+    }
+    // A ready radar van scans ahead of the front (SpecialPowerRadarVanScan, the
+    // mission's free Upgrade_GLARadarVanScan): its RadarVanPing detects the
+    // enemy's stealthed units there.
+    let lead = front.iter().copied().min_by(|&a, &b| {
+        let d = |id: u32| {
+            let q = w.core().object(id).unwrap().position;
+            hypot(q[0] - p[0], q[1] - p[1])
+        };
+        d(a).total_cmp(&d(b))
+    });
+    let van = units_of(w, "GLAVehicleRadarVan").into_iter().find(|&v| {
+        w.core()
+            .special_power_ready_frame(v, "SpecialPowerRadarVanScan")
+            .is_some_and(|f| f <= w.tick())
+    });
+    if let (Some(lead), Some(van)) = (lead, van) {
+        let q = w.core().object(lead).unwrap().position;
+        let d = hypot(p[0] - q[0], p[1] - q[1]).max(1.0);
+        let step = d.min(100.0) / d;
+        let mut at = [
+            q[0] + (p[0] - q[0]) * step,
+            q[1] + (p[1] - q[1]) * step,
+            q[2],
+        ];
+        // Approaching the bridge, the scan sweeps its deck and ends.
+        const BRIDGE: [[f32; 3]; 3] = [
+            [1900.0, 2860.0, 0.0],
+            [1800.0, 2900.0, 0.0],
+            [1680.0, 2950.0, 0.0],
+        ];
+        if name == Some("Enemy sneak attack CC")
+            && let Some(&b) = BRIDGE
+                .iter()
+                .find(|b| hypot(b[0] - q[0], b[1] - q[1]) < 450.0)
+        {
+            at = BRIDGE[(w.tick() / 300) as usize % 3].map(|v| v);
+            let _ = b;
+        }
+        m.push(select(&[van]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SpecialPowerRadarVanScan", "position": at, "angle": 0.0, "source": van})));
+    }
+    // Across the river the front crosses by the bridge: up to its east end, then
+    // over it without stopping to fight under the bridge cannon.
+    let (front, crossing): (Vec<u32>, Vec<u32>) = if name == Some("Enemy sneak attack CC") {
+        const EAST: [f32; 3] = [1990.0, 2850.0, 0.0];
+        const WEST: [f32; 3] = [1600.0, 2960.0, 0.0];
+        let across = |id: u32| {
+            let q = w.core().object(id).unwrap().position;
+            (q[0] < 1720.0 && q[1] > 2300.0) || q[0] < 1300.0
+        };
+        let (west, east): (Vec<u32>, Vec<u32>) = front.into_iter().partition(|&id| across(id));
+        let (at_bridge, before): (Vec<u32>, Vec<u32>) =
+            east.into_iter().partition(|&id| within(id, EAST, 350.0));
+        if !before.is_empty() {
+            m.push(select(&before));
+            m.push(message(
+                json!({"type": "do_attack_move_to", "position": EAST}),
+            ));
+        }
+        if !at_bridge.is_empty() {
+            m.push(select(&at_bridge));
+            m.push(message(
+                json!({"type": "do_attack_move_to", "position": WEST}),
+            ));
+        }
+        // Over the bridge the front first silences the bridge cannon covering it.
+        if let Some(cannon) = gla02_standing(w, "enemy bridge cannon")
+            && !west.is_empty()
+        {
+            m.push(select(&west));
+            m.push(message(
+                json!({"type": "do_attack_object", "target": cannon}),
+            ));
+            return m;
+        }
+        (west, vec![])
+    } else {
+        (front, vec![])
+    };
+    let _ = crossing;
+    if !front.is_empty() {
+        m.push(select(&front));
+        m.push(if front.iter().any(|&id| within(id, p, 400.0)) {
+            message(json!({"type": "do_attack_object", "target": cc}))
+        } else {
+            message(json!({"type": "do_attack_move_to", "position": p}))
+        });
+    }
+    m
+}
+
+/// Where the Sneak Attack opens a tunnel: beside the Primary enemy CC on its island,
+/// which no ground path reaches.
+const GLA02_SNEAK_SITE: [f32; 3] = [885.0, 3235.0, 0.0];
+
+/// The human's finished GLASneakAttackTunnelNetwork.
+fn gla02_sneak_tunnel(w: &World) -> Option<u32> {
+    built(w, "GLASneakAttackTunnelNetwork")
+}
+
+/// The army goes through the tunnel network: units outside enter the home tunnel
+/// (up to MaxTunnelCapacity), riders evacuate at the sneak attack tunnel, and units
+/// on the island attack the Primary enemy CC.
+fn gla02_tunnel_assault(w: &World) -> Vec<Message> {
+    let mut m = gla02_orders(w);
+    let Some(home) = built(w, "GLATunnelNetwork") else {
+        return m;
+    };
+    if let Some(cc) = built(w, "GLACommandCenter")
+        && gla02_sneak_tunnel(w).is_none()
+        && w.core()
+            .special_power_ready_frame(cc, "SuperweaponSneakAttack")
+            .is_some_and(|f| f <= w.tick())
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": GLA02_SNEAK_SITE, "angle": 0.0, "source": cc})));
+    }
+    let riders = w.core().riders(home);
+    if let Some(sneak) = gla02_sneak_tunnel(w)
+        && !riders.is_empty()
+    {
+        m.push(select(&[sneak]));
+        m.push(message(json!({"type": "evacuate"})));
+    }
+    let island = |id: u32| {
+        let q = w.core().object(id).unwrap().position;
+        hypot(q[0] - GLA02_SNEAK_SITE[0], q[1] - GLA02_SNEAK_SITE[1]) < 700.0
+    };
+    let (there, here): (Vec<u32>, Vec<u32>) = gla02_army(w).into_iter().partition(|&id| island(id));
+    let room = 10usize.saturating_sub(riders.len());
+    let entering: Vec<u32> = here
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .take(room)
+        .collect();
+    if !entering.is_empty() {
+        m.push(select(&entering));
+        m.push(message(json!({"type": "enter", "target": home})));
+    }
+    if let Some(cc) = gla02_standing(w, "Primary enemy CC")
+        && !there.is_empty()
+    {
+        let p = w.core().object(cc).unwrap().position;
+        let close = there.iter().any(|&id| {
+            let q = w.core().object(id).unwrap().position;
+            hypot(q[0] - p[0], q[1] - p[1]) < 400.0
+        });
+        m.push(select(&there));
+        m.push(if close {
+            message(json!({"type": "do_attack_object", "target": cc}))
+        } else {
+            message(json!({"type": "do_attack_move_to", "position": p}))
+        });
+    }
+    m
+}
+
+/// md_gla02's oil derricks near the player's base, in capture order.
+const GLA02_WELLS: [&str; 4] = [
+    "player well",
+    "Oil rig pyr S",
+    "Oil rig shanty",
+    "Oil rig pyr W",
+];
+
+/// md_gla02's base beside the player's command center and its supply dock.
+fn gla02_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
+    vec![
+        ("GLASupplyStash", None, [2600.0, 250.0], 1500),
+        ("GLABarracks", None, [2560.0, 700.0], 500),
+        (
+            "GLAArmsDealer",
+            Some("GLASupplyStash"),
+            [2450.0, 450.0],
+            2500,
+        ),
+        (
+            "GLAArmsDealer",
+            Some("GLASupplyStash"),
+            [2450.0, 700.0],
+            2500,
+        ),
+        (
+            "GLAArmsDealer",
+            Some("GLASupplyStash"),
+            [2250.0, 450.0],
+            4000,
+        ),
+        (
+            "GLAArmsDealer",
+            Some("GLASupplyStash"),
+            [2250.0, 700.0],
+            4000,
+        ),
+    ]
+}
+
+/// Source-derived walkthrough of the second GLA mission (md_gla02, Easy), following
+/// its scripts' objectives: workers build a supply stash, a barracks and arms dealers,
+/// gather and capture the nearby derricks with Rebels; Quad Cannons and Scorpions,
+/// scanning ahead with radar vans for the stealthed defenders, take the GPS scrambler
+/// and sneak attack bases. The Sneak Attack power that the second one grants opens a
+/// tunnel on the palace island, which no ground path reaches; the army rides the
+/// tunnel network there and destroys the Primary enemy CC, whose END GAME timer
+/// reaches VICTORY.
+#[test]
+fn gla02_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_gla02/md_gla02.map", "easy") else {
+        return;
+    };
+    const BASE: [f32; 3] = [2400.0, 800.0, 0.0];
+    let steps = [
+        Step {
+            name: "build the base",
+            repeat: Some(300),
+            ready: |w| !w.core().script_engine().unwrap().ending.input_disabled && w.tick() > 30,
+            orders: |w| {
+                let mut m = gla02_orders(w);
+                let units = gla02_army(w);
+                if !units.is_empty() {
+                    m.push(select(&units));
+                    m.push(message(
+                        json!({"type": "do_attack_move_to", "position": BASE}),
+                    ));
+                }
+                m
+            },
+        },
+        Step {
+            name: "take the GPS scrambler base",
+            repeat: Some(300),
+            ready: |w| gla02_army(w).len() >= 16,
+            orders: |w| gla02_assault(w, Some("Enemy GPS scram CC")),
+        },
+        Step {
+            name: "hold the base against the hunt",
+            repeat: Some(300),
+            ready: |w| gla02_standing(w, "Enemy GPS scram CC").is_none(),
+            orders: |w| gla02_assault(w, None),
+        },
+        Step {
+            name: "take the sneak attack base",
+            repeat: Some(300),
+            ready: |w| gla02_army(w).len() >= 30,
+            orders: |w| gla02_assault(w, Some("Enemy sneak attack CC")),
+        },
+        Step {
+            name: "hold the base again",
+            repeat: Some(300),
+            ready: |w| gla02_standing(w, "Enemy sneak attack CC").is_none(),
+            orders: |w| gla02_assault(w, None),
+        },
+        Step {
+            name: "destroy the primary command center through the tunnels",
+            repeat: Some(150),
+            ready: |w| gla02_army(w).len() >= 20 && built(w, "GLATunnelNetwork").is_some(),
+            orders: gla02_tunnel_assault,
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        120_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_gla03/md_gla03.map");
 }

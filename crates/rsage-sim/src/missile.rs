@@ -248,7 +248,12 @@ pub fn is_same_position(ours: [f32; 3], prev: [f32; 3], cur: [f32; 3]) -> bool {
 
 /// `AIUpdateInterface::computeQuickPath` for a projectile: keep a path that already
 /// ends at the destination, else a fresh two-node straight path.
-pub fn quick_path(path: &mut Option<Path>, position: [f32; 3], destination: [f32; 3]) -> bool {
+pub fn quick_path(
+    path: &mut Option<Path>,
+    position: [f32; 3],
+    layer: u8,
+    destination: [f32; 3],
+) -> bool {
     if let Some(p) = path {
         let last = p.last();
         if last.next_optimized.is_none() {
@@ -258,6 +263,6 @@ pub fn quick_path(path: &mut Option<Path>, position: [f32; 3], destination: [f32
             }
         }
     }
-    *path = Some(Path::quick(position, destination));
+    *path = Some(Path::quick(position, layer, destination));
     true
 }
