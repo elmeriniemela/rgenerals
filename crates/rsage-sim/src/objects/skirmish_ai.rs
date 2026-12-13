@@ -243,6 +243,9 @@ impl World {
         }));
         for i in 0..self.skirmish.as_ref().unwrap().players.len() {
             if self.ai_ref(i).mission {
+                // AIPlayer::AIPlayer turns AI production off by default; a mission's
+                // scripts turn it on (AISkirmishPlayer's leaves it on).
+                self.set_can_build(self.ai_ref(i).player, None, Some(false));
                 self.ai_mission_new_map(i, &producers)?;
             } else {
                 self.ai_new_map(i)?;

@@ -280,6 +280,9 @@ impl World {
                 if trucks.len() as i32 >= desired * 3 {
                     continue;
                 }
+                // A supply truck turns unit building on for a moment, then restores it.
+                let units = self.can_build_kind(player, false);
+                self.set_can_build(player, None, Some(true));
                 for t in 0..self.templates.len() {
                     if self.templates[t].is_kind_of("HARVESTER")
                         && let Some(factory) = self.ai_find_factory(i, t, false)
@@ -294,6 +297,7 @@ impl World {
                         break;
                     }
                 }
+                self.set_can_build(player, None, Some(units));
             }
         }
     }

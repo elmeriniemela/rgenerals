@@ -400,16 +400,22 @@ fn site(w: &World, dozer: u32, unit: &str, near: [f32; 2]) -> [f32; 3] {
 
 /// The human's finished structure of `unit`.
 fn built(w: &World, unit: &str) -> Option<u32> {
+    all_built(w, unit).first().copied()
+}
+
+/// The human's finished structures of `unit`.
+fn all_built(w: &World, unit: &str) -> Vec<u32> {
     let core = w.core();
     let human = human(w);
     core.objects()
-        .find(|o| {
+        .filter(|o| {
             o.actor.player == human
                 && o.actor.health > 0.0
                 && core.templates()[o.template].name == unit
                 && core.construction_percent(o.actor.id) < 0.0
         })
         .map(|o| o.actor.id)
+        .collect()
 }
 
 /// The human's dozer builds `unit` at a legal site near `near`.
@@ -452,9 +458,10 @@ fn strike_force(w: &World) -> Vec<u32> {
 /// its scripts' objectives: once the intro hands over control the player's Rangers,
 /// Burton and sentry drones (and each reinforcement wave) clear the road to the
 /// Warehouse Lot of the GLA technicals and the Warehouse Guards, so a convoy truck
-/// reaches it (Trucks to Warehouse). The dozer that then arrives builds a base whose
-/// Crusaders destroy every GLA_attackers 'GLA_Buildings' structure (Start Win
-/// Sequence), and the Win counter reaches VICTORY.
+/// reaches it (Trucks to Warehouse). The dozer that then arrives builds a power
+/// plant, supply center and war factory; once twenty Crusaders stand they destroy
+/// every GLA_attackers 'GLA_Buildings' structure (Start Win Sequence), and the Win
+/// counter reaches VICTORY.
 #[test]
 fn usa02_walkthrough_reaches_victory() {
     let Some(mut w) = mission("maps/md_usa02/md_usa02.map", "easy") else {
@@ -478,7 +485,17 @@ fn usa02_walkthrough_reaches_victory() {
             name: "command the base",
             repeat: Some(300),
             ready: |w| flag(w, "Trucks to Warehouse"),
-            orders: command_usa02_base,
+            orders: |w| {
+                let plan = usa_plan([560.0, 1150.0], [430.0, 1250.0], [600.0, 1500.0]);
+                command_base(
+                    w,
+                    strike_force(w),
+                    [650.0, 1300.0, 26.0],
+                    &plan,
+                    1006,
+                    (20, 8),
+                )
+            },
         },
     ];
     let log = walk(
@@ -531,13 +548,37 @@ fn queued(w: &World, producer: u32) -> usize {
         .map_or(0, |q| q.entries.len())
 }
 
-/// Once the trucks reach the lot, the player builds a power plant, supply center
-/// and war factory with the dozer, buys two more supply Chinooks, keeps the factory
-/// making Crusaders and holds the army at the base until twenty stand, then sends
-/// it against GLA_attackers' buildings while eight or more remain.
-fn command_usa02_base(w: &World) -> Vec<Message> {
-    const BASE: [f32; 3] = [650.0, 1300.0, 26.0];
-    let mut m = vec![];
+/// A building of a base plan: its template, the building it needs first, where it
+/// goes and the money a player keeps for it.
+type Plan = [(&'static str, Option<&'static str>, [f32; 2], u32)];
+
+/// The usual USA opening: power plant, supply center by the supplies, war factory.
+fn usa_plan(
+    power: [f32; 2],
+    supply: [f32; 2],
+    factory: [f32; 2],
+) -> [(&'static str, Option<&'static str>, [f32; 2], u32); 3] {
+    [
+        ("AmericaPowerPlant", None, power, 800),
+        (
+            "AmericaSupplyCenter",
+            Some("AmericaPowerPlant"),
+            supply,
+            2000,
+        ),
+        (
+            "AmericaWarFactory",
+            Some("AmericaSupplyCenter"),
+            factory,
+            2000,
+        ),
+    ]
+}
+
+/// An idle dozer resumes an unfinished building; otherwise the human's dozer builds
+/// the first missing building of `plan` (a template listed twice is wanted twice)
+/// whose prerequisite stands, once the money for it is there.
+fn build_base(w: &World, plan: &Plan) -> Vec<Message> {
     let count = |unit: &str| {
         let core = w.core();
         core.objects()
@@ -548,26 +589,42 @@ fn command_usa02_base(w: &World) -> Vec<Message> {
             })
             .count()
     };
-    let plan = [
-        ("AmericaPowerPlant", None, [560.0, 1150.0], 800),
-        (
-            "AmericaSupplyCenter",
-            Some("AmericaPowerPlant"),
-            [430.0, 1250.0],
-            2000,
-        ),
-        (
-            "AmericaWarFactory",
-            Some("AmericaSupplyCenter"),
-            [600.0, 1500.0],
-            2000,
-        ),
-    ];
-    if let Some((unit, _, near, _)) = plan.iter().find(|(unit, needs, _, cost)| {
-        count(unit) == 0 && needs.is_none_or(|n| built(w, n).is_some()) && money(w) >= *cost
-    }) {
-        m.extend(construct(w, unit, *near));
+    let core = w.core();
+    let unfinished = core.objects().find(|o| {
+        o.actor.player == human(w)
+            && o.actor.health > 0.0
+            && core.construction_percent(o.actor.id) >= 0.0
+    });
+    if let Some(site) = unfinished
+        && let Some(&dozer) = army(w, "DOZER").iter().find(|&&d| idle(w, d))
+    {
+        return vec![
+            select(&[dozer]),
+            message(json!({"type": "resume_construction", "target": site.actor.id})),
+        ];
     }
+    let wanted = |i: usize| plan[..=i].iter().filter(|e| e.0 == plan[i].0).count();
+    match (0..plan.len()).find(|&i| {
+        let (unit, needs, _, cost) = plan[i];
+        count(unit) < wanted(i) && needs.is_none_or(|n| built(w, n).is_some()) && money(w) >= cost
+    }) {
+        Some(i) => construct(w, plan[i].0, plan[i].2),
+        None => vec![],
+    }
+}
+
+/// The player builds `plan` with the dozer, buys two more supply Chinooks, keeps the
+/// factory making Crusaders and holds the army at `base` until `assault` stand, then
+/// sends it against `enemy`'s base buildings while `hold` or more remain.
+fn command_base(
+    w: &World,
+    force: Vec<u32>,
+    base: [f32; 3],
+    plan: &Plan,
+    enemy: u32,
+    (assault, hold): (usize, usize),
+) -> Vec<Message> {
+    let mut m = build_base(w, plan);
     if let Some(center) = built(w, "AmericaSupplyCenter")
         && supply_chinooks(w, center) < 3
         && queued(w, center) == 0
@@ -577,14 +634,14 @@ fn command_usa02_base(w: &World) -> Vec<Message> {
         m.push(select(&[center]));
         m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaVehicleChinook", "production_id": w.tick()})));
     }
-    if let Some(factory) = built(w, "AmericaWarFactory")
-        && queued(w, factory) < 2
-        && money(w) >= 900
-    {
-        m.push(select(&[factory]));
-        m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": w.tick() + 1})));
+    let mut cash = money(w);
+    for (k, factory) in all_built(w, "AmericaWarFactory").into_iter().enumerate() {
+        if queued(w, factory) < 2 && cash >= 900 {
+            cash -= 900;
+            m.push(select(&[factory]));
+            m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": w.tick() + 1 + k as u32})));
+        }
     }
-    let force = strike_force(w);
     let tanks = force
         .iter()
         .filter(|&&id| {
@@ -594,22 +651,22 @@ fn command_usa02_base(w: &World) -> Vec<Message> {
         .count();
     let away = !force.is_empty() && {
         let c = center(w, &force);
-        hypot(c[0] - BASE[0], c[1] - BASE[1]) > 1200.0
+        hypot(c[0] - base[0], c[1] - base[1]) > 1200.0
     };
-    if tanks >= 20 || (away && tanks >= 8) {
-        m.extend(attack_buildings(w, 1006));
+    if tanks >= assault || (away && tanks >= hold) {
+        m.extend(attack_buildings(w, &force, enemy));
     } else if !force.is_empty() {
         m.push(select(&force));
         m.push(message(
-            json!({"type": "do_attack_move_to", "position": BASE}),
+            json!({"type": "do_attack_move_to", "position": base}),
         ));
     }
     m
 }
 
-/// The strike force attacks `player`'s nearest structure of the mission's
-/// 'GLA_Buildings' list.
-fn attack_buildings(w: &World, player: u32) -> Vec<Message> {
+/// `units` attack-move on `player`'s structure of the mission's 'GLA_Buildings' list
+/// nearest their center, and attack it once any of them is within 400.
+fn attack_buildings(w: &World, units: &[u32], player: u32) -> Vec<Message> {
     const LIST: [&str; 12] = [
         "FakeGLAArmsDealer",
         "FakeGLABarracks",
@@ -624,11 +681,10 @@ fn attack_buildings(w: &World, player: u32) -> Vec<Message> {
         "GLAScudStorm",
         "GLASupplyStash",
     ];
-    let units = strike_force(w);
     if units.is_empty() {
         return vec![];
     }
-    let from = center(w, &units);
+    let from = center(w, units);
     let core = w.core();
     let target = core
         .objects()
@@ -642,12 +698,19 @@ fn attack_buildings(w: &World, player: u32) -> Vec<Message> {
             d(a.position).total_cmp(&d(b.position))
         });
     match target {
-        Some(t) if hypot(t.position[0] - from[0], t.position[1] - from[1]) < 400.0 => vec![
-            select(&units),
-            message(json!({"type": "do_attack_object", "target": t.actor.id})),
-        ],
+        Some(t)
+            if units.iter().any(|&id| {
+                let q = core.object(id).unwrap().position;
+                hypot(t.position[0] - q[0], t.position[1] - q[1]) < 400.0
+            }) =>
+        {
+            vec![
+                select(units),
+                message(json!({"type": "do_attack_object", "target": t.actor.id})),
+            ]
+        }
         Some(t) => vec![
-            select(&units),
+            select(units),
             message(json!({"type": "do_attack_move_to", "position": t.position})),
         ],
         None => vec![],
@@ -722,6 +785,43 @@ fn heavy(w: &World, squad: &[u32]) -> Vec<u32> {
             t.name == "AmericaInfantryMissileDefender" || t.is_kind_of("VEHICLE")
         })
         .collect()
+}
+
+/// The squad without Burton.
+fn squad(w: &World) -> Vec<u32> {
+    let burton = named(w, "Burton");
+    strike_force(w)
+        .into_iter()
+        .filter(|&id| Some(id) != burton)
+        .collect()
+}
+
+/// Whether the squad (Burton excepted) has gathered within `r` of `p`.
+fn squad_near(w: &World, p: [f32; 3], r: f32) -> bool {
+    let squad = squad(w);
+    !squad.is_empty() && {
+        let c = center(w, &squad);
+        hypot(c[0] - p[0], c[1] - p[1]) < r
+    }
+}
+
+/// The squad (Burton excepted) attack-moves to the first point of `route` it has not
+/// gathered at, so it travels the road together.
+fn squad_along(w: &World, route: &[[f32; 3]]) -> Vec<Message> {
+    let squad = squad(w);
+    if squad.is_empty() {
+        return vec![];
+    }
+    let c = center(w, &squad);
+    let reached = route
+        .iter()
+        .rposition(|p| hypot(c[0] - p[0], c[1] - p[1]) < 250.0)
+        .map_or(0, |i| i + 1);
+    let to = route[reached.min(route.len() - 1)];
+    vec![
+        select(&squad),
+        message(json!({"type": "do_attack_move_to", "position": to})),
+    ]
 }
 
 /// POW Camp 02's unmanned captured vehicles (Unman POW02 Vehicles) by the camp.
@@ -836,25 +936,13 @@ fn idle(w: &World, id: u32) -> bool {
         .is_some_and(|a| a.state == Some("AI_IDLE"))
 }
 
-/// The strike force attack-moves to `to`.
-fn attack_move(w: &World, to: [f32; 3]) -> Vec<Message> {
-    let force = strike_force(w);
-    if force.is_empty() {
-        return vec![];
-    }
-    vec![
-        select(&force),
-        message(json!({"type": "do_attack_move_to", "position": to})),
-    ]
-}
-
 /// Source-derived walkthrough of the third USA mission (md_usa03, Easy), following
 /// its scripts' objectives: Burton's squad destroys POW Camp 01's barracks, stinger
-/// and tunnel (POW1 Base Cleared frees the prisoners), Burton reaches the School Area
-/// once PEnemy has left it (Spawn School Reinforcers), which opens the whole map
-/// (SUB-Secret Lab Objective Inform); Pathfinders crew POW Camp 02's unmanned
-/// captured tanks (Unman POW02 Vehicles), and with them the squad clears the GLA's
-/// final defenses until Burton, stealthed, reaches the End Game Mountain Area
+/// and tunnel (POW1 Base Cleared frees the prisoners); Pathfinders crew POW Camp 02's
+/// unmanned captured tanks (Unman POW02 Vehicles), the squad clears the school, and
+/// Burton then reaches the School Area once
+/// PEnemy has left it (Spawn School Reinforcers), which opens the whole map
+/// (SUB-Secret Lab Objective Inform); the squad then clears the GLA's final defenses until Burton, stealthed, reaches the End Game Mountain Area
 /// (Burton Reaches Lab), whose ending dialog and avalanche cinematic reach VICTORY.
 #[test]
 fn usa03_walkthrough_reaches_victory() {
@@ -884,10 +972,25 @@ fn usa03_walkthrough_reaches_victory() {
             orders: crew_captured_vehicles,
         },
         Step {
-            name: "rescue the school",
+            name: "clear the school",
             repeat: Some(300),
             ready: |w| captured_vehicles(w).is_empty() || crews(w).is_empty(),
-            orders: |w| attack_move(w, [2456.0, 1208.0, 10.0]),
+            orders: |w| squad_along(w, &[[2456.0, 1208.0, 10.0]]),
+        },
+        Step {
+            name: "rescue the school",
+            repeat: Some(300),
+            ready: |w| squad_near(w, [2456.0, 1208.0, 10.0], 300.0),
+            orders: |w| {
+                let mut m = squad_along(w, &[[2456.0, 1208.0, 10.0]]);
+                if let Some(burton) = named(w, "Burton") {
+                    m.push(select(&[burton]));
+                    m.push(message(
+                        json!({"type": "do_move_to", "position": [2456.0, 1208.0, 10.0]}),
+                    ));
+                }
+                m
+            },
         },
         Step {
             name: "race to the lab",
@@ -922,4 +1025,194 @@ fn usa03_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_usa04/md_usa04.map");
+}
+
+/// md_usa04's base by the supply piles, with a second war factory.
+fn usa04_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
+    let mut plan = usa_plan([2050.0, 250.0], [1760.0, 250.0], [2150.0, 450.0]).to_vec();
+    plan.push((
+        "AmericaWarFactory",
+        Some("AmericaSupplyCenter"),
+        [2350.0, 350.0],
+        2000,
+    ));
+    plan
+}
+
+/// The money crates along the north edge of md_usa04, near the player's start.
+fn north_crates(w: &World) -> Vec<(u32, [f32; 3])> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            core.templates()[o.template].name.ends_with("DollarCrate") && o.position[1] < 450.0
+        })
+        .map(|o| (o.actor.id, o.position))
+        .collect()
+}
+
+/// The human's living units of `template`.
+fn units_of(w: &World, template: &str) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == template
+                && core.contained_by(o.actor.id).is_none()
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// The named derricks of `names` the human does not own yet.
+fn uncaptured(w: &World, names: &[&str]) -> Vec<u32> {
+    names
+        .iter()
+        .filter_map(|n| named(w, n))
+        .filter(|&id| {
+            w.core()
+                .object(id)
+                .is_some_and(|o| o.actor.player != human(w))
+        })
+        .collect()
+}
+
+/// Each uncaptured derrick of `names` gets the nearest idle Ranger sent to capture it
+/// (SpecialAbilityRangerCaptureBuilding, which the mission's Upgrade_InfantryCaptureBuilding
+/// unpauses).
+fn capture(w: &World, names: &[&str]) -> Vec<Message> {
+    let core = w.core();
+    let mut rangers: Vec<u32> = units_of(w, "AmericaInfantryRanger")
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .collect();
+    let mut m = vec![];
+    for target in uncaptured(w, names) {
+        let p = core.object(target).unwrap().position;
+        let Some(i) = (0..rangers.len()).min_by(|&a, &b| {
+            let d = |id: u32| {
+                let q = core.object(id).unwrap().position;
+                hypot(q[0] - p[0], q[1] - p[1])
+            };
+            d(rangers[a]).total_cmp(&d(rangers[b]))
+        }) else {
+            break;
+        };
+        m.push(select(&[rangers.swap_remove(i)]));
+        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": target, "source": null})));
+    }
+    m
+}
+
+/// Each Humvee drives to the nearest crate not already claimed.
+fn collect_crates(w: &World, crates: Vec<(u32, [f32; 3])>) -> Vec<Message> {
+    let core = w.core();
+    let mut humvees = units_of(w, "AmericaVehicleHumvee");
+    let mut m = vec![];
+    for (_, p) in crates {
+        let Some(i) = (0..humvees.len()).min_by(|&a, &b| {
+            let d = |id: u32| {
+                let q = core.object(id).unwrap().position;
+                hypot(q[0] - p[0], q[1] - p[1])
+            };
+            d(humvees[a]).total_cmp(&d(humvees[b]))
+        }) else {
+            break;
+        };
+        m.push(select(&[humvees.swap_remove(i)]));
+        m.push(message(json!({"type": "do_move_to", "position": p})));
+    }
+    m
+}
+
+/// Source-derived walkthrough of the fourth USA mission (md_usa04, Easy), following
+/// its scripts' objectives: once the intro hands over control the Humvees collect
+/// the money crates by the start and Rangers capture the nearby derricks
+/// (REMOVE_Easy_Bonus_Stuff keeps the Easy ones; OilDerrik_01 is booby-trapped) while
+/// a dozer builds a power plant, supply center and two war factories by the supply
+/// piles.
+/// Rangers go on capturing every other derrick that is not booby-trapped, and thirty
+/// Crusaders take the GLA base offline, its arms dealers, barracks,
+/// command center, palace and supply stash destroyed (WinCondition; Easy deletes
+/// the Scud Storm), and the ending reaches VICTORY.
+#[test]
+fn usa04_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_usa04/md_usa04.map", "easy") else {
+        return;
+    };
+    const BASE: [f32; 3] = [1650.0, 650.0, 31.0];
+    const NEAR: [&str; 3] = ["EASY_Derrick01", "EASY_Derrick02", "OilDerrik_13"];
+    // Every derrick but the booby-trapped ones (Set_BoobyTraps_Easy), nearest first.
+    const DERRICKS: [&str; 19] = [
+        "EASY_Derrick01",
+        "EASY_Derrick02",
+        "OilDerrik_13",
+        "OilDerrik_03",
+        "OilDerrik_02",
+        "OilDerrik_07",
+        "OilDerrik_11",
+        "OilDerrik_12",
+        "OilDerrik_06",
+        "OilDerrik_10",
+        "OilDerrik_14",
+        "OilDerrik_05",
+        "OilDerrik_09",
+        "OilDerrik_08",
+        "OilDerrik_15",
+        "OilDerrik_19",
+        "OilDerrik_17",
+        "OilDerrik_18",
+        "OilDerrik_20",
+    ];
+    let steps = [
+        Step {
+            name: "collect the crates",
+            repeat: Some(200),
+            ready: |w| flag(w, "IFINTRO_DONE"),
+            orders: |w| {
+                let mut m = build_base(w, &usa04_plan());
+                m.extend(collect_crates(w, north_crates(w)));
+                m.extend(capture(w, &NEAR));
+                m
+            },
+        },
+        Step {
+            name: "command the base",
+            repeat: Some(300),
+            ready: |w| {
+                (north_crates(w).is_empty() && uncaptured(w, &NEAR).is_empty()) || w.tick() > 12_000
+            },
+            orders: |w| {
+                let core = w.core();
+                let army: Vec<u32> = strike_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        core.templates()[core.object(id).unwrap().template].name
+                            != "AmericaInfantryRanger"
+                    })
+                    .collect();
+                let mut m = command_base(w, army, BASE, &usa04_plan(), 1001, (30, 10));
+                m.extend(capture(w, &DERRICKS));
+                m
+            },
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        100_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_usa05/md_usa05.map");
 }

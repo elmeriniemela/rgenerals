@@ -128,9 +128,8 @@ keeps it (md_usa03's Burton stays at 200).
 Campaign missions are checked by walkthrough tests in the installed `campaign` module:
 the human player's orders, read from the map's objectives and scripts, play the mission
 to its victory script, and the next Campaign.ini mission then starts without a
-boundary (local integration; `usa01_walkthrough_reaches_victory`,
-`usa02_walkthrough_reaches_victory` and `usa03_walkthrough_reaches_victory` for
-`md_usa01` to `md_usa03`).
+boundary (local integration; `usa01_walkthrough_reaches_victory` to
+`usa04_walkthrough_reaches_victory` for `md_usa01` to `md_usa04`).
 
 ## Engine
 
@@ -267,7 +266,10 @@ its `processBaseBuilding` hands the first buildable missing entry in list order 
 dozer, one per pass, without the skirmish safety, automatic, priority, power and
 `canMakeUnit` checks; a dead builder's site goes to `findDozer`. The placement search
 steps every cell out to ten cells. `doTeamBuilding` has no team timer cap and checks
-every five seconds (two for a skirmish AI). The AI always takes SkillSet1;
+every five seconds (two for a skirmish AI). Its constructor turns unit building off
+(`setCanBuildUnits(false)`), so BUILD_TEAM and team production wait for the map's
+PLAYER_ENABLE_UNIT_CONSTRUCTION. Only the dozer and supply-truck orders turn it on for
+the moment they queue (the skirmish AI starts with it on). The AI always takes SkillSet1;
 SKIRMISH_BUILD_BUILDING, the base defense calls and `getAiEnemy` do nothing.
 `economy::tests::mission_ai_prepends_factories_and_skips_the_skirmish_hooks` is
 source-derived. The build list's rally offset never applies in the original (`gotOffset` is
@@ -295,7 +297,7 @@ radius. Evidence is source-derived and stock-data, not stock-executable verified
 | Stage | Original source |
 |---|---|
 | Missing builder queues one required default-team order, temporarily enabling units | AIPlayer.cpp `queueDozer`, `dozerInQueue`, `findDozer` |
-| Supply demand queues one gatherer; current=-1 awaits the free spawn without payment | AIPlayer.cpp `checkForSupplyCenter`, `queueSupplyTruck` |
+| Supply demand queues one gatherer, temporarily enabling units; current=-1 awaits the free spawn without payment | AIPlayer.cpp `checkForSupplyCenter`, `queueSupplyTruck` |
 | Find idle factory first, optionally last busy one; deduct cost only on successful production | AIPlayer.cpp `findFactory`, `startTraining`; ProductionUpdate.cpp `queueCreateUnit` |
 | Free one-shot spawn waits for construction, exits through the supply center | SpawnBehavior.cpp `update`, `shouldTryToSpawn`, `createSpawn` |
 | Produced unit completes the first matching factory/type order and gets its dock | AIPlayer.cpp `onUnitProduced` |
