@@ -1142,6 +1142,20 @@ impl World {
                 && !t.is_kind_of("MINE")
         })
     }
+    /// `Team::hasAnyObjects`: a member that is neither effectively dead nor destroyed,
+    /// and no projectile, inert object or mine. Dying members still in the team do not
+    /// count, so TEAM_DESTROYED holds until their bodies leave and the empty team goes.
+    pub(super) fn team_has_any_objects(&self, instance: u32) -> bool {
+        self.objects().any(|o| {
+            let t = &self.templates[o.template];
+            o.team_instance == Some(instance)
+                && !Self::effectively_dead(o)
+                && !self.pending_destroy.contains(&o.actor.id)
+                && !t.is_kind_of("PROJECTILE")
+                && !t.is_kind_of("INERT")
+                && !t.is_kind_of("MINE")
+        })
+    }
     /// doTeamIncreasePriority / doTeamDecreasePriority: the team's prototype
     /// production priority moves by its success increase or failure decrease.
     pub(super) fn team_priority(&mut self, engine: &Engine, team: &str, success: bool) {
@@ -1158,6 +1172,9 @@ impl World {
         }
     }
     /// doMergeTeamIntoTeam: the source's members join the target, and the source goes.
+    /// Object::setTeam makes the target's controlling player each member's owner; a
+    /// member changing hands is captured (Object::onCapture: power, score, shroud and
+    /// upgrade modules follow the new owner).
     pub(super) fn team_merge(&mut self, engine: &Engine, source: &str, target: &str) {
         let (Some(source), Some(target)) = (
             self.script_team(engine, source),
@@ -1168,7 +1185,15 @@ impl World {
         if source == target {
             return;
         }
+        let owner = self.team_owner(target);
         for id in self.team_members(source) {
+            if self.object(id).is_some_and(|o| o.actor.player != owner) {
+                self.set_object_team(id, owner);
+                self.score_captured(id, owner);
+                if let Some(index) = self.index(id) {
+                    self.update_upgrade_modules(index);
+                }
+            }
             self.assign_team_instance(id, target);
         }
         self.remove_team_instance(source);
@@ -1838,9 +1863,11 @@ impl World {
         at: [f32; 3],
         angle: f32,
     ) {
-        if self
-            .unit_named(unit)
-            .is_some_and(|o| !Self::effectively_dead(o))
+        // doCreateObject looks the name up only for a named unit.
+        if !unit.is_empty()
+            && self
+                .unit_named(unit)
+                .is_some_and(|o| !Self::effectively_dead(o))
         {
             return;
         }
@@ -3755,6 +3782,67 @@ mod tests {
         w.execute_actions(&mut engine, 2, &[kill]);
         let gone = |w: &World, id| w.object(id).is_none_or(|o| o.actor.health <= 0.0);
         assert!(gone(&w, 1) && gone(&w, 3));
+    }
+
+    /// Source-derived doCreateObject without a unit name (an unnamed map object never
+    /// blocks it: addObjectToCache skips empty names), Team::hasAnyObjects ignoring a
+    /// dying member for TEAM_DESTROYED, and doMergeTeamIntoTeam's Object::setTeam
+    /// handing each member to the target team's controlling player.
+    #[test]
+    fn unnamed_creation_dying_members_and_merge_ownership() {
+        let destroyed = script(
+            "gone",
+            vec![Condition::TeamDestroyed {
+                team: "team".into(),
+            }],
+            vec![add(1)],
+        );
+        let mut w = world(vec![destroyed], &[]);
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        w.terrain = Some(terrain.clone());
+        let water = crate::pathfinding::Water::new(vec![]).unwrap();
+        let grid = crate::pathfinding::GroundGrid::new(terrain, water).unwrap();
+        w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
+        w.retained.move_specs = vec![None; w.templates.len()].into();
+        let geometry = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        let geometries = vec![geometry; w.templates.len()];
+        w.enable_partition(40.0, &geometries).unwrap();
+        w.name_object(3, "");
+        let mut engine = w.scripts.take().unwrap();
+        let create = Action::CreateObject {
+            unit: "".into(),
+            template: "Rock".into(),
+            team: "attackers".into(),
+            position: [20.0, 20.0, 0.0],
+            angle: 0.0,
+        };
+        w.execute_actions(&mut engine, 2, &[create]);
+        assert_eq!(w.objects().count(), 3, "the unnamed creation is made");
+        let merge = Action::TeamMerge {
+            source: "attackers".into(),
+            target: "team".into(),
+        };
+        w.execute_actions(&mut engine, 2, &[merge]);
+        assert_eq!(w.object(1).unwrap().actor.player, 1000);
+        assert_eq!(w.object(3).unwrap().actor.player, 1000);
+        // "team" now holds them all, and all dying (no health) leaves it destroyed.
+        let created = w.objects().map(|o| o.actor.id).max().unwrap();
+        for id in [1, 3, created] {
+            let index = w.index(id).unwrap();
+            let o = w.objects[index].as_mut().unwrap();
+            (o.has_body, o.actor.health) = (true, 0.0);
+        }
+        w.scripts = Some(engine);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1, "dying members do not keep the team alive");
     }
 
     /// Source-derived GameLogic::setControlBarOverride through the scripts (removal of

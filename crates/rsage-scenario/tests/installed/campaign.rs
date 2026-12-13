@@ -857,9 +857,20 @@ fn crews(w: &World) -> Vec<u32> {
         .collect()
 }
 
-/// Each captured vehicle gets the nearest free infantryman sent into it
+/// The squad travels together around the cliffs to POW Camp 02 (the only ground
+/// route), then each captured vehicle gets the nearest free infantryman sent into it
 /// (canEnterObject's unmanned case makes him its driver).
 fn crew_captured_vehicles(w: &World) -> Vec<Message> {
+    let camp = [1450.0, 1950.0, 10.0];
+    if !squad_near(w, camp, 350.0) {
+        let route = [
+            [1900.0, 990.0, 40.0],
+            [2000.0, 1090.0, 10.0],
+            [1830.0, 1480.0, 20.0],
+            camp,
+        ];
+        return squad_along(w, &route);
+    }
     let mut crews = crews(w);
     let mut m = vec![];
     for (vehicle, p) in captured_vehicles(w) {
@@ -947,12 +958,14 @@ fn idle(w: &World, id: u32) -> bool {
 
 /// Source-derived walkthrough of the third USA mission (md_usa03, Easy), following
 /// its scripts' objectives: Burton's squad destroys POW Camp 01's barracks, stinger
-/// and tunnel (POW1 Base Cleared frees the prisoners); Pathfinders crew POW Camp 02's
-/// unmanned captured tanks (Unman POW02 Vehicles), the squad clears the school, and
-/// Burton then reaches the School Area once
-/// PEnemy has left it (Spawn School Reinforcers), which opens the whole map
-/// (SUB-Secret Lab Objective Inform); the squad then clears the GLA's final defenses until Burton, stealthed, reaches the End Game Mountain Area
-/// (Burton Reaches Lab), whose ending dialog and avalanche cinematic reach VICTORY.
+/// and tunnel (POW1 Base Cleared frees the prisoners); the squad goes around the
+/// cliffs to POW Camp 02, whose unmanned captured tanks (Unman POW02 Vehicles) its
+/// infantry crews; the squad clears the school, and Burton then reaches the School
+/// Area once PEnemy has left it (Spawn School Reinforcers), which opens the whole map
+/// (SUB-Secret Lab Objective Inform). Crusaders and Rangers from the player's base
+/// join the squad, which clears the GLA's final defenses until Burton, stealthed,
+/// reaches the End Game Mountain Area (Burton Reaches Lab), whose ending dialog and
+/// avalanche cinematic reach VICTORY.
 #[test]
 fn usa03_walkthrough_reaches_victory() {
     let Some(mut w) = mission("maps/md_usa03/md_usa03.map", "easy") else {
@@ -1002,9 +1015,25 @@ fn usa03_walkthrough_reaches_victory() {
             },
         },
         Step {
-            name: "race to the lab",
+            name: "build an army at the school",
             repeat: Some(300),
             ready: |w| flag(w, "BOOL-RescuedSchool"),
+            orders: |w| {
+                let mut m = train_rangers(w, 6);
+                if let Some(factory) = built(w, "AmericaWarFactory")
+                    && queued(w, factory) < 2
+                    && money(w) >= 900
+                {
+                    m.push(select(&[factory]));
+                    m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": w.tick()})));
+                }
+                m
+            },
+        },
+        Step {
+            name: "race to the lab",
+            repeat: Some(300),
+            ready: |w| squad(w).len() >= 12,
             orders: |w| {
                 let route = [
                     [2300.0, 1450.0, 20.0],
@@ -1566,6 +1595,11 @@ fn gla_economy(w: &World, gatherers: usize, units: bool, infantry: bool) -> Vec<
 /// GLAInfantryRebels, and idle Rebels capture the named `targets` the human does not
 /// own (SpecialAbilityRebelCaptureBuilding).
 fn rebel_capture(w: &World, rebels: usize, targets: &[&str]) -> Vec<Message> {
+    rebel_capture_ids(w, rebels, &uncaptured(w, targets))
+}
+
+/// rebel_capture for the objects `targets`.
+fn rebel_capture_ids(w: &World, rebels: usize, targets: &[u32]) -> Vec<Message> {
     let Some(barracks) = built(w, "GLABarracks") else {
         return vec![];
     };
@@ -1593,7 +1627,7 @@ fn rebel_capture(w: &World, rebels: usize, targets: &[&str]) -> Vec<Message> {
             w,
             "GLAInfantryRebel",
             "SpecialAbilityRebelCaptureBuilding",
-            &uncaptured(w, targets),
+            targets,
         ));
     }
     m

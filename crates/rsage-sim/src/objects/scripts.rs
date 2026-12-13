@@ -445,8 +445,12 @@ impl World {
             ai.set_attitude(attitude);
         }
     }
-    /// ScriptEngine::addObjectToCache: an object created with a map name.
+    /// ScriptEngine::addObjectToCache: an object created with a map name. A map
+    /// object whose objectName is empty stays unnamed.
     pub fn name_object(&mut self, id: u32, name: &str) {
+        if name.is_empty() {
+            return;
+        }
         self.named.push((name.into(), id));
     }
     /// ScriptEngine::transferObjectName: the source's map name now names `to`.
@@ -1128,7 +1132,7 @@ impl World {
             // evaluateIsDestroyed: a nonexistent team is not destroyed.
             Condition::TeamDestroyed { team } => this
                 .script_team(engine, team)
-                .is_some_and(|i| this.team_members(i).is_empty()),
+                .is_some_and(|i| !this.team_has_any_objects(i)),
             Condition::ScienceAcquired { player, science } => this
                 .script_player(current, player)
                 .and_then(|p| this.ranks.get(&p))
