@@ -1081,27 +1081,7 @@ fn uncaptured(w: &World, names: &[&str]) -> Vec<u32> {
 /// (SpecialAbilityRangerCaptureBuilding, which the mission's Upgrade_InfantryCaptureBuilding
 /// unpauses).
 fn capture(w: &World, names: &[&str]) -> Vec<Message> {
-    let core = w.core();
-    let mut rangers: Vec<u32> = units_of(w, "AmericaInfantryRanger")
-        .into_iter()
-        .filter(|&id| idle(w, id))
-        .collect();
-    let mut m = vec![];
-    for target in uncaptured(w, names) {
-        let p = core.object(target).unwrap().position;
-        let Some(i) = (0..rangers.len()).min_by(|&a, &b| {
-            let d = |id: u32| {
-                let q = core.object(id).unwrap().position;
-                hypot(q[0] - p[0], q[1] - p[1])
-            };
-            d(rangers[a]).total_cmp(&d(rangers[b]))
-        }) else {
-            break;
-        };
-        m.push(select(&[rangers.swap_remove(i)]));
-        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": target, "source": null})));
-    }
-    m
+    capture_ids(w, &uncaptured(w, names))
 }
 
 /// Each Humvee drives to the nearest crate not already claimed.
@@ -1215,4 +1195,241 @@ fn usa04_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_usa05/md_usa05.map");
+}
+
+/// The player named `name`.
+fn player_named(w: &World, name: &str) -> u32 {
+    let players = w.core().players().unwrap();
+    players.players.iter().find(|p| p.name == name).unwrap().id
+}
+
+/// The oil derricks within `r` of `p` the human does not own yet.
+fn derricks_near(w: &World, p: [f32; 2], r: f32) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player != human(w)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == "TechOilDerrick"
+                && hypot(o.position[0] - p[0], o.position[1] - p[1]) < r
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// Each of `targets` gets the nearest idle Ranger sent to capture it.
+fn capture_ids(w: &World, targets: &[u32]) -> Vec<Message> {
+    let core = w.core();
+    let mut rangers: Vec<u32> = units_of(w, "AmericaInfantryRanger")
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .collect();
+    let mut m = vec![];
+    for &target in targets {
+        let p = core.object(target).unwrap().position;
+        let Some(i) = (0..rangers.len()).min_by(|&a, &b| {
+            let d = |id: u32| {
+                let q = core.object(id).unwrap().position;
+                hypot(q[0] - p[0], q[1] - p[1])
+            };
+            d(rangers[a]).total_cmp(&d(rangers[b]))
+        }) else {
+            break;
+        };
+        m.push(select(&[rangers.swap_remove(i)]));
+        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": target, "source": null})));
+    }
+    m
+}
+
+/// md_usa05's base by the rebel supply dock: power, supply center, barracks and two
+/// war factories.
+fn usa05_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
+    let mut plan = usa_plan([2650.0, 250.0], [2950.0, 330.0], [2600.0, 600.0]).to_vec();
+    plan.insert(
+        2,
+        (
+            "AmericaBarracks",
+            Some("AmericaPowerPlant"),
+            [2250.0, 600.0],
+            500,
+        ),
+    );
+    plan.push((
+        "AmericaWarFactory",
+        Some("AmericaSupplyCenter"),
+        [2300.0, 800.0],
+        2000,
+    ));
+    plan
+}
+
+/// The barracks keeps `rangers` Rangers standing and researches capturing buildings.
+fn train_rangers(w: &World, rangers: usize) -> Vec<Message> {
+    let Some(barracks) = built(w, "AmericaBarracks") else {
+        return vec![];
+    };
+    let mut m = vec![];
+    let state = w.core().upgrades_of(human(w));
+    let have =
+        |set: fn(&rsage_sim::upgrade::PlayerState) -> &std::collections::BTreeSet<String>| {
+            state.is_some_and(|s| set(s).contains("Upgrade_InfantryCaptureBuilding"))
+        };
+    if !have(|s| &s.completed) && !have(|s| &s.in_production) && money(w) >= 1000 {
+        m.push(select(&[barracks]));
+        m.push(message(
+            json!({"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}),
+        ));
+    } else if units_of(w, "AmericaInfantryRanger").len() + queued(w, barracks) < rangers
+        && queued(w, barracks) < 2
+        && money(w) >= 225
+    {
+        m.push(select(&[barracks]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": w.tick()})));
+    }
+    m
+}
+
+/// md_usa05's four toxin structures, in the order the army takes them.
+const TOXIN: [&str; 4] = [
+    "Toxin Vat 2",
+    "Toxin Vat 1",
+    "Toxin Missile Site 2",
+    "Toxin Missile Site 1",
+];
+
+/// The army attack-moves on the first toxin structure the human does not own and the
+/// Rangers follow it; once no enemy stands within 350 of the structure, the Rangers
+/// capture it.
+fn take_toxin(w: &World, army: Vec<u32>) -> Vec<Message> {
+    let Some(&target) = uncaptured(w, &TOXIN).first() else {
+        return vec![];
+    };
+    let p = w.core().object(target).unwrap().position;
+    let mut m = vec![];
+    if !army.is_empty() {
+        m.push(select(&army));
+        m.push(message(json!({"type": "do_attack_move_to", "position": p})));
+    }
+    let rangers = units_of(w, "AmericaInfantryRanger");
+    if enemies_near(w, p, 350.0).is_empty() {
+        m.extend(capture_ids(w, &[target]));
+    } else if !rangers.is_empty() && !army.is_empty() {
+        m.push(select(&rangers));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": center(w, &army)}),
+        ));
+    }
+    m
+}
+
+/// Source-derived walkthrough of the fifth USA mission (md_usa05, Easy), following its
+/// scripts' objectives: the Humvees drive into the rebel GLA base ('GLA Call for help'),
+/// which player0002 hands to the player; the dozers build a base by the rebel supply
+/// dock, Rangers research capturing and take the nearby derricks, and once the army
+/// stands it fights to each toxin structure for the Rangers to capture. The fourth
+/// capture stops the launch (Missile Captured Speech 4), Congratulate Player sets
+/// JDG_StartEnd and the Winning scripts reach VICTORY, the USA campaign's last.
+#[test]
+fn usa05_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_usa05/md_usa05.map", "easy") else {
+        return;
+    };
+    const BASE: [f32; 3] = [2700.0, 900.0, 0.0];
+    let steps = [
+        Step {
+            name: "join the rebels",
+            repeat: Some(200),
+            ready: |w| flag(w, "INTRO_Done"),
+            orders: |w| {
+                let mut m = build_base(w, &usa05_plan());
+                if !flag(w, "Player entered Good GLA base") {
+                    m.push(select(&units_of(w, "AmericaVehicleHumvee")));
+                    m.push(message(
+                        json!({"type": "do_move_to", "position": [3330.0, 640.0, 0.0]}),
+                    ));
+                }
+                m.extend(train_rangers(w, 4));
+                m.extend(capture_ids(w, &derricks_near(w, [2900.0, 300.0], 400.0)));
+                m
+            },
+        },
+        Step {
+            name: "command the base",
+            repeat: Some(300),
+            ready: |w| {
+                named(w, "GLA Command")
+                    .is_some_and(|id| w.core().object(id).unwrap().actor.player == human(w))
+            },
+            orders: |w| {
+                let enemy = player_named(w, "Toxin_GLA_2");
+                let army = strike_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        let core = w.core();
+                        core.templates()[core.object(id).unwrap().template].name
+                            != "AmericaInfantryRanger"
+                    })
+                    .collect();
+                let mut m = command_base(
+                    w,
+                    army,
+                    BASE,
+                    &usa05_plan(),
+                    enemy,
+                    (usize::MAX, usize::MAX),
+                );
+                m.extend(train_rangers(w, 8));
+                m.extend(capture_ids(w, &derricks_near(w, [2900.0, 800.0], 1000.0)));
+                m
+            },
+        },
+        Step {
+            name: "take the toxin structures",
+            repeat: Some(200),
+            ready: |w| {
+                let core = w.core();
+                strike_force(w)
+                    .iter()
+                    .filter(|&&id| {
+                        core.templates()[core.object(id).unwrap().template].name
+                            == "AmericaTankCrusader"
+                    })
+                    .count()
+                    >= 20
+            },
+            orders: |w| {
+                let army: Vec<u32> = strike_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        let core = w.core();
+                        core.templates()[core.object(id).unwrap().template].name
+                            != "AmericaInfantryRanger"
+                    })
+                    .collect();
+                let mut m =
+                    command_base(w, vec![], BASE, &usa05_plan(), 0, (usize::MAX, usize::MAX));
+                m.extend(train_rangers(w, 8));
+                m.extend(take_toxin(w, army));
+                m
+            },
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        120_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
 }

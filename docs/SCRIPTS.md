@@ -129,7 +129,8 @@ Campaign missions are checked by walkthrough tests in the installed `campaign` m
 the human player's orders, read from the map's objectives and scripts, play the mission
 to its victory script, and the next Campaign.ini mission then starts without a
 boundary (local integration; `usa01_walkthrough_reaches_victory` to
-`usa04_walkthrough_reaches_victory` for `md_usa01` to `md_usa04`).
+`usa05_walkthrough_reaches_victory` for `md_usa01` to `md_usa05`, the USA campaign's
+last mission, which has no next one).
 
 ## Engine
 
