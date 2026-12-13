@@ -330,8 +330,8 @@ fn defeat_empties_containers_and_reveals_the_map() {
             [2, 2, "AmericaPowerPlant", [1400, 1400, 40]],
             [3, 1000, "CivilianBunker01", [1600, 1400, 40]],
             [4, 2, "AmericaInfantryRanger", [1500, 1450, 40]],
-            [5, 2, "AmericaVehicleHumvee", [1400, 1600, 40]],
-            [6, 2, "AmericaInfantryRanger", [1450, 1550, 40]],
+            [5, 2, "AmericaVehicleHumvee", [1350, 1480, 40]],
+            [6, 2, "AmericaInfantryRanger", [1420, 1490, 40]],
         ],
         "messages": [
             [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
@@ -1247,7 +1247,7 @@ fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
             [2, 2, "AmericaInfantryRanger", [800.0, 500.0, 40.0]],
             [3, 1, "AmericaFireBase", [500.0, 900.0, 40.0]],
             [4, 2, "AmericaTankCrusader", [700.0, 900.0, 40.0]],
-            [5, 1, "AmericaInfantryRanger", [450.0, 900.0, 40.0]],
+            [5, 1, "AmericaInfantryRanger", [540.0, 900.0, 40.0]],
         ],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],

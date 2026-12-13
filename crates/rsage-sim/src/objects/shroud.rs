@@ -61,6 +61,11 @@ impl World {
             return;
         };
         self.terrain = Some(Arc::new(terrain));
+        // The pathfinder keeps its cells; TerrainLogic::getExtent answers with the
+        // new boundary (the logical extent of the next pathfind frame).
+        if let Some(finder) = self.pathfinder.as_mut() {
+            finder.set_terrain(self.terrain.clone().unwrap());
+        }
         let Some(old) = self.partition.take() else {
             return;
         };

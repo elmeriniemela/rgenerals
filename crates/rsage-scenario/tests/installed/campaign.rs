@@ -1299,7 +1299,7 @@ const TOXIN: [&str; 4] = [
 ];
 
 /// The army attack-moves on the first toxin structure the human does not own and the
-/// Rangers follow it; once no enemy stands within 350 of the structure, the Rangers
+/// Rangers follow it; once the player sees no enemy within 350 of the structure, the Rangers
 /// capture it.
 fn take_toxin(w: &World, army: Vec<u32>) -> Vec<Message> {
     let Some(&target) = uncaptured(w, &TOXIN).first() else {
@@ -1312,7 +1312,12 @@ fn take_toxin(w: &World, army: Vec<u32>) -> Vec<Message> {
         m.push(message(json!({"type": "do_attack_move_to", "position": p})));
     }
     let rangers = units_of(w, "AmericaInfantryRanger");
-    if enemies_near(w, p, 350.0).is_empty() {
+    // The player sees no enemy there (camouflaged Rebels stay unseen).
+    let seen = enemies_near(w, p, 350.0)
+        .into_iter()
+        .filter(|&(id, _)| !w.core().stealthed_undetected(id))
+        .count();
+    if seen == 0 {
         m.extend(capture_ids(w, &[target]));
     } else if !rangers.is_empty() && !army.is_empty() {
         m.push(select(&rangers));
@@ -1432,4 +1437,204 @@ fn usa05_walkthrough_reaches_victory() {
         "{:?}",
         w.core().boundaries()
     );
+}
+
+/// The human's fighting units other than the GLA leader's limo.
+fn escort(w: &World) -> Vec<u32> {
+    let core = w.core();
+    strike_force(w)
+        .into_iter()
+        .filter(|&id| core.templates()[core.object(id).unwrap().template].name != "ShiekLimo")
+        .collect()
+}
+
+/// `player`'s living structures of `unit`.
+fn structures_of(w: &World, player: u32, unit: &str) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == player
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == unit
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// A GLA base's production: the command center keeps `gatherers` workers, idle ones
+/// gather at the supply dock nearest it, the arms dealers make Scorpions and the
+/// barracks RPG troopers.
+fn gla_production(w: &World, gatherers: usize) -> Vec<Message> {
+    let mut m = vec![];
+    let workers = units_of(w, "GLAInfantryWorker");
+    let cc = built(w, "GLACommandCenter");
+    if let Some(cc) = cc
+        && workers.len() + queued(w, cc) < gatherers
+        && queued(w, cc) == 0
+        && money(w) >= 200
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryWorker", "production_id": w.tick()})));
+    }
+    let core = w.core();
+    let from = cc.map_or([0.0; 3], |id| core.object(id).unwrap().position);
+    let dock = core
+        .objects()
+        .filter(|o| core.templates()[o.template].name == "SupplyDock")
+        .min_by(|a, b| {
+            let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+            d(a.position).total_cmp(&d(b.position))
+        })
+        .map(|o| o.actor.id);
+    let idle_workers: Vec<u32> = workers.into_iter().filter(|&id| idle(w, id)).collect();
+    if let Some(dock) = dock
+        && !idle_workers.is_empty()
+    {
+        m.push(select(&idle_workers));
+        m.push(message(json!({"type": "dock", "target": dock})));
+    }
+    for (k, (producer, unit, cost)) in [
+        ("GLAArmsDealer", "GLATankScorpion", 600),
+        ("GLABarracks", "GLAInfantryTunnelDefender", 300),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for p in all_built(w, producer) {
+            if queued(w, p) < 2 && money(w) >= cost {
+                m.push(select(&[p]));
+                m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
+            }
+        }
+    }
+    m
+}
+
+/// Source-derived walkthrough of the first GLA mission (md_gla01, Easy), following
+/// its scripts' objectives: once the intro ends, the bikes, quad cannons and
+/// technicals drive the US guards out of GLABase_Area, so the rebel base passes to
+/// the player (PlayerEntersGLABase); its workers gather at the supply dock and its
+/// arms dealer and barracks build an army that destroys USBase2's fire bases, and the
+/// leader's limo drives to the airfield until it reaches AirfieldArea or a spy drone
+/// sights it (Win Condition: WIN_EXIT); the take-off ending then reaches VICTORY.
+#[test]
+fn gla01_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_gla01/md_gla01.map", "easy") else {
+        return;
+    };
+    const BASE: [f32; 3] = [2300.0, 1450.0, 0.0];
+    let steps = [
+        Step {
+            name: "take the GLA base",
+            repeat: Some(300),
+            ready: |w| flag(w, "Intro_Done"),
+            orders: |w| {
+                let units = escort(w);
+                if units.is_empty() {
+                    return vec![];
+                }
+                vec![
+                    select(&units),
+                    message(json!({"type": "do_attack_move_to", "position": BASE})),
+                ]
+            },
+        },
+        Step {
+            name: "build the army",
+            repeat: Some(300),
+            ready: |w| flag(w, "Has Captured Base"),
+            orders: |w| {
+                let mut m = gla_production(w, 3);
+                let units = escort(w);
+                if !units.is_empty() {
+                    m.push(select(&units));
+                    m.push(message(
+                        json!({"type": "do_attack_move_to", "position": BASE}),
+                    ));
+                }
+                m
+            },
+        },
+        Step {
+            name: "destroy the fire bases",
+            repeat: Some(300),
+            ready: |w| escort(w).len() >= 25,
+            orders: |w| {
+                let mut m = gla_production(w, 3);
+                let base = player_named(w, "USBase2");
+                let units = escort(w);
+                let mut targets = structures_of(w, base, "AmericaFireBase");
+                eprintln!(
+                    "T{} escort {} firebases {}",
+                    w.tick(),
+                    units.len(),
+                    targets.len()
+                );
+                let from = center(w, &units);
+                targets.sort_by(|&a, &b| {
+                    let d = |id: u32| {
+                        let p = w.core().object(id).unwrap().position;
+                        hypot(p[0] - from[0], p[1] - from[1])
+                    };
+                    d(a).total_cmp(&d(b))
+                });
+                if let Some(&t) = targets.first()
+                    && !units.is_empty()
+                {
+                    let p = w.core().object(t).unwrap().position;
+                    let near = units.iter().any(|&id| {
+                        let q = w.core().object(id).unwrap().position;
+                        hypot(p[0] - q[0], p[1] - q[1]) < 400.0
+                    });
+                    m.push(select(&units));
+                    m.push(if near {
+                        message(json!({"type": "do_attack_object", "target": t}))
+                    } else {
+                        message(json!({"type": "do_attack_move_to", "position": p}))
+                    });
+                }
+                m
+            },
+        },
+        Step {
+            name: "drive the leader to the airfield",
+            repeat: Some(300),
+            ready: |w| structures_of(w, player_named(w, "USBase2"), "AmericaFireBase").is_empty(),
+            orders: |w| {
+                let mut m = vec![];
+                let units = escort(w);
+                if !units.is_empty() {
+                    m.push(select(&units));
+                    m.push(message(
+                        json!({"type": "do_attack_move_to", "position": [450.0, 2000.0, 0.0]}),
+                    ));
+                }
+                if let Some(limo) = named(w, "GLALeader") {
+                    m.push(select(&[limo]));
+                    m.push(message(
+                        json!({"type": "do_move_to", "position": [450.0, 2000.0, 0.0]}),
+                    ));
+                }
+                m
+            },
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        60_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_gla02/md_gla02.map");
 }

@@ -1,12 +1,11 @@
-# Next: the first GLA campaign mission walkthrough
+# Next: the second GLA campaign mission walkthrough
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
-([DECISIONS](DECISIONS.md)). The USA campaign, `md_usa01` to `md_usa05`, plays to its
-victories ([SCRIPTS](SCRIPTS.md#players-and-teams)). Play the GLA campaign's first
-mission, `maps/md_gla01/md_gla01.map`, the same way: the player gets the GLA leader's
-limo ('ShiekLimo') past the USA forces until a sentry point sights it (TYPE_SIGHTED
-'SD_1' to 'SD_5' set WIN_EXIT); the take-off ending then reaches VICTORY and
-`md_gla02` starts.
+([DECISIONS](DECISIONS.md)). The USA campaign and `md_gla01` play to their victories
+([SCRIPTS](SCRIPTS.md#players-and-teams)). Play `maps/md_gla02/md_gla02.map` the
+same way: the player captures or destroys the enemy GPS-scrambler and sneak-attack
+command centers, then the 'Primary enemy CC' (capture / destroy main CC), whose END
+GAME timer reaches VICTORY, and `md_gla03` starts.
 
 ## Outcome
 
@@ -20,7 +19,7 @@ limo ('ShiekLimo') past the USA forces until a sentry point sights it (TYPE_SIGH
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `campaign` installed module and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts 'maps/md_gla01/md_gla01.map' --full` for the mission's sides,
+- `rsage assets scripts 'maps/md_gla02/md_gla02.map' --full` for the mission's sides,
   teams and scripts; ScriptEngine, ScriptActions and ScriptConditions for what they
   reach; CampaignManager for the mission after it.
 

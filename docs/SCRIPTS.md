@@ -130,7 +130,8 @@ the human player's orders, read from the map's objectives and scripts, play the 
 to its victory script, and the next Campaign.ini mission then starts without a
 boundary (local integration; `usa01_walkthrough_reaches_victory` to
 `usa05_walkthrough_reaches_victory` for `md_usa01` to `md_usa05`, the USA campaign's
-last mission, which has no next one).
+last mission, which has no next one; `gla01_walkthrough_reaches_victory` for
+`md_gla01`).
 
 ## Engine
 
@@ -1145,7 +1146,9 @@ The stock maps' other script calls:
   become permanently revealed, fogged cells stay fogged and new cells start
   shrouded. When the new grid is shorter, only the first player's cells are kept,
   as in the original. Every object then looks again, and the observer's map reveal
-  is redone. In the viewer the radar terrain is rebuilt, the camera is limited to
+  is redone. The pathfinder keeps the largest boundary's cells. From its next
+  queue frame, the new extent bounds human players' paths (processPathfindQueue's
+  logical extent), so md_gla01's intro limo can drive the intro boundary. In the viewer the radar terrain is rebuilt, the camera is limited to
   the new border, and the fog texture keeps the largest boundary's size.
 - **NAMED_SET_UNMANNED_STATUS and TEAM_SET_UNMANNED_STATUS** make units
   DISABLED_UNMANNED, idle and deselected on the neutral player's team, as a

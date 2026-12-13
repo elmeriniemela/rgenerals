@@ -1354,18 +1354,7 @@ impl Pathfinder {
             .iter()
             .map(|c| c.kind | (c.pinched as u8) << 4)
             .collect();
-        // processPathfindQueue's per-frame logical extent from TerrainLogic::getExtent.
-        let e = terrain.info().extent;
-        let logical_extent = [
-            [
-                floor_int(e.lo[0] / CELL_SIZE),
-                floor_int(e.lo[1] / CELL_SIZE),
-            ],
-            [
-                floor_int(e.hi[0] / CELL_SIZE) - 1,
-                floor_int(e.hi[1] / CELL_SIZE) - 1,
-            ],
-        ];
+        let logical_extent = Self::logical_extent_of(&terrain);
         Ok(Self {
             terrain,
             cells,
@@ -1538,8 +1527,25 @@ impl Pathfinder {
     pub fn cumulative_cells(&self) -> i32 {
         self.cumulative_cells
     }
-    pub fn reset_cumulative_cells(&mut self) {
+    /// processPathfindQueue's start of a frame's requests: the current logical
+    /// extent from TerrainLogic::getExtent (the active boundary, which
+    /// MAP_SWITCH_BORDER changes) and m_cumulativeCellsAllocated reset.
+    pub fn begin_queue_frame(&mut self) {
+        self.logical_extent = Self::logical_extent_of(&self.terrain);
         self.cumulative_cells = 0;
+    }
+    fn logical_extent_of(terrain: &Terrain) -> [[i32; 2]; 2] {
+        let e = terrain.info().extent;
+        [
+            [
+                floor_int(e.lo[0] / CELL_SIZE),
+                floor_int(e.lo[1] / CELL_SIZE),
+            ],
+            [
+                floor_int(e.hi[0] / CELL_SIZE) - 1,
+                floor_int(e.hi[1] / CELL_SIZE) - 1,
+            ],
+        ]
     }
     /// Pathfinder::queueForPath.
     pub fn queue_for_path(&mut self, id: u32) -> bool {

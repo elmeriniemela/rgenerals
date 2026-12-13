@@ -6428,7 +6428,7 @@ impl World {
         {
             return;
         }
-        finder.reset_cumulative_cells();
+        finder.begin_queue_frame();
         while let Some(id) = self.pathfinder.as_mut().unwrap().begin_queued() {
             if let Some(index) = self.index(id)
                 && let Some(mut module) = self.objects[index].as_mut().unwrap().ai.take()
@@ -7249,6 +7249,11 @@ impl World {
             && self.objects[parent].as_ref().unwrap().portable_rider == Some(id)
         {
             self.objects[parent].as_mut().unwrap().portable_rider = None;
+        }
+        // Object::onDestroy's cleanUpContain safeguard: a rider leaves its container
+        // (removeFromContain) so nothing looks it up there.
+        if let Some(container) = self.objects[index].as_ref().unwrap().contained_by {
+            self.remove_from_contain(container, id, false);
         }
         // JetAIUpdate::onDelete: release the parking space at the producer.
         if self.objects[index].as_ref().unwrap().jet.is_some() {
