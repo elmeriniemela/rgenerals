@@ -390,7 +390,9 @@ weapon sets are unsupported.
 ## Tunnel networks
 
 `TunnelContain` shares one `TunnelTracker` per player: riders are listed on the first living built
-tunnel, up to GameData `MaxTunnelCapacity`, and may leave by any tunnel, scattering around it. Each
+tunnel, up to GameData `MaxTunnelCapacity`, and may leave by any tunnel through OpenContain's
+exit (`exitObjectViaDoor`: the ExitStart/ExitEnd bones, else the tunnel's position, with the end
+adjusted to a free spot; TunnelContain's `scatterToNearbyPosition` is never called). Each
 tunnel heals the riders over `TimeForFullHeal`. The last tunnel to die destroys them; otherwise they
 move to another tunnel, and selling the last one lets them out. Aircraft stay out.
 
@@ -407,5 +409,6 @@ by the tunnel closest to its target; a unit outside attacks until GuardChaseUnit
 ends (`TunnelNetworkExitConditions`), scans once more around itself when its target is
 gone, and returns. A rider whose attack starts while inside waits there for the chase
 time. Its first idle-scan `m_scanForEnemy` is uninitialized in the original and is taken
-as set. Crates are not picked up, and the exit uses the tunnel's scatter, not ExitStart
-bones. Evidence `abilities::script_rebels_guard_in_the_tunnel_network`.
+as set. The hurried exit (`exitObjectInAHurry`) follows its exit path in a ten-second
+temporary state (`doQuickExit`), so the guard state survives it. Crates are not picked
+up. Evidence `abilities::script_rebels_guard_in_the_tunnel_network`.

@@ -3335,6 +3335,30 @@ impl Ai {
     ) {
         self.set_temporary(world, id, rng, effects, ctx, AI_BUSY, 1);
     }
+    /// `doQuickExit`: the exit path as the goal path and a ten-second temporary
+    /// AI_FOLLOW_EXITPRODUCTION_PATH, so the current state (a tunnel guard) stays.
+    pub fn quick_exit<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        path: Vec<[f32; 3]>,
+    ) {
+        // exitObjectInAHurry's ignoreObstacle(NULL).
+        self.s.goal_ignore = 0;
+        self.s.goal_path = path;
+        self.set_temporary(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            AI_FOLLOW_EXITPRODUCTION_PATH,
+            10 * 30,
+        );
+    }
     /// `StateMachine::isInGuardIdleState`: AIGuardState's machine is in AIGuardIdleState.
     pub fn in_guard_idle(&self) -> bool {
         self.state() == Some(AI_GUARD)

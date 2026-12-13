@@ -10181,7 +10181,7 @@ impl World {
             };
         }
         if let Some(tunnel) = effects.exit_in_a_hurry {
-            self.tunnel_exit(tunnel, id);
+            self.exit_in_a_hurry(tunnel, id);
         }
         if let Some(source) = effects.evacuate {
             self.order_passengers_out(id, source);

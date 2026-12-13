@@ -468,39 +468,127 @@ impl World {
         }
         let id = o.actor.id;
         if self.tunnel_primary(id) == id {
+            // removeAllContained: each rider back at the tunnel's position.
             for rider in self.riders(id) {
-                self.tunnel_exit(id, rider);
+                self.tunnel_removed(id, rider);
             }
         } else {
             self.tunnel_destroyed(index);
         }
     }
-    /// `TunnelContain::onRemoving` and `scatterToNearbyPosition`, leaving by `container`.
-    pub(super) fn tunnel_exit(&mut self, container: u32, rider: u32) {
-        let Some(primary) = self.object(rider).and_then(|o| o.contained_by) else {
-            return;
-        };
+    /// `TunnelContain::removeFromContain`: `TunnelContain::onRemoving` puts the rider
+    /// back at the position of `container`, the tunnel it leaves by, which plays the
+    /// unload sounds.
+    fn tunnel_removed(&mut self, container: u32, rider: u32) -> Option<[f32; 3]> {
+        let primary = self.object(rider).and_then(|o| o.contained_by)?;
         self.remove_from_contain(primary, rider, false);
-        // TunnelContain::onRemoving: the tunnel it leaves plays the unload sounds.
         if let Some(Notice::Removed { container: c, .. }) = self.notices.last_mut() {
             *c = container;
         }
-        let Some(c) = self.object(container) else {
+        let from = self.object(container)?.position;
+        self.set_position(rider, from).expect("tunnel position");
+        Some(from)
+    }
+    /// `OpenContain::exitObjectViaDoor` for a tunnel (TunnelContain inherits it): out
+    /// at the ExitStart bone, then aiFollowPath to ExitEnd twice.
+    fn tunnel_exit(&mut self, container: u32, rider: u32) {
+        let Some((end, mover)) = self.tunnel_exit_path(container, rider) else {
             return;
         };
-        let (from, template) = (c.position, c.template);
-        self.set_position(rider, from).expect("tunnel position");
-        let radius = self.retained.geometries[template].major;
-        let angle = self.random.logic.real(0.0, std::f32::consts::TAU);
-        let dist = self.random.logic.real(radius, radius * 1.5);
-        let goal = [
-            from[0] + dist * rsage_compat::numeric::cos(angle),
-            from[1] + dist * rsage_compat::numeric::sin(angle),
-            0.0,
-        ];
-        let goal = [goal[0], goal[1], self.ground_height(goal[0], goal[1])];
-        self.set_orientation(rider, angle).expect("tunnel exit yaw");
-        self.group_move_to_position(&[rider], goal, CommandSource::Ai);
+        let path = vec![end, end];
+        self.command(
+            rider,
+            CommandSource::Ai,
+            |ai, view, rng, effects, _, ctx| {
+                ai.follow_exit_path(view, rider, rng, effects, ctx, path, container, true, false)
+            },
+        );
+        self.tunnel_exit_goal(mover, end);
+    }
+    /// `OpenContain::exitObjectInAHurry` (a tunnel guard leaving by `container`): out
+    /// at the ExitStart bone and `doQuickExit` along to ExitEnd, leaving the rider's
+    /// guard state in place.
+    pub(super) fn exit_in_a_hurry(&mut self, container: u32, rider: u32) {
+        let Some((end, mover)) = self.tunnel_exit_path(container, rider) else {
+            return;
+        };
+        self.command(
+            rider,
+            CommandSource::Ai,
+            |ai, view, rng, effects, _, ctx| {
+                ai.quick_exit(view, rider, rng, effects, ctx, vec![end]);
+                true
+            },
+        );
+        self.tunnel_exit_goal(mover, end);
+    }
+    fn tunnel_exit_goal(&mut self, mover: Option<Mover>, end: [f32; 3]) {
+        if let (Some(m), Some(finder)) = (mover, self.pathfinder.as_mut()) {
+            let layer = finder.layer_for_destination(end);
+            finder.update_goal(&m, end, layer);
+        }
+    }
+    /// The two tunnel exits' shared start: removeFromContain, the rider placed at the
+    /// ExitStart bone (getSingleLogicalBonePosition falls back on the tunnel's
+    /// position) facing as the tunnel, and ExitEnd adjusted to a free destination,
+    /// with collisions ignored for a second.
+    fn tunnel_exit_path(
+        &mut self,
+        container: u32,
+        rider: u32,
+    ) -> Option<([f32; 3], Option<Mover>)> {
+        let from = self.tunnel_removed(container, rider)?;
+        let (ci, ri) = (self.index(container)?, self.index(rider)?);
+        let data = self.transport_data(ci).unwrap();
+        self.open_contain_door(ci, data.door_open_time);
+        let layer = Self::object_layer(self.objects[ci].as_ref().unwrap());
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(container)
+            .unwrap()
+            .angle;
+        let n = data.exit_paths;
+        let path_index = match self.objects[ci].as_mut().unwrap().contain.as_mut() {
+            Some(state) if n > 1 => {
+                let which = state.which_exit;
+                state.which_exit = (state.which_exit % n) + 1;
+                which as usize - 1
+            }
+            _ => 0,
+        };
+        let (sin, cos) = rsage_compat::numeric::sin_cos(angle);
+        let world = |p: [f32; 3]| {
+            [
+                from[0] + p[0] * cos - p[1] * sin,
+                from[1] + p[0] * sin + p[1] * cos,
+                from[2] + p[2],
+            ]
+        };
+        let (start, mut end) = data
+            .exit_bones
+            .get(path_index)
+            .filter(|_| n > 0)
+            .map_or((from, from), |&(s, e)| (world(s), world(e)));
+        self.set_position(rider, start).expect("exit start");
+        self.set_orientation(rider, angle)
+            .expect("exit orientation");
+        self.set_object_layer(ri, layer);
+        let now = self.tick;
+        let mover = self.mover(ri);
+        let mut finder = self.pathfinder.take().unwrap();
+        if let Some(fp) = self.footprint(ri) {
+            finder.classify_object_footprint(&fp, true, now);
+        }
+        if let Some(m) = &mover {
+            let mut m = *m;
+            m.ignored_obstacle = 0;
+            finder.adjust_to_possible_destination(&m, &UnitsView(self), start, &mut end);
+        }
+        self.pathfinder = Some(finder);
+        self.set_ignore_collision_time(rider, 30);
+        Some((end, mover))
     }
     /// `getContainCount` and OpenContain's `m_stealthUnitsContained` (riders of
     /// KINDOF_STEALTH_GARRISON).
@@ -1956,7 +2044,12 @@ impl World {
     }
     fn open_contain_door(&mut self, ci: usize, frames: u32) {
         let o = self.objects[ci].as_mut().unwrap();
-        o.contain.as_mut().unwrap().door_close_countdown = frames;
+        // A non-primary tunnel keeps no contain state (its TunnelTracker's riders live
+        // on the primary tunnel).
+        let Some(contain) = o.contain.as_mut() else {
+            return;
+        };
+        contain.door_close_countdown = frames;
         if frames != 0 {
             o.conditions.contain_door_open = Some(true);
         }

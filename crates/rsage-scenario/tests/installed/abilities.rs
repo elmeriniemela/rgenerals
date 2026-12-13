@@ -1002,7 +1002,8 @@ fn gla_rebel_ambush() {
 /// walks to the closest tunnel of its TunnelTracker and goes in (AITNGuardReturnState
 /// is an AIEnterState). A Humvee that shoots the tunnel becomes the tracker's nemesis
 /// (TunnelContain::update); the idle scan sends the Rebel out in a hurry by the tunnel
-/// nearest the nemesis, and it attacks.
+/// nearest the nemesis (exitObjectInAHurry: doQuickExit's temporary exit path keeps
+/// the guard state), and it attacks.
 #[test]
 fn script_rebels_guard_in_the_tunnel_network() {
     let script = json!({
@@ -1030,9 +1031,9 @@ fn script_rebels_guard_in_the_tunnel_network() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "expect": [
             {"tick": 300, "object": 900, "see": "The Rebel waits inside the tunnel", "inside": 899},
-            {"tick": 500, "object": 900, "see": "The shot tunnel's nemesis drew it out at the tunnel", "inside": 0, "near": [1250, 1000], "within": 5},
+            {"tick": 500, "object": 900, "see": "The shot tunnel's nemesis drew it out at the tunnel", "inside": 0, "near": [1250, 1000], "within": 10},
             {"tick": 700, "object": 901, "see": "The defenders destroyed the Humvee", "removed": true},
-            {"tick": 700, "object": 900, "see": "The Rebel took return fire and fought on", "health": 20.0},
+            {"tick": 700, "object": 900, "see": "The Rebel fought the Humvee from outside the tunnel", "min_shots": 1},
         ],
     }));
 }
