@@ -383,7 +383,7 @@ fn usa01_walkthrough_reaches_victory() {
 
 /// A legal site for `unit` from `dozer` nearest `near`, as a player slides the
 /// placement preview until it turns green.
-fn site(w: &World, dozer: u32, unit: &str, near: [f32; 2]) -> [f32; 3] {
+fn site(w: &World, dozer: u32, unit: &str, near: [f32; 2]) -> Option<[f32; 3]> {
     for r in 0..12 {
         for k in 0..(8 * r).max(1) {
             let a = k as f32 * std::f32::consts::TAU / (8 * r).max(1) as f32;
@@ -393,11 +393,11 @@ fn site(w: &World, dozer: u32, unit: &str, near: [f32; 2]) -> [f32; 3] {
                 0.0,
             ];
             if w.core().placement_legal(dozer, unit, p, 0.0) {
-                return p;
+                return Some(p);
             }
         }
     }
-    panic!("no site for {unit} near {near:?}");
+    None
 }
 
 /// The human's finished structure of `unit`.
@@ -420,23 +420,20 @@ fn all_built(w: &World, unit: &str) -> Vec<u32> {
         .collect()
 }
 
-/// An idle dozer of the human's (else its first, such as a gathering worker) builds
-/// `unit` at a legal site near `near`.
+/// The human's first dozer with a legal site for `unit` near `near` builds it there,
+/// idle dozers before busy ones (such as a gathering worker).
 fn construct(w: &World, unit: &str, near: [f32; 2]) -> Vec<Message> {
-    let dozers = army(w, "DOZER");
-    let Some(dozer) = dozers
-        .iter()
-        .copied()
-        .find(|&d| idle(w, d))
-        .or(dozers.first().copied())
+    let mut dozers = army(w, "DOZER");
+    dozers.sort_by_key(|&d| !idle(w, d));
+    let Some((dozer, site)) = dozers
+        .into_iter()
+        .find_map(|d| site(w, d, unit, near).map(|p| (d, p)))
     else {
         return vec![];
     };
     vec![
         select(&[dozer]),
-        message(
-            json!({"type": "dozer_construct", "unit": unit, "position": site(w, dozer, unit, near), "angle": 0.0}),
-        ),
+        message(json!({"type": "dozer_construct", "unit": unit, "position": site, "angle": 0.0})),
     ]
 }
 
@@ -485,7 +482,7 @@ fn usa02_walkthrough_reaches_victory() {
                 vec![
                     select(&strike_force(w)),
                     message(
-                        json!({"type": "do_attack_move_to", "position": [2100.0, 2150.0, 11.0]}),
+                        json!({"type": "do_attack_move_to", "position": [2350.0, 2050.0, 11.0]}),
                     ),
                 ]
             },
@@ -1065,6 +1062,44 @@ fn usa03_walkthrough_reaches_victory() {
     next_mission_starts("maps/md_usa04/md_usa04.map");
 }
 
+/// The army at `base` charges the nearest enemy unit the player sees within 600 of it,
+/// as a player does whose army stands under Scud Launcher fire from out of its reach.
+fn meet_raiders(w: &World, army: &[u32], base: [f32; 3]) -> Vec<Message> {
+    let core = w.core();
+    let home: Vec<u32> = army
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let p = core.object(id).unwrap().position;
+            hypot(p[0] - base[0], p[1] - base[1]) < 600.0
+        })
+        .collect();
+    let Some(raider) = core
+        .objects()
+        .filter(|o| {
+            o.actor.health > 0.0
+                && core.player_enemies(human(w), o.actor.player)
+                && !core.templates()[o.template].is_kind_of("STRUCTURE")
+                && hypot(o.position[0] - base[0], o.position[1] - base[1]) < 600.0
+                && core.shroud_status(human(w), [o.position[0], o.position[1]])
+                    == Some(rsage_sim::shroud::Status::Clear)
+        })
+        .min_by(|a, b| {
+            let d = |p: [f32; 3]| hypot(p[0] - base[0], p[1] - base[1]);
+            d(a.position).total_cmp(&d(b.position))
+        })
+    else {
+        return vec![];
+    };
+    if home.is_empty() {
+        return vec![];
+    }
+    vec![
+        select(&home),
+        message(json!({"type": "do_attack_move_to", "position": raider.position})),
+    ]
+}
+
 /// md_usa04's base by the supply piles, with a second war factory.
 fn usa04_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
     let mut plan = usa_plan([2050.0, 250.0], [1760.0, 250.0], [2150.0, 450.0]).to_vec();
@@ -1209,7 +1244,8 @@ fn usa04_walkthrough_reaches_victory() {
                             != "AmericaInfantryRanger"
                     })
                     .collect();
-                let mut m = command_base(w, army, BASE, &usa04_plan(), 1001, (30, 10));
+                let mut m = command_base(w, army.clone(), BASE, &usa04_plan(), 1001, (30, 10));
+                m.extend(meet_raiders(w, &army, BASE));
                 m.extend(capture(w, &DERRICKS));
                 m
             },
@@ -1798,7 +1834,46 @@ fn gla02_orders(w: &World) -> Vec<Message> {
         m.extend(rebel_capture(w, 3, &GLA02_WELLS));
     }
     m.extend(base);
+    m.extend(scan_damaged_base(w));
     m
+}
+
+/// A building of the player's taking damage from nothing to be seen (the enemy's
+/// stealthed Combat Bikes raid the base): a ready radar van scans the most damaged
+/// one, and the army sent there sees what to shoot at.
+fn scan_damaged_base(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let van = units_of(w, "GLAVehicleRadarVan").into_iter().find(|&v| {
+        core.special_power_ready_frame(v, "SpecialPowerRadarVanScan")
+            .is_some_and(|f| f <= w.tick())
+    });
+    let (Some(at), Some(van)) = (damaged_building(w), van) else {
+        return vec![];
+    };
+    vec![
+        select(&[van]),
+        message(
+            json!({"type": "do_special_power_at_location", "power": "SpecialPowerRadarVanScan", "position": at, "angle": 0.0, "source": van}),
+        ),
+    ]
+}
+
+/// Where the human's most damaged finished building stands.
+fn damaged_building(w: &World) -> Option<[f32; 3]> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].is_kind_of("STRUCTURE")
+                && core.construction_percent(o.actor.id) < 0.0
+        })
+        .filter_map(|o| {
+            let max = core.max_health_of(o.actor.id)?;
+            (o.actor.health < max).then_some((o.actor.health / max, o.position))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|d| d.1)
 }
 
 /// The named md_gla02 command center while it stands and the player does not own it.
@@ -1816,9 +1891,10 @@ fn gla02_assault(w: &World, name: Option<&str>) -> Vec<Message> {
     }
     const BASE: [f32; 3] = [2400.0, 800.0, 0.0];
     let Some(cc) = name.and_then(|n| gla02_standing(w, n)) else {
+        let at = damaged_building(w).unwrap_or(BASE);
         m.push(select(&units));
         m.push(message(
-            json!({"type": "do_attack_move_to", "position": BASE}),
+            json!({"type": "do_attack_move_to", "position": at}),
         ));
         return m;
     };
@@ -2072,9 +2148,10 @@ fn gla02_walkthrough_reaches_victory() {
                 let mut m = gla02_orders(w);
                 let units = gla02_army(w);
                 if !units.is_empty() {
+                    let at = damaged_building(w).unwrap_or(BASE);
                     m.push(select(&units));
                     m.push(message(
-                        json!({"type": "do_attack_move_to", "position": BASE}),
+                        json!({"type": "do_attack_move_to", "position": at}),
                     ));
                 }
                 m

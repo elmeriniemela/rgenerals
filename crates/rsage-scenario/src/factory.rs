@@ -334,6 +334,11 @@ fn garrison_hit_kill(fields: &[Entry]) -> Option<rsage_sim::projectile::Garrison
     })
 }
 
+/// An ObjectStatusMaskType field.
+fn status_flags(fields: &[Entry], token: &str) -> Vec<String> {
+    let names = table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]);
+    flags(fields, token, names, &[])
+}
 pub(crate) fn flags(
     fields: &[Entry],
     token: &str,
@@ -1766,15 +1771,18 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     expiration: uint(fields, "FlameDamageExpiration", 60),
                 },
             },
+            // The status masks parse as flags (ObjectStatusMaskType).
             "FireWeaponCollide"
                 if !boolean(fields, "FireOnce", false)
-                    && field_text(fields, "ForbiddenStatus").is_none()
-                    && field_text(fields, "RequiredStatus").is_none_or(|s| s == "AFLAME") =>
+                    && status_flags(fields, "ForbiddenStatus").is_empty()
+                    && status_flags(fields, "RequiredStatus")
+                        .iter()
+                        .all(|s| s == "AFLAME") =>
             {
                 ModuleData::FireWeaponCollide {
                     tag,
                     weapon: field_text(fields, "CollideWeapon").unwrap_or_default(),
-                    aflame: field_text(fields, "RequiredStatus").is_some(),
+                    aflame: !status_flags(fields, "RequiredStatus").is_empty(),
                 }
             }
             "FireSpreadUpdate" => ModuleData::FireSpread {

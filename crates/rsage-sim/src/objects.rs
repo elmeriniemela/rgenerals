@@ -7251,8 +7251,11 @@ impl World {
             self.objects[parent].as_mut().unwrap().portable_rider = None;
         }
         // Object::onDestroy's cleanUpContain safeguard: a rider leaves its container
-        // (removeFromContain) so nothing looks it up there.
-        if let Some(container) = self.objects[index].as_ref().unwrap().contained_by {
+        // (removeFromContain) so nothing looks it up there, when that container has a
+        // contain module (a Hijacker hidden in a stolen tank has none to leave).
+        if let Some(container) = self.objects[index].as_ref().unwrap().contained_by
+            && self.object(container).is_some_and(|c| c.contain.is_some())
+        {
             self.remove_from_contain(container, id, false);
         }
         // JetAIUpdate::onDelete: release the parking space at the producer.

@@ -269,3 +269,53 @@ impl World {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Hijacker hidden in the tank he stole (HijackerUpdate, out of the world) is
+    /// in no contain module: removing him (Object::onDestroy's cleanUpContain) leaves
+    /// the tank alone.
+    #[test]
+    fn a_hidden_hijacker_leaves_no_contain_on_removal() {
+        let setup = |id, unit: &str| Setup {
+            id: Some(id),
+            player: 1,
+            unit: unit.into(),
+            position: [20.0, 20.0, 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let s = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 1,
+            tick_limit: 10,
+            objects: vec![setup(1, "Tank"), setup(2, "Hijacker")],
+            ..Default::default()
+        };
+        let template = |name: &str, kind: &str| ThingTemplate {
+            name: name.into(),
+            kind_of: vec![kind.into()],
+            ..Default::default()
+        };
+        let templates = vec![
+            template("Tank", "VEHICLE"),
+            template("Hijacker", "INFANTRY"),
+        ];
+        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let index = w.index(2).unwrap();
+        w.objects[index].as_mut().unwrap().contained_by = Some(1);
+        w.destroy(2).unwrap();
+        assert!(w.object(2).is_none());
+        assert!(w.object(1).is_some_and(|t| t.contain.is_none()));
+    }
+}

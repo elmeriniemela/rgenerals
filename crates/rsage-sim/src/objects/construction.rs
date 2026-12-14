@@ -438,7 +438,9 @@ impl World {
             }
         }
         // CLEAR_PATH only binds a builder that moves: a Sneak Attack's command
-        // center (IMMOBILE) places anywhere else legal.
+        // center (IMMOBILE) places anywhere else legal. isQuickPathAvailable asks
+        // clientSafeQuickDoesPathExistForUI, which compares terrain zones only:
+        // structures (stealthed ones too) never refuse the site.
         let finder = self.pathfinder.as_ref().unwrap();
         if let Some(builder) = builder
             && !self.templates[self.object(builder).unwrap().template].is_kind_of("IMMOBILE")
@@ -447,7 +449,7 @@ impl World {
             let mover = self
                 .mover(self.index(builder).unwrap())
                 .ok_or("construction: no ground mover")?;
-            if !finder.quick_does_path_exist(mover.surfaces, o.position, p) {
+            if !finder.quick_does_path_exist_for_ui(mover.surfaces, o.position, p) {
                 return Err("construction: no clear path");
             }
         }
@@ -602,12 +604,14 @@ impl World {
             self.boundary(id, "construction: invalid transform");
             return None;
         }
+        // construct's isLocationLegalToBuild returns NULL quietly: the dozer idles where
+        // it stands, as when the preview turned red between the click and the logic.
         if checked
-            && let Err(note) = self
+            && self
                 .shroud_revealed(player, p)
                 .and_then(|_| self.legal_build(player, Some(id), template, p, angle))
+                .is_err()
         {
-            self.boundary(id, note);
             return None;
         }
         let spec = self.construction.as_ref().unwrap().specs[template].clone();

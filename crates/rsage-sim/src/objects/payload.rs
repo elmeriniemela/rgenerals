@@ -611,11 +611,20 @@ impl World {
             }) else {
                 continue;
             };
-            let mut burn = false;
+            // doAflameDamage comes first, while the object is still aflame, so its own
+            // flame damage never relights it.
             if o.flame.damage_end != 0 && now >= o.flame.damage_end {
                 o.flame.damage_end = now + data.damage_delay;
-                burn = true;
+                if let Some(hit) = self.hit(
+                    j,
+                    data.damage_amount as f32,
+                    crate::damage_types::DamageType::Flame,
+                ) {
+                    self.finish_hit(id, j, hit, "BURNED", emit);
+                }
             }
+            let Some(j) = self.index(id) else { continue };
+            let o = self.objects[j].as_mut().unwrap();
             if o.flame.burned_end != 0 && now >= o.flame.burned_end {
                 o.flame.burned = true;
             }
@@ -625,15 +634,6 @@ impl World {
                 self.sound_loop(id, source, false);
             } else {
                 self.burning.push(id);
-            }
-            if burn
-                && let Some(hit) = self.hit(
-                    j,
-                    data.damage_amount as f32,
-                    crate::damage_types::DamageType::Flame,
-                )
-            {
-                self.finish_hit(id, j, hit, "BURNED", emit);
             }
             self.update_fire_spread(id);
         }

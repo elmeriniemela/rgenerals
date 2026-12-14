@@ -2073,3 +2073,48 @@ fn inferno_cannon_lobs_a_short_shot_slowly() {
         ],
     }));
 }
+
+/// A Dragon's flames light a Crusader (FlammableUpdate); once the flames stop, its own
+/// AflameDamage lands while it still burns, so it goes out after AflameDuration
+/// instead of relighting itself and burning on.
+#[test]
+fn a_lit_crusader_burns_out() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1000.0, 650.0, 40.0]],
+            [2, 2, "ChinaTankDragon", [1000.0, 720.0, 40.0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1, 2, {"type": "do_attack_object", "target": 1}],
+            [40, 2, {"type": "do_move_to", "position": [1000.0, 1200.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 90, "object": 1, "see": "the flames lit the tank", "aflame": true},
+            {"tick": 240, "object": 1, "see": "it burned out after the flames stopped", "aflame": false, "health": 447.5},
+            {"tick": 600, "object": 1, "see": "and neither relit nor burned on", "aflame": false, "health": 447.5},
+        ],
+    }));
+}
+
+/// A palm deals TreeFireDealDamageWeapon to what touches it only while it burns
+/// (FireWeaponCollide RequiredStatus AFLAME): a Ranger walks through an unlit one
+/// unhurt.
+#[test]
+fn an_unlit_palm_does_not_burn_passers_by() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [1000.0, 650.0, 40.0]],
+            [2, 1000, "TreePalm1", [1000.0, 725.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1000.0, 800.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 300, "object": 1, "see": "the Ranger walked through the palm unhurt", "near": [1000.0, 800.0], "health": 180},
+        ],
+    }));
+}
