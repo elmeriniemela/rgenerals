@@ -437,8 +437,12 @@ impl World {
                 }
             }
         }
+        // CLEAR_PATH only binds a builder that moves: a Sneak Attack's command
+        // center (IMMOBILE) places anywhere else legal.
         let finder = self.pathfinder.as_ref().unwrap();
-        if let Some(builder) = builder {
+        if let Some(builder) = builder
+            && !self.templates[self.object(builder).unwrap().template].is_kind_of("IMMOBILE")
+        {
             let o = self.object(builder).unwrap();
             let mover = self
                 .mover(self.index(builder).unwrap())

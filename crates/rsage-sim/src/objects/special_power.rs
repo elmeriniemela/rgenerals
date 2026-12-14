@@ -82,6 +82,21 @@ impl World {
             }
             timers.push(t);
         }
+        // Map objects ran their upgrade modules before the power definitions were
+        // known; an UnpauseSpecialPowerUpgrade that already fired unpauses its power,
+        // as the original's initObject runs it after the module constructors.
+        let o = self.objects[index].as_ref().unwrap();
+        for &slot in &o.upgraded {
+            if let ModuleData::Upgrade {
+                effect: crate::upgrade::Effect::UnpausePower { power },
+                ..
+            } = &o.modules[slot]
+            {
+                for t in timers.iter_mut().filter(|t| &t.power == power) {
+                    t.pause(false, now);
+                }
+            }
+        }
         self.objects[index].as_mut().unwrap().special_powers = timers;
         self.cash_bounty_creation(index, Bounty::Created);
     }
@@ -1233,22 +1248,8 @@ impl World {
 mod tests {
     use super::*;
 
-    /// Source-derived BaikonurLaunchPower: fired without a target it opens the
-    /// gantry door (DOOR_1_OPENING); fired at a location it creates the
-    /// DetonationObject there.
-    #[test]
-    fn baikonur_launch_opens_the_door_and_detonates_at_the_location() {
-        let templates = vec![
-            ThingTemplate {
-                name: "Gantry".into(),
-                kind_of: vec!["STRUCTURE".into()],
-                ..Default::default()
-            },
-            ThingTemplate {
-                name: "Detonation".into(),
-                ..Default::default()
-            },
-        ];
+    /// A 16x16 world with a "Gantry" (ID 1, player 2), terrain, pathfinder and partition.
+    fn gantry_world(templates: Vec<ThingTemplate>) -> World {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
@@ -1271,6 +1272,7 @@ mod tests {
             }],
             ..Default::default()
         };
+        let count = templates.len();
         let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
         let terrain = Arc::new(
             crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
@@ -1280,14 +1282,140 @@ mod tests {
         let water = crate::pathfinding::Water::new(vec![]).unwrap();
         let grid = crate::pathfinding::GroundGrid::new(terrain, water).unwrap();
         w.pathfinder = Some(crate::route::Pathfinder::new(&grid).unwrap());
-        w.retained.move_specs = vec![None; 2].into();
+        w.retained.move_specs = vec![None; count].into();
         let geometry = crate::partition::Geometry {
             shape: crate::partition::Shape::Sphere,
             small: true,
             major: 1.0,
             minor: 1.0,
         };
-        w.enable_partition(40.0, &[geometry; 2]).unwrap();
+        w.enable_partition(40.0, &vec![geometry; count]).unwrap();
+        w
+    }
+
+    /// Source-derived Object::initObject order: a map object whose
+    /// UnpauseSpecialPowerUpgrade already fired before its special powers were set up
+    /// (the captured Particle Cannon of md_gla03) has its StartsPaused power unpaused.
+    #[test]
+    fn a_completed_unpause_upgrade_unpauses_a_starts_paused_power() {
+        let templates = vec![ThingTemplate {
+            name: "Gantry".into(),
+            kind_of: vec!["STRUCTURE".into()],
+            ..Default::default()
+        }];
+        let mut w = gantry_world(templates);
+        let index = w.index(1).unwrap();
+        let o = w.objects[index].as_mut().unwrap();
+        o.modules.push(ModuleData::Upgrade {
+            tag: "Unpause".into(),
+            trigger: crate::upgrade::Trigger {
+                triggered_by: vec!["Upgrade_Power".into()],
+                conflicts_with: vec![],
+                removes: vec![],
+                requires_all: false,
+            },
+            effect: crate::upgrade::Effect::UnpausePower {
+                power: "Cannon".into(),
+            },
+        });
+        o.upgraded.push(o.modules.len() - 1);
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "name": "Cannon", "reload": 0, "shared": false, "science": null
+        }))
+        .unwrap();
+        let spec = Spec {
+            modules: vec![("Cannon".into(), true)],
+            create: false,
+            kinds: vec![Kind::SpecialAbility],
+            script_only: vec![false],
+        };
+        w.enable_special_powers(vec![template], vec![spec], None)
+            .unwrap();
+        assert_eq!(w.object(1).unwrap().special_powers[0].paused, 0);
+    }
+
+    /// Source-derived BuildAssistant::isLocationLegalToBuild: CLEAR_PATH binds only a
+    /// builder that is not IMMOBILE, so a command center places a Sneak Attack where
+    /// it could never drive; a mobile builder without a locomotor cannot.
+    #[test]
+    fn an_immobile_builder_skips_the_clear_path_test() {
+        use crate::construction as c;
+        let templates = vec![
+            ThingTemplate {
+                name: "Gantry".into(),
+                kind_of: vec!["STRUCTURE".into(), "IMMOBILE".into()],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Tunnel".into(),
+                kind_of: vec!["STRUCTURE".into()],
+                ..Default::default()
+            },
+        ];
+        let mut w = gantry_world(templates);
+        let spec = c::Spec {
+            sciences: vec![],
+            geometry: crate::partition::Geometry {
+                shape: crate::partition::Shape::Cylinder,
+                small: false,
+                major: 10.0,
+                minor: 10.0,
+            },
+            height: 10.0,
+            cost: 0,
+            seconds: 1.0,
+            energy: 0,
+            energy_bonus: 0,
+            allowed: vec![],
+            prerequisites: vec![],
+            buildable: 0,
+            maximum: 0,
+            link: None,
+            exit_width: 0.0,
+            bib_width: 0.0,
+            refund: 0,
+        };
+        w.construction = Some(c::System {
+            specs: vec![spec.clone(), spec].into(),
+            rules: c::Rules::default(),
+            restricted: vec![false; 256].into(),
+            map_width: 16,
+            map_border: 0,
+            report: c::Report {
+                players: BTreeMap::new(),
+                sites: BTreeMap::new(),
+                tasks: BTreeMap::new(),
+                pending: Default::default(),
+            },
+        });
+        let at = [80.0, 80.0, 0.0];
+        assert_eq!(w.legal_build(2, Some(1), 1, at, 0.0), Ok(()));
+        let mut mobile = w.templates.to_vec();
+        mobile[0].kind_of.pop();
+        w.templates = mobile.into();
+        assert_eq!(
+            w.legal_build(2, Some(1), 1, at, 0.0),
+            Err("construction: no ground mover")
+        );
+    }
+
+    /// Source-derived BaikonurLaunchPower: fired without a target it opens the
+    /// gantry door (DOOR_1_OPENING); fired at a location it creates the
+    /// DetonationObject there.
+    #[test]
+    fn baikonur_launch_opens_the_door_and_detonates_at_the_location() {
+        let templates = vec![
+            ThingTemplate {
+                name: "Gantry".into(),
+                kind_of: vec!["STRUCTURE".into()],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Detonation".into(),
+                ..Default::default()
+            },
+        ];
+        let mut w = gantry_world(templates);
         let template: Template = serde_json::from_value(serde_json::json!({
             "name": "Launch", "reload": 0, "shared": false, "science": null
         }))

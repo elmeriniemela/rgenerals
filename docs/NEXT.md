@@ -1,10 +1,10 @@
-# Next: the third GLA campaign mission walkthrough
+# Next: the fourth GLA campaign mission walkthrough
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
-([DECISIONS](DECISIONS.md)). The USA campaign, `md_gla01` and `md_gla02` play to their victories
-([SCRIPTS](SCRIPTS.md#players-and-teams)). Play `maps/md_gla03/md_gla03.map` the
-same way, from its scripts' objectives to its victory script, and the next
-Campaign.ini mission starts.
+([DECISIONS](DECISIONS.md)). The USA campaign and `md_gla01` to `md_gla03` play to
+their victories ([SCRIPTS](SCRIPTS.md#players-and-teams)). Play
+`maps/md_gla04/md_gla04.map` the same way, from its scripts' objectives to its victory
+script, and the next Campaign.ini mission starts.
 
 ## Outcome
 
@@ -18,7 +18,7 @@ Campaign.ini mission starts.
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `campaign` installed module and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts 'maps/md_gla03/md_gla03.map' --full` for the mission's sides,
+- `rsage assets scripts 'maps/md_gla04/md_gla04.map' --full` for the mission's sides,
   teams and scripts; ScriptEngine, ScriptActions and ScriptConditions for what they
   reach; CampaignManager for the mission after it.
 

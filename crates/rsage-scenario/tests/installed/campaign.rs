@@ -2130,3 +2130,524 @@ fn gla02_walkthrough_reaches_victory() {
     );
     next_mission_starts("maps/md_gla03/md_gla03.map");
 }
+
+/// md_gla03's first island (the start and the Particle Cannon), which only the tunnel
+/// network leaves.
+fn gla03_island1(w: &World, p: [f32; 3]) -> bool {
+    in_area(w, "ISLAND-01", p)
+}
+
+/// Whether `p` is inside the map's trigger area `name`.
+fn in_area(w: &World, name: &str, p: [f32; 3]) -> bool {
+    w.core()
+        .trigger_areas()
+        .unwrap()
+        .iter()
+        .any(|a| a.name == name && a.contains([p[0] as i32, p[1] as i32]))
+}
+
+/// md_gla03's army: its fighting units, Hijackers apart.
+fn gla03_army(w: &World) -> Vec<u32> {
+    let core = w.core();
+    strike_force(w)
+        .into_iter()
+        .filter(|&id| {
+            core.templates()[core.object(id).unwrap().template].name != "GLAInfantryHijacker"
+        })
+        .collect()
+}
+
+/// The Particle Cannon's garrison: the starting Quad Cannons, Toxin Truck and Tunnel
+/// Defenders stay on the first island against the USA's paradrops (Paradrop-01,
+/// Mobilize Paradrop-01), which come to capture the cannon.
+fn gla03_guard(w: &World) -> Vec<u32> {
+    let core = w.core();
+    gla03_army(w)
+        .into_iter()
+        .filter(|&id| {
+            let o = core.object(id).unwrap();
+            matches!(
+                core.templates()[o.template].name.as_str(),
+                "GLAVehicleQuadCannon" | "GLAVehicleToxinTruck" | "GLAInfantryTunnelDefender"
+            ) && gla03_island1(w, o.position)
+        })
+        .collect()
+}
+
+/// The garrison attack-moves back to the Particle Cannon when it is idle away from it.
+fn gla03_hold_pc(w: &World) -> Vec<Message> {
+    const PC: [f32; 3] = [1171.0, 208.0, 0.0];
+    let away: Vec<u32> = gla03_guard(w)
+        .into_iter()
+        .filter(|&id| {
+            let p = w.core().object(id).unwrap().position;
+            idle(w, id) && hypot(p[0] - PC[0], p[1] - PC[1]) > 150.0
+        })
+        .collect();
+    if away.is_empty() {
+        return vec![];
+    }
+    vec![
+        select(&away),
+        message(json!({"type": "do_attack_move_to", "position": PC})),
+    ]
+}
+
+/// Idle units at `from` ride the tunnel network out of `to` (up to MaxTunnelCapacity at
+/// a time); whoever is inside leaves at `to`.
+fn tunnel_ride(w: &World, units: &[u32], from: u32, to: u32) -> Vec<Message> {
+    let mut m = vec![];
+    let riders = w.core().riders(from);
+    if !riders.is_empty() {
+        m.push(select(&[to]));
+        m.push(message(json!({"type": "evacuate"})));
+    }
+    let entering: Vec<u32> = units
+        .iter()
+        .copied()
+        .filter(|&id| idle(w, id))
+        .take(10usize.saturating_sub(riders.len()))
+        .collect();
+    if !entering.is_empty() {
+        m.push(select(&entering));
+        m.push(message(json!({"type": "enter", "target": from})));
+    }
+    m
+}
+
+/// The army crosses to the second island by the tunnel network and fights through
+/// TEAM-Tanks-01 to the palace and barracks.
+fn gla03_island2(w: &World) -> Vec<Message> {
+    let (Some(t1), Some(t2)) = (
+        named(w, "STRUCTURE-TunnelNetwork-01"),
+        named(w, "STRUCTURE-TunnelNetwork-02"),
+    ) else {
+        return vec![];
+    };
+    let guard = gla03_guard(w);
+    let (here, there): (Vec<u32>, Vec<u32>) = strike_force(w)
+        .into_iter()
+        .filter(|id| !guard.contains(id))
+        .partition(|&id| gla03_island1(w, w.core().object(id).unwrap().position));
+    let mut m = gla03_hold_pc(w);
+    m.extend(tunnel_ride(w, &here, t1, t2));
+    if !there.is_empty() {
+        m.push(select(&there));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [1300.0, 950.0, 0.0]}),
+        ));
+    }
+    m
+}
+
+/// The enemy's living objects of `template` within `r` of `p`, nearest first.
+fn enemy_near(w: &World, template: &str, p: [f32; 2], r: f32) -> Vec<u32> {
+    let core = w.core();
+    let mut v: Vec<(f32, u32)> = core
+        .objects()
+        .filter(|o| {
+            core.templates()[o.template].name == template
+                && o.actor.player != human(w)
+                && o.actor.health > 0.0
+        })
+        .map(|o| {
+            (
+                hypot(o.position[0] - p[0], o.position[1] - p[1]),
+                o.actor.id,
+            )
+        })
+        .filter(|&(d, _)| d < r)
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v.into_iter().map(|(_, id)| id).collect()
+}
+
+/// md_gla03's second objective: the army destroys the fire bases guarding the power
+/// plants on the palace island, and Rebels from the captured barracks research
+/// capturing and take the plants that would power the Particle Cannon.
+fn gla03_power(w: &World) -> Vec<Message> {
+    const PLANTS: [f32; 2] = [1700.0, 1530.0];
+    let plants = enemy_near(w, "AmericaPowerPlant", PLANTS, 400.0);
+    let mut m = rebel_capture_ids(w, 8, &plants);
+    let bases = enemy_near(w, "AmericaFireBase", PLANTS, 700.0);
+    if let Some(&base) = bases.first() {
+        // The Particle Cannon burns the fire bases one by one.
+        if let Some(pc) = built(w, "AmericaParticleCannonUplink")
+            && gla03_cannon_ready(w)
+        {
+            let at = w.core().object(base).unwrap().position;
+            m.push(select(&[pc]));
+            m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": at, "angle": 0.0, "source": pc})));
+        }
+        return m;
+    }
+    // Then the army and the Rebels go to the plants, where the Rebels can see them.
+    let far: Vec<u32> = gla03_army(w)
+        .into_iter()
+        .filter(|&id| {
+            let p = w.core().object(id).unwrap().position;
+            !gla03_island1(w, p) && idle(w, id) && hypot(p[0] - PLANTS[0], p[1] - PLANTS[1]) > 300.0
+        })
+        .collect();
+    if !far.is_empty() {
+        m.push(select(&far));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [PLANTS[0], PLANTS[1], 0.0]}),
+        ));
+    }
+    m
+}
+
+/// md_gla03's third island comes within 220 of the second's west shore: the army
+/// there sees its north-east corner for a Sneak Attack. Once the player reaches the
+/// island, SUB-HELP - Arms Dealer-01 reveals RALLY-ArmsDealer-01 for good, where
+/// later Sneak Attacks open.
+const GLA03_ISLAND2_SHORE: [f32; 3] = [1010.0, 1380.0, 0.0];
+const GLA03_ISLAND3_CORNER: [f32; 3] = [960.0, 1620.0, 0.0];
+const GLA03_ISLAND3_SITE: [f32; 3] = [326.0, 2176.0, 0.0];
+
+/// The captured Particle Cannon's uplink power is ready.
+fn gla03_cannon_ready(w: &World) -> bool {
+    built(w, "AmericaParticleCannonUplink").is_some_and(|pc| {
+        w.core()
+            .special_power_ready_frame(pc, "SuperweaponParticleUplinkCannon")
+            .is_some_and(|f| f <= w.tick())
+    })
+}
+
+/// The human's finished Sneak Attack tunnel within 300 of `site`.
+fn sneak_tunnel_at(w: &World, site: [f32; 3]) -> Option<u32> {
+    all_built(w, "GLASneakAttackTunnelNetwork")
+        .into_iter()
+        .find(|&t| {
+            let p = w.core().object(t).unwrap().position;
+            hypot(p[0] - site[0], p[1] - site[1]) < 300.0
+        })
+}
+
+/// The command center opens a Sneak Attack at the legal site nearest `site` whenever
+/// none stands there;
+/// `units` (Jarmen Kell first) enter the tunnel network at `home` (up to
+/// MaxTunnelCapacity) and the riders leave at the Sneak Attack tunnel.
+fn sneak_ride(w: &World, site: [f32; 3], home: u32, units: Vec<u32>) -> Vec<Message> {
+    let mut m = vec![];
+    let sneak = sneak_tunnel_at(w, site);
+    if let Some(cc) = built(w, "GLACommandCenter")
+        && sneak.is_none()
+        && w.core()
+            .special_power_ready_frame(cc, "SuperweaponSneakAttack")
+            .is_some_and(|f| f <= w.tick())
+        && let Some(site) = sneak_site(w, cc, [site[0], site[1]])
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
+    }
+    let riders = w.core().riders(home);
+    if let Some(sneak) = sneak
+        && !riders.is_empty()
+    {
+        m.push(select(&[sneak]));
+        m.push(message(json!({"type": "evacuate"})));
+    }
+    let core = w.core();
+    let mut units = units;
+    units.sort_by_key(|&id| {
+        core.templates()[core.object(id).unwrap().template].name != "GLAInfantryJarmenKell"
+    });
+    let entering: Vec<u32> = units
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .take(10usize.saturating_sub(riders.len()))
+        .collect();
+    if !entering.is_empty() {
+        m.push(select(&entering));
+        m.push(message(json!({"type": "enter", "target": home})));
+    }
+    m
+}
+
+/// md_gla03's third island: its trigger area, or the corner by the second island
+/// that lies outside it.
+fn gla03_island3_land(w: &World, p: [f32; 3]) -> bool {
+    let c = GLA03_ISLAND3_CORNER;
+    in_area(w, "ISLAND-03", p) || p[1] > 1500.0 && hypot(p[0] - c[0], p[1] - c[1]) < 250.0
+}
+
+/// The army goes to the second island's west shore, then rides to a Sneak Attack
+/// tunnel on the third island's corner it sees and fights the arms dealer's guard,
+/// so the arms dealer passes to the player.
+fn gla03_island3(w: &World) -> Vec<Message> {
+    let Some(home) = named(w, "STRUCTURE-TunnelNetwork-02") else {
+        return vec![];
+    };
+    let near = |id: u32| gla03_island3_land(w, w.core().object(id).unwrap().position);
+    let (there, here): (Vec<u32>, Vec<u32>) = gla03_army(w).into_iter().partition(|&id| near(id));
+    let here: Vec<u32> = here
+        .into_iter()
+        .filter(|&id| !gla03_island1(w, w.core().object(id).unwrap().position))
+        .collect();
+    let corner = [GLA03_ISLAND3_CORNER[0], GLA03_ISLAND3_CORNER[1]];
+    if there.is_empty()
+        && sneak_tunnel_at(w, GLA03_ISLAND3_CORNER).is_none()
+        && built(w, "GLACommandCenter").is_some_and(|cc| sneak_site(w, cc, corner).is_none())
+    {
+        let idle: Vec<u32> = here.into_iter().filter(|&id| idle(w, id)).collect();
+        if !idle.is_empty() {
+            return vec![
+                select(&idle),
+                message(json!({"type": "do_attack_move_to", "position": GLA03_ISLAND2_SHORE})),
+            ];
+        }
+        return vec![];
+    }
+    let mut m = sneak_ride(w, GLA03_ISLAND3_CORNER, home, here);
+    if !there.is_empty() {
+        m.push(select(&there));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [326.0, 2176.0, 0.0]}),
+        ));
+    }
+    m
+}
+
+/// md_gla03's third island: the arms dealers build Scorpions and Quad Cannons,
+/// which join the army there; it destroys the Patriots guarding the GLA base
+/// (STRUCTURE-Patriot-03 and -04), so its command center and black market pass to
+/// the player.
+fn gla03_island3_base(w: &World) -> Vec<Message> {
+    // $1600 stays back for Jarmen Kell.
+    let mut m = if money(w) >= 1600 + 700 {
+        gla_economy(w, 0, true, false)
+    } else {
+        vec![]
+    };
+    let Some(home) = named(w, "STRUCTURE-TunnelNetwork-02") else {
+        return m;
+    };
+    let (there, here): (Vec<u32>, Vec<u32>) = gla03_army(w)
+        .into_iter()
+        .filter(|&id| !gla03_island1(w, w.core().object(id).unwrap().position))
+        .partition(|&id| gla03_island3_land(w, w.core().object(id).unwrap().position));
+    m.extend(sneak_ride(w, GLA03_ISLAND3_SITE, home, here));
+    let patriot = ["STRUCTURE-Patriot-03", "STRUCTURE-Patriot-04"]
+        .into_iter()
+        .filter_map(|n| named(w, n))
+        .find(|&id| w.core().object(id).is_some_and(|o| o.actor.health > 0.0));
+    if let Some(target) = patriot {
+        // The Particle Cannon burns the Patriots one by one.
+        if let Some(pc) = built(w, "AmericaParticleCannonUplink")
+            && gla03_cannon_ready(w)
+        {
+            let at = w.core().object(target).unwrap().position;
+            m.push(select(&[pc]));
+            m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": at, "angle": 0.0, "source": pc})));
+        }
+        if !there.is_empty() {
+            m.push(select(&there));
+            m.push(message(
+                json!({"type": "do_attack_move_to", "position": [326.0, 2176.0, 0.0]}),
+            ));
+        }
+    } else if there.len() >= 8 {
+        m.push(select(&there));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [1295.0, 3448.0, 0.0]}),
+        ));
+    } else if !there.is_empty() {
+        m.push(select(&there));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [326.0, 2176.0, 0.0]}),
+        ));
+    }
+    m
+}
+
+/// md_gla03's aircraft carrier lies off the US base's north shore, the only land
+/// within Jarmen Kell's ShroudClearingRange (400) of its hull. Patriot batteries
+/// (StealthDetectorUpdate, DetectionRange 200) guard the shore; with the west one
+/// burned, the lookout is out of the east one's range.
+const GLA03_SHORE_PATRIOT: [f32; 3] = [3179.0, 597.0, 10.0];
+const GLA03_LOOKOUT: [f32; 3] = [3300.0, 590.0, 0.0];
+
+/// The legal Sneak Attack site nearest `near`, as the placement cursor shows it
+/// (visible, clear ground).
+fn sneak_site(w: &World, cc: u32, near: [f32; 2]) -> Option<[f32; 3]> {
+    (0..8).find_map(|r| {
+        (0..(8 * r).max(1)).find_map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / (8 * r).max(1) as f32;
+            let p = [
+                near[0] + 20.0 * r as f32 * rsage_compat::numeric::cos(a),
+                near[1] + 20.0 * r as f32 * rsage_compat::numeric::sin(a),
+                0.0,
+            ];
+            w.core()
+                .placement_legal(cc, "GLASneakAttackTunnelNetwork", p, 0.0)
+                .then_some(p)
+        })
+    })
+}
+
+/// md_gla03's last objective: Jarmen Kell (trained at the barracks when he is lost)
+/// waits in the tunnel network. With both superweapons ready the Particle Cannon burns the shore
+/// Patriot, and while its ViewObject shows the shore a Sneak Attack opens there
+/// (Reached MAINLAND). Kell leaves it for the lookout and, stealthed, keeps the
+/// aircraft carrier in sight until the cannon is ready again (Win Condition-01). The
+/// mission removes the radar van and its scan.
+fn gla03_mainland(w: &World) -> Vec<Message> {
+    let mut m = vec![];
+    let (Some(home), Some(cc), Some(pc)) = (
+        named(w, "STRUCTURE-TunnelNetwork-02"),
+        built(w, "GLACommandCenter"),
+        built(w, "AmericaParticleCannonUplink"),
+    ) else {
+        return m;
+    };
+    let ready = |id, power| {
+        w.core()
+            .special_power_ready_frame(id, power)
+            .is_some_and(|f| f <= w.tick())
+    };
+    let is_kell = |id: &u32| {
+        let core = w.core();
+        core.templates()[core.object(*id).unwrap().template].name == "GLAInfantryJarmenKell"
+    };
+    let inside = w.core().riders(home).iter().any(is_kell);
+    if let Some(kell) = units_of(w, "GLAInfantryJarmenKell").first().copied() {
+        let p = w.core().object(kell).unwrap().position;
+        let to = GLA03_LOOKOUT;
+        let ashore = in_area(w, "MAINLAND", p) || hypot(p[0] - to[0], p[1] - to[1]) < 300.0;
+        if !idle(w, kell) || ashore && hypot(p[0] - to[0], p[1] - to[1]) < 20.0 {
+            return m;
+        }
+        // On the third island he rides from a Sneak Attack tunnel there.
+        let mut door = Some(home);
+        if gla03_island3_land(w, p) {
+            door = sneak_tunnel_at(w, GLA03_ISLAND3_SITE);
+            if door.is_none()
+                && ready(cc, "SuperweaponSneakAttack")
+                && let Some(site) =
+                    sneak_site(w, cc, [GLA03_ISLAND3_SITE[0], GLA03_ISLAND3_SITE[1]])
+            {
+                m.push(select(&[cc]));
+                m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
+            }
+        }
+        if ashore {
+            m.push(select(&[kell]));
+            m.push(message(json!({"type": "do_move_to", "position": to})));
+        } else if let Some(door) = door {
+            m.push(select(&[kell]));
+            m.push(message(json!({"type": "enter", "target": door})));
+        }
+        return m;
+    }
+    if !inside {
+        if let Some(barracks) = built(w, "GLABarracks")
+            && queued(w, barracks) == 0
+            && money(w) >= 1500
+        {
+            m.push(select(&[barracks]));
+            m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryJarmenKell", "production_id": w.tick()})));
+        }
+        return m;
+    }
+    if let Some(sneak) = sneak_tunnel_at(w, GLA03_LOOKOUT) {
+        m.push(select(&[sneak]));
+        m.push(message(json!({"type": "evacuate"})));
+    } else if !ready(cc, "SuperweaponSneakAttack") {
+    } else if let Some(site) = sneak_site(w, cc, [GLA03_LOOKOUT[0], GLA03_LOOKOUT[1]]) {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
+    } else if ready(pc, "SuperweaponParticleUplinkCannon") {
+        m.push(select(&[pc]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": GLA03_SHORE_PATRIOT, "angle": 0.0, "source": pc})));
+    }
+    m
+}
+
+#[test]
+fn gla03_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_gla03/md_gla03.map", "easy") else {
+        return;
+    };
+    let steps = [
+        Step {
+            name: "take the particle cannon",
+            repeat: Some(300),
+            ready: |w| flag(w, "INTRO_DONE"),
+            orders: |w| {
+                let units = gla03_army(w);
+                vec![
+                    select(&units),
+                    message(json!({"type": "do_attack_move_to", "position": [1251.0, 273.0, 0.0]})),
+                ]
+            },
+        },
+        Step {
+            name: "cross to the palace island",
+            repeat: Some(150),
+            ready: |w| flag(w, "BOOL-ThePlayerCapturedPC"),
+            orders: gla03_island2,
+        },
+        Step {
+            name: "capture the power plants",
+            repeat: Some(150),
+            ready: |w| {
+                flag(w, "BOOL-Eliminated-TEAM-Tanks-01") && built(w, "GLABarracks").is_some()
+            },
+            orders: |w| {
+                let mut m = gla03_hold_pc(w);
+                m.extend(gla03_power(w));
+                m
+            },
+        },
+        Step {
+            name: "sneak onto the third island",
+            repeat: Some(150),
+            ready: |w| all_built(w, "AmericaPowerPlant").len() >= 2,
+            orders: |w| {
+                let mut m = gla03_hold_pc(w);
+                m.extend(gla03_island3(w));
+                m
+            },
+        },
+        Step {
+            name: "take the third island's GLA base",
+            repeat: Some(150),
+            ready: |w| built(w, "GLAArmsDealer").is_some(),
+            orders: |w| {
+                let mut m = gla03_hold_pc(w);
+                m.extend(gla03_island3_base(w));
+                m
+            },
+        },
+        Step {
+            name: "sight the carrier from the mainland",
+            repeat: Some(30),
+            ready: |w| built(w, "GLABlackMarket").is_some(),
+            orders: |w| {
+                let mut m = gla03_hold_pc(w);
+                m.extend(gla03_mainland(w));
+                m
+            },
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        60_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_gla04/md_gla04.map");
+}
