@@ -2223,13 +2223,20 @@ fn in_area(w: &World, name: &str, p: [f32; 3]) -> bool {
         .any(|a| a.name == name && a.contains([p[0] as i32, p[1] as i32]))
 }
 
-/// md_gla03's army: its fighting units, Hijackers apart.
+/// md_gla03's army: its fighting units, Hijackers and the power plants' Tunnel
+/// Defenders apart.
 fn gla03_army(w: &World) -> Vec<u32> {
     let core = w.core();
+    let guarding = !all_built(w, "AmericaPowerPlant").is_empty();
     strike_force(w)
         .into_iter()
         .filter(|&id| {
-            core.templates()[core.object(id).unwrap().template].name != "GLAInfantryHijacker"
+            let o = core.object(id).unwrap();
+            match core.templates()[o.template].name.as_str() {
+                "GLAInfantryHijacker" => false,
+                "GLAInfantryTunnelDefender" => !(guarding && in_area(w, "ISLAND-02", o.position)),
+                _ => true,
+            }
         })
         .collect()
 }
@@ -2251,8 +2258,61 @@ fn gla03_guard(w: &World) -> Vec<u32> {
         .collect()
 }
 
-/// The garrison attack-moves back to the Particle Cannon when it is idle away from it.
+/// The garrison attack-moves back to the Particle Cannon when it is idle away from it,
+/// and shoots at the helicopters the player sees.
 fn gla03_hold_pc(w: &World) -> Vec<Message> {
+    let mut m = gla03_hold_pc_ground(w);
+    m.extend(shoot_down(w));
+    m
+}
+
+/// Each enemy aircraft the player sees gets the human's anti-air units within 400 of it
+/// ordered onto it: an idle Quad Cannon acquires only within its VisionRange (150),
+/// short of its QuadCannonGunAir's reach (350), while TEAM-Task-C's Comanches fire
+/// from 200.
+fn shoot_down(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let mut m = vec![];
+    let aa: Vec<u32> = core
+        .objects()
+        .filter(|o| {
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && matches!(
+                    core.templates()[o.template].name.as_str(),
+                    "GLAVehicleQuadCannon" | "GLAInfantryTunnelDefender"
+                )
+                && core.contained_by(o.actor.id).is_none()
+        })
+        .map(|o| o.actor.id)
+        .collect();
+    for o in core.objects().filter(|o| {
+        o.actor.health > 0.0
+            && core.player_enemies(human(w), o.actor.player)
+            && core.templates()[o.template].is_kind_of("AIRCRAFT")
+            && core.shroud_status(human(w), [o.position[0], o.position[1]])
+                == Some(rsage_sim::shroud::Status::Clear)
+    }) {
+        let near: Vec<u32> = aa
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let p = core.object(id).unwrap().position;
+                hypot(p[0] - o.position[0], p[1] - o.position[1]) < 400.0
+            })
+            .collect();
+        if !near.is_empty() {
+            m.push(select(&near));
+            m.push(message(
+                json!({"type": "do_attack_object", "target": o.actor.id}),
+            ));
+        }
+    }
+    m
+}
+
+/// The garrison attack-moves back to the Particle Cannon when it is idle away from it.
+fn gla03_hold_pc_ground(w: &World) -> Vec<Message> {
     const PC: [f32; 3] = [1171.0, 208.0, 0.0];
     let away: Vec<u32> = gla03_guard(w)
         .into_iter()
@@ -2290,6 +2350,163 @@ fn tunnel_ride(w: &World, units: &[u32], from: u32, to: u32) -> Vec<Message> {
         m.push(message(json!({"type": "enter", "target": from})));
     }
     m
+}
+
+/// Four Tunnel Defenders guard each captured power plant that runs the Particle Cannon:
+/// the player's arrival at AREA-Perimeter-C sends TEAM-Task-C's Comanches to hunt the
+/// player's structures.
+fn gla03_guard_plants(w: &World) -> Vec<Message> {
+    let core = w.core();
+    // The posts stand east of the plants, over the water the helicopters come across,
+    // so the Tunnel Defenders (175) reach a Comanche before its missiles (200) reach
+    // the plant.
+    let posts: Vec<([f32; 3], usize)> = all_built(w, "AmericaPowerPlant")
+        .into_iter()
+        .map(|id| {
+            let p = core.object(id).unwrap().position;
+            ([p[0] + 120.0, p[1], p[2]], 4)
+        })
+        .collect();
+    let mut m = vec![];
+    if posts.is_empty() {
+        return m;
+    }
+    // Advanced Control Rods (PowerPlantUpgrade, EnergyBonus 5) let one plant alone
+    // power the uplink (EnergyProduction -10).
+    for plant in all_built(w, "AmericaPowerPlant") {
+        if !core.object_has_upgrade(plant, "Upgrade_AmericaAdvancedControlRods")
+            && queued(w, plant) == 0
+            && money(w) >= 500
+        {
+            m.push(select(&[plant]));
+            m.push(message(
+                json!({"type": "queue_upgrade", "upgrade": "Upgrade_AmericaAdvancedControlRods"}),
+            ));
+            return m;
+        }
+    }
+    let barracks = built(w, "GLABarracks");
+    let defenders: Vec<u32> = units_of(w, "GLAInfantryTunnelDefender")
+        .into_iter()
+        .filter(|&id| {
+            in_area(w, "ISLAND-02", core.object(id).unwrap().position)
+                && core.contained_by(id).is_none()
+        })
+        .collect();
+    let at = |id: u32, p: [f32; 3]| {
+        let q = core.object(id).unwrap().position;
+        hypot(q[0] - p[0], q[1] - p[1]) < 250.0
+    };
+    // An idle defender away from every post goes to the one furthest short of its
+    // quota.
+    let mut short: Vec<isize> = posts
+        .iter()
+        .map(|&(p, n)| n as isize - defenders.iter().filter(|&&id| at(id, p)).count() as isize)
+        .collect();
+    for id in defenders.iter().copied() {
+        if !idle(w, id) || posts.iter().any(|&(p, _)| at(id, p)) {
+            continue;
+        }
+        let k = (0..posts.len()).max_by_key(|&k| short[k]).unwrap();
+        short[k] -= 1;
+        m.push(select(&[id]));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": posts[k].0}),
+        ));
+    }
+    if defenders.len() < posts.iter().map(|p| p.1).sum::<usize>()
+        && let Some(barracks) = barracks
+        && queued(w, barracks) == 0
+        && money(w) >= 300
+    {
+        m.push(select(&[barracks]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAInfantryTunnelDefender", "production_id": w.tick() + 1})));
+    }
+    m
+}
+
+/// A Stinger Site between the captured power plants outranges the Comanches'
+/// missiles, which the Tunnel Defenders do not: a worker trained at the command
+/// center rides the tunnel network from the first island to the palace island and
+/// builds it. Whether it stands.
+fn gla03_stinger(w: &World) -> (Vec<Message>, bool) {
+    let core = w.core();
+    let plants: Vec<[f32; 3]> = all_built(w, "AmericaPowerPlant")
+        .into_iter()
+        .map(|id| core.object(id).unwrap().position)
+        .collect();
+    let Some(first) = plants.first() else {
+        return (vec![], true);
+    };
+    let last = plants[plants.len() - 1];
+    let mid = [(first[0] + last[0]) / 2.0, (first[1] + last[1]) / 2.0];
+    let site = |o: &rsage_sim::objects::Object| {
+        o.actor.player == human(w)
+            && o.actor.health > 0.0
+            && core.templates()[o.template].name == "GLAStingerSite"
+    };
+    if !all_built(w, "GLAStingerSite").is_empty() {
+        return (vec![], true);
+    }
+    if core.objects().any(site) {
+        return (vec![], false);
+    }
+    let (there, here): (Vec<u32>, Vec<u32>) = units_of(w, "GLAInfantryWorker")
+        .into_iter()
+        .partition(|&id| in_area(w, "ISLAND-02", core.object(id).unwrap().position));
+    if !there.is_empty() {
+        let m = if money(w) >= 900 {
+            construct(w, "GLAStingerSite", mid)
+        } else {
+            vec![]
+        };
+        return (m, false);
+    }
+    let (Some(from), Some(to)) = (
+        named(w, "STRUCTURE-TunnelNetwork-01"),
+        named(w, "STRUCTURE-TunnelNetwork-02"),
+    ) else {
+        return (vec![], true);
+    };
+    let riding = !core.riders(to).is_empty();
+    if riding || !here.is_empty() {
+        return (tunnel_ride(w, &here, from, to), false);
+    }
+    let mut m = vec![];
+    if let Some(cc) = built(w, "GLACommandCenter")
+        && queued(w, cc) == 0
+        && money(w) >= 200 + 900
+    {
+        m.push(select(&[cc]));
+        m.push(message(
+            json!({"type": "queue_unit_create", "unit": "GLAInfantryWorker", "production_id": w.tick() + 2}),
+        ));
+    }
+    (m, false)
+}
+
+/// The md_gla03 island (trigger area) holding `p`.
+fn gla03_island_of(w: &World, p: [f32; 3]) -> Option<&'static str> {
+    [
+        "ISLAND-01",
+        "ISLAND-02",
+        "ISLAND-03",
+        "ISLAND-04",
+        "ISLAND-05",
+        "MAINLAND",
+    ]
+    .into_iter()
+    .find(|a| in_area(w, a, p))
+}
+
+/// The player's tunnel network the army rides from: the palace island's while it stands
+/// (TEAM-Task-C's Comanches hunt the player's structures), else another.
+fn gla03_home_tunnel(w: &World) -> Option<u32> {
+    let alive = |id: &u32| w.core().object(*id).is_some_and(|o| o.actor.health > 0.0);
+    named(w, "STRUCTURE-TunnelNetwork-02")
+        .filter(alive)
+        .or_else(|| named(w, "STRUCTURE-TunnelNetwork-01").filter(alive))
+        .or_else(|| all_built(w, "GLATunnelNetworkNoSpawn").first().copied())
 }
 
 /// The army crosses to the second island by the tunnel network and fights through
@@ -2454,7 +2671,7 @@ fn gla03_island3_land(w: &World, p: [f32; 3]) -> bool {
 /// tunnel on the third island's corner it sees and fights the arms dealer's guard,
 /// so the arms dealer passes to the player.
 fn gla03_island3(w: &World) -> Vec<Message> {
-    let Some(home) = named(w, "STRUCTURE-TunnelNetwork-02") else {
+    let Some(home) = gla03_home_tunnel(w) else {
         return vec![];
     };
     let near = |id: u32| gla03_island3_land(w, w.core().object(id).unwrap().position);
@@ -2498,7 +2715,21 @@ fn gla03_island3_base(w: &World) -> Vec<Message> {
     } else {
         vec![]
     };
-    let Some(home) = named(w, "STRUCTURE-TunnelNetwork-02") else {
+    // Two Quad Cannons ride with the island's army against TEAM-Task-C's Comanches,
+    // which the player's arrival at AREA-Perimeter-C sends out.
+    if let Some(dealer) = built(w, "GLAArmsDealer")
+        && queued(w, dealer) == 0
+        && money(w) >= 700
+        && units_of(w, "GLAVehicleQuadCannon")
+            .into_iter()
+            .filter(|&id| !gla03_island1(w, w.core().object(id).unwrap().position))
+            .count()
+            < 2
+    {
+        m.push(select(&[dealer]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "GLAVehicleQuadCannon", "production_id": w.tick()})));
+    }
+    let Some(home) = gla03_home_tunnel(w) else {
         return m;
     };
     let (there, here): (Vec<u32>, Vec<u32>) = gla03_army(w)
@@ -2506,11 +2737,12 @@ fn gla03_island3_base(w: &World) -> Vec<Message> {
         .filter(|&id| !gla03_island1(w, w.core().object(id).unwrap().position))
         .partition(|&id| gla03_island3_land(w, w.core().object(id).unwrap().position));
     m.extend(sneak_ride(w, GLA03_ISLAND3_SITE, home, here));
-    let patriot = ["STRUCTURE-Patriot-03", "STRUCTURE-Patriot-04"]
+    let patriots: Vec<u32> = ["STRUCTURE-Patriot-03", "STRUCTURE-Patriot-04"]
         .into_iter()
         .filter_map(|n| named(w, n))
-        .find(|&id| w.core().object(id).is_some_and(|o| o.actor.health > 0.0));
-    if let Some(target) = patriot {
+        .filter(|&id| w.core().object(id).is_some_and(|o| o.actor.health > 0.0))
+        .collect();
+    if let Some(&target) = patriots.first() {
         // The Particle Cannon burns the Patriots one by one.
         if let Some(pc) = built(w, "AmericaParticleCannonUplink")
             && gla03_cannon_ready(w)
@@ -2539,15 +2771,68 @@ fn gla03_island3_base(w: &World) -> Vec<Message> {
     m
 }
 
+/// Response-Initial-Cond-01-C sends TEAM-Task-C's Comanches whenever the player
+/// stands in AREA-Perimeter-C: with the Black Market's base taken, the player sells
+/// what was captured there (and the arms dealers, done building) and the army falls
+/// back to the third island.
+fn gla03_leave_perimeter(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let mut m = vec![];
+    let inside: Vec<(u32, bool)> = core
+        .objects()
+        .filter(|o| {
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && core.contained_by(o.actor.id).is_none()
+                && in_area(w, "AREA-Perimeter-C", o.position)
+        })
+        .map(|o| {
+            (
+                o.actor.id,
+                core.templates()[o.template].is_kind_of("STRUCTURE"),
+            )
+        })
+        .collect();
+    let dealers = all_built(w, "GLAArmsDealer")
+        .into_iter()
+        .map(|id| (id, true));
+    for (id, _) in inside
+        .iter()
+        .copied()
+        .filter(|&(_, structure)| structure)
+        .chain(dealers)
+    {
+        m.push(select(&[id]));
+        m.push(message(json!({"type": "sell"})));
+    }
+    let army: Vec<u32> = inside
+        .iter()
+        .filter(|&&(id, structure)| !structure && idle(w, id))
+        .map(|&(id, _)| id)
+        .collect();
+    if !army.is_empty() {
+        m.push(select(&army));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": GLA03_ISLAND3_SITE}),
+        ));
+    }
+    m
+}
+
 /// md_gla03's aircraft carrier lies off the US base's north shore, the only land
-/// within Jarmen Kell's ShroudClearingRange (400) of its hull. Patriot batteries
+/// within Jarmen Kell's ShroudClearingRange (400) of its hull. The shore's water edge
+/// lies north of the MAINLAND trigger area, so a lookout there sends out none of the
+/// mainland's responses (Respond-Initial-Cond-01-A/B/C). Patriot batteries
 /// (StealthDetectorUpdate, DetectionRange 200) guard the shore; with the west one
 /// burned, the lookout is out of the east one's range.
 const GLA03_SHORE_PATRIOT: [f32; 3] = [3179.0, 597.0, 10.0];
-const GLA03_LOOKOUT: [f32; 3] = [3300.0, 590.0, 0.0];
+const GLA03_LOOKOUT: [f32; 3] = [3300.0, 555.0, 0.0];
+/// The Sneak Attack opens west of the lookout: its riders leave on the tunnel's east
+/// side, which must stay out of the east battery's DetectionRange.
+const GLA03_LANDING: [f32; 2] = [3230.0, 555.0];
 
 /// The legal Sneak Attack site nearest `near`, as the placement cursor shows it
-/// (visible, clear ground).
+/// (visible, clear ground), outside md_gla03's MAINLAND trigger area.
 fn sneak_site(w: &World, cc: u32, near: [f32; 2]) -> Option<[f32; 3]> {
     (0..8).find_map(|r| {
         (0..(8 * r).max(1)).find_map(|k| {
@@ -2557,9 +2842,10 @@ fn sneak_site(w: &World, cc: u32, near: [f32; 2]) -> Option<[f32; 3]> {
                 near[1] + 20.0 * r as f32 * rsage_compat::numeric::sin(a),
                 0.0,
             ];
-            w.core()
-                .placement_legal(cc, "GLASneakAttackTunnelNetwork", p, 0.0)
-                .then_some(p)
+            (!in_area(w, "MAINLAND", p)
+                && w.core()
+                    .placement_legal(cc, "GLASneakAttackTunnelNetwork", p, 0.0))
+            .then_some(p)
         })
     })
 }
@@ -2571,9 +2857,10 @@ fn sneak_site(w: &World, cc: u32, near: [f32; 2]) -> Option<[f32; 3]> {
 /// aircraft carrier in sight until the cannon is ready again (Win Condition-01). The
 /// mission removes the radar van and its scan.
 fn gla03_mainland(w: &World) -> Vec<Message> {
-    let mut m = vec![];
+    // Jarmen Kell holds until the plants have their Stinger Site.
+    let (mut m, defended) = gla03_stinger(w);
     let (Some(home), Some(cc), Some(pc)) = (
-        named(w, "STRUCTURE-TunnelNetwork-02"),
+        gla03_home_tunnel(w),
         built(w, "GLACommandCenter"),
         built(w, "AmericaParticleCannonUplink"),
     ) else {
@@ -2593,21 +2880,33 @@ fn gla03_mainland(w: &World) -> Vec<Message> {
         let p = w.core().object(kell).unwrap().position;
         let to = GLA03_LOOKOUT;
         let ashore = in_area(w, "MAINLAND", p) || hypot(p[0] - to[0], p[1] - to[1]) < 300.0;
-        if !idle(w, kell) || ashore && hypot(p[0] - to[0], p[1] - to[1]) < 20.0 {
+        if !idle(w, kell)
+            || ashore && hypot(p[0] - to[0], p[1] - to[1]) < 20.0
+            || !ashore && !defended
+        {
             return m;
         }
-        // On the third island he rides from a Sneak Attack tunnel there.
-        let mut door = Some(home);
-        if gla03_island3_land(w, p) {
-            door = sneak_tunnel_at(w, GLA03_ISLAND3_SITE);
-            if door.is_none()
-                && ready(cc, "SuperweaponSneakAttack")
-                && let Some(site) =
-                    sneak_site(w, cc, [GLA03_ISLAND3_SITE[0], GLA03_ISLAND3_SITE[1]])
-            {
-                m.push(select(&[cc]));
-                m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
-            }
+        // He rides from a tunnel on his own island (the network shares its riders); on
+        // the third island, or with his island's tunnels hunted down by the
+        // Comanches, a Sneak Attack opens one by him.
+        let island = gla03_island_of(w, p);
+        let mut door = ["GLATunnelNetworkNoSpawn", "GLASneakAttackTunnelNetwork"]
+            .into_iter()
+            .flat_map(|t| all_built(w, t))
+            .find(|&t| gla03_island_of(w, w.core().object(t).unwrap().position) == island);
+        let near = if gla03_island3_land(w, p) {
+            door = sneak_tunnel_at(w, GLA03_ISLAND3_SITE)
+                .or_else(|| sneak_tunnel_at(w, GLA03_ISLAND3_CORNER));
+            [GLA03_ISLAND3_SITE[0], GLA03_ISLAND3_SITE[1]]
+        } else {
+            [p[0], p[1]]
+        };
+        if door.is_none()
+            && ready(cc, "SuperweaponSneakAttack")
+            && let Some(site) = sneak_site(w, cc, near)
+        {
+            m.push(select(&[cc]));
+            m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
         }
         if ashore {
             m.push(select(&[kell]));
@@ -2632,7 +2931,7 @@ fn gla03_mainland(w: &World) -> Vec<Message> {
         m.push(select(&[sneak]));
         m.push(message(json!({"type": "evacuate"})));
     } else if !ready(cc, "SuperweaponSneakAttack") {
-    } else if let Some(site) = sneak_site(w, cc, [GLA03_LOOKOUT[0], GLA03_LOOKOUT[1]]) {
+    } else if let Some(site) = sneak_site(w, cc, GLA03_LANDING) {
         m.push(select(&[cc]));
         m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponSneakAttack", "position": site, "angle": 0.0, "source": cc})));
     } else if ready(pc, "SuperweaponParticleUplinkCannon") {
@@ -2684,6 +2983,7 @@ fn gla03_walkthrough_reaches_victory() {
             ready: |w| all_built(w, "AmericaPowerPlant").len() >= 2,
             orders: |w| {
                 let mut m = gla03_hold_pc(w);
+                m.extend(gla03_guard_plants(w));
                 m.extend(gla03_island3(w));
                 m
             },
@@ -2694,6 +2994,7 @@ fn gla03_walkthrough_reaches_victory() {
             ready: |w| built(w, "GLAArmsDealer").is_some(),
             orders: |w| {
                 let mut m = gla03_hold_pc(w);
+                m.extend(gla03_guard_plants(w));
                 m.extend(gla03_island3_base(w));
                 m
             },
@@ -2704,6 +3005,8 @@ fn gla03_walkthrough_reaches_victory() {
             ready: |w| built(w, "GLABlackMarket").is_some(),
             orders: |w| {
                 let mut m = gla03_hold_pc(w);
+                m.extend(gla03_guard_plants(w));
+                m.extend(gla03_leave_perimeter(w));
                 m.extend(gla03_mainland(w));
                 m
             },
@@ -2718,7 +3021,7 @@ fn gla03_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        60_000,
+        80_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -2727,4 +3030,536 @@ fn gla03_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_gla04/md_gla04.map");
+}
+
+/// md_gla04's unmanned vehicles (snipered by the setup Kells) within `r` of `p`.
+fn unmanned_near(w: &World, p: [f32; 2], r: f32) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.health > 0.0
+                && o.disabled_types(w.tick()).unmanned
+                && hypot(o.position[0] - p[0], o.position[1] - p[1]) < r
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// Each of `vehicles` gets the nearest infantryman of `crews` sent into it (a
+/// Hijacker steals an enemy's).
+fn crew(w: &World, crews: &[u32], vehicles: &[u32]) -> Vec<Message> {
+    let mut crews = crews.to_vec();
+    let mut m = vec![];
+    for &v in vehicles {
+        let p = w.core().object(v).unwrap().position;
+        let Some(i) = (0..crews.len()).min_by(|&a, &b| {
+            let d = |id: u32| {
+                let q = w.core().object(id).unwrap().position;
+                hypot(q[0] - p[0], q[1] - p[1])
+            };
+            d(crews[a]).total_cmp(&d(crews[b]))
+        }) else {
+            break;
+        };
+        m.push(select(&[crews.swap_remove(i)]));
+        m.push(message(json!({"type": "enter", "target": v})));
+    }
+    m
+}
+
+/// md_gla04's units: the human's selectable infantry and vehicles, transports too.
+fn gla04_units(w: &World) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.player == human(w)
+                && o.actor.health > 0.0
+                && t.is_kind_of("SELECTABLE")
+                && (t.is_kind_of("VEHICLE") || t.is_kind_of("INFANTRY"))
+                && !t.is_kind_of("AIRCRAFT")
+                && core.contained_by(o.actor.id).is_none()
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+fn of_template(w: &World, ids: &[u32], name: &str) -> Vec<u32> {
+    let core = w.core();
+    ids.iter()
+        .copied()
+        .filter(|&id| core.templates()[core.object(id).unwrap().template].name == name)
+        .collect()
+}
+
+/// md_gla04's west team: Jarmen Kell's Hijackers steal the Crusader and Humvees
+/// guarding the road to the ferry (Get Ferry), then the team goes to it.
+fn gla04_team_a(w: &World, a: &[u32]) -> Vec<Message> {
+    if a.is_empty() {
+        return vec![];
+    }
+    let c = center(w, a);
+    let core = w.core();
+    let vehicles: Vec<u32> = core
+        .objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.player != human(w)
+                && o.actor.health > 0.0
+                && t.is_kind_of("VEHICLE")
+                && !t.is_kind_of("AIRCRAFT")
+                && core.player_enemies(human(w), o.actor.player)
+                && hypot(o.position[0] - c[0], o.position[1] - c[1]) < 600.0
+        })
+        .map(|o| o.actor.id)
+        .collect();
+    let hijackers: Vec<u32> = of_template(w, a, "GLAInfantryHijacker")
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .collect();
+    let m = crew(w, &hijackers, &vehicles);
+    if !m.is_empty() {
+        return m;
+    }
+    let idle: Vec<u32> = a.iter().copied().filter(|&id| idle(w, id)).collect();
+    if idle.is_empty() {
+        return vec![];
+    }
+    vec![
+        select(&idle),
+        message(json!({"type": "do_move_to", "position": [300.0, 1200.0, 0.0]})),
+    ]
+}
+
+fn owned(w: &World, name: &str) -> bool {
+    named(w, name).is_some_and(|id| {
+        w.core()
+            .object(id)
+            .is_some_and(|o| o.actor.player == human(w) && o.actor.health > 0.0)
+    })
+}
+
+fn gone(w: &World, name: &str) -> bool {
+    named(w, name).is_none_or(|id| w.core().object(id).is_none_or(|o| o.actor.health <= 0.0))
+}
+
+/// Team B's infantry crews the unmanned Radar Van (Obtain Radar Van).
+fn gla04_radar_van(w: &World) -> Vec<Message> {
+    let Some(van) = named(w, "RV_Van1").filter(|_| !owned(w, "RV_Van1")) else {
+        return vec![];
+    };
+    let core = w.core();
+    let Some(rebel) = gla04_van_crew(w) else {
+        // Team B rode in the Technicals: everyone gets out.
+        let carriers: Vec<u32> = gla04_army(w)
+            .into_iter()
+            .filter(|&id| !core.riders(id).is_empty())
+            .collect();
+        if carriers.is_empty() {
+            return vec![];
+        }
+        return vec![select(&carriers), message(json!({"type": "evacuate"}))];
+    };
+    if !idle(w, rebel) {
+        return vec![];
+    }
+    crew(w, &[rebel], &[van])
+}
+
+/// The Rebel of team B nearest the Radar Van, who crews it.
+fn gla04_van_crew(w: &World) -> Option<u32> {
+    let core = w.core();
+    let van = core.object(named(w, "RV_Van1")?)?.position;
+    of_template(w, &gla04_army(w), "GLAInfantryRebel")
+        .into_iter()
+        .min_by(|&a, &b| {
+            let d = |id: u32| {
+                let p = core.object(id).unwrap().position;
+                hypot(p[0] - van[0], p[1] - van[1])
+            };
+            d(a).total_cmp(&d(b))
+        })
+}
+
+/// md_gla04's beach (a pocket below the cliffs until the reservoir drains).
+fn gla04_on_beach(p: [f32; 3]) -> bool {
+    (1100.0..1800.0).contains(&p[0]) && (1150.0..2650.0).contains(&p[1])
+}
+
+/// Team B's army: the human's units off the beach, the Radar Van apart.
+fn gla04_army(w: &World) -> Vec<u32> {
+    let core = w.core();
+    gla04_units(w)
+        .into_iter()
+        .filter(|&id| {
+            let o = core.object(id).unwrap();
+            !gla04_on_beach(o.position) && core.templates()[o.template].name != "GLAVehicleRadarVan"
+        })
+        .collect()
+}
+
+/// The army's idle Hijackers steal the enemy vehicles near it (not from a bridge,
+/// where CrateCollide::isValidToExecute refuses one above the terrain); the rest
+/// attack-move to `to`.
+fn gla04_advance(w: &World, to: [f32; 2]) -> Vec<Message> {
+    let mut m = gla04_radar_van(w);
+    let crew_id = (!owned(w, "RV_Van1")).then(|| gla04_van_crew(w)).flatten();
+    let army: Vec<u32> = gla04_army(w)
+        .into_iter()
+        .filter(|&id| Some(id) != crew_id)
+        .collect();
+    if army.is_empty() {
+        return m;
+    }
+    let core = w.core();
+    let c = center(w, &army);
+    let vehicles: Vec<u32> = core
+        .objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.player == 1001
+                && o.actor.health > 0.0
+                && t.is_kind_of("VEHICLE")
+                && !t.is_kind_of("AIRCRAFT")
+                && !t.is_kind_of("IMMUNE_TO_CAPTURE")
+                && hypot(o.position[0] - c[0], o.position[1] - c[1]) < 450.0
+        })
+        .map(|o| o.actor.id)
+        .collect();
+    let idle_army: Vec<u32> = army.iter().copied().filter(|&id| idle(w, id)).collect();
+    let hijackers = of_template(w, &idle_army, "GLAInfantryHijacker");
+    let stealing = crew(w, &hijackers, &vehicles);
+    let busy: Vec<u32> = hijackers.iter().copied().take(stealing.len() / 2).collect();
+    m.extend(stealing);
+    let rest: Vec<u32> = idle_army
+        .into_iter()
+        .filter(|&id| {
+            let p = core.object(id).unwrap().position;
+            !busy.contains(&id) && hypot(p[0] - to[0], p[1] - to[1]) > 150.0
+        })
+        .collect();
+    if !rest.is_empty() {
+        m.push(select(&rest));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [to[0], to[1], 0.0]}),
+        ));
+    }
+    m
+}
+
+/// One infantryman garrisons the Valve Station, which drains the coolant reservoir
+/// (If Station Garrisoned); the rest of the army waits by it.
+/// The camouflaged Rebel (Upgrade_GLACamouflage) who slips past the bridge guards to
+/// the Valve Station: the first of team B's Rebels.
+fn gla04_runner(w: &World) -> Option<u32> {
+    of_template(w, &gla04_army(w), "GLAInfantryRebel")
+        .into_iter()
+        .min()
+}
+
+/// Over the west bridge (L5) to its south bank, below the Valve Station.
+const GLA04_BRIDGE_LANE: [[f32; 2]; 2] = [[2080.0, 930.0], [1990.0, 1340.0]];
+
+/// The runner garrisons the Valve Station (If Station Garrisoned drains the reservoir).
+fn gla04_valve(w: &World) -> Vec<Message> {
+    let (Some(station), Some(rebel)) = (named(w, "Valve_Station"), gla04_runner(w)) else {
+        return vec![];
+    };
+    if w.core().object(station).unwrap().actor.player == human(w) || !idle(w, rebel) {
+        return vec![];
+    }
+    vec![
+        select(&[rebel]),
+        message(json!({"type": "enter", "target": station})),
+    ]
+}
+
+const GLA04_SYMPATHIZERS: [f32; 2] = [2720.0, 680.0];
+/// The staging ground north of the west bridge, out of its guards' range.
+const GLA04_BRIDGE_NORTH: [f32; 2] = [2130.0, 860.0];
+
+fn gla04_within(w: &World, id: u32, p: [f32; 2], r: f32) -> bool {
+    let q = w.core().object(id).unwrap().position;
+    hypot(q[0] - p[0], q[1] - p[1]) < r
+}
+
+/// Whether the script `name` has run its actions.
+fn ran(w: &World, name: &str) -> bool {
+    w.core()
+        .script_engine()
+        .unwrap()
+        .fired
+        .iter()
+        .any(|f| f.2 == name)
+}
+
+/// md_gla04's lane from the beach down the demo-trapped west shore (GLADemoTrap's
+/// TriggerDetonationRange 40 kept clear), round the south loop and up into the beach
+/// prison camp (POW_Team_B_Area).
+const GLA04_LANE: [[f32; 2]; 18] = [
+    [1330.0, 1650.0],
+    [1350.0, 1720.0],
+    [1385.0, 1800.0],
+    [1390.0, 1905.0],
+    [1400.0, 2000.0],
+    [1200.0, 2060.0],
+    [1060.0, 2140.0],
+    [1030.0, 2260.0],
+    [1030.0, 2400.0],
+    [1100.0, 2470.0],
+    [1300.0, 2500.0],
+    [1590.0, 2480.0],
+    [1600.0, 2340.0],
+    [1650.0, 2150.0],
+    [1640.0, 1900.0],
+    [1610.0, 1700.0],
+    [1560.0, 1580.0],
+    [1540.0, 1590.0],
+];
+
+/// md_gla04's beach squad: the units below the plateau west of the Valve Station.
+fn gla04_squad(w: &World) -> Vec<u32> {
+    let core = w.core();
+    gla04_units(w)
+        .into_iter()
+        .filter(|&id| {
+            let o = core.object(id).unwrap();
+            let p = o.position;
+            let name = &core.templates()[o.template].name;
+            name != "GLAVehicleRadarVan"
+                && name != "CivilianVehicleFerry"
+                && p[1] > 1150.0
+                && !(p[0] > 1750.0 && p[1] < 1750.0)
+        })
+        .collect()
+}
+
+/// Each idle unit of `ids` walks `lane`: to its nearest lane point, or on to the
+/// next once there.
+fn gla04_follow(w: &World, ids: &[u32], lane: &[[f32; 2]]) -> Vec<Message> {
+    let mut by: Vec<(usize, Vec<u32>)> = vec![];
+    for &id in ids.iter().filter(|&&id| idle(w, id)) {
+        let q = w.core().object(id).unwrap().position;
+        let d = |p: [f32; 2]| hypot(p[0] - q[0], p[1] - q[1]);
+        let k = (0..lane.len())
+            .min_by(|&a, &b| d(lane[a]).total_cmp(&d(lane[b])))
+            .unwrap();
+        let to = if d(lane[k]) < 40.0 {
+            (k + 1).min(lane.len() - 1)
+        } else {
+            k
+        };
+        if to == k && d(lane[k]) < 40.0 {
+            continue;
+        }
+        match by.iter_mut().find(|(t, _)| *t == to) {
+            Some((_, v)) => v.push(id),
+            None => by.push((to, vec![id])),
+        }
+    }
+    let mut m = vec![];
+    for (to, v) in by {
+        m.push(select(&v));
+        m.push(message(
+            json!({"type": "do_move_to", "position": [lane[to][0], lane[to][1], 0.0]}),
+        ));
+    }
+    m
+}
+
+/// The human's Tomahawks (stolen from the pocket by the beach prison camp).
+fn gla04_owned_tomahawks(w: &World) -> Vec<u32> {
+    of_template(w, &gla04_units(w), "AmericaVehicleTomahawk")
+}
+
+/// Where the Tomahawks stand to reach both bridge batteries over the cliff.
+const GLA04_TOMAHAWK_SPOT: [f32; 2] = [1695.0, 1335.0];
+
+/// md_gla04 before the reservoir drains, by each team's progress. Team B takes the
+/// Radar Van and frees the sympathizers, then waits north of the west bridge (its
+/// Patriots detect the camouflaged Rebels) until the batteries fall, when its
+/// runner garrisons the Valve Station. The beach team walks the south loop clear of
+/// the demo traps into the prison camp (If In Vicinity Team B), steals the two
+/// Tomahawks (When Tomahawks Captured), takes the artillery platform with a Rebel
+/// (Upgrade_InfantryCaptureBuilding) and shells the bridge guards over the cliff.
+fn gla04_before_drain(w: &World) -> Vec<Message> {
+    let mut m = vec![];
+    // Team B.
+    if !ran(w, "If In Vicinity Sympathizer") || !owned(w, "RV_Van1") {
+        m.extend(gla04_advance(w, GLA04_SYMPATHIZERS));
+    } else if !(gone(w, "Bridge_Battery1") && gone(w, "Bridge_Battery2")) {
+        let army: Vec<u32> = gla04_army(w)
+            .into_iter()
+            .filter(|&id| idle(w, id) && !gla04_within(w, id, GLA04_BRIDGE_NORTH, 120.0))
+            .collect();
+        if !army.is_empty() {
+            m.push(select(&army));
+            m.push(message(json!({"type": "do_move_to", "position": [GLA04_BRIDGE_NORTH[0], GLA04_BRIDGE_NORTH[1], 0.0]})));
+        }
+    } else if let Some(runner) = gla04_runner(w) {
+        if gla04_within(w, runner, GLA04_BRIDGE_LANE[1], 40.0) {
+            m.extend(gla04_valve(w));
+        } else {
+            m.extend(gla04_follow(w, &[runner], &GLA04_BRIDGE_LANE));
+        }
+    }
+    // The beach team.
+    let squad = gla04_squad(w);
+    if !ran(w, "If In Vicinity Team B") {
+        m.extend(gla04_follow(w, &squad, &GLA04_LANE));
+        return m;
+    }
+    let core = w.core();
+    let idle_squad: Vec<u32> = squad.iter().copied().filter(|&id| idle(w, id)).collect();
+    let tomahawks: Vec<u32> = core
+        .objects()
+        .filter(|o| {
+            o.actor.player == 1001
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == "AmericaVehicleTomahawk"
+        })
+        .map(|o| o.actor.id)
+        .collect();
+    m.extend(crew(
+        w,
+        &of_template(w, &idle_squad, "GLAInfantryHijacker"),
+        &tomahawks,
+    ));
+    if let Some(platform) = named(w, "Artillery1")
+        && core
+            .object(platform)
+            .is_some_and(|o| o.actor.player != human(w))
+        && let Some(&rebel) = of_template(w, &idle_squad, "GLAInfantryRebel").first()
+    {
+        m.push(select(&[rebel]));
+        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRebelCaptureBuilding", "target": platform, "source": null})));
+    }
+    let targets: Vec<u32> = ["Bridge_Battery2", "Bridge_Battery1"]
+        .into_iter()
+        .filter(|n| !gone(w, n))
+        .filter_map(|n| named(w, n))
+        .collect();
+    for t in gla04_owned_tomahawks(w)
+        .into_iter()
+        .filter(|&id| idle(w, id))
+    {
+        m.push(select(&[t]));
+        if !gla04_within(w, t, GLA04_TOMAHAWK_SPOT, 30.0) {
+            m.push(message(json!({"type": "do_move_to", "position": [GLA04_TOMAHAWK_SPOT[0], GLA04_TOMAHAWK_SPOT[1], 0.0]})));
+        } else if let Some(&target) = targets.first() {
+            m.push(message(
+                json!({"type": "do_attack_object", "target": target}),
+            ));
+        }
+    }
+    m
+}
+
+/// The west team boards the ferry (RailedTransportContain), which then runs its rail
+/// to the beach (MSG_EXECUTE_RAILED_TRANSPORT), where everyone gets off.
+fn gla04_ferry(w: &World) -> Vec<Message> {
+    let Some(ferry) = named(w, "Auto Ferry") else {
+        return vec![];
+    };
+    let core = w.core();
+    let f = core.object(ferry).unwrap().position;
+    let riders = core.riders(ferry);
+    let at_start = hypot(f[0] - 433.0, f[1] - 1195.0) < 60.0;
+    let boarding: Vec<u32> = gla04_units(w)
+        .into_iter()
+        .filter(|&id| id != ferry && in_area(w, "Top_Half", core.object(id).unwrap().position))
+        .filter(|&id| {
+            let p = core.object(id).unwrap().position;
+            hypot(p[0] - f[0], p[1] - f[1]) < 500.0
+        })
+        .collect();
+    if at_start && !boarding.is_empty() {
+        let idle: Vec<u32> = boarding.into_iter().filter(|&id| idle(w, id)).collect();
+        if idle.is_empty() {
+            return vec![];
+        }
+        return vec![
+            select(&idle),
+            message(json!({"type": "dock", "target": ferry})),
+        ];
+    }
+    if !idle(w, ferry) || riders.is_empty() {
+        return vec![];
+    }
+    let kind = if at_start {
+        "execute_railed_transport"
+    } else {
+        "evacuate"
+    };
+    vec![select(&[ferry]), message(json!({"type": kind}))]
+}
+
+/// md_gla04 from its objectives up to the drained reservoir: Jarmen Kell's team
+/// steals the road guards' vehicles and takes the ferry, the beach team frees prison
+/// camp B while team B takes the Radar Van with the sympathizers, stolen Tomahawks shell
+/// the bridge Patriots from the pocket, and a rebel garrisons the Valve Station.
+#[test]
+fn gla04_walkthrough_drains_the_reservoir() {
+    let Some(mut w) = mission("maps/md_gla04/md_gla04.map", "easy") else {
+        return;
+    };
+    let steps = [
+        Step {
+            name: "crew the vehicles and take the ferry",
+            repeat: Some(150),
+            ready: |w| flag(w, "INTRO_DONE"),
+            orders: |w| {
+                let core = w.core();
+                let (b, a): (Vec<u32>, Vec<u32>) = gla04_units(w)
+                    .into_iter()
+                    .partition(|&id| in_area(w, "Bottom_Half", core.object(id).unwrap().position));
+                let idle_b: Vec<u32> = b.into_iter().filter(|&id| idle(w, id)).collect();
+                let mut m = crew(w, &idle_b, &unmanned_near(w, [2000.0, 450.0], 300.0));
+                m.extend(gla04_team_a(w, &a));
+                m
+            },
+        },
+        Step {
+            name: "ride the ferry to the beach",
+            repeat: Some(60),
+            ready: |w| {
+                named(w, "Auto Ferry")
+                    .is_some_and(|f| w.core().object(f).unwrap().actor.player == human(w))
+            },
+            orders: |w| gla04_ferry(w),
+        },
+        Step {
+            name: "take the Radar Van and join the sympathizers; the beach team frees the prison camp",
+            repeat: Some(30),
+            ready: |w| ran(w, "If On Beach"),
+            orders: gla04_before_drain,
+        },
+        Step {
+            name: "steal the Tomahawks and take the artillery platform; team B gathers at the west bridge",
+            repeat: Some(30),
+            ready: |w| ran(w, "If In Vicinity Team B") && ran(w, "If In Vicinity Sympathizer"),
+            orders: gla04_before_drain,
+        },
+        Step {
+            name: "shell the bridge guards from the Tomahawk pocket",
+            repeat: Some(30),
+            ready: |w| gla04_owned_tomahawks(w).len() == 2,
+            orders: gla04_before_drain,
+        },
+        Step {
+            name: "garrison the Valve Station",
+            repeat: Some(30),
+            ready: |w| gone(w, "Bridge_Battery1") && gone(w, "Bridge_Battery2"),
+            orders: gla04_before_drain,
+        },
+    ];
+    let log = walk(&mut w, &steps, |w| flag(w, "Reservoir_Drained"), 60_000);
+    eprintln!("{log:?}");
+    let e = w.core().script_engine().unwrap();
+    assert!(e.ending.window.is_none(), "{:?}", e.ending);
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
 }

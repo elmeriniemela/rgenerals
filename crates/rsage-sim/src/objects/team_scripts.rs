@@ -1172,15 +1172,38 @@ impl World {
         }
     }
     /// doMergeTeamIntoTeam: the source's members join the target, and the source goes.
-    /// Object::setTeam makes the target's controlling player each member's owner; a
-    /// member changing hands is captured (Object::onCapture: power, score, shroud and
-    /// upgrade modules follow the new owner).
-    pub(super) fn team_merge(&mut self, engine: &Engine, source: &str, target: &str) {
-        let (Some(source), Some(target)) = (
-            self.script_team(engine, source),
-            self.script_team(engine, target),
-        ) else {
+    /// A target without a script team falls back to TeamFactory::findTeam: the
+    /// prototype's newest instance, or (not a singleton) a new inactive one, which the
+    /// merge activates. Object::setTeam makes the target's controlling player each
+    /// member's owner; a member changing hands is captured (Object::onCapture: power,
+    /// score, shroud and upgrade modules follow the new owner).
+    pub(super) fn team_merge(&mut self, engine: &mut Engine, source: &str, target: &str) {
+        let Some(source) = self.script_team(engine, source) else {
             return;
+        };
+        let target = match self.script_team(engine, target) {
+            Some(target) => target,
+            None => {
+                let Some(prototype) = self.players.as_ref().and_then(|r| r.team(target)) else {
+                    return;
+                };
+                let Some(system) = self.teams.as_ref() else {
+                    return;
+                };
+                let singleton = self.players.as_ref().unwrap().teams[prototype].singleton;
+                let newest = system
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .find(|(_, t)| t.prototype == prototype && !t.removed)
+                    .map(|(i, _)| i as u32);
+                match newest {
+                    Some(instance) => instance,
+                    None if !singleton => self.create_inactive_team(prototype, Some(engine)),
+                    None => return,
+                }
+            }
         };
         if source == target {
             return;
@@ -3843,6 +3866,28 @@ mod tests {
         w.scripts = Some(engine);
         w.step(|_| {});
         assert_eq!(counter(&w), 1, "dying members do not keep the team alive");
+    }
+
+    /// Source-derived doMergeTeamIntoTeam into a non-singleton team that has no
+    /// instance yet: TheTeamFactory->findTeam makes an inactive one, the members join
+    /// it and it is activated (md_gla04's "Garrison Buildings" and "If Captured").
+    #[test]
+    fn a_merge_creates_the_missing_target_team() {
+        let mut w = world(vec![], &[]);
+        std::sync::Arc::make_mut(w.players.as_mut().unwrap()).teams[3].singleton = false;
+        w.teams.as_mut().unwrap().instances[3].removed = true;
+        let mut engine = w.scripts.take().unwrap();
+        let merge = Action::TeamMerge {
+            source: "attackers".into(),
+            target: "reserve".into(),
+        };
+        w.execute_actions(&mut engine, 2, &[merge]);
+        assert_eq!(w.team_name(1), Some("reserve"));
+        assert_eq!(w.team_name(3), Some("reserve"));
+        let teams = w.teams.as_ref().unwrap();
+        let created = teams.instances.len() - 1;
+        assert!(created > 3 && teams.instances[created].prototype == 3);
+        assert!(teams.instances[created].active && !teams.instances[created].removed);
     }
 
     /// Source-derived GameLogic::setControlBarOverride through the scripts (removal of
