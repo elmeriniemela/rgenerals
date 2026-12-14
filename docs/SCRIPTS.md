@@ -131,7 +131,7 @@ to its victory script, and the next Campaign.ini mission then starts without a
 boundary (local integration; `usa01_walkthrough_reaches_victory` to
 `usa05_walkthrough_reaches_victory` for `md_usa01` to `md_usa05`, the USA campaign's
 last mission, which has no next one; `gla01_walkthrough_reaches_victory` to
-`gla03_walkthrough_reaches_victory` for `md_gla01` to `md_gla03`). A walkthrough's
+`gla04_walkthrough_reaches_victory` for `md_gla01` to `md_gla04`). A walkthrough's
 Sneak Attacks open only where the placement cursor would allow them (visible, clear
 ground).
 
