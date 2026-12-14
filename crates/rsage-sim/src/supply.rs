@@ -167,7 +167,8 @@ pub struct Dock {
     pub spec: Arc<DockSpec>,
     pub position: [f32; 3],
     pub angle: f32,
-    /// The controlling player (captures are unported).
+    /// The player controlling the dock's object when it was made (deposits read the
+    /// object's current player).
     pub owner: u32,
     /// Scheduler handle of the dock's update module.
     pub handle: usize,

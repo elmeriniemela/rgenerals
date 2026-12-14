@@ -221,7 +221,13 @@ impl<W: World> DockBound<'_, '_, W> {
                     value += spec.boost as u32;
                 }
                 if value > 0 {
-                    let owner = self.with_dock(|d| d.owner).unwrap();
+                    // getObject()->getControllingPlayer(): the center's player now,
+                    // which a transfer of its owner's assets changes.
+                    let owner = self
+                        .world
+                        .player(self.goal)
+                        .or_else(|| self.with_dock(|d| d.owner))
+                        .unwrap();
                     self.effects.deposits.push((owner, value));
                     self.effects
                         .cash

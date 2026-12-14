@@ -1078,6 +1078,41 @@ fn crippled_supply_warehouse_kills_its_docker_and_heals() {
     }));
 }
 
+/// SupplyCenterDockUpdate::action pays getObject()->getControllingPlayer(): after
+/// PLAYER_TRANSFER_OWNERSHIP_PLAYER hands a supply center and its truck to another
+/// player (as md_gla05 hands the captured Chinese base to the GLA player), the boxes the
+/// truck brings back pay the new owner, not the one who built the center.
+#[test]
+fn a_transferred_supply_center_pays_its_new_owner() {
+    let script = json!({
+        "name": "Hand over", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "player_transfer_ownership", "from": "player1", "to": "player0"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionChina", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionChina", "start": 2, "team": 1}]},
+        "objects": [
+            [900, 2, "ChinaSupplyCenter", [650.0, 800.0, 0.0]],
+            [901, 2, "SupplyWarehouse", [1000.0, 500.0, 0.0]],
+            [902, 2, "ChinaVehicleSupplyTruck", [800.0, 600.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [6, 1, {"type": "dock", "target": 901}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 900, "see": "The center is the new owner's", "player": 1},
+            {"tick": 900, "object": 900, "see": "Its deposits pay the new owner", "money": 300},
+        ],
+    }));
+}
+
 /// ActionManager::canResumeConstructionOf lets an allied dozer resume a site, but
 /// DozerActionDoActionState fails a build for another player's site: the ally drives to
 /// the unfinished plant and only waits there, until its owner's dozer finishes it.
