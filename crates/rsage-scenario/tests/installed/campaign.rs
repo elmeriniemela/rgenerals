@@ -3455,6 +3455,232 @@ fn gla04_before_drain(w: &World) -> Vec<Message> {
     m
 }
 
+/// Everyone the human fights with in md_gla04 once the reservoir is drained: the
+/// selectable units, the Radar Van apart.
+fn gla04_force(w: &World) -> Vec<u32> {
+    let core = w.core();
+    gla04_units(w)
+        .into_iter()
+        .filter(|&id| {
+            let name = &core.templates()[core.object(id).unwrap().template].name;
+            let p = core.object(id).unwrap().position;
+            // Team B holds the east bank north of the bunker line (Bottom_Half).
+            let team_b = p[0] > 1900.0 && p[1] < 1750.0;
+            name != "GLAVehicleRadarVan"
+                && name != "CivilianVehicleFerry"
+                && name != "GLAInfantryJarmenKell"
+                && name != "ToxicSupplyTruck"
+                && !team_b
+        })
+        .collect()
+}
+
+/// The town's south exit, past the Patriot and the Missile Defender bunker that hold
+/// it, then east around the cliffs to the power plants' plateau.
+const GLA04_SOUTH_LANE: [[f32; 2]; 10] = [
+    [1320.0, 3300.0],
+    [1320.0, 3400.0],
+    [1610.0, 3400.0],
+    [1810.0, 3430.0],
+    [2000.0, 3260.0],
+    [2080.0, 3160.0],
+    [2270.0, 3050.0],
+    [2430.0, 2850.0],
+    [2500.0, 2650.0],
+    [2620.0, 2600.0],
+];
+
+/// From the power plants back west round the cliffs to the toxin trucks' road.
+const GLA04_WEST_LANE: [[f32; 2]; 8] = [
+    [2530.0, 2630.0],
+    [2450.0, 2830.0],
+    [2300.0, 3030.0],
+    [2100.0, 3110.0],
+    [1900.0, 3310.0],
+    [1720.0, 3510.0],
+    [1720.0, 3610.0],
+    GLA04_ROAD_WEST,
+];
+
+/// The trucks' road west of the toxin facility, out of its bunkers' reach.
+const GLA04_ROAD_WEST: [f32; 2] = [1680.0, 3700.0];
+
+/// Along the trucks' road east into the toxin facility (TF_Area).
+const GLA04_FACILITY_LANE: [[f32; 2]; 5] = [
+    GLA04_ROAD_WEST,
+    [1880.0, 3770.0],
+    [2080.0, 3800.0],
+    [2280.0, 3790.0],
+    [2450.0, 3815.0],
+];
+
+/// The unmanned Quad Cannons south of the trucks' road.
+const GLA04_QUADS: [f32; 2] = [2240.0, 3995.0];
+
+/// The toxin facility's docks, where new trucks arrive (Extra_ToxTrucks).
+const GLA04_DOCKS: [f32; 2] = [2750.0, 3850.0];
+
+/// North of the checkpoint, beyond its Patriot's and Missile Defenders' reach.
+const GLA04_TOWN: [f32; 2] = [1550.0, 2900.0];
+
+/// The force's vehicles (or terrorists).
+fn gla04_kind(w: &World, terrorists: bool) -> Vec<u32> {
+    let core = w.core();
+    gla04_force(w)
+        .into_iter()
+        .filter(|&id| {
+            let t = &core.templates()[core.object(id).unwrap().template];
+            if terrorists {
+                t.name == "GLAInfantryTerrorist"
+            } else {
+                t.name == "GLAVehicleToxinTruck"
+            }
+        })
+        .collect()
+}
+
+/// The force's idle vehicles (or terrorists) attack `target`.
+fn gla04_strike(w: &World, terrorists: bool, target: Option<u32>) -> Vec<Message> {
+    let ids: Vec<u32> = gla04_kind(w, terrorists)
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .collect();
+    match target {
+        Some(target) if !ids.is_empty() => vec![
+            select(&ids),
+            message(json!({"type": "do_attack_object", "target": target})),
+        ],
+        _ => vec![],
+    }
+}
+
+/// America's structure of `name` nearest `p`.
+fn gla04_nearest(w: &World, name: &str, p: [f32; 2]) -> Option<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == 1001
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == name
+        })
+        .min_by(|a, b| {
+            let d = |q: [f32; 3]| hypot(q[0] - p[0], q[1] - p[1]);
+            d(a.position).total_cmp(&d(b.position))
+        })
+        .map(|o| o.actor.id)
+}
+
+/// The most damaged of America's power plants (BaseRegenerateUpdate heals the ones
+/// left alone), the nearest the way in first.
+fn gla04_weakest_plant(w: &World) -> Option<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == 1001
+                && o.actor.health > 0.0
+                && core.templates()[o.template].name == "AmericaPowerPlant"
+        })
+        .min_by(|a, b| {
+            let key = |o: &rsage_sim::objects::Object| {
+                (
+                    o.actor.health as i32 / 50,
+                    hypot(o.position[0] - 2620.0, o.position[1] - 2600.0) as i32,
+                )
+            };
+            key(a).cmp(&key(b))
+        })
+        .map(|o| o.actor.id)
+}
+
+/// The nearest to `from` of the garrisoned `bunkers` (their Missile Defenders reach
+/// the toxin trucks' road), or of America's infantry out by them.
+fn gla04_guard(w: &World, bunkers: &[[f32; 2]], from: [f32; 2]) -> Option<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| o.actor.player == 1001 && o.actor.health > 0.0)
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            let near = |r: f32| {
+                bunkers
+                    .iter()
+                    .any(|b| hypot(o.position[0] - b[0], o.position[1] - b[1]) < r)
+            };
+            (t.name == "CivilianBunker01" && near(30.0) && !core.riders(o.actor.id).is_empty())
+                || (t.is_kind_of("INFANTRY")
+                    && core.contained_by(o.actor.id).is_none()
+                    && near(150.0))
+        })
+        .min_by(|a, b| {
+            let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+            d(a.position).total_cmp(&d(b.position))
+        })
+        .map(|o| o.actor.id)
+}
+
+/// Prison camp C west of the town (Rescue POWs C): a tractor breaks its chain-link
+/// fence and drives in, and the prisoners join (If In Vicinity Team C).
+fn gla04_free_camp_c(w: &World) -> Vec<Message> {
+    if ran(w, "If In Vicinity Team C") {
+        return vec![];
+    }
+    let core = w.core();
+    let Some(&tractor) = gla04_kind(w, false).first() else {
+        return vec![];
+    };
+    if !idle(w, tractor) {
+        return vec![];
+    }
+    let fence = core
+        .objects()
+        .filter(|o| o.actor.health > 0.0 && core.templates()[o.template].name == "ChainLinkFence03")
+        .find(|o| hypot(o.position[0] - 997.0, o.position[1] - 2867.0) < 10.0)
+        .map(|o| o.actor.id);
+    let order = match fence {
+        Some(fence) => json!({"type": "do_attack_object", "target": fence}),
+        None => json!({"type": "do_move_to", "position": [997.0, 2840.0, 0.0]}),
+    };
+    vec![select(&[tractor]), message(order)]
+}
+
+/// The checkpoint's Patriot and bunker, still standing.
+fn gla04_checkpoint(w: &World) -> (Option<u32>, Option<u32>) {
+    let at = |name: &str, p: [f32; 2]| {
+        gla04_nearest(w, name, p).filter(|&id| gla04_within(w, id, p, 30.0))
+    };
+    (
+        at("AmericaPatriotBattery", [1398.0, 3311.0]),
+        at("CivilianBunker01", [1369.0, 3345.0]).filter(|&b| !w.core().riders(b).is_empty()),
+    )
+}
+
+/// Through the drained reservoir, the infantry crews the unmanned toxin tractors and
+/// the Paladin (snipered by the setup Kells); the rest gathers by the tractors.
+fn gla04_tractors(w: &World) -> Vec<Message> {
+    let core = w.core();
+    // The terrorists wait at the prison camp for the airfield and the Patriot.
+    let keep = gla04_kind(w, true);
+    let force: Vec<u32> = gla04_force(w)
+        .into_iter()
+        .filter(|&id| idle(w, id) && !keep.contains(&id))
+        .collect();
+    let (infantry, others): (Vec<u32>, Vec<u32>) = force.into_iter().partition(|&id| {
+        core.templates()[core.object(id).unwrap().template].is_kind_of("INFANTRY")
+    });
+    let mut m = crew(w, &infantry, &unmanned_near(w, [1750.0, 2300.0], 600.0));
+    if !others.is_empty() {
+        m.push(select(&others));
+        m.push(message(
+            json!({"type": "do_attack_move_to", "position": [1850.0, 2200.0, 0.0]}),
+        ));
+    }
+    m
+}
+
+/// America's base runs short of power (If Killed Power), which shuts its Patriots.
+fn gla04_power_down(w: &World) -> bool {
+    ran(w, "If Killed Power")
+}
+
 /// The west team boards the ferry (RailedTransportContain), which then runs its rail
 /// to the beach (MSG_EXECUTE_RAILED_TRANSPORT), where everyone gets off.
 fn gla04_ferry(w: &World) -> Vec<Message> {
@@ -3494,12 +3720,15 @@ fn gla04_ferry(w: &World) -> Vec<Message> {
     vec![select(&[ferry]), message(json!({"type": kind}))]
 }
 
-/// md_gla04 from its objectives up to the drained reservoir: Jarmen Kell's team
+/// md_gla04 from its objectives to the first toxin deliveries: Jarmen Kell's team
 /// steals the road guards' vehicles and takes the ferry, the beach team frees prison
 /// camp B while team B takes the Radar Van with the sympathizers, stolen Tomahawks shell
-/// the bridge Patriots from the pocket, and a rebel garrisons the Valve Station.
+/// the bridge Patriots from the pocket, and a rebel garrisons the Valve Station. Past
+/// the drained reservoir a Rebel captures the airfield, the force storms the Patriot
+/// checkpoint, cuts America's power, clears the trucks' road and captures the toxin
+/// facility, whose trucks deliver.
 #[test]
-fn gla04_walkthrough_drains_the_reservoir() {
+fn gla04_walkthrough_delivers_toxins() {
     let Some(mut w) = mission("maps/md_gla04/md_gla04.map", "easy") else {
         return;
     };
@@ -3552,8 +3781,344 @@ fn gla04_walkthrough_drains_the_reservoir() {
             ready: |w| gone(w, "Bridge_Battery1") && gone(w, "Bridge_Battery2"),
             orders: gla04_before_drain,
         },
+        Step {
+            name: "crew the toxin tractors and the Paladin",
+            repeat: Some(90),
+            ready: |w| flag(w, "Reservoir_Drained"),
+            orders: |w| gla04_tractors(w),
+        },
+        Step {
+            name: "capture the airfield",
+            repeat: Some(90),
+            ready: |w| owned(w, "Free_Paladin") || gone(w, "Free_Paladin"),
+            orders: |w| {
+                // A camouflaged Rebel slips past the guard towers and captures it (If
+                // Killed Airfield also counts an airfield the player owns), which ends
+                // its Raptors; the rest wait in the reservoir.
+                let core = w.core();
+                let rebel = gla04_force(w).into_iter().find(|&id| {
+                    idle(w, id)
+                        && core.templates()[core.object(id).unwrap().template].name
+                            == "GLAInfantryRebel"
+                });
+                match (named(w, "AF_TomahawkAttack"), rebel) {
+                    (Some(airfield), Some(rebel)) => vec![
+                        select(&[rebel]),
+                        message(
+                            json!({"type": "do_special_power_at_object", "power": "SpecialAbilityRebelCaptureBuilding", "target": airfield, "source": null}),
+                        ),
+                    ],
+                    _ => vec![],
+                }
+            },
+        },
+        Step {
+            name: "gather in the town north of the Patriot checkpoint",
+            repeat: Some(90),
+            ready: |w| gone(w, "AF_TomahawkAttack") || owned(w, "AF_TomahawkAttack"),
+            orders: |w| {
+                let mut m = gla04_free_camp_c(w);
+                // The freed prisoners crew the tractors still unmanned in the reservoir;
+                // the Tunnel Defenders stay on foot for the helicopters.
+                let core = w.core();
+                let crews: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        let name = &core.templates()[core.object(id).unwrap().template].name;
+                        idle(w, id) && (name == "GLAInfantryHijacker" || name == "GLAInfantryRebel")
+                    })
+                    .collect();
+                let unmanned = unmanned_near(w, [1750.0, 2300.0], 600.0);
+                m.extend(crew(w, &crews, &unmanned));
+                let far: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        !gla04_within(w, id, GLA04_TOWN, 120.0)
+                            && !crews.iter().take(unmanned.len()).any(|&c| c == id)
+                    })
+                    .collect();
+                m.extend(gla04_follow(w, &far, &[GLA04_TOWN]));
+                m
+            },
+        },
+        Step {
+            name: "storm the checkpoint's Patriot and bunker",
+            repeat: Some(20),
+            ready: |w| {
+                ran(w, "If In Vicinity Team C")
+                    && unmanned_near(w, [1750.0, 2300.0], 600.0).is_empty()
+                    && gla04_force(w)
+                        .iter()
+                        .all(|&id| gla04_within(w, id, GLA04_TOWN, 250.0))
+            },
+            orders: |w| {
+                let (patriot, bunker) = gla04_checkpoint(w);
+                // Three tractors' toxin streams kill the bunker's garrison
+                // (GarrisonHitKill), the rest waiting in the town for the bunkers on the
+                // trucks' road; then the tractors fall back out of the Patriot's reach
+                // (225; their poison barely scratches it) and the infantry takes it.
+                let mut m = gla04_strike(w, true, patriot);
+                let core = w.core();
+                let (mut tractors, infantry): (Vec<u32>, Vec<u32>) =
+                    gla04_force(w).into_iter().partition(|&id| {
+                        core.templates()[core.object(id).unwrap().template].is_kind_of("VEHICLE")
+                    });
+                if let Some(bunker) = bunker {
+                    tractors.sort_by_key(|&id| -(core.object(id).unwrap().actor.health as i32));
+                    let strike: Vec<u32> = tractors
+                        .into_iter()
+                        .take(3)
+                        .filter(|&id| idle(w, id))
+                        .collect();
+                    if !strike.is_empty() {
+                        m.push(select(&strike));
+                        m.push(message(
+                            json!({"type": "do_attack_object", "target": bunker}),
+                        ));
+                    }
+                    return m;
+                }
+                let near = |id: &u32| idle(w, *id) && gla04_within(w, *id, [1398.0, 3311.0], 300.0);
+                let back: Vec<u32> = tractors.into_iter().filter(near).collect();
+                if !back.is_empty() {
+                    m.push(select(&back));
+                    m.push(message(json!({"type": "do_move_to", "position": [GLA04_TOWN[0], GLA04_TOWN[1], 0.0]})));
+                }
+                let infantry: Vec<u32> = infantry.into_iter().filter(|&id| idle(w, id)).collect();
+                if let Some(patriot) = patriot
+                    && !infantry.is_empty()
+                {
+                    m.push(select(&infantry));
+                    m.push(message(
+                        json!({"type": "do_attack_object", "target": patriot}),
+                    ));
+                }
+                m
+            },
+        },
+        Step {
+            name: "cut America's power",
+            repeat: Some(60),
+            ready: |w| gla04_checkpoint(w) == (None, None),
+            orders: |w| {
+                let force = gla04_force(w);
+                let (there, on_way): (Vec<u32>, Vec<u32>) = force.into_iter().partition(|&id| {
+                    let p = w.core().object(id).unwrap().position;
+                    p[0] > 2440.0 && p[1] > 2200.0 && p[1] < 2700.0
+                });
+                let mut m = gla04_follow(w, &on_way, &GLA04_SOUTH_LANE);
+                let plant = gla04_weakest_plant(w);
+                if let Some(plant) = plant {
+                    let idle_there: Vec<u32> =
+                        there.into_iter().filter(|&id| idle(w, id)).collect();
+                    if !idle_there.is_empty() {
+                        m.push(select(&idle_there));
+                        m.push(message(
+                            json!({"type": "do_attack_object", "target": plant}),
+                        ));
+                    }
+                }
+                m
+            },
+        },
+        Step {
+            name: "clear the bunkers on the toxin trucks' road west",
+            repeat: Some(60),
+            ready: gla04_power_down,
+            orders: |w| {
+                let (west, on_way): (Vec<u32>, Vec<u32>) = gla04_force(w)
+                    .into_iter()
+                    .partition(|&id| gla04_within(w, id, GLA04_ROAD_WEST, 250.0));
+                let mut m = gla04_follow(w, &on_way, &GLA04_WEST_LANE);
+                let tractors: Vec<u32> = gla04_kind(w, false)
+                    .into_iter()
+                    .filter(|&id| west.contains(&id) && idle(w, id))
+                    .collect();
+                if let Some(target) =
+                    gla04_guard(w, &[[1865.0, 3919.0], [2192.0, 3765.0]], [1680.0, 3700.0])
+                    && !tractors.is_empty()
+                {
+                    m.push(select(&tractors));
+                    m.push(message(
+                        json!({"type": "do_attack_object", "target": target}),
+                    ));
+                }
+                m
+            },
+        },
+        Step {
+            name: "capture the toxin facility",
+            repeat: Some(90),
+            ready: |w| {
+                gla04_guard(w, &[[1865.0, 3919.0], [2192.0, 3765.0]], [1680.0, 3700.0]).is_none()
+            },
+            orders: |w| {
+                // The tractors stop spraying the emptied bunker: their toxin hurts the
+                // force walking past as well.
+                let busy: Vec<u32> = gla04_kind(w, false)
+                    .into_iter()
+                    .filter(|&id| !idle(w, id))
+                    .collect();
+                let mut m = gla04_follow(w, &gla04_force(w), &GLA04_FACILITY_LANE);
+                // The Rebels crew the Quad Cannons whose drivers the setup Kells sniped
+                // ("Spawn Kell Quad") by the facility.
+                let core = w.core();
+                let rebels: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        core.templates()[core.object(id).unwrap().template].name
+                            == "GLAInfantryRebel"
+                    })
+                    .collect();
+                m.extend(crew(w, &rebels, &unmanned_near(w, GLA04_QUADS, 200.0)));
+                if !busy.is_empty() {
+                    m.push(select(&busy));
+                    m.push(message(json!({"type": "do_move_to", "position": [GLA04_ROAD_WEST[0], GLA04_ROAD_WEST[1], 0.0]})));
+                }
+                m
+            },
+        },
+        Step {
+            name: "guard the toxin trucks",
+            repeat: Some(150),
+            ready: |w| flag(w, "Transporting Toxins"),
+            orders: |w| {
+                // The tractors empty the bunker that overlooks the trucks' docks.
+                let tractors: Vec<u32> = gla04_kind(w, false)
+                    .into_iter()
+                    .filter(|&id| idle(w, id))
+                    .collect();
+                let mut m = match gla04_guard(w, &[[2753.0, 3564.0]], [2700.0, 3800.0]) {
+                    Some(target) if !tractors.is_empty() => {
+                        vec![
+                            select(&tractors),
+                            message(json!({"type": "do_attack_object", "target": target})),
+                        ]
+                    }
+                    _ => vec![],
+                };
+                // The hijackers steal the attack waves' tanks and Humvees.
+                let core = w.core();
+                let hijackers: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        idle(w, id)
+                            && core.templates()[core.object(id).unwrap().template].name
+                                == "GLAInfantryHijacker"
+                    })
+                    .collect();
+                let raiders: Vec<u32> = core
+                    .objects()
+                    .filter(|o| {
+                        let t = &core.templates()[o.template];
+                        o.actor.player == 1001
+                            && o.actor.health > 0.0
+                            && t.is_kind_of("VEHICLE")
+                            && !t.is_kind_of("AIRCRAFT")
+                            && hypot(
+                                o.position[0] - GLA04_DOCKS[0],
+                                o.position[1] - GLA04_DOCKS[1],
+                            ) < 300.0
+                    })
+                    .map(|o| o.actor.id)
+                    .collect();
+                m.extend(crew(w, &hijackers, &raiders));
+                // The rest garrisons the emptied bunkers on the trucks' road (Tunnel
+                // Defenders first, for the helicopters); the others hold the docks.
+                let mut infantry: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        idle(w, id)
+                            && !hijackers.contains(&id)
+                            && core.templates()[core.object(id).unwrap().template]
+                                .is_kind_of("INFANTRY")
+                    })
+                    .collect();
+                infantry.sort_by_key(|&id| {
+                    core.templates()[core.object(id).unwrap().template].name
+                        != "GLAInfantryTunnelDefender"
+                });
+                for at in [[2192.0, 3765.0], [1865.0, 3919.0]] {
+                    let Some(bunker) = core.objects().find(|o| {
+                        o.actor.health > 0.0
+                            && core.templates()[o.template].name == "CivilianBunker01"
+                            && hypot(o.position[0] - at[0], o.position[1] - at[1]) < 30.0
+                    }) else {
+                        continue;
+                    };
+                    if bunker.actor.player == 1001 {
+                        continue;
+                    }
+                    let room = 10usize.saturating_sub(core.riders(bunker.actor.id).len());
+                    let enter: Vec<u32> = infantry.drain(..room.min(infantry.len())).collect();
+                    if !enter.is_empty() {
+                        m.push(select(&enter));
+                        m.push(message(json!({"type": "enter", "target": bunker.actor.id})));
+                    }
+                }
+                let away: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        idle(w, id)
+                            && !gla04_within(w, id, GLA04_DOCKS, 150.0)
+                            && !hijackers.contains(&id)
+                            && !infantry.is_empty()
+                            && infantry.contains(&id)
+                    })
+                    .collect();
+                if !away.is_empty() {
+                    m.push(select(&away));
+                    m.push(message(json!({"type": "do_attack_move_to", "position": [GLA04_DOCKS[0], GLA04_DOCKS[1], 0.0]})));
+                }
+                // The Quad Cannons hold the docks against the attack waves.
+                let quads: Vec<u32> = gla04_force(w)
+                    .into_iter()
+                    .filter(|&id| {
+                        idle(w, id)
+                            && !gla04_within(w, id, GLA04_DOCKS, 150.0)
+                            && core.templates()[core.object(id).unwrap().template].name
+                                == "GLAVehicleQuadCannon"
+                    })
+                    .collect();
+                if !quads.is_empty() {
+                    m.push(select(&quads));
+                    m.push(message(json!({"type": "do_attack_move_to", "position": [GLA04_DOCKS[0], GLA04_DOCKS[1], 0.0]})));
+                }
+                // Idle trucks are sent back to the facility: the supply center is beyond
+                // their SupplyWarehouseScanDistance, but a player's dock order sticks
+                // (SupplyTruckAIUpdate m_preferredDock).
+                let trucks: Vec<u32> = core
+                    .objects()
+                    .filter(|o| {
+                        o.actor.player == human(w)
+                            && core.templates()[o.template].name == "ToxicSupplyTruck"
+                    })
+                    .map(|o| o.actor.id)
+                    .filter(|&id| idle(w, id))
+                    .collect();
+                if let Some(facility) = named(w, "Toxin_Facilty")
+                    && !trucks.is_empty()
+                {
+                    m.push(select(&trucks));
+                    m.push(message(json!({"type": "dock", "target": facility})));
+                }
+                m
+            },
+        },
     ];
-    let log = walk(&mut w, &steps, |w| flag(w, "Reservoir_Drained"), 60_000);
+    // The trucks deliver until the endless attack waves (Attack_GLA_Vehicles,
+    // Continue Attacks) wear them down.
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            let e = w.core().script_engine().unwrap();
+            e.counters
+                .iter()
+                .any(|c| c.name == "Toxins_Gathered" && c.value <= 12)
+        },
+        60_000,
+    );
     eprintln!("{log:?}");
     let e = w.core().script_engine().unwrap();
     assert!(e.ending.window.is_none(), "{:?}", e.ending);
