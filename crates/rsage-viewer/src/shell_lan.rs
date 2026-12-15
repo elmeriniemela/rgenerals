@@ -8,6 +8,12 @@ use rsage_scenario::lan::{self, ChatType, Choice, Event, Lan, Limits, Text};
 pub(super) const LAN_LOBBY: &str = "LanLobbyMenu.wnd:";
 pub(super) const LAN_GAME: &str = "LanGameOptionsMenu.wnd:";
 pub(super) const LAN_SELECT: &str = "LanMapSelectMenu.wnd:";
+pub(super) const DIRECT: &str = "NetworkDirectConnect.wnd:";
+/// GameInfoWindow.wnd, over the lobby's StaticTextGameInfo.
+pub(super) const GAME_INFO: &str = "GameInfoWindow.wnd:";
+/// EditPlayerName's MAXLEN and the remote address box's typing limit.
+const DIRECT_NAME_LENGTH: usize = 12;
+const REMOTE_LENGTH: usize = 32;
 /// LANPreferences (`Network.ini`) with Options.ini's `IPAddress`.
 const LAN_PREFS: &str = "lan-options.json";
 /// The scenario a LAN game's start writes.
@@ -53,6 +59,9 @@ pub struct Prefs {
     pub map: String,
     pub cash: u32,
     pub superweapons: bool,
+    /// LANPreferences' RemoteIP0.. (NumRemoteIPs): the direct-connect addresses,
+    /// latest first.
+    pub remote_ips: Vec<String>,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -64,6 +73,7 @@ impl Default for Prefs {
             map: String::new(),
             cash: 0,
             superweapons: false,
+            remote_ips: vec![],
         }
     }
 }
@@ -89,6 +99,14 @@ pub(super) struct Session {
     pushed: bool,
     /// The skirmish lobby's choices, restored when the LAN screens close.
     skirmish: ([LobbySlot; MAX_SLOTS], String, u32, bool),
+    /// NetworkDirectConnect's EditPlayerName and ComboboxRemoteIP text, the list
+    /// entry it was picked from, and whether the address box has the focus.
+    direct_name: String,
+    remote: String,
+    remote_selected: Option<usize>,
+    remote_focus: bool,
+    /// The game was entered from NetworkDirectConnect, which its leave pops back to.
+    direct: bool,
 }
 
 impl Shell {
@@ -141,30 +159,7 @@ impl Shell {
             prefs.name.clone()
         };
         let default_name: String = default_name.chars().take(lan::PLAYER_NAME_LENGTH).collect();
-        let mut l = Lan::new(&default_name, u32::from(ip), limits);
-        l.maps = self
-            .maps
-            .iter()
-            .filter(|m| m.multiplayer)
-            .map(|m| (m.path().to_lowercase(), m.players))
-            .collect();
-        l.prefs = lan::Preferences {
-            template: prefs.template,
-            color: prefs.color,
-            map: if prefs.map.is_empty() {
-                self.map_info().map(|m| m.path()).unwrap_or_default()
-            } else {
-                prefs.map.clone()
-            },
-            starting_cash: if prefs.cash == 0 {
-                self.money
-            } else {
-                prefs.cash
-            },
-            superweapon_restricted: prefs.superweapons,
-        };
-        l.countdown = START_COUNTDOWN;
-        l.default_cash = self.money;
+        let mut l = self.build_lan(&prefs, &default_name, ip, limits);
         let mut lobby_chat = vec![];
         let socket = match lan::Socket::bind(ip, lan::LOBBY_PORT) {
             Ok(socket) => Some(socket),
@@ -198,8 +193,41 @@ impl Shell {
             chatting: true,
             pushed: false,
             skirmish,
+            direct_name: String::new(),
+            remote: String::new(),
+            remote_selected: None,
+            remote_focus: false,
+            direct: false,
         }));
         self.show_lan_lobby();
+    }
+    /// A new TheLAN at `ip` with the preferences and the multiplayer maps.
+    fn build_lan(&self, prefs: &Prefs, name: &str, ip: std::net::Ipv4Addr, limits: Limits) -> Lan {
+        let mut l = Lan::new(name, u32::from(ip), limits);
+        l.maps = self
+            .maps
+            .iter()
+            .filter(|m| m.multiplayer)
+            .map(|m| (m.path().to_lowercase(), m.players))
+            .collect();
+        l.prefs = lan::Preferences {
+            template: prefs.template,
+            color: prefs.color,
+            map: if prefs.map.is_empty() {
+                self.map_info().map(|m| m.path()).unwrap_or_default()
+            } else {
+                prefs.map.clone()
+            },
+            starting_cash: if prefs.cash == 0 {
+                self.money
+            } else {
+                prefs.cash
+            },
+            superweapon_restricted: prefs.superweapons,
+        };
+        l.countdown = START_COUNTDOWN;
+        l.default_cash = self.money;
+        l
     }
     fn show_lan_lobby(&mut self) {
         self.screen = Screen::LanLobby;
@@ -259,7 +287,13 @@ impl Shell {
                     s.selected = s.selected.filter(|&r| r < games);
                 }
             }
-            Event::EnterGame => self.show_lan_game(),
+            Event::EnterGame => {
+                let direct = self.screen == Screen::DirectConnect;
+                self.show_lan_game();
+                if let Some(s) = &mut self.lan {
+                    s.direct = direct;
+                }
+            }
             Event::CreateFailed(ret) => {
                 let text = bar_label(&self.bar, ret.label()).to_owned();
                 self.lan_chat(text, WHITE);
@@ -408,7 +442,11 @@ impl Shell {
             }
             s.lan.reset();
         }
-        self.show_lan_lobby();
+        if self.lan.as_ref().is_some_and(|s| s.direct) {
+            self.enter_direct_connect();
+        } else {
+            self.show_lan_lobby();
+        }
     }
     /// After a LAN game: the lobby again, its init resetting TheLAN.
     pub(super) fn lan_return_to_lobby(&mut self) {
@@ -448,11 +486,8 @@ impl Shell {
 
     /// The lobby windows' text and state.
     pub(super) fn lan_lobby_look(&self, short: &str, look: &mut Look) {
-        match short {
-            // NetworkDirectConnect.wnd is not ported.
-            "ButtonDirectConnect" => look.disabled = true,
-            "StaticTextGameInfo" => look.text = Some(String::new()),
-            _ => {}
+        if short == "StaticTextGameInfo" {
+            look.text = Some(String::new());
         }
     }
     fn lobby_rows(&self, short: &str) -> Option<(Vec<saveload::Row>, Option<usize>, &Scroll)> {
@@ -515,12 +550,15 @@ impl Shell {
         at: [f32; 4],
         state: usize,
     ) -> bool {
-        if prefix != LAN_LOBBY && prefix != LAN_GAME {
-            return false;
-        }
         let Some(s) = &self.lan else {
             return false;
         };
+        if prefix == DIRECT {
+            return self.direct_gadget(c, skin, short, w, at, state);
+        }
+        if prefix != LAN_LOBBY && prefix != LAN_GAME {
+            return false;
+        }
         if let Some((rows, selected, scroll)) = self.lobby_rows(short) {
             saveload::draw_list(c, skin, w, &rows, selected, scroll, false);
             return true;
@@ -569,6 +607,13 @@ impl Shell {
             "ButtonJoin" => {
                 self.sound("GUIClick");
                 self.lan_join();
+            }
+            "ButtonDirectConnect" => {
+                self.sound("GUIClick");
+                if let Some(s) = &mut self.lan {
+                    s.lan.request_lobby_leave();
+                }
+                self.enter_direct_connect();
             }
             "ButtonEmote" => {
                 self.sound("GUIClick");
@@ -650,6 +695,10 @@ impl Shell {
         backspace: bool,
         text: Option<&str>,
     ) -> bool {
+        if self.screen == Screen::DirectConnect {
+            self.direct_key(escape, enter, backspace, text);
+            return true;
+        }
         if !matches!(self.screen, Screen::LanLobby | Screen::Lobby) || self.select {
             return false;
         }
@@ -798,6 +847,14 @@ impl Shell {
         let Some(s) = &mut self.lan else {
             return;
         };
+        if short == "ComboboxRemoteIP" {
+            // GCM_SELECTED: the entry's text in the edit box.
+            if let Some(entry) = s.prefs.remote_ips.get(data as usize) {
+                s.remote = entry.clone();
+                s.remote_selected = Some(data as usize);
+            }
+            return;
+        }
         if short == "ComboBoxStartingCash" {
             s.lan.set_game_options(None, Some(data as u32), None);
         } else if let Some(i) = digit("ComboBoxPlayerTemplate") {
@@ -901,6 +958,352 @@ impl Shell {
     }
 }
 
+impl Shell {
+    // NetworkDirectConnect --------------------------------------------------
+
+    /// NetworkDirectConnectInit: a new TheLAN that left the lobby, the preferred name
+    /// (else GUI:Player) and the remote address list with its first entry.
+    pub(super) fn enter_direct_connect(&mut self) {
+        let limits = Limits {
+            colors: self.colors.len() as i32,
+            templates: self.factions.len() as i32,
+        };
+        let player = bar_label(&self.bar, "GUI:Player").to_owned();
+        let Some(s) = &self.lan else {
+            return;
+        };
+        let ip = std::net::Ipv4Addr::from(s.lan.local_ip);
+        let mut prefs = s.prefs.clone();
+        prefs.name = s.lan.name.clone();
+        let mut l = self.build_lan(&prefs, &s.default_name, ip, limits);
+        l.request_lobby_leave();
+        let name = if s.prefs.name.is_empty() {
+            player
+        } else {
+            s.prefs.name.clone()
+        };
+        let Some(s) = &mut self.lan else {
+            return;
+        };
+        s.lan = l;
+        s.direct_name = name;
+        s.remote = s.prefs.remote_ips.first().cloned().unwrap_or_default();
+        s.remote_selected = (!s.prefs.remote_ips.is_empty()).then_some(0);
+        s.remote_focus = false;
+        s.pushed = false;
+        self.screen = Screen::DirectConnect;
+        self.w = Windows::default();
+        self.select = false;
+        self.dropped = None;
+        self.typing = false;
+        self.lobby_entered = Some(2);
+    }
+    /// The name typed, saved and set, at most 12 characters (the buttons'
+    /// RequestSetName).
+    fn direct_set_name(&mut self) {
+        let Some(s) = &mut self.lan else {
+            return;
+        };
+        s.prefs.name = s.direct_name.clone();
+        write_json(&self.dir, LAN_PREFS, &s.prefs);
+        let name: String = s
+            .direct_name
+            .chars()
+            .take(lan::PLAYER_NAME_LENGTH)
+            .collect();
+        s.lan.request_set_name(&name);
+    }
+    /// UpdateRemoteIPList: a typed or picked address (`a.b.c.d`, optionally with
+    /// `:port` or a `(comment)`) goes first; the picked entry leaves its old place,
+    /// and a typed one drops entries with the same address.
+    fn update_remote_ips(s: &mut Session) {
+        let address = |entry: &str| -> Option<[u32; 4]> {
+            let ip = entry.split(':').next()?.split('(').next()?.trim();
+            let parts: Vec<u32> = ip
+                .split('.')
+                .filter_map(|p| p.trim().parse().ok())
+                .collect();
+            <[u32; 4]>::try_from(parts).ok()
+        };
+        let Some(new) = address(&s.remote) else {
+            return;
+        };
+        let mut list = vec![s.remote.clone()];
+        for (i, entry) in s.prefs.remote_ips.iter().enumerate() {
+            match s.remote_selected {
+                Some(selected) if i == selected => {}
+                None if address(entry) == Some(new) => {}
+                _ => list.push(entry.clone()),
+            }
+        }
+        s.prefs.remote_ips = list;
+        s.remote_selected = Some(0);
+    }
+    /// The remote address as JoinDirectConnectGame reads it: up to `(`, then four
+    /// numbers.
+    fn remote_address(text: &str) -> u32 {
+        let ip = text.split('(').next().unwrap_or_default();
+        let parts: Vec<u32> = ip
+            .split('.')
+            .map(|p| {
+                let digits: String = p.trim().chars().take_while(char::is_ascii_digit).collect();
+                digits.parse().unwrap_or(0)
+            })
+            .collect();
+        if parts.len() < 4 {
+            return 0;
+        }
+        (parts[0] << 24) + (parts[1] << 16) + (parts[2] << 8) + parts[3]
+    }
+    pub(super) fn direct_click(&mut self, short: &str) {
+        if self.lan.as_ref().is_none_or(|s| s.pushed) {
+            return;
+        }
+        self.typing = short == "EditPlayerName";
+        if let Some(s) = &mut self.lan {
+            s.remote_focus = short == "ComboboxRemoteIP";
+        }
+        match short {
+            "ButtonBack" => {
+                self.sound("GUIClick");
+                self.direct_back();
+            }
+            "ButtonHost" => {
+                // HostDirectConnectGame: the game is named after the local address.
+                self.sound("GUIClick");
+                self.direct_set_name();
+                if let Some(s) = &mut self.lan {
+                    let name = std::net::Ipv4Addr::from(s.lan.local_ip).to_string();
+                    s.lan.request_game_create(&name, true);
+                }
+            }
+            "ButtonJoin" => {
+                // JoinDirectConnectGame.
+                self.sound("GUIClick");
+                self.direct_set_name();
+                if let Some(s) = &mut self.lan {
+                    let ip = Self::remote_address(&s.remote);
+                    Self::update_remote_ips(s);
+                    write_json(&self.dir, LAN_PREFS, &s.prefs);
+                    s.lan.request_game_join_direct_connect(ip);
+                }
+            }
+            "ComboboxRemoteIP" => {
+                self.sound("GUIClick");
+                let Some(w) = bar_window(&self.bar, &format!("{DIRECT}{short}")).cloned() else {
+                    return;
+                };
+                let entries = self.lan.as_ref().map_or(0, |s| s.prefs.remote_ips.len());
+                if entries > 0 {
+                    let selected = self.lan.as_ref().and_then(|s| s.remote_selected);
+                    let mut scroll = Scroll::default();
+                    scroll.show(
+                        &combo_geometry(&self.bar, &w, entries),
+                        selected.unwrap_or(0),
+                    );
+                    self.dropped = Some(Dropped {
+                        window: w.name.clone(),
+                        scroll,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    /// NetworkDirectConnect's Back (and Escape): the name is saved and set, and the
+    /// shell pops to the LAN lobby, whose init resets TheLAN.
+    pub(super) fn direct_back(&mut self) {
+        self.direct_set_name();
+        if let Some(s) = &mut self.lan {
+            s.pushed = true;
+            s.direct = false;
+            s.lan.name = s
+                .direct_name
+                .chars()
+                .take(lan::PLAYER_NAME_LENGTH)
+                .collect();
+        }
+        self.lan_return_to_lobby();
+    }
+    /// The direct-connect typing: the name or the remote address, Escape for Back.
+    fn direct_key(&mut self, escape: bool, enter: bool, backspace: bool, text: Option<&str>) {
+        if escape {
+            if self.dropped.take().is_none() && self.lan.as_ref().is_some_and(|s| !s.pushed) {
+                self.direct_back();
+            }
+            return;
+        }
+        let typing = self.typing;
+        let Some(s) = &mut self.lan else {
+            return;
+        };
+        let (entry, max) = if typing {
+            (&mut s.direct_name, DIRECT_NAME_LENGTH)
+        } else if s.remote_focus {
+            s.remote_selected = None;
+            (&mut s.remote, REMOTE_LENGTH)
+        } else {
+            return;
+        };
+        if enter {
+            return;
+        }
+        if backspace {
+            entry.pop();
+        } else if let Some(text) = text {
+            for ch in text.chars().filter(|c| !c.is_control()) {
+                if entry.chars().count() < max {
+                    entry.push(ch);
+                }
+            }
+        }
+    }
+    pub(super) fn direct_look(&self, short: &str, look: &mut Look) {
+        if short == "StaticLocalIP"
+            && let Some(s) = &self.lan
+        {
+            look.text = Some(std::net::Ipv4Addr::from(s.lan.local_ip).to_string());
+        }
+    }
+    /// The remote address list's entries (PopulateRemoteIPComboBox, white) and the
+    /// picked one.
+    pub(super) fn remote_combo(&self) -> Option<(Entries, i32)> {
+        let s = self.lan.as_ref()?;
+        let entries = s
+            .prefs
+            .remote_ips
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.clone(), WHITE, i as i32))
+            .collect();
+        Some((entries, s.remote_selected.map_or(-1, |i| i as i32)))
+    }
+    fn direct_gadget(
+        &self,
+        c: &mut Canvas,
+        skin: &Skin,
+        short: &str,
+        w: &Window,
+        at: [f32; 4],
+        state: usize,
+    ) -> bool {
+        let Some(s) = &self.lan else {
+            return false;
+        };
+        let blink = (self.frame / 15).is_multiple_of(2);
+        let caret = |text: &str, focus: bool| {
+            if focus && blink {
+                format!("{text}_")
+            } else {
+                text.to_owned()
+            }
+        };
+        match short {
+            "EditPlayerName" => {
+                text_entry(
+                    c,
+                    skin,
+                    w,
+                    at,
+                    state,
+                    &caret(&s.direct_name, self.typing),
+                    None,
+                );
+                true
+            }
+            "ComboboxRemoteIP" => {
+                let entry = (caret(&s.remote, s.remote_focus), WHITE, 0);
+                let open = self.dropped.as_ref().is_some_and(|d| d.window == w.name);
+                combo_closed(c, skin, w, at, state, Some(&entry), open);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // GameInfoWindow ---------------------------------------------------------
+
+    /// RefreshGameInfoWindow over StaticTextGameInfo for the selected game: the
+    /// host's name, the map's name and each occupied slot in its color with its side
+    /// icon (GameinfoRANDOM, GameinfoOBSRVR); hidden without a selection.
+    pub(super) fn lan_game_info(&self, c: &mut Canvas, skin: &Skin) {
+        let Some(game) = self
+            .lan
+            .as_ref()
+            .and_then(|s| s.selected.and_then(|r| s.lan.games.get(r)))
+        else {
+            return;
+        };
+        let (Some(target), Some(parent)) = (
+            bar_window(&self.bar, &format!("{LAN_LOBBY}StaticTextGameInfo")),
+            bar_window(&self.bar, &format!("{GAME_INFO}ParentGameInfo")),
+        ) else {
+            return;
+        };
+        let (to, from) = (rect(target), rect(parent));
+        // winSetPosition and winSetSize of the parent; the children move with it.
+        let offset = [to[0] - from[0], to[1] - from[1]];
+        let map = self
+            .maps
+            .iter()
+            .find(|m| m.path().eq_ignore_ascii_case(&game.map))
+            .map(|m| m.display.clone())
+            .unwrap_or_else(|| game.map.rsplit('\\').next().unwrap_or_default().to_owned());
+        let mut rows: Vec<saveload::Row> = vec![];
+        let mut icons: Vec<Option<String>> = vec![];
+        for slot in game.slots.iter().filter(|s| s.occupied()) {
+            let color = usize::try_from(slot.color)
+                .ok()
+                .and_then(|c| self.colors.get(c))
+                .map_or(WHITE, |c| {
+                    let [r, g, b] = c.rgb.map(|v| v.clamp(0, 255) as u8);
+                    [r, g, b, 255]
+                });
+            let name = match slot.state {
+                lan::SlotState::EasyAi => bar_label(&self.bar, "GUI:EasyAI").to_owned(),
+                lan::SlotState::MediumAi => bar_label(&self.bar, "GUI:MediumAI").to_owned(),
+                lan::SlotState::HardAi => bar_label(&self.bar, "GUI:HardAI").to_owned(),
+                _ => slot.name.clone(),
+            };
+            rows.push((vec![String::new(), name], color));
+            icons.push(Some(match usize::try_from(slot.template) {
+                _ if slot.template == lan::OBSERVER => "GameinfoOBSRVR".into(),
+                Ok(t) if t < self.factions.len() => self.factions[t].side_icon.clone(),
+                _ => "GameinfoRANDOM".into(),
+            }));
+        }
+        let saved = c.offset;
+        c.offset = [saved[0] + offset[0], saved[1] + offset[1]];
+        scene::draw_layout_with(
+            c,
+            &self.bar,
+            GAME_INFO,
+            |w| w.has("HIDDEN"),
+            |c, short, w| {
+                let mut look = Look::default();
+                match short {
+                    "ParentGameInfo" => {
+                        look.rect = Some([from[0], from[1], to[2], to[3]]);
+                    }
+                    "StaticTextGameName" => look.text = Some(game.slots[0].name.clone()),
+                    "StaticTextMapName" => look.text = Some(map.clone()),
+                    "ListBoxPlayers" => {
+                        let icon = |n: usize| icons[n].as_deref().and_then(|i| skin.art(i));
+                        saveload::draw_list_icons(c, skin, w, &rows, &icon, [22.0, 25.0]);
+                        return Some(());
+                    }
+                    _ => {}
+                }
+                if !w.has("SEE_THRU") {
+                    scene::draw_window(c, skin, w, &look);
+                }
+                Some(())
+            },
+        );
+        c.offset = saved;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -936,20 +1339,12 @@ mod tests {
         shell.release();
     }
 
-    /// Local integration (LanLobbyMenu, LanGameOptionsMenu, LANAPI): two shells open
-    /// the Network button's LAN lobby; Alice hosts and Bob joins from the game list,
-    /// picks a faction and accepts; Alice's Start counts down to both loading the same
-    /// game, each with its own seat in TheNetwork.
-    #[test]
-    fn installed_lan_shells_host_join_and_start() {
-        let Some(profile) = rsage_assets::profile::local() else {
-            return;
-        };
-        let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+    /// Two shells named after their LAN addresses, in the LAN lobby, carrying the
+    /// datagrams themselves.
+    fn lobby_pair(vfs: &VirtualFileSystem, test: &str, ips: [&str; 2]) -> [Shell; 2] {
         let shell = |name: &str, ip: &str| {
             let dir = PathBuf::from(format!(
-                "{}/../../target/shell-lan-test-{name}",
+                "{}/../../target/shell-lan-{test}-{name}",
                 env!("CARGO_MANIFEST_DIR")
             ));
             let _ = std::fs::remove_dir_all(&dir);
@@ -961,7 +1356,7 @@ mod tests {
             write_json(&dir, LAN_PREFS, &prefs);
             Shell::load(vfs, dir).unwrap()
         };
-        let mut shells = [shell("Alice", "127.0.0.7"), shell("Bob", "127.0.0.8")];
+        let mut shells = [shell("Alice", ips[0]), shell("Bob", ips[1])];
         run(&mut shells, 1);
         for shell in &mut shells {
             shell.key(false, false, false, Some("x"));
@@ -977,10 +1372,75 @@ mod tests {
         run(&mut shells, 3);
         for shell in &mut shells {
             assert_eq!(shell.screen, Screen::LanLobby);
-            // The test carries the datagrams itself.
             shell.lan.as_mut().unwrap().socket = None;
         }
         run(&mut shells, 1);
+        shells
+    }
+
+    /// Local integration (GameInfoWindow, NetworkDirectConnect, LANAPI): Bob's
+    /// selected game shows its game info window. Then both open Direct Connect; Alice
+    /// hosts, Bob types her address and joins without the lobby's game list, the
+    /// address heads his remote list, and his leave returns to Direct Connect.
+    #[test]
+    fn installed_lan_shells_direct_connect() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let mut shells = lobby_pair(vfs, "direct", ["127.0.0.3", "127.0.0.4"]);
+        click(&mut shells[0], &format!("{LAN_LOBBY}ButtonHost"));
+        run(&mut shells, 2);
+        shells[1].lan.as_mut().unwrap().selected = Some(0);
+        let mut canvas = Canvas::default();
+        let skin = shells[1].skin([0.0; 2]);
+        shells[1].lan_game_info(&mut canvas, &skin);
+        assert!(!canvas.vertices.is_empty(), "the game info window draws");
+        click(&mut shells[0], &format!("{LAN_GAME}ButtonBack"));
+        run(&mut shells, 2);
+        assert_eq!(shells[0].screen, Screen::LanLobby);
+        for shell in &mut shells {
+            click(shell, &format!("{LAN_LOBBY}ButtonDirectConnect"));
+        }
+        run(&mut shells, 2);
+        for (shell, name) in shells.iter().zip(["Alice", "Bob"]) {
+            assert_eq!(shell.screen, Screen::DirectConnect);
+            assert_eq!(shell.lan.as_ref().unwrap().direct_name, name);
+        }
+        click(&mut shells[0], &format!("{DIRECT}ButtonHost"));
+        run(&mut shells, 1);
+        assert_eq!(shells[0].screen, Screen::Lobby);
+        assert!(shells[0].lan_game().unwrap().direct_connect);
+        click(&mut shells[1], &format!("{DIRECT}ComboboxRemoteIP"));
+        shells[1].key(false, false, false, Some("127.0.0.3"));
+        click(&mut shells[1], &format!("{DIRECT}ButtonJoin"));
+        run(&mut shells, 2);
+        assert_eq!(shells[1].screen, Screen::Lobby);
+        assert_eq!(shells[1].local_slot(), 1);
+        assert_eq!(shells[0].lan_player_name(1).as_deref(), Some("Bob"));
+        assert_eq!(
+            shells[1].lan.as_ref().unwrap().prefs.remote_ips,
+            ["127.0.0.3"]
+        );
+        click(&mut shells[1], &format!("{LAN_GAME}ButtonBack"));
+        run(&mut shells, 2);
+        assert_eq!(shells[1].screen, Screen::DirectConnect);
+        assert_eq!(shells[1].lan.as_ref().unwrap().remote, "127.0.0.3");
+    }
+
+    /// Local integration (LanLobbyMenu, LanGameOptionsMenu, LANAPI): two shells open
+    /// the Network button's LAN lobby; Alice hosts and Bob joins from the game list,
+    /// picks a faction and accepts; Alice's Start counts down to both loading the same
+    /// game, each with its own seat in TheNetwork.
+    #[test]
+    fn installed_lan_shells_host_join_and_start() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let mut shells = lobby_pair(vfs, "test", ["127.0.0.7", "127.0.0.8"]);
         let players: Vec<String> = (shells[1].lan.as_ref().unwrap().lan.players.iter())
             .map(|p| p.name.clone())
             .collect();

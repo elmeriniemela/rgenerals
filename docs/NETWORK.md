@@ -146,9 +146,8 @@ socket; packets go directly to each peer rather than through the packet router.
 
 ## Boundaries
 
-- NetworkDirectConnect and the lobby's game info window (StaticTextGameInfo) are not
-  ported. Chat has no mutes, language filter or slash commands, and the disconnect
-  screen no ping servers or packet-router wait (commented out in the original).
+- Chat has no mutes, language filter or slash commands, and the disconnect screen no
+  ping servers or packet-router wait (commented out in the original).
 - Several viewers on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.

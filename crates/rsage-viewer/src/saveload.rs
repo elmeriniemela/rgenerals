@@ -37,13 +37,49 @@ pub fn draw_list(
     scroll: &Scroll,
     disabled: bool,
 ) {
+    draw_rows(
+        c,
+        skin,
+        w,
+        rows,
+        selected,
+        scroll,
+        disabled,
+        (&|_| None, [0.0; 2]),
+    );
+}
+/// `draw_list` with an image in each row's first cell (GadgetListBoxAddEntryImage
+/// at `size`), whose height sets the row's.
+pub fn draw_list_icons(
+    c: &mut Canvas,
+    skin: &Skin,
+    w: &Window,
+    rows: &[Row],
+    icon: &dyn Fn(usize) -> Option<crate::ui_art::Region>,
+    size: [f32; 2],
+) {
+    let scroll = Scroll::default();
+    draw_rows(c, skin, w, rows, None, &scroll, false, (icon, size));
+}
+#[allow(clippy::too_many_arguments)]
+fn draw_rows(
+    c: &mut Canvas,
+    skin: &Skin,
+    w: &Window,
+    rows: &[Row],
+    selected: Option<usize>,
+    scroll: &Scroll,
+    disabled: bool,
+    (icon, size): (&dyn Fn(usize) -> Option<crate::ui_art::Region>, [f32; 2]),
+) {
     let at = rect(w);
     let data = if disabled { &w.disabled } else { &w.enabled };
     if let Some(d) = data.first() {
         scene::box_and_border(c, at, d.color, d.border);
     }
     let font = bar_font(skin.bar, w);
-    let g = geometry(skin.bar, w, rows.len());
+    let mut g = geometry(skin.bar, w, rows.len());
+    g.line = g.line.max(size[1] + 1.0);
     let line = g.line;
     let scroll = scroll.synced(&g);
     let width = at[2] - crate::listbox::WIDTH - 3.0;
@@ -70,6 +106,9 @@ pub fn draw_list(
             }
         }
         let mut x = at[0] + 2.0;
+        if let Some(r) = icon(n) {
+            c.image([x, y, size[0], size[1]], r.uv, [1.0; 3]);
+        }
         for (i, text) in columns.iter().enumerate() {
             c.text_dropped(x, y, &font, text, [rgba(*color), [0.0, 0.0, 0.0, 1.0]]);
             let percent = widths.get(i).copied().unwrap_or(100) as f32;

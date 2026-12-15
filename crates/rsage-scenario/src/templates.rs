@@ -306,8 +306,8 @@ const LAYOUTS: [&str; 18] = [
 /// menu, the skirmish lobby and map list, the LAN lobby, game options and map list,
 /// the score screen with its replay save popup, the load and replay menus, the
 /// credits, the challenge menu, the load screens, the options menu and both message
-/// boxes.
-pub const SHELL_LAYOUTS: [&str; 20] = [
+/// boxes, with the LAN lobby's game info window and NetworkDirectConnect.
+pub const SHELL_LAYOUTS: [&str; 22] = [
     "window/menus/blankwindow.wnd",
     "window/menus/mainmenu.wnd",
     "window/menus/skirmishgameoptionsmenu.wnd",
@@ -315,6 +315,8 @@ pub const SHELL_LAYOUTS: [&str; 20] = [
     "window/menus/lanlobbymenu.wnd",
     "window/menus/langameoptionsmenu.wnd",
     "window/menus/lanmapselectmenu.wnd",
+    "window/menus/gameinfowindow.wnd",
+    "window/menus/networkdirectconnect.wnd",
     "window/menus/scorescreen.wnd",
     "window/menus/popupreplay.wnd",
     "window/menus/saveload.wnd",

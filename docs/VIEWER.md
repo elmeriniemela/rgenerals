@@ -405,7 +405,13 @@ instead. Evidence: local integration
   `lan::Lan`, [NETWORK](NETWORK.md#lan-lobby)): the lobby lists the players and the
   announced games (the host's name, bracketed and gray once in progress), with chat,
   the player name (Clear restores the default), Host and Join (a game row, or a double
-  click). The game options and map list are the skirmish lobby's windows over the LAN
+  click). A selected row shows GameInfoWindow.wnd over StaticTextGameInfo: the host,
+  the map and each occupied slot in its color with its side icon. Direct Connect opens
+  NetworkDirectConnect.wnd (it leaves the lobby): the player name, the local address
+  and a typed or listed remote address. Host creates a direct-connect game named
+  after the local address; Join asks that address for its game and joins it, putting
+  the address first in `remote_ips`. Leaving such a game returns to Direct Connect,
+  and Back or Escape to the lobby. The game options and map list are the skirmish lobby's windows over the LAN
   game's slots. Each choice goes to the host; the host's slot boxes kick, open, close
   or set AI slots, human slots may pick Observer, and the accept boxes light per
   player. A client's Start is Accept and is greyed out once pressed; the host's Start
@@ -421,9 +427,10 @@ instead. Evidence: local integration
   Quit Game to leave. A desync draws CRCMismatch.wnd while the game ends. The score
   screen returns to the LAN lobby.
   `artifacts/lan-options.json` holds LANPreferences (name, faction, color, the host's
-  map, cash and superweapon limit) and `ip`, the LAN address (Options.ini's
+  map, cash, superweapon limit and the remote addresses) and `ip`, the LAN address (Options.ini's
   IPAddress); empty uses the default route's interface. Evidence: local integration
-  `shell::lan::tests::installed_lan_shells_host_join_and_start` and
+  `shell::lan::tests::installed_lan_shells_host_join_and_start`,
+  `shell::lan::tests::installed_lan_shells_direct_connect` and
   `playback::installed_network::two_lan_playbacks_play_in_lockstep_over_udp`.
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);

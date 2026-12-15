@@ -18,7 +18,7 @@ use crate::scene::{
 use crate::transition::{Handler, Windows};
 use crate::ui_art::{Art, Region};
 pub use lan::NetworkStart;
-use lan::{LAN_GAME, LAN_LOBBY, LAN_SELECT, canonical};
+use lan::{DIRECT, LAN_GAME, LAN_LOBBY, LAN_SELECT, canonical};
 use rsage_assets::vfs::VirtualFileSystem;
 use rsage_assets::wnd::Window;
 use rsage_scenario::lobby::{Color, Faction, MAX_SLOTS};
@@ -562,6 +562,8 @@ enum Screen {
     Lobby,
     /// LanLobbyMenu.wnd.
     LanLobby,
+    /// NetworkDirectConnect.wnd.
+    DirectConnect,
     Score,
     /// SaveLoad.wnd (SLLT_LOAD_ONLY).
     SaveLoad,
@@ -854,6 +856,9 @@ impl Shell {
             "Star-Silver",
             "Star-Gold",
             "RedYell_Star",
+            // GameInfoWindow's random and observer side icons.
+            "GameinfoRANDOM",
+            "GameinfoOBSRVR",
         ];
         extra.extend(HONOR_IMAGES);
         let icons: Vec<String> = factions.iter().map(|f| f.side_icon.clone()).collect();
@@ -1470,6 +1475,7 @@ impl Shell {
                 self.lobby_entered = None;
                 let group = match (self.screen, self.lan.is_some()) {
                     (Screen::LanLobby, _) => "LanLobbyFade",
+                    (Screen::DirectConnect, _) => "NetworkDirectConnectFade",
                     (_, true) => "LanGameOptionsFade",
                     _ => "SkirmishGameOptionsMenuFade",
                 };
@@ -1573,6 +1579,9 @@ impl Shell {
     }
     /// A lobby combo box's entries and its selected item data.
     fn combo(&self, short: &str) -> Option<(Entries, i32)> {
+        if short == "ComboboxRemoteIP" {
+            return self.remote_combo();
+        }
         if short == "ComboBoxStartingCash" {
             return Some((self.money_entries(), self.money as i32));
         }
@@ -3673,7 +3682,7 @@ impl Shell {
                 self.lobby_update();
                 self.lan_update();
             }
-            Screen::LanLobby => {
+            Screen::LanLobby | Screen::DirectConnect => {
                 self.lobby_update();
                 self.lan_update();
             }
@@ -3764,7 +3773,16 @@ impl Shell {
                     menu.draw(&mut c, &skin, self.frame, &hidden);
                 }
             }
-            Screen::LanLobby => self.layout(&mut c, &skin, LAN_LOBBY),
+            Screen::LanLobby => {
+                self.layout(&mut c, &skin, LAN_LOBBY);
+                self.lan_game_info(&mut c, &skin);
+            }
+            Screen::DirectConnect => {
+                self.layout(&mut c, &skin, DIRECT);
+                if let Some(d) = &self.dropped {
+                    self.combo_list(&mut c, &skin, d);
+                }
+            }
             Screen::Replays => self.layout(&mut c, &skin, REPLAYS),
             Screen::Credits => self.layout(&mut c, &skin, CREDITS),
             Screen::Challenge => self.layout(&mut c, &skin, CHALLENGE),
@@ -3839,6 +3857,7 @@ impl Shell {
             Screen::Lobby if self.lan.is_some() => &[LAN_GAME],
             Screen::Lobby => &[LOBBY],
             Screen::LanLobby => &[LAN_LOBBY],
+            Screen::DirectConnect => &[DIRECT],
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
@@ -3951,6 +3970,10 @@ impl Shell {
         let mut look = Look::default();
         if prefix == LAN_LOBBY {
             self.lan_lobby_look(short, &mut look);
+            return Some(look);
+        }
+        if prefix == DIRECT {
+            self.direct_look(short, &mut look);
             return Some(look);
         }
         match canonical(prefix) {
@@ -4657,6 +4680,7 @@ impl Shell {
             Screen::Lobby if self.lan.is_some() => &[LAN_GAME],
             Screen::Lobby => &[LOBBY],
             Screen::LanLobby => &[LAN_LOBBY],
+            Screen::DirectConnect => &[DIRECT],
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
@@ -4932,6 +4956,7 @@ impl Shell {
         }
         match prefix {
             LAN_LOBBY => self.lan_lobby_click(&short),
+            DIRECT => self.direct_click(&short),
             LAN_GAME => self.lobby_click(&short),
             LAN_SELECT => self.select_click(&short),
             MAIN => {
@@ -5236,7 +5261,8 @@ impl Shell {
             Screen::Credits => self.leave_credits(),
             // ChallengeMenuInput's KEY_ESC presses Back.
             Screen::Challenge => self.leave_challenge(),
-            Screen::Main | Screen::SaveLoad | Screen::Loading => {}
+            // NetworkDirectConnect's keys are the LAN's.
+            Screen::Main | Screen::SaveLoad | Screen::Loading | Screen::DirectConnect => {}
         }
     }
 }
