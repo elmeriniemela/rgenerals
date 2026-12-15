@@ -5625,12 +5625,14 @@ const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 18] = [
     ("AirF_AmericaPatriotBattery", None, [1150.0, 500.0], 1000),
 ];
 
-/// `enemy`'s build facility (Player::hasAnyBuildFacility) nearest `from`.
-fn gc_target(w: &World, enemy: u32, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
+/// The `enemies`' build facility (Player::hasAnyBuildFacility) nearest `from`.
+fn gc_target(w: &World, enemies: &[u32], from: [f32; 3]) -> Option<(u32, [f32; 3])> {
     let core = w.core();
     core.objects()
         .filter(|o| {
-            o.actor.player == enemy && o.actor.health > 0.0 && core.is_build_facility(o.template)
+            enemies.contains(&o.actor.player)
+                && o.actor.health > 0.0
+                && core.is_build_facility(o.template)
         })
         .min_by(|a, b| {
             let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
@@ -5649,16 +5651,16 @@ const GC_ANTI_AIR: [&str; 6] = [
     "Avenger",
 ];
 
-/// `enemy`'s build facility with the fewest anti-air objects within 450, nearest the
-/// base among equals.
-fn gc_bomb_target(w: &World, enemy: u32) -> Option<u32> {
+/// The `enemies`' build facility with the fewest anti-air objects within 450,
+/// nearest the base among equals.
+fn gc_bomb_target(w: &World, enemies: &[u32]) -> Option<u32> {
     let core = w.core();
     let d = |a: [f32; 3], b: [f32; 3]| hypot(a[0] - b[0], a[1] - b[1]);
     let anti_air: Vec<[f32; 3]> = core
         .objects()
         .filter(|o| {
             let name = core.templates()[o.template].name.as_str();
-            o.actor.player == enemy
+            enemies.contains(&o.actor.player)
                 && o.actor.health > 0.0
                 && GC_ANTI_AIR.iter().any(|n| name.contains(n))
         })
@@ -5666,7 +5668,9 @@ fn gc_bomb_target(w: &World, enemy: u32) -> Option<u32> {
         .collect();
     core.objects()
         .filter(|o| {
-            o.actor.player == enemy && o.actor.health > 0.0 && core.is_build_facility(o.template)
+            enemies.contains(&o.actor.player)
+                && o.actor.health > 0.0
+                && core.is_build_facility(o.template)
         })
         .min_by_key(|o| {
             let guards = anti_air
@@ -5684,7 +5688,7 @@ fn gc_bomb_target(w: &World, enemy: u32) -> Option<u32> {
 /// factory up to twelve Humvees and Tomahawks with an Avenger for every four, which
 /// guard the base. The Particle Cannon and the idle Auroras strike the enemy build
 /// facility nearest the base.
-fn gc_airf_command(w: &World, enemy: &str) -> Vec<Message> {
+fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     let core = w.core();
     let me = human(w);
     let mut m = build_base(w, &GC_AIRF_PLAN);
@@ -5787,12 +5791,12 @@ fn gc_airf_command(w: &World, enemy: &str) -> Vec<Message> {
             m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
         }
     }
-    let enemy = player_named(w, enemy);
+    let enemy: Vec<u32> = enemies.iter().map(|n| player_named(w, n)).collect();
     m.extend(fire_superweapon(
         w,
         "AirF_AmericaParticleCannonUplink",
         "SuperweaponParticleUplinkCannon",
-        gc_target(w, enemy, GC_AIRF_BASE).map(|t| t.1),
+        gc_target(w, &enemy, GC_AIRF_BASE).map(|t| t.1),
     ));
     // Humvees and Tomahawks are transports (KindOf TRANSPORT), so the army is every
     // ground vehicle but the dozers and supply carriers; it guards the base.
@@ -5822,7 +5826,7 @@ fn gc_airf_command(w: &World, enemy: &str) -> Vec<Message> {
         .into_iter()
         .filter(|&id| idle(w, id))
         .collect();
-    if let Some(target) = gc_bomb_target(w, enemy) {
+    if let Some(target) = gc_bomb_target(w, &enemy) {
         order(
             &mut m,
             &auroras,
@@ -5882,7 +5886,7 @@ fn gc_airf_walkthrough(map: &str, orders: fn(&World) -> Vec<Message>, next: &str
 fn gc_chem_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_ChemGeneral/GC_ChemGeneral.map",
-        |w| gc_airf_command(w, "SkirmishGLA"),
+        |w| gc_airf_command(w, &["SkirmishGLA"]),
         "maps/GC_NukeGeneral/GC_NukeGeneral.map",
     );
 }
@@ -5895,7 +5899,20 @@ fn gc_chem_walkthrough_reaches_victory() {
 fn gc_nuke_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_NukeGeneral/GC_NukeGeneral.map",
-        |w| gc_airf_command(w, "AIOpponent"),
+        |w| gc_airf_command(w, &["AIOpponent"]),
         "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
+    );
+}
+
+/// Source-derived walkthrough of the Air Force General's third challenge
+/// (CHALLENGE_0 Mission03, GC_SuperWeaponsGeneral, Easy): the same base and strikes
+/// destroy every AIOpponent build facility, so END_Start_USA wins and GC_TankGeneral
+/// starts.
+#[test]
+fn gc_superweapons_walkthrough_reaches_victory() {
+    gc_airf_walkthrough(
+        "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
+        |w| gc_airf_command(w, &["AIOpponent"]),
+        "maps/GC_TankGeneral/GC_TankGeneral.map",
     );
 }
