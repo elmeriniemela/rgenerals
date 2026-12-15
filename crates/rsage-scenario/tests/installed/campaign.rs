@@ -5625,36 +5625,57 @@ const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 18] = [
     ("AirF_AmericaPatriotBattery", None, [1150.0, 500.0], 1000),
 ];
 
-/// The structures whose loss leaves a GLA side without a build facility
-/// (Player::hasAnyBuildFacility: command centers and every structure's
-/// prerequisites).
-const GC_GLA_FACILITIES: [&str; 6] = [
-    "CommandCenter",
-    "Barracks",
-    "ArmsDealer",
-    "SupplyStash",
-    "Palace",
-    "BlackMarket",
-];
-
-/// `enemy`'s build facility nearest `from`.
+/// `enemy`'s build facility (Player::hasAnyBuildFacility) nearest `from`.
 fn gc_target(w: &World, enemy: u32, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
     let core = w.core();
     core.objects()
         .filter(|o| {
-            let name = core.templates()[o.template].name.as_str();
-            o.actor.player == enemy
-                && o.actor.health > 0.0
-                && !name.contains("Fake")
-                && GC_GLA_FACILITIES
-                    .iter()
-                    .any(|f| name.ends_with(&format!("GLA{f}")))
+            o.actor.player == enemy && o.actor.health > 0.0 && core.is_build_facility(o.template)
         })
         .min_by(|a, b| {
             let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
             d(a.position).total_cmp(&d(b.position))
         })
         .map(|o| (o.actor.id, o.position))
+}
+
+/// The enemy units and defenses that shoot down Auroras.
+const GC_ANTI_AIR: [&str; 6] = [
+    "Gattling",
+    "TankHunter",
+    "Stinger",
+    "QuadCannon",
+    "Patriot",
+    "Avenger",
+];
+
+/// `enemy`'s build facility with the fewest anti-air objects within 450, nearest the
+/// base among equals.
+fn gc_bomb_target(w: &World, enemy: u32) -> Option<u32> {
+    let core = w.core();
+    let d = |a: [f32; 3], b: [f32; 3]| hypot(a[0] - b[0], a[1] - b[1]);
+    let anti_air: Vec<[f32; 3]> = core
+        .objects()
+        .filter(|o| {
+            let name = core.templates()[o.template].name.as_str();
+            o.actor.player == enemy
+                && o.actor.health > 0.0
+                && GC_ANTI_AIR.iter().any(|n| name.contains(n))
+        })
+        .map(|o| o.position)
+        .collect();
+    core.objects()
+        .filter(|o| {
+            o.actor.player == enemy && o.actor.health > 0.0 && core.is_build_facility(o.template)
+        })
+        .min_by_key(|o| {
+            let guards = anti_air
+                .iter()
+                .filter(|&&p| d(p, o.position) < 450.0)
+                .count();
+            (guards, d(o.position, GC_AIRF_BASE) as i32)
+        })
+        .map(|o| o.actor.id)
 }
 
 /// The Air Force General keeps two dozers building GC_AIRF_PLAN and three supply
@@ -5796,12 +5817,12 @@ fn gc_airf_command(w: &World, enemy: &str) -> Vec<Message> {
         &force,
         json!({"type": "do_attack_move_to", "position": at}),
     );
-    // Idle Auroras bomb the build facility nearest the base.
+    // Idle Auroras bomb the build facility with the least anti-air around it.
     let auroras: Vec<u32> = units_of(w, "AirF_AmericaJetAurora")
         .into_iter()
         .filter(|&id| idle(w, id))
         .collect();
-    if let Some((target, _)) = gc_target(w, enemy, GC_AIRF_BASE) {
+    if let Some(target) = gc_bomb_target(w, enemy) {
         order(
             &mut m,
             &auroras,
@@ -5811,26 +5832,17 @@ fn gc_airf_command(w: &World, enemy: &str) -> Vec<Message> {
     m
 }
 
-/// Source-derived walkthrough of the Generals' Challenge's first mission for the
-/// Air Force General (Campaign.ini CHALLENGE_0 Mission01, GC_ChemGeneral, Easy):
-/// the player's base grows from its Command Center, its ground army holds the base,
-/// and its Auroras and Particle Cannon destroy every SkirmishGLA build facility, so END_Start_USA's
-/// PLAYER_ALL_BUILDFACILITIES_DESTROYED ends the mission in victory and
-/// GC_NukeGeneral starts.
-#[test]
-fn gc_chem_walkthrough_reaches_victory() {
-    let Some(mut w) = challenge(
-        "maps/GC_ChemGeneral/GC_ChemGeneral.map",
-        "FactionAmericaAirForceGeneral",
-        "easy",
-    ) else {
+/// The Air Force General plays the challenge `map` with `orders` until victory, and
+/// CHALLENGE_0's `next` mission then starts as a challenge without a boundary.
+fn gc_airf_walkthrough(map: &str, orders: fn(&World) -> Vec<Message>, next: &str) {
+    let Some(mut w) = challenge(map, "FactionAmericaAirForceGeneral", "easy") else {
         return;
     };
     let steps = [Step {
-        name: "destroy the Chem General's build facilities",
+        name: "destroy the enemy's build facilities",
         repeat: Some(150),
         ready: |_| true,
-        orders: |w| gc_airf_command(w, "SkirmishGLA"),
+        orders,
     }];
     let log = walk(
         &mut w,
@@ -5841,7 +5853,7 @@ fn gc_chem_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        120_000,
+        180_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -5849,13 +5861,7 @@ fn gc_chem_walkthrough_reaches_victory() {
         "{:?}",
         w.core().boundaries()
     );
-    // CHALLENGE_0's Mission02.
-    let mut next = challenge(
-        "maps/GC_NukeGeneral/GC_NukeGeneral.map",
-        "FactionAmericaAirForceGeneral",
-        "easy",
-    )
-    .unwrap();
+    let mut next = challenge(next, "FactionAmericaAirForceGeneral", "easy").unwrap();
     while next.tick() < 30 {
         next.step(|_| {});
     }
@@ -5863,5 +5869,33 @@ fn gc_chem_walkthrough_reaches_victory() {
         next.core().boundaries().is_empty(),
         "{:?}",
         next.core().boundaries()
+    );
+}
+
+/// Source-derived walkthrough of the Generals' Challenge's first mission for the
+/// Air Force General (Campaign.ini CHALLENGE_0 Mission01, GC_ChemGeneral, Easy):
+/// the player's base grows from its Command Center, its ground army holds the base,
+/// and its Auroras and Particle Cannon destroy every SkirmishGLA build facility,
+/// so END_Start_USA's PLAYER_ALL_BUILDFACILITIES_DESTROYED ends the mission in
+/// victory and GC_NukeGeneral starts.
+#[test]
+fn gc_chem_walkthrough_reaches_victory() {
+    gc_airf_walkthrough(
+        "maps/GC_ChemGeneral/GC_ChemGeneral.map",
+        |w| gc_airf_command(w, "SkirmishGLA"),
+        "maps/GC_NukeGeneral/GC_NukeGeneral.map",
+    );
+}
+
+/// Source-derived walkthrough of the Air Force General's second challenge
+/// (CHALLENGE_0 Mission02, GC_NukeGeneral, Easy): the same base and strikes destroy
+/// every AIOpponent build facility, its eighteen power plants included, so
+/// END_Start_USA wins and GC_SuperWeaponsGeneral starts.
+#[test]
+fn gc_nuke_walkthrough_reaches_victory() {
+    gc_airf_walkthrough(
+        "maps/GC_NukeGeneral/GC_NukeGeneral.map",
+        |w| gc_airf_command(w, "AIOpponent"),
+        "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
     );
 }

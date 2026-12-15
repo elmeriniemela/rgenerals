@@ -1164,7 +1164,9 @@ impl World {
         }
         bounds.unwrap_or([0.0; 4])
     }
-    pub(super) fn is_build_facility(&self, template: usize) -> bool {
+    /// Whether `template` keeps its owner able to build (Player::hasAnyBuildFacility):
+    /// a command center or any structure's prerequisite.
+    pub fn is_build_facility(&self, template: usize) -> bool {
         let name = &self.templates[template].name;
         self.templates[template].is_kind_of("COMMANDCENTER")
             || self.construction.as_ref().is_some_and(|c| {
