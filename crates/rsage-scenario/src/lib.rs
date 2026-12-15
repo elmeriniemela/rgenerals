@@ -5,6 +5,7 @@ mod construction;
 mod definitions;
 pub mod expect;
 pub mod factory;
+pub mod lan;
 pub mod lobby;
 pub mod map_objects;
 pub mod network;
@@ -75,6 +76,10 @@ pub struct Skirmish {
     /// GameInfo `m_superweaponRestriction`: one of each superweapon type at a time.
     #[serde(default)]
     pub superweapon_limit: bool,
+    /// The player this client controls (`multiplayerIsLocal`) in a network game;
+    /// absent is the first human slot.
+    #[serde(default)]
+    pub local: Option<u32>,
 }
 /// One occupied lobby slot (GameSlot). An absent template, start or color is the
 /// lobby's Random choice, which `lobby::resolve` settles with the scenario seed.
@@ -357,6 +362,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             source.victory = true;
             let map = &source.terrain.as_ref().unwrap().map;
             let mut game = players::skirmish(vfs, map, &store, &seats, Default::default())?;
+            if let Some(local) = skirmish.as_ref().and_then(|s| s.local) {
+                game.registry.local = Some(local);
+            }
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
                 let (rules, build_list, gatherers, base_defense) =
                     store.skirmish_ai(&p.side, p.difficulty)?;

@@ -549,7 +549,7 @@ impl Peer {
         world.step(emit);
         let tick = world.tick();
         if tick.is_multiple_of(self.crc_interval) {
-            let crc = world.checksum();
+            let crc = world.logic_crc();
             self.send_payload(tick, Payload::LogicCrc { crc, frame: tick });
         }
         true

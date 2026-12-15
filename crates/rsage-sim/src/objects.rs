@@ -4038,7 +4038,13 @@ impl World {
         if let Some(r) = &s.players {
             r.validate()?;
             config.update(b"players-v1");
-            config.update(&serde_json::to_vec(r).map_err(|e| e.to_string())?);
+            // Which player this client controls is not shared configuration: every
+            // network peer plays the same game from its own seat.
+            let shared = crate::players::Registry {
+                local: None,
+                ..r.clone()
+            };
+            config.update(&serde_json::to_vec(&shared).map_err(|e| e.to_string())?);
         }
         let mut world = Self {
             players: s.players.clone().map(Arc::new),
@@ -11242,6 +11248,14 @@ impl World {
     /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
     /// snapshot/XferCRC compatibility.
     pub fn checksum(&self) -> u32 {
+        self.hash_state(true)
+    }
+    /// GameLogic::getCRC's scope for MSG_LOGIC_CRC: the checksum without the
+    /// ScriptEngine, whose `<Local Player>` conditions differ between network peers.
+    pub fn logic_crc(&self) -> u32 {
+        self.hash_state(false)
+    }
+    fn hash_state(&self, scripts: bool) -> u32 {
         let mut crc = Crc::default();
         crc.update(b"rsage-object-world-state-v4");
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
@@ -11541,7 +11555,7 @@ impl World {
             crc.update(b"team-instances-v1");
             crc.update(&serde_json::to_vec(t).expect("serializable teams"));
         }
-        if let Some(e) = &self.scripts {
+        if let Some(e) = self.scripts.as_ref().filter(|_| scripts) {
             crc.update(b"script-state-v1");
             let state = (&e.counters, &e.flags, &e.sequential, e.condition_team);
             crc.update(&serde_json::to_vec(&state).expect("serializable script state"));

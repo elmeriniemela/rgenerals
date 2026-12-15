@@ -96,7 +96,7 @@ impl Host {
             self.peer.send(self.world.tick(), message);
         }
         if self.peer.update(&mut self.world, |_| {}) {
-            self.sums.push(self.world.checksum());
+            self.sums.push(self.world.logic_crc());
         }
     }
 }
@@ -278,4 +278,121 @@ fn two_processes_over_udp_loopback_keep_identical_checksums() {
     let other: Vec<u32> = serde_json::from_str(line).unwrap();
     assert_eq!(sums.len(), UNTIL as usize);
     assert!(sums == other, "the processes' checksums differ");
+}
+
+/// Source-derived (LANAPI, LANAPICallbacks, LanGameOptionsMenu's StartPressed,
+/// GameInfoToAsciiString): a host creates an El Scorcho game, adds a Hard AI
+/// and picks China; a second client sees it announced, joins with its preferred
+/// faction and color and accepts; the host's countdown starts both. The agreed
+/// options start identical worlds, each controlling its own player, which keep
+/// identical logic CRCs under the lockstep core (GameLogic::getCRC leaves out the
+/// ScriptEngine, whose `<Local Player>` scripts differ per client).
+#[test]
+fn a_lan_lobby_starts_identical_worlds() {
+    use rsage_scenario::lan::{Choice, Event, Lan, Limits, SlotState};
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let factions: Vec<String> = store.factions().into_iter().map(|f| f.name).collect();
+    let limits = Limits {
+        colors: store.multiplayer_colors().len() as i32,
+        templates: factions.len() as i32,
+    };
+    let map = "maps/el scorcho/el scorcho.map";
+    // The map cache's player count: its `Player_N_Start` waypoints.
+    let waypoints = rsage_scenario::map_objects::waypoints(vfs, map).unwrap();
+    let starts = (1..=8)
+        .take_while(|i| waypoints.contains_key(&format!("Player_{i}_Start")))
+        .count();
+    assert!(starts >= 3, "{starts} starts");
+    let faction = |name: &str| factions.iter().position(|f| f == name).unwrap() as i32;
+    let mut lans = [Lan::new("Alice", 1, limits), Lan::new("Bob", 2, limits)];
+    for lan in &mut lans {
+        lan.maps.insert(map.into(), starts);
+        lan.prefs.map = map.into();
+    }
+    lans[1].prefs.template = faction("FactionGLA");
+    lans[1].prefs.color = 2;
+    let deliver = |lans: &mut [Lan; 2]| {
+        for _ in 0..20 {
+            for from in 0..2 {
+                for (to, message) in std::mem::take(&mut lans[from].outbox) {
+                    let message = rsage_scenario::lan::Message::decode(&message.encode()).unwrap();
+                    if to.is_none_or(|ip| ip == 2 - from as u32) {
+                        lans[1 - from].receive(from as u32 + 1, message);
+                    }
+                }
+            }
+        }
+    };
+    lans[0].update(20_000);
+    lans[0].request_game_create("", false);
+    lans[0].set_slot_state(2, SlotState::HardAi);
+    lans[0].select(0, Choice::PlayerTemplate, faction("FactionChina"));
+    lans[0].select(2, Choice::StartPos, 2);
+    lans[1].request_locations();
+    deliver(&mut lans);
+    lans[1].request_game_join(Some(0), 0);
+    deliver(&mut lans);
+    lans[1].start_pressed();
+    deliver(&mut lans);
+    lans[0].start_pressed();
+    for t in 1..=6 {
+        for lan in &mut lans {
+            lan.update(20_000 + t * 1001);
+        }
+        deliver(&mut lans);
+    }
+    let games: Vec<_> = lans.iter().map(|l| l.game().unwrap().clone()).collect();
+    for (lan, game) in lans.iter().zip(&games) {
+        assert!(
+            lan.events.contains(&Event::GameStart),
+            "{} started",
+            lan.name
+        );
+        assert!(game.in_progress);
+    }
+    assert_eq!(games[0].to_options(), games[1].to_options());
+    let slots = &games[0].slots;
+    assert_eq!(
+        (slots[1].name.as_str(), slots[1].template, slots[1].color),
+        ("Bob", faction("FactionGLA"), 2)
+    );
+    assert_eq!((slots[2].state, slots[2].start), (SlotState::HardAi, 2));
+    assert_eq!(
+        slots[3].state,
+        SlotState::Closed,
+        "open slots close at the start"
+    );
+    let worlds: Vec<World> = games
+        .iter()
+        .map(|g| {
+            let scenario = g.scenario(&factions, &vfs.fingerprint);
+            rsage_scenario::load_value(vfs, scenario).unwrap().initial
+        })
+        .collect();
+    let locals: Vec<_> = worlds
+        .iter()
+        .map(|w| w.core().players().unwrap().local)
+        .collect();
+    assert_eq!(locals, [Some(1), Some(2)]);
+    let mut worlds = worlds.into_iter();
+    let mut hosts = [0, 1].map(|slot| Host {
+        peer: Peer::new(slot, games[slot].network_players(), 1, 30),
+        world: worlds.next().unwrap(),
+        orders: vec![],
+        sums: vec![],
+    });
+    play_in_process(&mut hosts, |_| {}, 600);
+    let [a, b] = &hosts;
+    assert_eq!(a.sums.len(), 600);
+    assert!(a.sums == b.sums, "the peers' logic CRCs differ");
+    assert!(a.peer.desync().is_none() && b.peer.desync().is_none());
+    // The map's `<Local Player>` scripts (its faction music) ran for each client's
+    // own player, outside the logic CRC.
+    assert_ne!(a.world.checksum(), b.world.checksum());
+    let core = a.world.core();
+    let side = |player: u32| core.players().unwrap().player(player).unwrap().side.clone();
+    assert_eq!((side(1).as_str(), side(2).as_str()), ("China", "GLA"));
 }

@@ -36,10 +36,48 @@ the wire format is rsage's own (D32).
   `Message::SelfDestruct`): its assets go to the first living mutual ally in player
   order (`transferAssetsFromThat`), and it is killed (`killPlayer`).
 
+## LAN lobby
+
+`lan::Lan` is one client's LANAPI: the lobby, game setup and start before the lockstep
+core takes over. It ports the LANAPI requests and handlers, their resend and timeout
+rules, the LANAPICallbacks that change game state, GameInfo's options string and slot
+rules, and LanGameOptionsMenu's StartPressed and slot choices:
+
+- **Lobby** (`RequestLocations`, `LobbyAnnounce`, `GameAnnounce`): every 10 s a lobby
+  client announces itself and a host its game; players and games unheard for 20 s
+  drop out of the lists.
+- **Create** (`RequestGameCreate`, LanGameOptionsMenuInit): the game's name is the
+  host's IP and seed in hex plus its name, cut to 16 characters. The host's last map,
+  cash, superweapon limit, faction and color come from its preferences, and free
+  slots open up to the map's player count.
+- **Join** (`handleRequestJoin`, OnGameJoin): the first open slot within the map's
+  player count; a started game, a taken name or a full game are refused. The joiner
+  then asks the host for its preferred faction, color and NAT.
+- **Options** (OnGameOptions, `GameInfoToAsciiString`): a client asks for
+  `Color=`, `PlayerTemplate=`, `StartPos=` or `Team=`. The host checks the value
+  (colors and starts must be free), un-accepts everyone on a faction, start or team
+  change, and resends the whole options string, which every client parses
+  (`ParseAsciiStringToGameInfo`: all keys present, every index in range). A client
+  missing from the host's slots is booted back to the lobby.
+- **Start** (StartPressed): the host needs enough slots on the map, a human and
+  enough teams (one team plays in sandbox mode). Once every human has accepted, open
+  slots close and a 5-second countdown (`StartCountdownTimer`) ends in `GameStart`;
+  otherwise a client's Start accepts.
+- **Timeouts**: a join or leave waits 5 s; a host silent for 160 s leaves its
+  clients' setups, and a player silent for 80 s is dropped from the host's.
+
+`GameInfo::scenario` turns the agreed options into the skirmish scenario every peer
+loads: slot `i` plays as player `i + 1`, and `skirmish.local` names this client's
+player (`multiplayerIsLocal`). `GameInfo::network_players` gives `Peer::new` the human
+slots. The messages travel as JSON over UDP on lobby port 8086 (`lan::Socket`), not
+in the original's packet layout (D32).
+
 ## Desync check
 
-Every CRC interval (GameInfo's default 100, capped at 100) each peer sends its world
-checksum as MSG_LOGIC_CRC, which executes a run-ahead later. A frame whose command
+Every CRC interval (GameInfo's default 100, capped at 100) each peer sends its logic
+CRC as MSG_LOGIC_CRC. Like `GameLogic::getCRC`, this is the world checksum without the
+ScriptEngine, whose `<Local Player>` conditions (a map's faction music, for example)
+run differently on each client. The CRC executes a run-ahead later. A frame whose command
 list holds the local CRC compares all connected players' CRCs
 (`GameLogic::processCommandList`); too few or differing CRCs record one `Desync` (the
 frame, the frame the CRCs were taken at, and each player's CRC), as
@@ -63,12 +101,20 @@ socket; packets go directly to each peer rather than through the packet router.
   alone is reported by both peers with the first differing frame.
 - `network::two_processes_over_udp_loopback_keep_identical_checksums`: the same match
   as two processes of the same build over UDP loopback.
+- Synthetic, source-derived unit tests in `lan::tests`: the options string round
+  trip, announce/join/preferences/accept/countdown/start, duplicate names, taken
+  colors and kicks.
+- `network::a_lan_lobby_starts_identical_worlds`: two LAN clients set up an El
+  Scorcho game with a Hard AI, then start it; each loads its own world from the agreed
+  options, controls its own player, and the logic CRCs agree for 600 frames.
 
 ## Boundaries
 
-- No LAN lobby, direct-IP connect or in-game network UI (chat, disconnect screen,
-  CRCMismatch.wnd) in the viewer; both peers load one scenario, so its local player is
-  the first human slot on each (presentation only).
+- The viewer has no LAN screens or in-game network UI yet (chat, disconnect screen,
+  CRCMismatch.wnd).
+- The LAN lobby ports no serial or login checks, machine names, map transfer
+  (a client without the map leaves at the start), MOTD, observers' special start
+  rules or the host's `m_lastHeard`-driven ping display.
 - No mid-game packet-router relaying, disconnect votes, frame resend after a router
   loss, file transfer or NAT traversal; the run-ahead metrics come from the host.
 - The two-process check runs one build; different build profiles rely on D37.

@@ -163,6 +163,10 @@ impl World {
     pub fn checksum(&self) -> u32 {
         self.core.checksum()
     }
+    /// MSG_LOGIC_CRC's checksum (GameLogic::getCRC: no ScriptEngine state).
+    pub fn logic_crc(&self) -> u32 {
+        self.core.logic_crc()
+    }
     pub fn checksum_schema(&self) -> &'static str {
         self.core.checksum_schema()
     }

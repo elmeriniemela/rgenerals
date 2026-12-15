@@ -3,9 +3,11 @@
 Milestone 9's viewer LAN games are next in the D22 order ([DECISIONS](DECISIONS.md)).
 7a is closed: the backlogs are empty and every faction's stock AI landmarks are pinned
 (`skirmish::*_ai_landmarks`, [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)).
-The lockstep network core already plays one match between rsage peers headlessly
-([NETWORK](NETWORK.md)). The viewer, however, has no LAN lobby, no direct-IP connect
-and no in-game network UI. The main menu's Network button draws but is disabled.
+The lockstep network core already plays one match between rsage peers headlessly, and
+`lan::Lan` ports the LAN lobby protocol up to a start that loads identical worlds
+([NETWORK](NETWORK.md#lan-lobby)). The viewer, however, has no LAN screens, no
+direct-IP connect and no in-game network UI. The main menu's Network button draws but
+is disabled.
 
 ## Outcome
 

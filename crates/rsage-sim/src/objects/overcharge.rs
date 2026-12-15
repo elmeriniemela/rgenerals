@@ -123,6 +123,10 @@ impl World {
     /// `PowerPlantUpdate::update`: UPGRADING becomes UPGRADED.
     pub(super) fn update_power_plant(&mut self, index: usize) -> u32 {
         let o = self.objects[index].as_mut().unwrap();
+        // The constructor sleeps forever: only extendRods wakes the update.
+        if !o.rods_extended {
+            return SLEEP_FOREVER;
+        }
         o.conditions.power_plant_upgrading = false;
         o.conditions.power_plant_upgraded = true;
         o.rods_extended = true;
