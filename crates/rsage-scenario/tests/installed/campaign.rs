@@ -4336,3 +4336,335 @@ fn gla04_walkthrough_reaches_victory() {
     );
     next_mission_starts("maps/md_gla05/md_gla05.map");
 }
+
+/// Where the captured China base gathers its army.
+const GLA05_BASE: [f32; 3] = [600.0, 700.0, 0.0];
+
+/// Inside Jarmen_Squad_Area, where freed POWs activate Jarmen Kell's squad.
+const GLA05_POW_RETURN: [f32; 3] = [2600.0, 1700.0, 0.0];
+
+/// The China structures the captured base adds, in order (template, prerequisite,
+/// near, cost).
+const GLA05_PLAN: [(&str, Option<&str>, [f32; 2], u32); 5] = [
+    ("ChinaWarFactory", None, [700.0, 650.0], 2000),
+    ("ChinaBarracks", None, [450.0, 750.0], 500),
+    ("ChinaPowerPlant", None, [250.0, 800.0], 1000),
+    (
+        "ChinaPropagandaCenter",
+        Some("ChinaBarracks"),
+        [800.0, 400.0],
+        2000,
+    ),
+    ("ChinaWarFactory", None, [850.0, 850.0], 2000),
+];
+
+/// The China dozer resumes an unfinished structure, otherwise builds the first
+/// missing structure of GLA05_PLAN once it can afford it.
+fn gla05_build(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let Some(dozer) = units_of(w, "ChinaVehicleDozer")
+        .into_iter()
+        .find(|&d| idle(w, d))
+    else {
+        return vec![];
+    };
+    if let Some(site) = core.objects().find(|o| {
+        o.actor.player == human(w)
+            && o.actor.health > 0.0
+            && core.construction_percent(o.actor.id) >= 0.0
+            && core.templates()[o.template].name.starts_with("China")
+    }) {
+        return vec![
+            select(&[dozer]),
+            message(json!({"type": "resume_construction", "target": site.actor.id})),
+        ];
+    }
+    let count = |unit: &str| {
+        core.objects()
+            .filter(|o| {
+                o.actor.player == human(w)
+                    && o.actor.health > 0.0
+                    && core.templates()[o.template].name == unit
+            })
+            .count()
+    };
+    let wanted = |i: usize| {
+        GLA05_PLAN[..=i]
+            .iter()
+            .filter(|e| e.0 == GLA05_PLAN[i].0)
+            .count()
+            + if GLA05_PLAN[i].0 == "ChinaPowerPlant" {
+                3
+            } else {
+                0
+            }
+    };
+    let Some(i) = (0..GLA05_PLAN.len()).find(|&i| {
+        let (unit, needs, _, _) = GLA05_PLAN[i];
+        count(unit) < wanted(i) && needs.is_none_or(|n| built(w, n).is_some())
+    }) else {
+        return vec![];
+    };
+    let (unit, _, near, cost) = GLA05_PLAN[i];
+    if money(w) < cost {
+        return vec![];
+    }
+    match site(w, dozer, unit, near) {
+        Some(p) => vec![
+            select(&[dozer]),
+            message(json!({"type": "dozer_construct", "unit": unit, "position": p, "angle": 0.0})),
+        ],
+        None => vec![],
+    }
+}
+
+/// md_gla05's economy: the supply center keeps four trucks, idle trucks and workers
+/// gather at the supply dock nearest it, the dozer builds GLA05_PLAN, and the war
+/// factories make Battlemasters with a Gattling tank for every two (against the
+/// helicopters and jets), Overlords once the Propaganda Center stands.
+fn gla05_economy(w: &World) -> Vec<Message> {
+    let mut m = gla05_build(w);
+    let center = built(w, "ChinaSupplyCenter");
+    let trucks = units_of(w, "ChinaVehicleSupplyTruck");
+    if let Some(sc) = center
+        && trucks.len() + queued(w, sc) < 4
+        && queued(w, sc) == 0
+        && money(w) >= 600
+    {
+        m.push(select(&[sc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleSupplyTruck", "production_id": w.tick()})));
+    }
+    let mut gatherers = trucks;
+    gatherers.extend(units_of(w, "GLAInfantryWorker"));
+    m.extend(gla_gather(w, center, gatherers));
+    // Money for the next structure comes first.
+    if !m.is_empty() && built(w, "ChinaWarFactory").is_none() {
+        return m;
+    }
+    let mut cash = money(w);
+    for (k, factory) in all_built(w, "ChinaWarFactory").into_iter().enumerate() {
+        let tanks =
+            units_of(w, "ChinaTankBattleMaster").len() + units_of(w, "ChinaTankOverlord").len();
+        let (unit, cost) = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
+            ("ChinaTankGattling", 800)
+        } else if built(w, "ChinaPropagandaCenter").is_some() {
+            ("ChinaTankOverlord", 2000)
+        } else {
+            ("ChinaTankBattleMaster", 800)
+        };
+        if queued(w, factory) < 2 && cash >= cost {
+            cash -= cost;
+            m.push(select(&[factory]));
+            m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
+        }
+    }
+    m
+}
+
+/// The GLA bikes and buggies that collect md_gla05's cash crates.
+const GLA05_COLLECTORS: [&str; 3] = [
+    "GLAVehicleCombatBike",
+    "GLAVehicleCombatBikeRocket",
+    "GLAVehicleRocketBuggy",
+];
+
+/// The human's fighting units (the POWs and the crate collectors aside).
+fn gla05_army(w: &World) -> Vec<u32> {
+    let mut aside: Vec<u32> = ["JarmenPOW1", "JarmenPOW2", "JarmenPOW3"]
+        .iter()
+        .filter_map(|n| named(w, n))
+        .collect();
+    aside.extend(GLA05_COLLECTORS.iter().flat_map(|n| units_of(w, n)));
+    strike_force(w)
+        .into_iter()
+        .filter(|id| !aside.contains(id))
+        .collect()
+}
+
+/// Each idle collector drives to the cash crate nearest it that lies over 700 from
+/// every living America structure.
+fn gla05_crates(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let enemy: Vec<[f32; 3]> = core
+        .objects()
+        .filter(|o| {
+            (o.actor.player == 1003 || o.actor.player == 1006)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].is_kind_of("STRUCTURE")
+        })
+        .map(|o| o.position)
+        .collect();
+    let crates: Vec<[f32; 3]> = core
+        .objects()
+        .filter(|o| core.templates()[o.template].name.ends_with("DollarCrate"))
+        .map(|o| o.position)
+        .filter(|p| {
+            enemy
+                .iter()
+                .all(|e| hypot(e[0] - p[0], e[1] - p[1]) > 700.0)
+        })
+        .collect();
+    let mut m = vec![];
+    for id in GLA05_COLLECTORS.iter().flat_map(|n| units_of(w, n)) {
+        if !idle(w, id) {
+            continue;
+        }
+        let at = core.object(id).unwrap().position;
+        let d = |p: &[f32; 3]| hypot(p[0] - at[0], p[1] - at[1]);
+        if let Some(p) = crates.iter().min_by(|a, b| d(a).total_cmp(&d(b))) {
+            m.push(select(&[id]));
+            m.push(message(json!({"type": "do_move_to", "position": p})));
+        }
+    }
+    m
+}
+
+/// `player`'s living object nearest `from`, structures first.
+fn gla05_target(w: &World, player: u32, from: [f32; 3]) -> Option<u32> {
+    let core = w.core();
+    let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+    let alive = |o: &&rsage_sim::objects::Object| {
+        let t = &core.templates()[o.template];
+        o.actor.player == player
+            && o.actor.health > 0.0
+            && !t.is_kind_of("PROJECTILE")
+            && !t.is_kind_of("INERT")
+            && !t.is_kind_of("MINE")
+            && core.contained_by(o.actor.id).is_none()
+    };
+    core.objects()
+        .filter(alive)
+        .filter(|o| core.templates()[o.template].is_kind_of("STRUCTURE"))
+        .min_by(|a, b| d(a.position).total_cmp(&d(b.position)))
+        .or_else(|| {
+            core.objects()
+                .filter(alive)
+                .min_by(|a, b| d(a.position).total_cmp(&d(b.position)))
+        })
+        .map(|o| o.actor.id)
+}
+
+/// The army attack-moves on `player`'s nearest object and attacks it once within 400;
+/// without one it holds the base.
+fn gla05_assault(w: &World, player: Option<u32>) -> Vec<Message> {
+    let mut m = gla05_economy(w);
+    m.extend(gla05_crates(w));
+    let pows: Vec<u32> = ["JarmenPOW1", "JarmenPOW2", "JarmenPOW3"]
+        .iter()
+        .filter_map(|n| named(w, n))
+        .filter(|&id| {
+            w.core()
+                .object(id)
+                .is_some_and(|o| o.actor.player == human(w))
+                && idle(w, id)
+        })
+        .collect();
+    if !pows.is_empty() {
+        m.push(select(&pows));
+        m.push(message(
+            json!({"type": "do_move_to", "position": GLA05_POW_RETURN}),
+        ));
+    }
+    let units = gla05_army(w);
+    if units.is_empty() {
+        return m;
+    }
+    let from = center(w, &units);
+    // AIOpponent's base is only attacked in strength.
+    let strong = player != Some(1003) || units.len() >= 20;
+    let Some(target) = player
+        .filter(|_| strong)
+        .and_then(|p| gla05_target(w, p, from))
+    else {
+        if !strong {
+            // Too few to press on: the survivors fall back and regroup.
+            let far: Vec<u32> = units
+                .iter()
+                .copied()
+                .filter(|&id| {
+                    let p = w.core().object(id).unwrap().position;
+                    hypot(p[0] - GLA05_BASE[0], p[1] - GLA05_BASE[1]) > 600.0
+                })
+                .collect();
+            if !far.is_empty() {
+                m.push(select(&far));
+                m.push(message(
+                    json!({"type": "do_move_to", "position": GLA05_BASE}),
+                ));
+            }
+            return m;
+        }
+        let at = damaged_building(w).unwrap_or(GLA05_BASE);
+        let away: Vec<u32> = units.into_iter().filter(|&id| idle(w, id)).collect();
+        if !away.is_empty() {
+            m.push(select(&away));
+            m.push(message(
+                json!({"type": "do_attack_move_to", "position": at}),
+            ));
+        }
+        return m;
+    };
+    let p = w.core().object(target).unwrap().position;
+    m.push(select(&units));
+    if hypot(p[0] - from[0], p[1] - from[1]) < 400.0 {
+        m.push(message(
+            json!({"type": "do_attack_object", "target": target}),
+        ));
+    } else {
+        m.push(message(json!({"type": "do_attack_move_to", "position": p})));
+    }
+    m
+}
+
+/// Source-derived walkthrough of the fifth GLA mission (md_gla05, Easy): the captured
+/// China base builds war factories and an army while the bikes and buggies collect the
+/// Easy cash crates, destroys America's support base and walks Jarmen Kell's freed POWs
+/// into Jarmen_Squad_Area, whose squad then builds up and attacks beside the player;
+/// the army strikes AIOpponent's base in strength until every object is destroyed
+/// (Win Condition, PLAYER_ALL_DESTROYED).
+#[test]
+fn gla05_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_gla05/md_gla05.map", "easy") else {
+        return;
+    };
+    let steps = [
+        Step {
+            name: "build up the captured China base",
+            repeat: Some(150),
+            ready: |w| flag(w, "IntroDone"),
+            orders: |w| gla05_assault(w, None),
+        },
+        Step {
+            name: "destroy America's support base",
+            repeat: Some(150),
+            ready: |w| {
+                units_of(w, "ChinaTankBattleMaster").len() + units_of(w, "ChinaTankOverlord").len()
+                    >= 12
+            },
+            orders: |w| gla05_assault(w, Some(1006)),
+        },
+        Step {
+            name: "destroy AIOpponent",
+            repeat: Some(150),
+            ready: |w| gla05_target(w, 1006, GLA05_BASE).is_none(),
+            orders: |w| gla05_assault(w, Some(1003)),
+        },
+    ];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        130_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+}
