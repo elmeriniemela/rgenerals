@@ -856,6 +856,7 @@ impl World {
     /// AIPlayer::findDozer: the closest idle dozer, else a busy one not building.
     fn ai_find_dozer(&mut self, i: usize, at: [f32; 3]) -> Option<u32> {
         let player = self.ai(i).player;
+        let repair_dozer = self.ai_ref(i).repair.dozer;
         let tasks = &self.construction.as_ref()?.report.tasks;
         let mut dozer: Option<u32> = None;
         let mut need = true;
@@ -878,6 +879,10 @@ impl World {
                     .truck()
                     .is_some_and(|t| ai.ferrying_supplies() || t.force_wanting)
             {
+                continue;
+            }
+            // Don't steal the repair dozer.
+            if repair_dozer == Some(o.actor.id) {
                 continue;
             }
             need = false;

@@ -1087,3 +1087,266 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
         ],
     }));
 }
+
+/// A stock skirmish AI's Normal landmarks on Tournament Desert (faction mirror, $10000).
+struct Landmarks {
+    /// The `1st Power Plant` / `Supply Center` script (CONDITION_TRUE, no delay).
+    first: String,
+    /// BUILT_BY_PLAYER scripts: once a structure stands, these are queued.
+    after: Vec<(String, Vec<String>)>,
+    /// How long a queued structure may wait: one 2-second `m_buildDelay`, plus,
+    /// against a USA mirror, the 390-frame life of the enemy's `USA Sat Scan`
+    /// SpySatellitePing (isLocationSafe does not skip INERT objects).
+    slack: u32,
+    /// GLA's frame-1 `Barracks - N`, which waits for a second worker.
+    second_worker: Option<String>,
+    /// Buildings the Normal scripts never queue (stock data).
+    never: Vec<String>,
+    /// Prerequisite structures the first wave's units wait for.
+    wave_gate: Vec<String>,
+}
+
+/// The base faction's landmarks with a general's template prefix.
+fn landmarks(side: &str, prefix: &str) -> Landmarks {
+    let n = |s: &str| format!("{prefix}{side}{s}");
+    let slack = if side == "America" { 60 + 390 } else { 60 };
+    let (first, after, second_worker) = match side {
+        "GLA" => (
+            n("SupplyStash"),
+            vec![(n("SupplyStash"), vec![n("ArmsDealer")])],
+            Some(n("Barracks")),
+        ),
+        _ => (
+            n("PowerPlant"),
+            vec![
+                (n("PowerPlant"), vec![n("SupplyCenter"), n("Barracks")]),
+                (n("SupplyCenter"), vec![n("WarFactory")]),
+            ],
+            None,
+        ),
+    };
+    Landmarks {
+        first,
+        after,
+        slack,
+        second_worker,
+        never: vec![],
+        wave_gate: vec![],
+    }
+}
+
+/// Plays the faction's stock AI against itself (Normal) and checks, for both
+/// players, landmark windows derived from the skirmish scripts and the original
+/// AI source rather than from rsage's runs:
+/// - First structures: the first-building script fires on frame 1 and
+///   AIPlayer's `m_structureTimer(2)` lets it start on frame 2. A
+///   BUILT_BY_PLAYER follow-up starts within the slack after its trigger
+///   finishes. GLA's frame-1 barracks waits for a second worker (a produced
+///   dozer resets the delay).
+/// - First team: `_*_1ST_WAVE_N` teams need `_ESCALATION` >= 5. The 10-second
+///   escalation script first runs within 0-2 s, so no member (built or
+///   recruited) joins before frame 1200. The team forms before the first
+///   attack, unless its units need a gate structure (the Stealth General's
+///   Palace); a newly selected team recruits idle units at once.
+/// - First attack: `_ESCALATION` reaches 15 within [4200, 4260]. The 5-second
+///   `Attack Wave 1 Set` then sets `_ATTACK_WAVE` 1. The 90-second
+///   `Attack Wave 1 Execute` first ran within 0-2 s, so `_LAUNCH_ATTACK` rises
+///   within [5400, 5460]. A one-frame SET_TIMER and `Reset Attack Flag` clear it
+///   on the next frame, and it rises again 2700 frames later.
+fn stock_ai_landmarks(l: Landmarks, faction: &str) {
+    let Some(vfs) = vfs() else { return };
+    let horizon = if l.wave_gate.is_empty() { 5500 } else { 15000 };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": horizon + 1,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [], "messages": [], "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": faction, "start": 1, "ai": true, "difficulty": "medium"},
+            {"player": 2, "template": faction, "start": 2, "ai": true, "difficulty": "medium"}]},
+    });
+    let mut w = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let wave: std::collections::BTreeSet<usize> = w
+        .core()
+        .team_system()
+        .unwrap()
+        .specs
+        .iter()
+        .filter(|s| s.condition.contains("_1ST_WAVE_N"))
+        .map(|s| s.prototype)
+        .collect();
+    type Frames = std::collections::BTreeMap<String, u32>;
+    let mut started: [Frames; 2] = Default::default();
+    let mut done: [Frames; 2] = Default::default();
+    let mut first_wave: [Option<(u32, usize)>; 2] = [None; 2];
+    let mut second_worker = [None; 2];
+    let mut launches: [Vec<u32>; 2] = Default::default();
+    while w.tick() < horizon {
+        w.step(|_| {});
+        let core = w.core();
+        let tick = w.tick();
+        let flags = &core.script_engine().unwrap().flags;
+        for p in 0..2 {
+            let name = format!("_LAUNCH_ATTACK{p}");
+            if flags.iter().any(|f| f.0 == name && f.1) {
+                launches[p].push(tick);
+            }
+            let mut dozers = 0;
+            for o in core
+                .objects()
+                .filter(|o| o.actor.player == p as u32 + 1 && o.actor.health > 0.0)
+            {
+                let t = &core.templates()[o.template];
+                if t.is_kind_of("STRUCTURE") {
+                    started[p].entry(t.name.clone()).or_insert(tick);
+                    if core.construction_percent(o.actor.id) < 0.0 {
+                        done[p].entry(t.name.clone()).or_insert(tick);
+                    }
+                } else if t.is_kind_of("DOZER") {
+                    dozers += 1;
+                } else if first_wave[p].is_none() && o.team.is_some_and(|team| wave.contains(&team))
+                {
+                    first_wave[p] = Some((tick, o.template));
+                }
+            }
+            if dozers >= 2 && second_worker[p].is_none() {
+                second_worker[p] = Some(tick);
+            }
+        }
+    }
+    let core = w.core();
+    for p in 0..2 {
+        let at = |m: &Frames, n: &String| {
+            *m.get(n)
+                .unwrap_or_else(|| panic!("{faction} p{p}: no {n} in {m:?}"))
+        };
+        let first = at(&started[p], &l.first);
+        assert!(first <= 2, "{faction} p{p}: {} started at {first}", l.first);
+        for (trigger, follow) in &l.after {
+            let ready = at(&done[p], trigger);
+            for n in follow {
+                let s = at(&started[p], n);
+                assert!(
+                    (ready..=ready + l.slack).contains(&s),
+                    "{faction} p{p}: {n} started at {s}, {trigger} done at {ready}"
+                );
+            }
+        }
+        if let Some(n) = &l.second_worker {
+            let worker = second_worker[p].unwrap();
+            let s = at(&started[p], n);
+            assert!(
+                (worker..=worker + l.slack).contains(&s),
+                "{faction} p{p}: {n} started at {s}, second worker at {worker}"
+            );
+        }
+        for n in &l.never {
+            assert!(
+                !started[p].contains_key(n),
+                "{faction} p{p}: the Normal scripts never queue {n}"
+            );
+        }
+        let launch = launches[p][0];
+        assert!(
+            (5400..=5460).contains(&launch),
+            "{faction} p{p}: first attack launched at {launch}"
+        );
+        assert!(
+            launches[p].get(1).is_none_or(|&next| next == launch + 2700),
+            "{faction} p{p}: launches {:?}",
+            launches[p]
+        );
+        let (team_at, unit) = first_wave[p]
+            .unwrap_or_else(|| panic!("{faction} p{p}: no first-wave team by {horizon}"));
+        let unit = &core.templates()[unit].name;
+        assert!(
+            team_at >= 1200,
+            "{faction} p{p}: first wave {unit} at {team_at}"
+        );
+        if l.wave_gate.is_empty() {
+            assert!(
+                team_at < launch,
+                "{faction} p{p}: first wave unit at {team_at}, launch {launch}"
+            );
+        }
+        for g in &l.wave_gate {
+            let ready = at(&done[p], g);
+            assert!(
+                team_at >= ready,
+                "{faction} p{p}: first wave unit at {team_at}, {g} done at {ready}"
+            );
+        }
+    }
+}
+
+#[test]
+fn usa_ai_landmarks() {
+    stock_ai_landmarks(landmarks("America", ""), "FactionAmerica");
+}
+
+#[test]
+fn air_force_ai_landmarks() {
+    stock_ai_landmarks(
+        landmarks("America", "AirF_"),
+        "FactionAmericaAirForceGeneral",
+    );
+}
+
+#[test]
+fn laser_ai_landmarks() {
+    stock_ai_landmarks(landmarks("America", "Lazr_"), "FactionAmericaLaserGeneral");
+}
+
+/// `USA Barracks - N` waits for SupW_AmericaBarracks itself, so the SuperWeapon
+/// General's Normal AI never queues a barracks; only the Supply Center follows the plant.
+#[test]
+fn superweapon_ai_landmarks() {
+    let mut l = landmarks("America", "SupW_");
+    l.after[0].1.pop();
+    l.never.push("SupW_AmericaBarracks".into());
+    stock_ai_landmarks(l, "FactionAmericaSuperWeaponGeneral");
+}
+
+#[test]
+fn china_ai_landmarks() {
+    stock_ai_landmarks(landmarks("China", ""), "FactionChina");
+}
+
+#[test]
+fn tank_ai_landmarks() {
+    stock_ai_landmarks(landmarks("China", "Tank_"), "FactionChinaTankGeneral");
+}
+
+#[test]
+fn nuke_ai_landmarks() {
+    stock_ai_landmarks(landmarks("China", "Nuke_"), "FactionChinaNukeGeneral");
+}
+
+#[test]
+fn infantry_ai_landmarks() {
+    stock_ai_landmarks(landmarks("China", "Infa_"), "FactionChinaInfantryGeneral");
+}
+
+#[test]
+fn gla_ai_landmarks() {
+    stock_ai_landmarks(landmarks("GLA", ""), "FactionGLA");
+}
+
+#[test]
+fn demolition_ai_landmarks() {
+    stock_ai_landmarks(landmarks("GLA", "Demo_"), "FactionGLADemolitionGeneral");
+}
+
+#[test]
+fn toxin_ai_landmarks() {
+    stock_ai_landmarks(landmarks("GLA", "Chem_"), "FactionGLAToxinGeneral");
+}
+
+/// The Stealth General's `GLA N 1ST Wave Attack` needs Slth_GLAVehicleBombTruck,
+/// which needs a Palace, so its first wave forms after the first attack launches.
+#[test]
+fn stealth_ai_landmarks() {
+    let mut l = landmarks("GLA", "Slth_");
+    l.wave_gate.push("Slth_GLAPalace".into());
+    stock_ai_landmarks(l, "FactionGLAStealthGeneral");
+}

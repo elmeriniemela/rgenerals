@@ -1,31 +1,42 @@
-# Next: the stock skirmish AI's landmarks
+# Next: LAN games in the viewer
 
-Milestone 7a's AI landmarks are next in the D22 order ([DECISIONS](DECISIONS.md)):
-every faction's tech-tree backlog is empty, and each playable faction's stock skirmish
-AI plays a match against the USA AI in the installed `skirmish` module, but no test
-pins when it reaches its landmarks ([PLAN](PLAN.md#milestones)). For each playable
-faction on Tournament Desert, pin its stock AI's first structures, first team and first
-attack wave in tick windows derived from its skirmish scripts, `AIData.ini` and build
-list, not from rsage's runs.
+Milestone 9's viewer LAN games are next in the D22 order ([DECISIONS](DECISIONS.md)).
+7a is closed: the backlogs are empty and every faction's stock AI landmarks are pinned
+(`skirmish::*_ai_landmarks`, [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)).
+The lockstep network core already plays one match between rsage peers headlessly
+([NETWORK](NETWORK.md)). The viewer, however, has no LAN lobby, no direct-IP connect
+and no in-game network UI. The main menu's Network button draws but is disabled.
 
 ## Outcome
 
-- One installed test per faction checks each landmark against a tick window whose
-  bounds come from the original data (script timers and conditions, `AIData.ini`
-  build delays and team timings, build-list order) and the original source
-  (AIPlayer, AISkirmishPlayer, TeamFactory).
-- A landmark outside its window is a port difference, fixed from the original source,
-  never a window widened to fit.
+- The main menu's Network button opens the original LAN flow:
+  - LanLobbyMenu.wnd, LanGameOptionsMenu.wnd and LanMapSelectMenu.wnd.
+  - The original LANAPI messages: game announce, join, accept, options, start.
+  - Messages travel on rsage's own wire format (D32).
+  - The host's slot, faction, color, team and map choices reach every peer.
+- Starting the game hands the agreed setup to `network::Peer`, and each viewer drives
+  its own local player.
+- In game, the original handles chat (InGameChat), the disconnect screen and
+  CRCMismatch.wnd on a desync.
+- Unported parts of the LAN flow are listed as boundaries in [NETWORK](NETWORK.md).
 
 ## First reads
 
-- [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `skirmish` installed module and
+- [NETWORK](NETWORK.md), [VIEWER](VIEWER.md#game-shell) and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts` (the skirmish AI scripts), `AIData.ini` and each faction's
-  build list; AIPlayer, AISkirmishPlayer and the script engine's team building for
-  when the original reaches each landmark.
+- In the original source:
+  - LANAPI, LANAPIhandlers and LANGameInfo.
+  - LanLobbyMenu, LanGameOptionsMenu and LanMapSelectMenu.
+  - GameInfo's slot rules.
+  - The DisconnectMenu.
 
 ## Acceptance
 
-- The landmark tests and any new source-derived gameplay tests pass with no allowed
-  boundaries; relevant exact tests, formatting and Clippy pass.
+Headless installed tests check:
+
+- The lobby protocol between two peers in one process: announce, join, option
+  changes, start.
+- That the agreed setup starts identical worlds.
+
+The viewer commands for a two-window LAN match are given to the user, not run.
+Relevant exact tests, formatting and Clippy pass.

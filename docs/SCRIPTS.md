@@ -547,6 +547,32 @@ undefined-read notes in [PATHFINDING](PATHFINDING.md). It pins base construction
 the first wave, the destruction of player 1's Command Center and dozer, and the AI
 as sole winner. The test owns tick and score expectations.
 
+Each faction and general has a landmark test (`skirmish::*_ai_landmarks`). The test plays the stock
+AI against itself at Normal on Tournament Desert and checks tick windows taken from
+the scripts and AIPlayer, not from rsage runs:
+
+- The first structure starts on frame 2: the script fires on frame 1 and
+  `m_structureTimer(2)` is ready on frame 2.
+- Each BUILT_BY_PLAYER follow-up starts within one 2-second `m_buildDelay` of its
+  trigger finishing. GLA's frame-1 barracks waits for a second worker.
+- No `_*_1ST_WAVE_N` team member appears before frame 1200, the earliest frame
+  `_ESCALATION` can reach 5.
+- `_LAUNCH_ATTACK` rises within [5400, 5460] for one frame, then again 2700 frames
+  later. The 10-second escalation, the 5-second `Attack Wave 1 Set` and the 90-second
+  `Attack Wave 1 Execute` all start within 0-2 s.
+
+The stock data gives three quirks:
+
+- The SuperWeapon General's `USA Barracks - N` waits for its own barracks, so it never
+  queues one.
+- The Stealth General's first wave needs bomb trucks and so waits for a Palace. It
+  forms after the first launch, recruiting idle units as soon as it is selected.
+- In USA mirrors, the enemy's `USA Sat Scan` drops a SpySatellitePing (INERT, 13 s)
+  on the base. `isLocationSafe` does not skip it, so a follow-up can wait out the
+  ping's life.
+
+`findDozer` skips the bridge/structure repair dozer.
+
 `skirmish::player_defeats_the_usa_ai` supplies active-opponent local integration
 evidence: player-controlled Crusaders destroy the AI's Command Center, power and
 replacement construction while its Rangers fight back and destroy a tank. After

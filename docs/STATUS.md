@@ -1,9 +1,9 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4, 5, 6 and 8 of [PLAN](PLAN.md#milestones) are done (4 to 6 for
-USA; 8's campaigns and Generals' Challenge opponents in [SCRIPTS](SCRIPTS.md#players-and-teams));
-3 is folded into 7c. 7a's backlogs are empty; milestone 9's network core is done.
-7a's AI landmarks (active) and milestone 9's viewer LAN games remain.
+Milestones 1, 2, 4, 5, 6, 7a and 8 of [PLAN](PLAN.md#milestones) are done (4 to 6 for
+USA; 7a's backlogs and stock AI landmarks, 8's campaigns and Generals' Challenge
+opponents in [SCRIPTS](SCRIPTS.md#players-and-teams)); 3 is folded into 7c.
+Milestone 9's network core is done; its viewer LAN games (active) remain.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
@@ -34,4 +34,4 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Lockstep network core between rsage peers (headless, UDP); LAN lobby in the viewer not started | Subset | S, D, L | [NETWORK](NETWORK.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
-| Other factions' full rosters and AI | Subset | D, L | [PLAN](PLAN.md) |
+| Other factions' full rosters and stock AI landmarks | Subset | D, L | [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) |
