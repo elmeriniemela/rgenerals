@@ -1,10 +1,10 @@
-# Next: the first China campaign mission walkthrough
+# Next: the second China campaign mission walkthrough
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
-([DECISIONS](DECISIONS.md)). The USA and GLA campaigns play to their victories
-([SCRIPTS](SCRIPTS.md#players-and-teams)). Play `maps/md_chi01/md_chi01.map` the same
-way, from its scripts' objectives to its victory script, and the next Campaign.ini
-mission starts.
+([DECISIONS](DECISIONS.md)). The USA and GLA campaigns and `md_chi01` play to their
+victories ([SCRIPTS](SCRIPTS.md#players-and-teams)). Play
+`maps/md_chi02/md_chi02.map` the same way, from its scripts' objectives to its victory
+script, and the next Campaign.ini mission starts.
 
 ## Outcome
 
@@ -18,7 +18,7 @@ mission starts.
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `campaign` installed module and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts 'maps/md_chi01/md_chi01.map' --full` for the mission's sides,
+- `rsage assets scripts 'maps/md_chi02/md_chi02.map' --full` for the mission's sides,
   teams and scripts; ScriptEngine, ScriptActions and ScriptConditions for what they
   reach; CampaignManager for the mission after it.
 

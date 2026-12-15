@@ -4668,3 +4668,136 @@ fn gla05_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
 }
+
+/// Where md_chi01's China base gathers its army.
+const CHI01_BASE: [f32; 3] = [650.0, 550.0, 0.0];
+
+/// md_chi01's base: power, a supply center by the supply dock, barracks and war
+/// factories.
+const CHI01_PLAN: [(&str, Option<&str>, [f32; 2], u32); 6] = [
+    ("ChinaPowerPlant", None, [750.0, 400.0], 1000),
+    (
+        "ChinaSupplyCenter",
+        Some("ChinaPowerPlant"),
+        [850.0, 250.0],
+        1500,
+    ),
+    (
+        "ChinaBarracks",
+        Some("ChinaPowerPlant"),
+        [350.0, 450.0],
+        500,
+    ),
+    (
+        "ChinaWarFactory",
+        Some("ChinaSupplyCenter"),
+        [700.0, 650.0],
+        2000,
+    ),
+    ("ChinaPowerPlant", None, [300.0, 300.0], 1000),
+    (
+        "ChinaWarFactory",
+        Some("ChinaSupplyCenter"),
+        [950.0, 550.0],
+        2000,
+    ),
+];
+
+/// md_chi01's economy: the dozers build CHI01_PLAN, the supply center keeps three
+/// trucks gathering, and the war factories make Battlemasters with a Gattling tank
+/// for every two (the mission's data does not let them make Overlords).
+fn chi01_economy(w: &World) -> Vec<Message> {
+    let mut m = build_base(w, &CHI01_PLAN);
+    let center = built(w, "ChinaSupplyCenter");
+    let trucks = units_of(w, "ChinaVehicleSupplyTruck");
+    if let Some(sc) = center
+        && trucks.len() + queued(w, sc) < 3
+        && queued(w, sc) == 0
+        && money(w) >= 600
+    {
+        m.push(select(&[sc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleSupplyTruck", "production_id": w.tick()})));
+    }
+    m.extend(gla_gather(w, center, trucks));
+    let mut cash = money(w);
+    for (k, factory) in all_built(w, "ChinaWarFactory").into_iter().enumerate() {
+        let tanks =
+            units_of(w, "ChinaTankBattleMaster").len() + units_of(w, "ChinaTankOverlord").len();
+        // Overlords where the mission lets the factory make them.
+        let (unit, cost) = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
+            ("ChinaTankGattling", 800)
+        } else if w.core().can_make_unit(factory, "ChinaTankOverlord")
+            != rsage_sim::command::CanMake::NoPrereq
+        {
+            ("ChinaTankOverlord", 2000)
+        } else {
+            ("ChinaTankBattleMaster", 800)
+        };
+        if queued(w, factory) < 2 && cash >= cost {
+            cash -= cost;
+            m.push(select(&[factory]));
+            m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
+        }
+    }
+    m
+}
+
+/// The army holds CHI01_BASE until twenty stand, then attacks GLA_Enemy's base
+/// buildings while eight or more remain away from home.
+fn chi01_command(w: &World) -> Vec<Message> {
+    let mut m = chi01_economy(w);
+    let force = strike_force(w);
+    let away = !force.is_empty() && {
+        let c = center(w, &force);
+        hypot(c[0] - CHI01_BASE[0], c[1] - CHI01_BASE[1]) > 1000.0
+    };
+    if force.len() >= 20 || (away && force.len() >= 8) {
+        m.extend(attack_buildings(w, &force, player_named(w, "GLA_Enemy")));
+    } else if !force.is_empty() {
+        let at = damaged_building(w).unwrap_or(CHI01_BASE);
+        let idle_ones: Vec<u32> = force.into_iter().filter(|&id| idle(w, id)).collect();
+        if !idle_ones.is_empty() {
+            m.push(select(&idle_ones));
+            m.push(message(
+                json!({"type": "do_attack_move_to", "position": at}),
+            ));
+        }
+    }
+    m
+}
+
+/// Source-derived walkthrough of the first China mission (md_chi01, Easy): once the
+/// intro hands over the base the dozers build power, a supply center, barracks and
+/// war factories; the army gathers at home until twenty tanks
+/// stand, then destroys GLA_Enemy's base buildings (Win Condition,
+/// PLAYER_ALL_BUILDFACILITIES_DESTROYED).
+#[test]
+fn chi01_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_chi01/md_chi01.map", "easy") else {
+        return;
+    };
+    let steps = [Step {
+        name: "build the base and destroy GLA_Enemy's buildings",
+        repeat: Some(150),
+        ready: |w| flag(w, "INTRO_DONE"),
+        orders: chi01_command,
+    }];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        60_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_chi02/md_chi02.map");
+}
