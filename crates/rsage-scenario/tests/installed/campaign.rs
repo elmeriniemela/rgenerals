@@ -4703,11 +4703,12 @@ const CHI01_PLAN: [(&str, Option<&str>, [f32; 2], u32); 6] = [
     ),
 ];
 
-/// md_chi01's economy: the dozers build CHI01_PLAN, the supply center keeps three
+/// A China base's economy: the dozers build `plan`, the supply center keeps three
 /// trucks gathering, and the war factories make Battlemasters with a Gattling tank
-/// for every two (the mission's data does not let them make Overlords).
-fn chi01_economy(w: &World) -> Vec<Message> {
-    let mut m = build_base(w, &CHI01_PLAN);
+/// for every two (md_chi01's data leaves Overlords unbuildable and md_chi02 removes
+/// their button).
+fn china_economy(w: &World, plan: &Plan) -> Vec<Message> {
+    let mut m = build_base(w, plan);
     let center = built(w, "ChinaSupplyCenter");
     let trucks = units_of(w, "ChinaVehicleSupplyTruck");
     if let Some(sc) = center
@@ -4721,20 +4722,14 @@ fn chi01_economy(w: &World) -> Vec<Message> {
     m.extend(gla_gather(w, center, trucks));
     let mut cash = money(w);
     for (k, factory) in all_built(w, "ChinaWarFactory").into_iter().enumerate() {
-        let tanks =
-            units_of(w, "ChinaTankBattleMaster").len() + units_of(w, "ChinaTankOverlord").len();
-        // Overlords where the mission lets the factory make them.
-        let (unit, cost) = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
-            ("ChinaTankGattling", 800)
-        } else if w.core().can_make_unit(factory, "ChinaTankOverlord")
-            != rsage_sim::command::CanMake::NoPrereq
-        {
-            ("ChinaTankOverlord", 2000)
+        let tanks = units_of(w, "ChinaTankBattleMaster").len();
+        let unit = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
+            "ChinaTankGattling"
         } else {
-            ("ChinaTankBattleMaster", 800)
+            "ChinaTankBattleMaster"
         };
-        if queued(w, factory) < 2 && cash >= cost {
-            cash -= cost;
+        if queued(w, factory) < 2 && cash >= 800 {
+            cash -= 800;
             m.push(select(&[factory]));
             m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
         }
@@ -4745,7 +4740,7 @@ fn chi01_economy(w: &World) -> Vec<Message> {
 /// The army holds CHI01_BASE until twenty stand, then attacks GLA_Enemy's base
 /// buildings while eight or more remain away from home.
 fn chi01_command(w: &World) -> Vec<Message> {
-    let mut m = chi01_economy(w);
+    let mut m = china_economy(w, &CHI01_PLAN);
     let force = strike_force(w);
     let away = !force.is_empty() && {
         let c = center(w, &force);
@@ -4800,4 +4795,125 @@ fn chi01_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_chi02/md_chi02.map");
+}
+
+/// Where md_chi02's base gathers its army.
+const CHI02_BASE: [f32; 3] = [1850.0, 1650.0, 0.0];
+
+/// md_chi02's base additions once the reinforcement dozers land: war factories and
+/// the power for them.
+const CHI02_PLAN: [(&str, Option<&str>, [f32; 2], u32); 3] = [
+    ("ChinaWarFactory", None, [1550.0, 1800.0], 2000),
+    ("ChinaPowerPlant", None, [2150.0, 1850.0], 1000),
+    ("ChinaWarFactory", None, [2100.0, 2050.0], 2000),
+];
+
+/// md_chi02's "Factory List": the structures each GLA general must lose (Win Start).
+const CHI02_FACTORIES: [&str; 9] = [
+    "ChinaAirfield",
+    "ChinaBarracks",
+    "ChinaCommandCenter",
+    "ChinaSupplyCenter",
+    "ChinaWarFactory",
+    "GLAArmsDealer",
+    "GLABarracks",
+    "GLACommandCenter",
+    "GLASupplyStash",
+];
+
+/// The human's vehicles and aircraft able to fight; the infantry holds the base.
+fn chi02_army(w: &World) -> Vec<u32> {
+    let core = w.core();
+    strike_force(w)
+        .into_iter()
+        .filter(|&id| !core.templates()[core.object(id).unwrap().template].is_kind_of("INFANTRY"))
+        .collect()
+}
+
+/// The BG1 to BG4 Factory List structure nearest `from`.
+fn chi02_target(w: &World, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
+    let core = w.core();
+    let generals: Vec<u32> = ["BG1", "BG2", "BG3", "BG4"]
+        .iter()
+        .map(|n| player_named(w, n))
+        .collect();
+    let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+    core.objects()
+        .filter(|o| {
+            generals.contains(&o.actor.player)
+                && o.actor.health > 0.0
+                && CHI02_FACTORIES.contains(&core.templates()[o.template].name.as_str())
+        })
+        .min_by(|a, b| d(a.position).total_cmp(&d(b.position)))
+        .map(|o| (o.actor.id, o.position))
+}
+
+/// The vehicles hold CHI02_BASE until fifteen stand, then destroy the GLA generals'
+/// Factory List structures nearest them while six or more remain away from home.
+fn chi02_command(w: &World) -> Vec<Message> {
+    let mut m = china_economy(w, &CHI02_PLAN);
+    let force = chi02_army(w);
+    if force.is_empty() {
+        return m;
+    }
+    let from = center(w, &force);
+    let away = hypot(from[0] - CHI02_BASE[0], from[1] - CHI02_BASE[1]) > 800.0;
+    let target = chi02_target(w, from);
+    match target {
+        Some((id, p)) if force.len() >= 15 || (away && force.len() >= 6) => {
+            m.push(select(&force));
+            if hypot(p[0] - from[0], p[1] - from[1]) < 400.0 {
+                m.push(message(json!({"type": "do_attack_object", "target": id})));
+            } else {
+                m.push(message(json!({"type": "do_attack_move_to", "position": p})));
+            }
+        }
+        _ => {
+            let at = damaged_building(w).unwrap_or(CHI02_BASE);
+            let idle_ones: Vec<u32> = force.into_iter().filter(|&id| idle(w, id)).collect();
+            if !idle_ones.is_empty() {
+                m.push(select(&idle_ones));
+                m.push(message(
+                    json!({"type": "do_attack_move_to", "position": at}),
+                ));
+            }
+        }
+    }
+    m
+}
+
+/// Source-derived walkthrough of the second China mission (md_chi02, Easy): the
+/// besieged base holds out with its bunkers, infantry and Nuke Cannons until the
+/// reinforcements (dozers, Battlemasters, Helixes) arrive; the dozers add war
+/// factories, and once fifteen vehicles stand they destroy the GLA generals' Factory
+/// List structures, nearest first, until Win Start fires.
+#[test]
+fn chi02_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_chi02/md_chi02.map", "easy") else {
+        return;
+    };
+    let steps = [Step {
+        name: "hold the base, then destroy the four GLA bases",
+        repeat: Some(150),
+        ready: |w| flag(w, "INTRO_DONE"),
+        orders: chi02_command,
+    }];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        90_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_chi03/md_chi03.map");
 }
