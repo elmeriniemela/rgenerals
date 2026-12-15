@@ -513,7 +513,7 @@ fn usa02_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        80_000,
+        70_000,
     );
     eprintln!("{log:?}");
     assert!(flag(&w, "Trucks to Warehouse"));
@@ -3021,7 +3021,7 @@ fn gla03_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        80_000,
+        70_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -4706,8 +4706,8 @@ const CHI01_PLAN: [(&str, Option<&str>, [f32; 2], u32); 6] = [
 /// A China base's economy: the dozers build `plan`, the supply center keeps three
 /// trucks gathering, and the war factories make Battlemasters with a Gattling tank
 /// for every two (md_chi01's data leaves Overlords unbuildable and md_chi02 removes
-/// their button).
-fn china_economy(w: &World, plan: &Plan) -> Vec<Message> {
+/// their button) from the money above `reserve`.
+fn china_economy(w: &World, plan: &Plan, reserve: u32) -> Vec<Message> {
     let mut m = build_base(w, plan);
     let center = built(w, "ChinaSupplyCenter");
     let trucks = units_of(w, "ChinaVehicleSupplyTruck");
@@ -4720,7 +4720,7 @@ fn china_economy(w: &World, plan: &Plan) -> Vec<Message> {
         m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleSupplyTruck", "production_id": w.tick()})));
     }
     m.extend(gla_gather(w, center, trucks));
-    let mut cash = money(w);
+    let mut cash = money(w).saturating_sub(reserve);
     for (k, factory) in all_built(w, "ChinaWarFactory").into_iter().enumerate() {
         let tanks = units_of(w, "ChinaTankBattleMaster").len();
         let unit = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
@@ -4740,7 +4740,7 @@ fn china_economy(w: &World, plan: &Plan) -> Vec<Message> {
 /// The army holds CHI01_BASE until twenty stand, then attacks GLA_Enemy's base
 /// buildings while eight or more remain away from home.
 fn chi01_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI01_PLAN);
+    let mut m = china_economy(w, &CHI01_PLAN, 0);
     let force = strike_force(w);
     let away = !force.is_empty() && {
         let c = center(w, &force);
@@ -4851,7 +4851,7 @@ fn chi02_target(w: &World, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
 /// The vehicles hold CHI02_BASE until fifteen stand, then destroy the GLA generals'
 /// Factory List structures nearest them while six or more remain away from home.
 fn chi02_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI02_PLAN);
+    let mut m = china_economy(w, &CHI02_PLAN, 0);
     let force = chi02_army(w);
     if force.is_empty() {
         return m;
@@ -4959,7 +4959,7 @@ const CHI03_STATUES: [&str; 6] = [
 /// them, attack-moving to it and force-firing once within 350; the one in
 /// AIOpponent's base waits for twenty, and until then the tanks guard the base.
 fn chi03_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI03_PLAN);
+    let mut m = china_economy(w, &CHI03_PLAN, 0);
     // The command center replaces lost dozers, and idle dozers ring the base with
     // Gattling Cannons once the game lets them.
     if let Some(cc) = built(w, "ChinaCommandCenter")
@@ -5072,4 +5072,160 @@ fn chi03_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_chi04/md_chi04.map");
+}
+
+/// md_chi04's base once the command center's dozer stands: a war factory, the
+/// power for it and a Gattling Cannon at each exit (Paths 2, 4 and 5, Path 3,
+/// Path 1).
+const CHI04_PLAN: [(&str, Option<&str>, [f32; 2], u32); 8] = [
+    ("ChinaWarFactory", None, [750.0, 3250.0], 2000),
+    // The base starts with two power plants; two more follow.
+    ("ChinaPowerPlant", None, [250.0, 3350.0], 1000),
+    ("ChinaPowerPlant", None, [250.0, 3350.0], 1000),
+    ("ChinaPowerPlant", None, [250.0, 3350.0], 1000),
+    ("ChinaPowerPlant", None, [150.0, 3200.0], 1000),
+    ("ChinaGattlingCannon", None, [3150.0, 2800.0], 1200),
+    ("ChinaGattlingCannon", None, [3150.0, 1250.0], 1200),
+    ("ChinaGattlingCannon", None, [2050.0, 3500.0], 1200),
+];
+
+/// Where md_chi04's guard groups wait: in position on Path 1 past the base and on
+/// its last stretch, and on the last stretch of Paths 2, 4 and 5 and of Path 3,
+/// short of the scripted fire area.
+const CHI04_POSTS: [[f32; 3]; 4] = [
+    [1000.0, 2500.0, 0.0],
+    [1898.0, 3278.0, 0.0],
+    [2807.0, 2452.0, 0.0],
+    [2550.0, 1000.0, 0.0],
+];
+
+/// The command center keeps a dozer and the Troop Crawlers unload their Red Guards.
+/// A post is active while visible GLA wave units
+/// are within 900 of it; each unit joins the active post nearest it and fights
+/// there (suicide vehicles, Terrorists and Toxin Trucks first), or holds its own
+/// post while none is active.
+fn chi04_command(w: &World) -> Vec<Message> {
+    // The war factories leave the money for the exit cannons still missing.
+    let cannons = units_of(w, "ChinaGattlingCannon").len() as u32;
+    let mut m = china_economy(w, &CHI04_PLAN, 1200 * 3u32.saturating_sub(cannons));
+    if let Some(cc) = built(w, "ChinaCommandCenter")
+        && army(w, "DOZER").len() + queued(w, cc) == 0
+        && money(w) >= 1000
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleDozer", "production_id": w.tick() + 7})));
+    }
+    // The Troop Crawlers' Red Guards get out and fight.
+    let crawlers: Vec<u32> = units_of(w, "ChinaVehicleTroopCrawler")
+        .into_iter()
+        .filter(|&id| !w.core().riders(id).is_empty())
+        .collect();
+    if !crawlers.is_empty() {
+        m.push(select(&crawlers));
+        m.push(message(json!({"type": "evacuate"})));
+    }
+    // The Helixes (transports) fight with their guns too.
+    let mut force = strike_force(w);
+    force.extend(units_of(w, "ChinaVehicleHelix"));
+    force.sort_unstable();
+    let core = w.core();
+    let gla = player_named(w, "GLA_Enemy");
+    let enemies: Vec<&rsage_sim::objects::Object> = core
+        .objects()
+        .filter(|o| {
+            o.actor.player == gla
+                && o.actor.health > 0.0
+                && !core.templates()[o.template].is_kind_of("STRUCTURE")
+                && core.contained_by(o.actor.id).is_none()
+                && !core.stealthed_undetected(o.actor.id)
+        })
+        .collect();
+    const FIRST: [&str; 4] = [
+        "GLAVehicleBombTruck",
+        "GLAInfantryTerrorist",
+        "GLAVehicleCombatBikeTerrorist",
+        "GLAVehicleToxinTruck",
+    ];
+    let dist = |a: [f32; 3], b: [f32; 3]| hypot(a[0] - b[0], a[1] - b[1]);
+    let active: Vec<usize> = (0..CHI04_POSTS.len())
+        .filter(|&g| {
+            enemies
+                .iter()
+                .any(|o| dist(o.position, CHI04_POSTS[g]) < 900.0)
+        })
+        .collect();
+    let mut groups: [Vec<u32>; 4] = Default::default();
+    for (k, &id) in force.iter().enumerate() {
+        let at = core.object(id).unwrap().position;
+        let g = active
+            .iter()
+            .copied()
+            .min_by(|&a, &b| dist(at, CHI04_POSTS[a]).total_cmp(&dist(at, CHI04_POSTS[b])))
+            .unwrap_or(k % CHI04_POSTS.len());
+        groups[g].push(id);
+    }
+    for (g, group) in groups.iter().enumerate() {
+        if group.is_empty() {
+            continue;
+        }
+        let post = CHI04_POSTS[g];
+        let target = enemies
+            .iter()
+            .filter(|o| dist(o.position, post) < 900.0)
+            .min_by(|a, b| {
+                let rank = |o: &&&rsage_sim::objects::Object| {
+                    !FIRST.contains(&core.templates()[o.template].name.as_str())
+                };
+                rank(a)
+                    .cmp(&rank(b))
+                    .then(dist(a.position, post).total_cmp(&dist(b.position, post)))
+            });
+        m.push(select(group));
+        match target {
+            Some(t) => m.push(message(
+                json!({"type": "do_attack_object", "target": t.actor.id}),
+            )),
+            None => m.push(message(
+                json!({"type": "do_attack_move_to", "position": post}),
+            )),
+        }
+    }
+    m
+}
+
+/// Source-derived walkthrough of the fourth China mission (md_chi04, Easy): once
+/// INTRO_Done gives the money, the command center's dozer adds war factories, and
+/// the army (Overlords, Gattlings, Helixes, Nuke Cannons and the factories'
+/// Battlemasters) splits into three groups guarding the last stretch of each escape
+/// route, stopping each GLA wave there through all six waves, until Wave 6 Complete
+/// starts the Win Condition.
+#[test]
+fn chi04_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_chi04/md_chi04.map", "easy") else {
+        return;
+    };
+    let steps = [Step {
+        name: "stop the six waves",
+        repeat: Some(150),
+        ready: |w| flag(w, "INTRO_Done"),
+        orders: chi04_command,
+    }];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        70_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_chi05/md_chi05.map");
 }
