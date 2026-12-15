@@ -5713,14 +5713,25 @@ const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 19] = [
     ("AirF_AmericaPatriotBattery", None, [1150.0, 500.0], 1000),
 ];
 
-/// The `enemies`' build facility (Player::hasAnyBuildFacility) nearest `from`.
-fn gc_target(w: &World, enemies: &[u32], from: [f32; 3]) -> Option<(u32, [f32; 3])> {
+/// Whether `template` is one the enemy must lose: one of `goal`, or with none
+/// given, a build facility (Player::hasAnyBuildFacility).
+fn gc_goal(w: &World, template: usize, goal: &[&str]) -> bool {
+    let core = w.core();
+    if goal.is_empty() {
+        core.is_build_facility(template)
+    } else {
+        goal.contains(&core.templates()[template].name.as_str())
+    }
+}
+
+/// The `enemies`' goal object (gc_goal) nearest `from`.
+fn gc_target(w: &World, enemies: &[u32], goal: &[&str], from: [f32; 3]) -> Option<(u32, [f32; 3])> {
     let core = w.core();
     core.objects()
         .filter(|o| {
             enemies.contains(&o.actor.player)
                 && o.actor.health > 0.0
-                && core.is_build_facility(o.template)
+                && gc_goal(w, o.template, goal)
         })
         .min_by(|a, b| {
             let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
@@ -5766,9 +5777,9 @@ const GC_ANTI_AIR: [&str; 6] = [
     "Avenger",
 ];
 
-/// The `enemies`' build facility with the fewest anti-air objects within 450,
+/// The `enemies`' goal object (gc_goal) with the fewest anti-air objects within 450,
 /// nearest the base among equals.
-fn gc_bomb_target(w: &World, enemies: &[u32]) -> Option<u32> {
+fn gc_bomb_target(w: &World, enemies: &[u32], goal: &[&str]) -> Option<u32> {
     let core = w.core();
     let d = |a: [f32; 3], b: [f32; 3]| hypot(a[0] - b[0], a[1] - b[1]);
     let anti_air: Vec<[f32; 3]> = core
@@ -5785,7 +5796,7 @@ fn gc_bomb_target(w: &World, enemies: &[u32]) -> Option<u32> {
         .filter(|o| {
             enemies.contains(&o.actor.player)
                 && o.actor.health > 0.0
-                && core.is_build_facility(o.template)
+                && gc_goal(w, o.template, goal)
         })
         .min_by_key(|o| {
             let guards = anti_air
@@ -5812,18 +5823,78 @@ const GC_AIRF_SCIENCES: [&str; 6] = [
 struct GcGeneral {
     prefix: &'static str,
     sciences: &'static [&'static str],
+    /// The base, built in order, and where the army gathers (gc_at positions).
+    plan: &'static Plan,
+    base: [f32; 2],
+    /// The war factory's main tank, if the general builds one.
+    tank: Option<&'static str>,
+    /// What the enemy must lose to end the mission; none for every build facility.
+    goal: &'static [&'static str],
 }
 
 const GC_AIRF: GcGeneral = GcGeneral {
     prefix: "AirF_",
     sciences: &GC_AIRF_SCIENCES,
+    plan: &GC_AIRF_PLAN,
+    base: [GC_AIRF_BASE[0], GC_AIRF_BASE[1]],
+    tank: None,
+    goal: &[],
 };
 
 /// The Superweapon General (ChallengeMode.ini GeneralPersona3) on the same plan.
 const GC_SUPW: GcGeneral = GcGeneral {
     prefix: "SupW_",
     sciences: &[],
+    plan: &GC_AIRF_PLAN,
+    base: [GC_AIRF_BASE[0], GC_AIRF_BASE[1]],
+    tank: None,
+    goal: &[],
 };
+
+/// The Superweapon General against the China Boss: its start plateau leaves the
+/// map only by the bridge east of the Command Center, so the base keeps the way to
+/// it clear, the army holds the bridgehead, and the war factory builds Paladins
+/// once the general buys them.
+const GC_SUPW_BOSS: GcGeneral = GcGeneral {
+    sciences: &["SCIENCE_PaladinTank"],
+    plan: &GC_BOSS_PLAN,
+    base: [700.0, 210.0],
+    tank: Some("SupW_AmericaTankPaladin"),
+    // GC_ChinaBoss's "Boss is defeated" (PLAYER_HAS_OBJECT_COMPARISON of each).
+    goal: &[
+        "Boss_Airfield",
+        "Boss_Barracks",
+        "Boss_WarFactory",
+        "Boss_CommandCenter",
+        "Boss_VehicleDozer",
+    ],
+    ..GC_SUPW
+};
+
+const GC_BOSS_PLAN: [(&str, Option<&str>, [f32; 2], u32); 17] = [
+    ("AirF_AmericaPowerPlant", None, [60.0, 60.0], 800),
+    ("AirF_AmericaSupplyCenter", None, [150.0, 470.0], 2000),
+    ("AirF_AmericaBarracks", None, [560.0, 70.0], 600),
+    ("AirF_AmericaWarFactory", None, [690.0, 320.0], 2000),
+    ("AirF_AmericaPowerPlant", None, [60.0, 160.0], 800),
+    ("AirF_AmericaStrategyCenter", None, [760.0, 70.0], 2500),
+    ("AirF_AmericaSupplyDropZone", None, [520.0, 330.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [60.0, 260.0], 800),
+    ("AirF_AmericaSupplyDropZone", None, [150.0, 240.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [60.0, 360.0], 800),
+    ("AirF_AmericaAirfield", None, [330.0, 90.0], 800),
+    ("AirF_AmericaPowerPlant", None, [150.0, 360.0], 800),
+    (
+        "AirF_AmericaParticleCannonUplink",
+        None,
+        [300.0, 480.0],
+        5000,
+    ),
+    ("AirF_AmericaPowerPlant", None, [440.0, 440.0], 800),
+    ("AirF_AmericaPatriotBattery", None, [820.0, 330.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [600.0, 130.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [820.0, 110.0], 1000),
+];
 
 /// `name` (an `AirF_` template) for the general whose templates start `prefix`.
 fn gc_name(prefix: &str, name: &'static str) -> &'static str {
@@ -5849,10 +5920,14 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
     let core = w.core();
     let n = |name: &'static str| gc_name(general.prefix, name);
     let jet = n("AirF_AmericaJetAurora");
+    let base = {
+        let p = gc_at(w, general.base);
+        [p[0], p[1], 0.0]
+    };
     let me = human(w);
     // The plan goes in order: nothing later is built before the first missing entry.
     let mut plan: Vec<_> = vec![];
-    for &(unit, needs, p, cost) in &GC_AIRF_PLAN {
+    for &(unit, needs, p, cost) in general.plan {
         let unit = n(unit);
         plan.push((unit, needs, gc_at(w, p), cost));
         if all_built(w, unit).len() < plan.iter().filter(|e| e.0 == unit).count() {
@@ -5970,19 +6045,23 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
     }
     let ground = count(n("AirF_AmericaVehicleHumvee"))
         + count(n("AirF_AmericaVehicleTomahawk"))
-        + count(n("AirF_AmericaTankAvenger"));
+        + count(n("AirF_AmericaTankAvenger"))
+        + general.tank.map_or(0, count);
     for (k, factory) in all_built(w, n("AirF_AmericaWarFactory"))
         .into_iter()
         .enumerate()
     {
         let makes =
             |unit: &str| core.can_make_unit(factory, unit) == rsage_sim::command::CanMake::Ok;
-        let others =
-            count(n("AirF_AmericaVehicleHumvee")) + count(n("AirF_AmericaVehicleTomahawk"));
+        let others = count(n("AirF_AmericaVehicleHumvee"))
+            + count(n("AirF_AmericaVehicleTomahawk"))
+            + general.tank.map_or(0, count);
         let unit = if count(n("AirF_AmericaTankAvenger")) * 4 < others
             && makes(n("AirF_AmericaTankAvenger"))
         {
             n("AirF_AmericaTankAvenger")
+        } else if let Some(tank) = general.tank.filter(|&t| makes(t)) {
+            tank
         } else if count(n("AirF_AmericaVehicleTomahawk")) < count(n("AirF_AmericaVehicleHumvee"))
             && makes(n("AirF_AmericaVehicleTomahawk"))
         {
@@ -6002,8 +6081,8 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
         }
     }
     let enemy: Vec<u32> = enemies.iter().map(|n| player_named(w, n)).collect();
-    // With no build facility left, the enemy's dozers are the last targets.
-    let dozer_id = gc_target(w, &enemy, gc_base(w))
+    // With no goal object left but dozers, the enemy's dozers are the last targets.
+    let dozer_id = gc_target(w, &enemy, general.goal, base)
         .is_none()
         .then(|| gc_dozer_target(w, &enemy))
         .flatten();
@@ -6012,7 +6091,7 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
         w,
         n("AirF_AmericaParticleCannonUplink"),
         "SuperweaponParticleUplinkCannon",
-        dozer_at.or(gc_target(w, &enemy, gc_base(w)).map(|t| t.1)),
+        dozer_at.or(gc_target(w, &enemy, general.goal, base).map(|t| t.1)),
     ));
     // Humvees and Tomahawks are transports (KindOf TRANSPORT), so the army is every
     // ground vehicle but the dozers and supply carriers; it guards the base.
@@ -6031,7 +6110,9 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
         })
         .map(|o| o.actor.id)
         .collect();
-    let at = damaged_building(w).unwrap_or(gc_base(w));
+    let at = damaged_building(w)
+        .or_else(|| raider_near(w, base, 800.0).map(|r| r.1))
+        .unwrap_or(base);
     order(
         &mut m,
         &force,
@@ -6039,8 +6120,8 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
     );
     // Rank points buy the Carpet Bomb, A-10 strikes and the Spectre Gunship, which
     // strike the build facility with the least anti-air around it.
-    let bomb_at =
-        dozer_at.or(gc_bomb_target(w, &enemy).map(|id| core.object(id).unwrap().position));
+    let bomb_at = dozer_at
+        .or(gc_bomb_target(w, &enemy, general.goal).map(|id| core.object(id).unwrap().position));
     if let Some(rank) = core.rank_of(me)
         && rank.purchase_points > 0
         && let Some(science) = general.sciences.iter().find(|s| !rank.has(s))
@@ -6070,7 +6151,7 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
         .into_iter()
         .filter(|&id| idle(w, id))
         .collect();
-    if let Some(target) = dozer_id.or(gc_bomb_target(w, &enemy)) {
+    if let Some(target) = dozer_id.or(gc_bomb_target(w, &enemy, general.goal)) {
         order(
             &mut m,
             &auroras,
@@ -6216,5 +6297,20 @@ fn gc_air_walkthrough_reaches_victory() {
         "maps/GC_AirGeneral/GC_AirGeneral.map",
         |w| gc_airf_command(w, &["AirGen_Grainger"], &GC_SUPW),
         Some("maps/GC_ChemGeneral/GC_ChemGeneral.map"),
+    );
+}
+
+/// Source-derived walkthrough of the Superweapon General's last challenge
+/// (CHALLENGE_3 Mission07, GC_ChinaBoss, Easy): the base keeps the way to its
+/// plateau's only bridge clear, buys Paladins, and its strikes take every Boss
+/// airfield, barracks, war factory, command center and dozer, so "Boss is
+/// defeated" sets GAME IS OVER and "Win (USA)" ends the campaign in victory.
+#[test]
+fn gc_boss_walkthrough_reaches_victory() {
+    gc_walkthrough(
+        "FactionAmericaSuperWeaponGeneral",
+        "maps/GC_ChinaBoss/GC_ChinaBoss.map",
+        |w| gc_airf_command(w, &["PlyrBossGeneral"], &GC_SUPW_BOSS),
+        None,
     );
 }

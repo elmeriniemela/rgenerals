@@ -1,18 +1,17 @@
-# Next: the sixth Generals' Challenge walkthrough
+# Next: the last Generals' Challenge opponent
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
-([DECISIONS](DECISIONS.md)). The USA, GLA and China campaigns and the Air Force
-General's first five challenges and the Superweapon General's `GC_AirGeneral` play to
-their victories ([SCRIPTS](SCRIPTS.md#players-and-teams)), leaving two Generals'
-Challenge opponents. Play Campaign.ini's `CHALLENGE_0` sixth
-mission, `maps/GC_LaserGeneral/GC_LaserGeneral.map`, as the Air Force General
-(`gc_airf_walkthrough` in the installed `campaign` module) from its scripts'
-objectives to its victory script, and the campaign's next mission
-(`maps/GC_ChinaBoss/GC_ChinaBoss.map`) starts. The shared Air Force plan does not win
-it within 180000 frames: the one nearby supply dock holds 400 boxes, the Laser
-General keeps 27 build facilities and rebuilds what falls, ten more map sides hold
-eight Patriots each; the Superweapon General on the same plan fails too, and both lose
-`GC_ChinaBoss` near frame 49000.
+([DECISIONS](DECISIONS.md)). The USA, GLA and China campaigns, the Air Force
+General's first five challenges and the Superweapon General's `GC_AirGeneral` and
+`GC_ChinaBoss` play to their victories ([SCRIPTS](SCRIPTS.md#players-and-teams)),
+leaving one Generals' Challenge opponent. Play
+`maps/GC_LaserGeneral/GC_LaserGeneral.map` (Campaign.ini `CHALLENGE_0` Mission06 for
+the Air Force General, or `CHALLENGE_3` Mission04 for the Superweapon General) with
+`gc_walkthrough` in the installed `campaign` module from its scripts' objectives to
+its victory script, and the campaign's next mission starts. Neither general's plan
+wins it within 180000 frames: the one nearby supply dock holds 400 boxes, the Laser
+General keeps 27 build facilities and rebuilds what falls with unlimited money, and
+ten more map sides hold eight Patriots each.
 
 ## Outcome
 
