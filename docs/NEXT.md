@@ -1,15 +1,15 @@
-# Next: the fourth Generals' Challenge walkthrough
+# Next: the sixth Generals' Challenge walkthrough
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
 ([DECISIONS](DECISIONS.md)). The USA, GLA and China campaigns and the Air Force
-General's first three challenges play to their victories
-([SCRIPTS](SCRIPTS.md#players-and-teams)). Play Campaign.ini's `CHALLENGE_0` fourth
-mission, `maps/GC_TankGeneral/GC_TankGeneral.map`, as the Air Force General
+General's first five challenges play to their victories
+([SCRIPTS](SCRIPTS.md#players-and-teams)). Play Campaign.ini's `CHALLENGE_0` sixth
+mission, `maps/GC_LaserGeneral/GC_LaserGeneral.map`, as the Air Force General
 (`gc_airf_walkthrough` in the installed `campaign` module) from its scripts'
 objectives to its victory script, and the campaign's next mission
-(`maps/GC_Stealth/GC_Stealth.map`) starts. The shared Air Force plan alone neither
-wins it nor `GC_Stealth` (two Stealth General sides) nor `GC_LaserGeneral` within
-180000 frames.
+(`maps/GC_ChinaBoss/GC_ChinaBoss.map`) starts. The shared Air Force plan does not win
+it within 180000 frames: the one nearby supply dock holds 400 boxes, the Laser
+General keeps 27 build facilities and ten more map sides hold eight Patriots each.
 
 ## Outcome
 
@@ -23,7 +23,7 @@ wins it nor `GC_Stealth` (two Stealth General sides) nor `GC_LaserGeneral` withi
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `campaign` installed module and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts 'maps/GC_TankGeneral/GC_TankGeneral.map' --full` for the
+- `rsage assets scripts 'maps/GC_LaserGeneral/GC_LaserGeneral.map' --full` for the
   mission's sides, teams and scripts; ScriptEngine, ScriptActions and ScriptConditions
   for what they reach; CampaignManager and ChallengeMenu for the challenge's start and
   the mission after it.

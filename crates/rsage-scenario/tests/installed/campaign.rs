@@ -465,7 +465,7 @@ fn strike_force(w: &World) -> Vec<u32> {
 /// Burton and sentry drones (and each reinforcement wave) clear the road to the
 /// Warehouse Lot of the GLA technicals and the Warehouse Guards, so a convoy truck
 /// reaches it (Trucks to Warehouse). The dozer that then arrives builds a power
-/// plant, supply center and war factory; once twenty Crusaders stand they destroy
+/// plant, supply center and war factory; once twelve Crusaders stand they destroy
 /// every GLA_attackers 'GLA_Buildings' structure (Start Win Sequence), and the Win
 /// counter reaches VICTORY.
 #[test]
@@ -499,7 +499,7 @@ fn usa02_walkthrough_reaches_victory() {
                     [650.0, 1300.0, 26.0],
                     &plan,
                     1006,
-                    (20, 8),
+                    (12, 6),
                 )
             },
         },
@@ -1108,15 +1108,31 @@ fn meet_raiders(w: &World, army: &[u32], base: [f32; 3]) -> Vec<Message> {
     ]
 }
 
-/// md_usa04's base by the supply piles, with a second war factory.
+/// md_usa04's base by the supply piles, with four war factories.
 fn usa04_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
     let mut plan = usa_plan([2050.0, 250.0], [1760.0, 250.0], [2150.0, 450.0]).to_vec();
-    plan.push((
-        "AmericaWarFactory",
-        Some("AmericaSupplyCenter"),
-        [2350.0, 350.0],
-        2000,
-    ));
+    // Four factories spend the crates' money while the GLA base is still small.
+    plan.extend([
+        (
+            "AmericaWarFactory",
+            Some("AmericaSupplyCenter"),
+            [2350.0, 350.0],
+            2000,
+        ),
+        ("AmericaPowerPlant", None, [2250.0, 200.0], 800),
+        (
+            "AmericaWarFactory",
+            Some("AmericaSupplyCenter"),
+            [2350.0, 600.0],
+            2000,
+        ),
+        (
+            "AmericaWarFactory",
+            Some("AmericaSupplyCenter"),
+            [2150.0, 750.0],
+            2000,
+        ),
+    ]);
     plan
 }
 
@@ -1190,7 +1206,7 @@ fn collect_crates(w: &World, crates: Vec<(u32, [f32; 3])>) -> Vec<Message> {
 /// its scripts' objectives: once the intro hands over control the Humvees collect
 /// the money crates by the start and Rangers capture the nearby derricks
 /// (REMOVE_Easy_Bonus_Stuff keeps the Easy ones; OilDerrik_01 is booby-trapped) while
-/// a dozer builds a power plant, supply center and two war factories by the supply
+/// a dozer builds power, a supply center and four war factories by the supply
 /// piles.
 /// Rangers go on capturing every other derrick that is not booby-trapped, and thirty
 /// Crusaders take the GLA base offline, its arms dealers, barracks,
@@ -1254,6 +1270,14 @@ fn usa04_walkthrough_reaches_victory() {
                     .collect();
                 let mut m = command_base(w, army.clone(), BASE, &usa04_plan(), 1001, (30, 10));
                 m.extend(meet_raiders(w, &army, BASE));
+                // Scud Launchers shelling the base from beyond it are hunted down.
+                if let Some((raider, _)) = raider_near(w, BASE, 1200.0) {
+                    order(
+                        &mut m,
+                        &army,
+                        json!({"type": "do_attack_object", "target": raider}),
+                    );
+                }
                 m.extend(capture(w, &DERRICKS));
                 m
             },
@@ -1500,7 +1524,7 @@ fn usa05_walkthrough_reaches_victory() {
                             == "AmericaTankCrusader"
                     })
                     .count()
-                    >= 20
+                    >= 30
             },
             orders: |w| {
                 let army: Vec<u32> = strike_force(w)
@@ -1836,8 +1860,10 @@ fn gla02_orders(w: &World) -> Vec<Message> {
         plan.push(("GLATunnelNetwork", None, [2300.0, 1000.0], 800));
     }
     let base = build_base(w, &plan);
-    // Vehicles only: the enemy's stealthed snipers pick off infantry.
-    let mut m = gla_economy(w, 6, base.is_empty(), false);
+    // Vehicles only: the enemy's stealthed snipers pick off infantry. No worker
+    // takes the money a structure's order is about to spend.
+    let workers = if base.is_empty() { 6 } else { 0 };
+    let mut m = gla_economy(w, workers, base.is_empty(), false);
     if base.is_empty() {
         m.extend(rebel_capture(w, 3, &GLA02_WELLS));
     }
@@ -1882,6 +1908,27 @@ fn damaged_building(w: &World) -> Option<[f32; 3]> {
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|d| d.1)
+}
+
+/// The enemy vehicle nearest `base` within `range` of it, such as a raid's Scud
+/// Launcher that veterancy from its kills would soon make heroic.
+fn raider_near(w: &World, base: [f32; 3], range: f32) -> Option<(u32, [f32; 3])> {
+    let core = w.core();
+    let me = human(w);
+    let d = |p: [f32; 3]| hypot(p[0] - base[0], p[1] - base[1]);
+    core.objects()
+        .filter(|o| {
+            let t = &core.templates()[o.template];
+            o.actor.health > 0.0
+                && t.is_kind_of("VEHICLE")
+                && t.is_kind_of("SELECTABLE")
+                && !t.is_kind_of("AIRCRAFT")
+                && core.player_relationship(me, o.actor.player)
+                    == rsage_sim::players::Relationship::Enemies
+                && d(o.position) < range
+        })
+        .min_by(|a, b| d(a.position).total_cmp(&d(b.position)))
+        .map(|o| (o.actor.id, o.position))
 }
 
 /// The named md_gla02 command center while it stands and the player does not own it.
@@ -2104,8 +2151,12 @@ const GLA02_WELLS: [&str; 4] = [
 /// md_gla02's base beside the player's command center and its supply dock.
 fn gla02_plan() -> Vec<(&'static str, Option<&'static str>, [f32; 2], u32)> {
     vec![
+        // A lost command center comes back for the Sneak Attack.
+        ("GLACommandCenter", None, [2350.0, 750.0], 2000),
         ("GLASupplyStash", None, [2600.0, 250.0], 1500),
         ("GLABarracks", None, [2560.0, 700.0], 500),
+        // A tunnel's defenders meet the Rebels and Combat Bikes raiding the base.
+        ("GLATunnelNetwork", None, [2500.0, 550.0], 800),
         (
             "GLAArmsDealer",
             Some("GLASupplyStash"),
@@ -2192,7 +2243,7 @@ fn gla02_walkthrough_reaches_victory() {
         Step {
             name: "destroy the primary command center through the tunnels",
             repeat: Some(150),
-            ready: |w| gla02_army(w).len() >= 20 && built(w, "GLATunnelNetwork").is_some(),
+            ready: |w| gla02_army(w).len() >= 30 && built(w, "GLATunnelNetwork").is_some(),
             orders: gla02_tunnel_assault,
         },
     ];
@@ -2205,7 +2256,7 @@ fn gla02_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        120_000,
+        180_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -2433,10 +2484,10 @@ fn gla03_guard_plants(w: &World) -> Vec<Message> {
     m
 }
 
-/// A Stinger Site between the captured power plants outranges the Comanches'
+/// Stinger Sites between the captured power plants outrange the Comanches'
 /// missiles, which the Tunnel Defenders do not: a worker trained at the command
 /// center rides the tunnel network from the first island to the palace island and
-/// builds it. Whether it stands.
+/// builds two. Whether one stands.
 fn gla03_stinger(w: &World) -> (Vec<Message>, bool) {
     let core = w.core();
     let plants: Vec<[f32; 3]> = all_built(w, "AmericaPowerPlant")
@@ -2453,22 +2504,25 @@ fn gla03_stinger(w: &World) -> (Vec<Message>, bool) {
             && o.actor.health > 0.0
             && core.templates()[o.template].name == "GLAStingerSite"
     };
-    if !all_built(w, "GLAStingerSite").is_empty() {
+    // Two sites hold off the Comanches their kills make veteran; one defends.
+    let sites = all_built(w, "GLAStingerSite").len();
+    let defended = sites > 0;
+    if sites >= 2 {
         return (vec![], true);
     }
-    if core.objects().any(site) {
-        return (vec![], false);
+    if core.objects().filter(|o| site(o)).count() > sites {
+        return (vec![], defended);
     }
     let (there, here): (Vec<u32>, Vec<u32>) = units_of(w, "GLAInfantryWorker")
         .into_iter()
         .partition(|&id| in_area(w, "ISLAND-02", core.object(id).unwrap().position));
     if !there.is_empty() {
         let m = if money(w) >= 900 {
-            construct(w, "GLAStingerSite", mid)
+            construct(w, "GLAStingerSite", [mid[0] + 150.0 * sites as f32, mid[1]])
         } else {
             vec![]
         };
-        return (m, false);
+        return (m, defended);
     }
     let (Some(from), Some(to)) = (
         named(w, "STRUCTURE-TunnelNetwork-01"),
@@ -2478,7 +2532,7 @@ fn gla03_stinger(w: &World) -> (Vec<Message>, bool) {
     };
     let riding = !core.riders(to).is_empty();
     if riding || !here.is_empty() {
-        return (tunnel_ride(w, &here, from, to), false);
+        return (tunnel_ride(w, &here, from, to), defended);
     }
     let mut m = vec![];
     if let Some(cc) = built(w, "GLACommandCenter")
@@ -2490,7 +2544,7 @@ fn gla03_stinger(w: &World) -> (Vec<Message>, bool) {
             json!({"type": "queue_unit_create", "unit": "GLAInfantryWorker", "production_id": w.tick() + 2}),
         ));
     }
-    (m, false)
+    (m, defended)
 }
 
 /// The md_gla03 island (trigger area) holding `p`.
@@ -4427,11 +4481,13 @@ fn gla05_build(w: &World) -> Vec<Message> {
 }
 
 /// md_gla05's economy: the supply center keeps four trucks, idle trucks and workers
-/// gather at the supply dock nearest it, the dozer builds GLA05_PLAN, and the war
+/// gather at the supply dock nearest it, the dozer (replaced when lost) builds
+/// GLA05_PLAN, and the war
 /// factories make Battlemasters with a Gattling tank for every two (against the
 /// helicopters and jets), Overlords once the Propaganda Center stands.
 fn gla05_economy(w: &World) -> Vec<Message> {
     let mut m = gla05_build(w);
+    m.extend(keep_dozers(w, CHINA_DOZER, 1));
     let center = built(w, "ChinaSupplyCenter");
     let trucks = units_of(w, "ChinaVehicleSupplyTruck");
     if let Some(sc) = center
@@ -4667,7 +4723,7 @@ fn gla05_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        130_000,
+        180_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -4763,7 +4819,7 @@ const CHINA_DOZER: (&str, &str) = ("ChinaCommandCenter", "ChinaVehicleDozer");
 fn keep_dozers(w: &World, (cc, dozer): (&str, &str), keep: usize) -> Vec<Message> {
     match built(w, cc) {
         Some(cc)
-            if army(w, "DOZER").len() + queued(w, cc) < keep
+            if units_of(w, dozer).len() + queued(w, cc) < keep
                 && queued(w, cc) == 0
                 && money(w) >= 1000 =>
         {
@@ -4778,7 +4834,7 @@ fn keep_dozers(w: &World, (cc, dozer): (&str, &str), keep: usize) -> Vec<Message
     }
 }
 
-/// The army holds CHI01_BASE until twenty stand, then attacks GLA_Enemy's base
+/// The army holds CHI01_BASE until thirty stand, then attacks GLA_Enemy's base
 /// buildings while eight or more remain away from home.
 fn chi01_command(w: &World) -> Vec<Message> {
     let mut m = china_economy(w, &CHI01_PLAN, 0, false);
@@ -4787,7 +4843,7 @@ fn chi01_command(w: &World) -> Vec<Message> {
         let c = center(w, &force);
         hypot(c[0] - CHI01_BASE[0], c[1] - CHI01_BASE[1]) > 1000.0
     };
-    if force.len() >= 20 || (away && force.len() >= 8) {
+    if force.len() >= 30 || (away && force.len() >= 8) {
         m.extend(attack_buildings(w, &force, player_named(w, "GLA_Enemy")));
     } else if !force.is_empty() {
         let at = damaged_building(w).unwrap_or(CHI01_BASE);
@@ -4804,7 +4860,7 @@ fn chi01_command(w: &World) -> Vec<Message> {
 
 /// Source-derived walkthrough of the first China mission (md_chi01, Easy): once the
 /// intro hands over the base the dozers build power, a supply center, barracks and
-/// war factories; the army gathers at home until twenty tanks
+/// war factories; the army gathers at home until thirty tanks
 /// stand, then destroys GLA_Enemy's base buildings (Win Condition,
 /// PLAYER_ALL_BUILDFACILITIES_DESTROYED).
 #[test]
@@ -4999,6 +5055,7 @@ const CHI03_STATUES: [&str; 6] = [
 /// The Hackers hack the internet while the tanks topple the standing statue nearest
 /// them, attack-moving to it and force-firing once within 350; the one in
 /// AIOpponent's base waits for twenty, and until then the tanks guard the base.
+/// Enemy vehicles raiding the base are attacked first.
 fn chi03_command(w: &World) -> Vec<Message> {
     let mut m = china_economy(w, &CHI03_PLAN, 0, false);
     // The command center replaces lost dozers, and idle dozers ring the base with
@@ -5032,6 +5089,15 @@ fn chi03_command(w: &World) -> Vec<Message> {
     }
     let force = chi02_army(w);
     if force.is_empty() {
+        return m;
+    }
+    // A raid on the base comes first: the tanks attack its nearest vehicle.
+    if let Some((raider, _)) = raider_near(w, CHI03_BASE, 900.0) {
+        order(
+            &mut m,
+            &force,
+            json!({"type": "do_attack_object", "target": raider}),
+        );
         return m;
     }
     let from = center(w, &force);
@@ -5388,7 +5454,7 @@ fn chi05_derricks(w: &World) -> Vec<u32> {
 /// base, the Nuke Silo fires on the densest cluster of base monitor structures, and
 /// the Gattling tanks guard the base against air raids while the US base stands. The rest gathers 1300 short of the base
 /// monitors' structure nearest the base (US airfields first, then the Particle
-/// Cannon) and attacks it once twenty stand there; units already at it keep on
+/// Cannon) and attacks it once sixteen stand there; units already at it keep on
 /// while five or more of them remain, otherwise they fall back to gather again.
 fn chi05_command(w: &World) -> Vec<Message> {
     let core = w.core();
@@ -5447,7 +5513,7 @@ fn chi05_command(w: &World) -> Vec<Message> {
         CHI05_BASE,
         force,
         chi05_target(w, CHI05_BASE),
-        20,
+        16,
     ));
     m
 }
@@ -5568,7 +5634,7 @@ fn chi05_walkthrough_reaches_victory() {
                 Some((rsage_sim::scripts::Outcome::Victory, _))
             )
         },
-        120_000,
+        180_000,
     );
     eprintln!("{log:?}");
     assert!(
@@ -5596,20 +5662,37 @@ fn challenge(map: &str, template: &str, difficulty: &str) -> Option<World> {
 /// Where the Air Force General's army gathers, before its base.
 const GC_AIRF_BASE: [f32; 3] = [700.0, 700.0, 0.0];
 
-/// The Air Force General's base from its Command Center: power, the supply center
-/// by the dock, a barracks, a war factory, an airfield, a strategy center, a supply
-/// drop zone, a Particle Cannon Uplink and Patriots toward the enemy.
-const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 18] = [
+/// A GC_AIRF_PLAN position for this map: as given for a Command Center in the
+/// west, mirrored east-west about it for one starting in the east (GC_Stealth).
+fn gc_at(w: &World, p: [f32; 2]) -> [f32; 2] {
+    match built(w, "AirF_AmericaCommandCenter").map(|cc| w.core().object(cc).unwrap().position) {
+        Some(c) if c[0] > 1500.0 => [c[0] + 450.0 - p[0], c[1] - 330.0 + p[1]],
+        _ => p,
+    }
+}
+
+/// GC_AIRF_BASE on this map (gc_at).
+fn gc_base(w: &World) -> [f32; 3] {
+    let p = gc_at(w, [GC_AIRF_BASE[0], GC_AIRF_BASE[1]]);
+    [p[0], p[1], 0.0]
+}
+
+/// The Air Force General's base from its Command Center, built in order: power, the
+/// supply center by the dock, a barracks, a war factory, a strategy center, two
+/// supply drop zones (six 250 crates every two minutes each), an airfield, a
+/// Particle Cannon Uplink and Patriots toward the enemy.
+const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 19] = [
     ("AirF_AmericaPowerPlant", None, [600.0, 200.0], 800),
     ("AirF_AmericaSupplyCenter", None, [400.0, 120.0], 2000),
     ("AirF_AmericaBarracks", None, [550.0, 450.0], 600),
     ("AirF_AmericaWarFactory", None, [700.0, 450.0], 2000),
     ("AirF_AmericaPowerPlant", None, [800.0, 200.0], 800),
-    ("AirF_AmericaAirfield", None, [450.0, 700.0], 800),
     ("AirF_AmericaStrategyCenter", None, [900.0, 650.0], 2500),
-    ("AirF_AmericaPowerPlant", None, [1000.0, 200.0], 800),
     ("AirF_AmericaSupplyDropZone", None, [250.0, 450.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [1000.0, 200.0], 800),
+    ("AirF_AmericaSupplyDropZone", None, [1100.0, 700.0], 2500),
     ("AirF_AmericaPowerPlant", None, [1000.0, 350.0], 800),
+    ("AirF_AmericaAirfield", None, [450.0, 700.0], 800),
     ("AirF_AmericaPowerPlant", None, [200.0, 600.0], 800),
     (
         "AirF_AmericaParticleCannonUplink",
@@ -5677,10 +5760,20 @@ fn gc_bomb_target(w: &World, enemies: &[u32]) -> Option<u32> {
                 .iter()
                 .filter(|&&p| d(p, o.position) < 450.0)
                 .count();
-            (guards, d(o.position, GC_AIRF_BASE) as i32)
+            (guards, d(o.position, gc_base(w)) as i32)
         })
         .map(|o| o.actor.id)
 }
+
+/// The sciences the Air Force General buys with its rank points, in order.
+const GC_AIRF_SCIENCES: [&str; 6] = [
+    "SCIENCE_AirF_CarpetBomb",
+    "AirF_SCIENCE_A10ThunderboltMissileStrike1",
+    "SCIENCE_SpectreGunship1",
+    "AirF_SCIENCE_A10ThunderboltMissileStrike2",
+    "AirF_SCIENCE_A10ThunderboltMissileStrike3",
+    "SCIENCE_SpectreGunship2",
+];
 
 /// The Air Force General keeps two dozers building GC_AIRF_PLAN and three supply
 /// Chinooks, and two Rangers capture the oil derricks near the base. Leaving 5000 for the base
@@ -5691,7 +5784,15 @@ fn gc_bomb_target(w: &World, enemies: &[u32]) -> Option<u32> {
 fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     let core = w.core();
     let me = human(w);
-    let mut m = build_base(w, &GC_AIRF_PLAN);
+    // The plan goes in order: nothing later is built before the first missing entry.
+    let mut plan: Vec<_> = vec![];
+    for &(unit, needs, p, cost) in &GC_AIRF_PLAN {
+        plan.push((unit, needs, gc_at(w, p), cost));
+        if all_built(w, unit).len() < plan.iter().filter(|e| e.0 == unit).count() {
+            break;
+        }
+    }
+    let mut m = build_base(w, &plan);
     m.extend(keep_dozers(
         w,
         ("AirF_AmericaCommandCenter", "AirF_AmericaVehicleDozer"),
@@ -5708,9 +5809,37 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
         m.push(select(&[center]));
         m.push(message(json!({"type": "queue_unit_create", "unit": "AirF_AmericaVehicleChinook", "production_id": w.tick()})));
     }
+    // Idle Chinooks fly past their 700 scan distance (ChinookAIUpdate
+    // SupplyWarehouseScanDistance) to the stocked warehouse nearest the supply center.
+    if let Some(center) = built(w, "AirF_AmericaSupplyCenter") {
+        let from = core.object(center).unwrap().position;
+        let warehouse = core
+            .objects()
+            .filter(|o| {
+                let name = core.templates()[o.template].name.as_str();
+                (name.contains("SupplyDock") || name.contains("SupplyPile"))
+                    && core.warehouse_boxes(o.actor.id).is_some_and(|b| b > 0)
+            })
+            .min_by(|a, b| {
+                let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+                d(a.position).total_cmp(&d(b.position))
+            });
+        let idle_chinooks: Vec<u32> = units_of(w, "AirF_AmericaVehicleChinook")
+            .into_iter()
+            .chain(units_of(w, "AFG_AmericaVehicleChinook"))
+            .filter(|&id| idle(w, id))
+            .collect();
+        if let Some(warehouse) = warehouse {
+            order(
+                &mut m,
+                &idle_chinooks,
+                json!({"type": "dock", "target": warehouse.actor.id}),
+            );
+        }
+    }
     // The barracks researches capturing buildings and trains Rangers to take the
     // oil derricks near the base while any remain.
-    let derricks = derricks_near(w, [300.0, 300.0], 700.0);
+    let derricks = derricks_near(w, gc_at(w, [300.0, 300.0]), 700.0);
     if let Some(barracks) = built(w, "AirF_AmericaBarracks")
         && !derricks.is_empty()
     {
@@ -5796,7 +5925,7 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
         w,
         "AirF_AmericaParticleCannonUplink",
         "SuperweaponParticleUplinkCannon",
-        gc_target(w, &enemy, GC_AIRF_BASE).map(|t| t.1),
+        gc_target(w, &enemy, gc_base(w)).map(|t| t.1),
     ));
     // Humvees and Tomahawks are transports (KindOf TRANSPORT), so the army is every
     // ground vehicle but the dozers and supply carriers; it guards the base.
@@ -5815,12 +5944,36 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
         })
         .map(|o| o.actor.id)
         .collect();
-    let at = damaged_building(w).unwrap_or(GC_AIRF_BASE);
+    let at = damaged_building(w).unwrap_or(gc_base(w));
     order(
         &mut m,
         &force,
         json!({"type": "do_attack_move_to", "position": at}),
     );
+    // Rank points buy the Carpet Bomb, A-10 strikes and the Spectre Gunship, which
+    // strike the build facility with the least anti-air around it.
+    let bomb_at = gc_bomb_target(w, &enemy).map(|id| core.object(id).unwrap().position);
+    if let Some(rank) = core.rank_of(me)
+        && rank.purchase_points > 0
+        && let Some(science) = GC_AIRF_SCIENCES.iter().find(|s| !rank.has(s))
+    {
+        m.push(message(
+            json!({"type": "purchase_science", "science": science}),
+        ));
+    }
+    for (building, power) in [
+        ("AirF_AmericaStrategyCenter", "AirF_SuperweaponCarpetBomb"),
+        (
+            "AirF_AmericaCommandCenter",
+            "AirF_SuperweaponA10ThunderboltMissileStrike",
+        ),
+        (
+            "AirF_AmericaCommandCenter",
+            "AirF_SuperweaponSpectreGunship",
+        ),
+    ] {
+        m.extend(fire_superweapon(w, building, power, bomb_at));
+    }
     // Idle Auroras bomb the build facility with the least anti-air around it.
     let auroras: Vec<u32> = units_of(w, "AirF_AmericaJetAurora")
         .into_iter()
@@ -5914,5 +6067,33 @@ fn gc_superweapons_walkthrough_reaches_victory() {
         "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
         |w| gc_airf_command(w, &["AIOpponent"]),
         "maps/GC_TankGeneral/GC_TankGeneral.map",
+    );
+}
+
+/// Source-derived walkthrough of the Air Force General's fourth challenge
+/// (CHALLENGE_0 Mission04, GC_TankGeneral, Easy): the Chinooks fly to the farther
+/// supply piles once the dock runs dry, kills raise the general's rank for the
+/// Carpet Bomb, A-10 strikes and Spectre Gunship, and every AIOpponent build
+/// facility falls, so END_Start_USA wins and GC_Stealth starts.
+#[test]
+fn gc_tank_walkthrough_reaches_victory() {
+    gc_airf_walkthrough(
+        "maps/GC_TankGeneral/GC_TankGeneral.map",
+        |w| gc_airf_command(w, &["AIOpponent"]),
+        "maps/GC_Stealth/GC_Stealth.map",
+    );
+}
+
+/// Source-derived walkthrough of the Air Force General's fifth challenge
+/// (CHALLENGE_0 Mission05, GC_Stealth, Easy): the base is laid out mirrored about
+/// the Command Center in the map's east, and both GLA sides (AIOpponent and
+/// AIOpponent2) lose every build facility, so END_Start_USA wins and
+/// GC_LaserGeneral starts.
+#[test]
+fn gc_stealth_walkthrough_reaches_victory() {
+    gc_airf_walkthrough(
+        "maps/GC_Stealth/GC_Stealth.map",
+        |w| gc_airf_command(w, &["AIOpponent", "AIOpponent2"]),
+        "maps/GC_LaserGeneral/GC_LaserGeneral.map",
     );
 }

@@ -103,10 +103,13 @@ impl World {
     pub(super) fn score_the_kill(&mut self, killer: u32, victim: usize) {
         let Some(k) = self.index(killer) else { return };
         let v = self.objects[victim].as_ref().unwrap();
-        // A victim controller that is not a playable side counts nothing.
-        if v.actor.player >= MAP_PLAYER_BASE
-            || self.templates[v.template].is_kind_of("IGNORED_IN_GUI")
-        {
+        // A victim controller that is not a playable side (PlayerTemplate
+        // PlayableSide) counts nothing; map sides like a challenge's AIOpponent count.
+        let unplayable = match self.players {
+            Some(_) => !self.playable_side(v.actor.player),
+            None => v.actor.player >= MAP_PLAYER_BASE,
+        };
+        if unplayable || self.templates[v.template].is_kind_of("IGNORED_IN_GUI") {
             return;
         }
         let victim_player = v.actor.player;

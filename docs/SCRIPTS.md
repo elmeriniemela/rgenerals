@@ -135,9 +135,10 @@ last mission, which has no next one; `gla01_walkthrough_reaches_victory` to
 campaign's last; `chi01_walkthrough_reaches_victory` to
 `chi05_walkthrough_reaches_victory` for `md_chi01` to `md_chi05`, likewise the China
 campaign's last; `gc_chem_walkthrough_reaches_victory`,
-`gc_nuke_walkthrough_reaches_victory` and `gc_superweapons_walkthrough_reaches_victory`
-for the Air Force General's `CHALLENGE_0` missions `GC_ChemGeneral`, `GC_NukeGeneral`
-and `GC_SuperWeaponsGeneral`, whose next mission then starts as a challenge). A walkthrough's
+`gc_nuke_walkthrough_reaches_victory`, `gc_superweapons_walkthrough_reaches_victory`,
+`gc_tank_walkthrough_reaches_victory` and `gc_stealth_walkthrough_reaches_victory` for
+the Air Force General's `CHALLENGE_0` missions `GC_ChemGeneral`, `GC_NukeGeneral`,
+`GC_SuperWeaponsGeneral`, `GC_TankGeneral` and `GC_Stealth`, whose next mission then starts as a challenge). A walkthrough's
 Sneak Attacks open only where the placement cursor would allow them (visible, clear
 ground).
 
