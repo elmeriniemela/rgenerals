@@ -612,7 +612,15 @@ fn build_base(w: &World, plan: &Plan) -> Vec<Message> {
     let wanted = |i: usize| plan[..=i].iter().filter(|e| e.0 == plan[i].0).count();
     match (0..plan.len()).find(|&i| {
         let (unit, needs, _, cost) = plan[i];
-        count(unit) < wanted(i) && needs.is_none_or(|n| built(w, n).is_some()) && money(w) >= cost
+        // The plan's cost is at least what the player pays (build_cost_of).
+        let pays = core
+            .templates()
+            .iter()
+            .position(|t| t.name == unit)
+            .map_or(0, |t| core.build_cost_of(human(w), t).max(0) as u32);
+        count(unit) < wanted(i)
+            && needs.is_none_or(|n| built(w, n).is_some())
+            && money(w) >= cost.max(pays)
     }) {
         Some(i) => construct(w, plan[i].0, plan[i].2),
         None => vec![],
@@ -4704,10 +4712,11 @@ const CHI01_PLAN: [(&str, Option<&str>, [f32; 2], u32); 6] = [
 ];
 
 /// A China base's economy: the dozers build `plan`, the supply center keeps three
-/// trucks gathering, and the war factories make Battlemasters with a Gattling tank
-/// for every two (md_chi01's data leaves Overlords unbuildable and md_chi02 removes
-/// their button) from the money above `reserve`.
-fn china_economy(w: &World, plan: &Plan, reserve: u32) -> Vec<Message> {
+/// trucks gathering, and the war factories make Battlemasters (or, with `overlords`,
+/// Overlords while the factory can make them) with a Gattling tank for every two,
+/// from the money above `reserve` (md_chi01's data leaves Overlords unbuildable and
+/// md_chi02 removes their button).
+fn china_economy(w: &World, plan: &Plan, reserve: u32, overlords: bool) -> Vec<Message> {
     let mut m = build_base(w, plan);
     let center = built(w, "ChinaSupplyCenter");
     let trucks = units_of(w, "ChinaVehicleSupplyTruck");
@@ -4722,14 +4731,24 @@ fn china_economy(w: &World, plan: &Plan, reserve: u32) -> Vec<Message> {
     m.extend(gla_gather(w, center, trucks));
     let mut cash = money(w).saturating_sub(reserve);
     for (k, factory) in all_built(w, "ChinaWarFactory").into_iter().enumerate() {
-        let tanks = units_of(w, "ChinaTankBattleMaster").len();
-        let unit = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
-            "ChinaTankGattling"
+        let tanks = units_of(w, "ChinaTankBattleMaster").len()
+            + if overlords {
+                units_of(w, "ChinaTankOverlord").len()
+            } else {
+                0
+            };
+        let (unit, cost) = if units_of(w, "ChinaTankGattling").len() * 2 < tanks {
+            ("ChinaTankGattling", 800)
+        } else if overlords
+            && w.core().can_make_unit(factory, "ChinaTankOverlord")
+                == rsage_sim::command::CanMake::Ok
+        {
+            ("ChinaTankOverlord", 2000)
         } else {
-            "ChinaTankBattleMaster"
+            ("ChinaTankBattleMaster", 800)
         };
-        if queued(w, factory) < 2 && cash >= 800 {
-            cash -= 800;
+        if queued(w, factory) < 2 && cash >= cost {
+            cash -= cost;
             m.push(select(&[factory]));
             m.push(message(json!({"type": "queue_unit_create", "unit": unit, "production_id": w.tick() + 1 + k as u32})));
         }
@@ -4737,10 +4756,29 @@ fn china_economy(w: &World, plan: &Plan, reserve: u32) -> Vec<Message> {
     m
 }
 
+/// The command center replaces lost dozers until `keep` stand.
+fn keep_dozers(w: &World, keep: usize) -> Vec<Message> {
+    match built(w, "ChinaCommandCenter") {
+        Some(cc)
+            if army(w, "DOZER").len() + queued(w, cc) < keep
+                && queued(w, cc) == 0
+                && money(w) >= 1000 =>
+        {
+            vec![
+                select(&[cc]),
+                message(
+                    json!({"type": "queue_unit_create", "unit": "ChinaVehicleDozer", "production_id": w.tick() + 7}),
+                ),
+            ]
+        }
+        _ => vec![],
+    }
+}
+
 /// The army holds CHI01_BASE until twenty stand, then attacks GLA_Enemy's base
 /// buildings while eight or more remain away from home.
 fn chi01_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI01_PLAN, 0);
+    let mut m = china_economy(w, &CHI01_PLAN, 0, false);
     let force = strike_force(w);
     let away = !force.is_empty() && {
         let c = center(w, &force);
@@ -4851,7 +4889,7 @@ fn chi02_target(w: &World, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
 /// The vehicles hold CHI02_BASE until fifteen stand, then destroy the GLA generals'
 /// Factory List structures nearest them while six or more remain away from home.
 fn chi02_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI02_PLAN, 0);
+    let mut m = china_economy(w, &CHI02_PLAN, 0, false);
     let force = chi02_army(w);
     if force.is_empty() {
         return m;
@@ -4959,17 +4997,10 @@ const CHI03_STATUES: [&str; 6] = [
 /// them, attack-moving to it and force-firing once within 350; the one in
 /// AIOpponent's base waits for twenty, and until then the tanks guard the base.
 fn chi03_command(w: &World) -> Vec<Message> {
-    let mut m = china_economy(w, &CHI03_PLAN, 0);
+    let mut m = china_economy(w, &CHI03_PLAN, 0, false);
     // The command center replaces lost dozers, and idle dozers ring the base with
     // Gattling Cannons once the game lets them.
-    if let Some(cc) = built(w, "ChinaCommandCenter")
-        && army(w, "DOZER").len() + queued(w, cc) < 2
-        && queued(w, cc) == 0
-        && money(w) >= 1000
-    {
-        m.push(select(&[cc]));
-        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleDozer", "production_id": w.tick() + 7})));
-    }
+    m.extend(keep_dozers(w, 2));
     let cannons = all_built(w, "ChinaGattlingCannon").len();
     if m.is_empty()
         && cannons < 4
@@ -5107,14 +5138,8 @@ const CHI04_POSTS: [[f32; 3]; 4] = [
 fn chi04_command(w: &World) -> Vec<Message> {
     // The war factories leave the money for the exit cannons still missing.
     let cannons = units_of(w, "ChinaGattlingCannon").len() as u32;
-    let mut m = china_economy(w, &CHI04_PLAN, 1200 * 3u32.saturating_sub(cannons));
-    if let Some(cc) = built(w, "ChinaCommandCenter")
-        && army(w, "DOZER").len() + queued(w, cc) == 0
-        && money(w) >= 1000
-    {
-        m.push(select(&[cc]));
-        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleDozer", "production_id": w.tick() + 7})));
-    }
+    let mut m = china_economy(w, &CHI04_PLAN, 1200 * 3u32.saturating_sub(cannons), false);
+    m.extend(keep_dozers(w, 1));
     // The Troop Crawlers' Red Guards get out and fight.
     let crawlers: Vec<u32> = units_of(w, "ChinaVehicleTroopCrawler")
         .into_iter()
@@ -5228,4 +5253,280 @@ fn chi04_walkthrough_reaches_victory() {
         w.core().boundaries()
     );
     next_mission_starts("maps/md_chi05/md_chi05.map");
+}
+
+/// Where md_chi05's army gathers, before the base.
+const CHI05_BASE: [f32; 3] = [3000.0, 2900.0, 0.0];
+
+/// md_chi05's base additions: enough power for a second war factory, a Nuke Silo
+/// (whose countdown pauses while the base is underpowered) and six Gattling Cannons
+/// against the US Comanche and jet raids.
+const CHI05_PLAN: [(&str, Option<&str>, [f32; 2], u32); 20] = [
+    // The base starts with two power plants, a war factory and two Gattling Cannons;
+    // a lost supply center, barracks or propaganda center (the war factory's,
+    // propaganda center's and Overlord's prerequisites) is rebuilt.
+    ("ChinaSupplyCenter", None, [3367.0, 3481.0], 1500),
+    ("ChinaBarracks", None, [3203.0, 3033.0], 500),
+    ("ChinaPropagandaCenter", None, [3265.0, 3253.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaPowerPlant", None, [3750.0, 3050.0], 1000),
+    ("ChinaWarFactory", None, [3300.0, 2750.0], 2000),
+    ("ChinaWarFactory", None, [3300.0, 2750.0], 2000),
+    ("ChinaNuclearMissileLauncher", None, [3700.0, 2650.0], 5000),
+    ("ChinaGattlingCannon", None, [3050.0, 3000.0], 1200),
+    ("ChinaGattlingCannon", None, [3050.0, 3000.0], 1200),
+    ("ChinaGattlingCannon", None, [3050.0, 3000.0], 1200),
+    ("ChinaGattlingCannon", None, [3150.0, 2650.0], 1200),
+    ("ChinaGattlingCannon", None, [3100.0, 3350.0], 1200),
+    ("ChinaGattlingCannon", None, [3500.0, 2800.0], 1200),
+    ("ChinaGattlingCannon", None, [3450.0, 3550.0], 1200),
+    ("ChinaGattlingCannon", None, [3650.0, 2950.0], 1200),
+];
+
+/// The structures GLA_Base_Status_Monitor_Stuff counts for ENEMY_GLA.
+const CHI05_GLA: [&str; 12] = [
+    "GLAArmsDealer",
+    "FakeGLAArmsDealer",
+    "GLABarracks",
+    "FakeGLABarracks",
+    "GLABlackMarket",
+    "FakeGLABlackMarket",
+    "GLACommandCenter",
+    "FakeGLACommandCenter",
+    "GLAPalace",
+    "GLAScudStorm",
+    "GLASupplyStash",
+    "FakeGLASupplyStash",
+];
+
+/// The structures US_Base_Status_Monitor_Stuff counts for ENEMY_USA (its named
+/// barracks and war factories may belong to either enemy).
+const CHI05_USA: [&str; 9] = [
+    "AmericaAirfield",
+    "AmericaBarracks",
+    "AmericaCommandCenter",
+    "AmericaSupplyDropZone",
+    "AmericaParticleCannonUplink",
+    "AmericaPowerPlant",
+    "AmericaStrategyCenter",
+    "AmericaSupplyCenter",
+    "AmericaWarFactory",
+];
+
+/// The md_chi05 base monitor structure nearest `from`: ENEMY_USA's airfields first
+/// (they send the Comanche raids), then its Particle Cannon, the rest of its base,
+/// and then ENEMY_GLA's.
+fn chi05_target(w: &World, from: [f32; 3]) -> Option<(u32, [f32; 3])> {
+    let core = w.core();
+    let gla = player_named(w, "ENEMY_GLA");
+    let usa = player_named(w, "ENEMY_USA");
+    let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+    let pick = |players: &[u32], list: &[&str]| {
+        core.objects()
+            .filter(|o| {
+                o.actor.health > 0.0
+                    && players.contains(&o.actor.player)
+                    && list.contains(&core.templates()[o.template].name.as_str())
+                    && o.position[0] > 0.0
+            })
+            .min_by(|a, b| d(a.position).total_cmp(&d(b.position)))
+            .map(|o| (o.actor.id, o.position))
+    };
+    pick(&[usa], &["AmericaAirfield"])
+        .or_else(|| pick(&[usa], &["AmericaParticleCannonUplink"]))
+        .or_else(|| pick(&[usa, gla], &CHI05_USA))
+        .or_else(|| pick(&[gla], &CHI05_GLA))
+}
+
+/// The md_chi05 base monitor structure with the most others within 300 of it.
+fn chi05_nuke_target(w: &World) -> Option<[f32; 3]> {
+    let core = w.core();
+    let gla = player_named(w, "ENEMY_GLA");
+    let usa = player_named(w, "ENEMY_USA");
+    let monitored: Vec<[f32; 3]> = core
+        .objects()
+        .filter(|o| {
+            let name = core.templates()[o.template].name.as_str();
+            o.actor.health > 0.0
+                && ((o.actor.player == gla && CHI05_GLA.contains(&name))
+                    || ((o.actor.player == gla || o.actor.player == usa)
+                        && CHI05_USA.contains(&name)))
+        })
+        .map(|o| o.position)
+        .collect();
+    let near = |p: [f32; 3]| {
+        monitored
+            .iter()
+            .filter(|q| hypot(q[0] - p[0], q[1] - p[1]) < 300.0)
+            .count()
+    };
+    monitored.iter().copied().max_by_key(|&p| near(p))
+}
+
+/// The civilian oil derricks beside md_chi05's base the human does not own yet.
+fn chi05_derricks(w: &World) -> Vec<u32> {
+    let core = w.core();
+    core.objects()
+        .filter(|o| {
+            core.templates()[o.template].name == "TechOilDerrick"
+                && o.actor.player != human(w)
+                && hypot(o.position[0] - 3650.0, o.position[1] - 3520.0) < 300.0
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// The command center keeps two dozers, the barracks researches
+/// Upgrade_InfantryCaptureBuilding, the Red Guards capture the derricks beside the
+/// base, the Nuke Silo fires on the densest cluster of base monitor structures, and
+/// the Gattling tanks guard the base against air raids while the US base stands. The rest gathers 1300 short of the base
+/// monitors' structure nearest the base (US airfields first, then the Particle
+/// Cannon) and attacks it once twenty stand there; units already at it keep on
+/// while five or more of them remain, otherwise they fall back to gather again.
+fn chi05_command(w: &World) -> Vec<Message> {
+    let core = w.core();
+    let mut m = china_economy(w, &CHI05_PLAN, 0, true);
+    m.extend(keep_dozers(w, 2));
+    let state = core.upgrades_of(human(w));
+    let have =
+        |set: fn(&rsage_sim::upgrade::PlayerState) -> &std::collections::BTreeSet<String>| {
+            state.is_some_and(|s| set(s).contains("Upgrade_InfantryCaptureBuilding"))
+        };
+    if let Some(barracks) = built(w, "ChinaBarracks")
+        && !have(|s| &s.completed)
+        && !have(|s| &s.in_production)
+        && money(w) >= 1000
+    {
+        m.push(select(&[barracks]));
+        m.push(message(
+            json!({"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}),
+        ));
+    }
+    if have(|s| &s.completed) {
+        m.extend(capture_with(
+            w,
+            "ChinaInfantryRedguard",
+            "SpecialAbilityRedGuardCaptureBuilding",
+            &chi05_derricks(w),
+        ));
+    }
+    if let Some(silo) = built(w, "ChinaNuclearMissileLauncher")
+        && core
+            .special_power_status(silo, "SuperweaponNeutronMissile")
+            .is_some_and(|(ready, _)| ready)
+        && let Some(p) = chi05_nuke_target(w)
+    {
+        m.push(select(&[silo]));
+        m.push(message(json!({"type": "do_special_power_at_location", "power": "SuperweaponNeutronMissile", "position": p, "angle": 0.0, "source": silo})));
+    }
+    let name = |id: u32| {
+        core.object(id)
+            .map(|o| core.templates()[o.template].name.as_str())
+    };
+    let at = damaged_building(w).unwrap_or(CHI05_BASE);
+    let units: Vec<u32> = strike_force(w)
+        .into_iter()
+        .filter(|&id| name(id) != Some("ChinaInfantryRedguard"))
+        .collect();
+    let raids = flag(w, "MDCHI05_USABase_Alive");
+    let (guard, force): (Vec<u32>, Vec<u32>) = units
+        .into_iter()
+        .partition(|&id| raids && name(id) == Some("ChinaTankGattling"));
+    let order = |m: &mut Vec<Message>, ids: &[u32], order: serde_json::Value| {
+        if !ids.is_empty() {
+            m.push(select(ids));
+            m.push(message(order));
+        }
+    };
+    let idle_guard: Vec<u32> = guard.into_iter().filter(|&id| idle(w, id)).collect();
+    order(
+        &mut m,
+        &idle_guard,
+        json!({"type": "do_attack_move_to", "position": at}),
+    );
+    let Some((target, p)) = chi05_target(w, CHI05_BASE) else {
+        return m;
+    };
+    // The staging point lies 1300 short of the target on the way from the base.
+    let gap = hypot(CHI05_BASE[0] - p[0], CHI05_BASE[1] - p[1]).max(1.0);
+    let k = (1300.0 / gap).min(1.0);
+    let stage = [
+        p[0] + (CHI05_BASE[0] - p[0]) * k,
+        p[1] + (CHI05_BASE[1] - p[1]) * k,
+        0.0,
+    ];
+    let dist = |id: u32, to: [f32; 3]| {
+        let q = core.object(id).unwrap().position;
+        hypot(q[0] - to[0], q[1] - to[1])
+    };
+    let (staged, rest): (Vec<u32>, Vec<u32>) =
+        force.into_iter().partition(|&id| dist(id, stage) < 600.0);
+    let (engaged, travelling): (Vec<u32>, Vec<u32>) =
+        rest.into_iter().partition(|&id| dist(id, p) < 1300.0);
+    let attack = |m: &mut Vec<Message>, group: &[u32]| {
+        let (near, far): (Vec<u32>, Vec<u32>) = group.iter().partition(|&&id| dist(id, p) < 400.0);
+        order(
+            m,
+            &near,
+            json!({"type": "do_attack_object", "target": target}),
+        );
+        order(m, &far, json!({"type": "do_attack_move_to", "position": p}));
+    };
+    let mut to_stage: Vec<u32> = travelling.into_iter().filter(|&id| idle(w, id)).collect();
+    if engaged.len() >= 5 {
+        attack(&mut m, &engaged);
+    } else {
+        to_stage.extend(engaged.into_iter().filter(|&id| idle(w, id)));
+    }
+    if staged.len() >= 20 {
+        attack(&mut m, &staged);
+    } else {
+        to_stage.extend(staged.into_iter().filter(|&id| idle(w, id)));
+    }
+    order(
+        &mut m,
+        &to_stage,
+        json!({"type": "do_attack_move_to", "position": stage}),
+    );
+    m
+}
+
+/// Source-derived walkthrough of the fifth China mission (md_chi05, Easy): the base
+/// adds power, a war factory, a Nuke Silo and Gattling Cannons, its Red Guards
+/// capture the oil derricks beside it, and the silo's neutron missiles and waves of
+/// twenty Overlords and starting units destroy every structure
+/// US_Base_Status_Monitor_Stuff counts, then every one GLA_Base_Status_Monitor_Stuff
+/// counts, so CINE_ENDSetup plays the parade and CINE_ENDVictory ends the campaign.
+#[test]
+fn chi05_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_chi05/md_chi05.map", "easy") else {
+        return;
+    };
+    let steps = [Step {
+        name: "destroy the US base, then the GLA base",
+        repeat: Some(150),
+        ready: |w| flag(w, "IFINTRO_DONE"),
+        orders: chi05_command,
+    }];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        120_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
 }

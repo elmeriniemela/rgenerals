@@ -133,7 +133,8 @@ boundary (local integration; `usa01_walkthrough_reaches_victory` to
 last mission, which has no next one; `gla01_walkthrough_reaches_victory` to
 `gla05_walkthrough_reaches_victory` for `md_gla01` to `md_gla05`, likewise the GLA
 campaign's last; `chi01_walkthrough_reaches_victory` to
-`chi04_walkthrough_reaches_victory` for `md_chi01` to `md_chi04`). A walkthrough's
+`chi05_walkthrough_reaches_victory` for `md_chi01` to `md_chi05`, likewise the China
+campaign's last). A walkthrough's
 Sneak Attacks open only where the placement cursor would allow them (visible, clear
 ground).
 

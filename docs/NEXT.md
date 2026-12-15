@@ -1,16 +1,18 @@
-# Next: the fifth China campaign mission walkthrough
+# Next: the first Generals' Challenge walkthrough
 
 Milestone 8 ([PLAN](PLAN.md#milestones)) is next in the D22 order
-([DECISIONS](DECISIONS.md)). The USA and GLA campaigns and `md_chi01` to `md_chi04`
-play to their victories ([SCRIPTS](SCRIPTS.md#players-and-teams)). Play
-`maps/md_chi05/md_chi05.map` the same way, from its scripts' objectives to its victory
-script, and the next Campaign.ini mission starts.
+([DECISIONS](DECISIONS.md)). The USA, GLA and China campaigns play to their victories
+([SCRIPTS](SCRIPTS.md#players-and-teams)). Play Campaign.ini's `CHALLENGE_0` first
+mission, `maps/GC_ChemGeneral/GC_ChemGeneral.map`, as a Generals' Challenge game
+(`map_sides` with `"challenge"`, [SCRIPTS](SCRIPTS.md#players-and-teams)) from its
+scripts' objectives to its victory script, and the campaign's next mission
+(`maps/GC_NukeGeneral/GC_NukeGeneral.map`) starts.
 
 ## Outcome
 
 - An installed walkthrough test gives the human player's orders (read from the map's
   scripts and objectives, not tuned to rsage's runs), reaches the mission's victory
-  script and starts the next mission, if any, without a boundary.
+  script and starts the next mission without a boundary.
 - Every boundary the walkthrough reaches is ported from the original source on the way,
   not allowed.
 
@@ -18,9 +20,10 @@ script, and the next Campaign.ini mission starts.
 
 - [STATUS](STATUS.md), [SCRIPTS](SCRIPTS.md), the `campaign` installed module and
   [WORKFLOW](WORKFLOW.md#verification).
-- `rsage assets scripts 'maps/md_chi05/md_chi05.map' --full` for the mission's sides,
-  teams and scripts; ScriptEngine, ScriptActions and ScriptConditions for what they
-  reach; CampaignManager for the mission after it.
+- `rsage assets scripts 'maps/GC_ChemGeneral/GC_ChemGeneral.map' --full` for the
+  mission's sides, teams and scripts; ScriptEngine, ScriptActions and ScriptConditions
+  for what they reach; CampaignManager and ChallengeMenu for the challenge's start and
+  the mission after it.
 
 ## Acceptance
 
