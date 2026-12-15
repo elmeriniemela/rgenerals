@@ -2,6 +2,11 @@
 use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
 pub mod debris;
+
+/// W3DDefaultDraw: retail builds draw nothing with it (its test model loads only
+/// under LOAD_TEST_ASSETS), so its objects stay undrawn.
+#[cfg(test)]
+pub const DEFAULT_DRAW: &str = "W3DDefaultDraw";
 mod doors;
 pub mod effects;
 pub mod vehicle;

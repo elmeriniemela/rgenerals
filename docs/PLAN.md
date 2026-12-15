@@ -82,8 +82,9 @@ installed tests reach no unlisted boundary.
    - **7c, presentation:** the original visuals, effects, UI, audio and animation
      selection, including the stock map terrain of milestone 3. An installed inventory
      lists the client modules, FX, particle features, W3D chunk kinds and WND gadgets
-     that stock content reaches without a port, ranked by how many templates and maps
-     reach each; 7c is done when the list is empty.
+     that stock content reaches without a port, ranked by how many templates, FX
+     lists, particle systems, models and layouts reach each; 7c is done when the list
+     is empty.
 8. **Campaign and Challenge:** one complete Zero Hour campaign mission first
    (objectives, scripts, briefings, required audio/video), then every Zero Hour
    mission and Generals Challenge opponent. A mission is complete when an installed

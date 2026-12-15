@@ -7,6 +7,9 @@ use rsage_sim::locomotor::{Appearance, ClientPhysics, Sway as Params};
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
 
+/// The client update module this file ports.
+pub const UPDATE: &str = "SwayClientUpdate";
+
 /// `TWheelInfo`: the suspension's tire height offsets, the smoothed front wheel
 /// angle and how long the object was last in the air.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]

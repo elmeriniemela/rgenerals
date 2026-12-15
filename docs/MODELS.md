@@ -249,6 +249,8 @@ in `rsage-assets` inventories every mesh-containing stock W3D file through VFS.
 It writes material metadata, model paths, texture recoveries and grouped load boundaries to
 `artifacts/w3d-material-inventory.json`, without copying model or texture bytes.
 Separate animation/hierarchy files and unreadable chunks are listed separately.
+The top-level chunk kinds no loader reads (`w3d::READ_CHUNKS`) join the viewer's
+[presentation-gap inventory](VIEWER.md#presentation-gaps).
 Explicit INI model references identify affected definitions; their absence does not
 prove an export unused, since maps and scripts can load models directly. Local
 integration covers all nine installed DXT3 textures and the WorldBuilder light

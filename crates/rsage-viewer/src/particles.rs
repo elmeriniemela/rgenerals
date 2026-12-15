@@ -14,10 +14,10 @@ mod bone_fx;
 mod firestorm;
 mod hits;
 mod models;
-mod ropes;
-mod special;
+pub(crate) mod ropes;
+pub(crate) mod special;
 mod streams;
-mod traces;
+pub(crate) mod traces;
 mod vehicles;
 
 const MAX_KEYFRAMES: usize = 8;
@@ -25,6 +25,15 @@ const MAX_KEYFRAMES: usize = 8;
 const MAX_SIZE_BONUS: f32 = 50.0;
 /// The stock High StaticGameLOD's MaxParticleCount when the catalog has none.
 const MAX_PARTICLES: usize = 3000;
+/// The FXList nuggets `Library::load` reads here; Tracer and ViewShake are in
+/// `traces`. FXList's other nuggets (`TheFXListFieldParse`) are not ported.
+pub const BONE_FX: &str = "FXListAtBonePos";
+pub const PARTICLE_SYSTEM: &str = "ParticleSystem";
+pub const LIGHT_PULSE: &str = "LightPulse";
+pub const TERRAIN_SCORCH: &str = "TerrainScorch";
+pub const SOUND: &str = "Sound";
+/// The draw module `stream_draws` reads.
+pub const STREAM_DRAW: &str = "W3DProjectileStreamDraw";
 
 /// `ParticleShaderType`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -142,9 +151,14 @@ impl Template {
             wind_end: [TAU - PI / 4.0, TAU],
         }
     }
+    /// The ParticleType this port draws nothing for: DRAWABLE, whose particles are
+    /// Drawables of the ParticleName template (`ParticleSystem::createParticle`).
+    pub(crate) fn unported(&self) -> Option<&'static str> {
+        (self.kind == Kind::Drawable).then_some("Type DRAWABLE")
+    }
     /// `ParticleSystemTemplate::m_fieldParseTable`, applied in field order so the
     /// emission unions keep the last write.
-    fn parse(name: &str, fields: &[Entry]) -> Self {
+    pub(crate) fn parse(name: &str, fields: &[Entry]) -> Self {
         let mut t = Self::new(name);
         for e in fields {
             let v = &e.value;
@@ -634,7 +648,7 @@ impl Library {
                 block
                     .fields
                     .iter()
-                    .filter(|e| e.token == "FXListAtBonePos")
+                    .filter(|e| e.token == BONE_FX)
                     .filter_map(|e| {
                         let Value::Block { fields, .. } = &e.value else {
                             return None;
@@ -655,7 +669,7 @@ impl Library {
             let nuggets = block
                 .fields
                 .iter()
-                .filter(|e| e.token == "ParticleSystem")
+                .filter(|e| e.token == PARTICLE_SYSTEM)
                 .filter_map(|e| match &e.value {
                     Value::Block { fields, .. } => Nugget::parse(fields),
                     _ => None,
@@ -665,7 +679,7 @@ impl Library {
             let pulses: Vec<_> = block
                 .fields
                 .iter()
-                .filter(|e| e.token == "LightPulse")
+                .filter(|e| e.token == LIGHT_PULSE)
                 .filter_map(|e| match &e.value {
                     Value::Block { fields, .. } => Some(crate::light::Pulse::parse(fields)),
                     _ => None,
@@ -677,7 +691,7 @@ impl Library {
             let scorches: Vec<_> = block
                 .fields
                 .iter()
-                .filter(|e| e.token == "TerrainScorch")
+                .filter(|e| e.token == TERRAIN_SCORCH)
                 .filter_map(|e| match &e.value {
                     Value::Block { fields, .. } => Some(crate::scorch::Nugget::parse(fields)),
                     _ => None,
@@ -689,7 +703,7 @@ impl Library {
             let sounds: Vec<_> = block
                 .fields
                 .iter()
-                .filter(|e| e.token == "Sound")
+                .filter(|e| e.token == SOUND)
                 .filter_map(|e| match &e.value {
                     Value::Block { fields, .. } => {
                         crate::audio::sound(crate::audio::last(fields, "Name"))
@@ -1070,10 +1084,7 @@ impl Library {
             .iter()
             .map(|t| {
                 let thing = things.as_ref()?.get(&t.name)?;
-                let m = thing
-                    .draws
-                    .iter()
-                    .find(|m| m.module.name == "W3DProjectileStreamDraw")?;
+                let m = thing.draws.iter().find(|m| m.module.name == STREAM_DRAW)?;
                 Some(streams::StreamDraw::parse(&m.module.fields))
             })
             .collect();
@@ -2822,7 +2833,7 @@ pub fn smudges(
     let Particles { systems, rng, .. } = particles;
     for s in systems.iter() {
         let t = &s.template;
-        if t.kind == Kind::Drawable || !t.texture.starts_with("SMUD") {
+        if t.unported().is_some() || !t.texture.starts_with("SMUD") {
             continue;
         }
         for p in &s.particles {

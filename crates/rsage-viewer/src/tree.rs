@@ -7,6 +7,9 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::Arc;
 
+/// The draw module this file ports.
+pub const DRAW: &str = "W3DTreeDraw";
+
 /// `MAX_TREES`, `MAX_TREE_VERTEX` and `MAX_TREE_INDEX` (one buffer, `MAX_BUFFERS`).
 const MAX_TREES: usize = 4000;
 pub const MAX_VERTICES: usize = 30000;
@@ -357,7 +360,7 @@ impl Forest {
             if props.skips(thing.is_kind_of("SHRUBBERY")) {
                 continue;
             }
-            let Some(module) = thing.draws.iter().find(|d| d.module.name == "W3DTreeDraw") else {
+            let Some(module) = thing.draws.iter().find(|d| d.module.name == DRAW) else {
                 continue;
             };
             let draw = TreeDraw::parse(&module.module.fields);

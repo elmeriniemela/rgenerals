@@ -11,6 +11,8 @@ mod eva;
 mod ghost;
 mod ingame;
 mod input;
+#[cfg(test)]
+mod inventory;
 mod light;
 mod listbox;
 mod log;
@@ -3299,7 +3301,7 @@ fn present_value(
                 things.get(&t.name).is_some_and(|t| {
                     t.client_updates
                         .iter()
-                        .any(|m| m.module.name == "SwayClientUpdate")
+                        .any(|m| m.module.name == sway::UPDATE)
                 })
             })
             .collect();

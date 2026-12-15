@@ -2,6 +2,10 @@
 //! GrantStealthBehavior's radius system.
 use super::*;
 use rsage_sim::objects::{Notice, payload::CannonStatus};
+
+/// The laser draw and client update modules `Library::load` reads.
+pub const LASER_DRAW: &str = "W3DLaserDraw";
+pub const LASER_UPDATE: &str = "LaserUpdate";
 fn number(f: &[Entry], n: &str, d: f32) -> f32 {
     last(f, n)
         .and_then(|v| reals(v).first().copied())
@@ -213,7 +217,7 @@ impl Library {
             let Some(t) = things.get(n) else {
                 continue;
             };
-            let Some(draw) = t.draws.iter().find(|m| m.module.name == "W3DLaserDraw") else {
+            let Some(draw) = t.draws.iter().find(|m| m.module.name == LASER_DRAW) else {
                 continue;
             };
             let f = &draw.module.fields;
@@ -230,7 +234,7 @@ impl Library {
             let update = t
                 .client_updates
                 .iter()
-                .find(|m| m.module.name == "LaserUpdate")
+                .find(|m| m.module.name == LASER_UPDATE)
                 .map(|m| m.module.fields.as_slice())
                 .unwrap_or_default();
             // The parse table already converts the durations to frames.

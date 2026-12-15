@@ -4291,18 +4291,18 @@ impl Shell {
                 text_entry(c, skin, w, at, state, &text, None);
                 true
             }
-            _ if w.kind == "COMBOBOX" => {
+            _ if scene::gadget_draw(w) == Some(scene::Gadget::ComboBox) => {
                 let (entries, selected) = self.combo(short).unwrap_or_default();
                 let entry = entries.iter().find(|e| e.2 == selected);
                 let open = self.dropped.as_ref().is_some_and(|d| d.window == w.name);
                 combo_closed(c, skin, w, at, state, entry, open);
                 true
             }
-            _ if w.kind == "RADIOBUTTON" => {
+            _ if scene::gadget_draw(w) == Some(scene::Gadget::RadioButton) => {
                 radio(c, skin, w, at, state, look);
                 true
             }
-            _ if w.kind == "SCROLLLISTBOX" => {
+            _ if scene::gadget_draw(w) == Some(scene::Gadget::ListBox) => {
                 // An empty list (the War School advice is not ported).
                 scene::box_and_border(c, at, w.enabled[0].color, w.enabled[0].border);
                 true

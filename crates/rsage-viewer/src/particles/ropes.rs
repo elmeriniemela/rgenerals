@@ -7,6 +7,10 @@
 use super::{LineStyle, Particles, Scene, Shader};
 use std::f32::consts::TAU;
 
+/// The draw module this file ports.
+#[cfg(test)]
+pub const DRAW: &str = "W3DRopeDraw";
+
 /// One rope drawable's `W3DRopeDraw` state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rope {

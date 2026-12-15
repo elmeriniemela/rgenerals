@@ -490,6 +490,7 @@ instead. Evidence: local integration
   BioPortraitLarge, else the side's large logo), `Features` and name, the side's
   `LoadScreenMusic`, a row per occupied slot (name, side and team in the house color;
   no progress bar for AI) and the map preview with each slot's number on its start.
+  The image progress bars fill in whole bar pieces (`W3DGadgetProgressBarImageDraw`).
   Random sides, colors and starts outside the local team stay random
   (`getApparent*` with MultiplayerSettings' ShowRandom* on). A campaign mission's
   SinglePlayerLoadScreen.wnd shows the campaign's MissionLoad background and plays the
@@ -1203,6 +1204,19 @@ SnowQuadSize quads swayed in view space. The original culls emitter sub-boxes ag
 the frustum and the terrain's visible box; the viewer culls each flake. Evidence:
 source-derived `snow::tests::flakes_fall_from_the_ceiling_and_wrap_in_the_box` and
 local integration `snow::tests::stock_map_ini_turns_on_the_weather`.
+
+## Presentation gaps
+
+Milestone 7c's inventory, the local-integration test `inventory::presentation_gaps`,
+lists what stock content reaches without a port, most reached first: Draw and
+ClientUpdate modules by the object templates using them, FXList nuggets by FX lists,
+particle system features by particle systems, top-level W3D chunk kinds by model files
+and WND gadget types by layouts. The ported sets are the dispatch code's own names:
+`templates::MODEL_DRAWS` and each port's `DRAW`/`UPDATE` constants, the FXList nugget
+tokens `particles::Library::load` reads, `particles::Template::unported`,
+`w3d::READ_CHUNKS` and `scene::gadget_draw`. W3DDefaultDraw counts as ported: retail
+builds draw nothing with it (its model is LOAD_TEST_ASSETS only). Coverage inside a
+ported entry (fields, condition states, window names) is not inventoried.
 
 ## Frame cost
 

@@ -2,6 +2,9 @@
 use rsage_assets::{data::Catalog, map::objects::MapObject, vfs::VirtualFileSystem};
 use std::{collections::HashMap, sync::Arc};
 
+/// The draw module this file ports.
+pub const DRAW: &str = "W3DPropDraw";
+
 pub struct Kind {
     pub model: rsage_assets::w3d::LoadedModel,
     pub plan: crate::model::Plan,
@@ -127,7 +130,7 @@ fn model_name(
     }
     t.draws
         .iter()
-        .find(|d| d.module.name == "W3DPropDraw")?
+        .find(|d| d.module.name == DRAW)?
         .module
         .fields
         .iter()

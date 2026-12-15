@@ -7,6 +7,10 @@
 use super::{Binding, Track};
 use rsage_sim::objects::{ConditionModel, DrawAnimation, DrawData};
 
+/// The draw module this file ports.
+#[cfg(test)]
+pub const DRAW: &str = "W3DDebrisDraw";
+
 /// W3DDebrisDraw's INITIAL, FLYING and FINAL.
 const FINAL: u8 = 2;
 /// `MIN_FINAL_FRAMES`.

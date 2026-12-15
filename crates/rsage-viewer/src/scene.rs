@@ -941,6 +941,42 @@ pub fn popup_hit(
         (inside(cursor, ok), inside(cursor, parent))
     })
 }
+/// The gadget draws rsage ports, by window type and `IMAGE` status
+/// (`W3DGameWindowManager`'s per-gadget draw functions): `draw_window` draws the
+/// first six, the shell its combo boxes, radio buttons, list boxes and entry fields,
+/// and every USER window takes W3DGameWinDefaultDraw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gadget {
+    ProgressBar,
+    ProgressBarImage,
+    PushButton,
+    StaticText,
+    HorzSlider,
+    CheckBox,
+    ComboBox,
+    RadioButton,
+    ListBox,
+    EntryField,
+    Default,
+}
+/// The ported draw of a window's type and `IMAGE` status; None: no port (vertical
+/// sliders and tab controls), so `draw_window` falls back to W3DGameWinDefaultDraw.
+pub fn gadget_draw(w: &Window) -> Option<Gadget> {
+    Some(match w.kind.as_str() {
+        "PROGRESSBAR" if !w.has("IMAGE") => Gadget::ProgressBar,
+        "PROGRESSBAR" => Gadget::ProgressBarImage,
+        "PUSHBUTTON" => Gadget::PushButton,
+        "STATICTEXT" => Gadget::StaticText,
+        "HORZSLIDER" => Gadget::HorzSlider,
+        "CHECKBOX" => Gadget::CheckBox,
+        "COMBOBOX" => Gadget::ComboBox,
+        "RADIOBUTTON" => Gadget::RadioButton,
+        "SCROLLLISTBOX" => Gadget::ListBox,
+        "ENTRYFIELD" => Gadget::EntryField,
+        "USER" => Gadget::Default,
+        _ => return None,
+    })
+}
 /// The window's default draw function for its type and `IMAGE` status.
 pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
     let at = look.rect.unwrap_or_else(|| rect(w));
@@ -972,11 +1008,11 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
         help_popup(c, hud, at);
         return;
     }
-    match w.kind.as_str() {
+    match gadget_draw(w) {
         // W3DGadgetProgressBarDraw: the background box, then GadgetProgressBarSetProgress's
         // whole percent of the width in the bar colors, lit white along its top and
         // light gray down its left.
-        "PROGRESSBAR" if !w.has("IMAGE") => {
+        Some(Gadget::ProgressBar) => {
             let (back, bar) = (entry(0), entry(4));
             box_and_border(c, at, back.color, back.border);
             let progress = (look.value * 100.0) as i32;
@@ -997,7 +1033,13 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
                 );
             }
         }
-        "PUSHBUTTON" => {
+        Some(Gadget::ProgressBarImage) => progress_image(
+            c,
+            at,
+            [0, 1, 2, 5, 6].map(image),
+            (look.value * 100.0) as i32,
+        ),
+        Some(Gadget::PushButton) => {
             let pair = match state {
                 State::Enabled => 0,
                 State::Disabled => 2,
@@ -1039,7 +1081,7 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
                 c.text_dropped(x, y, &font, &text, text_colors(pair).map(rgba));
             }
         }
-        "STATICTEXT" => {
+        Some(Gadget::StaticText) => {
             let e = entry(0);
             if w.has("IMAGE") {
                 if let Some(region) = image(0) {
@@ -1053,8 +1095,8 @@ pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
                 static_text(c, hud.bar, w, at, &text, text_colors(pair));
             }
         }
-        "HORZSLIDER" => slider(c, hud, w, at, state, look.value),
-        "CHECKBOX" => {
+        Some(Gadget::HorzSlider) => slider(c, hud, w, at, state, look.value),
+        Some(Gadget::CheckBox) => {
             // W3DGadgetCheckBoxImageDraw: the state's unchecked (1) or checked (2)
             // image in a square three window pixels inside the height, then
             // drawCheckBoxText from one height in, vertically centered.
@@ -1156,6 +1198,72 @@ pub fn three_piece(c: &mut Canvas, [x, y, w, h]: [f32; 4], [left, middle, right]
     }
     c.image([x, y, lw, h], left.uv, [1.0; 3]);
     c.image([right_start, y, rw, h], right.uv, [1.0; 3]);
+}
+/// `W3DGadgetProgressBarImageDraw` (stock layouts have no image offset) from the
+/// state's left, right and center images and its bar's right and center: the center
+/// repeated between the ends with the last piece clipped, then the ends; the bar is
+/// inset 10 pixels across and 5 down and up, its whole center pieces cover the
+/// progress percent of the inset width, and right pieces fill the count of center
+/// pieces the inset width holds.
+fn progress_image(
+    c: &mut Canvas,
+    [x, y, w, h]: [f32; 4],
+    images: [Option<Region>; 5],
+    progress: i32,
+) {
+    let [
+        Some(left),
+        Some(right),
+        Some(center),
+        Some(bar_right),
+        Some(bar_center),
+    ] = images
+    else {
+        return;
+    };
+    let [px, py] = crate::text::pixel();
+    let width = |r: Region| r.size[0] as i32;
+    let left_end = x + width(left) as f32 * px;
+    let right_start = x + w - width(right) as f32 * px;
+    let cw = width(center).max(1);
+    let mut start = left_end;
+    for _ in 0..((right_start - left_end) / px).round() as i32 / cw {
+        c.image([start, y, cw as f32 * px, h], center.uv, [1.0; 3]);
+        start += cw as f32 * px;
+    }
+    if right_start > start {
+        let [u0, v0, u1, v1] = center.uv;
+        let cut = (right_start - start) / (cw as f32 * px);
+        c.image(
+            [start, y, right_start - start, h],
+            [u0, v0, u0 + (u1 - u0) * cut, v1],
+            [1.0; 3],
+        );
+    }
+    c.image([x, y, left_end - x, h], left.uv, [1.0; 3]);
+    c.image(
+        [right_start, y, width(right) as f32 * px, h],
+        right.uv,
+        [1.0; 3],
+    );
+    let inset = (w / px).round() as i32 - 20;
+    let bw = width(bar_center).max(1);
+    let pieces = inset * progress / 100 / bw;
+    let (top, height) = (y + 5.0 * py, h - 10.0 * py);
+    let mut start = x + 10.0 * px;
+    for _ in 0..pieces {
+        c.image(
+            [start, top, bw as f32 * px, height],
+            bar_center.uv,
+            [1.0; 3],
+        );
+        start += bw as f32 * px;
+    }
+    for _ in 0..inset / bw - pieces {
+        let rw = width(bar_right) as f32 * px;
+        c.image([start, top, rw, height], bar_right.uv, [1.0; 3]);
+        start += rw;
+    }
 }
 /// `drawStaticTextText`: wrapped at the width less 10 pixels, centered or at the
 /// 7 pixel left margin, and centered vertically.
@@ -4501,6 +4609,40 @@ fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f
 
 #[cfg(test)]
 mod tests {
+    /// Source-derived W3DGadgetProgressBarImageDraw: a 200 pixel bar holds 18 ten
+    /// pixel bar pieces; at half progress nine are the bar's center image and the
+    /// other nine its right image, and a full bar is all center.
+    #[test]
+    fn image_progress_bar_fills_whole_pieces() {
+        use super::{Canvas, Region};
+        let region = |u: f32, width: f32| {
+            Some(Region {
+                uv: [u, 0.0, u + 0.05, 1.0],
+                size: [width, 20.0],
+            })
+        };
+        let images = [
+            region(0.1, 10.0),
+            region(0.2, 10.0),
+            region(0.3, 30.0),
+            region(0.7, 10.0),
+            region(0.5, 10.0),
+        ];
+        let [px, py] = crate::text::pixel();
+        let count = |progress: i32, u: f32| {
+            let mut c = Canvas::default();
+            super::progress_image(&mut c, [0.0, 0.0, 200.0 * px, 20.0 * py], images, progress);
+            let mut one = Canvas::default();
+            one.image([0.0; 4], [u, 0.0, u + 0.05, 1.0], [1.0; 3]);
+            let per = one.vertices.iter().filter(|v| v.uv()[0] == u).count();
+            c.vertices.iter().filter(|v| v.uv()[0] == u).count() / per
+        };
+        assert_eq!((count(50, 0.5), count(50, 0.7)), (9, 9));
+        assert_eq!((count(100, 0.5), count(100, 0.7)), (18, 0));
+        assert_eq!((count(0, 0.5), count(0, 0.7)), (0, 18));
+        // The back: 180 / 30 whole center pieces between the 10 pixel ends.
+        assert_eq!(count(0, 0.3), 6);
+    }
     /// Source-derived UpdateDiplomacyBriefingText: military subtitles and popup
     /// messages join the briefing history once each, in order; empty labels and
     /// DISPLAY_TEXT messages do not.

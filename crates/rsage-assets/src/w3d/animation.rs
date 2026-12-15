@@ -92,7 +92,9 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
     let list = chunks(data, 0, &mut 16_384)?;
     // Construction scaffolds embed their raw clip beside the hierarchy/meshes.
     // A standalone clip and an embedded clip share the same channel decoder.
-    let mut animations = list.iter().filter(|c| matches!(c.id, 0x200 | 0x280));
+    let mut animations = list
+        .iter()
+        .filter(|c| matches!(c.id, super::ANIMATION | super::COMPRESSED_ANIMATION));
     let Some(root) = animations.next() else {
         // A morph animation (W3D_CHUNK_MORPH_ANIMATION) is an unported format.
         return Err(Error(if list.iter().any(|c| c.id == 0x2c0) {

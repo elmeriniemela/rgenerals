@@ -1,6 +1,12 @@
 //! FXList Tracer and ViewShake nuggets; W3DTracerDraw and W3DView::shake.
 use super::*;
 
+/// The FXList nuggets and draw module this file ports.
+pub const TRACER: &str = "Tracer";
+pub const VIEW_SHAKE: &str = "ViewShake";
+#[cfg(test)]
+pub const DRAW: &str = "W3DTracerDraw";
+
 fn real(fields: &[Entry], name: &str, default: f32) -> f32 {
     last(fields, name)
         .and_then(|v| reals(v).first().copied())
@@ -19,7 +25,7 @@ impl Data {
     pub fn parse(entries: &[Entry]) -> Vec<Self> {
         entries
             .iter()
-            .filter(|e| e.token == "Tracer")
+            .filter(|e| e.token == TRACER)
             .filter_map(|e| {
                 let Value::Block { fields, .. } = &e.value else {
                     return None;
@@ -40,7 +46,7 @@ impl Data {
 pub fn shakes(entries: &[Entry]) -> Vec<usize> {
     entries
         .iter()
-        .filter(|e| e.token == "ViewShake")
+        .filter(|e| e.token == VIEW_SHAKE)
         .filter_map(|e| {
             let Value::Block { fields, .. } = &e.value else {
                 return None;

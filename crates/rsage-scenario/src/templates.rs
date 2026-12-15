@@ -4014,25 +4014,29 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     })
 }
 
+/// W3DModelDraw and the subclasses `draw` reads.
+pub const MODEL_DRAWS: &[&str] = &[
+    "W3DModelDraw",
+    "W3DTruckDraw",
+    "W3DTankDraw",
+    "W3DTankTruckDraw",
+    "W3DOverlordTankDraw",
+    "W3DOverlordTruckDraw",
+    "W3DOverlordAircraftDraw",
+    "W3DDependencyModelDraw",
+    "W3DScienceModelDraw",
+    "W3DPoliceCarDraw",
+    "W3DSupplyDraw",
+];
+
 /// Default model and plain primary-weapon animation of the first W3DModelDraw (or
 /// subclass: truck, tank, Overlord, supply pile).
 pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
-    let Some(module) = thing.draws.iter().find(|m| {
-        matches!(
-            m.module.name.as_str(),
-            "W3DModelDraw"
-                | "W3DTruckDraw"
-                | "W3DTankDraw"
-                | "W3DTankTruckDraw"
-                | "W3DOverlordTankDraw"
-                | "W3DOverlordTruckDraw"
-                | "W3DOverlordAircraftDraw"
-                | "W3DDependencyModelDraw"
-                | "W3DScienceModelDraw"
-                | "W3DPoliceCarDraw"
-                | "W3DSupplyDraw"
-        )
-    }) else {
+    let Some(module) = thing
+        .draws
+        .iter()
+        .find(|m| MODEL_DRAWS.contains(&m.module.name.as_str()))
+    else {
         return Ok(None);
     };
     let mut model = None;

@@ -1,30 +1,34 @@
-# Next: the 7c presentation-gap inventory
+# Next: empty the 7c presentation-gap inventory
 
-Milestone 9 is done, so 7c's ranked presentation gaps come next in the D22 order
-([DECISIONS](DECISIONS.md), [PLAN](PLAN.md#milestones)). 7c is done when its installed
-inventory is empty, and that inventory does not exist yet.
+7c is active ([PLAN](PLAN.md#milestones)). Its inventory,
+`inventory::presentation_gaps` ([VIEWER](VIEWER.md#presentation-gaps)), lists the
+stock content still drawn without a port, most reached first.
 
 ## Outcome
 
-- An installed viewer test lists what stock content reaches without a port: Draw and
-  ClientUpdate modules, FXList nuggets, particle system features, W3D chunk kinds and
-  WND gadget types. Each entry is ranked by how many templates, FX lists and maps
-  reach it, most reached first, as `skirmish::faction_tech_tree_backlogs` does for
-  7a.
-- The ported sets the inventory checks against are the viewer's own dispatch tables,
-  not a separate list kept by hand.
-- [VIEWER](VIEWER.md) and [MODELS](MODELS.md) name the inventory, and STATUS points
-  7c at its first entries.
+- **AnimatedParticleSysBoneClientUpdate** (32 templates: rocket pads, the train
+  bridge, cinematic aircraft): each client frame, `updateBonesForClientParticleSystems`
+  moves the draw's ParticleSysBone systems to their bones in the current animated
+  pose, not the pristine one `BoneDraw::parse` reads.
+- **W3D emitters** (exdrtexp01, exhydrant, exleaffall): `W3D_CHUNK_EMITTER`
+  (ParticleEmitterClass) systems in a model, created with its render object.
+- **BeaconClientUpdate** (MultiplayerBeacon): the house-color BeaconSmoke system and
+  its radar pulses; needs the beacon placement message first.
+- **DRAWABLE particles** (CarCrushGlassDebris): each particle a Drawable of the
+  ParticleName template.
+- **VERTSLIDER IMAGE** (WOLCustomLobby.wnd): `W3DGadgetVerticalSliderImageDraw`.
+
+Each port removes its line from the pinned list and adds its name to the dispatch's
+ported set.
 
 ## First reads
 
-- [VIEWER](VIEWER.md#particles), [MODELS](MODELS.md) and
-  [WORKFLOW](WORKFLOW.md#verification).
-- `skirmish::faction_tech_tree_backlogs` and `map_backlogs` for the backlog test shape.
-- In the original source: the module factory's client module registrations
-  (`ModuleFactory::init`), FXList's nugget parsers and the WND gadget types.
+- [VIEWER](VIEWER.md#particles) and [MODELS](MODELS.md).
+- In the original source: `W3DModelDraw::updateBonesForClientParticleSystems`,
+  `AnimatedParticleSysBoneClientUpdate`, `W3DAssetManager`'s emitter prototypes,
+  `BeaconClientUpdate` and `ParticleSystem::createParticle`.
 
 ## Acceptance
 
-The inventory test runs headlessly over the local installation and prints the ranked
-list; its exact name, formatting and Clippy pass.
+`inventory::presentation_gaps` passes with the shortened list, and each port has its
+own exact-name test.

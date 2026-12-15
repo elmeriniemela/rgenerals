@@ -18,6 +18,9 @@ pub struct Vertex {
 }
 #[cfg(test)]
 impl Vertex {
+    pub fn uv(&self) -> [f32; 2] {
+        self.uv
+    }
     /// Back to logical canvas pixels.
     pub fn position(&self) -> [f32; 2] {
         [
