@@ -411,8 +411,15 @@ instead. Evidence: local integration
   player. A client's Start is Accept and is greyed out once pressed; the host's Start
   counts down. Chat lines show `[name] text` in the slot's color and emotes in
   magenta. A started game writes `artifacts/lan.json` and plays through
-  `network::Peer` on UDP port 8088, with QuitNoSave.wnd unpaused: Restart surrenders
-  and Exit self-destructs before leaving. The score screen returns to the LAN lobby.
+  `network::Peer` on UDP port 8088, with QuitNoSave.wnd unpaused: Restart reads
+  Surrender and surrenders, and Exit self-destructs before leaving. In game, Enter
+  opens InGameChat.wnd to everyone (Chat:Observers for an observer) and Backspace to
+  allies; Enter sends the line, Escape hides it and keeps the text, Clear empties it.
+  A stall past 5 s brings up DisconnectScreen.wnd over the closed chat, quit menu and
+  diplomacy: each other player's name, countdown in milliseconds and votes, a vote
+  button greyed once pressed, red disconnect chat and departures in the list, and
+  Quit Game to leave. A desync draws CRCMismatch.wnd while the game ends. The score
+  screen returns to the LAN lobby.
   `artifacts/lan-options.json` holds LANPreferences (name, faction, color, the host's
   map, cash and superweapon limit) and `ip`, the LAN address (Options.ini's
   IPAddress); empty uses the default route's interface. Evidence: local integration

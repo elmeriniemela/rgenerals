@@ -71,6 +71,15 @@ impl World {
     pub fn script_engine(&self) -> Option<&Engine> {
         self.scripts.as_deref()
     }
+    /// `Network::setSawCRCMismatch`'s logic part: `closeWindows(TRUE)` drops the open
+    /// message window and `startEndGameTimer` ends the game. (Its window suppression
+    /// never holds: doVictory and doDefeat call `closeWindows(FALSE)` first.)
+    pub fn crc_mismatch(&mut self) {
+        if let Some(engine) = &mut self.scripts {
+            engine.ending.window = None;
+            engine.ending.end_timer = Some(crate::scripts::FRAMES_TO_SHOW_WIN_LOSE_MESSAGE);
+        }
+    }
     /// `ScriptEngine::getBreezeInfo`.
     pub fn breeze(&self) -> crate::scripts::Breeze {
         self.scripts.as_ref().map(|e| e.breeze).unwrap_or_default()

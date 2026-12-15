@@ -6,9 +6,12 @@
 //! Ported: Network's run-ahead and execution frames (`getExecutionFrame`,
 //! `processCommand`'s frame infos, `RelayCommandsToCommandList`), FrameData's command
 //! counting, NetCommandList's command order, ConnectionManager's `updateRunAhead`,
-//! `processPlayerLeave` and packet-router fallback, and GameLogic's MSG_LOGIC_CRC
-//! check (`processCommandList`). The wire format and its delivery (sequence numbers
-//! with cumulative acks, resent until acknowledged) are rsage's own (D32).
+//! `processPlayerLeave` and packet-router fallback, `sendChat`/`processChat`,
+//! DisconnectManager (the stall timer, keep-alives, per-player timeouts, votes,
+//! disconnect frames with `sendFrameDataToPlayer`'s relay, and the packet router's
+//! disconnect and NETCOMMANDTYPE_DESTROYPLAYER) and GameLogic's MSG_LOGIC_CRC check
+//! (`processCommandList`). The wire format and its delivery (sequence numbers with
+//! cumulative acks, resent until acknowledged) are rsage's own (D32).
 use crate::World;
 use rsage_sim::Event;
 use rsage_sim::objects::{Message, MessageRecord};
@@ -24,6 +27,16 @@ pub const FRAMES_TO_KEEP: u32 = MAX_FRAMES_AHEAD / 2 + 1;
 pub const NET_CRC_INTERVAL: u32 = 100;
 /// GameData.ini's NetworkRunAheadSlack (percent of the computed run-ahead added).
 pub const RUN_AHEAD_SLACK: u32 = 10;
+/// GameData.ini's NetworkDisconnectTime: a frame stalled this long (ms) brings up
+/// the disconnect screen.
+pub const DISCONNECT_TIME: u64 = 5000;
+/// GameData.ini's NetworkPlayerTimeoutTime: a player unheard this long (ms) on the
+/// disconnect screen is dropped.
+pub const PLAYER_TIMEOUT_TIME: u64 = 60000;
+/// GameData.ini's NetworkDisconnectScreenNotifyTime (ms).
+pub const DISCONNECT_SCREEN_NOTIFY_TIME: u64 = 15000;
+/// `DisconnectManager::sendKeepAlive`'s interval (ms).
+const KEEP_ALIVE_MS: u64 = 500;
 
 /// A frame-synchronized GameMessage payload (NETCOMMANDTYPE_GAMECOMMAND).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,6 +74,26 @@ pub enum Command {
         run_ahead: u32,
         frame_rate: u32,
     },
+    /// NETCOMMANDTYPE_DESTROYPLAYER: the packet router self-destructs a dropped
+    /// slot's player on `frame`.
+    DestroyPlayer { frame: u32, id: u16, slot: usize },
+    /// NETCOMMANDTYPE_CHAT to the slots in `mask`.
+    Chat { text: String, mask: u32 },
+    /// NETCOMMANDTYPE_DISCONNECTCHAT: the disconnect screen's chat.
+    DisconnectChat { text: String },
+    /// NETCOMMANDTYPE_DISCONNECTKEEPALIVE.
+    DisconnectKeepAlive,
+    /// NETCOMMANDTYPE_DISCONNECTPLAYER: `slot` leaves now.
+    DisconnectPlayer { slot: usize, frame: u32 },
+    /// NETCOMMANDTYPE_DISCONNECTVOTE: the sender votes `slot` out on `frame`.
+    DisconnectVote { slot: usize, frame: u32 },
+    /// NETCOMMANDTYPE_DISCONNECTFRAME: the sender is stalled on `frame`.
+    DisconnectFrame { frame: u32 },
+    /// NETCOMMANDTYPE_DISCONNECTSCREENOFF: the sender went on to `frame`.
+    DisconnectScreenOff { frame: u32 },
+    /// A frame command or count of `slot`'s relayed by the sender
+    /// (`sendSingleFrameToPlayer`).
+    Relay { slot: usize, command: Box<Command> },
 }
 impl Command {
     /// NetCommandList's order within a sender's frame: NetCommandType, then ID.
@@ -69,9 +102,50 @@ impl Command {
             Command::Game { frame, id, .. } => Some((frame, 4, id)),
             Command::PlayerLeave { frame, id } => Some((frame, 5, id)),
             Command::RunAhead { frame, id, .. } => Some((frame, 7, id)),
-            Command::FrameInfo { .. } | Command::RunAheadMetrics { .. } => None,
+            Command::DestroyPlayer { frame, id, .. } => Some((frame, 8, id)),
+            _ => None,
         }
     }
+    /// The frame a frame command or count belongs to.
+    fn frame(&self) -> Option<u32> {
+        match *self {
+            Command::FrameInfo { frame, .. } => Some(frame),
+            ref c => c.order().map(|(frame, ..)| frame),
+        }
+    }
+}
+
+/// What the client shows of the network (ConnectionManager's in-game messages).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// `processChat`: `from`'s chat to the slots in `mask` (the local slot's own too).
+    Chat {
+        from: usize,
+        text: String,
+        mask: u32,
+    },
+    /// `processDisconnectChat`.
+    DisconnectChat { from: usize, text: String },
+    /// `disconnectPlayer`: Network:PlayerLeftGame.
+    Left { slot: usize },
+}
+
+/// DisconnectManager's state; slots are absolute, not the menu's translated rows.
+#[derive(Debug, Clone, Default)]
+struct Disconnect {
+    last_frame: u32,
+    last_frame_time: Option<u64>,
+    screen_on: bool,
+    /// `m_timeOfDisconnectScreenOn`; 0 when not counting.
+    screen_on_time: u64,
+    last_keep_alive: Option<u64>,
+    /// `m_playerTimeouts`: when each slot was last heard.
+    timeouts: Vec<u64>,
+    /// `m_playerVotes[slot][from]`: the frame of a standing vote.
+    votes: Vec<Vec<Option<u32>>>,
+    frames: Vec<u32>,
+    frames_received: Vec<bool>,
+    notified: bool,
 }
 
 /// One datagram from `from`: the commands it has not seen acknowledged, and the next
@@ -156,6 +230,15 @@ pub struct Peer {
     metrics: Vec<Option<(f32, u32)>>,
     /// `m_packetRouterFallback`: the slots in router order.
     router_fallback: Vec<usize>,
+    /// The logic frame being waited on (TheGameLogic->getFrame()).
+    logic_frame: u32,
+    /// Each executed frame's commands by sender, kept FRAMES_TO_KEEP frames for
+    /// relaying.
+    history: BTreeMap<u32, Vec<Vec<Command>>>,
+    notices: Vec<Notice>,
+    disconnect: Disconnect,
+    /// The host clock (ms) of the last update.
+    now: u64,
 }
 
 impl Peer {
@@ -189,6 +272,17 @@ impl Peer {
             desync: None,
             status: Status::InGame,
             metrics: vec![None; slots],
+            logic_frame: 0,
+            history: BTreeMap::new(),
+            notices: vec![],
+            disconnect: Disconnect {
+                timeouts: vec![0; slots],
+                votes: vec![vec![None; slots]; slots],
+                frames: vec![0; slots],
+                frames_received: vec![false; slots],
+                ..Disconnect::default()
+            },
+            now: 0,
         }
     }
     pub fn local(&self) -> usize {
@@ -402,6 +496,29 @@ impl Peer {
             Command::RunAheadMetrics { latency, fps } => {
                 self.metrics[from] = Some((latency, fps));
             }
+            Command::Chat { text, mask } => self.notices.push(Notice::Chat { from, text, mask }),
+            Command::DisconnectChat { text } => {
+                self.notices.push(Notice::DisconnectChat { from, text })
+            }
+            Command::DisconnectKeepAlive => self.disconnect.timeouts[from] = self.now,
+            Command::DisconnectPlayer { slot, .. } => self.disconnect_player(slot),
+            Command::DisconnectVote { slot, frame } => {
+                if self.in_game(from) && slot < self.players.len() {
+                    self.disconnect.votes[slot][from] = Some(frame);
+                }
+            }
+            Command::DisconnectFrame { frame } => self.process_disconnect_frame(from, frame),
+            Command::DisconnectScreenOff { frame } => self.process_screen_off(from, frame),
+            Command::Relay { slot, command } => {
+                // Only frame commands and counts of frames still to run.
+                if slot < self.players.len()
+                    && slot != self.local
+                    && !matches!(*command, Command::Relay { .. })
+                    && command.frame().is_some_and(|f| f >= self.logic_frame)
+                {
+                    self.process(slot, *command);
+                }
+            }
             command => {
                 let key = command.order().expect("synchronized");
                 self.data[from].commands.insert(key, command);
@@ -466,6 +583,9 @@ impl Peer {
             if !self.connected[slot] {
                 continue;
             }
+            self.history
+                .entry(frame)
+                .or_insert_with(|| vec![vec![]; self.players.len()])[slot] = commands.clone();
             let Some(player) = self.players[slot] else {
                 continue;
             };
@@ -496,10 +616,24 @@ impl Peer {
                         self.run_ahead = run_ahead;
                         self.frame_rate = frame_rate;
                     }
-                    Command::FrameInfo { .. } | Command::RunAheadMetrics { .. } => {}
+                    Command::DestroyPlayer { slot: target, .. } => {
+                        // processDestroyPlayerCommand: MSG_SELF_DESTRUCT(FALSE) as the
+                        // dropped slot's player.
+                        if let Some(Some(player)) = self.players.get(target) {
+                            messages.push(MessageRecord {
+                                tick: frame,
+                                player: *player,
+                                message: Message::SelfDestruct { transfer: false },
+                            });
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
+        self.logic_frame = frame + 1;
+        let keep = self.logic_frame.saturating_sub(FRAMES_TO_KEEP);
+        self.history = self.history.split_off(&keep);
         if validate && self.desync.is_none() {
             let players = (0..self.players.len())
                 .filter(|&s| self.connected(s))
@@ -525,26 +659,323 @@ impl Peer {
             self.router_fallback.clear();
             return;
         }
+        if !self.connected[slot] {
+            return;
+        }
+        self.notices.push(Notice::Left { slot });
         self.connected[slot] = false;
         self.data[slot] = FrameData::default();
         self.links[slot].unacked.clear();
         self.router_fallback.retain(|&s| s != slot);
     }
+    /// `ConnectionManager::sendChat`: to every other slot, and shown locally.
+    pub fn send_chat(&mut self, text: String, mask: u32) {
+        if self.status != Status::InGame {
+            return;
+        }
+        let command = Command::Chat {
+            text: text.clone(),
+            mask,
+        };
+        self.send_command(command, !(1 << self.local));
+        let from = self.local;
+        self.notices.push(Notice::Chat { from, text, mask });
+    }
+    /// `sendDisconnectChat`.
+    pub fn send_disconnect_chat(&mut self, text: String) {
+        let command = Command::DisconnectChat { text: text.clone() };
+        self.send_command(command, !(1 << self.local));
+        let from = self.local;
+        self.notices.push(Notice::DisconnectChat { from, text });
+    }
+    /// The chats, disconnect chats and departures since the last call.
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+    /// The disconnect screen is up (`DisconnectMenu::isScreenVisible`).
+    pub fn disconnect_screen(&self) -> bool {
+        self.disconnect.screen_on
+    }
+    /// A remote slot's countdown on the disconnect screen (ms, at least 0).
+    pub fn timeout_left(&self, slot: usize) -> u64 {
+        let heard = self.disconnect.timeouts[slot];
+        PLAYER_TIMEOUT_TIME.saturating_sub(self.now.saturating_sub(heard))
+    }
+    /// `countVotesForPlayer`: the votes against `slot` cast on the current frame.
+    pub fn votes(&self, slot: usize) -> u32 {
+        let frame = self.logic_frame;
+        self.disconnect.votes[slot]
+            .iter()
+            .filter(|v| **v == Some(frame))
+            .count() as u32
+    }
+    /// `voteForPlayerDisconnect`: the disconnect screen's vote button for `slot`.
+    pub fn vote(&mut self, slot: usize) {
+        if slot >= self.players.len() || self.disconnect.votes[slot][self.local].is_some() {
+            return;
+        }
+        let frame = self.logic_frame;
+        self.disconnect.votes[slot][self.local] = Some(frame);
+        let command = Command::DisconnectVote { slot, frame };
+        self.send_command(command, !(1 << self.local));
+    }
+    /// `ConnectionManager::quitGame` (the disconnect screen's Quit): every other slot
+    /// drops the local one now; nothing more runs here.
+    pub fn quit(&mut self) {
+        if self.status == Status::Left {
+            return;
+        }
+        let command = Command::DisconnectPlayer {
+            slot: self.local,
+            frame: self.logic_frame,
+        };
+        self.send_command(command, !(1 << self.local));
+        self.status = Status::Left;
+        self.disconnect.screen_on = false;
+    }
+    /// `DisconnectManager::update`: a frame stalled past NetworkDisconnectTime turns
+    /// the screen on and sends keep-alives; on screen, each slot's countdown runs.
+    fn update_disconnect(&mut self) {
+        let now = self.now;
+        let d = &mut self.disconnect;
+        if d.last_frame_time.is_none() {
+            d.last_frame_time = Some(now);
+            d.timeouts.iter_mut().for_each(|t| *t = now);
+        }
+        let since = now.saturating_sub(d.last_frame_time.unwrap_or(now));
+        if self.logic_frame == d.last_frame {
+            if since > DISCONNECT_TIME {
+                if !d.screen_on {
+                    self.turn_on_screen();
+                }
+                self.send_keep_alive();
+            }
+        } else {
+            d.last_frame = self.logic_frame;
+            d.last_frame_time = Some(now);
+            d.timeouts.iter_mut().for_each(|t| *t = now);
+        }
+        if self.disconnect.screen_on {
+            self.update_disconnect_status();
+        }
+    }
+    fn turn_on_screen(&mut self) {
+        let d = &mut self.disconnect;
+        d.screen_on = true;
+        d.last_keep_alive = None;
+        d.timeouts.iter_mut().for_each(|t| *t = self.now);
+        d.notified = false;
+        d.screen_on_time = self.now;
+    }
+    fn send_keep_alive(&mut self) {
+        let now = self.now;
+        if self
+            .disconnect
+            .last_keep_alive
+            .is_none_or(|last| now.saturating_sub(last) > KEEP_ALIVE_MS)
+        {
+            self.send_command(Command::DisconnectKeepAlive, !(1 << self.local));
+            self.disconnect.last_keep_alive = Some(now);
+        }
+    }
+    /// `updateDisconnectStatus`: the current frame goes to the others once a
+    /// countdown is a third gone, a slot is voted out or the screen has been up for
+    /// NetworkDisconnectScreenNotifyTime; a slot timed out or voted out is dropped by
+    /// the next packet router once every peer stalls on the same frame.
+    fn update_disconnect_status(&mut self) {
+        for slot in 0..self.players.len() {
+            if slot == self.local || !self.connected[slot] {
+                continue;
+            }
+            let now = self.now;
+            let left = PLAYER_TIMEOUT_TIME as i64
+                - now.saturating_sub(self.disconnect.timeouts[slot]) as i64;
+            let voted_out = self.voted_out(slot);
+            if !self.disconnect.notified {
+                if left < (PLAYER_TIMEOUT_TIME / 3) as i64 || voted_out {
+                    self.notify_current_frame();
+                }
+                let on = self.disconnect.screen_on_time;
+                if on != 0 && now.saturating_sub(on) > DISCONNECT_SCREEN_NOTIFY_TIME {
+                    self.notify_current_frame();
+                }
+            }
+            if (left < 0 || voted_out) && self.all_on_same_frame() && self.local_next_router() {
+                let frame = self.disconnect.frames.iter().copied().max().unwrap_or(0);
+                let command = Command::DisconnectPlayer { slot, frame };
+                self.send_command(command, !(1 << self.local));
+                self.disconnect_player(slot);
+                // sendPlayerDestruct.
+                let id = self.generate_id();
+                let frame = self.execution_frame(self.logic_frame) + 1;
+                self.send_command(Command::DestroyPlayer { frame, id, slot }, u32::MAX);
+            }
+        }
+    }
+    /// `notifyOthersOfCurrentFrame`, processed locally too.
+    fn notify_current_frame(&mut self) {
+        let frame = self.logic_frame;
+        self.send_command(Command::DisconnectFrame { frame }, !(1 << self.local));
+        self.process_disconnect_frame(self.local, frame);
+        self.disconnect.notified = true;
+    }
+    /// `processDisconnectFrame`: a peer behind the local frame gets the frames it
+    /// lacks (`sendFrameDataToPlayer`).
+    fn process_disconnect_frame(&mut self, from: usize, frame: u32) {
+        if self.disconnect.frames[from] >= frame {
+            return;
+        }
+        self.reset_votes(from, frame - 1);
+        self.disconnect.frames[from] = frame;
+        self.disconnect.frames_received[from] = true;
+        let frames = self.disconnect.frames.clone();
+        let received = self.disconnect.frames_received.clone();
+        if from == self.local {
+            for slot in 0..self.players.len() {
+                if slot != from && self.in_game(slot) && frames[slot] < frame && received[slot] {
+                    self.send_frame_data(slot, frames[slot]);
+                }
+            }
+        } else if frames[from] < frames[self.local] && received[from] {
+            self.send_frame_data(from, frames[from]);
+        }
+    }
+    /// `processDisconnectScreenOff`.
+    fn process_screen_off(&mut self, from: usize, frame: u32) {
+        if frame >= self.disconnect.frames[from] {
+            self.disconnect.frames_received[from] = false;
+            self.disconnect.frames[from] = frame;
+            self.reset_votes(from, frame);
+        }
+    }
+    /// `resetPlayersVotes`: `from`'s votes cast up to `frame` lapse.
+    fn reset_votes(&mut self, from: usize, frame: u32) {
+        for votes in &mut self.disconnect.votes {
+            if votes[from].is_some_and(|f| f <= frame) {
+                votes[from] = None;
+            }
+        }
+    }
+    /// `sendFrameDataToPlayer`: every other slot's commands and counts of the frames
+    /// from `start` that ran, while still kept. The unsigned FRAMES_TO_KEEP test sends
+    /// nothing before frame 65.
+    fn send_frame_data(&mut self, to: usize, start: u32) {
+        for frame in start..self.logic_frame {
+            if self.logic_frame.wrapping_sub(FRAMES_TO_KEEP) > frame {
+                continue;
+            }
+            let Some(commands) = self.history.get(&frame).cloned() else {
+                continue;
+            };
+            for (slot, commands) in commands.into_iter().enumerate() {
+                if slot == to || !(self.connected[slot] || slot == self.local) {
+                    continue;
+                }
+                let count = commands.len() as u32;
+                let relayed = commands
+                    .into_iter()
+                    .chain([Command::FrameInfo { frame, count }]);
+                for command in relayed {
+                    let command = Command::Relay {
+                        slot,
+                        command: Box::new(command),
+                    };
+                    self.send_command(command, 1 << to);
+                }
+            }
+        }
+    }
+    /// `allCommandsReady`'s disconnect part: the screen goes off and the others learn
+    /// the new frame; the local votes lapse.
+    fn all_commands_ready(&mut self) {
+        if !self.disconnect.screen_on {
+            return;
+        }
+        self.disconnect.screen_on = false;
+        let frame = self.logic_frame;
+        self.send_command(Command::DisconnectScreenOff { frame }, !(1 << self.local));
+        self.process_screen_off(self.local, frame);
+        let local = self.local;
+        self.disconnect
+            .votes
+            .iter_mut()
+            .for_each(|v| v[local] = None);
+        self.disconnect.screen_on_time = 0;
+    }
+    /// `isPlayerVotedOut`: every other connected player voted this frame.
+    fn voted_out(&self, slot: usize) -> bool {
+        let players = self.connected.iter().filter(|c| **c).count() as u32;
+        slot != self.local && self.votes(slot) >= players.saturating_sub(1)
+    }
+    fn timed_out(&self, slot: usize) -> bool {
+        slot != self.local
+            && self.now.saturating_sub(self.disconnect.timeouts[slot]) >= PLAYER_TIMEOUT_TIME
+    }
+    /// `isPlayerInGame`: connected, not voted out and not timed out.
+    fn in_game(&self, slot: usize) -> bool {
+        (slot == self.local || self.connected(slot))
+            && !self.voted_out(slot)
+            && !self.timed_out(slot)
+    }
+    /// `allOnSameFrame`: every remote still in the game reported the local frame.
+    fn all_on_same_frame(&self) -> bool {
+        let d = &self.disconnect;
+        (0..self.players.len()).all(|slot| {
+            slot == self.local
+                || !self.connected[slot]
+                || !self.in_game(slot)
+                || (d.frames_received[slot] && d.frames[slot] == d.frames[self.local])
+        })
+    }
+    /// `isLocalPlayerNextPacketRouter`: the first slot of the fallback plan from the
+    /// router on that is still in the game, or the local one.
+    fn local_next_router(&self) -> bool {
+        self.router_fallback
+            .iter()
+            .find(|&&slot| slot == self.local || self.in_game(slot))
+            == Some(&self.local)
+    }
+    /// `DisconnectManager::disconnectPlayer`: the local slot ignores its own.
+    fn disconnect_player(&mut self, slot: usize) {
+        if slot < self.players.len() && slot != self.local {
+            self.player_leave(slot);
+        }
+    }
+    /// `Network::update` up to the command check for logic frame `tick` at host time
+    /// `now_ms`: the frame infos, the disconnect manager, and whether the frame's
+    /// commands are all in (which turns the disconnect screen off).
+    pub fn poll(&mut self, tick: u32, now_ms: u64) -> bool {
+        self.now = now_ms;
+        self.logic_frame = tick;
+        self.frame_tick(tick);
+        if self.status == Status::InGame {
+            self.update_disconnect();
+        }
+        if !self.ready(tick) {
+            return false;
+        }
+        self.all_commands_ready();
+        true
+    }
     /// One pass of `Network::update` and the logic frame it allows: the frame infos,
     /// then, once every command for the world's frame is in, the frame's GameMessages
     /// on the command list, one world step, and every `crc_interval` frames the new
     /// state's MSG_LOGIC_CRC. Returns whether the world stepped.
-    pub fn update(&mut self, world: &mut World, emit: impl FnMut(Event)) -> bool {
+    pub fn update(&mut self, world: &mut World, now_ms: u64, emit: impl FnMut(Event)) -> bool {
         let tick = world.tick();
-        self.frame_tick(tick);
-        if !self.ready(tick) {
+        if !self.poll(tick, now_ms) {
             return false;
         }
+        let saw = self.desync.is_some();
         for record in self.take_frame(tick) {
             world
                 .core_mut()
                 .queue_message(record)
                 .expect("released messages belong to the current frame");
+        }
+        if !saw && self.desync.is_some() {
+            // Network::setSawCRCMismatch: closeWindows(TRUE) and the end-game timer.
+            world.core_mut().crc_mismatch();
         }
         world.step(emit);
         let tick = world.tick();
@@ -606,10 +1037,17 @@ mod tests {
         ]
     }
     fn deliver(peers: &mut [Peer]) {
+        deliver_between(peers, |_, _| true);
+    }
+    /// Delivers the datagrams `link` lets through until none carries a command.
+    fn deliver_between(peers: &mut [Peer], link: impl Fn(usize, usize) -> bool) {
         loop {
             let mut sent = false;
             for from in 0..peers.len() {
                 for (to, packet) in peers[from].outgoing() {
+                    if !link(from, to) {
+                        continue;
+                    }
                     if !packet.commands.is_empty() {
                         sent = true;
                     }
@@ -796,5 +1234,110 @@ mod tests {
         peers[0].take_frame(30);
         peers[0].take_frame(31);
         assert_eq!(peers[0].status(), Status::Left);
+    }
+
+    /// Source-derived (ConnectionManager::sendChat, processChat): chat goes to every
+    /// other slot at once, outside the frame commands, and the sender sees its own.
+    #[test]
+    fn chat_reaches_every_slot_with_its_mask() {
+        let mut peers = pair();
+        peers[1].send_chat("gg".into(), 0b10);
+        deliver(&mut peers);
+        let chat = Notice::Chat {
+            from: 1,
+            text: "gg".into(),
+            mask: 0b10,
+        };
+        assert_eq!(peers[1].take_notices(), std::slice::from_ref(&chat));
+        assert_eq!(peers[0].take_notices(), [chat]);
+        assert!(peers[0].ready(0) && peers[0].take_frame(0).is_empty());
+    }
+
+    /// Source-derived (DisconnectManager): slot 2 sends frame 100's command to slot 0
+    /// only, then goes silent. Both stall, show the disconnect screen after
+    /// NetworkDisconnectTime and report their frames when a countdown is a third gone;
+    /// slot 0, ahead, relays the frames up to 100 to slot 1 (sendFrameDataToPlayer). Once both
+    /// report the same frame, slot 0, the packet router, drops slot 2 and destroys
+    /// its player on the same frame for both.
+    #[test]
+    fn a_silent_slot_is_relayed_then_dropped() {
+        let players = vec![Some(1), Some(2), Some(3)];
+        let mut peers: Vec<Peer> = (0..3)
+            .map(|s| Peer::new(s, players.clone(), 100, 30))
+            .collect();
+        let mut ticks = [0u32; 3];
+        let mut now = 0;
+        let mut taken: Vec<Vec<MessageRecord>> = vec![vec![]; 3];
+        let mut step = |peers: &mut Vec<Peer>, ticks: &mut [u32; 3], now: u64, live: &[usize]| {
+            for &s in live {
+                if peers[s].poll(ticks[s], now) {
+                    taken[s].extend(peers[s].take_frame(ticks[s]));
+                    ticks[s] += 1;
+                }
+            }
+        };
+        while ticks.iter().any(|t| *t < 70) {
+            step(&mut peers, &mut ticks, now, &[0, 1, 2]);
+            deliver(&mut peers);
+            now += 33;
+        }
+        peers[2].send(ticks[2], stop());
+        let frame = ticks[2] + 30;
+        // Frame 100's count goes out with the next frame's tick.
+        for _ in 0..2 {
+            step(&mut peers, &mut ticks, now, &[2]);
+        }
+        deliver_between(&mut peers, |from, to| from != 2 || to == 0);
+        let silent = |from: usize, to: usize| from != 2 && to != 2;
+        let start = now;
+        while !peers[1].ready(frame + 40) || ticks[1] < frame + 40 {
+            step(&mut peers, &mut ticks, now, &[0, 1]);
+            deliver_between(&mut peers, silent);
+            if now == start + 2 * DISCONNECT_TIME {
+                assert!(peers[0].disconnect_screen() && peers[1].disconnect_screen());
+                assert!(ticks[0] == frame + 1 && ticks[1] < frame, "{ticks:?}");
+            }
+            now += 100;
+            assert!(now < start + 200_000, "stalled at {ticks:?}");
+        }
+        let stopped = |records: &[MessageRecord]| {
+            records
+                .iter()
+                .find(|r| r.player == 3)
+                .map(|r| (r.tick, r.message.clone()))
+        };
+        assert_eq!(stopped(&taken[0]), Some((frame, stop())));
+        assert_eq!(stopped(&taken[1]), Some((frame, stop())));
+        let destroyed = |records: &[MessageRecord]| {
+            records
+                .iter()
+                .filter(|r| r.player == 3 && r.message == Message::SelfDestruct { transfer: false })
+                .map(|r| r.tick)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(destroyed(&taken[0]).len(), 1);
+        assert_eq!(destroyed(&taken[0]), destroyed(&taken[1]));
+        for peer in &mut peers[..2] {
+            assert!(!peer.connected(2) && !peer.disconnect_screen());
+            assert!(peer.take_notices().contains(&Notice::Left { slot: 2 }));
+        }
+    }
+
+    /// Source-derived (voteForPlayerDisconnect, isPlayerVotedOut): on the disconnect
+    /// screen every other player's vote on the current frame drops a slot at once.
+    #[test]
+    fn votes_drop_a_stalled_slot() {
+        let mut peers = pair();
+        let mut now = 0;
+        assert!(!peers[0].poll(30, now));
+        now += DISCONNECT_TIME + 1;
+        assert!(!peers[0].poll(30, now));
+        assert!(peers[0].disconnect_screen());
+        assert_eq!(peers[0].votes(1), 0);
+        peers[0].vote(1);
+        assert_eq!(peers[0].votes(1), 1);
+        assert!(peers[0].poll(30, now + 1));
+        assert!(!peers[0].connected(1) && !peers[0].disconnect_screen());
+        assert_eq!(peers[0].take_notices(), [Notice::Left { slot: 1 }]);
     }
 }

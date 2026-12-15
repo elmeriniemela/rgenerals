@@ -98,6 +98,8 @@ pub struct Network {
     addresses: Vec<Option<std::net::SocketAddr>>,
     /// The desync already reported.
     reported: bool,
+    /// The host clock's origin (timeGetTime).
+    started: std::time::Instant,
 }
 impl Network {
     pub fn new(start: &crate::shell::NetworkStart) -> std::io::Result<Self> {
@@ -113,6 +115,7 @@ impl Network {
             socket,
             addresses: start.addresses.clone(),
             reported: false,
+            started: std::time::Instant::now(),
         })
     }
     /// Sends and drains the socket, then runs the next frame when it is ready.
@@ -120,7 +123,8 @@ impl Network {
         if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
             eprintln!("Network: {error}");
         }
-        let ran = self.peer.update(world, |event| recent.push(event));
+        let now = self.started.elapsed().as_millis() as u64;
+        let ran = self.peer.update(world, now, |event| recent.push(event));
         if !self.reported
             && let Some(desync) = self.peer.desync()
         {
@@ -299,6 +303,19 @@ impl Playback {
         }
     }
     /// handleLocalPlayerLeaving: the leave goes out to the other peers at once.
+    /// The disconnect screen's Quit (`Network::quitGame`): the others drop the
+    /// local slot at once.
+    pub fn quit_network(&mut self) {
+        if let Some(network) = &mut self.network {
+            network.peer.quit();
+            if let Err(error) = network
+                .peer
+                .exchange_udp(&network.socket, &mut network.addresses)
+            {
+                eprintln!("Network: {error}");
+            }
+        }
+    }
     pub fn leave_network(&mut self) {
         let tick = self.world.tick();
         if let Some(network) = &mut self.network {
@@ -923,7 +940,8 @@ mod installed_network {
     /// Local integration (TheNetwork in the viewer): two viewers' playbacks of one LAN
     /// game, each with its own seat and UDP socket on 127.0.0.x. A selection one
     /// viewer sends through `input::send` reaches both worlds on the same frame, and
-    /// the frames keep equal logic CRCs without a desync.
+    /// the frames keep equal logic CRCs without a desync. A chat line from one
+    /// shows on the other in the sender's color.
     #[test]
     fn two_lan_playbacks_play_in_lockstep_over_udp() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -1005,5 +1023,34 @@ mod installed_network {
                 .collect();
             assert_eq!(given, [(10 + network.peer.run_ahead(), 2)]);
         }
+        // InGameChat: slot 1 opens the line to everyone, types and sends; slot 0
+        // shows `[P1] gl hf` in player 2's color.
+        let mut chat = crate::netui::NetUi::default();
+        chat.open(crate::netui::ChatType::Everyone);
+        chat.chat_key(false, false, false, Some("gl hf "));
+        let line = chat.chat_key(false, true, false, None).unwrap();
+        assert!(!chat.chat_open && chat.entry.is_empty());
+        let mask = chat.mask(&players[1], 1);
+        assert_eq!(mask, 0b11);
+        let network = players[1].network.as_mut().unwrap();
+        network.peer.send_chat(line, mask);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let notices = loop {
+            for player in &mut players {
+                player.tick();
+            }
+            let notices = players[0].network.as_mut().unwrap().peer.take_notices();
+            if !notices.is_empty() || std::time::Instant::now() > deadline {
+                break notices;
+            }
+        };
+        let mut ui = crate::netui::NetUi::default();
+        ui.notices(&mut players[0], notices, 0);
+        let shown = players[0].in_game.lines[0].clone().expect("a chat line");
+        assert_eq!(shown.text, "[P1] gl hf");
+        let [r, g, b] =
+            crate::presentation::house(&players[0], 2).map(|v| (v * 255.0).round() as u8);
+        assert_eq!(shown.color, [r, g, b, 255]);
+        assert_eq!(players[0].in_game.sounds, ["GUICommunicatorIncoming"]);
     }
 }

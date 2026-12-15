@@ -35,6 +35,34 @@ the wire format is rsage's own (D32).
   next slot. A quitting LAN player first sends MSG_SELF_DESTRUCT (`exitQuitMenu`,
   `Message::SelfDestruct`): its assets go to the first living mutual ally in player
   order (`transferAssetsFromThat`), and it is killed (`killPlayer`).
+- **Chat** (`ConnectionManager::sendChat`, `processChat`): NETCOMMANDTYPE_CHAT goes
+  to every other slot at once, outside the frame commands, with a player mask; the
+  sender sees its own line. The viewer's InGameChat shows `[name] text` in the
+  sender's color with GUICommunicatorIncoming when the mask holds the local slot
+  (an observer's chat only reaches observers).
+
+## Disconnects
+
+`DisconnectManager` runs in `Peer::poll` with the host clock:
+
+- A logic frame stalled longer than NetworkDisconnectTime (5 s) turns the disconnect
+  screen on; while it is up the peer sends a keep-alive every 500 ms, and each
+  remote's NetworkPlayerTimeoutTime (60 s) counts down from its last keep-alive.
+  Every new frame resets the countdowns; the frame's commands arriving turn the screen
+  off and tell the others the new frame (DISCONNECTSCREENOFF), and the local votes
+  lapse.
+- Once a countdown is a third gone, a slot is voted out, or the screen has been up
+  for NetworkDisconnectScreenNotifyTime (15 s), the peer reports its frame
+  (DISCONNECTFRAME). A peer behind gets every kept frame's commands and counts from
+  the ones ahead (`sendFrameDataToPlayer`; like the original's unsigned test, not
+  before frame 65).
+- A vote counts on the frame it was cast; every other connected player's vote, or a
+  run-out countdown, drops the slot once all remaining peers report the same frame:
+  the first remaining slot of the packet-router plan sends DISCONNECTPLAYER and a
+  DESTROYPLAYER that executes as the dropped player's MSG_SELF_DESTRUCT(FALSE) a
+  run-ahead later.
+- The screen's Quit (`ConnectionManager::quitGame`) drops the local slot on every
+  other peer at once.
 
 ## LAN lobby
 
@@ -82,7 +110,9 @@ run differently on each client. The CRC executes a run-ahead later. A frame whos
 list holds the local CRC compares all connected players' CRCs
 (`GameLogic::processCommandList`); too few or differing CRCs record one `Desync` (the
 frame, the frame the CRCs were taken at, and each player's CRC), as
-`Network::setSawCRCMismatch` does once.
+`Network::setSawCRCMismatch` does once. That frame also drops the open game-end
+window and starts the end-game timer (`closeWindows(TRUE)`, `startEndGameTimer`), so
+the game ends to the score screen under CRCMismatch.wnd.
 
 ## Delivery
 
@@ -94,7 +124,9 @@ socket; packets go directly to each peer rather than through the packet router.
 ## Evidence
 
 - Synthetic, source-derived unit tests in `network::tests`: execution frames, waiting
-  for lost commands and slot order, CRC mismatch, run-ahead change, leaving.
+  for lost commands and slot order, CRC mismatch, run-ahead change, leaving, chat,
+  votes, and a silent slot's frame relayed to the peer behind before the router drops
+  it and destroys its player on one frame everywhere.
 - `network::two_peers_in_one_process_keep_identical_checksums`: two human players'
   orders, each given on one peer, reach both worlds 30 frames later; 3,000 frames with
   equal checksums, exchanged and compared every frame.
@@ -108,18 +140,21 @@ socket; packets go directly to each peer rather than through the packet router.
 - `network::a_lan_lobby_starts_identical_worlds`: two LAN clients set up an El
   Scorcho game with a Hard AI, then start it; each loads its own world from the agreed
   options, controls its own player, and the logic CRCs agree for 600 frames.
+- `network::a_silent_peer_times_out_and_self_destructs`: a chat crosses between two
+  peers; then one goes silent, and the other shows the disconnect screen after 5 s,
+  drops the slot after the 60 s timeout and destroys its player, who is defeated.
 
 ## Boundaries
 
-- In game, the viewer has no network chat (InGameChat), disconnect screen
-  (DisconnectMenu) or CRCMismatch.wnd; a desync is only logged. NetworkDirectConnect
-  and the lobby's game info window (StaticTextGameInfo) are not ported.
+- NetworkDirectConnect and the lobby's game info window (StaticTextGameInfo) are not
+  ported. Chat has no mutes, language filter or slash commands, and the disconnect
+  screen no ping servers or packet-router wait (commented out in the original).
 - Several viewers on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.
 - The LAN lobby ports no serial or login checks, machine names, map transfer
   (a client without the map leaves at the start), MOTD, observers' special start
   rules or the host's `m_lastHeard`-driven ping display.
-- No mid-game packet-router relaying, disconnect votes, frame resend after a router
-  loss, file transfer or NAT traversal; the run-ahead metrics come from the host.
+- No packet-router relaying of ordinary traffic, frame resend requests, file transfer
+  or NAT traversal; the run-ahead metrics come from the host.
 - The two-process check runs one build; different build profiles rely on D37.

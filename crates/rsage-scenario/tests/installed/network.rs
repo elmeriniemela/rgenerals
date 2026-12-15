@@ -3,7 +3,7 @@
 //! Skips without the local content profile.
 use crate::common::vfs;
 use rsage_scenario::World;
-use rsage_scenario::network::{Packet, Peer};
+use rsage_scenario::network::{DISCONNECT_TIME, Notice, PLAYER_TIMEOUT_TIME, Packet, Peer};
 use rsage_sim::objects::{Message, MessageRecord};
 use serde_json::{Value, json};
 use std::net::{SocketAddr, UdpSocket};
@@ -67,6 +67,8 @@ struct Host {
     world: World,
     orders: Vec<(u32, Message)>,
     sums: Vec<u32>,
+    /// The host clock (ms), a 30 Hz pass per update.
+    now: u64,
 }
 impl Host {
     fn new(slot: usize, world: World) -> Self {
@@ -77,6 +79,7 @@ impl Host {
             world,
             orders,
             sums: vec![],
+            now: 0,
         }
     }
     fn done(&self) -> bool {
@@ -95,7 +98,8 @@ impl Host {
             let (_, message) = self.orders.pop().unwrap();
             self.peer.send(self.world.tick(), message);
         }
-        if self.peer.update(&mut self.world, |_| {}) {
+        self.now += 33;
+        if self.peer.update(&mut self.world, self.now, |_| {}) {
             self.sums.push(self.world.logic_crc());
         }
     }
@@ -383,6 +387,7 @@ fn a_lan_lobby_starts_identical_worlds() {
         world: worlds.next().unwrap(),
         orders: vec![],
         sums: vec![],
+        now: 0,
     });
     play_in_process(&mut hosts, |_| {}, 600);
     let [a, b] = &hosts;
@@ -395,4 +400,66 @@ fn a_lan_lobby_starts_identical_worlds() {
     let core = a.world.core();
     let side = |player: u32| core.players().unwrap().player(player).unwrap().side.clone();
     assert_eq!((side(1).as_str(), side(2).as_str()), ("China", "GLA"));
+}
+
+/// Source-derived (ConnectionManager::sendChat/processChat, DisconnectManager,
+/// processDestroyPlayerCommand): a chat from slot 1 reaches slot 0 with its mask;
+/// then slot 1 goes silent. Slot 0 stalls, shows the disconnect screen after
+/// NetworkDisconnectTime, drops slot 1 once its NetworkPlayerTimeoutTime runs out
+/// and, as the packet router, self-destructs its player, who is defeated.
+#[test]
+fn a_silent_peer_times_out_and_self_destructs() {
+    let (Some(a), Some(b)) = (world(), world()) else {
+        return;
+    };
+    let mut hosts = [Host::new(0, a), Host::new(1, b)];
+    play_in_process(&mut hosts, |_| {}, 120);
+    hosts[1].peer.send_chat("gl hf".into(), 0b11);
+    let packets = hosts[1].peer.outgoing();
+    for (_, packet) in packets {
+        hosts[0]
+            .peer
+            .receive(Packet::decode(&packet.encode()).unwrap());
+    }
+    let chat = Notice::Chat {
+        from: 1,
+        text: "gl hf".into(),
+        mask: 0b11,
+    };
+    assert_eq!(hosts[0].peer.take_notices(), [chat]);
+    // Slot 1 stops; slot 0 runs on to the frames its commands already announced.
+    let [host, _] = &mut hosts;
+    let stalled = loop {
+        let tick = host.world.tick();
+        host.update();
+        if host.world.tick() == tick {
+            break tick;
+        }
+    };
+    let start = host.now;
+    while host.now < start + DISCONNECT_TIME {
+        host.update();
+    }
+    assert!(host.peer.disconnect_screen() && host.peer.connected(1));
+    assert_eq!(host.world.tick(), stalled);
+    let left = host.peer.timeout_left(1);
+    assert!(left > PLAYER_TIMEOUT_TIME - 200 && left <= PLAYER_TIMEOUT_TIME);
+    while host.peer.connected(1) {
+        host.update();
+        assert!(host.now < start + DISCONNECT_TIME + PLAYER_TIMEOUT_TIME + 1000);
+    }
+    assert_eq!(host.peer.take_notices(), [Notice::Left { slot: 1 }]);
+    // The destroy command executes a run-ahead later; the player then falls.
+    while host.world.tick() < stalled + 100 {
+        host.update();
+    }
+    assert!(!host.peer.disconnect_screen());
+    let core = host.world.core();
+    let destroyed = core
+        .messages()
+        .iter()
+        .filter(|m| m.player == 2 && m.message == Message::SelfDestruct { transfer: false })
+        .count();
+    assert_eq!(destroyed, 1);
+    assert!(core.player_defeated(2) && !core.player_defeated(1));
 }

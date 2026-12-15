@@ -280,9 +280,13 @@ impl Default for InGameUi {
 /// In game the quit menu's confirmation boxes (`QuitMessageBoxYesNo`,
 /// `MessageBoxYesNo`) and the end-of-game windows (`doVictory`, `doDefeat`,
 /// `doLocalDefeat`) load too, as do the quit menu's save/load popup, a replay's
-/// QuitNoSave.wnd and the scripts' InGamePopupMessage.wnd.
-const LAYOUTS: [&str; 15] = [
+/// QuitNoSave.wnd and the scripts' InGamePopupMessage.wnd. A network game adds
+/// InGameChat.wnd, DisconnectScreen.wnd and CRCMismatch.wnd.
+const LAYOUTS: [&str; 18] = [
     "window/menus/quitmenu.wnd",
+    "window/ingamechat.wnd",
+    "window/menus/disconnectscreen.wnd",
+    "window/menus/crcmismatch.wnd",
     "window/ingamepopupmessage.wnd",
     "window/menus/quitnosave.wnd",
     "window/menus/popupsaveload.wnd",

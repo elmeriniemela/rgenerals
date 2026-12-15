@@ -18,6 +18,7 @@ mod look_at;
 mod mixer;
 mod model;
 mod movie;
+mod netui;
 mod particles;
 mod perf;
 mod persist;
@@ -113,6 +114,8 @@ struct App<'a> {
     quit: bool,
     /// Diplomacy.wnd is up.
     diplomacy: bool,
+    /// A network game's chat line, disconnect screen and CRC mismatch window.
+    net: netui::NetUi,
     /// ListboxSolo's scroll and the rows it last scrolled to.
     solo: listbox::Scroll,
     solo_rows: usize,
@@ -664,6 +667,7 @@ impl App<'_> {
     /// The audio frame (presentation only): the logic frames' sounds, the scripts'
     /// music, then the manager's update with the tactical view's microphone.
     fn hear(&mut self) {
+        self.network_frame();
         let pending = std::mem::take(&mut self.player.sounds);
         let core = self.player.world.core();
         let local = self.player.local;
@@ -746,6 +750,93 @@ impl App<'_> {
             && popup.pause
         {
             self.player.paused = false;
+        }
+    }
+    /// The network's notices and disconnect screen each frame: the screen hides the
+    /// chat, quit menu and diplomacy as it comes up (`DisconnectMenu::showScreen`).
+    fn network_frame(&mut self) {
+        let Some(network) = &mut self.player.network else {
+            return;
+        };
+        let local = network.peer.local();
+        let notices = network.peer.take_notices();
+        if self.net.follow(&self.player.control_bar, &network.peer) {
+            self.quit = false;
+            self.quit_closing = false;
+            self.player.paused = false;
+            self.diplomacy = false;
+        }
+        self.net.notices(&mut self.player, notices, local);
+    }
+    /// A network game's keys: the disconnect screen's chat entry takes every key while
+    /// it is up; the chat line takes them while shown; otherwise Enter opens it to
+    /// everyone and Backspace to allies (MSG_META_CHAT_EVERYONE/ALLIES), unless the
+    /// quit menu is up. True when the key was the network's.
+    fn network_key(&mut self, event: &winit::event::KeyEvent) -> bool {
+        let down = event.state == ElementState::Pressed;
+        let code = event.physical_key;
+        let escape = code == PhysicalKey::Code(KeyCode::Escape);
+        let enter = matches!(
+            code,
+            PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter)
+        );
+        let backspace = code == PhysicalKey::Code(KeyCode::Backspace);
+        let text = event.text.as_deref();
+        let Some(network) = &mut self.player.network else {
+            return false;
+        };
+        if self.net.disconnect {
+            if down && let Some(line) = self.net.disconnect_key(enter, backspace, text) {
+                network.peer.send_disconnect_chat(line);
+            }
+            return true;
+        }
+        if self.net.chat_open {
+            if down {
+                let local = network.peer.local();
+                if let Some(line) = self.net.chat_key(escape, enter, backspace, text) {
+                    let mask = self.net.mask(&self.player, local);
+                    if let Some(network) = &mut self.player.network {
+                        network.peer.send_chat(line, mask);
+                    }
+                }
+            }
+            return true;
+        }
+        if down && !event.repeat && !self.quit && (enter || backspace) {
+            let kind = if enter {
+                netui::ChatType::Everyone
+            } else {
+                netui::ChatType::Allies
+            };
+            self.net.open(kind);
+            return true;
+        }
+        false
+    }
+    /// A click on the network windows.
+    fn network_click(&mut self, click: netui::Click) {
+        let Some(network) = &mut self.player.network else {
+            return;
+        };
+        match click {
+            netui::Click::Clear => {
+                self.net.entry.clear();
+            }
+            netui::Click::Vote(slot) => {
+                if let Some(row) = netui::NetUi::row(&network.peer, slot) {
+                    self.net.press_vote(row);
+                }
+                network.peer.vote(slot);
+                self.ui("GUIClick");
+            }
+            netui::Click::Quit => {
+                self.net.press_quit();
+                self.player.quit_network();
+                self.ui("GUIClick");
+                self.exit = true;
+            }
+            netui::Click::Panel => {}
         }
     }
     /// `InGameUI::message` of a label on the current frame.
@@ -1357,6 +1448,16 @@ impl ApplicationHandler for App<'_> {
                         return;
                     }
                 }
+                if let Some(network) = &self.player.network
+                    && let Some(click) =
+                        self.net
+                            .hit(&self.player.control_bar, &network.peer, self.cursor)
+                {
+                    if button == MouseButton::Left && down {
+                        self.network_click(click);
+                    }
+                    return;
+                }
                 if self.quit {
                     if button == MouseButton::Left && down {
                         // QuitMenu's Exit and Restart ask first (QuitMessageBoxYesNo,
@@ -1522,6 +1623,9 @@ impl ApplicationHandler for App<'_> {
                             self.save_load_outcome(outcome);
                         }
                     }
+                    return;
+                }
+                if self.player.network.is_some() && self.network_key(&event) {
                     return;
                 }
                 if self.input_disabled() {
@@ -2019,6 +2123,17 @@ impl ApplicationHandler for App<'_> {
                         held: self.dragging[0].then_some(self.pressed[0]),
                     };
                     scene::popup(&mut canvas, &skin, popup);
+                }
+                if let Some(network) = &self.player.network {
+                    let skin = scene::Skin {
+                        bar: &self.player.control_bar,
+                        art: Some(&self.terrain.art),
+                        cursor: self.cursor,
+                        held: self.dragging[0].then_some(self.pressed[0]),
+                    };
+                    let (player, frame) = (&self.player, self.ui_frame);
+                    self.net
+                        .draw(&mut canvas, &skin, player, &network.peer, frame);
                 }
                 if let Some((message, _)) = &self.confirm {
                     // gogoMessageBox's modal dimming under the box.
@@ -3865,6 +3980,7 @@ impl<'a> Host<'a> {
             display_settings: Default::default(),
             quit: false,
             diplomacy: false,
+            net: Default::default(),
             solo: Default::default(),
             solo_rows: 0,
             exit: false,

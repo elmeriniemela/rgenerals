@@ -31,7 +31,7 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Live viewer: playable skirmish input, minimap, fog, audio, music | Preview | S, L | [VIEWER](VIEWER.md) |
 | Command bar; game shell (main menu, skirmish lobby, map select, score screen, honors); campaign and Challenge starts | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
 | rsage saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |
-| Lockstep network core between rsage peers (UDP); LAN lobby, game options and lockstep games in the viewer | Subset | S, D, L | [NETWORK](NETWORK.md) |
+| Lockstep network core between rsage peers (UDP); LAN lobby, game options, lockstep games, chat and disconnect screen in the viewer | Subset | S, D, L | [NETWORK](NETWORK.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and stock AI landmarks | Subset | D, L | [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) |

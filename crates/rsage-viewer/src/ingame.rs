@@ -434,7 +434,17 @@ impl InGameUi {
     /// the new one takes the first color unless the previous newest has exactly the
     /// second (alpha included).
     pub fn add_message_text(&mut self, bar: &ControlBar, text: String, frame: u32) {
-        let [first, second] = bar.in_game_ui.message_colors;
+        self.add_message_color(bar, text, None, frame);
+    }
+    /// `addMessageText` with `messageColor`'s color: both alternating colors are it.
+    pub fn add_message_color(
+        &mut self,
+        bar: &ControlBar,
+        text: String,
+        color: Option<[u8; 4]>,
+        frame: u32,
+    ) {
+        let [first, second] = color.map_or(bar.in_game_ui.message_colors, |c| [c, c]);
         self.lines.rotate_right(1);
         let color = match &self.lines[1] {
             Some(previous) if previous.color != second => second,

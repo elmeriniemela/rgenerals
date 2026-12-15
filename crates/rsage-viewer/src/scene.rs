@@ -1243,8 +1243,11 @@ fn quit_menu(c: &mut Canvas, hud: &Hud) {
                 .unwrap_or_else(|| w.has("HIDDEN"))
         },
         |c, name, w| {
+            // A multiplayer game's Restart reads Surrender (InitQuitMenu).
+            let surrender = name == "ButtonRestart" && hud.player.network.is_some();
             let look = Look {
                 disabled: matches!(name, "ButtonSaveLoad" | "ButtonOptions") && !hud.save_enabled,
+                text: surrender.then(|| label(hud.player, "GUI:Surrender").to_owned()),
                 ..Look::default()
             };
             if !w.has("SEE_THRU") {
