@@ -13,6 +13,7 @@ pub mod ocl;
 pub mod pathfinding;
 pub mod players;
 mod scripts;
+pub mod suite;
 pub mod templates;
 pub mod terrain;
 

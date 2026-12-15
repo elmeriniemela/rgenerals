@@ -1350,3 +1350,52 @@ fn stealth_ai_landmarks() {
     l.wave_gate.push("Slth_GLAPalace".into());
     stock_ai_landmarks(l, "FactionGLAStealthGeneral");
 }
+
+/// Batch AI suites: Hard USA against Hard China on Tournament Desert, two seeds in
+/// both seat orders to frame 3,000, played twice, give the same report; each game
+/// differs from the others, and no game is decided that early.
+#[test]
+fn an_ai_suite_repeats_over_seeds_and_seat_swaps() {
+    use rsage_scenario::suite::{Suite, SuiteSeat};
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let seat = |template: &str| SuiteSeat {
+        template: template.into(),
+        difficulty: rsage_scenario::SkirmishDifficulty::Hard,
+        team: None,
+    };
+    let suite = Suite {
+        map: "maps/tournament desert/tournament desert.map".into(),
+        money: 10000,
+        seats: vec![seat("FactionAmerica"), seat("FactionChina")],
+        seeds: vec![1, 2],
+        rotate_starts: true,
+        frame_limit: 3000,
+    };
+    let report = suite.play(vfs).unwrap();
+    assert_eq!(report, suite.play(vfs).unwrap(), "the suite repeats");
+    let starts: Vec<_> = report
+        .games
+        .iter()
+        .map(|g| (g.seed, g.starts.clone()))
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            (1, vec![1, 2]),
+            (1, vec![2, 1]),
+            (2, vec![1, 2]),
+            (2, vec![2, 1])
+        ]
+    );
+    let mut crcs: Vec<u32> = report.games.iter().map(|g| g.crc).collect();
+    crcs.sort_unstable();
+    crcs.dedup();
+    assert_eq!(crcs.len(), 4, "every seed and seat order plays differently");
+    assert_eq!((report.undecided, report.wins.clone()), (4, vec![0, 0]));
+    for game in &report.games {
+        assert_eq!(game.frames, 3000);
+        assert!(game.scores.iter().all(|&s| s > 0), "{game:?}");
+    }
+}

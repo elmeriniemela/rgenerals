@@ -1,9 +1,10 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4, 5, 6, 7a and 8 of [PLAN](PLAN.md#milestones) are done (4 to 6 for
-USA; 7a's backlogs and stock AI landmarks, 8's campaigns and Generals' Challenge
-opponents in [SCRIPTS](SCRIPTS.md#players-and-teams)); 3 is folded into 7c.
-Milestone 9's network core is done; its viewer LAN games (active) remain.
+Milestones 1, 2, 4, 5, 6, 7a, 8 and 9 of [PLAN](PLAN.md#milestones) are done (4 to 6
+for USA; 7a's backlogs and stock AI landmarks, 8's campaigns and Generals' Challenge
+opponents in [SCRIPTS](SCRIPTS.md#players-and-teams), 9's saves, replays, LAN games
+([NETWORK](NETWORK.md)) and AI suites ([SCRIPTS](SCRIPTS.md#ai-suites))); 3 is folded
+into 7c. 7c's ranked presentation gaps are active.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
@@ -27,7 +28,7 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Transports, garrisons, Ambulance healing | Subset | D | [TRANSPORT](TRANSPORT.md) |
 | Helicopters; runway jets (parking, takeoff, sortie, landing, reload, rehoming); OCL special powers and payload delivery; Spectre Gunship | Subset | D, L | [AIRCRAFT](AIRCRAFT.md) |
 | Player upgrades and veterancy; Generals' promotions and sciences | Subset | D, L | [UPGRADES](UPGRADES.md) |
-| Skirmish scripts, the stock USA AI's whole Tournament Desert game; victory conditions | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
+| Skirmish scripts, the stock USA AI's whole Tournament Desert game; victory conditions; batch AI suites | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Live viewer: playable skirmish input, minimap, fog, audio, music | Preview | S, L | [VIEWER](VIEWER.md) |
 | Command bar; game shell (main menu, skirmish lobby, map select, score screen, honors); campaign and Challenge starts | Subset | D, L | [VIEWER](VIEWER.md#game-shell) |
 | rsage saves and replays (done) | Done | D, S, L | [VIEWER](VIEWER.md#saves) |

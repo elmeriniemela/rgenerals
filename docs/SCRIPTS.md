@@ -786,6 +786,20 @@ them die in the same frame. `Team::evacuateTeam` first empties every container; 
 GLA tunnel network's shared list empties at its first tunnel, where each rider then dies
 (`transport::defeated_players_tunnel_riders_die_outside`).
 
+## AI suites
+
+`rsage_scenario::suite::Suite` plays stock skirmish AIs headlessly over seeds and seat
+orders: each seat is an AI player with its PlayerTemplate, lobby difficulty and team;
+`rotate_starts` plays each seed once per rotation of the start positions. A game ends
+on the frame one alliance remains (`VictoryReport::end_frame`) or at the frame limit.
+Its `GameResult` gives the winning seats, the frame, the final logic CRC and each
+seat's score, and the `Report` tallies each seat's wins and the undecided games. It is
+a library call for tests and tools, not a host mode (D30). Evidence:
+`suite::tests::rotations_give_every_seat_every_start` (synthetic) and
+`skirmish::an_ai_suite_repeats_over_seeds_and_seat_swaps`, in which Hard USA against
+Hard China runs two seeds in both seat orders twice to the same report, every game
+differing.
+
 ## Faction script calls
 
 `TEAM_STOP`, `TEAM_STOP_AND_DISBAND`, `TEAM_MERGE_INTO_TEAM`, `TEAM_GARRISON_NEAREST_BUILDING`,
