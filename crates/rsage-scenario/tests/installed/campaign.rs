@@ -4917,3 +4917,159 @@ fn chi02_walkthrough_reaches_victory() {
     );
     next_mission_starts("maps/md_chi03/md_chi03.map");
 }
+
+/// md_chi03's base: power, a supply center by the supply piles and war factories.
+const CHI03_PLAN: [(&str, Option<&str>, [f32; 2], u32); 5] = [
+    ("ChinaPowerPlant", None, [450.0, 200.0], 1000),
+    (
+        "ChinaSupplyCenter",
+        Some("ChinaPowerPlant"),
+        [650.0, 300.0],
+        1500,
+    ),
+    (
+        "ChinaWarFactory",
+        Some("ChinaSupplyCenter"),
+        [350.0, 600.0],
+        2000,
+    ),
+    ("ChinaPowerPlant", None, [200.0, 500.0], 1000),
+    (
+        "ChinaWarFactory",
+        Some("ChinaSupplyCenter"),
+        [650.0, 600.0],
+        2000,
+    ),
+];
+
+/// Where md_chi03's tanks guard the base.
+const CHI03_BASE: [f32; 3] = [550.0, 650.0, 0.0];
+
+/// The GLA victory statues the Victory Condition counts.
+const CHI03_STATUES: [&str; 6] = [
+    "STATUE-00",
+    "STATUE-01",
+    "STATUE-02",
+    "STATUE-03",
+    "STATUE-04",
+    "STATUE-05",
+];
+
+/// The Hackers hack the internet while the tanks topple the standing statue nearest
+/// them, attack-moving to it and force-firing once within 350; the one in
+/// AIOpponent's base waits for twenty, and until then the tanks guard the base.
+fn chi03_command(w: &World) -> Vec<Message> {
+    let mut m = china_economy(w, &CHI03_PLAN);
+    // The command center replaces lost dozers, and idle dozers ring the base with
+    // Gattling Cannons once the game lets them.
+    if let Some(cc) = built(w, "ChinaCommandCenter")
+        && army(w, "DOZER").len() + queued(w, cc) < 2
+        && queued(w, cc) == 0
+        && money(w) >= 1000
+    {
+        m.push(select(&[cc]));
+        m.push(message(json!({"type": "queue_unit_create", "unit": "ChinaVehicleDozer", "production_id": w.tick() + 7})));
+    }
+    let cannons = all_built(w, "ChinaGattlingCannon").len();
+    if m.is_empty()
+        && cannons < 4
+        && army(w, "DOZER").iter().any(|&d| {
+            idle(w, d)
+                && w.core().can_make_unit(d, "ChinaGattlingCannon")
+                    == rsage_sim::command::CanMake::Ok
+        })
+    {
+        let spots = [
+            [600.0, 500.0],
+            [350.0, 750.0],
+            [750.0, 750.0],
+            [200.0, 650.0],
+        ];
+        m.extend(construct(w, "ChinaGattlingCannon", spots[cannons]));
+    }
+    // The Hackers earn on the internet from home.
+    let hackers: Vec<u32> = units_of(w, "ChinaInfantryHacker")
+        .into_iter()
+        .filter(|&id| idle(w, id))
+        .collect();
+    if !hackers.is_empty() {
+        m.push(select(&hackers));
+        m.push(message(json!({"type": "internet_hack"})));
+    }
+    let force = chi02_army(w);
+    if force.is_empty() {
+        return m;
+    }
+    let from = center(w, &force);
+    let core = w.core();
+    let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
+    let statue = CHI03_STATUES
+        .iter()
+        .filter(|&&n| n != "STATUE-05" || force.len() >= 20)
+        .filter_map(|n| named(w, n))
+        .filter_map(|id| core.object(id).filter(|o| o.actor.health > 0.0))
+        .min_by(|a, b| d(a.position).total_cmp(&d(b.position)));
+    match statue {
+        Some(o) => {
+            m.push(select(&force));
+            if d(o.position) < 350.0 {
+                m.push(message(
+                    json!({"type": "do_force_attack_object", "target": o.actor.id}),
+                ));
+            } else {
+                m.push(message(
+                    json!({"type": "do_attack_move_to", "position": o.position}),
+                ));
+            }
+        }
+        None => {
+            // Too few for the last statue: the tanks guard the base.
+            let at = damaged_building(w).unwrap_or(CHI03_BASE);
+            let idle_ones: Vec<u32> = force.into_iter().filter(|&id| idle(w, id)).collect();
+            if !idle_ones.is_empty() {
+                m.push(select(&idle_ones));
+                m.push(message(
+                    json!({"type": "do_attack_move_to", "position": at}),
+                ));
+            }
+        }
+    }
+    m
+}
+
+/// Source-derived walkthrough of the third China mission (md_chi03, Easy): the tank
+/// column topples the GLA victory statues across the city, nearest first, before
+/// the falling International Opinion counter reaches zero, while the dozers build
+/// war factories whose Battlemasters and Gattlings join it; with twenty it takes the
+/// last statue in AIOpponent's base, and the Victory Condition's six statues run
+/// SUB-Victory!.
+#[test]
+fn chi03_walkthrough_reaches_victory() {
+    let Some(mut w) = mission("maps/md_chi03/md_chi03.map", "easy") else {
+        return;
+    };
+    let steps = [Step {
+        name: "topple the six statues",
+        repeat: Some(150),
+        ready: |w| flag(w, "INTRO_DONE"),
+        orders: chi03_command,
+    }];
+    let log = walk(
+        &mut w,
+        &steps,
+        |w| {
+            matches!(
+                w.core().script_engine().unwrap().ending.window,
+                Some((rsage_sim::scripts::Outcome::Victory, _))
+            )
+        },
+        60_000,
+    );
+    eprintln!("{log:?}");
+    assert!(
+        w.core().boundaries().is_empty(),
+        "{:?}",
+        w.core().boundaries()
+    );
+    next_mission_starts("maps/md_chi04/md_chi04.map");
+}
