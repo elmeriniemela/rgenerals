@@ -1,8 +1,9 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4, 5 and 6 of [PLAN](PLAN.md#milestones) are done (4 to 6 for USA);
+Milestones 1, 2, 4, 5, 6 and 8 of [PLAN](PLAN.md#milestones) are done (4 to 6 for
+USA; 8's campaigns and Generals' Challenge opponents in [SCRIPTS](SCRIPTS.md#players-and-teams));
 3 is folded into 7c. 7a's backlogs are empty; milestone 9's network core is done.
-Milestone 8 (active), 7a's AI landmarks and milestone 9's viewer LAN games remain.
+7a's AI landmarks (active) and milestone 9's viewer LAN games remain.
 Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).

@@ -139,9 +139,11 @@ campaign's last; `gc_chem_walkthrough_reaches_victory`,
 `gc_tank_walkthrough_reaches_victory` and `gc_stealth_walkthrough_reaches_victory` for
 the Air Force General's `CHALLENGE_0` missions `GC_ChemGeneral`, `GC_NukeGeneral`,
 `GC_SuperWeaponsGeneral`, `GC_TankGeneral` and `GC_Stealth`, and
-`gc_air_walkthrough_reaches_victory` and `gc_boss_walkthrough_reaches_victory` for
-the Superweapon General's `CHALLENGE_3` missions `GC_AirGeneral` and `GC_ChinaBoss`
-(ChallengeMode.ini GeneralPersona3; the latter is the campaign's last), whose next mission then starts as a challenge). A walkthrough's
+`gc_air_walkthrough_reaches_victory`, `gc_laser_walkthrough_reaches_victory` and
+`gc_boss_walkthrough_reaches_victory` for the Superweapon General's `CHALLENGE_3`
+missions `GC_AirGeneral`, `GC_LaserGeneral` and `GC_ChinaBoss` (ChallengeMode.ini
+GeneralPersona3; the last is the campaign's last), so every Generals' Challenge
+opponent is played to victory, and whose next mission then starts as a challenge). A walkthrough's
 Sneak Attacks open only where the placement cursor would allow them (visible, clear
 ground).
 

@@ -5830,6 +5830,8 @@ struct GcGeneral {
     tank: Option<&'static str>,
     /// What the enemy must lose to end the mission; none for every build facility.
     goal: &'static [&'static str],
+    /// Enemy templates struck before the goal, in order.
+    first: &'static [&'static str],
 }
 
 const GC_AIRF: GcGeneral = GcGeneral {
@@ -5839,6 +5841,7 @@ const GC_AIRF: GcGeneral = GcGeneral {
     base: [GC_AIRF_BASE[0], GC_AIRF_BASE[1]],
     tank: None,
     goal: &[],
+    first: &[],
 };
 
 /// The Superweapon General (ChallengeMode.ini GeneralPersona3) on the same plan.
@@ -5849,6 +5852,7 @@ const GC_SUPW: GcGeneral = GcGeneral {
     base: [GC_AIRF_BASE[0], GC_AIRF_BASE[1]],
     tank: None,
     goal: &[],
+    first: &[],
 };
 
 /// The Superweapon General against the China Boss: its start plateau leaves the
@@ -5894,6 +5898,44 @@ const GC_BOSS_PLAN: [(&str, Option<&str>, [f32; 2], u32); 17] = [
     ("AirF_AmericaPatriotBattery", None, [820.0, 330.0], 1000),
     ("AirF_AmericaPatriotBattery", None, [600.0, 130.0], 1000),
     ("AirF_AmericaPatriotBattery", None, [820.0, 110.0], 1000),
+];
+
+/// The Superweapon General against the Laser General, who rebuilds whatever falls
+/// with money the map's scripts keep topping up: a compact base north of the
+/// Command Center, Paladins, and strikes on its dozers and then its Command Center
+/// before the rest of its base.
+const GC_SUPW_LASER: GcGeneral = GcGeneral {
+    sciences: &["SCIENCE_PaladinTank"],
+    plan: &GC_LASER_PLAN,
+    base: [700.0, 600.0],
+    tank: Some("SupW_AmericaTankPaladin"),
+    first: &["Lazr_AmericaVehicleDozer", "Lazr_AmericaCommandCenter"],
+    ..GC_SUPW
+};
+
+const GC_LASER_PLAN: [(&str, Option<&str>, [f32; 2], u32); 17] = [
+    ("AirF_AmericaPowerPlant", None, [179.0, 67.0], 800),
+    ("AirF_AmericaSupplyCenter", None, [269.0, 477.0], 2000),
+    ("AirF_AmericaBarracks", None, [679.0, 77.0], 600),
+    ("AirF_AmericaWarFactory", None, [809.0, 327.0], 2000),
+    ("AirF_AmericaPowerPlant", None, [179.0, 167.0], 800),
+    ("AirF_AmericaStrategyCenter", None, [879.0, 77.0], 2500),
+    ("AirF_AmericaSupplyDropZone", None, [639.0, 337.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [179.0, 267.0], 800),
+    ("AirF_AmericaSupplyDropZone", None, [269.0, 247.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [179.0, 367.0], 800),
+    ("AirF_AmericaAirfield", None, [449.0, 97.0], 800),
+    ("AirF_AmericaPowerPlant", None, [269.0, 367.0], 800),
+    (
+        "AirF_AmericaParticleCannonUplink",
+        None,
+        [419.0, 487.0],
+        5000,
+    ),
+    ("AirF_AmericaPowerPlant", None, [559.0, 447.0], 800),
+    ("AirF_AmericaPatriotBattery", None, [939.0, 337.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [719.0, 137.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [939.0, 117.0], 1000),
 ];
 
 /// `name` (an `AirF_` template) for the general whose templates start `prefix`.
@@ -6081,11 +6123,18 @@ fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Mess
         }
     }
     let enemy: Vec<u32> = enemies.iter().map(|n| player_named(w, n)).collect();
-    // With no goal object left but dozers, the enemy's dozers are the last targets.
-    let dozer_id = gc_target(w, &enemy, general.goal, base)
-        .is_none()
-        .then(|| gc_dozer_target(w, &enemy))
-        .flatten();
+    // The general's first targets go before the goal, in order; with no goal object
+    // left but dozers, the enemy's dozers are the last targets.
+    let dozer_id = general
+        .first
+        .iter()
+        .find_map(|&t| gc_target(w, &enemy, &[t], base).map(|t| t.0))
+        .or_else(|| {
+            gc_target(w, &enemy, general.goal, base)
+                .is_none()
+                .then(|| gc_dozer_target(w, &enemy))
+                .flatten()
+        });
     let dozer_at = dozer_id.map(|id| core.object(id).unwrap().position);
     m.extend(fire_superweapon(
         w,
@@ -6312,5 +6361,20 @@ fn gc_boss_walkthrough_reaches_victory() {
         "maps/GC_ChinaBoss/GC_ChinaBoss.map",
         |w| gc_airf_command(w, &["PlyrBossGeneral"], &GC_SUPW_BOSS),
         None,
+    );
+}
+
+/// Source-derived walkthrough of the Superweapon General's fourth challenge
+/// (CHALLENGE_3 Mission04, GC_LaserGeneral, Easy): its strikes take the Laser
+/// General's dozers and Command Center first, so nothing it loses comes back, and
+/// then every build facility, so END_Start_USA's PLAYER_ALL_BUILDFACILITIES_DESTROYED
+/// wins and GC_Stealth starts.
+#[test]
+fn gc_laser_walkthrough_reaches_victory() {
+    gc_walkthrough(
+        "FactionAmericaSuperWeaponGeneral",
+        "maps/GC_LaserGeneral/GC_LaserGeneral.map",
+        |w| gc_airf_command(w, &["PlyrAmericaLaserGeneral"], &GC_SUPW_LASER),
+        Some("maps/GC_Stealth/GC_Stealth.map"),
     );
 }
