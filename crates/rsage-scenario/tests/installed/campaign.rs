@@ -5665,7 +5665,12 @@ const GC_AIRF_BASE: [f32; 3] = [700.0, 700.0, 0.0];
 /// A GC_AIRF_PLAN position for this map: as given for a Command Center in the
 /// west, mirrored east-west about it for one starting in the east (GC_Stealth).
 fn gc_at(w: &World, p: [f32; 2]) -> [f32; 2] {
-    match built(w, "AirF_AmericaCommandCenter").map(|cc| w.core().object(cc).unwrap().position) {
+    let core = w.core();
+    let me = human(w);
+    let cc = core
+        .objects()
+        .find(|o| o.actor.player == me && core.templates()[o.template].is_kind_of("COMMANDCENTER"));
+    match cc.map(|o| o.position) {
         Some(c) if c[0] > 1500.0 => [c[0] + 450.0 - p[0], c[1] - 330.0 + p[1]],
         _ => p,
     }
@@ -5724,6 +5729,33 @@ fn gc_target(w: &World, enemies: &[u32], from: [f32; 3]) -> Option<(u32, [f32; 3
         .map(|o| (o.actor.id, o.position))
 }
 
+/// Whether a living structure of a player hostile to the human stands within
+/// `range` of `at`.
+fn hostile_near(w: &World, at: [f32; 3], range: f32) -> bool {
+    let core = w.core();
+    let me = human(w);
+    core.objects().any(|o| {
+        o.actor.player != me
+            && o.actor.health > 0.0
+            && core.templates()[o.template].is_kind_of("STRUCTURE")
+            && core.player_relationship(me, o.actor.player)
+                == rsage_sim::players::Relationship::Enemies
+            && hypot(o.position[0] - at[0], o.position[1] - at[1]) < range
+    })
+}
+
+/// One of the `enemies`' dozers.
+fn gc_dozer_target(w: &World, enemies: &[u32]) -> Option<u32> {
+    let core = w.core();
+    core.objects()
+        .find(|o| {
+            enemies.contains(&o.actor.player)
+                && o.actor.health > 0.0
+                && core.templates()[o.template].is_kind_of("DOZER")
+        })
+        .map(|o| o.actor.id)
+}
+
 /// The enemy units and defenses that shoot down Auroras.
 const GC_ANTI_AIR: [&str; 6] = [
     "Gattling",
@@ -5775,18 +5807,53 @@ const GC_AIRF_SCIENCES: [&str; 6] = [
     "SCIENCE_SpectreGunship2",
 ];
 
+/// A USA general playing the challenges with the Air Force General's plan: its
+/// templates' prefix and the sciences its rank buys in order.
+struct GcGeneral {
+    prefix: &'static str,
+    sciences: &'static [&'static str],
+}
+
+const GC_AIRF: GcGeneral = GcGeneral {
+    prefix: "AirF_",
+    sciences: &GC_AIRF_SCIENCES,
+};
+
+/// The Superweapon General (ChallengeMode.ini GeneralPersona3) on the same plan.
+const GC_SUPW: GcGeneral = GcGeneral {
+    prefix: "SupW_",
+    sciences: &[],
+};
+
+/// `name` (an `AirF_` template) for the general whose templates start `prefix`.
+fn gc_name(prefix: &str, name: &'static str) -> &'static str {
+    if prefix == "AirF_" {
+        return name;
+    }
+    static NAMES: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let renamed = name.replacen("AirF_", prefix, 1);
+    let mut names = NAMES.lock().unwrap();
+    names
+        .entry(renamed.clone())
+        .or_insert_with(|| Box::leak(renamed.into_boxed_str()))
+}
+
 /// The Air Force General keeps two dozers building GC_AIRF_PLAN and three supply
 /// Chinooks, and two Rangers capture the oil derricks near the base. Leaving 5000 for the base
 /// until its Particle Cannon stands, each airfield keeps four Auroras and the war
 /// factory up to twelve Humvees and Tomahawks with an Avenger for every four, which
 /// guard the base. The Particle Cannon and the idle Auroras strike the enemy build
 /// facility nearest the base.
-fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
+fn gc_airf_command(w: &World, enemies: &[&str], general: &GcGeneral) -> Vec<Message> {
     let core = w.core();
+    let n = |name: &'static str| gc_name(general.prefix, name);
+    let jet = n("AirF_AmericaJetAurora");
     let me = human(w);
     // The plan goes in order: nothing later is built before the first missing entry.
     let mut plan: Vec<_> = vec![];
     for &(unit, needs, p, cost) in &GC_AIRF_PLAN {
+        let unit = n(unit);
         plan.push((unit, needs, gc_at(w, p), cost));
         if all_built(w, unit).len() < plan.iter().filter(|e| e.0 == unit).count() {
             break;
@@ -5795,23 +5862,27 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     let mut m = build_base(w, &plan);
     m.extend(keep_dozers(
         w,
-        ("AirF_AmericaCommandCenter", "AirF_AmericaVehicleDozer"),
+        (
+            n("AirF_AmericaCommandCenter"),
+            n("AirF_AmericaVehicleDozer"),
+        ),
         2,
     ));
     let count = |unit: &str| units_of(w, unit).len();
-    let chinooks = count("AirF_AmericaVehicleChinook");
-    if let Some(center) = built(w, "AirF_AmericaSupplyCenter")
+    let chinooks = count(n("AirF_AmericaVehicleChinook"));
+    if let Some(center) = built(w, n("AirF_AmericaSupplyCenter"))
         && chinooks + queued(w, center) < 3
         && queued(w, center) == 0
         && money(w) >= 1200
-        && built(w, "AirF_AmericaWarFactory").is_some()
+        && built(w, n("AirF_AmericaWarFactory")).is_some()
     {
         m.push(select(&[center]));
-        m.push(message(json!({"type": "queue_unit_create", "unit": "AirF_AmericaVehicleChinook", "production_id": w.tick()})));
+        m.push(message(json!({"type": "queue_unit_create", "unit": n("AirF_AmericaVehicleChinook"), "production_id": w.tick()})));
     }
     // Idle Chinooks fly past their 700 scan distance (ChinookAIUpdate
-    // SupplyWarehouseScanDistance) to the stocked warehouse nearest the supply center.
-    if let Some(center) = built(w, "AirF_AmericaSupplyCenter") {
+    // SupplyWarehouseScanDistance) to the stocked warehouse nearest the supply center
+    // that no enemy structure guards.
+    if let Some(center) = built(w, n("AirF_AmericaSupplyCenter")) {
         let from = core.object(center).unwrap().position;
         let warehouse = core
             .objects()
@@ -5819,12 +5890,13 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
                 let name = core.templates()[o.template].name.as_str();
                 (name.contains("SupplyDock") || name.contains("SupplyPile"))
                     && core.warehouse_boxes(o.actor.id).is_some_and(|b| b > 0)
+                    && !hostile_near(w, o.position, 600.0)
             })
             .min_by(|a, b| {
                 let d = |p: [f32; 3]| hypot(p[0] - from[0], p[1] - from[1]);
                 d(a.position).total_cmp(&d(b.position))
             });
-        let idle_chinooks: Vec<u32> = units_of(w, "AirF_AmericaVehicleChinook")
+        let idle_chinooks: Vec<u32> = units_of(w, n("AirF_AmericaVehicleChinook"))
             .into_iter()
             .chain(units_of(w, "AFG_AmericaVehicleChinook"))
             .filter(|&id| idle(w, id))
@@ -5840,7 +5912,7 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     // The barracks researches capturing buildings and trains Rangers to take the
     // oil derricks near the base while any remain.
     let derricks = derricks_near(w, gc_at(w, [300.0, 300.0]), 700.0);
-    if let Some(barracks) = built(w, "AirF_AmericaBarracks")
+    if let Some(barracks) = built(w, n("AirF_AmericaBarracks"))
         && !derricks.is_empty()
     {
         let state = core.upgrades_of(me);
@@ -5853,17 +5925,17 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
             m.push(message(
                 json!({"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}),
             ));
-        } else if count("AirF_AmericaInfantryRanger") + queued(w, barracks) < 2
+        } else if count(n("AirF_AmericaInfantryRanger")) + queued(w, barracks) < 2
             && queued(w, barracks) == 0
             && money(w) >= 225
         {
             m.push(select(&[barracks]));
-            m.push(message(json!({"type": "queue_unit_create", "unit": "AirF_AmericaInfantryRanger", "production_id": w.tick() + 3})));
+            m.push(message(json!({"type": "queue_unit_create", "unit": n("AirF_AmericaInfantryRanger"), "production_id": w.tick() + 3})));
         }
         if have(|s| &s.completed) {
             m.extend(capture_with(
                 w,
-                "AirF_AmericaInfantryRanger",
+                n("AirF_AmericaInfantryRanger"),
                 "SpecialAbilityRangerCaptureBuilding",
                 &derricks,
             ));
@@ -5871,44 +5943,53 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     }
     // The factory leaves the base's next structures their money until the
     // Particle Cannon stands.
-    let reserve = if built(w, "AirF_AmericaParticleCannonUplink").is_some() {
+    let reserve = if built(w, n("AirF_AmericaParticleCannonUplink")).is_some() {
         0
     } else {
         5000
     };
     let mut cash = money(w).saturating_sub(reserve);
-    for (k, airfield) in all_built(w, "AirF_AmericaAirfield").into_iter().enumerate() {
-        if count("AirF_AmericaJetAurora") + queued(w, airfield) < 4 * (k + 1)
+    let jet_cost = core
+        .templates()
+        .iter()
+        .position(|t| t.name == jet)
+        .map_or(0, |t| core.build_cost_of(me, t).max(0) as u32);
+    for (k, airfield) in all_built(w, n("AirF_AmericaAirfield"))
+        .into_iter()
+        .enumerate()
+    {
+        if count(jet) + queued(w, airfield) < 4 * (k + 1)
             && queued(w, airfield) == 0
-            && cash >= 2000
-            && core.can_make_unit(airfield, "AirF_AmericaJetAurora")
-                == rsage_sim::command::CanMake::Ok
+            && cash >= jet_cost
+            && core.can_make_unit(airfield, jet) == rsage_sim::command::CanMake::Ok
         {
-            cash -= 2000;
+            cash -= jet_cost;
             m.push(select(&[airfield]));
-            m.push(message(json!({"type": "queue_unit_create", "unit": "AirF_AmericaJetAurora", "production_id": w.tick() + 11 + k as u32})));
+            m.push(message(json!({"type": "queue_unit_create", "unit": jet, "production_id": w.tick() + 11 + k as u32})));
         }
     }
-    let ground = count("AirF_AmericaVehicleHumvee")
-        + count("AirF_AmericaVehicleTomahawk")
-        + count("AirF_AmericaTankAvenger");
-    for (k, factory) in all_built(w, "AirF_AmericaWarFactory")
+    let ground = count(n("AirF_AmericaVehicleHumvee"))
+        + count(n("AirF_AmericaVehicleTomahawk"))
+        + count(n("AirF_AmericaTankAvenger"));
+    for (k, factory) in all_built(w, n("AirF_AmericaWarFactory"))
         .into_iter()
         .enumerate()
     {
         let makes =
             |unit: &str| core.can_make_unit(factory, unit) == rsage_sim::command::CanMake::Ok;
-        let others = count("AirF_AmericaVehicleHumvee") + count("AirF_AmericaVehicleTomahawk");
-        let unit =
-            if count("AirF_AmericaTankAvenger") * 4 < others && makes("AirF_AmericaTankAvenger") {
-                "AirF_AmericaTankAvenger"
-            } else if count("AirF_AmericaVehicleTomahawk") < count("AirF_AmericaVehicleHumvee")
-                && makes("AirF_AmericaVehicleTomahawk")
-            {
-                "AirF_AmericaVehicleTomahawk"
-            } else {
-                "AirF_AmericaVehicleHumvee"
-            };
+        let others =
+            count(n("AirF_AmericaVehicleHumvee")) + count(n("AirF_AmericaVehicleTomahawk"));
+        let unit = if count(n("AirF_AmericaTankAvenger")) * 4 < others
+            && makes(n("AirF_AmericaTankAvenger"))
+        {
+            n("AirF_AmericaTankAvenger")
+        } else if count(n("AirF_AmericaVehicleTomahawk")) < count(n("AirF_AmericaVehicleHumvee"))
+            && makes(n("AirF_AmericaVehicleTomahawk"))
+        {
+            n("AirF_AmericaVehicleTomahawk")
+        } else {
+            n("AirF_AmericaVehicleHumvee")
+        };
         let cost = core
             .templates()
             .iter()
@@ -5921,11 +6002,17 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
         }
     }
     let enemy: Vec<u32> = enemies.iter().map(|n| player_named(w, n)).collect();
+    // With no build facility left, the enemy's dozers are the last targets.
+    let dozer_id = gc_target(w, &enemy, gc_base(w))
+        .is_none()
+        .then(|| gc_dozer_target(w, &enemy))
+        .flatten();
+    let dozer_at = dozer_id.map(|id| core.object(id).unwrap().position);
     m.extend(fire_superweapon(
         w,
-        "AirF_AmericaParticleCannonUplink",
+        n("AirF_AmericaParticleCannonUplink"),
         "SuperweaponParticleUplinkCannon",
-        gc_target(w, &enemy, gc_base(w)).map(|t| t.1),
+        dozer_at.or(gc_target(w, &enemy, gc_base(w)).map(|t| t.1)),
     ));
     // Humvees and Tomahawks are transports (KindOf TRANSPORT), so the army is every
     // ground vehicle but the dozers and supply carriers; it guards the base.
@@ -5952,34 +6039,38 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
     );
     // Rank points buy the Carpet Bomb, A-10 strikes and the Spectre Gunship, which
     // strike the build facility with the least anti-air around it.
-    let bomb_at = gc_bomb_target(w, &enemy).map(|id| core.object(id).unwrap().position);
+    let bomb_at =
+        dozer_at.or(gc_bomb_target(w, &enemy).map(|id| core.object(id).unwrap().position));
     if let Some(rank) = core.rank_of(me)
         && rank.purchase_points > 0
-        && let Some(science) = GC_AIRF_SCIENCES.iter().find(|s| !rank.has(s))
+        && let Some(science) = general.sciences.iter().find(|s| !rank.has(s))
     {
         m.push(message(
             json!({"type": "purchase_science", "science": science}),
         ));
     }
     for (building, power) in [
-        ("AirF_AmericaStrategyCenter", "AirF_SuperweaponCarpetBomb"),
         (
-            "AirF_AmericaCommandCenter",
+            n("AirF_AmericaStrategyCenter"),
+            "AirF_SuperweaponCarpetBomb",
+        ),
+        (
+            n("AirF_AmericaCommandCenter"),
             "AirF_SuperweaponA10ThunderboltMissileStrike",
         ),
         (
-            "AirF_AmericaCommandCenter",
+            n("AirF_AmericaCommandCenter"),
             "AirF_SuperweaponSpectreGunship",
         ),
     ] {
         m.extend(fire_superweapon(w, building, power, bomb_at));
     }
     // Idle Auroras bomb the build facility with the least anti-air around it.
-    let auroras: Vec<u32> = units_of(w, "AirF_AmericaJetAurora")
+    let auroras: Vec<u32> = units_of(w, jet)
         .into_iter()
         .filter(|&id| idle(w, id))
         .collect();
-    if let Some(target) = gc_bomb_target(w, &enemy) {
+    if let Some(target) = dozer_id.or(gc_bomb_target(w, &enemy)) {
         order(
             &mut m,
             &auroras,
@@ -5992,7 +6083,19 @@ fn gc_airf_command(w: &World, enemies: &[&str]) -> Vec<Message> {
 /// The Air Force General plays the challenge `map` with `orders` until victory, and
 /// CHALLENGE_0's `next` mission then starts as a challenge without a boundary.
 fn gc_airf_walkthrough(map: &str, orders: fn(&World) -> Vec<Message>, next: &str) {
-    let Some(mut w) = challenge(map, "FactionAmericaAirForceGeneral", "easy") else {
+    gc_walkthrough("FactionAmericaAirForceGeneral", map, orders, Some(next));
+}
+
+/// The player playing `faction` plays the challenge `map` with `orders` until
+/// victory, and its campaign's `next` mission then starts as a challenge without a
+/// boundary.
+fn gc_walkthrough(
+    faction: &str,
+    map: &str,
+    orders: fn(&World) -> Vec<Message>,
+    next: Option<&str>,
+) {
+    let Some(mut w) = challenge(map, faction, "easy") else {
         return;
     };
     let steps = [Step {
@@ -6018,7 +6121,10 @@ fn gc_airf_walkthrough(map: &str, orders: fn(&World) -> Vec<Message>, next: &str
         "{:?}",
         w.core().boundaries()
     );
-    let mut next = challenge(next, "FactionAmericaAirForceGeneral", "easy").unwrap();
+    let Some(next) = next else {
+        return;
+    };
+    let mut next = challenge(next, faction, "easy").unwrap();
     while next.tick() < 30 {
         next.step(|_| {});
     }
@@ -6039,7 +6145,7 @@ fn gc_airf_walkthrough(map: &str, orders: fn(&World) -> Vec<Message>, next: &str
 fn gc_chem_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_ChemGeneral/GC_ChemGeneral.map",
-        |w| gc_airf_command(w, &["SkirmishGLA"]),
+        |w| gc_airf_command(w, &["SkirmishGLA"], &GC_AIRF),
         "maps/GC_NukeGeneral/GC_NukeGeneral.map",
     );
 }
@@ -6052,7 +6158,7 @@ fn gc_chem_walkthrough_reaches_victory() {
 fn gc_nuke_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_NukeGeneral/GC_NukeGeneral.map",
-        |w| gc_airf_command(w, &["AIOpponent"]),
+        |w| gc_airf_command(w, &["AIOpponent"], &GC_AIRF),
         "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
     );
 }
@@ -6065,7 +6171,7 @@ fn gc_nuke_walkthrough_reaches_victory() {
 fn gc_superweapons_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_SuperWeaponsGeneral/GC_SuperWeaponsGeneral.map",
-        |w| gc_airf_command(w, &["AIOpponent"]),
+        |w| gc_airf_command(w, &["AIOpponent"], &GC_AIRF),
         "maps/GC_TankGeneral/GC_TankGeneral.map",
     );
 }
@@ -6079,7 +6185,7 @@ fn gc_superweapons_walkthrough_reaches_victory() {
 fn gc_tank_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_TankGeneral/GC_TankGeneral.map",
-        |w| gc_airf_command(w, &["AIOpponent"]),
+        |w| gc_airf_command(w, &["AIOpponent"], &GC_AIRF),
         "maps/GC_Stealth/GC_Stealth.map",
     );
 }
@@ -6093,7 +6199,22 @@ fn gc_tank_walkthrough_reaches_victory() {
 fn gc_stealth_walkthrough_reaches_victory() {
     gc_airf_walkthrough(
         "maps/GC_Stealth/GC_Stealth.map",
-        |w| gc_airf_command(w, &["AIOpponent", "AIOpponent2"]),
+        |w| gc_airf_command(w, &["AIOpponent", "AIOpponent2"], &GC_AIRF),
         "maps/GC_LaserGeneral/GC_LaserGeneral.map",
+    );
+}
+
+/// Source-derived walkthrough of the Superweapon General's second challenge
+/// (ChallengeMode.ini GeneralPersona3, Campaign.ini CHALLENGE_3 Mission02,
+/// GC_AirGeneral, Easy): the Air Force General's plan built from the SupW_
+/// templates destroys every AirGen_Grainger build facility, so END_Start_USA wins
+/// and GC_ChemGeneral starts.
+#[test]
+fn gc_air_walkthrough_reaches_victory() {
+    gc_walkthrough(
+        "FactionAmericaSuperWeaponGeneral",
+        "maps/GC_AirGeneral/GC_AirGeneral.map",
+        |w| gc_airf_command(w, &["AirGen_Grainger"], &GC_SUPW),
+        Some("maps/GC_ChemGeneral/GC_ChemGeneral.map"),
     );
 }
