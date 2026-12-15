@@ -588,7 +588,11 @@ pub fn send(player: &mut Playback, message: Message) -> Result<MessageRecord, St
         player: local,
         message,
     };
-    player.world.core_mut().queue_message(record.clone())?;
+    // sendLocalGameMessage: a network game's orders run on every peer's frame.
+    match &mut player.network {
+        Some(network) => network.peer.send(record.tick, record.message.clone()),
+        None => player.world.core_mut().queue_message(record.clone())?,
+    }
     Ok(record)
 }
 

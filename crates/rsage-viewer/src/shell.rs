@@ -5,6 +5,8 @@
 //! options menu and the message boxes, driven by the window transitions at the shell's 30 frames
 //! a second. See docs/VIEWER.md#game-shell.
 use crate::credits::{Credits, Style as CreditStyle};
+#[path = "shell_lan.rs"]
+mod lan;
 use crate::listbox::{Geometry, Press, Scroll};
 use crate::persist;
 use crate::render::Canvas;
@@ -15,6 +17,8 @@ use crate::scene::{
 };
 use crate::transition::{Handler, Windows};
 use crate::ui_art::{Art, Region};
+pub use lan::NetworkStart;
+use lan::{LAN_GAME, LAN_LOBBY, LAN_SELECT, canonical};
 use rsage_assets::vfs::VirtualFileSystem;
 use rsage_assets::wnd::Window;
 use rsage_scenario::lobby::{Color, Faction, MAX_SLOTS};
@@ -58,7 +62,7 @@ const HONOR: [f32; 2] = [40.0, 41.0];
 /// The combo box drop button's width (`GadgetComboBox` creation).
 const DROP: f32 = 21.0;
 /// The main menu buttons rsage does not port: they draw disabled.
-const UNPORTED: [&str; 2] = ["ButtonOnline", "ButtonNetwork"];
+const UNPORTED: [&str; 1] = ["ButtonOnline"];
 /// The scenario a campaign mission start writes.
 const CAMPAIGN_SCENARIO: &str = "campaign.json";
 /// The single player faction buttons: Campaign.ini campaign, faction logo group and
@@ -76,6 +80,8 @@ pub enum Request {
     Start {
         scenario: PathBuf,
         fps: u32,
+        /// A LAN game's lockstep seat (TheNetwork's slots and addresses).
+        network: Option<NetworkStart>,
     },
     Quit,
     /// SaveLoad.wnd's Load: `doLoadGame` of the save.
@@ -552,7 +558,10 @@ type Entries = Vec<(String, [u8; 4], i32)>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Screen {
     Main,
+    /// SkirmishGameOptionsMenu.wnd, or LanGameOptionsMenu.wnd in a LAN game.
     Lobby,
+    /// LanLobbyMenu.wnd.
+    LanLobby,
     Score,
     /// SaveLoad.wnd (SLLT_LOAD_ONLY).
     SaveLoad,
@@ -625,6 +634,7 @@ const FRAME_FUDGE_ADD: i32 = 30;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Next {
     Lobby,
+    LanLobby,
     Main,
     SaveLoad,
     Replays,
@@ -808,6 +818,8 @@ pub struct Shell {
     pub movie_audio: Option<crate::mixer::Pcm>,
     challenge: ChallengeMenu,
     challenge_template: Option<String>,
+    /// TheLAN with the LAN screens' state, from the Network button until Back.
+    lan: Option<Box<lan::Session>>,
 }
 
 impl Shell {
@@ -957,6 +969,7 @@ impl Shell {
             personas,
             challenge: ChallengeMenu::default(),
             challenge_template: None,
+            lan: None,
             load_screen: None,
             videos: crate::movie::Library::load(vfs),
             intro: None,
@@ -1108,6 +1121,7 @@ impl Shell {
         if self.handler.finished() {
             match self.leaving {
                 Some(Next::Lobby) => self.enter_lobby(),
+                Some(Next::LanLobby) => self.enter_lan_lobby(),
                 Some(Next::SaveLoad) => self.enter_save_load(),
                 Some(Next::Replays) => self.enter_replays(),
                 Some(Next::Credits) => self.enter_credits(),
@@ -1234,6 +1248,16 @@ impl Shell {
                 } else {
                     Next::Replays
                 });
+            }
+            "ButtonNetwork" => {
+                if self.main.dont_allow {
+                    return;
+                }
+                self.main.dont_allow = true;
+                self.main.button_pushed = true;
+                self.hide(&border("1"), false);
+                self.reverse("MainMenuMultiPlayerMenuTransitionToNext");
+                self.leaving = Some(Next::LanLobby);
             }
             "ButtonSkirmish" => {
                 self.main.button_pushed = true;
@@ -1444,7 +1468,12 @@ impl Shell {
         if let Some(delay) = &mut self.lobby_entered {
             if *delay <= 1 {
                 self.lobby_entered = None;
-                self.set_group("SkirmishGameOptionsMenuFade", false);
+                let group = match (self.screen, self.lan.is_some()) {
+                    (Screen::LanLobby, _) => "LanLobbyFade",
+                    (_, true) => "LanGameOptionsFade",
+                    _ => "SkirmishGameOptionsMenuFade",
+                };
+                self.set_group(group, false);
             } else {
                 *delay -= 1;
             }
@@ -1459,6 +1488,10 @@ impl Shell {
         if self.leaving.is_some() {
             return;
         }
+        if self.lan.is_some() {
+            self.lan_back();
+            return;
+        }
         write_json(&self.dir, PREFS, &self.prefs());
         self.dropped = None;
         self.typing = false;
@@ -1468,6 +1501,9 @@ impl Shell {
     fn player_entries(&self, index: usize) -> Entries {
         let white = [255; 4];
         let mut entries = vec![];
+        if let Some(name) = self.lan_player_name(index) {
+            entries.push((name, white, SlotState::Player as i32));
+        }
         for (label, state) in [
             ("GUI:Open", SlotState::Open),
             ("GUI:Closed", SlotState::Closed),
@@ -1547,7 +1583,9 @@ impl Shell {
                 .filter(|&i| i < MAX_SLOTS)
         };
         if let Some(i) = digit("ComboBoxPlayerTemplate") {
-            return Some((self.template_entries(), self.slots[i].template));
+            let mut entries = self.template_entries();
+            entries.extend(self.lan_observer_entry(i));
+            return Some((entries, self.slots[i].template));
         }
         if let Some(i) = digit("ComboBoxPlayer") {
             return Some((self.player_entries(i), self.slots[i].state as i32));
@@ -1563,6 +1601,10 @@ impl Shell {
     /// GCM_SELECTED: handlePlayerSelection, handleColorSelection,
     /// handlePlayerTemplateSelection, handleTeamSelection, handleStartingCashSelection.
     fn combo_selected(&mut self, short: &str, data: i32) {
+        if self.lan.is_some() {
+            self.lan_combo_selected(short, data);
+            return;
+        }
         if short == "ComboBoxStartingCash" {
             self.money = data as u32;
             return;
@@ -1604,24 +1646,30 @@ impl Shell {
     /// The slot's controls are enabled (UpdateSlotList's EnableAcceptControls: the
     /// local slot and AI slots).
     fn slot_enabled(&self, i: usize) -> bool {
+        if self.lan.is_some() {
+            return self.lan_slot_enabled(i);
+        }
         i == 0 || self.slots[i].ai()
     }
     /// The start position button clicks (GBM_SELECTED and GBM_SELECTED_RIGHT).
     fn start_clicked(&mut self, spot: i32, right: bool) {
         let holder = self.slots.iter().position(|s| s.start == spot);
+        // getNextSelectablePlayer: the local slot, or an AI slot the host controls.
+        let (local, host) = (self.local_slot(), self.lan.is_none() || self.lan_host());
+        let mine = |slots: &[LobbySlot; MAX_SLOTS], j: usize| j == local || (host && slots[j].ai());
         let next = |slots: &[LobbySlot; MAX_SLOTS], from: usize| {
-            (from..MAX_SLOTS).find(|&j| slots[j].start == -1 && (j == 0 || slots[j].ai()))
+            (from..MAX_SLOTS).find(|&j| slots[j].start == -1 && mine(slots, j))
         };
         match holder {
-            Some(j) if j == 0 || self.slots[j].ai() => {
-                self.slots[j].start = -1;
+            Some(j) if mine(&self.slots, j) => {
+                self.take_start(j, -1);
                 if !right && let Some(n) = next(&self.slots, j + 1) {
                     self.take_start(n, spot);
                 }
             }
             Some(_) => {}
             None if !right => {
-                let n = next(&self.slots, 0).unwrap_or(0);
+                let n = next(&self.slots, 0).unwrap_or(local);
                 self.take_start(n, spot);
             }
             None => {}
@@ -1629,6 +1677,14 @@ impl Shell {
     }
     /// handleStartPositionSelection.
     fn take_start(&mut self, index: usize, spot: i32) {
+        if self.lan.is_some() {
+            self.lan_select(index, rsage_scenario::lan::Choice::StartPos, spot);
+            return;
+        }
+        if spot == -1 {
+            self.slots[index].start = -1;
+            return;
+        }
         if self
             .slots
             .iter()
@@ -1682,6 +1738,7 @@ impl Shell {
                 let request = Request::Start {
                     scenario: path,
                     fps: fps as u32,
+                    network: None,
                 };
                 self.enter_multiplayer_load(request, &map, seed);
             }
@@ -1751,7 +1808,7 @@ impl Shell {
     /// map positions (relative to MapWindow; the overlap nudge compares them with the
     /// earlier buttons' screen positions, as the original does).
     fn start_rects(&self, prefix: &str, map_window: &str) -> Vec<Option<[f32; 4]>> {
-        let map = if prefix == SELECT {
+        let map = if canonical(prefix) == SELECT {
             self.select_map()
         } else {
             self.map_info()
@@ -1856,7 +1913,7 @@ impl Shell {
         self.typing = false;
         let rows = self.map_rows();
         self.select_row = rows.iter().position(|m| m.key == self.map).unwrap_or(0);
-        let visible = self.list_visible(&format!("{SELECT}ListboxMap"));
+        let visible = self.list_visible(&format!("{}ListboxMap", self.select_prefix()));
         self.select_scroll = Scroll::default();
         if self.select_row >= visible
             && let Some(g) = self.map_geometry()
@@ -1866,6 +1923,13 @@ impl Shell {
         }
     }
     fn close_select(&mut self, accept: bool) {
+        if self.lan.is_some() {
+            if accept && let Some(map) = self.map_rows().get(self.select_row).map(|m| m.path()) {
+                self.lan_select_map(&map);
+            }
+            self.select = false;
+            return;
+        }
         if accept && let Some(map) = self.map_rows().get(self.select_row).map(|m| m.key.clone()) {
             if map != self.map {
                 for s in &mut self.slots {
@@ -2308,6 +2372,7 @@ impl Shell {
         let request = Request::Start {
             scenario: path,
             fps: 30,
+            network: None,
         };
         if challenge_game {
             self.enter_challenge_load(request);
@@ -2457,10 +2522,11 @@ impl Shell {
         self.enter_load_screen(MP_LOAD, request);
         let label = |key: &str| bar_label(&self.bar, key).to_owned();
         let seat = |i: usize| seats.iter().find(|s| s.player == i as u32 + 1);
-        let local_team = self.slots[0].team;
-        let ally = |i: usize| i == 0 || (local_team >= 0 && self.slots[i].team == local_team);
+        let me = self.local_slot();
+        let local_team = self.slots[me].team;
+        let ally = |i: usize| i == me || (local_team >= 0 && self.slots[i].team == local_team);
         // The local general.
-        let local = seat(0).map(|s| s.template.clone()).unwrap_or_default();
+        let local = seat(me).map(|s| s.template.clone()).unwrap_or_default();
         let faction = self.factions.iter().find(|f| f.name == local).cloned();
         let persona = self.personas.iter().find(|p| p.template == local).cloned();
         let (portrait, name) = match &persona {
@@ -2505,7 +2571,9 @@ impl Shell {
                 .and_then(|c| self.colors.get(c))
                 .map_or([255; 3], |c| c.rgb.map(|v| v.clamp(0, 255) as u8));
             let house = [rgb[0], rgb[1], rgb[2], 255];
-            let name = if i == 0 {
+            let name = if let Some(name) = self.lan_player_name(i) {
+                name
+            } else if i == 0 {
                 self.name.clone()
             } else {
                 label(match slot.state {
@@ -3407,6 +3475,11 @@ impl Shell {
         self.remove("ScoreScreenShow");
         self.score = None;
         self.requests.push(Request::Silence);
+        // A LAN game's score screen pops back to the LAN lobby.
+        if self.lan.is_some() {
+            self.lan_return_to_lobby();
+            return;
+        }
         self.enter_main(false);
     }
 
@@ -3596,7 +3669,14 @@ impl Shell {
         self.handler.update(&mut self.w);
         match self.screen {
             Screen::Main => self.main_update(),
-            Screen::Lobby => self.lobby_update(),
+            Screen::Lobby => {
+                self.lobby_update();
+                self.lan_update();
+            }
+            Screen::LanLobby => {
+                self.lobby_update();
+                self.lan_update();
+            }
             Screen::SaveLoad | Screen::Replays => self.menu_update(),
             Screen::Credits => self.credits_update(),
             Screen::Challenge => self.challenge_update(),
@@ -3664,9 +3744,9 @@ impl Shell {
                 }
             }
             Screen::Lobby => {
-                self.layout(&mut c, &skin, LOBBY);
+                self.layout(&mut c, &skin, self.lobby_prefix());
                 if self.select {
-                    self.layout(&mut c, &skin, SELECT);
+                    self.layout(&mut c, &skin, self.select_prefix());
                 }
                 if let Some(d) = &self.dropped {
                     self.combo_list(&mut c, &skin, d);
@@ -3684,6 +3764,7 @@ impl Shell {
                     menu.draw(&mut c, &skin, self.frame, &hidden);
                 }
             }
+            Screen::LanLobby => self.layout(&mut c, &skin, LAN_LOBBY),
             Screen::Replays => self.layout(&mut c, &skin, REPLAYS),
             Screen::Credits => self.layout(&mut c, &skin, CREDITS),
             Screen::Challenge => self.layout(&mut c, &skin, CHALLENGE),
@@ -3753,8 +3834,11 @@ impl Shell {
         let prefixes: &[&'static str] = match self.screen {
             _ if self.options.is_some() => &[scene::OPTIONS],
             Screen::Main => &[MAIN],
+            Screen::Lobby if self.select && self.lan.is_some() => &[LAN_SELECT, LAN_GAME],
             Screen::Lobby if self.select => &[SELECT, LOBBY],
+            Screen::Lobby if self.lan.is_some() => &[LAN_GAME],
             Screen::Lobby => &[LOBBY],
+            Screen::LanLobby => &[LAN_LOBBY],
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
@@ -3775,7 +3859,7 @@ impl Shell {
             };
             let w = &self.bar.windows[i];
             let short = w.name.strip_prefix(prefix).unwrap_or_default();
-            let text = match (prefix, short) {
+            let text = match (canonical(prefix), short) {
                 (LOBBY | SELECT, s) if s.starts_with("ButtonMapStartPosition") => {
                     // positionStartSpots: the taking slot's number, else any start.
                     let i: i32 = s
@@ -3854,7 +3938,7 @@ impl Shell {
     }
     /// ListboxMap's layout over the map rows.
     fn map_geometry(&self) -> Option<Geometry> {
-        let w = bar_window(&self.bar, &format!("{SELECT}ListboxMap"))?;
+        let w = bar_window(&self.bar, &format!("{}ListboxMap", self.select_prefix()))?;
         Some(saveload::geometry(&self.bar, w, self.map_rows().len()))
     }
     /// The map list row under the cursor, outside the scroll bar.
@@ -3865,7 +3949,11 @@ impl Shell {
     /// The screen's changes to one window (its text, enabled state and moves).
     fn look(&self, prefix: &str, short: &str, w: &Window) -> Option<Look> {
         let mut look = Look::default();
-        match prefix {
+        if prefix == LAN_LOBBY {
+            self.lan_lobby_look(short, &mut look);
+            return Some(look);
+        }
+        match canonical(prefix) {
             MAIN => {
                 look.disabled = UNPORTED.contains(&short);
             }
@@ -3887,7 +3975,7 @@ impl Shell {
                 }
                 if short.starts_with("ButtonMapStartPosition") {
                     let i = digit?;
-                    let rects = self.start_rects(LOBBY, "MapWindow");
+                    let rects = self.start_rects(self.lobby_prefix(), "MapWindow");
                     look.rect = Some(rects.get(i).copied().flatten()?);
                     // updateMapStartSpots: the slot number on its start.
                     look.text = Some(
@@ -3924,12 +4012,15 @@ impl Shell {
                     }
                     _ => {}
                 }
+                if self.lan.is_some() && !self.lan_game_look(short, &mut look) {
+                    return None;
+                }
             }
             SELECT => {
                 if short.starts_with("ButtonMapStartPosition") {
                     let i = short.chars().last()?.to_digit(10)? as usize;
                     look.rect = Some(
-                        self.start_rects(SELECT, "WinMapPreview")
+                        self.start_rects(self.select_prefix(), "WinMapPreview")
                             .get(i)
                             .copied()
                             .flatten()?,
@@ -4074,7 +4165,10 @@ impl Shell {
         at: [f32; 4],
     ) -> bool {
         let state = gadget_state(skin, w, look, at);
-        match (prefix, short) {
+        if self.lan_gadget(c, skin, prefix, short, w, at, state) {
+            return true;
+        }
+        match (canonical(prefix), short) {
             (SCORE, "ParentScoreScreen") => {
                 // grabMultiPlayerInfo's MutiPlayer_ScoreScreen.
                 if let Some(r) = skin.art("MutiPlayer_ScoreScreen") {
@@ -4558,8 +4652,11 @@ impl Shell {
         }
         let prefixes: &[&'static str] = match self.screen {
             Screen::Main => &[MAIN],
+            Screen::Lobby if self.select && self.lan.is_some() => &[LAN_SELECT, LAN_GAME],
             Screen::Lobby if self.select => &[SELECT, LOBBY],
+            Screen::Lobby if self.lan.is_some() => &[LAN_GAME],
             Screen::Lobby => &[LOBBY],
+            Screen::LanLobby => &[LAN_LOBBY],
             Screen::Score if self.replay_popup.is_some() => &[POPUP_REPLAY],
             Screen::Score => &[SCORE],
             Screen::Replays => &[REPLAYS],
@@ -4595,8 +4692,8 @@ impl Shell {
                     return Some((short.to_owned(), prefix));
                 }
             }
-            if prefix == SELECT
-                && bar_window(&self.bar, &format!("{SELECT}WinGadgetBorder"))
+            if canonical(prefix) == SELECT
+                && bar_window(&self.bar, &format!("{prefix}WinGadgetBorder"))
                     .is_some_and(|w| inside(self.cursor, rect(w)))
             {
                 return None;
@@ -4818,7 +4915,7 @@ impl Shell {
             return;
         };
         if right {
-            if prefix == LOBBY
+            if canonical(prefix) == LOBBY
                 && let Some(i) = short
                     .strip_prefix("ButtonMapStartPosition")
                     .and_then(|d| d.parse().ok())
@@ -4828,7 +4925,15 @@ impl Shell {
             return;
         }
         self.typing = short == "TextEntryPlayerName" || prefix == POPUP_REPLAY;
+        if let Some(session) = &mut self.lan
+            && short.starts_with("TextEntry")
+        {
+            session.chatting = short == "TextEntryChat";
+        }
         match prefix {
+            LAN_LOBBY => self.lan_lobby_click(&short),
+            LAN_GAME => self.lobby_click(&short),
+            LAN_SELECT => self.select_click(&short),
             MAIN => {
                 self.sound("GUIClick");
                 self.main_button(&short);
@@ -4907,7 +5012,10 @@ impl Shell {
         if self.leaving.is_some() {
             return;
         }
-        let w = bar_window(&self.bar, &format!("{LOBBY}{short}")).cloned();
+        if self.lan.is_some() && self.lan_game_click(short) {
+            return;
+        }
+        let w = bar_window(&self.bar, &format!("{}{short}", self.lobby_prefix())).cloned();
         match w.as_ref().map(|w| w.kind.as_str()) {
             Some("COMBOBOX") => {
                 self.sound("GUIClick");
@@ -5096,6 +5204,9 @@ impl Shell {
             }
             return;
         }
+        if self.lan_key(escape, enter, backspace, text) {
+            return;
+        }
         if self.typing && self.screen == Screen::Lobby {
             if backspace {
                 self.name.pop();
@@ -5118,7 +5229,7 @@ impl Shell {
         }
         match self.screen {
             Screen::Lobby if self.select => self.close_select(false),
-            Screen::Lobby => self.leave_lobby(),
+            Screen::Lobby | Screen::LanLobby => self.leave_lobby(),
             Screen::Score => self.leave_score(),
             Screen::Replays => self.leave_menu(),
             // CreditsMenuInput's KEY_ESC.
@@ -6156,7 +6267,7 @@ mod tests {
         );
         shell.draw();
         shell.advance(FRAME);
-        let Some(Request::Start { scenario, fps }) = shell
+        let Some(Request::Start { scenario, fps, .. }) = shell
             .requests
             .iter()
             .find(|r| matches!(r, Request::Start { .. }))

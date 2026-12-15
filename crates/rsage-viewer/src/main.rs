@@ -310,8 +310,9 @@ impl App<'_> {
     }
     /// doDisableInput: the end-of-game window took the local player's input.
     /// A replay's quit menu is QuitNoSave.wnd (ToggleQuitMenu).
+    /// QuitNoSave.wnd: a replay, or a network game (isInMultiplayerGame).
     fn no_save(&self) -> bool {
-        matches!(self.recorder, Recorder::Playback(_))
+        matches!(self.recorder, Recorder::Playback(_)) || self.player.network.is_some()
     }
     fn quit_prefix(&self) -> &'static str {
         if self.no_save() {
@@ -365,6 +366,19 @@ impl App<'_> {
             Action::Step => {
                 player.single_step();
                 self.log.line(player, "Stepped one tick");
+            }
+            Action::Restart if player.network.is_some() => {
+                // surrenderQuitMenu: a network game's Restart is Surrender.
+                self.quit = false;
+                let ally_won = player.world.core().local_victory_state()[0];
+                if !ally_won
+                    && let Err(error) = input::send(
+                        player,
+                        rsage_sim::objects::Message::SelfDestruct { transfer: true },
+                    )
+                {
+                    eprintln!("Surrender: {error}");
+                }
             }
             Action::Restart => {
                 // QuitMenu's Restart leaves the menu and its pause behind. A replay
@@ -497,9 +511,10 @@ impl App<'_> {
                     self.transitions.reverse(back, bar, w);
                     self.quit_closing = true;
                 } else if !ending {
-                    // The script engine's game ending refuses the menu.
+                    // The script engine's game ending refuses the menu. Only a game
+                    // that is not a network game pauses under it.
                     self.quit = true;
-                    self.player.paused = true;
+                    self.player.paused = self.player.network.is_none();
                     self.diplomacy = false;
                     self.generals = false;
                     self.terrain.camera.clear_keys();
@@ -515,6 +530,17 @@ impl App<'_> {
                 }
             }
             Action::Exit => {
+                // exitQuitMenu: a network game's player self-destructs, then leaves
+                // (handleLocalPlayerLeaving).
+                if player.network.is_some() {
+                    if let Err(error) = input::send(
+                        player,
+                        rsage_sim::objects::Message::SelfDestruct { transfer: true },
+                    ) {
+                        eprintln!("Exit: {error}");
+                    }
+                    player.leave_network();
+                }
                 self.exit = true;
             }
             Action::SaveLoad => {
@@ -1347,6 +1373,15 @@ impl ApplicationHandler for App<'_> {
                                 "GUI:QuitPopupMessage",
                                 true,
                             )),
+                            Action::Restart if self.player.network.is_some() => {
+                                Some(scene::MessageBox::new(
+                                    bar,
+                                    false,
+                                    "GUI:SurrenderConfirmationTitle",
+                                    "GUI:SurrenderConfirmation",
+                                    true,
+                                ))
+                            }
                             Action::Restart => Some(scene::MessageBox::new(
                                 bar,
                                 false,
@@ -3378,6 +3413,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         backdrop_tried: false,
         backdrop_loading: false,
         starting: None,
+        network: None,
         loader: None,
     };
     // The original's `-file` starts straight in the game; otherwise the shell.
@@ -3478,6 +3514,8 @@ struct Host<'a> {
     /// The shell map's world is on the loader thread.
     backdrop_loading: bool,
     starting: Option<Starting>,
+    /// A LAN game's seat, for the game the start is loading.
+    network: Option<shell::NetworkStart>,
     /// None runs the loads on this thread (tests).
     loader: Option<Loader>,
 }
@@ -3740,6 +3778,9 @@ impl<'a> Host<'a> {
         self.load_progress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
         app.player.paused = self.paused;
         app.player.fps = fps;
+        if let Some(start) = self.network.take() {
+            app.player.network = Some(playback::Network::new(&start)?);
+        }
         app.campaign = campaign;
         // startNewGame ends with ShowControlBar(FALSE).
         app.show_control_bar();
@@ -4032,7 +4073,12 @@ impl<'a> Host<'a> {
                     }
                     return;
                 }
-                shell::Request::Start { scenario, fps } => {
+                shell::Request::Start {
+                    scenario,
+                    fps,
+                    network,
+                } => {
+                    self.network = network;
                     let campaign = self.shell.as_ref().and_then(|s| s.campaign_state());
                     self.begin_game(Start::Scenario(scenario), fps, campaign, Failed::Start);
                     return;
@@ -5282,6 +5328,7 @@ mod installed_team_preparation {
             backdrop_tried: false,
             backdrop_loading: false,
             starting: None,
+            network: None,
             loader: None,
         };
         // The shell's menu sounds and cursor outlive the shell map's start.

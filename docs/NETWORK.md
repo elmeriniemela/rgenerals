@@ -70,7 +70,8 @@ rules, and LanGameOptionsMenu's StartPressed and slot choices:
 loads: slot `i` plays as player `i + 1`, and `skirmish.local` names this client's
 player (`multiplayerIsLocal`). `GameInfo::network_players` gives `Peer::new` the human
 slots. The messages travel as JSON over UDP on lobby port 8086 (`lan::Socket`), not
-in the original's packet layout (D32).
+in the original's packet layout (D32). The viewer's LAN screens are in
+[VIEWER](VIEWER.md#game-shell).
 
 ## Desync check
 
@@ -110,8 +111,12 @@ socket; packets go directly to each peer rather than through the packet router.
 
 ## Boundaries
 
-- The viewer has no LAN screens or in-game network UI yet (chat, disconnect screen,
-  CRCMismatch.wnd).
+- In game, the viewer has no network chat (InGameChat), disconnect screen
+  (DisconnectMenu) or CRCMismatch.wnd; a desync is only logged. NetworkDirectConnect
+  and the lobby's game info window (StaticTextGameInfo) are not ported.
+- Several viewers on one machine each need their own `ip` in
+  `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
+  reaches in place of a broadcast) and their own working directory.
 - The LAN lobby ports no serial or login checks, machine names, map transfer
   (a client without the map leaves at the start), MOTD, observers' special start
   rules or the host's `m_lastHeard`-driven ping display.

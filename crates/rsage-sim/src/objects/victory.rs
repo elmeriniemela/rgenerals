@@ -164,7 +164,7 @@ impl World {
     /// `isLocalAlliedVictory`, `isLocalAlliedDefeat` and `isLocalDefeat`: an observer
     /// (no local player) never wins or is defeated itself, and sees the allied defeat
     /// once one alliance remains.
-    pub(super) fn local_victory_state(&self) -> [bool; 3] {
+    pub fn local_victory_state(&self) -> [bool; 3] {
         let Some(v) = &self.victory else {
             return [false; 3];
         };

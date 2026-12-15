@@ -299,14 +299,18 @@ const LAYOUTS: [&str; 15] = [
     "window/menus/observerquit.wnd",
 ];
 /// The shell's layouts: Shell::showShellMap(FALSE)'s BlankWindow backdrop, the main
-/// menu, the skirmish lobby and map list, the score screen with its replay save
-/// popup, the load and replay menus, the credits, the challenge menu, the load
-/// screens, the options menu and both message boxes.
-pub const SHELL_LAYOUTS: [&str; 17] = [
+/// menu, the skirmish lobby and map list, the LAN lobby, game options and map list,
+/// the score screen with its replay save popup, the load and replay menus, the
+/// credits, the challenge menu, the load screens, the options menu and both message
+/// boxes.
+pub const SHELL_LAYOUTS: [&str; 20] = [
     "window/menus/blankwindow.wnd",
     "window/menus/mainmenu.wnd",
     "window/menus/skirmishgameoptionsmenu.wnd",
     "window/menus/skirmishmapselectmenu.wnd",
+    "window/menus/lanlobbymenu.wnd",
+    "window/menus/langameoptionsmenu.wnd",
+    "window/menus/lanmapselectmenu.wnd",
     "window/menus/scorescreen.wnd",
     "window/menus/popupreplay.wnd",
     "window/menus/saveload.wnd",

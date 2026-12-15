@@ -862,6 +862,20 @@ impl Lan {
             default_cash: 10_000,
         }
     }
+    /// LANAPI::reset, as LanLobbyMenuInit does on (re)entering the lobby: no players,
+    /// games, pending action or countdown; then RequestSetName and RequestLocations.
+    pub fn reset(&mut self) {
+        self.players.clear();
+        self.games.clear();
+        self.current = None;
+        self.in_lobby = true;
+        self.pending = Pending::None;
+        (self.expiration, self.direct_connect_ip) = (0, 0);
+        self.reset_game_start_timer();
+        let name = self.name.clone();
+        self.request_set_name(&name);
+        self.request_locations();
+    }
     /// GetMyGame.
     pub fn game(&self) -> Option<&GameInfo> {
         self.current.map(|i| &self.games[i])
@@ -2075,32 +2089,79 @@ fn parse_lan_options(game: &mut GameInfo, options: &str, limits: Limits) -> bool
     game.parse_options(options, limits)
 }
 
+/// IPEnumeration's first address: the interface of the default route (a UDP connect
+/// sends nothing), else loopback.
+pub fn default_ip() -> std::net::Ipv4Addr {
+    use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+    UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|s| {
+            s.connect((Ipv4Addr::new(10, 254, 254, 254), 9))?;
+            s.local_addr()
+        })
+        .ok()
+        .and_then(|a| match a.ip() {
+            IpAddr::V4(v) if !v.is_unspecified() => Some(v),
+            _ => None,
+        })
+        .unwrap_or(Ipv4Addr::LOCALHOST)
+}
+
+/// The addresses a broadcast reaches. A loopback client (several on one machine,
+/// each on its own 127.0.0.x) reaches the first eight loopback addresses, which have
+/// no broadcast; others use INADDR_BROADCAST.
+fn broadcast_targets(local: std::net::Ipv4Addr) -> Vec<std::net::Ipv4Addr> {
+    if local.is_loopback() {
+        (1..=8)
+            .map(|i| std::net::Ipv4Addr::new(127, 0, 0, i))
+            .filter(|&a| a != local)
+            .collect()
+    } else {
+        vec![std::net::Ipv4Addr::BROADCAST]
+    }
+}
+
+/// The address a client's socket binds on `port`: its own loopback address, else
+/// every interface (so broadcasts arrive).
+pub fn bind_address(local: std::net::Ipv4Addr, port: u16) -> std::net::SocketAddr {
+    let ip = if local.is_loopback() {
+        local
+    } else {
+        std::net::Ipv4Addr::UNSPECIFIED
+    };
+    (ip, port).into()
+}
+
 /// A LAN client's UDP lobby socket: broadcasts and addressed datagrams on the lobby
 /// port.
 pub struct Socket {
     socket: std::net::UdpSocket,
     port: u16,
-    broadcast: std::net::Ipv4Addr,
+    broadcast: Vec<std::net::Ipv4Addr>,
 }
 impl Socket {
-    /// Binds the lobby port on `local` (any address when unspecified).
+    /// Binds the lobby port for a client at `local`.
     pub fn bind(local: std::net::Ipv4Addr, port: u16) -> std::io::Result<Self> {
-        let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, port))?;
+        let socket = std::net::UdpSocket::bind(bind_address(local, port))?;
         socket.set_broadcast(true)?;
         socket.set_nonblocking(true)?;
-        let _ = local;
         Ok(Self {
             socket,
             port,
-            broadcast: std::net::Ipv4Addr::BROADCAST,
+            broadcast: broadcast_targets(local),
         })
     }
-    /// Sends `lan`'s outbox and hands it every datagram already waiting.
+    /// Sends `lan`'s outbox and hands it every datagram already waiting. A datagram
+    /// that cannot go out (an unreachable address) is dropped, as UDP would.
     pub fn exchange(&self, lan: &mut Lan) -> std::io::Result<()> {
         for (to, message) in std::mem::take(&mut lan.outbox) {
-            let address = to.map_or(self.broadcast, std::net::Ipv4Addr::from);
-            self.socket
-                .send_to(&message.encode(), (address, self.port))?;
+            let bytes = message.encode();
+            let targets = match to {
+                Some(ip) => vec![std::net::Ipv4Addr::from(ip)],
+                None => self.broadcast.clone(),
+            };
+            for address in targets {
+                let _ = self.socket.send_to(&bytes, (address, self.port));
+            }
         }
         let mut buffer = vec![0; 65536];
         loop {
@@ -2111,7 +2172,17 @@ impl Socket {
                     }
                 }
                 Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::ConnectionRefused
+                            | std::io::ErrorKind::ConnectionReset
+                    ) =>
+                {
+                    return Ok(());
+                }
                 Err(e) => return Err(e),
             }
         }

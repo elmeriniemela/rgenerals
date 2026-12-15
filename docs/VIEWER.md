@@ -398,9 +398,26 @@ instead. Evidence: local integration
   on hover and slide in the difficulty menu; Easy, Medium or Hard sets the global
   difficulty and, once the transitions end, starts the campaign's first mission as a
   single player game (the map's own sides, teams and scripts, map.ini over the
-  definitions, `artifacts/campaign.json`); Back returns. Online and Network draw and
-  slide but are disabled. The factions' Recent Save and Load Game buttons stay
-  hidden (ZH only calls `showSelectiveButtons(SHOW_NONE)`).
+  definitions, `artifacts/campaign.json`); Back returns. Network opens the LAN lobby;
+  Online draws and slides but is disabled. The factions' Recent Save and Load Game
+  buttons stay hidden (ZH only calls `showSelectiveButtons(SHOW_NONE)`).
+- **LAN games** (LanLobbyMenu.wnd, LanGameOptionsMenu.wnd, LanMapSelectMenu.wnd over
+  `lan::Lan`, [NETWORK](NETWORK.md#lan-lobby)): the lobby lists the players and the
+  announced games (the host's name, bracketed and gray once in progress), with chat,
+  the player name (Clear restores the default), Host and Join (a game row, or a double
+  click). The game options and map list are the skirmish lobby's windows over the LAN
+  game's slots. Each choice goes to the host; the host's slot boxes kick, open, close
+  or set AI slots, human slots may pick Observer, and the accept boxes light per
+  player. A client's Start is Accept and is greyed out once pressed; the host's Start
+  counts down. Chat lines show `[name] text` in the slot's color and emotes in
+  magenta. A started game writes `artifacts/lan.json` and plays through
+  `network::Peer` on UDP port 8088, with QuitNoSave.wnd unpaused: Restart surrenders
+  and Exit self-destructs before leaving. The score screen returns to the LAN lobby.
+  `artifacts/lan-options.json` holds LANPreferences (name, faction, color, the host's
+  map, cash and superweapon limit) and `ip`, the LAN address (Options.ini's
+  IPAddress); empty uses the default route's interface. Evidence: local integration
+  `shell::lan::tests::installed_lan_shells_host_join_and_start` and
+  `playback::installed_network::two_lan_playbacks_play_in_lockstep_over_udp`.
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
   a difficulty pushes the challenge menu, which fades in after two frames and plays

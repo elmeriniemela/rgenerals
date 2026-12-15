@@ -83,10 +83,52 @@ pub struct Playback {
     speed: usize,
     /// The local player's client-side AcademyStats counts (presentation only).
     pub academy: crate::shell::ClientAcademy,
+    /// A LAN game's lockstep peer (TheNetwork): every frame waits for all players'
+    /// commands, and local orders go out through it.
+    pub network: Option<Network>,
     /// The lobby's FPS limit (reallyDoStart's MSG_NEW_GAME argument; 30 by default):
     /// one logic frame a rendered frame, at most this many a second, here at most the
     /// 60 Hz redraw.
     pub fps: u32,
+}
+/// A LAN game's TheNetwork: the lockstep peer and its UDP socket on the game port.
+pub struct Network {
+    pub peer: rsage_scenario::network::Peer,
+    socket: std::net::UdpSocket,
+    addresses: Vec<Option<std::net::SocketAddr>>,
+    /// The desync already reported.
+    reported: bool,
+}
+impl Network {
+    pub fn new(start: &crate::shell::NetworkStart) -> std::io::Result<Self> {
+        let socket = std::net::UdpSocket::bind(start.bind)?;
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            peer: rsage_scenario::network::Peer::new(
+                start.local,
+                start.players.clone(),
+                start.crc_interval,
+                30,
+            ),
+            socket,
+            addresses: start.addresses.clone(),
+            reported: false,
+        })
+    }
+    /// Sends and drains the socket, then runs the next frame when it is ready.
+    fn update(&mut self, world: &mut World, recent: &mut Vec<Event>) -> bool {
+        if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
+            eprintln!("Network: {error}");
+        }
+        let ran = self.peer.update(world, |event| recent.push(event));
+        if !self.reported
+            && let Some(desync) = self.peer.desync()
+        {
+            self.reported = true;
+            eprintln!("Network: CRC mismatch {desync:?}");
+        }
+        ran
+    }
 }
 impl Playback {
     pub fn new(prepared: Prepared, verify: bool) -> Self {
@@ -158,6 +200,7 @@ impl Playback {
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
+            network: None,
             fps: 30,
         }
     }
@@ -255,6 +298,19 @@ impl Playback {
             checksums.clear();
         }
     }
+    /// handleLocalPlayerLeaving: the leave goes out to the other peers at once.
+    pub fn leave_network(&mut self) {
+        let tick = self.world.tick();
+        if let Some(network) = &mut self.network {
+            network.peer.leave(tick);
+            if let Err(error) = network
+                .peer
+                .exchange_udp(&network.socket, &mut network.addresses)
+            {
+                eprintln!("Network: {error}");
+            }
+        }
+    }
     pub fn single_step(&mut self) {
         self.paused = true;
         self.credit = 0;
@@ -299,7 +355,14 @@ impl Playback {
         }
         let stepping = std::time::Instant::now();
         let before = self.world.tick();
-        self.world.step(|event| self.recent.push(event));
+        if let Some(network) = &mut self.network {
+            // Network::update, then the frame once every player's commands are in.
+            if !network.update(&mut self.world, &mut self.recent) {
+                return;
+            }
+        } else {
+            self.world.step(|event| self.recent.push(event));
+        }
         let spent = stepping.elapsed();
         self.laps.add("sim", spent);
         self.laps.start();
@@ -849,5 +912,98 @@ pub(crate) mod tests {
         );
         player.restart();
         assert_eq!(crate::presentation::actors(&player), start);
+    }
+}
+
+#[cfg(test)]
+mod installed_network {
+    use super::*;
+    use rsage_scenario::lan;
+
+    /// Local integration (TheNetwork in the viewer): two viewers' playbacks of one LAN
+    /// game, each with its own seat and UDP socket on 127.0.0.x. A selection one
+    /// viewer sends through `input::send` reaches both worlds on the same frame, and
+    /// the frames keep equal logic CRCs without a desync.
+    #[test]
+    fn two_lan_playbacks_play_in_lockstep_over_udp() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+        let factions: Vec<String> = store.factions().into_iter().map(|f| f.name).collect();
+        let ips = [
+            std::net::Ipv4Addr::new(127, 0, 0, 5),
+            std::net::Ipv4Addr::new(127, 0, 0, 6),
+        ];
+        let usa = factions.iter().position(|f| f == "FactionAmerica").unwrap() as i32;
+        let mut players: Vec<Playback> = (0..2)
+            .map(|local| {
+                let mut game = lan::GameInfo::new(u32::from(ips[local]), 10_000);
+                game.enter_game(7);
+                game.map = "maps/tournament desert/tournament desert.map".into();
+                for (i, ip) in ips.iter().enumerate() {
+                    let mut slot = lan::GameSlot::with_state(
+                        lan::SlotState::Player,
+                        &format!("P{i}"),
+                        u32::from(*ip),
+                    );
+                    (slot.template, slot.start) = (usa, i as i32);
+                    game.set_slot(i, slot);
+                }
+                let prepared =
+                    rsage_scenario::load_value(vfs, game.scenario(&factions, &vfs.fingerprint))
+                        .unwrap();
+                let mut player = Playback::new(prepared, false);
+                let start = crate::shell::NetworkStart {
+                    local,
+                    players: game.network_players(),
+                    addresses: (0..lan::MAX_SLOTS)
+                        .map(|i| (i < 2 && i != local).then(|| (ips[i], lan::GAME_PORT).into()))
+                        .collect(),
+                    bind: lan::bind_address(ips[local], lan::GAME_PORT),
+                    crc_interval: 1,
+                };
+                player.network = Some(Network::new(&start).unwrap());
+                player
+            })
+            .collect();
+        assert_eq!((players[0].local, players[1].local), (Some(1), Some(2)));
+        let message = rsage_sim::objects::Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![],
+        };
+        let mut sent = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while players.iter().any(|p| p.world.tick() < 300) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the playbacks stalled"
+            );
+            for player in &mut players {
+                if player.world.tick() < 300 {
+                    player.tick();
+                }
+            }
+            if !sent && players[1].world.tick() == 10 {
+                crate::input::send(&mut players[1], message.clone()).unwrap();
+                sent = true;
+            }
+        }
+        let [a, b] = [&players[0], &players[1]];
+        assert_eq!(a.world.logic_crc(), b.world.logic_crc());
+        for p in [a, b] {
+            let network = p.network.as_ref().unwrap();
+            assert!(network.peer.desync().is_none());
+            let given: Vec<(u32, u32)> = p
+                .world
+                .core()
+                .messages()
+                .iter()
+                .map(|m| (m.tick, m.player))
+                .collect();
+            assert_eq!(given, [(10 + network.peer.run_ahead(), 2)]);
+        }
     }
 }
