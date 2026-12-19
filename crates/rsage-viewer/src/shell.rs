@@ -5330,7 +5330,7 @@ fn skinny_border(c: &mut Canvas, skin: &Skin, [x, y, w, h]: [f32; 4]) {
 fn gadget_state(skin: &Skin, w: &Window, look: &Look, at: [f32; 4]) -> usize {
     if !w.has("ENABLED") || look.disabled {
         1
-    } else if skin.hot(at) {
+    } else if crate::scene::hilites(w) && skin.hot(at) {
         2
     } else {
         0

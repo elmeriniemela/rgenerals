@@ -157,8 +157,11 @@ default draw. User windows use `W3DGameWinDefaultDraw`: their image, or a one-pi
 border around their fill color. Push buttons use the three-piece
 `W3DGadgetPushButtonImageDrawThree` (end caps at their pixel width and a repeated middle)
 or the one-image form. Static text uses `W3DGadgetStaticTextDraw` and volume sliders
-`W3DGadgetHorizontalSliderImageDraw`. `MOUSETRACK` windows hilite under the cursor and
-show their pushed images while the left button is held on them. Text colors and drop
+`W3DGadgetHorizontalSliderImageDraw`. `MOUSETRACK` buttons, check boxes, radio
+buttons, combo boxes, sliders, list boxes and entry fields hilite under the cursor (their
+inputs set WIN_STATE_HILITED on GWM_MOUSE_ENTERING) and show their pushed images while
+the left button is held on them; static text, progress bars and user windows never
+hilite. Text colors and drop
 borders come from `TEXTCOLOR`. The control bar's money, construction percent, shortcut
 counts, promotion captions and build tooltip draw through the same windows; the
 tooltip's parent uses `W3DCommandBarHelpPopupDraw` (Helpbox-top and Helpbox-bottom at

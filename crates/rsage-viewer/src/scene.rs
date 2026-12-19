@@ -1006,12 +1006,28 @@ pub fn gadget_draw(w: &Window) -> Option<Gadget> {
         _ => return None,
     })
 }
+/// Whether hovering sets WIN_STATE_HILITED: a MOUSETRACK window whose gadget input
+/// sets it on GWM_MOUSE_ENTERING. Static text, progress bars and user windows ignore
+/// the mouse (GadgetStaticTextInput, GameWinDefaultInput), so they never hilite.
+pub fn hilites(w: &Window) -> bool {
+    const HOVERED: [&str; 8] = [
+        "PUSHBUTTON",
+        "CHECKBOX",
+        "RADIOBUTTON",
+        "COMBOBOX",
+        "HORZSLIDER",
+        "VERTSLIDER",
+        "SCROLLLISTBOX",
+        "ENTRYFIELD",
+    ];
+    w.style.iter().any(|s| s == "MOUSETRACK") && HOVERED.contains(&w.kind.as_str())
+}
 /// The window's default draw function for its type and `IMAGE` status.
 pub fn draw_window(c: &mut Canvas, hud: &Skin, w: &Window, look: &Look) {
     let at = look.rect.unwrap_or_else(|| rect(w));
     let state = if !w.has("ENABLED") || look.disabled {
         State::Disabled
-    } else if w.style.iter().any(|s| s == "MOUSETRACK") && hud.hot(at) {
+    } else if hilites(w) && hud.hot(at) {
         State::Hilite
     } else {
         State::Enabled
@@ -4864,6 +4880,28 @@ mod tests {
         assert_eq!(options.volumes, [1.0; 3]);
         options.set_slider(1, 0.25);
         assert_eq!(options.volumes, [1.0, 0.25, 1.0]);
+    }
+    /// Source-derived gadget input: only gadgets that set WIN_STATE_HILITED on
+    /// GWM_MOUSE_ENTERING hilite under the mouse, and only with MOUSETRACK; static
+    /// text (the quit message, the money) and user windows keep their enabled look.
+    #[test]
+    fn only_hilitable_gadgets_hilite_under_the_mouse() {
+        use super::*;
+        let window = |kind: &str, track: bool| Window {
+            kind: kind.into(),
+            style: if track {
+                vec!["MOUSETRACK".into()]
+            } else {
+                vec![]
+            },
+            ..Window::default()
+        };
+        assert!(hilites(&window("PUSHBUTTON", true)));
+        assert!(hilites(&window("SCROLLLISTBOX", true)));
+        assert!(!hilites(&window("PUSHBUTTON", false)));
+        assert!(!hilites(&window("STATICTEXT", true)));
+        assert!(!hilites(&window("USER", true)));
+        assert!(!hilites(&window("PROGRESSBAR", true)));
     }
     /// Source-derived InGamePopupMessageInit: the parent at the popup's corner in
     /// percent of the screen and its width, the message two pixels in and seven
