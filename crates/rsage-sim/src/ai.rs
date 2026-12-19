@@ -1896,6 +1896,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 // ignored obstacle the destination is not adjusted (to get really close).
                 let object = self.move_goal_object();
                 let goal = object.map_or(self.ai.goal_position, |(_, p)| p);
+                self.ai.move_to.goal = goal;
                 if let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                     let adjusts = object.is_none_or(|(t, _)| m.mover.ignored_obstacle != t);
                     return m.enter_move_with(&mut self.ai.move_to, c, goal, adjusts);
@@ -2105,13 +2106,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     && matches!(self.ai.attitude, AI_ALERT | AI_AGGRESSIVE)
                     && self.world.mood_adjusts(self.id)
                 {
-                    // The state's m_goalPosition: a goal object's position.
-                    let goal = if self.ai.move_to_object {
-                        self.ai.move_to.goal
-                    } else {
-                        self.ai.goal_position
-                    };
-                    self.effects.attack_move = Some(goal);
+                    // The state's own m_goalPosition, kept from onEnter: a later
+                    // command's internalClear does not move it (a temporary move
+                    // outlives the machine's goal).
+                    self.effects.attack_move = Some(self.ai.move_to.goal);
                     return sm::CONTINUE;
                 }
                 // AIMoveToState::update: follow a goal object that may have moved.

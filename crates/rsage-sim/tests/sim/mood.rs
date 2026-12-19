@@ -9,6 +9,8 @@ struct View {
     now: u32,
     target: Option<u32>,
     dead: bool,
+    /// getMoodMatrixActionAdjustment applies (an AI-controlled unit).
+    adjusts: bool,
 }
 impl World for View {
     fn now(&self) -> u32 {
@@ -22,6 +24,9 @@ impl World for View {
     }
     fn can_attack(&self, _: u32) -> bool {
         true
+    }
+    fn mood_adjusts(&self, _: u32) -> bool {
+        self.adjusts
     }
     fn closest_enemy(
         &self,
@@ -53,6 +58,7 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
         now: 1,
         target: None,
         dead: false,
+        adjusts: false,
     };
     let mut rng = Random::new(7);
     let mut expected = rng.clone();
@@ -102,6 +108,7 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
         now: 100,
         target: Some(2),
         dead: false,
+        adjusts: false,
     };
     let mut rng = Random::new(9);
     let mut ai = Ai::new(1);
@@ -133,4 +140,54 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
     assert_eq!(ai.snapshot().next_mood_check, 101);
     assert!(ai.snapshot().randomly_offset_mood);
     assert_eq!(rng, expected);
+}
+#[test]
+fn alert_temporary_move_attack_moves_to_its_own_goal_after_a_script_clears_the_machine() {
+    let mut view = View {
+        now: 1,
+        target: None,
+        dead: false,
+        adjusts: true,
+    };
+    let mut rng = Random::new(4);
+    let mut effects = ai::Effects::default();
+    let mut ai = Ai::new(10);
+    ai.on_object_created(&view, 1, &mut rng);
+    ai.set_attitude(ai::AI_ALERT);
+    let (far, home) = ([500.0, 600.0, 0.0], [300.0, 400.0, 0.0]);
+    let script = CommandSource::Script;
+    assert!(ai.attack_move_to_position(
+        &view,
+        1,
+        &mut rng,
+        &mut effects,
+        None,
+        far,
+        true,
+        false,
+        script
+    ));
+    // A busy unit recruited by its AI player moves home in a temporary state.
+    assert!(ai.move_to_position(
+        &view,
+        1,
+        &mut rng,
+        &mut effects,
+        None,
+        home,
+        true,
+        false,
+        CommandSource::Ai
+    ));
+    assert_eq!(ai.temporary_state(), Some(ai::AI_MOVE_TO));
+    // A script order's internalClear resets the machine's goal position.
+    assert!(ai.idle(&view, 1, &mut rng, &mut effects, None, false, false, script));
+    assert_eq!(ai.goal_position(), [0.0; 3]);
+    view.now = 2;
+    ai.update(&view, 1, &mut rng, SLEEP_FOREVER, &mut effects, None);
+    // MAA_Action_To_AttackMove uses the move state's own m_goalPosition, not the map
+    // corner; the temporary state stays.
+    assert_eq!(ai.state(), Some(ai::AI_ATTACK_MOVE_TO));
+    assert_eq!(ai.goal_position(), home);
+    assert_eq!(ai.temporary_state(), Some(ai::AI_MOVE_TO));
 }
