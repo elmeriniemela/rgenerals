@@ -151,19 +151,20 @@ impl LookAt {
     }
     /// The client frames since the last draw (`frames` may be fractional), each a
     /// MSG_FRAME_TICK scrolling the camera by `factor` (the options' scroll speed).
+    /// The scroll moves by the fraction of a client frame each draw, so a display
+    /// faster than the 30 client frames a second shows it moving evenly; the click
+    /// timer counts whole frames.
     pub fn frame(&mut self, frames: f32, camera: &mut Camera, factor: f32) -> f32 {
         let total = self.carry + frames;
         let whole = total.floor();
         self.carry = total - whole;
-        for _ in 0..whole as u32 {
-            self.frame += 1;
-            self.tick(camera, factor);
-        }
+        self.frame += whole as u32;
+        self.tick(camera, factor, frames);
         camera.scrolling = self.scroll.is_some();
-        whole
+        frames
     }
-    /// One MSG_FRAME_TICK's scroll.
-    fn tick(&mut self, camera: &mut Camera, factor: f32) {
+    /// `frames` MSG_FRAME_TICKs' scroll.
+    fn tick(&mut self, camera: &mut Camera, factor: f32, frames: f32) {
         let Some(scroll) = self.scroll else {
             self.amount = [0.0; 2];
             return;
@@ -205,7 +206,7 @@ impl LookAt {
             }
         }
         self.amount = offset;
-        camera.scroll_by(offset);
+        camera.scroll_by(offset.map(|v| v * frames));
     }
 }
 
@@ -241,6 +242,26 @@ mod tests {
         let slow = run(0.5);
         assert!(slow > 0.0);
         assert!((run(1.0) - 2.0 * slow).abs() < 1e-3);
+    }
+
+    /// Two draws half a client frame apart scroll as far as one draw a whole frame
+    /// later, each moving half, so a display faster than the client frame rate shows
+    /// an even scroll.
+    #[test]
+    fn scrolling_spreads_a_client_frame_over_faster_draws() {
+        let mut whole = camera();
+        let mut look = LookAt::default();
+        look.key(KeyCode::ArrowRight, true, false, true);
+        look.frame(1.0, &mut whole, 1.0);
+        let mut halves = camera();
+        let mut look = LookAt::default();
+        look.key(KeyCode::ArrowRight, true, false, true);
+        look.frame(0.5, &mut halves, 1.0);
+        let first = halves.look_at()[0] - 1000.0;
+        look.frame(0.5, &mut halves, 1.0);
+        let second = halves.look_at()[0] - 1000.0 - first;
+        assert!(first > 0.0 && (first - second).abs() < 1e-3);
+        assert!((halves.look_at()[0] - whole.look_at()[0]).abs() < 1e-3);
     }
 
     /// Source-derived LookAtTranslator: holding the right button scrolls by the

@@ -206,7 +206,9 @@ runs at a time: arrows, the 3-pixel window edge, or the right button held, whose
 grows with the cursor's distance from the press (the anchor trailing within half a
 screen). Each client frame moves the view Horizontal/VerticalScrollSpeedFactor times
 100 times the options' scroll factor screen units (`scrollBy`), within the map's
-`calcCameraConstraints` extent; a wheel notch stops the scroll. The options' scroll
+`calcCameraConstraints` extent; a draw moves it by the fraction of a client frame
+since the last one, so a display faster than 30 frames a second scrolls evenly. A
+wheel notch stops the scroll. The options' scroll
 speed slider (SLIDERDATA 10–145) sets the factor to its position in percent; Defaults
 restores KeyboardDefaultScrollSpeedFactor. The scroll cursor turns to the nearest of
 its eight directions. The field of view and the edge constraint's exact frustum are
