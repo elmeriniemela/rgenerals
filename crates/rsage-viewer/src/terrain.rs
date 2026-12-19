@@ -1395,8 +1395,8 @@ impl View {
         i: usize,
         o: &rsage_sim::objects::Object,
     ) -> Option<crate::ghost::Snapshot> {
-        // Drawable::setDrawableHidden.
-        if o.conditions.hidden {
+        // Drawable::setDrawableHidden (and hideBeacon's).
+        if o.conditions.hidden || player.beacons.hidden.contains(&o.actor.id) {
             return None;
         }
         let core = player.world.core();
@@ -2273,6 +2273,7 @@ impl View {
             if !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
                 || player.stealth.shadowless(o.actor.id)
+                || player.beacons.hidden.contains(&o.actor.id)
                 || core.toppling(o.actor.id)
             {
                 continue;
@@ -2338,6 +2339,7 @@ impl View {
                 || !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
                 || player.stealth.shadowless(id)
+                || player.beacons.hidden.contains(&id)
             {
                 continue;
             }
@@ -2431,6 +2433,7 @@ impl View {
                 || !crate::presentation::presented(core, &o.actor)
                 || !crate::presentation::visible(player, self, o)
                 || player.stealth.shadowless(o.actor.id)
+                || player.beacons.hidden.contains(&o.actor.id)
                 || core.toppling(o.actor.id)
             {
                 continue;

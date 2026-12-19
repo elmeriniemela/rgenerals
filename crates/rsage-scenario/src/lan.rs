@@ -430,6 +430,7 @@ impl GameInfo {
                 "players": players,
                 "superweapon_limit": self.superweapon_restriction > 0,
                 "local": self.local_slot().map(|s| s as u32 + 1),
+                "network": true,
             },
             "objects": [],
             "map_objects": true,

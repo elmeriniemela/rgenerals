@@ -20,3 +20,36 @@ fn map_global_lighting_decodes() {
     assert_eq!(objects[0].diffuse, [0.9, 0.7, 0.6]);
     assert!(lighting.shadow_color.is_some());
 }
+
+/// Source-derived AnimatedParticleSysBoneClientUpdate: a template with it keeps its
+/// first model draw's ParticleSysBone systems on the animated bones, as
+/// ParticlesAttachedToAnimatedBones does. All 32 stock templates with the client
+/// update (rocket pads, the train bridge, cinematic aircraft) also set the field.
+#[test]
+fn animated_bone_client_update_follows_animated_bones() {
+    let Some(vfs) = vfs() else { return };
+    let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+    let things = rsage_assets::data::Things::build(&catalog).unwrap();
+    let mut updated = vec![];
+    for t in &things.templates {
+        let Ok(Some(draw)) = rsage_scenario::templates::draw(t) else {
+            continue;
+        };
+        let client = t
+            .client_updates
+            .iter()
+            .any(|m| m.module.name == rsage_scenario::templates::ANIMATED_BONE_UPDATE);
+        let field = t.draws.iter().any(|m| {
+            m.module
+                .fields
+                .iter()
+                .any(|e| e.token == "ParticlesAttachedToAnimatedBones")
+        });
+        assert_eq!(draw.animated_particles, client || field, "{}", t.name);
+        if client {
+            updated.push(t.name.as_str());
+        }
+    }
+    assert_eq!(updated.len(), 32, "{updated:?}");
+    assert!(updated.contains(&"BaikonurRocketPad"));
+}

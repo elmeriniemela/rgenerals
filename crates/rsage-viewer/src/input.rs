@@ -34,6 +34,9 @@ pub enum Mode {
     Enter(String),
     Guard(u8),
     Rally(u32),
+    /// GUI_COMMAND_PLACE_BEACON (Command_PlaceBeacon): the next click on the
+    /// terrain places a beacon (`doPlaceBeacon`).
+    Beacon,
     /// A targeted special power: the next click at a location or on an object.
     Power {
         /// The armed CommandButton, for its RadiusCursorType.
@@ -941,6 +944,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             object: *object,
             position,
         }),
+        Mode::Beacon => Some(Message::PlaceBeacon { position }),
         Mode::CombatDrop
         | Mode::Enter(_)
         | Mode::Normal

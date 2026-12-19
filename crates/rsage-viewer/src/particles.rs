@@ -2107,6 +2107,19 @@ impl Particles {
             }
         }
     }
+    /// BeaconClientUpdate's `createParticleSystem`: the BeaconSmoke system of the
+    /// owner's indicator color attached to the beacon, else the white failsafe
+    /// (whose `tintAllColors` is not ported).
+    pub fn beacon_smoke(&mut self, object: u32, color: [u8; 3]) -> Option<u32> {
+        self.attach(&crate::beacon::smoke_name(color), object)
+            .or_else(|| self.attach("BeaconSmokeFFFFFF", object))
+    }
+    /// `ParticleSystem::stop`: no more emission; live particles finish.
+    pub fn stop(&mut self, id: u32) {
+        if let Some(i) = self.index(id) {
+            self.systems[i].stopped = true;
+        }
+    }
     /// `createAttachedParticleSystemID`.
     fn attach(&mut self, name: &str, object: u32) -> Option<u32> {
         let id = self.create(name, true)?;

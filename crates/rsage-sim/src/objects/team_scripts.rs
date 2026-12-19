@@ -2924,6 +2924,7 @@ mod tests {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            beacon: None,
             playable: true,
             kind: Kind::Computer,
             skirmish: false,
@@ -2964,6 +2965,7 @@ mod tests {
                 local: None,
                 challenge: false,
                 single_player: false,
+                max_beacons: 0,
                 players: vec![player(1000, "", 0), player(2, "ai", 1)],
                 teams: vec![
                     team("team", 1000),

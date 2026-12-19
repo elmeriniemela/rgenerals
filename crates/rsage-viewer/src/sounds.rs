@@ -36,6 +36,8 @@ pub struct Pending {
     pub fx: Vec<FxSound>,
     /// W3DTruckDraw's sounds, by object.
     pub trucks: Vec<(u32, TruckSound)>,
+    /// BeaconClientUpdate's radar pulses: position and frames to live.
+    pub beacon_pulses: Vec<([f32; 3], u32)>,
 }
 /// `W3DTruckDraw::doDrawModule`'s landing sound and its powerslide sound starting
 /// (true) or stopping (false).
@@ -285,7 +287,11 @@ impl Radar {
     }
     /// `createEvent` with its default four seconds to live.
     fn create(&mut self, kind: u8, frame: u32, at: [f32; 3]) {
-        let die = frame + 30 * 4;
+        self.create_for(kind, frame, at, 30 * 4);
+    }
+    /// `createEvent` living `frames`.
+    fn create_for(&mut self, kind: u8, frame: u32, at: [f32; 3], frames: u32) {
+        let die = frame + frames;
         let event = RadarEvent {
             kind,
             created: frame,
@@ -636,6 +642,9 @@ impl Triggers {
         for notice in p.notices {
             self.notice(audio, world, notice, local);
         }
+        for (at, frames) in p.beacon_pulses {
+            self.radar.create_for(RADAR_BEACON_PULSE, now, at, frames);
+        }
         for (id, sound) in p.trucks {
             self.truck(audio, world, id, sound);
         }
@@ -825,6 +834,35 @@ impl Triggers {
                     }
                 }
             }
+            // MSG_PLACE_BEACON: the BeaconPlaced sound and an information event for
+            // whoever sees the beacon, EVA's BeaconDetected for its allies; a refusal
+            // sounds BeaconPlacementFailed for the placer alone.
+            Notice::BeaconPlaced { player, object } => {
+                if let Some(o) = world.object(object)
+                    && crate::beacon::shown_to(world, local, player)
+                {
+                    let mut event = Event::at("BeaconPlaced", o.position);
+                    event.player = Some(player);
+                    audio.add(&mut event, world);
+                    self.radar.create(RADAR_INFORMATION, frame, o.position);
+                    if local.is_some_and(|l| {
+                        world.player_relationship(l, player)
+                            == rsage_sim::players::Relationship::Allies
+                    }) {
+                        self.eva.set("BEACONDETECTED");
+                    }
+                }
+            }
+            Notice::BeaconRefused {
+                player, position, ..
+            } => {
+                if Some(player) == local {
+                    let mut event = Event::at("BeaconPlacementFailed", position);
+                    event.player = Some(player);
+                    audio.add(&mut event, world);
+                }
+            }
+            Notice::BeaconHidden { .. } => {}
             // OverchargeBehavior::update: the owner's message and information event.
             Notice::Information { object, label } => {
                 if let Some(o) = world.object(object)

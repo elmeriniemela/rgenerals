@@ -191,7 +191,7 @@ impl World {
     }
     /// `VictoryConditions::hasSinglePlayerBeenDefeated` with VICTORY_NOBUILDINGS:
     /// no live structure that counts for victory.
-    fn single_player_defeated(&self, player: u32) -> bool {
+    pub(super) fn single_player_defeated(&self, player: u32) -> bool {
         !self.objects().any(|o| {
             o.actor.player == player
                 && !Self::effectively_dead(o)

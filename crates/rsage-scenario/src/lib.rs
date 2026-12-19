@@ -81,6 +81,9 @@ pub struct Skirmish {
     /// absent is the first human slot.
     #[serde(default)]
     pub local: Option<u32>,
+    /// A LAN game (GAME_LAN): the players can place beacons.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub network: bool,
 }
 /// One occupied lobby slot (GameSlot). An absent template, start or color is the
 /// lobby's Random choice, which `lobby::resolve` settles with the scenario seed.
@@ -526,6 +529,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .filter_map(|b| b.object)
                 .filter(|t| store.contains(t)),
         );
+        // A LAN game's beacons (PlayerTemplate BeaconName).
+        if skirmish.as_ref().is_some_and(|s| s.network) {
+            for seat in &seats {
+                wanted.extend(store.player_beacon(&seat.template));
+            }
+        }
         for s in &starts {
             wanted.push(s.building.0.clone());
             wanted.extend(s.units.iter().map(|u| u.0.clone()));

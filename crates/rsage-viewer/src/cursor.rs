@@ -154,6 +154,11 @@ pub fn name<'a>(
     match mode {
         Mode::AttackMove => return "AttackMove",
         Mode::Rally(_) => return "SetRallyPoint",
+        Mode::Beacon => {
+            let name = (player.control_bar.button_cursors.get("Command_PlaceBeacon"))
+                .map_or("", |(ok, _)| ok.as_str());
+            return if name.is_empty() { "PlaceBeacon" } else { name };
+        }
         Mode::Guard(_) => return "Target",
         Mode::CombatDrop | Mode::Enter(_) => return "EnterAggressive",
         Mode::Power { button, .. } => {

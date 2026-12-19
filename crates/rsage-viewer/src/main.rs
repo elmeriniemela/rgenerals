@@ -1,4 +1,5 @@
 mod audio;
+mod beacon;
 mod camera;
 mod campaign;
 mod cinematic;
@@ -463,6 +464,10 @@ impl App<'_> {
                 }
             }
             Action::Look(at) => self.terrain.camera.set_look_at(at),
+            Action::PlaceBeacon => {
+                self.ui("GUIClick");
+                self.mode = input::Mode::Beacon;
+            }
             Action::IdleWorker => {
                 if let Some((message, at)) = input::next_idle_worker(&self.player) {
                     self.send(message);
@@ -3294,6 +3299,13 @@ fn present_value(
     progress(70);
     // The templates whose drawables carry a SwayClientUpdate.
     if let Ok(things) = rsage_assets::data::Things::build(&catalog) {
+        player.beacons.specs = (player.templates.iter())
+            .map(|t| {
+                let thing = things.get(&t.name)?;
+                let m = (thing.client_updates.iter()).find(|m| m.module.name == beacon::UPDATE)?;
+                Some(beacon::Spec::parse(&m.module.fields))
+            })
+            .collect();
         player.sway.swaying = player
             .templates
             .iter()

@@ -63,6 +63,8 @@ pub struct Playback {
     pub waves: crate::waves::Waves,
     /// Jet and helicopter body sway (presentation only).
     pub sway: crate::sway::Sway,
+    /// Multiplayer beacons' client state (BeaconClientUpdate, hideBeacon).
+    pub beacons: crate::beacon::Beacons,
     /// The latest `flashAsSelected` of each drawable: logic frame and, for a capture
     /// target, the capturing player (presentation only).
     pub flashes: std::collections::HashMap<u32, (u32, Option<u32>)>,
@@ -186,6 +188,7 @@ impl Playback {
             tracks: Default::default(),
             waves: Default::default(),
             sway: Default::default(),
+            beacons: Default::default(),
             flashes: Default::default(),
             selected: vec![],
             in_game: Default::default(),
@@ -417,6 +420,32 @@ impl Playback {
                 rsage_sim::objects::Notice::CaptureFlash { target, player } => {
                     self.flashes.insert(target, (now, player));
                 }
+                // GameLogicDispatch's MSG_PLACE_BEACON messages: the placement to
+                // whoever sees the beacon, GUI:TooManyBeacons to the placer alone,
+                // and GUI:BeaconPlacementFailed to everyone.
+                rsage_sim::objects::Notice::BeaconPlaced { player, .. } => {
+                    let core = self.world.core();
+                    if crate::beacon::shown_to(core, self.local, player) {
+                        let bar = &self.control_bar;
+                        let name = crate::scene::player_name(core, bar, player).unwrap_or_default();
+                        let text = crate::ingame::format(
+                            crate::ingame::text(bar, "GUI:BeaconPlaced"),
+                            &[crate::ingame::Arg::Str(&name)],
+                        );
+                        self.in_game.add_message_text(bar, text, now);
+                    }
+                }
+                rsage_sim::objects::Notice::BeaconRefused {
+                    player, too_many, ..
+                } => {
+                    if !too_many {
+                        self.in_game
+                            .message(&self.control_bar, "GUI:BeaconPlacementFailed", now);
+                    } else if Some(player) == self.local {
+                        self.in_game
+                            .message(&self.control_bar, "GUI:TooManyBeacons", now);
+                    }
+                }
                 rsage_sim::objects::Notice::SelectionFlash { target } => {
                     let player = house
                         .then(|| self.world.core().object(target).map(|o| o.actor.player))
@@ -489,6 +518,25 @@ impl Playback {
             }
         }
         self.laps.lap("states");
+        self.beacons.notices(self.world.core(), self.local);
+        {
+            let bar = &self.control_bar;
+            let local = self.local;
+            let mut particles = self.particles.as_mut();
+            self.beacons.step(self.world.core(), |id, owner| {
+                let [r, g, b] = crate::presentation::house_of(bar, local, owner)
+                    .map(|v| (v * 255.0).round() as u8);
+                particles.as_mut()?.beacon_smoke(id, [r, g, b])
+            });
+            for system in self.beacons.stopped() {
+                if let Some(p) = particles.as_mut() {
+                    p.stop(system);
+                }
+            }
+            self.sounds
+                .beacon_pulses
+                .extend_from_slice(&self.beacons.pulses);
+        }
         if let Some(particles) = &mut self.particles {
             particles.model_frame(&self.model_states, self.world.core());
             self.laps.lap("particle models");

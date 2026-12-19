@@ -729,6 +729,11 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("RALLY #{object} {:.0} {:.0}", position[0], position[1])
         }
         Message::CancelUnitCreate { production_id } => format!("CANCEL QUEUED #{production_id}"),
+        Message::PlaceBeacon { position } => {
+            format!("PLACE BEACON {:.0} {:.0}", position[0], position[1])
+        }
+        Message::RemoveBeacon => "REMOVE BEACON".into(),
+        Message::SetBeaconText { text } => format!("BEACON TEXT {text:?}"),
         Message::SelfDestruct { transfer } => format!(
             "SELF DESTRUCT{}",
             if *transfer { " (TRANSFER)" } else { "" }

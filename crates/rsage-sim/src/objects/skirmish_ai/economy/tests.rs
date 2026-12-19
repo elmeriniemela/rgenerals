@@ -36,6 +36,7 @@ fn world() -> World {
         local: None,
         challenge: false,
         single_player: false,
+        max_beacons: 0,
         players: vec![crate::players::Player {
             id: 1,
             name: "ai".into(),
@@ -44,6 +45,7 @@ fn world() -> World {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            beacon: None,
             playable: true,
             kind: crate::players::Kind::Computer,
             skirmish: true,

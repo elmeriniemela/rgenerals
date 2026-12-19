@@ -426,6 +426,7 @@ fn game(
         faction: String::new(),
         side: String::new(),
         base_side: String::new(),
+        beacon: None,
         playable: false,
         kind: Kind::Computer,
         skirmish: false,
@@ -460,6 +461,7 @@ fn game(
             faction: s.faction.clone(),
             side: side.clone(),
             base_side: store.player_base_side(&s.faction),
+            beacon: store.player_beacon(&s.faction),
             playable: store.player_playable(&s.faction),
             kind: Kind::Computer,
             skirmish: false,
@@ -639,6 +641,7 @@ fn game(
         local,
         challenge,
         single_player: false,
+        max_beacons: store.max_beacons(),
     };
     registry.validate().map_err(Error)?;
     // Player::initFromDict: a skirmish list is copied with duplicateAndQualify.

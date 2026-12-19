@@ -463,3 +463,51 @@ fn a_silent_peer_times_out_and_self_destructs() {
     assert_eq!(destroyed, 1);
     assert!(core.player_defeated(2) && !core.player_defeated(1));
 }
+
+/// Source-derived MSG_PLACE_BEACON in a LAN game: each player places its
+/// PlayerTemplate's beacon until MultiplayerSettings' MaxBeaconsPerPlayer, the next
+/// is refused as too many; the other player may still place its own.
+#[test]
+fn lan_beacons_stop_at_the_limit() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let mut messages = vec![];
+    for i in 0..4 {
+        messages.push(serde_json::json!([
+            5 + i,
+            1,
+            {"type": "place_beacon", "position": [400.0 + 50.0 * i as f32, 400.0, 0.0]}
+        ]));
+    }
+    let scenario = serde_json::json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 100,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "network": true, "local": 1, "players": [
+            {"player": 1, "name": "A", "template": "FactionAmerica", "start": 1},
+            {"player": 2, "name": "B", "template": "FactionChina", "start": 2}]},
+        "objects": [], "messages": messages,
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let mut refused = 0;
+    while world.tick() < 12 {
+        world.step(|_| {});
+        refused += (world.core().notices().iter())
+            .filter(|n| {
+                matches!(
+                    n,
+                    rsage_sim::objects::Notice::BeaconRefused { too_many: true, .. }
+                )
+            })
+            .count();
+    }
+    let core = world.core();
+    let max = core.players().unwrap().max_beacons;
+    assert!(max > 0 && max < 4, "{max}");
+    assert_eq!(core.beacon_count(1), max);
+    assert_eq!(refused, 4 - max as usize);
+    assert!(!core.beacon_allowed(1));
+    assert!(core.beacon_allowed(2));
+}

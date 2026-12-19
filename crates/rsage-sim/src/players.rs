@@ -41,6 +41,9 @@ pub struct Player {
     /// PlayerTemplate BaseSide (USA, China, GLA).
     #[serde(default)]
     pub base_side: String,
+    /// PlayerTemplate BeaconName.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beacon: Option<String>,
     /// PlayerTemplate PlayableSide.
     #[serde(default = "playable")]
     pub playable: bool,
@@ -92,6 +95,9 @@ pub struct Registry {
     /// or a challenge, which apply the solo difficulty bonuses.
     #[serde(default)]
     pub single_player: bool,
+    /// MultiplayerSettings MaxBeaconsPerPlayer.
+    #[serde(default)]
+    pub max_beacons: u32,
 }
 impl Registry {
     pub fn relationship(&self, from: u32, to: u32) -> Option<Relationship> {
@@ -144,6 +150,7 @@ mod tests {
             faction: String::new(),
             side: String::new(),
             base_side: String::new(),
+            beacon: None,
             playable: true,
             kind: Kind::Computer,
             skirmish: false,

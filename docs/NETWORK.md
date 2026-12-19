@@ -40,6 +40,19 @@ the wire format is rsage's own (D32).
   sender sees its own line. The viewer's InGameChat shows `[name] text` in the
   sender's color with GUICommunicatorIncoming when the mask holds the local slot
   (an observer's chat only reaches observers).
+- **Beacons** (GameLogicDispatch's MSG_PLACE_BEACON, MSG_REMOVE_BEACON and
+  MSG_SET_BEACON_TEXT; `BeaconClientUpdate`): a LAN game's ButtonPlaceBeacon arms
+  Command_PlaceBeacon, and a terrain click places the PlayerTemplate's BeaconName
+  object (off-map clicks move to the closest edge) until MaxBeaconsPerPlayer, which
+  greys the button. Whoever the placer counts an ally sees GUI:BeaconPlaced, hears
+  BeaconPlaced, gets an information radar event and EVA's BeaconDetected; anyone
+  else's copy is hidden (`hideBeacon`). A refusal says GUI:TooManyBeacons to the
+  placer or GUI:BeaconPlacementFailed to everyone. Each beacon trails its house
+  color's BeaconSmoke and pulses on the radar every RadarPulseFrequency frames.
+  Evidence: `network::lan_beacons_stop_at_the_limit`. Not ported: the beacon
+  control bar context (EditBeaconText, ButtonDeleteBeacon) and caption drawing,
+  the PLACE_BEACON/REMOVE_BEACON keys, the beacon pulse's radar drawing and the
+  failsafe smoke's tint.
 
 ## Disconnects
 

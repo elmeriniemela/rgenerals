@@ -51,6 +51,8 @@ pub enum Action {
     /// Radar click: the world position to look at.
     Look([f32; 2]),
     IdleWorker,
+    /// ButtonPlaceBeacon: arm Command_PlaceBeacon.
+    PlaceBeacon,
     /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
@@ -207,6 +209,9 @@ const PLACED: [(&str, &str); 9] = [
 ];
 /// A control bar window's screen rectangle after the scheme's placement.
 fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f32; 4]> {
+    if short == "ButtonPlaceBeacon" && !beacon_button(player) {
+        return None;
+    }
     if let (Some(scheme), Some((_, key))) = (scheme, PLACED.iter().find(|(name, _)| *name == short))
         && let Some(r) = scheme.corners(key)
     {
@@ -215,6 +220,23 @@ fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f3
     window(player, &format!("{BAR}{short}")).map(rect)
 }
 
+/// `setControlBarSchemeByPlayer`: ButtonPlaceBeacon shows in a LAN game for an
+/// active (non-observer) local player.
+fn beacon_button(player: &Playback) -> bool {
+    let core = player.world.core();
+    player.network.is_some()
+        && player.local.is_some_and(|l| {
+            core.players()
+                .and_then(|r| r.player(l))
+                .is_some_and(|p| p.faction != "FactionObserver")
+        })
+}
+/// ButtonPlaceBeacon is enabled below MaxBeaconsPerPlayer.
+pub fn beacon_enabled(player: &Playback) -> bool {
+    player
+        .local
+        .is_some_and(|l| player.world.core().beacon_allowed(l))
+}
 /// What the control bar shows for the selection (`ControlBar::evaluateContextUI`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Context {
@@ -373,6 +395,13 @@ pub fn hit_test(
     }
     if placed(player, scheme.as_ref(), "ButtonIdleWorker").is_some_and(|r| inside(cursor, r)) {
         return Some(Action::IdleWorker);
+    }
+    if placed(player, scheme.as_ref(), "ButtonPlaceBeacon").is_some_and(|r| inside(cursor, r)) {
+        return Some(if beacon_enabled(player) {
+            Action::PlaceBeacon
+        } else {
+            Action::Panel
+        });
     }
     if let Some(at) = radar_look(player, radar, cursor) {
         return Some(Action::Look(at));
@@ -2910,7 +2939,11 @@ fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
             "IdleWorkerButton",
             crate::input::next_idle_worker(hud.player).is_some(),
         ),
-        ("ButtonPlaceBeacon", "BeaconButton", true),
+        (
+            "ButtonPlaceBeacon",
+            "BeaconButton",
+            beacon_enabled(hud.player),
+        ),
         ("PopupCommunicator", "BuddyButton", true),
         ("ButtonOptions", "OptionsButton", true),
     ] {

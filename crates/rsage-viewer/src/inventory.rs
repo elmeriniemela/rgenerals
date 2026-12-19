@@ -52,7 +52,14 @@ fn presentation_gaps() {
             add("templates", "Draw", m.module.name.clone(), &t.name);
         }
         for m in &t.client_updates {
-            if ![sway::UPDATE, special::LASER_UPDATE].contains(&m.module.name.as_str()) {
+            if ![
+                sway::UPDATE,
+                crate::beacon::UPDATE,
+                special::LASER_UPDATE,
+                rsage_scenario::templates::ANIMATED_BONE_UPDATE,
+            ]
+            .contains(&m.module.name.as_str())
+            {
                 add("templates", "ClientUpdate", m.module.name.clone(), &t.name);
             }
         }
@@ -124,9 +131,7 @@ fn presentation_gaps() {
 }
 
 const GAPS: &str = r"
-   32 templates        ClientUpdate  AnimatedParticleSysBoneClientUpdate
     3 models           W3D chunk     EMITTER
-    1 templates        ClientUpdate  BeaconClientUpdate
     1 particle systems Particle      Type DRAWABLE
     1 layouts          WND gadget    VERTSLIDER IMAGE
 ";

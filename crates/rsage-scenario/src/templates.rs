@@ -810,6 +810,29 @@ impl Store {
             .is_none_or(|e| matches!(e.value, Value::Bool(true)))
     }
     /// GameData DefaultStartingCash.
+    /// PlayerTemplate BeaconName, when it names a template.
+    pub fn player_beacon(&self, name: &str) -> Option<String> {
+        let beacon = self
+            .player_field(name, "BeaconName")
+            .ok()??
+            .str()?
+            .to_owned();
+        self.contains(&beacon).then_some(beacon)
+    }
+    /// MultiplayerSettings MaxBeaconsPerPlayer.
+    pub fn max_beacons(&self) -> u32 {
+        self.catalog
+            .of_kind("MultiplayerSettings")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "MaxBeaconsPerPlayer")
+            .last()
+            .and_then(|e| match &e.value {
+                Value::Int(v) => u32::try_from(*v).ok(),
+                Value::UInt(v) => Some(*v),
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
     pub fn default_starting_cash(&self) -> u32 {
         self.catalog
             .of_kind("GameData")
@@ -4014,6 +4037,10 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     })
 }
 
+/// The client update that makes `draw`'s module follow animated bones with its
+/// ParticleSysBone systems.
+pub const ANIMATED_BONE_UPDATE: &str = "AnimatedParticleSysBoneClientUpdate";
+
 /// W3DModelDraw and the subclasses `draw` reads.
 pub const MODEL_DRAWS: &[&str] = &[
     "W3DModelDraw",
@@ -4175,6 +4202,13 @@ pub fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData
     }
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
+    // AnimatedParticleSysBoneClientUpdate::clientUpdate: the first draw module with
+    // an ObjectDrawInterface (this one) repositions its bone systems every frame.
+    let animated_particles = animated_particles
+        || thing
+            .client_updates
+            .iter()
+            .any(|m| m.module.name == ANIMATED_BONE_UPDATE);
     Ok(model.map(|model| DrawData {
         min_lod: 0,
         animations_require_power,

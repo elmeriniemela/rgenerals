@@ -19,6 +19,7 @@ use std::sync::Arc;
 pub mod ability;
 mod assault;
 pub mod battle_bus;
+mod beacon;
 mod button_hunt;
 pub mod checkpoint;
 mod collide;
@@ -1666,6 +1667,12 @@ pub enum Message {
     /// MSG_SELF_DESTRUCT: a quitting LAN player (`exitQuitMenu`) or a surrender
     /// (`transfer`), or the network's DestroyPlayer (not `transfer`).
     SelfDestruct { transfer: bool },
+    /// MSG_PLACE_BEACON (ButtonPlaceBeacon, then a click on the terrain).
+    PlaceBeacon { position: [f32; 3] },
+    /// MSG_REMOVE_BEACON (ButtonDeleteBeacon or the REMOVE_BEACON key).
+    RemoveBeacon,
+    /// MSG_SET_BEACON_TEXT (EditBeaconText's GEM_EDIT_DONE).
+    SetBeaconText { text: String },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2655,6 +2662,17 @@ pub enum Notice {
     /// A message and RADAR_EVENT_INFORMATION at the object for its owner alone
     /// (OverchargeBehavior's GUI:OverchargeExhausted).
     Information { object: u32, label: &'static str },
+    /// MSG_PLACE_BEACON created `player`'s beacon (`object`).
+    BeaconPlaced { player: u32, object: u32 },
+    /// MSG_PLACE_BEACON refused: GUI:TooManyBeacons at the limit, else
+    /// GUI:BeaconPlacementFailed.
+    BeaconRefused {
+        player: u32,
+        position: [f32; 3],
+        too_many: bool,
+    },
+    /// MSG_REMOVE_BEACON by `player` on another player's beacon: hidden for it alone.
+    BeaconHidden { player: u32, object: u32 },
     /// `doEnableObjectSound`: the object's drawable `enableAmbientSoundFromScript`.
     ObjectSound { object: u32, enable: bool },
     /// `CrateCollide::onCollide`: `picker` picked up the crate (its template and
@@ -2936,6 +2954,9 @@ pub struct World {
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
+    /// Drawable caption texts (MSG_SET_BEACON_TEXT).
+    #[serde(default)]
+    captions: BTreeMap<u32, String>,
     /// Players with `!m_listInScoreScreen` (PLAYER_EXCLUDE_FROM_SCORE_SCREEN).
     #[serde(default)]
     unlisted_players: std::collections::BTreeSet<u32>,
@@ -4117,6 +4138,7 @@ impl World {
             quiet_loads: false,
             victory: None,
             dead_players: Default::default(),
+            captions: Default::default(),
             unlisted_players: Default::default(),
             hunting_players: Default::default(),
             hulk_lifetime: None,
@@ -7542,6 +7564,9 @@ impl World {
                 self.set_rally_point(object, position);
             }
             Message::SelfDestruct { transfer } => self.self_destruct(player, transfer),
+            Message::PlaceBeacon { position } => self.place_beacon(player, position),
+            Message::RemoveBeacon => self.remove_beacons(player),
+            Message::SetBeaconText { text } => self.set_beacon_text(group.clone(), text),
             Message::CancelUnitCreate { production_id } => {
                 if let Some(group) = group
                     && group.len() == 1

@@ -1107,6 +1107,7 @@ mod tests {
                     faction: String::new(),
                     side: String::new(),
                     base_side: String::new(),
+                    beacon: None,
                     playable: true,
                     kind: Kind::Human,
                     skirmish: false,
