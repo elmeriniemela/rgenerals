@@ -3584,11 +3584,11 @@ mod tests {
     /// to IRPing and IRPingLoud.
     #[test]
     fn stock_troop_crawler_pings_its_ir_beacon() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
@@ -3707,9 +3707,9 @@ mod tests {
     /// Winding River riverbed under the KandaharBridge (2060, 485), and the deck and
     /// riverbed heights under it.
     fn winding_river_bridge_detonation(unit: &str, x: f32) -> Option<([f32; 3], f32, f32)> {
-        let profile = rsage_assets::profile::local()?;
+        let install = rsage_assets::install::local()?;
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 400,
@@ -3773,11 +3773,11 @@ mod tests {
 
     #[test]
     fn stock_patriot_and_crusader_fire_explode_damage_and_kill() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -3968,11 +3968,11 @@ mod tests {
     /// seven-second duration, and the active plan reveals the matching equipment.
     #[test]
     fn stock_strategy_center_plans_animate_auxiliary_draws() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, y| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [1000.0, y, 40.0],
@@ -4059,11 +4059,11 @@ mod tests {
     /// net (AVChinook_A1MSH) while docked and nothing when it is not.
     #[test]
     fn stock_chinook_lowers_its_cargo_net() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4121,11 +4121,11 @@ mod tests {
     /// (HelixRotorWashRing) blows under it; none blows while it flies.
     #[test]
     fn stock_helix_blows_its_rotor_wash_as_it_lands() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4182,11 +4182,11 @@ mod tests {
     /// shakes by up to SpecialJitterDistance while it rises.
     #[test]
     fn stock_neutron_missile_launches_with_its_fx_exhaust_and_decal() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, at: [f32; 2]| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [at[0], at[1], 40.0],
@@ -4260,11 +4260,11 @@ mod tests {
     /// over 30 frames (TINT_STATUS_DISABLED).
     #[test]
     fn stock_leaflets_attach_and_unpowered_patriot_darkens() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, z| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [600.0, 500.0, z],
@@ -4307,11 +4307,11 @@ mod tests {
     /// Ox keeps its template Scale of 1.5.
     #[test]
     fn stock_emp_pulse_scales_tints_and_sparks_its_victim() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4397,11 +4397,11 @@ mod tests {
     /// resolves its rubble slots in its RUBBLE model.
     #[test]
     fn stock_bone_fx_trails_attach_to_dragon_tank_flames() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4469,11 +4469,11 @@ mod tests {
     /// W3DTankTruckDraw with its front tires and scrolling treads.
     #[test]
     fn stock_toxin_stream_lines_and_quad_cannon_draw() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4528,11 +4528,11 @@ mod tests {
     /// places one ScorchSize (100) SCORCH_1 mark at it.
     #[test]
     fn stock_firestorm_starts_systems_tracks_radius_and_scorches() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 200,
@@ -4586,11 +4586,11 @@ mod tests {
     /// its FX for SuspendFXDelay (10 s) after it is made.
     #[test]
     fn stock_field_weapons_play_fire_fx_after_suspend_delay() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 500.0, 0.0],
@@ -4646,11 +4646,11 @@ mod tests {
     /// GarrisonHitKillFX fans out over FIREPOINT bones and scales its pulse.
     #[test]
     fn stock_flashbang_effect_reaches_garrison_bones() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let rows = serde_json::json!([
             [1, 1, "AmericaBarracks", [400.0, 900.0, 40.0]],
             [2, 1, "AmericaInfantryRanger", [500.0, 560.0, 40.0]],
@@ -4763,11 +4763,11 @@ mod tests {
     /// below createLightPulse's two-cell threshold and never lights it.
     #[test]
     fn stock_humvee_fire_pulses_terrain_light_and_crusader_gun_does_not() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -4816,11 +4816,11 @@ mod tests {
 
     #[test]
     fn power_plant_bones_steam_then_spark_after_the_upgrade() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 1000,
@@ -4883,11 +4883,11 @@ mod tests {
 
     #[test]
     fn construction_raises_health_without_damage_transitions() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 700,

@@ -436,11 +436,11 @@ mod tests {
     /// BridgeInfo's corners sit at the scaled model Y extents.
     #[test]
     fn kandahar_bridge_repeats_its_span_to_fill_the_length() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = crate::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let template = templates(&catalog)
             .into_iter()
@@ -485,11 +485,11 @@ mod tests {
     /// KandaharBridge road bridges floating 0.25 above the height map.
     #[test]
     fn winding_river_bridges_pair_their_points() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = crate::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let path = "maps/winding river/winding river.map";
         let terrain = crate::terrain::load(vfs, path, 0).unwrap();

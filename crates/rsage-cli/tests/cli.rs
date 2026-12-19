@@ -12,12 +12,11 @@ fn unsupported_commands_are_not_reported_as_successful() {
 #[test]
 fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     // Constructed diagnostic definitions, not extracted proprietary fixtures.
-    use rsage_assets::profile;
     use std::fs;
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../target/test-probe/{}", std::process::id()));
-    let zh = base.join("zh");
-    let generals = base.join("generals");
+    let zh = base.join("assets/ZeroHour");
+    let generals = base.join("assets/Generals");
     fs::create_dir_all(zh.join("Data/INI/Object")).unwrap();
     fs::create_dir_all(&generals).unwrap();
     fs::write(zh.join("Data/INI/Object/AmericaInfantry.ini"), "Object AmericaInfantryRanger\n KindOf = SELECTABLE CAN_ATTACK INFANTRY\n Draw = W3DModelDraw Test\n DefaultConditionState\n Model = Test\n End\n End\n Prerequisites\n Object = Test\n End\n Body = ActiveBody Test\n MaxHealth = 10\n InitialHealth = 10\n End\n WeaponSet\n Conditions = None\n Weapon = PRIMARY TestGun\n End\n ArmorSet\n Conditions = None\n Armor = TestArmor\n End\n Behavior = AIUpdateInterface Test\n End\nEnd\n").unwrap();
@@ -27,9 +26,6 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
         "Armor TestArmor\n Armor = Default 50%\n Armor = SMALL_ARMS 100%\nEnd\n",
     )
     .unwrap();
-    let audit = profile::audit(&generals, &zh).unwrap();
-    let profile_path = base.join("profile.json");
-    fs::write(&profile_path, serde_json::to_vec(&audit.profile).unwrap()).unwrap();
     let scenario_path = base.join("scenario.json");
     let mut scenario = serde_json::json!({
         "schema_version": 2, "rules": rsage_sim::RULES,
@@ -44,8 +40,8 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     });
     let invoke = || {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
-            .args(["--json", "sim", "run", "--profile"])
-            .arg(&profile_path)
+            .current_dir(&base)
+            .args(["--json", "sim", "run"])
             .arg(&scenario_path)
             .output()
             .unwrap()
@@ -63,8 +59,8 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     // Text output with boundary notes.
     let text = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
-            .args(["sim", "run", "--profile"])
-            .arg(&profile_path)
+            .current_dir(&base)
+            .args(["sim", "run"])
             .arg(&scenario_path)
             .args(flags)
             .output()

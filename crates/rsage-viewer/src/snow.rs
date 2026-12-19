@@ -280,11 +280,11 @@ mod tests {
     /// turns on its snow and Winding River's its rain.
     #[test]
     fn stock_map_ini_turns_on_the_weather() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         assert!(!Weather::parse(&catalog).enabled);
         let mut usa03 = Catalog::load(vfs).unwrap();

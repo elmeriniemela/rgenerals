@@ -1199,11 +1199,11 @@ mod tests {
     }
     #[test]
     fn unlit_control_rod_glow_draws_full_bright() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_a1.w3d").unwrap();
         let plan = super::prepare(&model);
         // POWER GLOW01's opaque ATPwrGlow faces use PriGradient DISABLE.
@@ -1214,11 +1214,11 @@ mod tests {
     /// copy, and stock power-plant glow is continuously visible, independent of fire.
     #[test]
     fn stock_material_passes_keep_uvs_colors_and_animation_sources() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_a1.w3d").unwrap();
         let mut plan = prepare(&model);
         let expected: usize = model
@@ -1282,11 +1282,11 @@ mod tests {
     /// fountain exercise alpha-only, multiply/add and independent scrolling stages.
     #[test]
     fn stock_detail_materials_keep_stage_bindings_mappers_and_pose_uvs() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         for (name, color, alpha) in [
             ("abbtcmdhqa", 0, 1),
             ("avsolodrn", 2, 0),
@@ -1424,11 +1424,11 @@ mod tests {
     /// ALWAYS locaters and the EMP sphere keep their actual pipeline/uniform state.
     #[test]
     fn stock_blend_depth_and_grid_states_reach_pipeline_uploads() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         for (name, source, destination, depth) in [
             ("cmsmpyra", 0, 2, 3),
             ("cbcthdrl_dsng", 1, 3, 3),

@@ -1,5 +1,5 @@
 //! Stock base building, production, upgrades and battle plans.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::play;
 use serde_json::json;
 

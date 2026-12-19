@@ -31,8 +31,8 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   enums and script templates are generated from the original source (D23); every
   stock template's modules are constructed, unported ones as explicit stubs (D24).
   Player and AI orders enter as GameMessages through the outer AI (D25).
-- **Content:** the user's own installations, named by `artifacts/stock.json`; no
-  proprietary bytes in the repository, fixtures or releases.
+- **Content:** the user's own installations in `assets/ZeroHour` and
+  `assets/Generals`; no proprietary bytes in the repository, fixtures or releases.
 - **Evidence:** stock-data gameplay tests in `rsage-scenario` (D35), synthetic tests
   and rsage's own pinned determinism (D37); checks assert behavior, not checksum
   values (D28). `cargo test` is the only harness (D30).

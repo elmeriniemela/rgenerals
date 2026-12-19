@@ -689,11 +689,11 @@ mod tests {
     /// decrement at zero before its increment and shade the far ground.
     #[test]
     fn airborne_volume_shades_only_the_ground_beneath_it() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let mut camera = crate::terrain::Camera::new(&map.terrain);
@@ -740,11 +740,11 @@ mod tests {
     /// shades and 0 on the sunlit side, so FRONT_FACE increments entering faces.
     #[test]
     fn stock_crusader_volume_counts_one_inside_its_shadow() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let objects = *map
@@ -787,11 +787,11 @@ mod tests {
     /// HideSubObject) drops their volume.
     #[test]
     fn stock_comanche_rotor_shadow_turns_with_the_animation() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let model = rsage_assets::w3d::load(vfs, "art/w3d/avcomanche.w3d").unwrap();
         let clip = rsage_assets::w3d::animation::load(vfs, "art/w3d/avcomanche.w3d", &model)
             .unwrap()
@@ -849,11 +849,11 @@ mod tests {
     /// left out.
     #[test]
     fn stock_volume_casters_and_length_scales() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, unit: &str, x: f32| {
             serde_json::json!({"id": id, "player": 1, "unit": unit, "position": [x, 600.0, 40.0],
                 "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})

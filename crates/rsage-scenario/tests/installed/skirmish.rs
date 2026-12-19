@@ -1,5 +1,5 @@
 //! The stock skirmish AI on Tournament Desert.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::{play, vfs};
 use serde_json::json;
 

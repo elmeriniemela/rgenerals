@@ -94,13 +94,13 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
   x87 exponent/Windows CRT behavior and stock-executable agreement are not goals (D32).
 - CI needs no original source, proprietary content, Wine or a display.
 
-The local profile `artifacts/stock.json` names the two installation folders; mounting
-walks them each time. Every file under the Zero Hour folder (except an embedded
+The game data is read from the nearest `assets/ZeroHour` and `assets/Generals`
+(`install::local`); mounting walks them each time. Every file under the Zero Hour folder (except an embedded
 `ZH_Generals` copy) mounts: loose files first, then its BIGs, then the Generals
 folder's BIGs. The supplied installations hold 38 archives, 26,268 archive entries
 and 353 loose files; the effective inventory contains 25,484 files.
 
-The `installation` test in `rsage-assets` checks installed content (with
-`artifacts/stock.json`), including base fallback and case/slash equivalence. Keep installations/reference sources
+The `installation` test in `rsage-assets` checks installed content (with the
+local game data), including base fallback and case/slash equivalence. Keep installations/reference sources
 read-only and generated reports under `artifacts/`. See [WORKFLOW](WORKFLOW.md) for
 commands; no stock-executable oracle has yet been run.

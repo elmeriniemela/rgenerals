@@ -3,15 +3,13 @@ mod simulation;
 use clap::{Parser, Subcommand};
 use rsage_assets::{
     Error, Result,
-    profile::{self, Profile},
+    install::{self, Installation},
 };
 use serde::Serialize;
 use std::{
-    fs::{self, OpenOptions},
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
-    time::Instant,
 };
 
 #[derive(Parser)]
@@ -23,12 +21,6 @@ use std::{
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
     json: bool,
-    #[arg(
-        long,
-        global = true,
-        help = "Content profile (default: the nearest artifacts/stock.json)"
-    )]
-    profile: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -45,18 +37,6 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum Assets {
-    /// Inventory the installations; optionally write their profile.
-    Audit {
-        #[arg(long)]
-        generals: PathBuf,
-        #[arg(long)]
-        zero_hour: PathBuf,
-        #[arg(
-            long,
-            help = "Write a new profile; existing files are never overwritten"
-        )]
-        output: Option<PathBuf>,
-    },
     /// List effective virtual files, their winning source, and shadowed sources.
     List {
         #[arg(default_value = "")]
@@ -137,11 +117,10 @@ enum Sim {
     },
 }
 
-/// The content profile given with `--profile`, else the nearest local one.
-fn content(profile: Option<PathBuf>) -> Result<PathBuf> {
-    profile
-        .or_else(profile::local)
-        .ok_or_else(|| Error("no content profile; create artifacts/stock.json".into()))
+/// The nearest `assets/ZeroHour` and `assets/Generals`.
+fn content() -> Result<Installation> {
+    install::local()
+        .ok_or_else(|| Error("no game data; put it in assets/ZeroHour and assets/Generals".into()))
 }
 
 fn json(value: &impl Serialize) -> Result<()> {
@@ -151,90 +130,11 @@ fn json(value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-/// The output file outside both installations, replacing any earlier one.
-fn open_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
-    let absolute = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    if absolute
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(Error("output paths cannot contain parent traversal".into()));
-    }
-    let parent = absolute
-        .parent()
-        .ok_or_else(|| Error("output has no parent directory".into()))?;
-    // Resolve the existing ancestor before creating directories. This also catches
-    // symlinked output directories and parent components pointing into input roots.
-    let mut ancestor = parent;
-    while !ancestor.exists() {
-        ancestor = ancestor
-            .parent()
-            .ok_or_else(|| Error("invalid output parent".into()))?;
-    }
-    let ancestor = fs::canonicalize(ancestor)?;
-    for root in [&profile.zero_hour, &profile.generals] {
-        if ancestor.starts_with(fs::canonicalize(root)?) {
-            return Err(Error("outputs must be outside game installations".into()));
-        }
-    }
-    fs::create_dir_all(parent)?;
-    let canonical_parent = fs::canonicalize(parent)?;
-    for root in [&profile.zero_hour, &profile.generals] {
-        if canonical_parent.starts_with(fs::canonicalize(root)?) {
-            return Err(Error("outputs must be outside game installations".into()));
-        }
-    }
-    Ok(OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(absolute)?)
-}
-
 fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::Sim { command } => {
-            simulation::run(command, cli.json, &content(cli.profile)?, session)
-        }
-        Command::Assets {
-            command:
-                Assets::Audit {
-                    generals,
-                    zero_hour,
-                    output,
-                },
-        } => {
-            let start = Instant::now();
-            let audit = profile::audit(&generals, &zero_hour)?;
-            if let Some(output) = output {
-                let mut file = open_output(&output, &audit.profile)?;
-                serde_json::to_writer_pretty(&mut file, &audit.profile)?;
-                writeln!(file)?;
-            }
-            if cli.json {
-                json(&audit)?;
-            } else {
-                println!(
-                    "{} archives / {} entries; {} loose files",
-                    audit.archive_count, audit.archive_entries, audit.loose_count
-                );
-                println!(
-                    "{} overridden virtual paths (inspect --json or assets list for their sources)",
-                    audit.overrides.len()
-                );
-                for issue in &audit.issues {
-                    println!("Issue: {issue}");
-                }
-                println!("Audit elapsed: {:.3}s", start.elapsed().as_secs_f64());
-            }
-            Ok(audit.issues.is_empty())
-        }
+        Command::Sim { command } => simulation::run(command, cli.json, &content()?, session),
         Command::Assets { command } => {
-            let vfs = session.mount(&content(cli.profile)?)?;
+            let vfs = session.mount(&content()?)?;
             match command {
                 Assets::List { prefix, .. } => {
                     let files = vfs.list(&prefix)?;
@@ -439,7 +339,6 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                         }
                     }
                 }
-                _ => unreachable!(),
             }
             Ok(true)
         }
@@ -454,38 +353,5 @@ fn main() -> ExitCode {
             eprintln!("rsage: {e}");
             ExitCode::from(2)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn output_protection_and_overwrite() {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../target/test-cli/{}", std::process::id()));
-        let zh = base.join("zh");
-        let generals = base.join("gen");
-        fs::create_dir_all(&zh).unwrap();
-        fs::create_dir_all(&generals).unwrap();
-        let profile = Profile {
-            zero_hour: fs::canonicalize(&zh).unwrap(),
-            generals: fs::canonicalize(&generals).unwrap(),
-        };
-        let base = fs::canonicalize(&base).unwrap();
-        assert!(open_output(&profile.zero_hour.join("new/report.json"), &profile).is_err());
-        assert!(!profile.zero_hour.join("new").exists());
-        assert!(open_output(&base.join("../escape.json"), &profile).is_err());
-        let output = base.join("reports/report.json");
-        drop(open_output(&output, &profile).unwrap());
-        fs::write(&output, "old").unwrap();
-        drop(open_output(&output, &profile).unwrap());
-        assert_eq!(fs::read(&output).unwrap(), b"");
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&profile.zero_hour, base.join("linked")).unwrap();
-            assert!(open_output(&base.join("linked/report.json"), &profile).is_err());
-        }
-        fs::remove_dir_all(base).unwrap();
     }
 }

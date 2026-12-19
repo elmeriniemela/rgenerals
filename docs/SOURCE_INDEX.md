@@ -7,7 +7,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 
 | Subsystem | Original files | Rust | Doc |
 |---|---|---|---|
-| BIG archives, VFS | Win32BIGFileSystem, FileSystem, ArchiveFileSystem, ArchiveFile | assets/big, vfs, profile | [DEFINITIONS](DEFINITIONS.md) |
+| BIG archives, VFS | Win32BIGFileSystem, FileSystem, ArchiveFileSystem, ArchiveFile | assets/big, vfs, install | [DEFINITIONS](DEFINITIONS.md) |
 | INI lines and scalars | INI | assets/ini | [DEFINITIONS](DEFINITIONS.md) |
 | RNG, CRC, numbers | RandomValue, crc, XferCRC, CRC.h, wwmath.h, GameLogic (`setFPMode`) | compat/random, checksum, numeric | [DEFINITIONS](DEFINITIONS.md) |
 | Stock definitions | INI, GameEngine, ThingFactory, ThingTemplate, ModuleFactory, BitFlagsIO.h | assets/data/*, scenario/definitions, templates | [DEFINITIONS](DEFINITIONS.md) |

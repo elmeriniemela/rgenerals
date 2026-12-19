@@ -991,11 +991,11 @@ mod installed_network {
     /// shows on the other in the sender's color.
     #[test]
     fn two_lan_playbacks_play_in_lockstep_over_udp() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let store = rsage_scenario::templates::Store::new(vfs).unwrap();
         let factions: Vec<String> = store.factions().into_iter().map(|f| f.name).collect();
         let ips = [

@@ -1,5 +1,5 @@
 //! Stock ground combat: attack orders, turrets, projectiles, guard, veterancy and victory.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::play;
 use serde_json::json;
 

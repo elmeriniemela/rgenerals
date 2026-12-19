@@ -4326,17 +4326,17 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsage_assets::profile;
+    use rsage_assets::install;
     /// Local integration: BridgeBehavior's die effects look up their bones in the
     /// dead bridge's RUBBLE model. The Tsing Ma bridge's CMTsingMa_a has
     /// EXPLOSION01 but no EXPLOSION02, which then plays at the object's position.
     #[test]
     fn tsing_ma_rubble_model_holds_its_die_effect_bones() {
-        let Some(profile) = profile::local() else {
+        let Some(install) = install::local() else {
             return;
         };
         let mut session = crate::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let store = Store::new(vfs).unwrap();
         let bone = |name: &str| {
             store
@@ -4352,11 +4352,11 @@ mod tests {
     /// from it rather than from the plane's origin.
     #[test]
     fn transport_planes_have_their_exit_bone() {
-        let Some(profile) = profile::local() else {
+        let Some(install) = install::local() else {
             return;
         };
         let mut session = crate::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let store = Store::new(vfs).unwrap();
         for plane in [
             "AmericaJetCargoPlane",
@@ -4371,11 +4371,11 @@ mod tests {
     /// its TURRET01 bone, about which it turns with the turret.
     #[test]
     fn overlord_fire_point_sits_behind_its_turret_bone() {
-        let Some(profile) = profile::local() else {
+        let Some(install) = install::local() else {
             return;
         };
         let mut session = crate::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let store = Store::new(vfs).unwrap();
         let (_, points) = store.exit_bones(vfs, "ChinaTankOverlord", 1).unwrap();
         let pivot = store.turret_bone(vfs, "ChinaTankOverlord").unwrap();
@@ -4418,8 +4418,10 @@ mod tests {
             "Armor armor\nArmor = Default 100%\nEnd\n",
         )
         .unwrap();
-        let vfs =
-            VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+        let vfs = VirtualFileSystem::mount(
+            &rsage_assets::install::Installation::new(&zh, &generals).unwrap(),
+        )
+        .unwrap();
         let mut store = Store::new(&vfs).unwrap();
         let initial_health = |t: &ThingTemplate| {
             t.modules.iter().find_map(|m| match m.data {
@@ -4538,8 +4540,10 @@ mod tests {
             "ChildObject Child First\nEnd\n",
         )
         .unwrap();
-        let vfs =
-            VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+        let vfs = VirtualFileSystem::mount(
+            &rsage_assets::install::Installation::new(&zh, &generals).unwrap(),
+        )
+        .unwrap();
         let error = Store::new(&vfs).err().unwrap().0;
         assert!(error.contains("unknown block 'ChildObject'"), "{error}");
         std::fs::remove_dir_all(root).unwrap();

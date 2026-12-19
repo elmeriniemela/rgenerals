@@ -1,7 +1,7 @@
 use rsage_assets::{
     big::BigArchive,
+    install::{Installation, Kind, Root},
     normalize_path,
-    profile::{self, Kind, Root},
     vfs::VirtualFileSystem,
 };
 use std::{
@@ -124,7 +124,7 @@ fn copying_detects_post_index_truncation() {
     assert!(archive.read(&archive.entries[0]).is_err());
 }
 
-fn installation(temp: &Temp) -> profile::Profile {
+fn installation(temp: &Temp) -> Installation {
     temp.write(
         "zh/A.big",
         &big(&[
@@ -147,16 +147,14 @@ fn installation(temp: &Temp) -> profile::Profile {
         &big(&[("Data/Shared.ini", b"fallback"), ("Data/Base.ini", b"base")]),
     );
     temp.write("gen/Data/OnlyLoose.ini", b"not mounted");
-    profile::audit(&temp.0.join("gen"), &temp.0.join("zh"))
-        .unwrap()
-        .profile
+    Installation::new(&temp.0.join("zh"), &temp.0.join("gen")).unwrap()
 }
 
 #[test]
 fn original_precedence_provenance_duplicate_entries_and_ini_order() {
     let temp = Temp::new();
-    let profile = installation(&temp);
-    let vfs = VirtualFileSystem::mount(&profile).unwrap();
+    let install = installation(&temp);
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
     assert_eq!(vfs.read("DATA\\SHARED.INI").unwrap(), b"loose");
     let shared = vfs.list("data/shared.ini").unwrap().pop().unwrap();
     assert_eq!(shared.winner.kind, Kind::Loose);
@@ -178,7 +176,7 @@ fn original_precedence_provenance_duplicate_entries_and_ini_order() {
     );
     std::fs::remove_file(temp.0.join("zh/Data/Shared.ini")).unwrap();
     assert_eq!(
-        VirtualFileSystem::mount(&profile)
+        VirtualFileSystem::mount(&install)
             .unwrap()
             .read("data/shared.ini")
             .unwrap(),
@@ -189,10 +187,10 @@ fn original_precedence_provenance_duplicate_entries_and_ini_order() {
 #[test]
 fn new_files_mount_without_recapture() {
     let temp = Temp::new();
-    let profile = installation(&temp);
+    let install = installation(&temp);
     temp.write("zh/!mod.big", &big(&[("data/shared.ini", b"mod")]));
     temp.write("zh/Data/New.ini", b"new");
-    let vfs = VirtualFileSystem::mount(&profile).unwrap();
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
     assert_eq!(vfs.read("data/shared.ini").unwrap(), b"loose");
     assert_eq!(vfs.read("data/new.ini").unwrap(), b"new");
     let shared = vfs.list("data/shared.ini").unwrap().pop().unwrap();
@@ -200,12 +198,14 @@ fn new_files_mount_without_recapture() {
 }
 
 #[test]
-fn profiles_validate_roots_and_paths() {
+fn installations_need_two_folders_and_paths_normalize() {
     let temp = Temp::new();
-    let profile = installation(&temp);
-    let mut relative = profile.clone();
-    relative.zero_hour = PathBuf::from("zero hour");
-    assert!(relative.validate().is_err());
+    installation(&temp);
+    let (zh, generals) = (temp.0.join("zh"), temp.0.join("gen"));
+    assert!(Installation::new(&zh, &zh).is_err());
+    assert!(Installation::new(&zh, &temp.0.join("missing")).is_err());
+    assert!(Installation::new(&zh, &zh.join("A.big")).is_err());
+    assert!(Installation::new(&zh, &generals).is_ok());
     for path in ["../file", "/etc/file", "C:\\file", "file\0bad", ""] {
         assert!(normalize_path(path).is_err());
     }
@@ -222,13 +222,13 @@ fn mount_skips_symlinks_and_embedded_base_copy() {
     installation(&temp);
     temp.write("zh/ZH_Generals/INI.big", b"not a real archive");
     std::os::unix::fs::symlink(temp.0.join("gen/INI.big"), temp.0.join("zh/link.big")).unwrap();
-    let audit = profile::audit(&temp.0.join("gen"), &temp.0.join("zh")).unwrap();
+    let install = Installation::new(&temp.0.join("zh"), &temp.0.join("gen")).unwrap();
     assert!(
-        !(audit.profile.files().unwrap().0)
+        !(install.files().unwrap())
             .iter()
             .any(|f| f.path.contains("ZH_Generals") || f.path == "link.big")
     );
-    assert!(audit.issues.iter().any(|i| i.contains("symbolic link")));
+    assert!(VirtualFileSystem::mount(&install).is_ok());
 }
 
 #[test]

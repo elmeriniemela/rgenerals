@@ -7,13 +7,14 @@ scenario's map and units over the same authoritative `World` that `rsage sim run
 
 ## User visual verification
 
-From the repository root (the profile defaults to `artifacts/stock.json`):
+From the repository root (the game data is read from `assets/ZeroHour` and
+`assets/Generals`):
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 cargo run --release -p rsage-viewer    # the main menu
 # Extracted release package:
-./rsage-viewer --profile <profile.json> scenarios/skirmish-play-usa.json --paused
+./rsage-viewer scenarios/skirmish-play-usa.json --paused   # beside an assets/ folder
 ```
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
@@ -584,7 +585,7 @@ rsage shows `TOOLTIP:BattleHonors` there.
 
 ## Host/core boundary
 
-`rsage-scenario` shares profile verification, definitions, JSON parsing, initial
+`rsage-scenario` shares mounting, definitions, JSON parsing, initial
 world validation and observation between hosts. Playback schedules exact
 `World::step` calls; clocks, camera, asset reads and presentation never enter
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones

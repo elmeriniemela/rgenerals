@@ -16,16 +16,16 @@ rustup toolchain install 1.99.0 --profile minimal --component rustfmt --componen
 cargo build --release --locked
 ```
 
-Point rsage at your game data once. This writes `artifacts/stock.json`, the two
-installation folders; your installations are never changed:
+Put your game data in `assets/ZeroHour` and `assets/Generals` (both git-ignored), or
+link them there; rsage only reads them:
 
 ```bash
-mkdir -p artifacts
-./target/release/rsage assets audit --generals /path/to/Generals --zero-hour /path/to/ZeroHour --output artifacts/stock.json
+ln -s /path/to/ZeroHour assets/ZeroHour
+ln -s /path/to/Generals assets/Generals
 ```
 
-rsage finds `artifacts/stock.json` from the current directory upwards; `--profile <file>`
-uses another one.
+rsage looks for `assets/ZeroHour` and `assets/Generals` from the current directory
+upwards.
 
 `assets/Generals.sha256` and `assets/ZeroHour.sha256` catalog the expected game files:
 every file of the installations rsage is developed against, with its SHA-256. To compare
@@ -54,7 +54,7 @@ cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exa
 ```
 
 Run only specific relevant tests; see [WORKFLOW](WORKFLOW.md#verification).
-Without `artifacts/stock.json`, game-data tests warn and skip. Porting reads the
+Without `assets/ZeroHour` and `assets/Generals`, game-data tests warn and skip. Porting reads the
 original source, a pinned submodule:
 
 ```bash

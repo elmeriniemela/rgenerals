@@ -224,11 +224,11 @@ mod tests {
     #[test]
     fn stock_scorch_follows_a_cliff_cell_diagonal() {
         use rsage_assets::map::tiles;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let atlas = map.terrain_texture.as_ref().unwrap();

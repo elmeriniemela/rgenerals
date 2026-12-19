@@ -34,11 +34,11 @@ type Gaps = BTreeMap<(&'static str, &'static str, String), BTreeSet<String>>;
 /// ranked by how much content reaches it.
 #[test]
 fn presentation_gaps() {
-    let Some(profile) = rsage_assets::profile::local() else {
+    let Some(install) = rsage_assets::install::local() else {
         return;
     };
     let mut session = rsage_scenario::Session::default();
-    let vfs = session.mount(&profile).unwrap();
+    let vfs = session.mount(&install).unwrap();
     let catalog = Catalog::load(vfs).unwrap();
     let things = Things::build(&catalog).unwrap();
     let mut gaps = Gaps::new();

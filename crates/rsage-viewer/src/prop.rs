@@ -172,11 +172,11 @@ mod tests {
     /// client notice when a stock dozer places a plant, and restart restores them.
     #[test]
     fn tournament_desert_props_load_and_construction_clears_scenery() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let fixture = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 32,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},

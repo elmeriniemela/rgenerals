@@ -292,11 +292,11 @@ mod tests {
     /// shadow from the model box.
     #[test]
     fn stock_ranger_decal_and_tree_shadow_settings() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 10,

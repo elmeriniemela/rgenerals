@@ -17,10 +17,10 @@ cargo test --profile checked --locked -p rsage-sim --test sim <full_test_path> -
 ```
 
 Confirm each command runs the intended test; zero selected tests is not validation.
-Stock-data tests require `artifacts/stock.json`; a skipped test is not acceptance.
-Installed-content tests return early when `profile::local()` returns `None`, so
-CI without game data skips them. When a profile exists, loading and mount failures
-must still fail the test.
+Stock-data tests require `assets/ZeroHour` and `assets/Generals`; a skipped test is
+not acceptance. Installed-content tests return early when `install::local()` returns
+`None`, so CI without game data skips them. When the game data exists, loading and
+mount failures must still fail the test.
 Before committing Rust changes, run `cargo fmt --all --check` and
 `cargo clippy --locked -p <crate> --all-targets -- -D warnings` for each changed
 crate; `--all-targets` also lints test modules, as CI does. Run these once per

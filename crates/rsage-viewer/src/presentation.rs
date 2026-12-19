@@ -751,11 +751,11 @@ mod tint_tests {
     /// the heat vision pass (VISIBLE_DETECTED).
     #[test]
     fn stock_detected_pathfinder_pulses_for_its_owner_and_glows_for_the_enemy() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
@@ -809,11 +809,11 @@ mod tint_tests {
     /// color; its owner keeps seeing the truck in its own color.
     #[test]
     fn stock_disguised_bomb_truck_passes_for_the_copied_players_humvee() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 800.0, 40.0],
@@ -905,11 +905,11 @@ mod tests {
     /// leaves it unlit while it stays selected; reselecting does not flash again.
     #[test]
     fn stock_selection_flashes_white_once() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 40,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -948,11 +948,11 @@ mod tests {
     /// `setEffectiveOpacity(|1 - 2 factor|)` while `m_transitioningToDisguise`).
     #[test]
     fn stock_bomb_truck_fades_through_its_disguise() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 800.0, 40.0],
@@ -999,11 +999,11 @@ mod tests {
     /// bunker too (OverlordContain::clientVisibleContainedFlashAsSelected).
     #[test]
     fn stock_selected_overlord_flashes_its_bunker() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let select = |tick| {
             serde_json::json!({"tick": tick, "player": 1, "message":
             {"type": "create_selected_group", "new_group": true, "objects": [1]}})
@@ -1054,11 +1054,11 @@ mod tests {
     /// envelope's 30 attack frames; the far Battlemaster stays untinted.
     #[test]
     fn stock_frenzied_battlemaster_takes_the_frenzy_tint() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, at: [f32; 2]| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": "Tank_ChinaTankBattleMaster",
@@ -1116,11 +1116,11 @@ mod tests {
     /// so DARK_GRAY_DISABLED_COLOR takes precedence; recovered, the tint is released.
     #[test]
     fn stock_subdual_hits_tint_until_the_heal_starts() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, at: [f32; 2]| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [at[0], at[1], 40.0],
@@ -1176,11 +1176,11 @@ mod tests {
     /// PulseFX at the tower once per DelayBetweenUpdates.
     #[test]
     fn stock_speaker_tower_pulses_each_scan() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, y| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [1000.0, y, 40.0],
@@ -1221,11 +1221,11 @@ mod tests {
     /// (ReorientToppledRubble) stands up again where its top fell.
     #[test]
     fn stock_toppled_palm_draws_its_tilt() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 550.0, 40.0],

@@ -162,11 +162,10 @@ mod tests {
     /// compressed texture loader, dropping its two smallest stored mip levels.
     #[test]
     fn stock_macro_noise_retains_dds_mips() {
-        let Some(path) = crate::profile::local() else {
+        let Some(path) = crate::install::local() else {
             return;
         };
-        let profile = crate::profile::Profile::load(&path).unwrap();
-        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&path).unwrap();
         let noise = load(&vfs, None)
             .unwrap()
             .macro_noise
@@ -196,11 +195,10 @@ mod tests {
     /// the night branch omits clouds while retaining ground lighting.
     #[test]
     fn stock_clouds_retain_dds_mips_and_are_absent_at_night() {
-        let Some(path) = crate::profile::local() else {
+        let Some(path) = crate::install::local() else {
             return;
         };
-        let profile = crate::profile::Profile::load(&path).unwrap();
-        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&path).unwrap();
         let layers = load(&vfs, Some(1)).unwrap();
         let clouds = layers.clouds.expect("stock UseCloudMap is Yes");
         assert_eq!(clouds.path, "art/textures/tscloudmed.dds");

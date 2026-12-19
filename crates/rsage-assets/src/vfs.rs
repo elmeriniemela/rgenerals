@@ -3,8 +3,8 @@
 use crate::{
     Error, Result,
     big::{BigArchive, Entry, MAX_READ_BYTES},
+    install::{Installation, Kind, Root},
     normalize_path,
-    profile::{ContentFile, Kind, Profile, Root},
 };
 use serde::Serialize;
 use std::{
@@ -45,12 +45,8 @@ impl VirtualFileSystem {
             archives: BTreeMap::new(),
         }
     }
-    pub fn mount(profile: &Profile) -> Result<Self> {
-        profile.validate()?;
-        Self::from_files(profile, &profile.files()?.0)
-    }
-
-    pub(crate) fn from_files(profile: &Profile, files: &[ContentFile]) -> Result<Self> {
+    pub fn mount(install: &Installation) -> Result<Self> {
+        let files = install.files()?;
         let mut vfs = Self {
             files: BTreeMap::new(),
             archives: BTreeMap::new(),
@@ -69,11 +65,11 @@ impl VirtualFileSystem {
                 kind: f.kind,
                 offset: 0,
                 size: f.size,
-                physical: profile.physical_path(f)?,
+                physical: install.physical_path(f)?,
             });
         }
         for f in files.iter().filter(|f| f.kind == Kind::Archive) {
-            let physical = profile.physical_path(f)?;
+            let physical = install.physical_path(f)?;
             let big = BigArchive::open(&physical)?;
             let mut entries = BTreeMap::new();
             for e in &big.entries {

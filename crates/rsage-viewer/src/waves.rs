@@ -366,11 +366,11 @@ mod tests {
     /// Island's lie on its water.
     #[test]
     fn stock_wak_files_load() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let desert = Waves::parse(
             &vfs.read("maps/tournament desert/tournament desert.wak")
                 .unwrap(),

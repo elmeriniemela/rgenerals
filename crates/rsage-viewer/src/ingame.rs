@@ -890,11 +890,11 @@ mod tests {
     /// second.
     #[test]
     fn stock_money_crate_pickup_plays_its_world_animation() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
@@ -956,11 +956,11 @@ mod tests {
     /// her and the red GUI:LoseCash 30 above the center, both opaque.
     #[test]
     fn stock_lotus_cash_steal_floats_green_and_red_text() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [1600.0, y, 40.0],
@@ -1008,11 +1008,11 @@ mod tests {
     /// income counts as earned (HackInternetAIUpdate's hacking state).
     #[test]
     fn stock_internet_hacker_floats_green_cash_over_the_center() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, y| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [1500.0, y, 40.0],
@@ -1058,11 +1058,11 @@ mod tests {
     /// health box for LevelGainAnimationTime (4 s), rising LevelGainAnimationZRise.
     #[test]
     fn stock_promoted_crusader_shows_the_level_gain_animation() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 0.0],

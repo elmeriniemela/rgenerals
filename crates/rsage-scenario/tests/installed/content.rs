@@ -1,5 +1,5 @@
-//! Installed content decoding (local integration). Skips without the local content
-//! profile.
+//! Installed content decoding (local integration). Skips without the local game
+//! data.
 use crate::common::vfs;
 
 const MAP: &str = "maps/tournament desert/tournament desert.map";

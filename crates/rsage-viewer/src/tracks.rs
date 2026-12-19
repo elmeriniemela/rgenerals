@@ -495,11 +495,11 @@ mod tests {
     /// edges behind it, its width from the TREADFX bones.
     #[test]
     fn stock_crusader_lays_tread_marks() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 300,
@@ -550,11 +550,11 @@ mod tests {
     /// the object's layer), not on the riverbed below.
     #[test]
     fn stock_humvee_lays_tire_marks_on_a_bridge_deck() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 300,

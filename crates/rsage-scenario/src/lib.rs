@@ -17,30 +17,25 @@ pub mod suite;
 pub mod templates;
 pub mod terrain;
 
-use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
+use rsage_assets::{Error, Result, install::Installation, vfs::VirtualFileSystem};
 mod world;
 use std::sync::Arc;
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, path::Path};
 pub use world::{AiView, World};
 
-/// Host-local, read-only mounts. Verify each profile once per bounded batch.
+/// Host-local, read-only mounts, each installation mounted once.
 /// Installation files must remain unchanged for the lifetime of the session.
 #[derive(Default)]
 pub struct Session {
-    mounts: BTreeMap<PathBuf, VirtualFileSystem>,
+    mounts: BTreeMap<Installation, VirtualFileSystem>,
 }
 impl Session {
-    pub fn mount(&mut self, profile: &Path) -> Result<&VirtualFileSystem> {
-        let path = fs::canonicalize(profile)?;
-        if !self.mounts.contains_key(&path) {
-            let vfs = VirtualFileSystem::mount(&Profile::load(&path)?)?;
-            self.mounts.insert(path.clone(), vfs);
+    pub fn mount(&mut self, install: &Installation) -> Result<&VirtualFileSystem> {
+        if !self.mounts.contains_key(install) {
+            let vfs = VirtualFileSystem::mount(install)?;
+            self.mounts.insert(install.clone(), vfs);
         }
-        Ok(&self.mounts[&path])
+        Ok(&self.mounts[install])
     }
 }
 
@@ -161,12 +156,6 @@ fn queued_unit(m: &rsage_sim::objects::MessageRecord) -> Option<String> {
         rsage_sim::objects::Message::QueueUnitCreate { unit, .. } => Some(unit.clone()),
         _ => None,
     }
-}
-
-pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
-    let profile = Profile::load(profile)?;
-    let vfs = VirtualFileSystem::mount(&profile)?;
-    load_with_vfs(&vfs, scenario)
 }
 
 /// Reuse verified immutable content, but construct a fresh world for every request.

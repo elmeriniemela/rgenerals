@@ -2143,12 +2143,11 @@ mod tests {
     /// grouped and inactive calls, and decode camera and map vision calls headlessly.
     #[test]
     fn installed_map_camera_and_vision_actions_decode_with_explicit_boundaries() {
-        use rsage_assets::{map, profile, vfs::VirtualFileSystem};
-        let Some(profile) = profile::local() else {
+        use rsage_assets::{install, map, vfs::VirtualFileSystem};
+        let Some(install) = install::local() else {
             return;
         };
-        let profile = profile::Profile::load(&profile).unwrap();
-        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&install).unwrap();
         let mut counts = std::collections::BTreeMap::<String, usize>::new();
         let mut boundaries = std::collections::BTreeMap::<String, usize>::new();
         let mut maps = 0;
@@ -2273,7 +2272,7 @@ mod tests {
     /// are printed as the remaining boundaries.
     #[test]
     fn installed_map_mission_calls_decode() {
-        use rsage_assets::{map, profile, vfs::VirtualFileSystem};
+        use rsage_assets::{install, map, vfs::VirtualFileSystem};
         const PORTED: &[&str] = &[
             "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT",
             "MOVE_TEAM_TO",
@@ -2452,11 +2451,10 @@ mod tests {
             "NAMED_FACE_NAMED",
             "MAP_SWITCH_BORDER",
         ];
-        let Some(profile) = profile::local() else {
+        let Some(install) = install::local() else {
             return;
         };
-        let profile = profile::Profile::load(&profile).unwrap();
-        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&install).unwrap();
         let mut seen = std::collections::BTreeSet::new();
         let mut boundaries = std::collections::BTreeMap::<String, usize>::new();
         for file in vfs.list("maps/").unwrap() {
@@ -2508,12 +2506,11 @@ mod tests {
     /// HAS_FINISHED_SPEECH/AUDIO waits on resolves to a file with a play length.
     #[test]
     fn installed_finished_speech_events_have_lengths() {
-        use rsage_assets::{data::Catalog, map, profile, vfs::VirtualFileSystem};
-        let Some(profile) = profile::local() else {
+        use rsage_assets::{data::Catalog, install, map, vfs::VirtualFileSystem};
+        let Some(install) = install::local() else {
             return;
         };
-        let profile = profile::Profile::load(&profile).unwrap();
-        let vfs = VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = VirtualFileSystem::mount(&install).unwrap();
         let catalog = Catalog::load(&vfs).unwrap();
         let mut conditions = vec![];
         for file in vfs.list("maps/").unwrap() {

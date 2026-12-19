@@ -195,11 +195,11 @@ mod tests {
     /// none. Every TerrainDecalTextureName loads from the stock data.
     #[test]
     fn stock_red_guard_horde_fades_in_its_decal() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         for kind in Kind::ALL {
             assert!(
                 rsage_assets::texture::load(vfs, kind.texture()).is_ok(),

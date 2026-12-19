@@ -2316,11 +2316,11 @@ End
     /// customization into the prepared game (Tournament Desert's carry none).
     #[test]
     fn stock_map_ambient_customization_is_prepared() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepare = |map: &str| {
             rsage_scenario::load_value(
                 vfs,
@@ -2635,11 +2635,11 @@ End
     /// notice, so its GarrisonExit plays there and not at the network's primary.
     #[test]
     fn stock_tunnel_unload_sounds_at_the_exit_tunnel() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x: f32, y: f32| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, y, 40.0],
@@ -2691,11 +2691,11 @@ End
     /// tick while its owner is warned.
     #[test]
     fn stock_capture_conditions_sounds_and_flash() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, at: [f32; 2]| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [at[0], at[1], 40.0],
@@ -2859,12 +2859,12 @@ End
     /// and script music streams.
     #[test]
     fn stock_sounds_resolve_and_play() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let path = root.join("scenarios/skirmish-play-usa.json");
         let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
@@ -3084,11 +3084,11 @@ End
     #[test]
     fn stock_ranger_voice_responses_follow_the_command() {
         use rsage_sim::objects::Message as M;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 1000.0, 40.0],
@@ -3185,11 +3185,11 @@ End
     /// alone, with an information radar event (OverchargeBehavior).
     #[test]
     fn stock_plan_and_overcharge_messages_reach_their_players() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],

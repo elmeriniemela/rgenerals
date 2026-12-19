@@ -1,12 +1,11 @@
 # Command-line tools
 
-Commands run from the repository root. Content commands use `--profile <file>`, else
-the nearest `artifacts/stock.json` ([README](README.md) creates it). `--json` gives a
+Commands run from the repository root. Content commands read the nearest
+`assets/ZeroHour` and `assets/Generals` ([README](README.md)). `--json` gives a
 machine-readable report.
 
 | Command | Purpose |
 |---|---|
-| `rsage assets audit --generals <dir> --zero-hour <dir> [--output <file>]` | Inventory and hash both installations; `--output` writes the content profile, replacing an existing one |
 | `rsage assets list [prefix]` | Effective virtual files, their winning and shadowed sources |
 | `rsage assets definitions [--object <name>]` | Load every stock INI definition; one resolved thing template |
 | `rsage assets map <map> [--world]` | Decode a map's heights and chunk inventory; `--world` emits objects, sides, teams and waypoints |

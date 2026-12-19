@@ -1562,11 +1562,10 @@ mod material_inventory_tests {
     /// preserve model names for every unsupported load, without copying game data.
     #[test]
     fn stock_material_inventory_reports_used_and_rejected_branches() {
-        let Some(path) = crate::profile::local() else {
+        let Some(path) = crate::install::local() else {
             return;
         };
-        let profile = crate::profile::Profile::load(&path).unwrap();
-        let vfs = crate::vfs::VirtualFileSystem::mount(&profile).unwrap();
+        let vfs = crate::vfs::VirtualFileSystem::mount(&path).unwrap();
         let mut branches = Inventory::new();
         let mut rejected = BTreeMap::<String, BTreeSet<String>>::new();
         let mut unreadable = BTreeMap::<String, BTreeSet<String>>::new();

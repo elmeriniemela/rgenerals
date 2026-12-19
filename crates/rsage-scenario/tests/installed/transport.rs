@@ -1,5 +1,5 @@
 //! Stock transports, garrisons, tunnels and rider changes.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::play;
 use serde_json::json;
 

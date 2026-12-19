@@ -1,5 +1,5 @@
 //! Stock special abilities: charges, hacks, disguise and capture.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::{play, play_fx};
 use serde_json::json;
 

@@ -314,11 +314,11 @@ mod tests {
     }
     #[test]
     fn installed_ani_pixels_hotspots_sequence_and_bounds() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let bytes = vfs.read("data/cursors/sccpointer.ani").unwrap();
         let pointer = ani::decode(&bytes).unwrap();
         assert_eq!(pointer.frames.len(), 1);

@@ -4,12 +4,12 @@ use rsage_assets::Result;
 pub fn run(
     command: Sim,
     as_json: bool,
-    profile: &std::path::Path,
+    install: &rsage_assets::install::Installation,
     session: &mut rsage_scenario::Session,
 ) -> Result<bool> {
     match command {
         Sim::Factory { frames } => {
-            let report = rsage_scenario::factory_report(session.mount(profile)?, frames)?;
+            let report = rsage_scenario::factory_report(session.mount(install)?, frames)?;
             if as_json {
                 json(&report)?;
             } else {
@@ -36,7 +36,7 @@ pub fn run(
                 tick_limit,
                 initial,
                 ..
-            } = rsage_scenario::load_with_vfs(session.mount(profile)?, &scenario)?;
+            } = rsage_scenario::load_with_vfs(session.mount(install)?, &scenario)?;
             let mut world = initial;
             let mut shots = 0_u32;
             for _ in 0..tick_limit {

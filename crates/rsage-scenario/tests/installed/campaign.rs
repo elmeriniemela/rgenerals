@@ -2,7 +2,7 @@
 //! mission's scripts and objectives, play a Campaign.ini mission to its victory
 //! script. The player selects units the way a player would (by kind and place, as
 //! the world shows them), so produced units need no fixed IDs.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::vfs;
 use rsage_compat::numeric::hypot;
 use rsage_scenario::World;

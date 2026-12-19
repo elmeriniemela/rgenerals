@@ -187,11 +187,11 @@ mod tests {
     /// localized files, and a stream shows its frames on its own clock.
     #[test]
     fn briefing_labels_open_and_play_on_their_clock() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let library = Library::load(vfs);
         assert!(library.open(vfs, "NoSuchMovie").is_none());
         // Zero Hour's Video.ini drops Generals' campaign videos.

@@ -1,5 +1,5 @@
 //! Stock definitions, models and the skirmish setup loaded without running a scenario.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::*;
 
 #[test]

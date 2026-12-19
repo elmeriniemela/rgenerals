@@ -258,11 +258,11 @@ mod tests {
     /// image without it shows the river's water.
     #[test]
     fn stock_working_bridge_takes_its_radar_color() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map = "maps/winding river/winding river.map";
         let prepared = rsage_scenario::load_value(
             vfs,

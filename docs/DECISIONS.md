@@ -76,7 +76,7 @@
 
 - **D30 — `cargo test` is the only verification harness.** No wrapper scripts or host
   batch modes. Installed-content checks are Rust tests that call the libraries
-  in-process and skip without `artifacts/stock.json`. Each crate has one
+  in-process and skip without `assets/ZeroHour` and `assets/Generals`. Each crate has one
   integration-test binary. [WORKFLOW](WORKFLOW.md#verification) owns the commands.
 
 - **D31 — Dock state lives in a `RefCell` hub on the world.** AI callbacks see a

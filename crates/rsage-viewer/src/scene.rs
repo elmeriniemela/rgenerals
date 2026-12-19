@@ -5052,11 +5052,11 @@ mod tests {
     /// Reinforcement Pad (TECH_BUILDING, AUTO_RALLYPOINT) offers its rally point.
     #[test]
     fn stock_ocl_structures_show_their_timer_and_button() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, unit: &str, x: f32| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],

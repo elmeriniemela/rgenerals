@@ -1694,11 +1694,11 @@ mod tests {
     /// sits 20 above its members' mean position.
     #[test]
     fn stock_angry_mob_selects_together_as_its_nexus() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -1743,11 +1743,11 @@ mod tests {
     /// the ranger's ATTACK_MOVE fills the pilot's empty slot 11.
     #[test]
     fn stock_multi_select_keeps_attack_move_from_any_member() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let unit = |id: u32, unit: &str, x: f32| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 1000.0, 40.0],

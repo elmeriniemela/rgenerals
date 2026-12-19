@@ -5728,11 +5728,11 @@ mod tests {
     /// shell map and menus.
     #[test]
     fn installed_intro_ends_on_the_title_screen() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-intro-test"
@@ -5776,11 +5776,11 @@ mod tests {
     /// transitions end; a won mission's Continue starts the next one.
     #[test]
     fn installed_campaign_starts_and_continues() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-campaign-test"
@@ -5931,11 +5931,11 @@ mod tests {
     /// shows the defeated opponent and continues with the same persona.
     #[test]
     fn installed_challenge_picks_a_general_and_plays_the_ladder() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-challenge-test"
@@ -6103,11 +6103,11 @@ mod tests {
     /// hovered side's ArmyTooltip at once. Credits scroll and Escape leaves them.
     #[test]
     fn installed_shell_tooltips_and_credits() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-tooltip-test"
@@ -6191,11 +6191,11 @@ mod tests {
     /// prepares, and the score screen counts the victory into the career honors.
     #[test]
     fn installed_shell_reaches_a_skirmish_and_scores_it() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-test"
@@ -6347,11 +6347,11 @@ mod tests {
     /// PopupSaveLoad.wnd saves, loads and deletes through its confirmations.
     #[test]
     fn installed_load_replay_and_save_menus() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let dir = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-saveload-test"

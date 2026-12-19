@@ -1,22 +1,15 @@
 use rsage_assets::{
     ini,
-    profile::{Profile, Root},
+    install::{self, Root},
     vfs::VirtualFileSystem,
 };
-use std::path::PathBuf;
-
-/// The local content profile; `None` skips installed-content tests.
-fn profile() -> Option<PathBuf> {
-    rsage_assets::profile::local()
-}
 
 #[test]
 fn supplied_installation_indexes_and_lexes_original_ini() {
-    let Some(profile_path) = profile() else {
+    let Some(install) = install::local() else {
         return;
     };
-    let profile = Profile::load(&profile_path).unwrap();
-    let vfs = VirtualFileSystem::mount(&profile).unwrap();
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
     let data = vfs.read("DATA\\INI\\GameData.INI").unwrap();
     // Original lookups ignore case and slash direction.
     assert_eq!(data, vfs.read("Data/INI/GameData.ini").unwrap());
@@ -63,10 +56,10 @@ fn supplied_installation_indexes_and_lexes_original_ini() {
 #[test]
 fn supplied_installation_loads_all_stock_definitions() {
     use rsage_assets::data::{Catalog, Things, Value, table};
-    let Some(profile_path) = profile() else {
+    let Some(install) = install::local() else {
         return;
     };
-    let vfs = VirtualFileSystem::mount(&Profile::load(&profile_path).unwrap()).unwrap();
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
     let catalog = Catalog::load(&vfs).unwrap();
     let things = Things::build(&catalog).unwrap();
     let report = &catalog.report;

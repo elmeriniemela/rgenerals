@@ -1,4 +1,4 @@
-use rsage_assets::{profile, vfs::VirtualFileSystem, w3d};
+use rsage_assets::{vfs::VirtualFileSystem, w3d};
 use std::{fs, path::PathBuf};
 fn chunk(id: u32, data: &[u8], container: bool) -> Vec<u8> {
     let mut out = id.to_le_bytes().to_vec();
@@ -135,8 +135,10 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     let mut pivots = pivot("root", u32::MAX, [99.0, 99.0, 99.0]);
     pivots.extend(pivot("child", 0, [1.0, 2.0, 3.0]));
     fs::write(zh.join("art/w3d/skl.w3d"), hierarchy(&pivots, 2)).unwrap();
-    let mount =
-        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+    let mount = || {
+        VirtualFileSystem::mount(&rsage_assets::install::Installation::new(&zh, &generals).unwrap())
+            .unwrap()
+    };
     let model = w3d::load(&mount(), "ART\\W3D\\SKN.W3D").unwrap();
     assert_eq!(model.files.len(), 2);
     assert_eq!(
@@ -354,8 +356,10 @@ fn texture_vfs_recovers_missing_content_and_preserves_unsupported_boundaries() {
     tga.extend([1, 2, 3, 4]);
     fs::write(zh.join("art/textures/a.tga"), &tga).unwrap();
     fs::write(zh.join("art/textures/a.dds"), dds(&[0; 8])).unwrap();
-    let mount =
-        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+    let mount = || {
+        VirtualFileSystem::mount(&rsage_assets::install::Installation::new(&zh, &generals).unwrap())
+            .unwrap()
+    };
     let selected = texture::load(&mount(), "A.TGA").unwrap();
     assert_eq!(selected.path, "art/textures/a.dds");
     assert_eq!(selected.image.width, 4);
@@ -832,10 +836,10 @@ fn raw_visibility_channels_decode_packed_bits_and_outside_range_defaults() {
 /// visibility channels load through the same VFS/model sampler as the live viewer.
 #[test]
 fn stock_usa_compressed_idle_and_command_center_visibility_sample_headlessly() {
-    let Some(profile) = profile::local() else {
+    let Some(install) = rsage_assets::install::local() else {
         return;
     };
-    let vfs = VirtualFileSystem::mount(&profile::Profile::load(&profile).unwrap()).unwrap();
+    let vfs = VirtualFileSystem::mount(&install).unwrap();
     let tech = w3d::load(&vfs, "art/w3d/aitech_skn.w3d").unwrap();
     let idle = w3d::animation::load(&vfs, "art/w3d/aitech_sta.w3d", &tech).unwrap();
     assert!(idle.clip.flavor.is_some());
@@ -905,8 +909,10 @@ fn animation_reuse_verifies_the_declared_hierarchy_and_keeps_source_bounds() {
         raw_animation_named("OTHER", &[channel.clone()], 2),
     )
     .unwrap();
-    let mount =
-        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+    let mount = || {
+        VirtualFileSystem::mount(&rsage_assets::install::Installation::new(&zh, &generals).unwrap())
+            .unwrap()
+    };
     let vfs = mount();
     let target = w3d::load(&vfs, "art/w3d/skn.w3d").unwrap();
     let clip = w3d::animation::load(&vfs, "art/w3d/reuse.w3d", &target).unwrap();
@@ -934,8 +940,10 @@ fn animation_reuse_verifies_the_declared_hierarchy_and_keeps_source_bounds() {
 /// even when the source and target hierarchy names/counts differ.
 #[test]
 fn stock_usa_damaged_aircraft_and_battle_drone_reuse_their_original_clips() {
-    let Some(path) = profile::local() else { return };
-    let vfs = VirtualFileSystem::mount(&profile::Profile::load(&path).unwrap()).unwrap();
+    let Some(path) = rsage_assets::install::local() else {
+        return;
+    };
+    let vfs = VirtualFileSystem::mount(&path).unwrap();
     for (model, animation) in [
         ("avchinook_d", "avchinook"),
         ("avcomanche_d", "avcomanche"),
@@ -1052,7 +1060,10 @@ fn pristine_bones_accept_bare_meshes_without_inventing_named_pivots() {
         hierarchy(&pivot("root", u32::MAX, [0.0; 3]), 1),
     )
     .unwrap();
-    let vfs = VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
+    let vfs = VirtualFileSystem::mount(
+        &rsage_assets::install::Installation::new(&zh, &generals).unwrap(),
+    )
+    .unwrap();
     assert!(
         w3d::pristine_bone_transforms(&vfs, "art/w3d/bare.w3d")
             .unwrap()

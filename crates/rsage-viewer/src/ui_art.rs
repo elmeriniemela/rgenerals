@@ -395,11 +395,11 @@ mod tests {
     /// 5 x 10 ammo pips, every wrench frame and the charge clocks are packed for the HUD.
     #[test]
     fn stock_heal_icon_and_ammo_pip_art() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 10,

@@ -1384,11 +1384,11 @@ mod tests {
     /// address heads his remote list, and his leave returns to Direct Connect.
     #[test]
     fn installed_lan_shells_direct_connect() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let mut shells = lobby_pair(vfs, "direct", ["127.0.0.3", "127.0.0.4"]);
         click(&mut shells[0], &format!("{LAN_LOBBY}ButtonHost"));
         run(&mut shells, 2);
@@ -1435,11 +1435,11 @@ mod tests {
     /// game, each with its own seat in TheNetwork.
     #[test]
     fn installed_lan_shells_host_join_and_start() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let mut shells = lobby_pair(vfs, "test", ["127.0.0.7", "127.0.0.8"]);
         let players: Vec<String> = (shells[1].lan.as_ref().unwrap().lan.players.iter())
             .map(|p| p.name.clone())

@@ -350,11 +350,11 @@ mod tests {
     /// header's colors, opening with the development title.
     #[test]
     fn stock_credits_ini_parses() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let mut catalog = rsage_assets::data::Catalog::empty();
         let bytes = vfs.read("data/ini/credits.ini").unwrap();
         catalog.load_file(&bytes, "data/ini/credits.ini").unwrap();

@@ -2,13 +2,13 @@
 //! decoder. The digests are of FFmpeg 9.1's `-f rawvideo -pix_fmt yuv420p` output
 //! (each frame's Y, U and V planes, uncropped widths), which `rsage_assets::bink`
 //! reproduces byte for byte; the audio energy is FFmpeg's to float rounding.
-use rsage_assets::{bink, profile::Profile, vfs::VirtualFileSystem};
+use rsage_assets::{bink, vfs::VirtualFileSystem};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 fn vfs() -> Option<VirtualFileSystem> {
-    let profile = Profile::load(&rsage_assets::profile::local()?).unwrap();
-    Some(VirtualFileSystem::mount(&profile).unwrap())
+    let install = rsage_assets::install::local()?;
+    Some(VirtualFileSystem::mount(&install).unwrap())
 }
 
 fn movie(vfs: &VirtualFileSystem, path: &str) -> bink::Movie {

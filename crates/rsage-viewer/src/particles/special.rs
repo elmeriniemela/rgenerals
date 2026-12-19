@@ -793,11 +793,11 @@ mod tests {
     /// marker after the final scan.
     #[test]
     fn stock_gps_scrambler_marker_shows_its_radius_system() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
@@ -844,11 +844,11 @@ mod tests {
     /// DeletionUpdate lifetime, 20 segments peaking ArcHeight above the line.
     #[test]
     fn stock_patriot_assistance_draws_the_data_stream() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],
@@ -921,11 +921,11 @@ mod tests {
     /// arc from him to the plant's center while he hacks, and none before.
     #[test]
     fn stock_hacker_draws_his_data_stream_while_hacking() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [1000.0, y, 40.0],
@@ -991,11 +991,11 @@ mod tests {
     /// 205 ms (7-frame) LifetimeUpdate.
     #[test]
     fn stock_laser_crusader_shot_draws_its_beam() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, y, 0.0],
@@ -1065,11 +1065,11 @@ mod tests {
     /// including animated attachment bones and W3DLaserDraw geometry.
     #[test]
     fn stock_cannon_charges_connects_fires_and_decays() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x, y| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, y, 40.0],

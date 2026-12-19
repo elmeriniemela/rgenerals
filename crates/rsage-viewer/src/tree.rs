@@ -797,11 +797,11 @@ mod tests {
     /// types with their meshes, TextureName images and the original buffer limits.
     #[test]
     fn stock_tournament_desert_trees_and_bushes_load_with_textures() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 10,
@@ -972,11 +972,11 @@ mod tests {
     /// and goes.
     #[test]
     fn stock_crusader_topples_a_tournament_desert_dogwood() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();

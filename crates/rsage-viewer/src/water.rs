@@ -850,11 +850,11 @@ mod tests {
     /// map.ini replaces all five TSMorning faces, the retail data keeps them.
     #[test]
     fn sky_box_takes_map_ini_textures() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let names = |s: &SkyBox| {
             s.kind
@@ -917,11 +917,11 @@ mod tests {
     /// settings and all three original surface/bubble/noise textures.
     #[test]
     fn tournament_desert_water_loads_settings_textures_and_shores() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();

@@ -1784,11 +1784,11 @@ mod tests {
     /// (DirtRoad4, Sidewalk, DirtPath1, GravelRoad) within the original limits.
     #[test]
     fn stock_tournament_desert_roads_build_within_limits() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();

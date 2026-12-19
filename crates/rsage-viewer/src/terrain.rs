@@ -5361,11 +5361,11 @@ mod tests {
     #[test]
     fn map_lights_reach_stock_terrain_and_model_lighting() {
         use rsage_assets::map::objects::{Dict, MapObject, Value};
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let (mut heights, _) = rsage_assets::map::decode(
             &vfs.read("maps/tournament desert/tournament desert.map")
                 .unwrap(),
@@ -5427,11 +5427,11 @@ mod tests {
     /// the diagonal on nonplanar cells, including their height and blend edges.
     #[test]
     fn stock_terrain_blend_flips_preserve_original_slopes() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let atlas = map.terrain_texture.as_ref().unwrap();
@@ -5469,11 +5469,11 @@ mod tests {
     /// cells, original corner geometry/lighting and each layer's own rotation.
     #[test]
     fn stock_extra_blends_preserve_corner_geometry_and_alpha() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let atlas = map.terrain_texture.as_ref().unwrap();
@@ -5536,11 +5536,11 @@ mod tests {
     #[test]
     fn stock_cliff_uvs_follow_heights_after_flattening() {
         use rsage_assets::map::tiles;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let mut map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let atlas = map.terrain_texture.as_ref().unwrap();
@@ -5754,11 +5754,11 @@ mod tests {
     /// and a wrapped class border through the smallest level, without a GPU.
     #[test]
     fn stock_atlas_mips_keep_packed_precision_and_wrapped_borders() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let map =
             rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
         let atlas = map.terrain_texture.as_ref().unwrap();
@@ -5861,11 +5861,11 @@ mod tests {
     /// with its REALLYDAMAGED RUBBLE line as one flag set and NIGHT variants.
     #[test]
     fn stock_power_plant_condition_models_parse() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
             "seed": 1, "tick_limit": 10,
@@ -5911,11 +5911,11 @@ mod tests {
     /// Source-derived hierarchy propagation, using locally loaded mesh data.
     #[test]
     fn hide_show_subobjects_follow_descendants_and_order() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let mut model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_d.w3d").unwrap();
         model.meshes = (0..5)
             .map(|_| {

@@ -1,6 +1,6 @@
 //! The lockstep network core: two rsage peers play one Tournament Desert match, each
 //! peer's orders reaching both worlds through the frame-delayed command exchange.
-//! Skips without the local content profile.
+//! Skips without the local game data.
 use crate::common::vfs;
 use rsage_scenario::World;
 use rsage_scenario::network::{DISCONNECT_TIME, Notice, PLAYER_TIMEOUT_TIME, Packet, Peer};

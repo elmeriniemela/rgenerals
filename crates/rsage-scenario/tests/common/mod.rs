@@ -1,18 +1,16 @@
-//! Installed-content test support. Tests skip without the local content profile
-//! (`artifacts/stock.json`, found by `profile::local`). Proprietary bytes stay in memory.
-use rsage_assets::{
-    profile::{self, Profile},
-    vfs::VirtualFileSystem,
-};
+//! Installed-content test support. Tests skip without the local game data
+//! (`assets/ZeroHour` and `assets/Generals`, found by `install::local`). Proprietary
+//! bytes stay in memory.
+use rsage_assets::{install, vfs::VirtualFileSystem};
 use std::sync::OnceLock;
 
-/// The verified profile, mounted once per test binary; `None` skips the test.
+/// The local game data, mounted once per test binary; `None` skips the test.
 pub fn vfs() -> Option<&'static VirtualFileSystem> {
     static VFS: OnceLock<Option<VirtualFileSystem>> = OnceLock::new();
     let vfs = VFS
         .get_or_init(|| {
-            let path = profile::local()?;
-            Some(VirtualFileSystem::mount(&Profile::load(&path).unwrap()).unwrap())
+            let path = install::local()?;
+            Some(VirtualFileSystem::mount(&path).unwrap())
         })
         .as_ref();
     if vfs.is_none() {

@@ -79,9 +79,6 @@ struct Args {
     /// viewer opens the game shell's main menu. Scenarios without a map are
     /// headless-only (`rsage sim run`).
     scenario: Option<PathBuf>,
-    /// Content profile (default: the nearest artifacts/stock.json).
-    #[arg(long)]
-    profile: Option<PathBuf>,
     #[arg(long, help = "Start paused for single stepping")]
     paused: bool,
     #[arg(
@@ -3524,12 +3521,9 @@ fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
 }
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
-    let profile = args
-        .profile
-        .clone()
-        .or_else(rsage_assets::profile::local)
-        .ok_or("no content profile; create artifacts/stock.json")?;
-    let vfs = session.mount(&profile)?;
+    let install = rsage_assets::install::local()
+        .ok_or("no game data; put it in assets/ZeroHour and assets/Generals")?;
+    let vfs = session.mount(&install)?;
     let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {
         vfs,
@@ -4602,11 +4596,11 @@ mod installed_shadow_poses {
     /// its rotor from tick to tick.
     #[test]
     fn comanche_shadow_follows_its_rotor_animation() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -4669,11 +4663,11 @@ mod installed_team_preparation {
     fn original_selection_keys() {
         use crate::input;
         use rsage_sim::objects::Message;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let units = [
             "AmericaCommandCenter",
             "AmericaVehicleDozer",
@@ -4752,11 +4746,11 @@ mod installed_team_preparation {
         use crate::scene::Action;
         use crate::{input, terrain};
         use rsage_sim::objects::Message;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -4928,11 +4922,11 @@ mod installed_team_preparation {
     fn default_mouse_left_clicks_command_or_select() {
         use crate::input::{self, Pick};
         use rsage_sim::objects::Message;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, x: f32| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [x, 649.0, 40.0], "module_tags": null,
@@ -4982,11 +4976,11 @@ mod installed_team_preparation {
     }
     #[test]
     fn comanche_ammo_pips_follow_the_missile_clip() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5026,11 +5020,11 @@ mod installed_team_preparation {
     fn idle_workers_garrison_inventory_and_moab_buttons() {
         use crate::input;
         use rsage_sim::{command::Availability, objects::Message};
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let units = [
             "AmericaVehicleDozer",
             "AmericaVehicleDozer",
@@ -5177,11 +5171,11 @@ mod installed_team_preparation {
     fn stealth_garrison_keeps_its_neutral_look_for_enemies() {
         use crate::input;
         use rsage_sim::objects::Message;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, x: f32| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [x, 600.0, 40.0], "module_tags": null,
@@ -5231,11 +5225,11 @@ mod installed_team_preparation {
     /// and pitch, independently of the main turret's.
     #[test]
     fn battleship_alt_turret_poses_with_its_own_aim() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5283,11 +5277,11 @@ mod installed_team_preparation {
     /// the TurretAI angle and pitch like a body turret.
     #[test]
     fn strategy_center_gun_turret_poses() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5319,11 +5313,11 @@ mod installed_team_preparation {
     #[test]
     fn shell_map_props_follow_the_detail_level() {
         use rsage_scenario::map_objects::MapProps;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
         let (_, source) = super::shell_map(&catalog, &Default::default()).unwrap();
         assert_eq!(source["map_props"]["fluff_to_props"], false, "High");
@@ -5361,11 +5355,11 @@ mod installed_team_preparation {
     /// still wears its old owner's color; a hijacked Humvee takes the new owner's.
     #[test]
     fn stock_defected_models_recolor_only_when_allowed() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, owner: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": owner, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5413,11 +5407,11 @@ mod installed_team_preparation {
     /// files) stay undrawn without a diagnostic; a localized model still loads.
     #[test]
     fn stock_models_the_original_cannot_create_are_skipped_silently() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let absent = |path: &str| {
             rsage_assets::w3d::absent_in_original(&rsage_assets::w3d::load(vfs, path).unwrap_err())
         };
@@ -5433,11 +5427,11 @@ mod installed_team_preparation {
     /// cursors in place, so the menus keep their sounds and music.
     #[test]
     fn stock_shell_map_keeps_the_shell_audio_and_cursors() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
         let bank = super::audio::Bank::load(&catalog);
         let mut host = super::Host {
@@ -5471,11 +5465,11 @@ mod installed_team_preparation {
 
     #[test]
     fn stock_shell_map_scripts_move_the_camera() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
         let (_, source) = super::shell_map(&catalog, &Default::default()).unwrap();
         let (mut player, mut view) = super::prepare_value(vfs, source, "shell", false).unwrap();
@@ -5513,11 +5507,11 @@ mod installed_team_preparation {
     /// gets a marker color, its player color at half value and half alpha.
     #[test]
     fn stock_promotion_buttons_price_and_hide_by_their_first_science() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 10, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5552,11 +5546,11 @@ mod installed_team_preparation {
     }
     #[test]
     fn stock_behind_building_markers_classify_occluders_and_occludees() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5652,11 +5646,11 @@ mod installed_team_preparation {
     /// draws allow.
     #[test]
     fn stock_academy_stats_choose_war_school_advice() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5708,11 +5702,11 @@ mod installed_team_preparation {
     /// Crusader beside the middle of the span is out of range, one off an end in it.
     #[test]
     fn stock_bridge_attack_range_reaches_its_end_points() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let world = |objects: serde_json::Value| {
             let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
                 "schema_version": 2, "rules": rsage_sim::RULES,
@@ -5759,11 +5753,11 @@ mod installed_team_preparation {
     /// (WeaponFX_ClusterMineImpact) on itself (GenerateMinefieldBehavior::placeMines).
     #[test]
     fn stock_cluster_mines_bomb_plays_its_generation_fx() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -5799,11 +5793,11 @@ mod installed_team_preparation {
     /// hull replaces it, each with its OCL.
     #[test]
     fn stock_comanche_crash_plays_its_death_fx() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5859,11 +5853,11 @@ mod installed_team_preparation {
     #[test]
     fn stock_nuke_silo_door_plays_its_fx_loop_and_idle_sound() {
         use rsage_sim::objects::launcher::Door;
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": 1, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5906,11 +5900,11 @@ mod installed_team_preparation {
     /// (ConvertToCarBombCrateCollide::executeCrateBehavior).
     #[test]
     fn stock_car_bomb_takes_the_terrorists_vision_and_plays_its_fx() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5945,11 +5939,11 @@ mod installed_team_preparation {
     /// (TunnelContain::onContaining), so UseTunnelNetwork no longer applies.
     #[test]
     fn stock_academy_stats_record_a_tunnel_entry() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": 1, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -5986,11 +5980,11 @@ mod installed_team_preparation {
     /// the hull; a click beside either falls to the ground.
     #[test]
     fn stock_picking_hits_drawn_geometry() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": 1, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -6065,11 +6059,11 @@ mod installed_team_preparation {
     /// diffuse turns into a constant (112, 112, 224); a full one ORs into blue.
     #[test]
     fn stock_spy_drone_grid_decals_widen_and_end() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 120, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -6141,11 +6135,11 @@ mod installed_team_preparation {
     #[test]
     fn stock_spectre_shows_decals_banks_and_carries_its_gun() {
         use rsage_sim::objects::{Notice, SoundSource};
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
             serde_json::json!({"id": id, "player": player, "unit": unit,
                 "position": [at[0], at[1], 40.0], "module_tags": null,
@@ -6301,11 +6295,11 @@ mod installed_team_preparation {
     /// transform stays level, and the tilt settles once it hovers.
     #[test]
     fn comanche_body_sways_while_flying() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -6344,11 +6338,11 @@ mod installed_team_preparation {
     /// Desert, without a window, device, viewer mode or persistent scenario fixture.
     #[test]
     fn usa_condition_animations_switch_models_and_keep_actor_pose_regions() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 600.0, 40.0],
@@ -6514,11 +6508,11 @@ mod installed_team_preparation {
     /// Local integration: stock clips follow live power flags on Tournament Desert.
     #[test]
     fn particle_cannon_animation_pauses_and_resumes_with_power() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": [x, 600.0, 40.0],
@@ -6605,11 +6599,11 @@ mod installed_team_preparation {
     /// Local integration of JetAIUpdate's source-timed presentation setters.
     #[test]
     fn usa_takeoff_publishes_exhaust_and_afterburner_conditions() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, position| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": position,
@@ -6659,11 +6653,11 @@ mod installed_team_preparation {
     /// AIRappelState through the shared draw binding, including interruption.
     #[test]
     fn transport_conditions_follow_loading_doors_and_rappel_exit() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         for interrupt in [false, true] {
             let object = |id, unit, position| {
                 serde_json::json!({
@@ -6776,11 +6770,11 @@ mod installed_team_preparation {
     /// PARACHUTING and clears both conditions when released on the ground.
     #[test]
     fn pilot_conditions_follow_canopy_opening_and_landing() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, position| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": position,
@@ -6839,11 +6833,11 @@ mod installed_team_preparation {
     /// (no command context) hides it.
     #[test]
     fn rally_point_marker_follows_the_selected_factory() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, position| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": position,
@@ -6894,11 +6888,11 @@ mod installed_team_preparation {
     /// ScatterTargetScalar.
     #[test]
     fn rocket_pods_show_the_scatter_area_radius_cursor() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, position| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": unit, "position": position,
@@ -6946,11 +6940,11 @@ mod installed_team_preparation {
     /// Weapon::getRemainingAmmo reports a reload, then restores it at the deadline.
     #[test]
     fn tomahawk_projectile_mesh_follows_shots_and_clip_reload() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({
                 "id": id, "player": player, "unit": unit, "position": [x, 600.0, 40.0],
@@ -7116,11 +7110,11 @@ mod installed_team_preparation {
     /// requests isolate the fog renderer from production timing.
     #[test]
     fn fog_freezes_primary_and_auxiliary_poses_after_changes_and_destruction() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let bytes = |v: &[crate::model::Vertex]| bytemuck::cast_slice::<_, u8>(v).to_vec();
         for shared in [false, true] {
             let (mut player, mut view) = lifecycle_world(vfs, true);
@@ -7255,11 +7249,11 @@ mod installed_team_preparation {
     /// active flags, and sale duration is applied at entry and the zero crossing.
     #[test]
     fn construction_sale_and_factory_doors_follow_source_lifecycles() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let (mut player, mut view) = lifecycle_world(vfs, false);
         let has = |s: &rsage_sim::objects::ConditionModel, flag: &str| {
             s.flags.iter().any(|set| set.iter().any(|f| f == flag))
@@ -7653,7 +7647,7 @@ mod installed_team_preparation {
     /// with its own world, units and particles; the camera stays fixed.
     #[test]
     fn latest_session_frames_render_offscreen() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -7662,7 +7656,7 @@ mod installed_team_preparation {
             return eprintln!("no session at {}", path.display());
         }
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let (player, view, _) = super::present(vfs, &path).unwrap();
         eprintln!("replaying {} to T{}", path.display(), player.tick_limit);
         let renderer = pollster::block_on(crate::render::Renderer::offscreen(1920, 1200))
@@ -7730,10 +7724,10 @@ mod installed_team_preparation {
     fn frame_cost_skirmish(
         ticks: u32,
     ) -> Option<(crate::playback::Playback, crate::terrain::View)> {
-        let profile = rsage_assets::profile::local()?;
+        let install = rsage_assets::install::local()?;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let ai = |player| serde_json::json!({"player": player, "template": "FactionAmerica", "start": player, "ai": true});
         let fixture = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": ticks,
@@ -7815,12 +7809,12 @@ mod installed_team_preparation {
     /// the reused instances leaves their lights unchanged.
     #[test]
     fn pose_revisions_change_whenever_pose_vertices_do() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let player = |player, start, ai| serde_json::json!({"player": player, "template": "FactionAmerica", "start": start, "ai": ai});
         let fixture = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 2400,
@@ -7916,12 +7910,12 @@ mod installed_team_preparation {
     /// including primary geometry, damaged-model geometry and their posed shadows.
     #[test]
     fn upgrade_subobjects_follow_each_actor_across_model_changes_and_shadows() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, x| {
             serde_json::json!({
                 "id": id, "player": 1, "unit": "GLAVehicleBombTruck", "position": [x, 600.0, 40.0],
@@ -8041,12 +8035,12 @@ mod installed_team_preparation {
     /// prepare() is CPU-only: no EventLoop, window, device or GPU.
     #[test]
     fn other_shipped_skirmishes_prepare() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         for name in [
             "skirmish-play-china",
             "skirmish-play-gla",
@@ -8064,12 +8058,12 @@ mod installed_team_preparation {
     /// linear offset scrolling stops; both stand still before the move.
     #[test]
     fn dozer_tires_spin_and_crusader_treads_scroll_while_driving() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let path = root.join(format!(
             "target/viewer-vehicles-{}.json",
             std::process::id()
@@ -8158,12 +8152,12 @@ mod installed_team_preparation {
     /// Turret bone).
     #[test]
     fn humvee_suspension_crusader_chassis_and_state_turret() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let path = root.join(format!(
             "target/viewer-suspension-{}.json",
             std::process::id()
@@ -8246,12 +8240,12 @@ mod installed_team_preparation {
     /// picks its own damaged model.
     #[test]
     fn control_rods_extend_after_the_upgrade() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let path = root.join(format!("target/viewer-rods-{}.json", std::process::id()));
         let plant = |id, x| {
             serde_json::json!({"id":id,"player":1,"unit":"AmericaPowerPlant",
@@ -8324,12 +8318,12 @@ mod installed_team_preparation {
 
     #[test]
     fn stock_team_catalog_prepares_without_changing_the_authoritative_world() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let path = root.join(format!(
             "target/viewer-team-preparation-{}.json",
             std::process::id()
@@ -9123,11 +9117,11 @@ mod installed_team_preparation {
     /// science). An American player does not see it, even one owning it.
     #[test]
     fn stock_salvage_crates_show_only_to_gla_players() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -9168,11 +9162,11 @@ mod installed_team_preparation {
     /// a 3..20 far attenuation range and fades over five frames once the car is gone.
     #[test]
     fn stock_police_car_flashes_its_light() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
@@ -9238,11 +9232,11 @@ mod installed_team_preparation {
     /// shown, FIRING_A while shooting) and its muzzle bone carries the offset.
     #[test]
     fn stock_technical_gunner_module_attaches_to_the_turret_bone() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({"id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
@@ -9321,11 +9315,11 @@ mod installed_team_preparation {
     /// landed.
     #[test]
     fn stock_technical_gunner_debris_plays_its_animation_set() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, player, unit, x| {
             serde_json::json!({"id": id, "player": player, "unit": unit, "position": [x, 500.0, 0.0],
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
@@ -9401,11 +9395,11 @@ mod installed_team_preparation {
     /// away, beyond the widest (210), stays unburned.
     #[test]
     fn stock_neutron_blasts_burn_what_they_reach() {
-        let Some(profile) = rsage_assets::profile::local() else {
+        let Some(install) = rsage_assets::install::local() else {
             return;
         };
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&profile).unwrap();
+        let vfs = session.mount(&install).unwrap();
         let object = |id, unit, x| {
             serde_json::json!({"id": id, "player": 2, "unit": unit, "position": [x, 600.0, 0.0],
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})

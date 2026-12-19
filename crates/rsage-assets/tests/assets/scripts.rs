@@ -1,7 +1,7 @@
 //! Stock script decoding: SkirmishScripts.scb through the original readers. Skips
-//! without the local profile.
+//! without the local game data.
 use rsage_assets::map::scripts::{self, ACTIONS, CONDITIONS};
-use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
+use rsage_assets::vfs::VirtualFileSystem;
 #[test]
 fn generated_templates_cover_every_original_condition_and_action() {
     assert_eq!((CONDITIONS.len(), ACTIONS.len()), (109, 344));
@@ -9,10 +9,10 @@ fn generated_templates_cover_every_original_condition_and_action() {
 
 #[test]
 fn stock_skirmish_scripts_decode_with_every_call_valid() {
-    let Some(path) = rsage_assets::profile::local() else {
+    let Some(path) = rsage_assets::install::local() else {
         return;
     };
-    let vfs = VirtualFileSystem::mount(&Profile::load(&path).unwrap()).unwrap();
+    let vfs = VirtualFileSystem::mount(&path).unwrap();
     let file = scripts::decode(&vfs.read("data/scripts/skirmishscripts.scb").unwrap()).unwrap();
     let report = scripts::Report::new(&file);
     // Every stored name and parameter count matches the generated templates.
