@@ -2350,12 +2350,7 @@ impl ApplicationHandler for App<'_> {
                     self.laps.lap("frame");
                     let drawn = renderer.draw(&canvas, Some((&self.terrain.camera, frame)));
                     self.laps.lap_parts("draw", &mut renderer.laps);
-                    if let Some(shot) = renderer.captured.take() {
-                        match save_screenshot(shot) {
-                            Ok(path) => eprintln!("Screenshot: {}", path.display()),
-                            Err(error) => eprintln!("Screenshot: {error}"),
-                        }
-                    }
+                    save_capture(renderer);
                     match drawn {
                         // The next frame follows at once; presenting paces it to the
                         // display (Fifo; Wayland frame callbacks), not a timer beating
@@ -3267,10 +3262,15 @@ fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
 }
 /// GameLogic::startNewGame outside a multiplayer game: the camera looks at the map's
 /// InitialCameraPosition waypoint.
+/// GameLogic::startNewGame's camera for a map's InitialCameraPosition: lookAt, then
+/// `initHeightForMap`, `setAngleAndPitchToDefault` and `setZoomToDefault`.
 fn initial_camera(player: &Playback, view: &mut terrain::View) {
     if let Some(at) = player.world.core().named_waypoint("InitialCameraPosition") {
         view.reset_camera();
         view.camera.set_look_at(at);
+        view.camera.init_height_for_map();
+        view.camera.angle_to_default();
+        view.camera.zoom_to_default();
     }
 }
 fn present_value(
@@ -3437,6 +3437,15 @@ fn present_value(
 /// Viewer preferences live with local artifacts, never in the installed game.
 /// `W3DDisplay::takeScreenShot`: the first free `sshotNNN.bmp`, counting from 1, as a
 /// 24-bit bottom-up bitmap (under `artifacts/`, the viewer's user data).
+/// The frame F12 (CommandMap.ini's TAKE_SCREENSHOT, in the game and the shell) copied.
+fn save_capture(renderer: &mut Renderer) {
+    if let Some(shot) = renderer.captured.take() {
+        match save_screenshot(shot) {
+            Ok(path) => eprintln!("Screenshot: {}", path.display()),
+            Err(error) => eprintln!("Screenshot: {error}"),
+        }
+    }
+}
 fn save_screenshot((width, height, rgb): (u32, u32, Vec<u8>)) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all("artifacts")?;
     let path = (1..)
@@ -4343,7 +4352,9 @@ impl<'a> Host<'a> {
                 self.fail(event_loop, error);
             }
         } else if let Some(renderer) = &mut self.renderer {
-            match renderer.draw(&canvas, None) {
+            let drawn = renderer.draw(&canvas, None);
+            save_capture(renderer);
+            match drawn {
                 Ok(true) => {
                     if let Some(window) = &self.window {
                         window.request_redraw();
@@ -4476,6 +4487,11 @@ impl ApplicationHandler for Host<'_> {
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state == ElementState::Pressed {
                     let code = event.physical_key;
+                    if code == PhysicalKey::Code(KeyCode::F12)
+                        && let Some(renderer) = &mut self.renderer
+                    {
+                        renderer.capture = true;
+                    }
                     shell.key(
                         code == PhysicalKey::Code(KeyCode::Escape),
                         matches!(
@@ -5480,8 +5496,20 @@ mod installed_team_preparation {
         let (mut player, mut view) = super::prepare_value(vfs, source, "shell", false).unwrap();
         super::initial_camera(&player, &mut view);
         let start = view.camera.look_at();
-        let initial = player.world.core().named_waypoint("InitialCameraPosition");
-        assert_eq!(Some(start), initial);
+        let initial = player
+            .world
+            .core()
+            .named_waypoint("InitialCameraPosition")
+            .unwrap();
+        // The default zoom's wider view keeps the waypoint near the map's south edge
+        // inside the camera constraints (setCameraTransform).
+        assert_eq!(start[0], initial[0]);
+        assert!(start[1] > initial[1]);
+        // startNewGame's setZoomToDefault: MaxCameraHeight, not GameData CameraHeight.
+        // (computed before the constraints moved the look-at point).
+        let zoom = view.camera.zoom_ratio();
+        assert!((zoom / view.camera.script_default_zoom(start) - 1.0).abs() < 0.01);
+        assert!(zoom > 1.5, "{zoom}");
         let mut camera = crate::script_camera::State::default();
         let mut moved = 0;
         for _ in 0..300 {

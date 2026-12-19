@@ -85,7 +85,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Alt held | Draw the selection's queued waypoint paths instead of rally points |
 | Space | Look at the last radar event (no radar needed) |
 | Tab, communicator button | Open/close the diplomacy window |
-| F12 | Save a screenshot as the first free `artifacts/sshotNNN.bmp` |
+| F12 | Save a screenshot as the first free `artifacts/sshotNNN.bmp`, in a game or the shell |
 | F1-F8, Ctrl+F1-F8 | Recall, save a camera bookmark |
 | F9 | Hide/show the control bar and power shortcuts |
 | Radar click | With nothing selected, or the default scheme's right / alternate scheme's left button: look there. Otherwise fire an armed position power there, attack-move with Attack Move armed, else move (`LeftHUDInput`) |
@@ -356,7 +356,8 @@ then the main menu. The shell runs its windows at 30 frames per second with
 WindowTransitions.ini's groups (`GameWindowTransitionsHandler`), over the shell map
 (`Shell::showShellMap`). That is GameData `ShellMapName` running as a game behind the
 menus, with the map's own sides, teams and scripts, and the camera starting at its
-InitialCameraPosition waypoint. It has no HUD, input or cursor of its own, and the
+InitialCameraPosition waypoint at the default angle and zoom (`startNewGame`'s
+`initHeightForMap` and `setZoomToDefault`: MaxCameraHeight above the ground). It has no HUD, input or cursor of its own, and the
 menu windows draw over its frame. Its scripts drive the camera
 ([SCRIPTS](SCRIPTS.md)). Its sounds, script music, speech and volumes play through
 the shell's audio, heard from its camera, so its scripts' music is the menu music.
