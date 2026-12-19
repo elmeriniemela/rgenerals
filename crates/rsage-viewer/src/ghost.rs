@@ -45,6 +45,8 @@ pub struct Memory {
     local: Option<u32>,
     tick: u32,
     entries: BTreeMap<u32, Entry>,
+    /// Counts the changes to the set of snapshots, so drawing can skip comparing them.
+    revision: u64,
 }
 
 /// The cell-count part of `getShroudedStatus`.
@@ -73,13 +75,21 @@ pub fn ghosted(core: &World, o: &Object) -> bool {
 }
 
 impl Entry {
-    /// `getShroudedStatus` of an object from its cells' status.
-    fn observe(&mut self, raw: Status, neutral: bool, mine: bool, take: impl FnOnce() -> Snapshot) {
+    /// `getShroudedStatus` of an object from its cells' status; whether its snapshot
+    /// changed.
+    fn observe(
+        &mut self,
+        raw: Status,
+        neutral: bool,
+        mine: bool,
+        take: impl FnOnce() -> Snapshot,
+    ) -> bool {
         let mut status = raw;
+        let mut changed = false;
         match raw {
             Status::Shrouded => {
                 self.ever_seen = false;
-                self.snapshot = None;
+                changed = self.snapshot.take().is_some();
             }
             Status::Fogged => {
                 // A neutral structure stays fogged; any other only once seen, and a
@@ -89,14 +99,16 @@ impl Entry {
                 }
                 if status == Status::Fogged && self.previous.is_none_or(|p| p < Status::Fogged) {
                     self.snapshot = Some(take());
+                    changed = true;
                 }
             }
             Status::Clear | Status::Partial => {
                 self.ever_seen = true;
-                self.snapshot = None;
+                changed = self.snapshot.take().is_some();
             }
         }
         self.previous = Some(status);
+        changed
     }
 }
 
@@ -111,17 +123,25 @@ impl Memory {
     ) {
         let (Some(shroud), Some(partition), Some(local)) = (core.shroud(), core.partition(), local)
         else {
+            if self.entries.values().any(|e| e.snapshot.is_some()) {
+                self.changed();
+            }
             self.entries.clear();
             return;
         };
+        let mut changed = false;
         if self.local != Some(local) || core.tick() < self.tick {
             self.entries.clear();
             self.local = Some(local);
+            changed = true;
         }
         self.tick = core.tick();
-        self.entries.retain(|id, _| {
-            core.object(*id)
-                .is_none_or(|o| o.actor.player != local && ghosted(core, o))
+        self.entries.retain(|id, e| {
+            let keep = core
+                .object(*id)
+                .is_none_or(|o| o.actor.player != local && ghosted(core, o));
+            changed |= !keep && e.snapshot.is_some();
+            keep
         });
         for o in core.objects() {
             let id = o.actor.id;
@@ -134,7 +154,7 @@ impl Memory {
             let e = self.entries.entry(id).or_default();
             let neutral = o.actor.player >= MAP_PLAYER_BASE;
             let mine = core.templates()[o.template].is_kind_of("MINE");
-            e.observe(cell_status(shroud, local, &cells), neutral, mine, || {
+            changed |= e.observe(cell_status(shroud, local, &cells), neutral, mine, || {
                 snapshot(o)
             });
             e.cells = cells;
@@ -145,10 +165,22 @@ impl Memory {
                 return true;
             }
             if cell_status(shroud, local, &e.cells) != Status::Fogged {
-                e.snapshot = None;
+                changed |= e.snapshot.take().is_some();
             }
             e.snapshot.is_some()
         });
+        if changed {
+            self.changed();
+        }
+    }
+    /// A revision no other memory has had (a fresh one, with no snapshots, has 0).
+    fn changed(&mut self) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.revision = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// Changes whenever a snapshot is taken or dropped.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
     /// The object's `getShroudedStatus` for the local player.
     pub fn status(&self, id: u32) -> Option<Status> {

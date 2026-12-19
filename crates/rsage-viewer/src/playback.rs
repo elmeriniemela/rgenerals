@@ -215,8 +215,9 @@ impl Playback {
     pub fn bind(&mut self, unit: String, binding: crate::draw_state::Binding) {
         let index = self.model_states.len();
         self.binding_index.entry(unit.clone()).or_insert(index);
+        // Keyed by the prefix before each `:`, so lookups need not build `key:`.
         for (at, _) in unit.match_indices(':') {
-            let prefix = &unit[..=at];
+            let prefix = &unit[..at];
             self.variant_index
                 .entry(prefix.into())
                 .or_default()
@@ -244,8 +245,7 @@ impl Playback {
         &'a self,
         key: &str,
     ) -> impl Iterator<Item = &'a (String, crate::draw_state::Binding)> + 'a {
-        let prefix = format!("{key}:");
-        (self.variant_index.get(&prefix).into_iter().flatten()).map(|&i| &self.model_states[i])
+        (self.variant_index.get(key).into_iter().flatten()).map(|&i| &self.model_states[i])
     }
     pub fn finished(&self) -> bool {
         self.world.tick() >= self.tick_limit

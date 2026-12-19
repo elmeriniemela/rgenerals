@@ -87,6 +87,10 @@ pub struct Partition {
     // Sparse storage preserves row-major cell identity and per-cell list order.
     #[serde(with = "crate::pairs")]
     cells: BTreeMap<[i32; 2], Vec<u32>>,
+    /// Which grid cells (row-major) hold any object, so range scans skip empty cells
+    /// without searching `cells`; empty (after loading) means unknown.
+    #[serde(skip)]
+    occupied: Vec<bool>,
     last_update: Update,
     /// FASTER_GCO m_radiusVec: cell offsets by minimum possible distance in cells.
     radius_vec: std::sync::Arc<Vec<Vec<[i32; 2]>>>,
@@ -129,6 +133,7 @@ impl Partition {
             master: vec![],
             dirty: vec![],
             cells: BTreeMap::new(),
+            occupied: vec![false; (counts[0] * counts[1]) as usize],
             last_update: Update::default(),
             terrain: None,
         })
@@ -236,7 +241,17 @@ impl Partition {
         (0..self.config.counts[0]).contains(&c[0]) && (0..self.config.counts[1]).contains(&c[1])
     }
     pub fn cell_objects(&self, c: [i32; 2]) -> &[u32] {
+        if let Some(i) = self.occupancy(c)
+            && !self.occupied[i]
+        {
+            return &[];
+        }
         self.cells.get(&c).map_or(&[], Vec::as_slice)
+    }
+    /// The cell's index in `occupied`, while it is known.
+    fn occupancy(&self, c: [i32; 2]) -> Option<usize> {
+        let index = (c[1] * self.config.counts[0] + c[0]) as usize;
+        (!self.occupied.is_empty() && self.valid_cell(c)).then_some(index)
     }
     /// FASTER_GCO getClosestObjects, single-result FROM_BOUNDINGSPHERE_2D.
     /// Narrow distance/filter services read live objects; COIs can still be dirty.
@@ -385,6 +400,9 @@ impl Partition {
             list.retain(|&other| other != id);
             if list.is_empty() {
                 self.cells.remove(&c);
+                if let Some(i) = self.occupancy(c) {
+                    self.occupied[i] = false;
+                }
             }
         }
     }
@@ -416,8 +434,7 @@ impl Partition {
     pub fn update(&mut self) -> &Update {
         let mut out = Update::default();
         let mut seen = BTreeSet::new();
-        while !self.dirty.is_empty() {
-            let id = self.dirty.remove(0);
+        for id in std::mem::take(&mut self.dirty) {
             let status = self.entries[&id].dirty;
             self.entries.get_mut(&id).unwrap().dirty = 0;
             out.processed.push(id);
@@ -427,6 +444,9 @@ impl Partition {
                 let coverage = self.coverage(e.position, e.angle, e.geometry);
                 for c in &coverage {
                     self.cells.entry(*c).or_default().insert(0, id);
+                    if let Some(i) = self.occupancy(*c) {
+                        self.occupied[i] = true;
+                    }
                 }
                 let c = self.world_to_cell([e.position[0], e.position[1]]);
                 let center = self.valid_cell(c).then_some(c);
@@ -446,12 +466,14 @@ impl Partition {
                 for c in &e.cells {
                     for &other in self.cell_objects(*c) {
                         if other != id && seen.insert([id.min(other), id.max(other)]) {
-                            out.possible_contacts.insert(0, [id, other]);
+                            out.possible_contacts.push([id, other]);
                         }
                     }
                 }
             }
         }
+        // The original adds each contact at the list's front.
+        out.possible_contacts.reverse();
         self.last_update = out;
         &self.last_update
     }

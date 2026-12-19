@@ -1238,6 +1238,10 @@ pub struct Pathfinder {
     first_free: u32,
     open: u32,
     closed: u32,
+    /// Per total cost, the info last inserted into the open list with it: a hint for
+    /// where the next cell of that cost goes, checked before use.
+    #[serde(skip)]
+    open_tails: std::collections::BTreeMap<u16, u32>,
     tunneling: bool,
     cumulative_cells: i32,
     zones: ZoneManager,
@@ -1368,6 +1372,7 @@ impl Pathfinder {
             first_free: 0,
             open: NONE,
             closed: NONE,
+            open_tails: Default::default(),
             tunneling: false,
             cumulative_cells: 0,
             zones,
@@ -1951,8 +1956,24 @@ impl Pathfinder {
             info.next_open = NONE;
         } else {
             let total = self.info(cell).total_cost;
-            let mut c = list;
-            let mut last = NONE;
+            // The cell goes after the last one costing no more (equal costs keep their
+            // order) and before the first costing more.
+            let after = |info: u32| {
+                let Some(i) = self.infos.get(info as usize) else {
+                    return false;
+                };
+                i.open
+                    && i.total_cost <= total
+                    && (i.next_open == NONE || self.infos[i.next_open as usize].total_cost > total)
+            };
+            let hint = self.open_tails.range(..=total).next_back().map(|(_, &i)| i);
+            let (mut c, mut last) = match hint.filter(|&i| after(i)) {
+                Some(i) => (
+                    self.info_cell(self.infos[i as usize].next_open),
+                    self.infos[i as usize].cell,
+                ),
+                None => (list, NONE),
+            };
             while c != NONE {
                 if self.info(c as usize).total_cost > total {
                     break;
@@ -1978,6 +1999,8 @@ impl Pathfinder {
                 self.infos[me as usize].next_open = NONE;
             }
         }
+        let total = self.info(cell).total_cost;
+        self.open_tails.insert(total, me);
         let info = self.info_mut(cell);
         info.open = true;
         info.closed = false;
@@ -2000,6 +2023,18 @@ impl Pathfinder {
         list
     }
     fn remove_from_open_list(&mut self, cell: usize, list: u32) -> u32 {
+        let me = self.cells[cell].info;
+        let (total, prev) = (
+            self.infos[me as usize].total_cost,
+            self.infos[me as usize].prev_open,
+        );
+        if self.open_tails.get(&total) == Some(&me) {
+            if prev != NONE && self.infos[prev as usize].total_cost == total {
+                self.open_tails.insert(total, prev);
+            } else {
+                self.open_tails.remove(&total);
+            }
+        }
         let list = self.unlink(cell, list);
         self.info_mut(cell).open = false;
         list
@@ -2054,6 +2089,7 @@ impl Pathfinder {
             count += self.release_list(self.open, true);
             self.open = NONE;
         }
+        self.open_tails.clear();
         if self.closed != NONE {
             count += self.release_list(self.closed, false);
             self.closed = NONE;
@@ -2584,7 +2620,8 @@ impl Pathfinder {
         layer: u8,
     ) -> (bool, MovementInfo) {
         let mut info = MovementInfo::default();
-        let mut allies: Vec<u32> = Vec::with_capacity(5);
+        // The original's five-entry ally array (no allocation per cell).
+        let (mut allies, mut known) = ([0u32; 5], 0);
         let (me, units) = (ctx.mover.id, ctx.units);
         let ignore = ctx.mover.ignored_obstacle;
         let above = radius + center as i32;
@@ -2630,10 +2667,11 @@ impl Pathfinder {
                     if !units.has_ai(unit) {
                         return (false, info);
                     }
-                    if !allies.contains(&unit) {
+                    if !allies[..known].contains(&unit) {
                         info.ally_fixed_count += 1;
-                        if allies.len() < 5 {
-                            allies.push(unit);
+                        if known < 5 {
+                            allies[known] = unit;
+                            known += 1;
                         }
                     }
                 } else if !units.can_crush_or_squish(me, unit) {

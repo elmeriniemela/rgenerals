@@ -1254,14 +1254,35 @@ frame path and offscreen draw, comparing its phases with that session's `perf.lo
 cargo test --release --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_frames_render_offscreen -- --exact --nocapture
 ```
 
-To find what a phase spends its time on, sample the same test built with debug
-symbols (the `profiling` profile) and read the hottest call paths:
+The simulation alone (no viewer) has its own step-cost test: two hard stock AIs
+fight for ten game minutes while the host times each `World::step`, printing every
+game minute the objects, the average and slowest step and the most pathfind cells
+one frame searched:
 
 ```bash
-cargo test --profile profiling --locked -p rsage-viewer --bin rsage-viewer --no-run
-cd crates/rsage-viewer && perf record -e cpu-clock:u -F 49 --call-graph dwarf,16384 --user-callchains -o ../../target/perf.data ../../target/profiling/deps/rsage_viewer-<hash> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
-perf report -i target/perf.data --no-children --percent-limit 1 --stdio
+cargo test --release --locked -p rsage-scenario --test installed skirmish::hard_ais_step_cost -- --exact --nocapture
 ```
+
+To find what a phase spends its time on, sample one of these tests built with debug
+symbols and frame pointers (the `profiling` profile; frame-pointer stacks stay
+complete through libc and the GPU driver, unlike DWARF unwinding). Build, print the
+test binary, then record it from the crate directory (installed tests find
+`assets/` from there):
+
+```bash
+RUSTFLAGS="-C force-frame-pointers=yes" cargo test --profile profiling --locked -p rsage-viewer --bin rsage-viewer --no-run --message-format=json | jq -r 'select(.executable) | .executable'
+cd crates/rsage-viewer && samply record --save-only -o ../../target/profile.json.gz <binary> installed_team_preparation::latest_session_frames_render_offscreen --exact --nocapture
+samply load target/profile.json.gz
+```
+
+`samply load` opens the call tree and flame graph in the browser. samply needs
+`kernel.perf_event_paranoid` at 1 or lower (`sudo sysctl kernel.perf_event_paranoid=1`
+until reboot). Without it or a browser,
+`perf record -e cpu-clock:u -F 199 --call-graph fp --user-callchains -o ../../target/perf.data <binary> ...`
+and `perf report -i target/perf.data --no-children --no-inline --stdio` give the
+same in text (`--no-inline` keeps symbolization fast). For the simulation, use
+`-p rsage-scenario --test installed` and the step-cost test from
+`crates/rsage-scenario`. For allocations, run the binary under `heaptrack`.
 
 `World::step` has no host clocks (simulation stays clock-free); sample it this way.
 Timings vary by machine and are not asserted. The fixed camera and empty HUD

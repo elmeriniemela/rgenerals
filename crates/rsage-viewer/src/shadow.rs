@@ -380,6 +380,7 @@ pub struct Posed<'a> {
 
 /// `volume` with the meshes in `pose` (`W3DVolumetricShadow::Update` uses each mesh's
 /// current transform and skips hidden meshes); without one, the bind pose.
+#[cfg(test)]
 pub fn volume_posed(
     caster: &Caster,
     pose: Option<&Posed>,
@@ -388,8 +389,42 @@ pub fn volume_posed(
     floor_z: f32,
     out: &mut Vec<V3>,
 ) {
-    let apply =
-        |p: V3| [0, 1, 2].map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
+    let start = out.len();
+    volume_in_object(caster, pose, m, light, floor_z, out);
+    for p in &mut out[start..] {
+        *p = place(m, *p);
+    }
+}
+
+/// A point in object space at world transform `m`.
+pub fn place(m: &[[f32; 4]; 3], p: V3) -> V3 {
+    [0, 1, 2].map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3])
+}
+
+/// `updateMeshVolume`'s test whether a volume built at transform `built` still serves
+/// at `now`: no row turned past `cosAngleToCare` (0.2 degrees; the rows' unnormalized
+/// dot products, in the order the original tests them) and the object rose or sank
+/// no more than `SHADOW_EXTRUSION_BUFFER`. The sun never moves within a lighting.
+pub fn volume_holds(built: &[[f32; 4]; 3], now: &[[f32; 4]; 3]) -> bool {
+    let care = (0.2 * std::f32::consts::PI / 180.0).cos();
+    let turned = (0..3).any(|i| dot(row(built, i), row(now, i)).abs() < care);
+    !turned && (now[2][3] - built[2][3]).abs() <= EXTRUSION_BUFFER
+}
+fn row(m: &[[f32; 4]; 3], i: usize) -> V3 {
+    [m[i][0], m[i][1], m[i][2]]
+}
+
+/// `volume_posed` before the transform: `constructVolume`'s object-space volume,
+/// which `updateMeshVolume` keeps while the object neither turns nor rises.
+pub fn volume_in_object(
+    caster: &Caster,
+    pose: Option<&Posed>,
+    m: &[[f32; 4]; 3],
+    light: V3,
+    floor_z: f32,
+    out: &mut Vec<V3>,
+) {
+    let apply = |p: V3| place(m, p);
     // The inverse of the rigid transform: R^T (p - t).
     let t = [m[0][3], m[1][3], m[2][3]];
     let inv = |p: V3| {
@@ -414,9 +449,8 @@ pub fn volume_posed(
             Some((v, n)) => (v.as_slice(), n.as_slice()),
             None => (mesh.vertices.as_slice(), mesh.normals.as_slice()),
         };
-        let world: Vec<V3> = vertices.iter().map(|&p| apply(p)).collect();
-        let (mut lo, mut hi) = (world[0], world[0]);
-        for p in &world {
+        let (mut lo, mut hi) = (apply(vertices[0]), apply(vertices[0]));
+        for p in vertices.iter().map(|&p| apply(p)) {
             for k in 0..3 {
                 lo[k] = lo[k].min(p[k]);
                 hi[k] = hi[k].max(p[k]);
@@ -442,7 +476,6 @@ pub fn volume_posed(
             let (s, e) = (vertices[s as usize], vertices[e as usize]);
             let se = add(s, scale(sub(s, light_obj), longest));
             let ee = add(e, scale(sub(e, light_obj), longest));
-            let [s, se, e, ee] = [s, se, e, ee].map(apply);
             out.extend([s, se, e, e, se, ee]);
         }
     }
@@ -785,6 +818,21 @@ mod tests {
     /// animation (`mesh->Get_Transform()`), so the rotor's volume turns between frames
     /// while the chassis' stays put, and hiding the unbought rocket pods (its default
     /// HideSubObject) drops their volume.
+    /// Source-derived: `updateMeshVolume` keeps a volume across any translation, a
+    /// turn under 0.2 degrees and a rise up to `SHADOW_EXTRUSION_BUFFER`, and
+    /// rebuilds it past either.
+    #[test]
+    fn volumes_rebuild_only_past_the_turn_and_rise_limits() {
+        let at = |degrees: f32, [x, y, z]: V3| {
+            let (s, c) = degrees.to_radians().sin_cos();
+            [[c, -s, 0.0, x], [s, c, 0.0, y], [0.0, 0.0, 1.0, z]]
+        };
+        let built = at(30.0, [100.0, 50.0, 10.0]);
+        assert!(volume_holds(&built, &at(30.0, [400.0, -20.0, 10.0])));
+        assert!(volume_holds(&built, &at(30.1, [100.0, 50.0, 10.09])));
+        assert!(!volume_holds(&built, &at(30.3, [100.0, 50.0, 10.0])));
+        assert!(!volume_holds(&built, &at(30.0, [100.0, 50.0, 10.2])));
+    }
     #[test]
     fn stock_comanche_rotor_shadow_turns_with_the_animation() {
         let Some(install) = rsage_assets::install::local() else {

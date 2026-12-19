@@ -500,26 +500,40 @@ pub fn sample_controlled_into(
         let normals = &mut output.normals;
         positions.clear();
         normals.clear();
-        for i in 0..source.vertex_count {
-            let bone = source
-                .bones
-                .as_ref()
-                .map_or(sub.bone, |b| usize::from(b[i]));
-            let tm = *workspace
+        let bone_of = |bone: usize| {
+            workspace
                 .transforms
                 .get(bone)
-                .ok_or_else(|| Error("animation vertex bone out of range".into()))?;
-            let p = transform(tm, source.positions[i], false);
-            let n = transform(tm, source.normals[i], true);
-            if p.iter().chain(&n).any(|v| !v.is_finite()) {
-                return Err(Error("animation pose overflow".into()));
-            }
+                .copied()
+                .ok_or_else(|| Error("animation vertex bone out of range".into()))
+        };
+        // A rigid mesh follows its attachment bone alone.
+        let rigid = match &source.bones {
+            None => Some(bone_of(sub.bone)?),
+            Some(_) => None,
+        };
+        let count = source.vertex_count;
+        let source_positions = &source.positions[..count];
+        let source_normals = &source.normals[..count];
+        let mut finite = true;
+        for i in 0..count {
+            let tm = match (rigid, &source.bones) {
+                (Some(tm), _) => tm,
+                (None, Some(b)) => bone_of(usize::from(b[i]))?,
+                (None, None) => unreachable!(),
+            };
+            let p = transform(tm, source_positions[i], false);
+            let n = transform(tm, source_normals[i], true);
+            finite &= p.iter().chain(&n).all(|v| v.is_finite());
             for j in 0..3 {
                 bounds_min[j] = bounds_min[j].min(p[j]);
                 bounds_max[j] = bounds_max[j].max(p[j]);
             }
             positions.push(p);
             normals.push(n);
+        }
+        if !finite {
+            return Err(Error("animation pose overflow".into()));
         }
     }
     pose.requested_frame = frame;

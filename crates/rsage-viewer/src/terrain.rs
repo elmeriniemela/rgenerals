@@ -863,21 +863,27 @@ pub struct ModelAnim {
     )>,
     keys: Vec<Option<PoseKey>>,
 }
-/// An object's last shadow volume and what it was extruded from.
-type CachedVolume = (VolumeKey, Vec<[f32; 3]>);
+/// An object's last shadow volume in object space, what it was extruded from and the
+/// transform it was built at (`m_objectXformHistory`).
+struct CachedVolume {
+    key: VolumeKey,
+    built: [[f32; 4]; 3],
+    volume: Vec<[f32; 3]>,
+    /// The volume at the last transform it was drawn at, and that transform.
+    placed: ([[f32; 4]; 3], Vec<[f32; 3]>),
+}
 /// Static model slots by unit, and each unit's slots (`View::slot_names`).
 #[derive(Default)]
 struct SlotNames(
     std::collections::HashMap<String, usize>,
     std::collections::HashMap<String, Vec<usize>>,
 );
-/// Everything a cached shadow volume was extruded from: the caster, the sampled
-/// pose, the transform, the sun and the terrain under it.
+/// Everything besides the transform a cached shadow volume was extruded from: the
+/// caster, the sampled pose, the sun and the terrain under it.
 #[derive(Clone, Copy, PartialEq)]
 struct VolumeKey {
     caster: usize,
     pose: Option<PoseKey>,
-    transform: [[u32; 4]; 3],
     sun: [u32; 3],
     terrain: u32,
 }
@@ -1120,8 +1126,14 @@ pub struct View {
     /// Per unanimated slot drawing ghosts: its leading bind-pose copies, then the
     /// vertices (those copies, the frozen draws and the bind pose).
     frozen_vertices: std::collections::BTreeMap<usize, (usize, Vec<crate::model::Vertex>)>,
+    /// The ghost revision and whether ghosts drew when the frozen regions were last
+    /// written: while both hold, a region of the right length needs no comparison.
+    frozen_ghosts: Option<(u64, bool)>,
     /// Per static model, the epoch its pose vertices last changed in.
     pose_revisions: Vec<u64>,
+    /// Per animated static model, the epoch each actor's pose region last changed in;
+    /// empty after a change to the whole buffer (then all of it is compared).
+    pose_regions: Vec<Vec<u64>>,
     pose_epoch: u64,
     /// The instances `update_actor_poses` computed, without the placement ghost; the
     /// frame reuses them instead of computing them twice.
@@ -1189,7 +1201,9 @@ impl View {
             actor_poses: vec![],
             actor_vertices: vec![],
             frozen_vertices: Default::default(),
+            frozen_ghosts: None,
             pose_revisions: vec![],
+            pose_regions: vec![],
             pose_epoch: 0,
             posed: None,
             laps: Default::default(),
@@ -1567,7 +1581,13 @@ impl View {
     fn upload_frozen_poses(&mut self, player: &crate::playback::Playback) {
         let mut primary = vec![];
         let mut extras: std::collections::BTreeMap<usize, Vec<&FrozenDraw>> = Default::default();
-        if !self.reveal && player.local.is_some() {
+        let ghosts = (
+            self.ghosts.revision(),
+            !self.reveal && player.local.is_some(),
+        );
+        let same_ghosts = self.frozen_ghosts == Some(ghosts);
+        self.frozen_ghosts = Some(ghosts);
+        if ghosts.1 {
             for draw in self.ghosts.snapshots().flat_map(|s| &s.draws) {
                 match draw.slot {
                     None => primary.push(draw),
@@ -1607,9 +1627,16 @@ impl View {
         for (slot, draws) in extras {
             let m = &mut self.static_models[slot];
             let bind = &m.plan.vertices;
+            let length = |start: usize| {
+                start + draws.iter().map(|d| d.vertices.len()).sum::<usize>() + bind.len()
+            };
             let changed = if let Some(anim) = &mut m.anim {
                 let start = anim.keys.len() * bind.len();
-                let changed = !frozen_tail_matches(&anim.vertices, start, &draws, bind);
+                let changed = if same_ghosts {
+                    anim.vertices.len() != length(start)
+                } else {
+                    !frozen_tail_matches(&anim.vertices, start, &draws, bind)
+                };
                 if changed {
                     anim.vertices.truncate(start);
                     for draw in draws {
@@ -1622,7 +1649,11 @@ impl View {
                 let head = counts[slot] - draws.len();
                 let (copies, vertices) = self.frozen_vertices.entry(slot).or_default();
                 let changed = *copies != head
-                    || !frozen_tail_matches(vertices, head * bind.len(), &draws, bind);
+                    || if same_ghosts {
+                        vertices.len() != length(head * bind.len())
+                    } else {
+                        !frozen_tail_matches(vertices, head * bind.len(), &draws, bind)
+                    };
                 if changed {
                     *copies = head;
                     vertices.clear();
@@ -1638,6 +1669,7 @@ impl View {
             };
             if changed {
                 self.pose_revisions[slot] = self.pose_epoch;
+                self.pose_regions[slot].clear();
             }
         }
     }
@@ -1763,6 +1795,7 @@ impl View {
             crate::model::unpose(&mut anim.vertices[..live]);
             anim.keys.fill(None);
             self.pose_revisions[slot] = self.pose_epoch;
+            self.pose_regions[slot].clear();
         }
     }
     /// `ScriptActions::doBorderSwitch` after `TerrainLogic::setActiveBoundary`:
@@ -1812,6 +1845,8 @@ impl View {
         self.pose_epoch += 1;
         self.pose_revisions
             .resize(self.static_models.len(), self.pose_epoch);
+        self.pose_regions
+            .resize_with(self.static_models.len(), Vec::new);
         self.update_fog(player);
         self.follow_border(player);
         self.laps.lap("fog");
@@ -1916,6 +1951,7 @@ impl View {
                 anim.samples.resize_with(count, Default::default);
                 anim.keys = vec![None; count];
                 self.pose_revisions[slot] = self.pose_epoch;
+                self.pose_regions[slot].clear();
             }
             let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
@@ -1963,6 +1999,9 @@ impl View {
                     track.scroll_treads(binding.treads(&state.model), region, &m.plan.vertices);
                 }
                 self.pose_revisions[slot] = self.pose_epoch;
+                let regions = &mut self.pose_regions[slot];
+                regions.resize(anim.vertices.len().div_ceil(vertices), self.pose_epoch);
+                regions[index] = self.pose_epoch;
                 crate::model::apply_visibility(
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
                     &effect_visibility(&m.model, binding, track),
@@ -2203,6 +2242,15 @@ impl View {
             extra_revisions: (0..self.static_models.len())
                 .map(|i| self.pose_revisions.get(i).copied())
                 .collect(),
+            extra_regions: (self.static_models.iter().enumerate())
+                .map(|(i, m)| {
+                    let regions = self.pose_regions.get(i).map_or(&[][..], Vec::as_slice);
+                    match self.frozen_vertices.contains_key(&i) {
+                        true => (&[][..], 0),
+                        false => (regions, m.plan.vertices.len()),
+                    }
+                })
+                .collect(),
             terrain: self.terrain_identity.map(|_| TerrainFrame {
                 revision: self.terrain_revision,
                 vertices: self.plan.vertices.as_slice(),
@@ -2437,11 +2485,6 @@ impl View {
     /// extrusion floor (airborne: the terrain's lowest point; immobile:
     /// `updateOptimalExtrusionPadding`; others SHADOW_EXTRUSION_BUFFER), and the
     /// silhouette volumes.
-    /// Drops the reused shadow volumes, so the next frame extrudes every one afresh.
-    #[cfg(test)]
-    pub fn forget_shadows(&self) {
-        self.shadow_cache.borrow_mut().clear();
-    }
     pub(crate) fn shadow_volumes(&self, player: &crate::playback::Playback) -> Vec<[f32; 3]> {
         let core = player.world.core();
         let Some((_, objects)) = self
@@ -2492,16 +2535,24 @@ impl View {
             let key = VolumeKey {
                 caster: std::ptr::from_ref(geometry) as usize,
                 pose: posed.as_ref().map(|p| p.2),
-                transform: m.map(|row| row.map(f32::to_bits)),
                 sun: sun.map(f32::to_bits),
                 terrain: self.terrain_revision,
             };
             seen.insert(o.actor.id);
-            if let Some((_, volume)) = cache.get(&o.actor.id).filter(|(k, _)| *k == key) {
-                if out.len() + volume.len() > VOLUME_VERTICES {
+            // updateMeshVolume keeps the volume while the object neither turns nor
+            // rises, drawing it at the current transform.
+            if let Some(cached) = cache
+                .get_mut(&o.actor.id)
+                .filter(|c| c.key == key && crate::shadow::volume_holds(&c.built, &m))
+            {
+                if out.len() + cached.volume.len() > VOLUME_VERTICES {
                     break;
                 }
-                out.extend_from_slice(volume);
+                if cached.placed.0 != m {
+                    let placed = cached.volume.iter().map(|p| crate::shadow::place(&m, *p));
+                    cached.placed = (m, placed.collect());
+                }
+                out.extend_from_slice(&cached.placed.1);
                 continue;
             }
             let ground = height(o.position[0], o.position[1]);
@@ -2525,12 +2576,26 @@ impl View {
             let light = crate::shadow::caster_light(sun, scale);
             let floor = crate::shadow::floor_z(o.position, ground, min_height, padding);
             let start = out.len();
-            crate::shadow::volume_posed(geometry, pose, &m, light, floor, &mut out);
+            crate::shadow::volume_in_object(geometry, pose, &m, light, floor, &mut out);
             if out.len() > VOLUME_VERTICES {
                 out.truncate(start);
                 break;
             }
-            cache.insert(o.actor.id, (key, out[start..].to_vec()));
+            let volume = out[start..].to_vec();
+            for p in &mut out[start..] {
+                *p = crate::shadow::place(&m, *p);
+            }
+            let placed = (m, out[start..].to_vec());
+            let built = m;
+            cache.insert(
+                o.actor.id,
+                CachedVolume {
+                    key,
+                    built,
+                    volume,
+                    placed,
+                },
+            );
         }
         cache.retain(|id, _| seen.contains(id));
         out.iter().map(|p| [p[0], p[2], p[1]]).collect()
@@ -2780,8 +2845,12 @@ impl View {
             .particles
             .as_ref()
             .map_or(&[][..], |p| p.lights.list.as_slice());
+        let scrolls = |plan: &crate::model::Plan| plan.batches.iter().any(|b| b.mapper.kind == 4);
         let fill = |instances: &mut [Instance], plan: &crate::model::Plan| {
-            for instance in instances {
+            let scrolls = scrolls(plan);
+            // A parked instance (an inactive variant's or hidden actor's placeholder)
+            // is never drawn, so it is not lit.
+            for instance in instances.iter_mut().filter(|i| i.position[1] != PARKED) {
                 let center = std::array::from_fn(|i| {
                     instance.position[i]
                         + (0..3)
@@ -2816,7 +2885,7 @@ impl View {
                     .iter()
                     .position(|c| *c == instance.house)
                     .map_or(0.0, |i| (i + 1) as f32);
-                if instance.params[3] >= 0.0 && plan.batches.iter().any(|b| b.mapper.kind == 4) {
+                if instance.params[3] >= 0.0 && scrolls {
                     instance.params[3] = player.world.tick() as f32 * 0.033;
                 }
             }
@@ -3413,6 +3482,8 @@ pub struct ModelFrame<'a> {
     pub extra_vertices: Vec<Option<&'a [crate::model::Vertex]>>,
     /// Each static model's pose revision (`None`: unknown, compare the vertices).
     pub extra_revisions: Vec<Option<u64>>,
+    /// Each static model's region revisions and region length (`Uploads::pose`).
+    pub extra_regions: Vec<(&'a [u64], usize)>,
     pub extra: &'a [Vec<Instance>],
     terrain: Option<TerrainFrame<'a>>,
     pub instances: &'a [Instance],
@@ -3549,6 +3620,8 @@ pub struct Gpu {
     depth: wgpu::TextureView,
     texture_bind: wgpu::BindGroup,
     empty_bind: wgpu::BindGroup,
+    /// The models' instance and pose writes; `recall` after each submit.
+    pub belt: wgpu::util::StagingBelt,
 }
 impl Gpu {
     pub fn new(
@@ -4634,6 +4707,7 @@ impl Gpu {
             )
         });
         Self {
+            belt: wgpu::util::StagingBelt::new(device.clone(), 1 << 20),
             particles: crate::particles::Gpu::new(
                 device,
                 queue,
@@ -4823,6 +4897,7 @@ impl Gpu {
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             extra_revisions,
+            extra_regions,
             fog,
             instances,
             extra,
@@ -4943,23 +5018,28 @@ impl Gpu {
         }
         self.water
             .update(queue, (water_frame, soft_water), heights, flips, water);
+        let writer = &mut crate::model::Writer {
+            belt: &mut self.belt,
+            encoder,
+        };
         for (m, instances) in self.props.iter_mut().zip(&props) {
-            m.update_instances(queue, instances);
+            m.update_instances(writer, instances);
         }
         if let Some(m) = self.sky_box.as_mut() {
-            m.update_instances(queue, &sky_box);
+            m.update_instances(writer, &sky_box);
         }
         for (m, instances) in self.static_models.iter_mut().zip(extra) {
-            m.update_instances(queue, instances);
+            m.update_instances(writer, instances);
         }
-        for ((m, vertices), revision) in self
+        for (((m, vertices), revision), regions) in self
             .static_models
             .iter_mut()
             .zip(&extra_vertices)
             .zip(extra_revisions)
+            .zip(extra_regions)
         {
             if let Some(vertices) = vertices {
-                m.update_pose(device, queue, vertices, revision);
+                m.update_pose(device, writer, vertices, revision, regions);
             }
         }
         queue.write_buffer(
@@ -4968,11 +5048,12 @@ impl Gpu {
             bytemuck::cast_slice(&camera.uniform(&self.lights)),
         );
         if let Some(model) = &mut self.model {
-            model.update_instances(queue, instances);
+            model.update_instances(writer, instances);
             if let Some(vertices) = animation_vertices {
-                model.update_pose(device, queue, vertices, None);
+                model.update_pose(device, writer, vertices, None, (&[], 0));
             }
         }
+        self.belt.finish();
         self.particles.upload(device, queue, particle_vertices);
         let occluded = occluded_colors(instances.iter().chain(extra.iter().flatten()));
         let colors: Vec<[f32; 4]> = occluded.iter().map(|(_, c)| *c).collect();

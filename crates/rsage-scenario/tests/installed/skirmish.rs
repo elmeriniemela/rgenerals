@@ -1399,3 +1399,50 @@ fn an_ai_suite_repeats_over_seeds_and_seat_swaps() {
         assert!(game.scores.iter().all(|&s| s > 0), "{game:?}");
     }
 }
+
+/// Local integration step cost: two hard stock AIs (America and China) build up and
+/// fight for ten minutes. The host times each `World::step` (outside the world) and
+/// prints, every game minute, the objects, the average and slowest step and the most
+/// pathfind cells one frame searched (`m_cumulativeCellsAllocated`). Timing varies by
+/// machine and is printed, not asserted; sample this test to find where the
+/// simulation spends its time (docs/VIEWER.md#frame-cost).
+#[test]
+fn hard_ais_step_cost() {
+    let Some(vfs) = vfs() else { return };
+    const TICKS: u32 = 18000;
+    let scenario = json!({
+        "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": TICKS,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true, "objects": [], "messages": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "ai": true, "difficulty": "hard"},
+            {"player": 2, "template": "FactionChina", "start": 2, "ai": true, "difficulty": "hard"}]},
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let (mut total, mut worst, mut cells) = (std::time::Duration::ZERO, (0.0, 0), 0);
+    let all = std::time::Instant::now();
+    for tick in 1..=TICKS {
+        let start = std::time::Instant::now();
+        world.step(|_| {});
+        let spent = start.elapsed();
+        total += spent;
+        let ms = spent.as_secs_f64() * 1e3;
+        if ms > worst.0 {
+            worst = (ms, tick);
+        }
+        let core = world.core();
+        cells = cells.max(core.pathfinder().map_or(0, |p| p.cumulative_cells()));
+        if tick % 1800 == 0 {
+            eprintln!(
+                "T{tick} objects {} | avg step {:.2} ms, worst T{} {:.1} ms, most pathfind cells {cells}",
+                core.objects().count(),
+                total.as_secs_f64() * 1e3 / 1800.0,
+                worst.1,
+                worst.0,
+            );
+            (total, worst, cells) = (std::time::Duration::ZERO, (0.0, 0), 0);
+        }
+    }
+    eprintln!("{TICKS} ticks in {:.1} s", all.elapsed().as_secs_f64());
+    assert_eq!(world.tick(), TICKS);
+}

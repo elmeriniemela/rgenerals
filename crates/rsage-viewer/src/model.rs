@@ -549,6 +549,22 @@ pub struct Gpu {
     /// Each translucent (0) and heat vision (1) copy: its object's instance, the copy's.
     copies: Vec<(usize, u32, u32)>,
 }
+/// A frame's buffer writes, sub-allocated from one reused staging belt and copied by
+/// the frame's encoder (a `Queue::write_buffer` creates a staging buffer per call).
+pub struct Writer<'a> {
+    pub belt: &'a mut wgpu::util::StagingBelt,
+    pub encoder: &'a mut wgpu::CommandEncoder,
+}
+impl Writer<'_> {
+    pub fn write(&mut self, target: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
+        let Some(size) = wgpu::BufferSize::new(data.len() as u64) else {
+            return;
+        };
+        self.belt
+            .write_buffer(self.encoder, target, offset, size)
+            .copy_from_slice(data);
+    }
+}
 /// What one model's vertex and instance buffers hold: decides the writes a frame
 /// needs without a GPU (the renderer and headless frame budgets share it).
 #[derive(Default)]
@@ -571,19 +587,39 @@ impl Uploads {
     }
     /// The vertex ranges of this pose to write: the `POSE_BLOCK`-vertex blocks that
     /// differ from the last write (an idling building moves only a few parts), none
-    /// when `revision` equals the last written one.
+    /// when `revision` equals the last written one. `regions` gives each
+    /// `region`-vertex region's revision: only those newer than the last written
+    /// revision are compared (none given: all are).
     pub fn pose(
         &mut self,
         vertices: &[Vertex],
         revision: Option<u64>,
+        (regions, region): (&[u64], usize),
     ) -> Vec<std::ops::Range<usize>> {
         if revision.is_some() && revision == self.revision {
             return vec![];
         }
+        let since = self.revision;
         self.revision = revision;
         self.vertices.truncate(vertices.len());
         let kept = self.vertices.len();
-        let ranges = changed_regions(&self.vertices, vertices, POSE_BLOCK);
+        let ranges = match since {
+            Some(since) if region > 0 && regions.len() * region >= vertices.len() => {
+                let mut ranges: Vec<std::ops::Range<usize>> = vec![];
+                for (i, _) in regions.iter().enumerate().filter(|(_, r)| **r > since) {
+                    let within = i * region..((i + 1) * region).min(vertices.len());
+                    for r in changed_regions_within(&self.vertices, vertices, POSE_BLOCK, within) {
+                        // A block straddling two regions comes from both.
+                        match ranges.last_mut() {
+                            Some(last) if last.end >= r.start => last.end = last.end.max(r.end),
+                            _ => ranges.push(r),
+                        }
+                    }
+                }
+                ranges
+            }
+            _ => changed_regions(&self.vertices, vertices, POSE_BLOCK),
+        };
         for range in &ranges {
             let end = range.end.min(kept);
             if range.start < end {
@@ -592,6 +628,11 @@ impl Uploads {
         }
         self.vertices.extend_from_slice(&vertices[kept..]);
         ranges
+    }
+    /// The vertices last written.
+    #[cfg(test)]
+    pub fn written(&self) -> &[Vertex] {
+        &self.vertices
     }
     /// Whether `instances` differ from the last written ones (then recorded).
     pub fn instances(&mut self, instances: &[crate::terrain::Instance]) -> bool {
@@ -983,14 +1024,14 @@ impl Gpu {
     /// Writes the instances unless they equal the last written ones.
     pub fn update_instances(
         &mut self,
-        queue: &wgpu::Queue,
+        writer: &mut Writer<'_>,
         instances: &[crate::terrain::Instance],
     ) {
         let (all, copies) = stealth_copies(instances);
         self.copies = copies;
         assert!(all.len() <= 4096, "scenario instance limit");
         if self.uploads.instances(&all) {
-            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
+            writer.write(&self.instances, 0, bytemuck::cast_slice(&all));
         }
     }
     /// Writes the pose regions (one model's vertices each) that differ from the last
@@ -999,11 +1040,12 @@ impl Gpu {
     pub fn update_pose(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        writer: &mut Writer<'_>,
         vertices: &[Vertex],
         revision: Option<u64>,
+        regions: (&[u64], usize),
     ) {
-        let ranges = self.uploads.pose(vertices, revision);
+        let ranges = self.uploads.pose(vertices, revision, regions);
         if vertices.len() > self.vertex_capacity {
             self.vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("independent actor pose regions"),
@@ -1016,7 +1058,7 @@ impl Gpu {
         for range in ranges {
             let offset = (range.start * size_of::<Vertex>()) as wgpu::BufferAddress;
             let new = &vertices[range];
-            queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(new));
+            writer.write(&self.vertices, offset, bytemuck::cast_slice(new));
         }
     }
     /// Animation can reach past the bind pose's sphere; cull with twice its radius.
@@ -1128,9 +1170,20 @@ impl Gpu {
 /// Vertex ranges of `region`-sized blocks where `new` differs from `old` (or extends
 /// past it), adjacent blocks merged.
 fn changed_regions(old: &[Vertex], new: &[Vertex], region: usize) -> Vec<std::ops::Range<usize>> {
+    changed_regions_within(old, new, region, 0..new.len())
+}
+/// `changed_regions` of the blocks overlapping `within` (blocks stay aligned to
+/// `region`, so the writes match comparing everything).
+fn changed_regions_within(
+    old: &[Vertex],
+    new: &[Vertex],
+    region: usize,
+    within: std::ops::Range<usize>,
+) -> Vec<std::ops::Range<usize>> {
     let region = region.max(1);
     let mut ranges: Vec<std::ops::Range<usize>> = vec![];
-    for start in (0..new.len()).step_by(region) {
+    let first = within.start - within.start % region;
+    for start in (first..within.end).step_by(region) {
         let end = (start + region).min(new.len());
         let same = old.get(start..end).is_some_and(|o| {
             bytemuck::cast_slice::<_, u8>(o) == bytemuck::cast_slice::<_, u8>(&new[start..end])

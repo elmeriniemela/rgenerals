@@ -1069,6 +1069,9 @@ impl Renderer {
             });
         self.laps.lap("encode");
         self.queue.submit([encoder.finish()]);
+        if let Some(terrain) = &mut self.terrain {
+            terrain.belt.recall();
+        }
         if let Some((buffer, width, height, row)) = capture {
             buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());

@@ -44,12 +44,13 @@ impl World {
     /// A pulse object's draw state, once it has updated.
     pub fn emp_pulse(&self, id: u32) -> Option<Pulse<'_>> {
         let o = self.object(id)?;
+        let start = o.emp_start?;
         let data = o.modules.iter().find_map(|m| match m {
             ModuleData::Emp { data, .. } => Some(data),
             _ => None,
         })?;
         Some(Pulse {
-            start: o.emp_start?,
+            start,
             target_scale: o.emp_target_scale,
             data,
         })

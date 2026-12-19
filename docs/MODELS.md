@@ -381,15 +381,17 @@ culls render objects outside the view frustum, an independently posed instance w
 bind-pose bounding sphere, doubled for animation, misses the frustum gets no draw
 call either (synthetic `terrain::tests::frustum_culling_keeps_spheres_reaching_the_view`);
 shared-instance draws and shadow volumes are not culled. Pose upload skips models whose
-pose revision is unchanged and otherwise writes only the 128-vertex blocks that
-changed; instance buffers are written only when they change, and the frame reuses the
-instances computed while posing (synthetic
+pose revision is unchanged and otherwise compares only the actor regions posed since
+the last upload, writing the 128-vertex blocks that changed through one reused staging
+belt; instance buffers are written only when they change, parked placeholder instances
+are not lit, and the frame reuses the instances computed while posing (synthetic
 `model::tests::pose_uploads_skip_unchanged_regions`; local integration
 `installed_team_preparation::pose_revisions_change_whenever_pose_vertices_do`, which
-also resamples every drawn region from scratch and requires the same pose). Particle
-effect bones and shadow volumes reuse the last sample while its inputs repeat
-(local integration
-`installed_team_preparation::reused_bone_samples_and_shadow_volumes_match_fresh_ones`).
+also resamples every drawn region from scratch, requires the same pose and keeps the
+uploaded copy equal to the vertices). Fogged ghosts' frozen regions are compared
+again only when a ghost snapshot is taken or dropped. Particle effect bones reuse the
+last sample while its inputs repeat (local integration
+`installed_team_preparation::reused_bone_samples_match_fresh_ones`).
 
 Source-derived synthetic tests cover binary keys, quaternion interpolation,
 16-frame packet boundaries, signed deltas, per-component packets, raw defaults,
@@ -734,7 +736,13 @@ object drawn by a primary or static sampled model casts from its pose, as
 condition model's meshes follow its clip and turret, and hidden sub-objects and
 meshes cast nothing. `stock_comanche_rotor_shadow_turns_with_the_animation` and
 `comanche_shadow_follows_its_rotor_animation` check the turning rotor and the
-hidden rocket pods. GPU output is unverified headlessly.
+hidden rocket pods. As `updateMeshVolume` keeps `m_objectXformHistory`, an object's
+volume is extruded again only when its pose, the sun or the terrain changes, it turns
+past `cosAngleToCare` (0.2 degrees) or it rises or sinks more than
+`SHADOW_EXTRUSION_BUFFER`; otherwise the kept object-space volume is drawn at the
+current transform (synthetic `volumes_rebuild_only_past_the_turn_and_rise_limits`).
+The history is per object rather than per mesh, so a pose change rebuilds all of an
+object's meshes. GPU output is unverified headlessly.
 
 Behind-building markers follow `W3DScene::flushOccludedObjectsIntoStencil` with
 GameData UseBehindBuildingMarker: SCORE, SCORE_CREATE, SCORE_DESTROY and
