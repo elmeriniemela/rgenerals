@@ -219,6 +219,24 @@ pub struct FrozenDraw {
     pub instance: Instance,
     pub vertices: Vec<crate::model::Vertex>,
 }
+/// Whether `vertices` from `start` on are exactly the frozen draws, then `bind`.
+fn frozen_tail_matches(
+    vertices: &[crate::model::Vertex],
+    start: usize,
+    draws: &[&FrozenDraw],
+    bind: &[crate::model::Vertex],
+) -> bool {
+    let parts = || draws.iter().map(|d| d.vertices.as_slice()).chain([bind]);
+    if vertices.len() != start + parts().map(<[_]>::len).sum::<usize>() {
+        return false;
+    }
+    let mut at = start;
+    parts().all(|part| {
+        let held = &vertices[at..at + part.len()];
+        at += part.len();
+        bytemuck::cast_slice::<_, u8>(held) == bytemuck::cast_slice::<_, u8>(part)
+    })
+}
 /// Convert both basis axes: B * game_rotation * B (B swaps game Y and Z).
 fn view_rotation(m: rsage_sim::matrix::Matrix) -> [[f32; 3]; 3] {
     let m = m.0;
@@ -1099,7 +1117,9 @@ pub struct View {
     pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
-    frozen_vertices: std::collections::BTreeMap<usize, Vec<crate::model::Vertex>>,
+    /// Per unanimated slot drawing ghosts: its leading bind-pose copies, then the
+    /// vertices (those copies, the frozen draws and the bind pose).
+    frozen_vertices: std::collections::BTreeMap<usize, (usize, Vec<crate::model::Vertex>)>,
     /// Per static model, the epoch its pose vertices last changed in.
     pose_revisions: Vec<u64>,
     pose_epoch: u64,
@@ -1558,6 +1578,14 @@ impl View {
         for &slot in self.frozen_vertices.keys() {
             extras.entry(slot).or_default();
         }
+        // Animated slots whose tail still holds last frame's frozen regions.
+        for (slot, m) in self.static_models.iter().enumerate() {
+            if let Some(anim) = &m.anim
+                && anim.vertices.len() != (anim.keys.len() + 1) * m.plan.vertices.len()
+            {
+                extras.entry(slot).or_default();
+            }
+        }
         // frame_instances places the ghost and lights these once per frame.
         let (instances, extra_instances) = self.unplaced_instances(player, &mut vec![]);
         let counts: Vec<usize> = extra_instances.iter().map(Vec::len).collect();
@@ -1574,25 +1602,42 @@ impl View {
         for draw in primary {
             self.actor_vertices.extend_from_slice(&draw.vertices);
         }
+        // A slot's pose revision changes only when its frozen tail does, so an
+        // unchanged ghost is neither rebuilt nor compared again for upload.
         for (slot, draws) in extras {
-            self.pose_revisions[slot] = self.pose_epoch;
             let m = &mut self.static_models[slot];
-            if let Some(anim) = &mut m.anim {
-                anim.vertices
-                    .truncate(anim.keys.len() * m.plan.vertices.len());
-                for draw in draws {
-                    anim.vertices.extend_from_slice(&draw.vertices);
+            let bind = &m.plan.vertices;
+            let changed = if let Some(anim) = &mut m.anim {
+                let start = anim.keys.len() * bind.len();
+                let changed = !frozen_tail_matches(&anim.vertices, start, &draws, bind);
+                if changed {
+                    anim.vertices.truncate(start);
+                    for draw in draws {
+                        anim.vertices.extend_from_slice(&draw.vertices);
+                    }
+                    anim.vertices.extend_from_slice(bind);
                 }
-                anim.vertices.extend_from_slice(&m.plan.vertices);
+                changed
             } else {
-                let mut vertices: Vec<_> = (0..counts[slot] - draws.len())
-                    .flat_map(|_| m.plan.vertices.iter().copied())
-                    .collect();
-                for draw in draws {
-                    vertices.extend_from_slice(&draw.vertices);
+                let head = counts[slot] - draws.len();
+                let (copies, vertices) = self.frozen_vertices.entry(slot).or_default();
+                let changed = *copies != head
+                    || !frozen_tail_matches(vertices, head * bind.len(), &draws, bind);
+                if changed {
+                    *copies = head;
+                    vertices.clear();
+                    for _ in 0..head {
+                        vertices.extend_from_slice(bind);
+                    }
+                    for draw in draws {
+                        vertices.extend_from_slice(&draw.vertices);
+                    }
+                    vertices.extend_from_slice(bind);
                 }
-                vertices.extend_from_slice(&m.plan.vertices);
-                self.frozen_vertices.insert(slot, vertices);
+                changed
+            };
+            if changed {
+                self.pose_revisions[slot] = self.pose_epoch;
             }
         }
     }
@@ -1770,9 +1815,6 @@ impl View {
         self.update_fog(player);
         self.follow_border(player);
         self.laps.lap("fog");
-        for vertices in self.frozen_vertices.values_mut() {
-            vertices.clear();
-        }
         let core = player.world.core();
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
@@ -1864,20 +1906,15 @@ impl View {
             };
             let count = binding.tracks.len();
             let vertices = m.plan.vertices.len();
-            // One region per bound actor plus a last bind-pose region for the
-            // placement ghost, which follows the actors' instances. Without frozen
-            // regions appended last frame, that region still holds the bind pose.
-            let settled = anim.vertices.len() == (count + 1) * vertices;
-            anim.vertices.truncate((count + 1) * vertices);
-            if anim.keys.len() != count || anim.vertices.len() != (count + 1) * vertices {
+            // One region per bound actor, then the fogged ghosts' frozen regions
+            // and a last bind-pose region for the placement ghost, which follow the
+            // actors' instances (`upload_frozen_poses` keeps that tail).
+            if anim.keys.len() != count || anim.vertices.len() < (count + 1) * vertices {
                 anim.vertices = (0..=count)
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 anim.samples.resize_with(count, Default::default);
                 anim.keys = vec![None; count];
-                self.pose_revisions[slot] = self.pose_epoch;
-            } else if !settled {
-                anim.vertices[count * vertices..].copy_from_slice(&m.plan.vertices);
                 self.pose_revisions[slot] = self.pose_epoch;
             }
             let core = player.world.core();
@@ -2152,12 +2189,15 @@ impl View {
                 .iter()
                 .enumerate()
                 .map(|(i, m)| {
-                    self.frozen_vertices.get(&i).map(Vec::as_slice).or_else(|| {
-                        m.anim
-                            .as_ref()
-                            .filter(|a| !a.vertices.is_empty())
-                            .map(|a| a.vertices.as_slice())
-                    })
+                    self.frozen_vertices
+                        .get(&i)
+                        .map(|(_, v)| v.as_slice())
+                        .or_else(|| {
+                            m.anim
+                                .as_ref()
+                                .filter(|a| !a.vertices.is_empty())
+                                .map(|a| a.vertices.as_slice())
+                        })
                 })
                 .collect(),
             extra_revisions: (0..self.static_models.len())

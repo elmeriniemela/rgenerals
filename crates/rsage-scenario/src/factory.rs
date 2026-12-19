@@ -2407,7 +2407,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ];
                 ModuleData::Transport {
                     tag,
-                    data: rsage_sim::objects::TransportData {
+                    data: std::sync::Arc::new(rsage_sim::objects::TransportData {
                         tunnel: (m.module.name == "TunnelContain")
                             .then(|| real(fields, "TimeForFullHeal", 1.0)),
                         // parseDurationUnsignedInt; zero heals at once.
@@ -2540,7 +2540,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             .map(|e| e.token.clone())
                             .filter(|t| !PORTED.contains(&t.as_str()))
                             .collect(),
-                    },
+                    }),
                 }
             }
             "AutoHealBehavior" => {
@@ -2867,7 +2867,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         blade_offset: None,
                         final_rubble: name("FinalRubbleObject"),
                     });
-                    data
+                    std::sync::Arc::new(data)
                 },
             },
             "JetSlowDeathBehavior" => ModuleData::SlowDeath {
@@ -2907,12 +2907,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         pitch_rate: real(fields, "PitchRate", 0.0),
                         fall_how_fast: real(fields, "FallHowFast", 0.0),
                     }));
-                    data
+                    std::sync::Arc::new(data)
                 },
             },
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
-                data: slow_death(fields)?,
+                data: std::sync::Arc::new(slow_death(fields)?),
             },
             "BattleBusSlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
@@ -2930,7 +2930,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         passenger_damage: real(fields, "PercentDamageToPassengers", 0.0),
                         empty_delay: uint(fields, "EmptyHulkDestructionDelay", 0),
                     }));
-                    data
+                    std::sync::Arc::new(data)
                 },
             },
             "NeutronMissileSlowDeathBehavior" => ModuleData::SlowDeath {
@@ -2954,7 +2954,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         })
                         .collect();
                     data.neutron_scorch = real(fields, "ScorchMarkSize", 0.0);
-                    data
+                    std::sync::Arc::new(data)
                 },
             },
             "HijackerUpdate" => ModuleData::Hijacker {

@@ -260,7 +260,7 @@ pub enum ModuleData {
     },
     SlowDeath {
         tag: String,
-        data: death::SlowDeath,
+        data: Arc<death::SlowDeath>,
     },
     DestroyDie {
         tag: String,
@@ -664,7 +664,8 @@ pub enum ModuleData {
     /// TransportContain: riders enter, regenerate and leave by exit paths.
     Transport {
         tag: String,
-        data: contain::TransportData,
+        /// Shared: the contain code reads it while it changes the world.
+        data: Arc<contain::TransportData>,
     },
     /// ParachuteContain: canopy descent and the rider's release on death.
     Parachute {

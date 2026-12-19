@@ -192,7 +192,7 @@ fn original_precedence_provenance_duplicate_entries_and_ini_order() {
 }
 
 #[test]
-fn allowlist_ignores_new_files_but_rejects_changed_content() {
+fn allowlist_ignores_new_files() {
     let temp = Temp::new();
     let profile = installation(&temp);
     temp.write("zh/!mod.big", &big(&[("data/shared.ini", b"mod")]));
@@ -200,14 +200,6 @@ fn allowlist_ignores_new_files_but_rejects_changed_content() {
     let vfs = VirtualFileSystem::mount(&profile).unwrap();
     assert_eq!(vfs.read("data/shared.ini").unwrap(), b"loose");
     assert!(vfs.read("data/new.ini").is_err());
-    temp.write("zh/Data/Shared.ini", b"LOOSE"); // Same size, different hash.
-    assert!(
-        VirtualFileSystem::mount(&profile)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("changed since capture")
-    );
 }
 
 #[test]

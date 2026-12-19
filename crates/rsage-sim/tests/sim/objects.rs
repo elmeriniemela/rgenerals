@@ -663,10 +663,10 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
     templates[0].modules.push(spec(
         ModuleData::SlowDeath {
             tag: "death".into(),
-            data: death::SlowDeath {
+            data: std::sync::Arc::new(death::SlowDeath {
                 sink_delay: 1000,
                 ..death_data(1000)
-            },
+            }),
         },
         MODULEINTERFACE_UPDATE,
         Phase::Normal,
@@ -1413,7 +1413,7 @@ fn normal_death_sinks_then_removes_all_modules_and_selection_at_original_frame()
     t[0].modules.push(spec(
         ModuleData::SlowDeath {
             tag: "death".into(),
-            data: death_data(12),
+            data: std::sync::Arc::new(death_data(12)),
         },
         MODULEINTERFACE_UPDATE,
         Phase::Normal,
@@ -1521,7 +1521,7 @@ fn destroy_die_and_slow_death_filters_observe_original_callback_order() {
         let slow = spec(
             ModuleData::SlowDeath {
                 tag: "slow".into(),
-                data,
+                data: std::sync::Arc::new(data),
             },
             MODULEINTERFACE_UPDATE,
             Phase::Normal,

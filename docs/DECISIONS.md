@@ -3,8 +3,9 @@
 - **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** The published original
   source guides implementation; the target is gameplay that plays the same (D32).
 
-- **D2 — Explicit content allowlists.** Profiles pin captured files by SHA-256 and
-  expose lookup provenance. User-supplied clean data is recorded as such, without
+- **D2 — Explicit content allowlists.** Profiles list captured files with their
+  SHA-256 (the content fingerprint) and expose lookup provenance; mounting does not
+  re-hash them, so changed content is the user's to recapture. User-supplied clean data is recorded as such, without
   automatically certifying version or authenticity. Content writes target locations
   outside the installations and replace an earlier output there.
 

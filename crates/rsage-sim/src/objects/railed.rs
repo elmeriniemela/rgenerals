@@ -414,7 +414,7 @@ mod tests {
         };
         let mut modules = vec![spec(ModuleData::Transport {
             tag: "contain".into(),
-            data: transport,
+            data: std::sync::Arc::new(transport),
         })];
         if ferry_ai {
             modules.push(spec(ModuleData::AiUpdate {

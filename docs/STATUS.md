@@ -15,7 +15,7 @@ Status is **Subset** (part of the original ported; the doc lists the boundaries)
 | Capabilities | Status | Evidence | Doc |
 |---|---|---|---|
 | CLI inspection and JSON reports | Done | S, L | [CLI](CLI.md) |
-| Profiles, SHA-256 change detection, BIG indexing, VFS precedence (done); INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions; all stock INI definitions via generated original tables | Subset | S, D, L | [DEFINITIONS](DEFINITIONS.md) |
+| Profiles, BIG indexing, VFS precedence (done); INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions; all stock INI definitions via generated original tables | Subset | S, D, L | [DEFINITIONS](DEFINITIONS.md) |
 | Object factory for all 2,115 templates (unported modules are reporting stubs); frame loop, GameMessages, selections, outer AI; sleepy-update heap; infantry, vehicle and structure deaths, OCLs and debris; skirmish start from PlayerTemplates | Subset | S, D, L | [OBJECTS](OBJECTS.md) |
 | Positions, partition cells and range queries; fog of war and shroud | Subset | D, L | [PARTITION](PARTITION.md) |
 | Weapons, armor, damage, range predicates; attack states, turning to aim, idle acquisition, stealth; `findClosestEnemy` and attack priorities; attack-move, guard, trigger-area guards; ground-position attacks and force fire | Subset | S, D, L | [ATTACK](ATTACK.md) |

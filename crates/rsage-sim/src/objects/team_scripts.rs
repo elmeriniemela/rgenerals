@@ -3274,7 +3274,7 @@ mod tests {
         let contain = ModuleSpec {
             data: ModuleData::Transport {
                 tag: "contain".into(),
-                data: transport,
+                data: std::sync::Arc::new(transport),
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

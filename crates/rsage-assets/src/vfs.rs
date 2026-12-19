@@ -48,7 +48,7 @@ impl VirtualFileSystem {
         }
     }
     pub fn mount(profile: &Profile) -> Result<Self> {
-        profile.verify()?;
+        profile.validate()?;
         Self::from_captured_profile(profile)
     }
 

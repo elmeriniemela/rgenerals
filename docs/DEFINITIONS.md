@@ -82,7 +82,7 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
 [SOURCE_INDEX](SOURCE_INDEX.md), and settled numeric constraints in decisions D3/D4.
 
 - BIG/VFS tests cover endian/layout bounds, source precedence/overrides, case/slash
-  lookup, allowlists, truncation and content change detection. INI support covers
+  lookup, allowlists and truncation. INI support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
 - `rsage-compat`'s reference test pins selected RNG, seed, checksum, scalar/line and
   float/integer values (`tests/primitives.json`, first recorded from the original

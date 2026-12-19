@@ -213,7 +213,7 @@ impl World {
         if let Some(ci) = o.contained_by.and_then(|id| self.index(id))
             && self
                 .transport_data(ci)
-                .is_some_and(|d| d.garrison.is_some_and(|g| g.enclosing))
+                .is_some_and(|d| d.garrison.as_ref().is_some_and(|g| g.enclosing))
         {
             let Some(point) = self
                 .closest_free_point(ci, position)
@@ -231,12 +231,19 @@ impl World {
             range.minimum_range,
         )
     }
-    pub(super) fn transport_data(&self, index: usize) -> Option<TransportData> {
-        Self::transport_data_of(self.objects[index].as_ref()?).cloned()
+    pub(super) fn transport_data(&self, index: usize) -> Option<std::sync::Arc<TransportData>> {
+        self.objects[index]
+            .as_ref()?
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::Transport { data, .. } => Some(data.clone()),
+                _ => None,
+            })
     }
     pub(super) fn transport_data_of(o: &Object) -> Option<&TransportData> {
         o.modules.iter().find_map(|m| match m {
-            ModuleData::Transport { data, .. } => Some(data),
+            ModuleData::Transport { data, .. } => Some(&**data),
             _ => None,
         })
     }
@@ -677,8 +684,7 @@ impl World {
             return false;
         };
         self.transport_data(index)
-            .and_then(|d| d.garrison)
-            .is_some_and(|g| !g.immune_to_clear)
+            .is_some_and(|d| d.garrison.as_ref().is_some_and(|g| !g.immune_to_clear))
             && !self.riders(id).is_empty()
     }
     /// `ActiveBody::attemptDamage` DAMAGE_KILL_GARRISONED: the first `amount` (floored)
@@ -1721,7 +1727,9 @@ impl World {
             self.match_garrison_points(ci);
             return;
         }
-        let points = self.transport_data(ci).map_or(vec![], |d| d.fire_points);
+        let points = self
+            .transport_data(ci)
+            .map_or(vec![], |d| d.fire_points.clone());
         let c = self.objects[ci].as_ref().unwrap();
         let position = c.position;
         let angle = self
@@ -1795,7 +1803,7 @@ impl World {
     /// the carrier, and one with its own contain (the Battle Bunker) takes the
     /// carrier's contain queries from then on (`redirected_contain`).
     fn overlord_on_containing(&mut self, ci: usize, ri: usize) {
-        let Some(overlord) = self.transport_data(ci).and_then(|d| d.overlord) else {
+        let Some(overlord) = self.transport_data(ci).and_then(|d| d.overlord.clone()) else {
             return;
         };
         let r = self.objects[ri].as_ref().unwrap();
@@ -2128,8 +2136,7 @@ impl World {
         let rider = self.objects[ri].as_ref().unwrap().actor.id;
         if self
             .transport_data(ci)
-            .and_then(|d| d.garrison)
-            .is_some_and(|g| g.enclosing)
+            .is_some_and(|d| d.garrison.as_ref().is_some_and(|g| g.enclosing))
         {
             self.remove_from_garrison_point(ci, rider);
         } else {
@@ -2183,8 +2190,9 @@ impl World {
     /// The world position of garrison point `i` for the structure's damage state.
     fn garrison_point(&self, ci: usize, i: usize) -> Option<[f32; 3]> {
         let c = self.objects[ci].as_ref().unwrap();
-        let g = self.transport_data(ci)?.garrison?;
-        let condition = garrison_condition(c, &g);
+        let data = self.transport_data(ci)?;
+        let g = data.garrison.as_ref()?;
+        let condition = garrison_condition(c, g);
         let angle = self
             .partition
             .as_ref()
@@ -2238,8 +2246,7 @@ impl World {
     fn match_garrison_points(&mut self, ci: usize) {
         if self
             .transport_data(ci)
-            .and_then(|d| d.garrison)
-            .is_some_and(|g| !g.enclosing)
+            .is_some_and(|d| d.garrison.as_ref().is_some_and(|g| !g.enclosing))
         {
             self.position_at_stations(ci);
             return;
@@ -2348,8 +2355,8 @@ impl World {
             let position = c.position;
             let stations = self
                 .transport_data(ci)
-                .and_then(|d| d.garrison)
-                .map_or(vec![], |g| g.stations)
+                .and_then(|d| d.garrison.as_ref().map(|g| g.stations.clone()))
+                .unwrap_or_default()
                 .into_iter()
                 .map(|p| {
                     let at = [

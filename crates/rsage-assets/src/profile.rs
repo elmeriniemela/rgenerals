@@ -166,22 +166,6 @@ impl Profile {
         }
         Ok(path)
     }
-
-    pub fn verify(&self) -> Result<()> {
-        self.validate()?;
-        for f in &self.files {
-            let path = self.physical_path(f)?;
-            if fs::metadata(&path)?.len() != f.size
-                || sha256_file(&path)? != f.sha256.to_ascii_lowercase()
-            {
-                return Err(Error(format!(
-                    "content changed since capture: {} (recapture intentionally)",
-                    path.display()
-                )));
-            }
-        }
-        Ok(())
-    }
 }
 
 /// Discover and hash without mounting or altering any installation files.
