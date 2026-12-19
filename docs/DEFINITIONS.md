@@ -82,7 +82,8 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
 [SOURCE_INDEX](SOURCE_INDEX.md), and settled numeric constraints in decisions D3/D4.
 
 - BIG/VFS tests cover endian/layout bounds, source precedence/overrides, case/slash
-  lookup, allowlists and truncation. INI support covers
+  lookup, new files mounting without recapture, skipped symlinks and truncation. INI
+  support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
 - `rsage-compat`'s reference test pins selected RNG, seed, checksum, scalar/line and
   float/integer values (`tests/primitives.json`, first recorded from the original
@@ -93,11 +94,11 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
   x87 exponent/Windows CRT behavior and stock-executable agreement are not goals (D32).
 - CI needs no original source, proprietary content, Wine or a display.
 
-The supplied local profile `artifacts/stock.json` records 38 archives, 26,268 archive
-entries and 353 loose files. Its audit reported 959 overridden paths and no
-structural findings. The effective inventory contains 25,484 files; lexical
-integration processed 136 INIs / 549,544 lines. These numbers describe supplied
-content, not original executable/version authentication.
+The local profile `artifacts/stock.json` names the two installation folders; mounting
+walks them each time. Every file under the Zero Hour folder (except an embedded
+`ZH_Generals` copy) mounts: loose files first, then its BIGs, then the Generals
+folder's BIGs. The supplied installations hold 38 archives, 26,268 archive entries
+and 353 loose files; the effective inventory contains 25,484 files.
 
 The `installation` test in `rsage-assets` checks installed content (with
 `artifacts/stock.json`), including base fallback and case/slash equivalence. Keep installations/reference sources

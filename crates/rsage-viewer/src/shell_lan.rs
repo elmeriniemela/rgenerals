@@ -919,7 +919,7 @@ impl Shell {
             return;
         };
         let names: Vec<String> = self.factions.iter().map(|f| f.name.clone()).collect();
-        let scenario = game.scenario(&names, &self.fingerprint);
+        let scenario = game.scenario(&names);
         let path = self.dir.join(LAN_SCENARIO);
         let written = std::fs::create_dir_all(&self.dir)
             .and_then(|_| std::fs::write(&path, scenario.to_string()));

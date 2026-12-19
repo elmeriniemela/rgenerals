@@ -529,7 +529,6 @@ pub(super) mod tests {
         let scenario = Scenario {
             schema_version: 2,
             rules: RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 200,
             terrain: Some(TerrainSetup {
@@ -560,8 +559,7 @@ pub(super) mod tests {
             crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
                 .unwrap(),
         );
-        let mut w =
-            World::with_terrain(&scenario, templates.into(), "synthetic", Some(terrain)).unwrap();
+        let mut w = World::with_terrain(&scenario, templates.into(), Some(terrain)).unwrap();
         w.enable_partition(40.0, geometries).unwrap();
         w
     }

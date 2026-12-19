@@ -208,7 +208,6 @@ pub struct LoadedClip {
     /// Verified hierarchy file when it differs from the model's loaded hierarchy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hierarchy_file: Option<HierarchyFile>,
-    pub content_fingerprint: String,
     pub path: String,
     pub source: Source,
     pub bytes: usize,
@@ -295,7 +294,6 @@ pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<
     }
     Ok(LoadedClip {
         hierarchy_file,
-        content_fingerprint: vfs.fingerprint.clone(),
         path,
         source,
         bytes: data.len(),

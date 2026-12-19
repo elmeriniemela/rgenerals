@@ -1,15 +1,12 @@
-//! Explicit, hashed content allowlists. Capture never certifies retail authenticity.
+//! The local installations: the Zero Hour and Generals folders whose files mount.
 use crate::{Error, Result, big::BigArchive, normalize_path};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::Read,
     path::{Path, PathBuf},
 };
 
-pub const SCHEMA_VERSION: u32 = 1;
 /// Where the local content profile lives, relative to the repository root.
 pub const LOCAL: &str = "artifacts/stock.json";
 
@@ -41,54 +38,30 @@ pub enum Kind {
     Loose,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One installation file that mounts: a BIG archive, or a Zero Hour loose file.
+#[derive(Debug, Clone, Serialize)]
 pub struct ContentFile {
     pub root: Root,
     pub path: String,
     pub kind: Kind,
     pub size: u64,
-    pub sha256: String,
 }
 
+/// The two installation folders (other fields of older profiles are ignored).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Profile {
-    pub schema_version: u32,
     pub zero_hour: PathBuf,
     pub generals: PathBuf,
-    pub provenance: String,
-    pub files: Vec<ContentFile>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Audit {
     pub profile: Profile,
-    pub fingerprint: String,
-    pub baseline_status: &'static str,
     pub archive_count: usize,
     pub archive_entries: usize,
     pub loose_count: usize,
     pub overrides: Vec<crate::vfs::VirtualFile>,
     pub issues: Vec<String>,
-}
-
-pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 128 * 1024];
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        digest.update(&buffer[..n]);
-    }
-    Ok(digest
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
 }
 
 impl Profile {
@@ -105,53 +78,45 @@ impl Profile {
         }
     }
 
-    /// Independent of installation location and descriptive provenance.
-    pub fn fingerprint(&self) -> Result<String> {
-        let mut files = self.files.clone();
-        for f in &mut files {
-            f.path = normalize_path(&f.path)?;
-            f.sha256.make_ascii_lowercase();
-        }
-        files.sort_by_key(|f| (f.root, normalize_path(&f.path).unwrap_or_default()));
-        let bytes = serde_json::to_vec(&(self.schema_version, files))?;
-        Ok(Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect())
-    }
-
     pub fn validate(&self) -> Result<()> {
-        if self.schema_version != SCHEMA_VERSION {
-            return Err(Error(format!(
-                "unsupported profile schema {}",
-                self.schema_version
-            )));
-        }
         if !self.zero_hour.is_absolute() || !self.generals.is_absolute() {
-            return Err(Error(
-                "profile roots must be absolute; recapture after moving an installation".into(),
-            ));
-        }
-        let mut paths = BTreeMap::new();
-        for f in &self.files {
-            let path = normalize_path(&f.path)?;
-            if paths.insert((f.root, path), ()).is_some() {
-                return Err(Error(format!(
-                    "case-colliding or duplicate profile path: {}",
-                    f.path
-                )));
-            }
-            if f.sha256.len() != 64 || !f.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(Error(format!("invalid SHA-256 for {}", f.path)));
-            }
-            if (f.kind == Kind::Archive) != f.path.to_ascii_lowercase().ends_with(".big") {
-                return Err(Error(format!(
-                    "content kind does not match extension: {}",
-                    f.path
-                )));
-            }
+            return Err(Error("profile roots must be absolute".into()));
         }
         Ok(())
+    }
+
+    /// The files that mount, sorted by root and path: every file under the Zero Hour
+    /// folder (except an embedded `ZH_Generals` copy) and the Generals folder's
+    /// files, each a BIG archive or a loose file; plus what was skipped.
+    pub fn files(&self) -> Result<(Vec<ContentFile>, Vec<String>)> {
+        let mut files = Vec::new();
+        let mut issues = Vec::new();
+        for root in [Root::ZeroHour, Root::Generals] {
+            let physical_root = self.root(root).to_owned();
+            let mut paths = Vec::new();
+            walk(
+                &physical_root,
+                &physical_root,
+                root == Root::ZeroHour,
+                &mut paths,
+                &mut issues,
+            )?;
+            paths.sort_by_key(|p| p.to_ascii_lowercase());
+            for relative in paths {
+                let kind = if relative.to_ascii_lowercase().ends_with(".big") {
+                    Kind::Archive
+                } else {
+                    Kind::Loose
+                };
+                files.push(ContentFile {
+                    root,
+                    size: fs::metadata(physical_root.join(&relative))?.len(),
+                    path: relative,
+                    kind,
+                });
+            }
+        }
+        Ok((files, issues))
     }
 
     pub fn physical_path(&self, file: &ContentFile) -> Result<PathBuf> {
@@ -168,93 +133,60 @@ impl Profile {
     }
 }
 
-/// Discover and hash without mounting or altering any installation files.
-pub fn audit(generals: &Path, zero_hour: &Path, provenance: String) -> Result<Audit> {
+/// Inventory the installations without mounting or altering them.
+pub fn audit(generals: &Path, zero_hour: &Path) -> Result<Audit> {
     let generals = fs::canonicalize(generals)?;
     let zero_hour = fs::canonicalize(zero_hour)?;
     if generals == zero_hour {
         return Err(Error("Generals and Zero Hour roots must differ".into()));
     }
-    let mut profile = Profile {
-        schema_version: SCHEMA_VERSION,
+    let profile = Profile {
         zero_hour,
         generals,
-        provenance,
-        files: Vec::new(),
     };
-    let mut issues = Vec::new();
+    let (files, mut issues) = profile.files()?;
     let mut archive_count = 0;
     let mut archive_entries = 0;
-    for root in [Root::ZeroHour, Root::Generals] {
-        let physical_root = profile.root(root).to_owned();
-        let mut paths = Vec::new();
-        walk(
-            &physical_root,
-            &physical_root,
-            root == Root::ZeroHour,
-            &mut paths,
-            &mut issues,
-        )?;
-        paths.sort_by_key(|p| p.to_ascii_lowercase());
-        for relative in paths {
-            let path = physical_root.join(&relative);
-            let kind = if relative.to_ascii_lowercase().ends_with(".big") {
-                Kind::Archive
-            } else {
-                Kind::Loose
-            };
-            if kind == Kind::Archive {
-                archive_count += 1;
-                match BigArchive::open(&path) {
-                    Ok(big) => {
-                        archive_entries += big.entries.len();
-                        if u64::from(big.declared_size) != big.size {
-                            issues.push(format!(
-                                "{}: declared BIG size differs from actual size",
-                                path.display()
-                            ));
-                        }
-                        let mut names = BTreeMap::new();
-                        for entry in big.entries {
-                            if names.insert(entry.path.clone(), ()).is_some() {
-                                issues.push(format!(
-                                    "{}: duplicate entry {} (last entry wins)",
-                                    path.display(),
-                                    entry.path
-                                ));
-                            }
-                        }
+    for f in files.iter().filter(|f| f.kind == Kind::Archive) {
+        archive_count += 1;
+        let path = profile.physical_path(f)?;
+        match BigArchive::open(&path) {
+            Ok(big) => {
+                archive_entries += big.entries.len();
+                if u64::from(big.declared_size) != big.size {
+                    issues.push(format!(
+                        "{}: declared BIG size differs from actual size",
+                        path.display()
+                    ));
+                }
+                let mut names = BTreeMap::new();
+                for entry in big.entries {
+                    if names.insert(entry.path.clone(), ()).is_some() {
+                        issues.push(format!(
+                            "{}: duplicate entry {} (last entry wins)",
+                            path.display(),
+                            entry.path
+                        ));
                     }
-                    Err(e) => issues.push(format!("{}: {e}", path.display())),
                 }
             }
-            profile.files.push(ContentFile {
-                root,
-                path: relative,
-                kind,
-                size: fs::metadata(&path)?.len(),
-                sha256: sha256_file(&path)?,
-            });
+            Err(e) => issues.push(format!("{}: {e}", path.display())),
         }
     }
-    if !profile
-        .files
-        .iter()
-        .any(|f| f.root == Root::ZeroHour && f.path.eq_ignore_ascii_case("INIZH.big"))
-    {
+    let has = |root, name: &str| {
+        files
+            .iter()
+            .any(|f| f.root == root && f.path.eq_ignore_ascii_case(name))
+    };
+    if !has(Root::ZeroHour, "INIZH.big") {
         issues.push("Zero Hour INIZH.big is missing".into());
     }
-    if !profile
-        .files
-        .iter()
-        .any(|f| f.root == Root::Generals && f.path.eq_ignore_ascii_case("INI.big"))
-    {
+    if !has(Root::Generals, "INI.big") {
         issues.push("Generals INI.big is missing".into());
     }
-    profile.validate()?;
-    let loose_count = profile.files.len() - archive_count;
+    let loose_count = files.len() - archive_count;
     let overrides = if issues.is_empty() {
-        crate::vfs::VirtualFileSystem::from_captured_profile(&profile)?
+        crate::vfs::VirtualFileSystem::from_files(&profile, &files)?
             .list("")?
             .into_iter()
             .filter(|f| !f.shadowed.is_empty())
@@ -263,9 +195,7 @@ pub fn audit(generals: &Path, zero_hour: &Path, provenance: String) -> Result<Au
         Vec::new()
     };
     Ok(Audit {
-        fingerprint: profile.fingerprint()?,
         profile,
-        baseline_status: "captured_not_executable_verified",
         archive_count,
         archive_entries,
         loose_count,
@@ -296,10 +226,7 @@ fn walk(
         }
         let ty = item.file_type()?;
         if ty.is_symlink() {
-            issues.push(format!(
-                "{}: symbolic link excluded from capture",
-                path.display()
-            ));
+            issues.push(format!("{}: symbolic link not mounted", path.display()));
             continue;
         }
         if ty.is_dir() {

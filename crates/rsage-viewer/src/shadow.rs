@@ -860,7 +860,7 @@ mod tests {
         };
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
+            "seed": 1, "tick_limit": 10,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaTankCrusader", 600.0), object(2, "AmericaVehicleHumvee", 700.0),
                 object(3, "AmericaInfantryRanger", 800.0), object(4, "AmericaVehicleComanche", 900.0)],

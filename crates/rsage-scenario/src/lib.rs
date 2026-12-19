@@ -47,7 +47,6 @@ impl Session {
 pub struct Prepared {
     pub tick_limit: u32,
     pub initial: World,
-    pub fingerprint: String,
     pub templates: Arc<[rsage_sim::objects::ThingTemplate]>,
     /// Logical terrain map; scenarios without one are headless-only.
     pub map: Option<String>,
@@ -947,13 +946,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 Ok::<_, Error>(Arc::new(t))
             })
             .transpose()?;
-        let mut initial = rsage_sim::objects::World::with_terrain(
-            &source,
-            templates.clone(),
-            &vfs.fingerprint,
-            terrain.clone(),
-        )
-        .map_err(Error)?;
+        let mut initial =
+            rsage_sim::objects::World::with_terrain(&source, templates.clone(), terrain.clone())
+                .map_err(Error)?;
         // Map objects are the first created objects, in spawn order.
         let ids: Vec<u32> = initial.objects().map(|o| o.actor.id).collect();
         for (id, notes) in ids.iter().zip(&map_notes) {
@@ -1263,7 +1258,6 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         Ok(Prepared {
             tick_limit,
             initial,
-            fingerprint: vfs.fingerprint.clone(),
             templates,
             map: source.terrain.map(|t| t.map),
             expect: expectations,
@@ -1346,8 +1340,7 @@ pub fn tech_tree_gaps(
         }
     }
     let scenario = serde_json::json!({
-        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-        "seed": 1, "tick_limit": 1,
+        "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": faction, "start": 1, "ai": true}]},
@@ -1371,8 +1364,7 @@ pub fn tech_tree_gaps(
 /// actions in its scripts (keyed `script: NAME`, listing the scripts).
 pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, Vec<String>>> {
     let scenario = serde_json::json!({
-        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-        "seed": 1, "tick_limit": 1,
+        "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
         "terrain": {"map": map, "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "players": [
@@ -1387,8 +1379,7 @@ pub fn map_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, V
 /// own sides (`map_sides`), as the shell starts a Campaign.ini mission.
 pub fn mission_gaps(vfs: &VirtualFileSystem, map: &str) -> Result<BTreeMap<String, Vec<String>>> {
     let scenario = serde_json::json!({
-        "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-        "seed": 1, "tick_limit": 1,
+        "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
         "terrain": {"map": map, "active_boundary": 0},
         "map_objects": true, "map_sides": true,
         "objects": [], "messages": [],
@@ -1582,14 +1573,13 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let scenario = Objects {
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
-        content_fingerprint: vfs.fingerprint.clone(),
         seed: 1,
         tick_limit: frames.max(1),
         objects: setups,
         ..Default::default()
     };
     let count = templates.len();
-    let mut world = Core::new(&scenario, templates.into(), &vfs.fingerprint).map_err(Error)?;
+    let mut world = Core::new(&scenario, templates.into()).map_err(Error)?;
     let mut modules: BTreeMap<String, [usize; 2]> = BTreeMap::new();
     for o in world.objects() {
         for m in &o.modules {

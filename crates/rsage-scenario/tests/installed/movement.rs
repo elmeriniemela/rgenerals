@@ -675,7 +675,7 @@ fn move_hint_refuses_cliffs_to_ground_units() {
     let load = |objects: Vec<serde_json::Value>| {
         let scenario = json!({
             "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": objects, "messages": [],
         });

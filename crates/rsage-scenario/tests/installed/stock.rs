@@ -441,7 +441,7 @@ fn a_lobby_slot_takes_its_colors_night_color() {
         vfs,
         serde_json::json!({
             "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "map_objects": true,
             "skirmish": {"money": 10000, "players": [

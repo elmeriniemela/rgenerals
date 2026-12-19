@@ -310,13 +310,12 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 1,
             tick_limit: 10,
             objects: vec![setup(1, 100.0), setup(2, 120.0)],
             ..Default::default()
         };
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         let samples = (0..256).map(|i| (i % 16 * 8) as u8).collect();
         let terrain = Arc::new(
             crate::terrain::Terrain::new(16, 16, 0, samples, vec![0; 32], vec![[15, 15]], 0)

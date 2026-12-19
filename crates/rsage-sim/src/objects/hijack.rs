@@ -296,7 +296,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 1,
             tick_limit: 10,
             objects: vec![setup(1, "Tank"), setup(2, "Hijacker")],
@@ -311,7 +310,7 @@ mod tests {
             template("Tank", "VEHICLE"),
             template("Hijacker", "INFANTRY"),
         ];
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         let index = w.index(2).unwrap();
         w.objects[index].as_mut().unwrap().contained_by = Some(1);
         w.destroy(2).unwrap();

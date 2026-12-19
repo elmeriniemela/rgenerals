@@ -1695,7 +1695,6 @@ pub struct TerrainSetup {
 pub struct Scenario {
     pub schema_version: u32,
     pub rules: String,
-    pub content_fingerprint: String,
     pub seed: u32,
     pub tick_limit: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3970,17 +3969,12 @@ impl ai::World for View<'_> {
 }
 
 impl World {
-    pub fn new(
-        s: &Scenario,
-        templates: Arc<[ThingTemplate]>,
-        fingerprint: &str,
-    ) -> Result<Self, String> {
-        Self::with_terrain(s, templates, fingerprint, None)
+    pub fn new(s: &Scenario, templates: Arc<[ThingTemplate]>) -> Result<Self, String> {
+        Self::with_terrain(s, templates, None)
     }
     pub fn with_terrain(
         s: &Scenario,
         templates: Arc<[ThingTemplate]>,
-        fingerprint: &str,
         terrain: Option<Arc<crate::terrain::Terrain>>,
     ) -> Result<Self, String> {
         if s.terrain.is_some() != terrain.is_some()
@@ -3995,12 +3989,11 @@ impl World {
         }
         if s.schema_version != 2
             || s.rules != RULES
-            || s.content_fingerprint != fingerprint
             || !(1..=1_000_000).contains(&s.tick_limit)
             || s.objects.is_empty()
             || s.objects.len() > 4096
         {
-            return Err("unsupported object scenario version/rules/fingerprint/size".into());
+            return Err("unsupported object scenario version/rules/size".into());
         }
         let maximum_damage = templates
             .iter()

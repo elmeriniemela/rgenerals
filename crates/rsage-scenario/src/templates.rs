@@ -4418,12 +4418,8 @@ mod tests {
             "Armor armor\nArmor = Default 100%\nEnd\n",
         )
         .unwrap();
-        let vfs = VirtualFileSystem::mount(
-            &profile::audit(&generals, &zh, "synthetic templates".into())
-                .unwrap()
-                .profile,
-        )
-        .unwrap();
+        let vfs =
+            VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
         let mut store = Store::new(&vfs).unwrap();
         let initial_health = |t: &ThingTemplate| {
             t.modules.iter().find_map(|m| match m.data {
@@ -4542,12 +4538,8 @@ mod tests {
             "ChildObject Child First\nEnd\n",
         )
         .unwrap();
-        let vfs = VirtualFileSystem::mount(
-            &profile::audit(&generals, &zh, "synthetic templates".into())
-                .unwrap()
-                .profile,
-        )
-        .unwrap();
+        let vfs =
+            VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
         let error = Store::new(&vfs).err().unwrap().0;
         assert!(error.contains("unknown block 'ChildObject'"), "{error}");
         std::fs::remove_dir_all(root).unwrap();

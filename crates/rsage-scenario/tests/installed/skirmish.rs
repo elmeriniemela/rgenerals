@@ -623,7 +623,7 @@ fn deterministic_across_runs_and_saves(
     let vfs = vfs()?;
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": until,
+        "seed": 7, "tick_limit": until,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": players[0], "start": 1, "ai": true}, {"player": 2, "template": players[1], "start": 2, "ai": true}]},
@@ -746,7 +746,7 @@ fn recorded_skirmish_orders_replay_in_a_fresh_world() {
     let aim = json!({"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false});
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": until,
+        "seed": 7, "tick_limit": until,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
@@ -1158,7 +1158,7 @@ fn stock_ai_landmarks(l: Landmarks, faction: &str) {
     let horizon = if l.wave_gate.is_empty() { 5500 } else { 15000 };
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": horizon + 1,
+        "seed": 1, "tick_limit": horizon + 1,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "objects": [], "messages": [], "map_objects": true,
         "skirmish": {"money": 10000, "players": [

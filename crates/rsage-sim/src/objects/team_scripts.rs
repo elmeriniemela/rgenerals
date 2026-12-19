@@ -2956,7 +2956,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 10,
             objects: vec![setup(1, "Unit", 5.5), setup(3, "Rock", 50.5)],
@@ -3037,7 +3036,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         let area = TriggerArea {
             name: "zone".into(),
             points: vec![[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]],

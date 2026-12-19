@@ -2326,7 +2326,7 @@ End
                 vfs,
                 serde_json::json!({
                     "schema_version": 2, "rules": rsage_sim::RULES,
-                    "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+                    "seed": 1, "tick_limit": 1,
                     "terrain": {"map": format!("maps/{map}/{map}.map"), "active_boundary": 0},
                     "map_objects": true,
                     "skirmish": {"money": 10000, "players": [
@@ -2650,8 +2650,7 @@ End
         let message =
             |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 400,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [
                 object(1, "GLATunnelNetwork", 800.0, 1000.0),
@@ -2708,8 +2707,7 @@ End
             |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
         let power = "SpecialAbilityRangerCaptureBuilding";
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 3200,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 3200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [
                 object(1, 1, "AmericaBarracks", [1000.0, 1000.0]),
@@ -3099,8 +3097,7 @@ End
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 10,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 10,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaInfantryRanger", 1000.0),
                 object(2, 1, "AmericaVehicleHumvee", 1050.0),
@@ -3201,8 +3198,7 @@ End
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 10,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 10,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaStrategyCenter", 800.0),
                 object(2, "ChinaPowerPlant", 1200.0)],

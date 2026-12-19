@@ -388,7 +388,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 1,
             tick_limit: 10,
             objects: vec![
@@ -399,7 +398,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         for id in [1, 2, 3] {
             let i = w.index(id).unwrap();
             w.objects[i].as_mut().unwrap().actor.health = 100.0;

@@ -45,7 +45,7 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum Assets {
-    /// Inventory and hash installations; optionally capture an explicit allowlist.
+    /// Inventory the installations; optionally write their profile.
     Audit {
         #[arg(long)]
         generals: PathBuf,
@@ -56,11 +56,6 @@ enum Assets {
             help = "Write a new profile; existing files are never overwritten"
         )]
         output: Option<PathBuf>,
-        #[arg(
-            long,
-            default_value = "User-supplied installation; stock executable authenticity unverified"
-        )]
-        provenance: String,
     },
     /// List effective virtual files, their winning source, and shadowed sources.
     List {
@@ -211,11 +206,10 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     generals,
                     zero_hour,
                     output,
-                    provenance,
                 },
         } => {
             let start = Instant::now();
-            let audit = profile::audit(&generals, &zero_hour, provenance)?;
+            let audit = profile::audit(&generals, &zero_hour)?;
             if let Some(output) = output {
                 let mut file = open_output(&output, &audit.profile)?;
                 serde_json::to_writer_pretty(&mut file, &audit.profile)?;
@@ -228,12 +222,10 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     "{} archives / {} entries; {} loose files",
                     audit.archive_count, audit.archive_entries, audit.loose_count
                 );
-                println!("Fingerprint: {}", audit.fingerprint);
                 println!(
-                    "{} overridden virtual paths (inspect --json or assets list for provenance)",
+                    "{} overridden virtual paths (inspect --json or assets list for their sources)",
                     audit.overrides.len()
                 );
-                println!("Baseline: {}", audit.baseline_status);
                 for issue in &audit.issues {
                     println!("Issue: {issue}");
                 }
@@ -247,7 +239,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 Assets::List { prefix, .. } => {
                     let files = vfs.list(&prefix)?;
                     if cli.json {
-                        json(&serde_json::json!({"fingerprint": vfs.fingerprint, "files": files}))?;
+                        json(&serde_json::json!({"files": files}))?;
                     } else {
                         for f in files {
                             println!(
@@ -477,11 +469,8 @@ mod tests {
         fs::create_dir_all(&zh).unwrap();
         fs::create_dir_all(&generals).unwrap();
         let profile = Profile {
-            schema_version: 1,
             zero_hour: fs::canonicalize(&zh).unwrap(),
             generals: fs::canonicalize(&generals).unwrap(),
-            provenance: "synthetic".into(),
-            files: vec![],
         };
         let base = fs::canonicalize(&base).unwrap();
         assert!(open_output(&profile.zero_hour.join("new/report.json"), &profile).is_err());

@@ -214,8 +214,7 @@ mod tests {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, [1000.0, 1000.0]), object(2, [1012.0, 1000.0]),
                 object(3, [1000.0, 1012.0]), object(4, [1012.0, 1012.0]),

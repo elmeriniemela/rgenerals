@@ -1187,7 +1187,6 @@ pub struct ModelBox {
 #[derive(Debug, Serialize)]
 pub struct LoadedModel {
     pub textures: Vec<crate::texture::Texture>,
-    pub content_fingerprint: String,
     pub files: Vec<FileInfo>,
     pub name: String,
     pub hierarchy: String,
@@ -1443,7 +1442,6 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         );
     Ok(LoadedModel {
         textures,
-        content_fingerprint: vfs.fingerprint.clone(),
         name: hlod.name.clone(),
         hierarchy: hname,
         parents,

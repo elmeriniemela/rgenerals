@@ -27,13 +27,13 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
         "Armor TestArmor\n Armor = Default 50%\n Armor = SMALL_ARMS 100%\nEnd\n",
     )
     .unwrap();
-    let audit = profile::audit(&generals, &zh, "synthetic".into()).unwrap();
+    let audit = profile::audit(&generals, &zh).unwrap();
     let profile_path = base.join("profile.json");
     fs::write(&profile_path, serde_json::to_vec(&audit.profile).unwrap()).unwrap();
     let scenario_path = base.join("scenario.json");
     let mut scenario = serde_json::json!({
         "schema_version": 2, "rules": rsage_sim::RULES,
-        "content_fingerprint": audit.fingerprint, "seed": 7, "tick_limit": 10,
+        "seed": 7, "tick_limit": 10,
         "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
             "position": [0,0,0], "aim_inputs": {"relative_angle": 0, "aim_delta": 0,
             "preventing_aim": false}, "module_tags": null}],
@@ -74,9 +74,6 @@ fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     assert!(notes.status.success());
     let notes = String::from_utf8_lossy(&notes.stdout);
     assert!(notes.contains("NOTE tick 0 object 1:"));
-    scenario["content_fingerprint"] = "mismatch".into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(invoke().status.code(), Some(2));
     scenario["schema_version"] = 1.into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(invoke().status.code(), Some(2));

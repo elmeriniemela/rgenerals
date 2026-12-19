@@ -795,7 +795,6 @@ mod tests {
         let scenario = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             tick_limit: 1,
             objects: vec![Setup {
                 id: Some(1),
@@ -839,7 +838,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let mut world = World::new(&scenario, vec![template].into(), "synthetic").unwrap();
+        let mut world = World::new(&scenario, vec![template].into()).unwrap();
         world
             .enable_upgrades(
                 ["first", "second"]

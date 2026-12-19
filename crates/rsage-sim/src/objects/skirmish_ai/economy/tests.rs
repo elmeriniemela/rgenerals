@@ -63,7 +63,6 @@ fn world() -> World {
     let scenario = Scenario {
         schema_version: 2,
         rules: RULES.into(),
-        content_fingerprint: "synthetic".into(),
         seed: 7,
         tick_limit: 600,
         players: Some(registry),
@@ -93,7 +92,6 @@ fn world() -> World {
             template("builder", "DOZER"),
         ]
         .into(),
-        "synthetic",
     )
     .unwrap();
     let geometry = crate::partition::Geometry {

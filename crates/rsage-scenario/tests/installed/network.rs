@@ -19,7 +19,7 @@ fn world() -> Option<World> {
     let unit = |id: u32, player: u32, unit: &str, [x, y, z]: [f32; 3]| json!({"id": id, "player": player, "unit": unit, "position": [x, y, z], "aim_inputs": aim, "module_tags": null});
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": UNTIL,
+        "seed": 7, "tick_limit": UNTIL,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "players": [
@@ -372,7 +372,7 @@ fn a_lan_lobby_starts_identical_worlds() {
     let worlds: Vec<World> = games
         .iter()
         .map(|g| {
-            let scenario = g.scenario(&factions, &vfs.fingerprint);
+            let scenario = g.scenario(&factions);
             rsage_scenario::load_value(vfs, scenario).unwrap().initial
         })
         .collect();
@@ -482,7 +482,7 @@ fn lan_beacons_stop_at_the_limit() {
     }
     let scenario = serde_json::json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 100,
+        "seed": 1, "tick_limit": 100,
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
         "skirmish": {"money": 10000, "network": true, "local": 1, "players": [

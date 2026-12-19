@@ -264,13 +264,15 @@ mod tests {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let map = "maps/winding river/winding river.map";
-        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1,
-            "terrain": {"map": map, "active_boundary": 0},
-            "objects": [], "messages": [], "map_objects": true,
-            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
-        }))
+        let prepared = rsage_scenario::load_value(
+            vfs,
+            serde_json::json!({
+                "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
+                "terrain": {"map": map, "active_boundary": 0},
+                "objects": [], "messages": [], "map_objects": true,
+                "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+            }),
+        )
         .unwrap();
         let core = prepared.initial.core();
         let bridges = super::working_bridges(core, &prepared.control_bar.radar_bridges);

@@ -904,7 +904,7 @@ mod tests {
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 200,
+            "seed": 1, "tick_limit": 200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaInfantryRanger", 600.0),
                 object(2, 1000, "SupplyDropZoneCrate", 605.0)],
@@ -972,7 +972,7 @@ mod tests {
             |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 700,
+            "seed": 1, "tick_limit": 700,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "ChinaInfantryBlackLotus", 1000.0),
                 object(2, 2, "AmericaSupplyCenter", 1350.0)],
@@ -1024,7 +1024,7 @@ mod tests {
             |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1200,
+            "seed": 1, "tick_limit": 1200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "ChinaInternetCenter", 1000.0),
                 object(2, "ChinaInfantryHacker", 1250.0)],
@@ -1074,7 +1074,7 @@ mod tests {
             |tick, message| serde_json::json!({"tick": tick, "player": 1, "message": message});
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 400,
+            "seed": 1, "tick_limit": 400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaInfantryPilot", 1000.0),
                 object(3, "AmericaTankCrusader", 1100.0)],

@@ -147,13 +147,9 @@ fn installation(temp: &Temp) -> profile::Profile {
         &big(&[("Data/Shared.ini", b"fallback"), ("Data/Base.ini", b"base")]),
     );
     temp.write("gen/Data/OnlyLoose.ini", b"not mounted");
-    profile::audit(
-        &temp.0.join("gen"),
-        &temp.0.join("zh"),
-        "synthetic fixture".into(),
-    )
-    .unwrap()
-    .profile
+    profile::audit(&temp.0.join("gen"), &temp.0.join("zh"))
+        .unwrap()
+        .profile
 }
 
 #[test]
@@ -180,10 +176,9 @@ fn original_precedence_provenance_duplicate_entries_and_ini_order() {
             "data/sub/child.ini"
         ]
     );
-    let mut archives_only = profile.clone();
-    archives_only.files.retain(|f| f.kind == Kind::Archive);
+    std::fs::remove_file(temp.0.join("zh/Data/Shared.ini")).unwrap();
     assert_eq!(
-        VirtualFileSystem::mount(&archives_only)
+        VirtualFileSystem::mount(&profile)
             .unwrap()
             .read("data/shared.ini")
             .unwrap(),
@@ -192,24 +187,25 @@ fn original_precedence_provenance_duplicate_entries_and_ini_order() {
 }
 
 #[test]
-fn allowlist_ignores_new_files() {
+fn new_files_mount_without_recapture() {
     let temp = Temp::new();
     let profile = installation(&temp);
     temp.write("zh/!mod.big", &big(&[("data/shared.ini", b"mod")]));
-    temp.write("zh/Data/New.ini", b"unlisted");
+    temp.write("zh/Data/New.ini", b"new");
     let vfs = VirtualFileSystem::mount(&profile).unwrap();
     assert_eq!(vfs.read("data/shared.ini").unwrap(), b"loose");
-    assert!(vfs.read("data/new.ini").is_err());
+    assert_eq!(vfs.read("data/new.ini").unwrap(), b"new");
+    let shared = vfs.list("data/shared.ini").unwrap().pop().unwrap();
+    assert_eq!(shared.shadowed[0].file, "!mod.big");
 }
 
 #[test]
-fn profiles_validate_paths_schema_collisions_and_location_independent_fingerprints() {
+fn profiles_validate_roots_and_paths() {
     let temp = Temp::new();
     let profile = installation(&temp);
-    let mut moved = profile.clone();
-    moved.zero_hour = PathBuf::from("/another/installation");
-    moved.files.reverse();
-    assert_eq!(profile.fingerprint().unwrap(), moved.fingerprint().unwrap());
+    let mut relative = profile.clone();
+    relative.zero_hour = PathBuf::from("zero hour");
+    assert!(relative.validate().is_err());
     for path in ["../file", "/etc/file", "C:\\file", "file\0bad", ""] {
         assert!(normalize_path(path).is_err());
     }
@@ -217,32 +213,18 @@ fn profiles_validate_paths_schema_collisions_and_location_independent_fingerprin
         normalize_path("Data\\INI//./GameData.INI").unwrap(),
         "data/ini/gamedata.ini"
     );
-    let mut invalid = profile.clone();
-    invalid.schema_version = 2;
-    assert!(invalid.validate().is_err());
-    let mut invalid = profile.clone();
-    invalid.files.push(profile.files[0].clone());
-    assert!(invalid.validate().is_err());
-    let mut invalid = profile.clone();
-    invalid.files[0].path = "../escape.big".into();
-    assert!(invalid.validate().is_err());
-    let mut invalid = profile.clone();
-    invalid.files[0].sha256 = "bad".into();
-    assert!(invalid.validate().is_err());
 }
 
 #[cfg(unix)]
 #[test]
-fn capture_excludes_symlinks_and_embedded_base_copy() {
+fn mount_skips_symlinks_and_embedded_base_copy() {
     let temp = Temp::new();
     installation(&temp);
     temp.write("zh/ZH_Generals/INI.big", b"not a real archive");
     std::os::unix::fs::symlink(temp.0.join("gen/INI.big"), temp.0.join("zh/link.big")).unwrap();
-    let audit = profile::audit(&temp.0.join("gen"), &temp.0.join("zh"), "test".into()).unwrap();
+    let audit = profile::audit(&temp.0.join("gen"), &temp.0.join("zh")).unwrap();
     assert!(
-        !audit
-            .profile
-            .files
+        !(audit.profile.files().unwrap().0)
             .iter()
             .any(|f| f.path.contains("ZH_Generals") || f.path == "link.big")
     );

@@ -75,7 +75,7 @@ impl Suite {
             .collect()
     }
     /// The scenario of one game: seat *i* is AI player *i* + 1.
-    pub fn scenario(&self, fingerprint: &str, seed: u32, starts: &[u32]) -> Value {
+    pub fn scenario(&self, seed: u32, starts: &[u32]) -> Value {
         let players: Vec<Value> = self
             .seats
             .iter()
@@ -97,7 +97,7 @@ impl Suite {
             .collect();
         json!({
             "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": fingerprint, "seed": seed, "tick_limit": self.frame_limit,
+            "seed": seed, "tick_limit": self.frame_limit,
             "terrain": {"map": self.map, "active_boundary": 0},
             "map_objects": true,
             "skirmish": {"money": self.money, "players": players},
@@ -111,7 +111,7 @@ impl Suite {
         seed: u32,
         starts: &[u32],
     ) -> Result<GameResult> {
-        let scenario = self.scenario(&vfs.fingerprint, seed, starts);
+        let scenario = self.scenario(seed, starts);
         let mut world: World = load_value(vfs, scenario)?.initial;
         let decided = |world: &World| {
             world
@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(games[1], (5, vec![2, 3, 1]));
         assert_eq!(games[2], (5, vec![3, 1, 2]));
         assert_eq!(games[3].0, 6);
-        let scenario = suite.scenario("x", 6, &games[5].1);
+        let scenario = suite.scenario(6, &games[5].1);
         assert_eq!(scenario["seed"], 6);
         assert_eq!(scenario["skirmish"]["players"][2]["template"], "FactionGLA");
         assert_eq!(scenario["skirmish"]["players"][2]["start"], 2);

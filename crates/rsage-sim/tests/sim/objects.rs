@@ -179,7 +179,6 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         Scenario {
             schema_version: 2,
             rules: RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 400,
             objects,
@@ -195,7 +194,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
 #[test]
 fn modules_own_sleep_and_survive_heap_reordering_health_zero_and_explicit_destruction() {
     let (s, t) = setup();
-    let mut w = World::new(&s, t, "synthetic").unwrap();
+    let mut w = World::new(&s, t).unwrap();
     assert_eq!(w.module_refs()[0].object, 91);
     assert_eq!(w.module_refs()[0].slot, 1);
     assert_eq!(w.module_refs()[1].object, 91);
@@ -231,11 +230,11 @@ fn queued_messages_replay_like_scripted_ones() {
         order(40, 1, Message::DoStop),
         order(90, 1, Message::DoAttackObject { target: 42 }),
     ];
-    let scripted = World::new(&s, t.clone(), "synthetic").unwrap();
+    let scripted = World::new(&s, t.clone()).unwrap();
     // The session starts with the first and last messages; the others are input.
     let input = s.messages[1..3].to_vec();
     s.messages = vec![s.messages[0].clone(), s.messages[3].clone()];
-    let mut live = World::new(&s, t, "synthetic").unwrap();
+    let mut live = World::new(&s, t).unwrap();
     let mut replay = scripted.clone();
     assert_eq!(
         live.checksum(),
@@ -260,14 +259,14 @@ fn queued_messages_replay_like_scripted_ones() {
 #[test]
 fn range_state_and_scheduler_compose_and_aim_provider_is_not_forced_aligned() {
     let (mut s, t) = setup();
-    let mut inside = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut inside = World::new(&s, t.clone()).unwrap();
     assert!(inside.query(91, 7).unwrap().within_range);
     assert!(!inside.query(91, 42).unwrap().within_range);
     s.messages[1].message = Message::DoAttackObject { target: 42 };
-    let mut outside = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut outside = World::new(&s, t.clone()).unwrap();
     s.messages[1].message = Message::DoAttackObject { target: 7 };
     s.objects[0].aim_inputs.relative_angle = 1.0;
-    let mut unaligned = World::new(&s, t, "synthetic").unwrap();
+    let mut unaligned = World::new(&s, t).unwrap();
     for _ in 0..100 {
         inside.step(|_| {});
         outside.step(|_| {});
@@ -283,7 +282,7 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
     let mut bad = t.to_vec();
     bad[0].modules[0].interfaces = MODULEINTERFACE_UPDATE; // a body without the body interface
     assert!(
-        World::new(&s, bad.into(), "synthetic")
+        World::new(&s, bad.into())
             .unwrap_err()
             .contains("invalid module")
     );
@@ -301,7 +300,7 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
         }],
     ));
     assert!(
-        World::new(&s, bad.into(), "synthetic").is_err(),
+        World::new(&s, bad.into()).is_err(),
         "wake without update interface"
     );
     let mut bad = t.to_vec();
@@ -310,7 +309,7 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
         .unwrap()
         .range = None;
     // Without the ported weapon subset the attack is a recorded boundary -> idle.
-    let mut w = World::new(&s, bad.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, bad.into()).unwrap();
     w.step(|_| {});
     assert!(
         w.boundaries()
@@ -319,7 +318,7 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
     );
     assert_eq!(w.object(91).unwrap().ai().unwrap().state(), Some(AI_IDLE));
     s.objects[0].module_tags = Some(vec!["missing".into()]);
-    assert!(World::new(&s, t, "synthetic").is_err());
+    assert!(World::new(&s, t).is_err());
 }
 #[test]
 fn damage_uses_target_armor_and_body_not_shooter_parameters() {
@@ -342,7 +341,7 @@ fn damage_uses_target_armor_and_body_not_shooter_parameters() {
     }
     templates.push(other);
     s.objects[1].unit = "armored".into();
-    let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, templates.into()).unwrap();
     let mut events = vec![];
     for _ in 0..10 {
         w.step(|e| events.push(e));
@@ -354,7 +353,7 @@ fn damage_uses_target_armor_and_body_not_shooter_parameters() {
 #[test]
 fn condition_projection_keeps_primary_loop_through_reload() {
     let (s, t) = setup();
-    let mut w = World::new(&s, t, "synthetic").unwrap();
+    let mut w = World::new(&s, t).unwrap();
     let mut saw_reload = false;
     let mut shots = 0;
     for _ in 0..100 {
@@ -399,15 +398,15 @@ fn draw_data_does_not_change_simulation_identity() {
         turret: None,
         ..Default::default()
     });
-    let a = World::new(&s, t, "synthetic").unwrap();
-    let b = World::new(&s, changed.into(), "synthetic").unwrap();
+    let a = World::new(&s, t).unwrap();
+    let b = World::new(&s, changed.into()).unwrap();
     assert_eq!(a.checksum(), b.checksum());
 }
 #[test]
 fn commands_wake_only_attack_modules_and_destroyed_targets_are_safe() {
     let (mut s, t) = setup();
     s.messages.push(order(3, 1, Message::DoStop));
-    let mut w = World::new(&s, t, "synthetic").unwrap();
+    let mut w = World::new(&s, t).unwrap();
     w.destroy(7).unwrap();
     for _ in 0..5 {
         w.step(|_| panic!("destroyed target cannot receive shots"));
@@ -502,7 +501,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
         rock.unit = "rock".into();
         s.objects.push(rock);
     }
-    let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, templates.into()).unwrap();
     let ids: Vec<u32> = w.objects().map(|o| o.actor.id).collect();
     assert_eq!(ids, [91, 7, 42, 92, 93]);
     let first = w.object(92).unwrap();
@@ -541,7 +540,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
         select(0, 2, &[92]),
         order(0, 2, Message::DoAttackObject { target: 91 }),
     ];
-    let mut w = World::new(&s, w.templates().to_vec().into(), "synthetic").unwrap();
+    let mut w = World::new(&s, w.templates().to_vec().into()).unwrap();
     w.step(|_| {});
     assert!(w.object(92).unwrap().ai().is_none());
     // The stubs that ran report themselves; the refused command records nothing.
@@ -558,7 +557,7 @@ fn messages_route_through_selection_groups_to_the_ai_state_machine() {
     let (mut s, t) = setup();
     // Creation enters AIIdleState: the three nested attack-move machines and the
     // main machine draw once each, per AI; three AIs.
-    let w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let w = World::new(&s, t.clone()).unwrap();
     let mut expected = rsage_compat::random::RandomStreams::new(s.seed).logic;
     for _ in 0..3 * (1 + rsage_sim::ai::NESTED_IDLE_MACHINES) {
         expected.int(0, 60);
@@ -579,7 +578,7 @@ fn messages_route_through_selection_groups_to_the_ai_state_machine() {
         ),
         order(8, 1, Message::DoStop),
     ]);
-    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.clone()).unwrap();
     w.step(|_| {});
     // Two messages, plus the selected object: three AIGroups.
     assert_eq!(w.next_group_id(), 3);
@@ -615,13 +614,13 @@ fn messages_route_through_selection_groups_to_the_ai_state_machine() {
         },
         order(0, 1, Message::DoAttackObject { target: 42 }),
     ];
-    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.clone()).unwrap();
     w.step(|_| {});
     assert_eq!(w.selection(1), [91, 7]);
     assert_eq!(ai(&w, 91), Some(AI_IDLE));
 
     // A map's objectSelectable = No keeps the object out of a group it is added to.
-    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.clone()).unwrap();
     w.set_selectable(7, false);
     assert!(w.selectable(91) && !w.selectable(7));
     w.step(|_| {});
@@ -631,7 +630,7 @@ fn messages_route_through_selection_groups_to_the_ai_state_machine() {
 #[test]
 fn attacks_end_in_idle_when_the_victim_dies_and_the_dead_ignore_orders() {
     let (mut s, t) = setup();
-    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.clone()).unwrap();
     let mut died = None;
     for _ in 0..400 {
         w.step(|e| {
@@ -649,7 +648,7 @@ fn attacks_end_in_idle_when_the_victim_dies_and_the_dead_ignore_orders() {
         select(died + 2, 2, &[7]),
         order(died + 2, 2, Message::DoAttackObject { target: 91 }),
     ]);
-    let mut w = World::new(&s, t, "synthetic").unwrap();
+    let mut w = World::new(&s, t).unwrap();
     for _ in 0..(died + 5) {
         w.step(|_| {});
     }
@@ -673,7 +672,7 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
         vec![],
     ));
     s.messages.push(select(0, 2, &[7]));
-    let mut w = World::new(&s, templates.clone().into(), "synthetic").unwrap();
+    let mut w = World::new(&s, templates.clone().into()).unwrap();
     while w.object(7).unwrap().actor.death_tick.is_none() {
         w.step(|_| {});
     }
@@ -692,7 +691,7 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
         ),
         order(died + 4, 2, Message::DoStop),
     ]);
-    let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, templates.into()).unwrap();
     for _ in 0..500 {
         w.step(|_| {});
     }
@@ -708,12 +707,12 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
 #[test]
 fn logical_terrain_is_prepared_by_hosts_and_hashed_without_changing_object_setup() {
     let (mut s, templates) = setup();
-    let plain = World::new(&s, templates.clone(), "synthetic").unwrap();
+    let plain = World::new(&s, templates.clone()).unwrap();
     s.terrain = Some(TerrainSetup {
         map: "synthetic.map".into(),
         active_boundary: 0,
     });
-    assert!(World::new(&s, templates.clone(), "synthetic").is_err());
+    assert!(World::new(&s, templates.clone()).is_err());
     let terrain = |height| {
         Arc::new(
             rsage_sim::terrain::Terrain::new(
@@ -728,8 +727,8 @@ fn logical_terrain_is_prepared_by_hosts_and_hashed_without_changing_object_setup
             .unwrap(),
         )
     };
-    let mut a = World::with_terrain(&s, templates.clone(), "synthetic", Some(terrain(10))).unwrap();
-    let b = World::with_terrain(&s, templates, "synthetic", Some(terrain(11))).unwrap();
+    let mut a = World::with_terrain(&s, templates.clone(), Some(terrain(10))).unwrap();
+    let b = World::with_terrain(&s, templates, Some(terrain(11))).unwrap();
     assert_ne!(a.checksum(), b.checksum());
     assert_ne!(a.checksum(), plain.checksum());
     assert_eq!(
@@ -767,7 +766,7 @@ fn authoritative_position_lifecycle_changes_range_immediately_and_coverage_after
         )
         .unwrap(),
     );
-    let mut w = World::with_terrain(&s, t.clone(), "synthetic", Some(terrain)).unwrap();
+    let mut w = World::with_terrain(&s, t.clone(), Some(terrain)).unwrap();
     let no_partition = w.checksum();
     let rng = w.random().clone();
     let g = Geometry {
@@ -908,7 +907,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
     );
     let grid =
         rsage_sim::pathfinding::GroundGrid::new(terrain.clone(), Default::default()).unwrap();
-    let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
+    let mut w = World::with_terrain(&s, templates.into(), Some(terrain)).unwrap();
     let unit = Geometry {
         shape: Shape::Cylinder,
         small: true,
@@ -1278,8 +1277,7 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
         )
         .unwrap(),
     );
-    let mut world =
-        World::with_terrain(&s, vec![template].into(), "synthetic", Some(terrain)).unwrap();
+    let mut world = World::with_terrain(&s, vec![template].into(), Some(terrain)).unwrap();
     world
         .enable_partition(
             50.0,
@@ -1423,7 +1421,7 @@ fn normal_death_sinks_then_removes_all_modules_and_selection_at_original_frame()
         }],
     ));
     s.messages.push(select(0, 2, &[7]));
-    let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.into()).unwrap();
     while w.object(7).unwrap().actor.death_tick.is_none() {
         w.step(|_| {});
     }
@@ -1544,7 +1542,7 @@ fn destroy_die_and_slow_death_filters_observe_original_callback_order() {
         } else {
             vec![slow, destroy]
         });
-        let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, t.into()).unwrap();
         while w.object(7).is_some() {
             w.step(|_| {});
         }
@@ -1597,7 +1595,7 @@ fn armor_world(s: &Scenario, templates: Arc<[ThingTemplate]>) -> World {
         };
         templates.len()
     ];
-    let mut w = World::with_terrain(&s, templates, "synthetic", Some(terrain)).unwrap();
+    let mut w = World::with_terrain(&s, templates, Some(terrain)).unwrap();
     w.enable_partition(50.0, &geometries).unwrap();
     w
 }
@@ -1708,7 +1706,7 @@ fn target_only_armor_numeric_domain_is_validated_before_commands() {
     target.weapon_sets = vec![];
     target.armor_sets[0].armor = Some(rsage_sim::armor::ArmorTable(vec![1.0]));
     templates.push(target);
-    assert!(World::new(&s, templates.clone().into(), "synthetic").is_err());
+    assert!(World::new(&s, templates.clone().into()).is_err());
     let mut armor = rsage_sim::armor::ArmorTable::default();
     armor.set("Default", 2.0).unwrap();
     templates[1].armor_sets[0].armor = Some(armor);
@@ -1720,7 +1718,7 @@ fn target_only_armor_numeric_domain_is_validated_before_commands() {
         .as_mut()
         .unwrap()
         .damage = f32::MAX;
-    assert!(World::new(&s, templates.into(), "synthetic").is_err());
+    assert!(World::new(&s, templates.into()).is_err());
 }
 
 #[test]
@@ -1747,7 +1745,7 @@ fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
             solo_bits: [[0; 3]; 2],
         }
     };
-    let mut world = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut world = World::new(&s, t.clone()).unwrap();
     world.enable_veterancy(rules()).unwrap();
     let mut shots_after_kill = None;
     for _ in 0..400 {
@@ -1766,8 +1764,8 @@ fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
     // Victims are not credited and untrainable templates gain nothing.
     assert_eq!(world.veterancy_of(7), Some((0, 0)));
     // Replays agree with the veterancy state hashed in.
-    let mut a = World::new(&s, t.clone(), "synthetic").unwrap();
-    let mut b = World::new(&s, t, "synthetic").unwrap();
+    let mut a = World::new(&s, t.clone()).unwrap();
+    let mut b = World::new(&s, t).unwrap();
     a.enable_veterancy(rules()).unwrap();
     b.enable_veterancy(rules()).unwrap();
     for _ in 0..400 {
@@ -1815,7 +1813,7 @@ fn falling_bodies_take_falling_damage_on_landing() {
         )
         .unwrap(),
     );
-    let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
+    let mut w = World::with_terrain(&s, templates.into(), Some(terrain)).unwrap();
     let unit = rsage_sim::partition::Geometry {
         shape: rsage_sim::partition::Shape::Cylinder,
         small: true,
@@ -1885,7 +1883,7 @@ fn structure_collapse_phases_keep_rubble_and_restore_in_flight() {
             delay: SLEEP_FOREVER,
         }],
     ));
-    let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+    let mut w = World::new(&s, t.into()).unwrap();
     while w.object(7).unwrap().actor.death_tick.is_none() {
         w.step(|_| {});
     }
@@ -1922,10 +1920,10 @@ fn structure_collapse_phases_keep_rubble_and_restore_in_flight() {
 #[test]
 fn map_script_disables_and_indestructible_body_survive_restore() {
     let (s, templates) = setup();
-    let mut invulnerable = World::new(&s, templates.clone(), "synthetic").unwrap();
+    let mut invulnerable = World::new(&s, templates.clone()).unwrap();
     invulnerable.set_indestructible(7);
     let mut invulnerable_restored = invulnerable.restore(&invulnerable.save()).unwrap();
-    let mut disabled = World::new(&s, templates, "synthetic").unwrap();
+    let mut disabled = World::new(&s, templates).unwrap();
     disabled.set_script_status(
         91,
         ScriptStatus {

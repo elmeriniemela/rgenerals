@@ -1078,7 +1078,6 @@ mod tests {
         let mut scenario = Scenario {
             schema_version: 2,
             rules: rsage_sim::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             tick_limit: 100,
             terrain: terrain.as_ref().map(|_| TerrainSetup {
                 map: "synthetic.map".into(),
@@ -1195,7 +1194,6 @@ mod tests {
                 ..Default::default()
             }]
             .into(),
-            "synthetic",
             terrain.clone(),
         )
         .unwrap();

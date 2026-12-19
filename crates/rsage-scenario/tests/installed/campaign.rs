@@ -18,7 +18,7 @@ fn mission(map: &str, difficulty: &str) -> Option<World> {
     let vfs = vfs()?;
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1_000_000,
+        "seed": 1, "tick_limit": 1_000_000,
         "terrain": {"map": map, "active_boundary": 0},
         "map_objects": true, "map_sides": true, "difficulty": difficulty,
         "objects": [], "messages": [],
@@ -5650,7 +5650,7 @@ fn challenge(map: &str, template: &str, difficulty: &str) -> Option<World> {
     let vfs = vfs()?;
     let scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1_000_000,
+        "seed": 1, "tick_limit": 1_000_000,
         "terrain": {"map": map, "active_boundary": 0},
         "map_objects": true, "map_sides": true, "difficulty": difficulty,
         "challenge": {"template": template},

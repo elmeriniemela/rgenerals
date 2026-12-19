@@ -691,7 +691,6 @@ mod tests {
         let scenario = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             tick_limit: 2,
             terrain: Some(TerrainSetup {
                 map: "synthetic.map".into(),
@@ -738,13 +737,8 @@ mod tests {
             0,
         )
         .unwrap();
-        let mut world = World::with_terrain(
-            &scenario,
-            vec![template].into(),
-            "synthetic",
-            Some(Arc::new(terrain)),
-        )
-        .unwrap();
+        let mut world =
+            World::with_terrain(&scenario, vec![template].into(), Some(Arc::new(terrain))).unwrap();
         world
             .enable_partition(
                 40.0,

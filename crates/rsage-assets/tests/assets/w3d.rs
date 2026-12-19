@@ -135,14 +135,8 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     let mut pivots = pivot("root", u32::MAX, [99.0, 99.0, 99.0]);
     pivots.extend(pivot("child", 0, [1.0, 2.0, 3.0]));
     fs::write(zh.join("art/w3d/skl.w3d"), hierarchy(&pivots, 2)).unwrap();
-    let mount = || {
-        VirtualFileSystem::mount(
-            &profile::audit(&generals, &zh, "synthetic W3D fixture".into())
-                .unwrap()
-                .profile,
-        )
-        .unwrap()
-    };
+    let mount =
+        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
     let model = w3d::load(&mount(), "ART\\W3D\\SKN.W3D").unwrap();
     assert_eq!(model.files.len(), 2);
     assert_eq!(
@@ -360,14 +354,8 @@ fn texture_vfs_recovers_missing_content_and_preserves_unsupported_boundaries() {
     tga.extend([1, 2, 3, 4]);
     fs::write(zh.join("art/textures/a.tga"), &tga).unwrap();
     fs::write(zh.join("art/textures/a.dds"), dds(&[0; 8])).unwrap();
-    let mount = || {
-        VirtualFileSystem::mount(
-            &profile::audit(&generals, &zh, "synthetic texture fixture".into())
-                .unwrap()
-                .profile,
-        )
-        .unwrap()
-    };
+    let mount =
+        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
     let selected = texture::load(&mount(), "A.TGA").unwrap();
     assert_eq!(selected.path, "art/textures/a.dds");
     assert_eq!(selected.image.width, 4);
@@ -917,14 +905,8 @@ fn animation_reuse_verifies_the_declared_hierarchy_and_keeps_source_bounds() {
         raw_animation_named("OTHER", &[channel.clone()], 2),
     )
     .unwrap();
-    let mount = || {
-        VirtualFileSystem::mount(
-            &profile::audit(&generals, &zh, "synthetic cross-hierarchy clip".into())
-                .unwrap()
-                .profile,
-        )
-        .unwrap()
-    };
+    let mount =
+        || VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
     let vfs = mount();
     let target = w3d::load(&vfs, "art/w3d/skn.w3d").unwrap();
     let clip = w3d::animation::load(&vfs, "art/w3d/reuse.w3d", &target).unwrap();
@@ -1070,12 +1052,7 @@ fn pristine_bones_accept_bare_meshes_without_inventing_named_pivots() {
         hierarchy(&pivot("root", u32::MAX, [0.0; 3]), 1),
     )
     .unwrap();
-    let vfs = VirtualFileSystem::mount(
-        &profile::audit(&generals, &zh, "synthetic bare mesh".into())
-            .unwrap()
-            .profile,
-    )
-    .unwrap();
+    let vfs = VirtualFileSystem::mount(&profile::audit(&generals, &zh).unwrap().profile).unwrap();
     assert!(
         w3d::pristine_bone_transforms(&vfs, "art/w3d/bare.w3d")
             .unwrap()

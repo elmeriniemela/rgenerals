@@ -396,7 +396,7 @@ impl GameInfo {
     /// The occupied slots as a skirmish scenario's players (GameLogic::startNewGame
     /// over TheGameInfo): slot `i` plays as player `i + 1`, random choices are left for
     /// `lobby::resolve` with the game's seed, and `local` names this client's player.
-    pub fn scenario(&self, factions: &[String], fingerprint: &str) -> serde_json::Value {
+    pub fn scenario(&self, factions: &[String]) -> serde_json::Value {
         let players: Vec<crate::Slot> = self
             .slots
             .iter()
@@ -422,7 +422,6 @@ impl GameInfo {
         serde_json::json!({
             "schema_version": 2,
             "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": fingerprint,
             "seed": self.seed as u32,
             "terrain": { "map": self.map, "active_boundary": 0 },
             "skirmish": {
@@ -2317,7 +2316,7 @@ mod tests {
             vec![Some(1), Some(2), None, None, None, None, None, None]
         );
         let fa: Vec<String> = (0..16).map(|i| format!("F{i}")).collect();
-        let (sa, sb) = (a.scenario(&fa, "x"), b.scenario(&fa, "x"));
+        let (sa, sb) = (a.scenario(&fa), b.scenario(&fa));
         assert_eq!(sa["skirmish"]["local"], 1);
         assert_eq!(sb["skirmish"]["local"], 2);
         assert_eq!(sa["skirmish"]["players"], sb["skirmish"]["players"]);

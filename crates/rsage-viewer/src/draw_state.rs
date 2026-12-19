@@ -1064,7 +1064,7 @@ mod tests {
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1,
+            "seed": 1, "tick_limit": 1,
             "objects": [{"id": 1, "player": 1, "unit": "SupplyDock",
                 "position": [100.0, 100.0, 0.0], "module_tags": null,
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],

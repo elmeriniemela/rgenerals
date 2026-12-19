@@ -58,7 +58,6 @@ pub struct MapSummary {
 #[derive(Debug, Serialize)]
 pub struct LoadedMap {
     pub path: String,
-    pub content_fingerprint: String,
     pub source: Source,
     pub summary: MapSummary,
     pub terrain_texture: Option<tiles::Atlas>,
@@ -79,7 +78,6 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedMap> {
         .transpose()?;
     Ok(LoadedMap {
         path,
-        content_fingerprint: vfs.fingerprint.clone(),
         source,
         summary,
         terrain,

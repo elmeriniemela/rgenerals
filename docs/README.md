@@ -16,8 +16,8 @@ rustup toolchain install 1.99.0 --profile minimal --component rustfmt --componen
 cargo build --release --locked
 ```
 
-Point rsage at your game data once. This writes `artifacts/stock.json`, a list of your
-game files and their hashes; your installations are never changed:
+Point rsage at your game data once. This writes `artifacts/stock.json`, the two
+installation folders; your installations are never changed:
 
 ```bash
 mkdir -p artifacts

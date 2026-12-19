@@ -1700,8 +1700,7 @@ mod tests {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{
                 "id": 1, "player": 1, "unit": "GLAInfantryAngryMobNexus", "position": [1000.0, 1000.0, 40.0],
@@ -1757,8 +1756,7 @@ mod tests {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [unit(1, "AmericaInfantryRanger", 1000.0), unit(2, "AmericaInfantryPilot", 1020.0)],
             "messages": [{"tick": 2, "player": 1, "message":

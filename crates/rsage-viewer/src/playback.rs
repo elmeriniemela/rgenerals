@@ -621,7 +621,7 @@ pub(crate) mod tests {
 
     /// Synthetic three-Ranger object world (no terrain): HUD and restart checks.
     const OBJECT_WORLD: &str = r#"{"schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-        "content_fingerprint": "synthetic", "seed": 1, "tick_limit": 400,
+        "seed": 1, "tick_limit": 400,
         "messages": [{"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [91]}},
                      {"tick": 0, "player": 1, "message": {"type": "do_attack_object", "target": 7}}],
         "objects": [
@@ -741,13 +741,12 @@ pub(crate) mod tests {
             ..Default::default()
         }]
         .into();
-        let core = objects::World::new(&source, templates.clone(), "synthetic").unwrap();
+        let core = objects::World::new(&source, templates.clone()).unwrap();
         Playback::new(
             Prepared {
                 tick_limit: source.tick_limit,
                 initial: core.into(),
                 templates,
-                fingerprint: "synthetic".into(),
                 map: None,
                 expect: vec![],
                 map_objects: 0,
@@ -1018,9 +1017,7 @@ mod installed_network {
                     (slot.template, slot.start) = (usa, i as i32);
                     game.set_slot(i, slot);
                 }
-                let prepared =
-                    rsage_scenario::load_value(vfs, game.scenario(&factions, &vfs.fingerprint))
-                        .unwrap();
+                let prepared = rsage_scenario::load_value(vfs, game.scenario(&factions)).unwrap();
                 let mut player = Playback::new(prepared, false);
                 let start = crate::shell::NetworkStart {
                     local,

@@ -4,7 +4,7 @@ use crate::{
     Error, Result,
     big::{BigArchive, Entry, MAX_READ_BYTES},
     normalize_path,
-    profile::{Kind, Profile, Root},
+    profile::{ContentFile, Kind, Profile, Root},
 };
 use serde::Serialize;
 use std::{
@@ -33,7 +33,6 @@ pub struct VirtualFile {
 }
 
 pub struct VirtualFileSystem {
-    pub fingerprint: String,
     files: BTreeMap<String, Vec<Source>>,
     archives: BTreeMap<PathBuf, BigArchive>,
 }
@@ -42,23 +41,21 @@ impl VirtualFileSystem {
     /// A file system without files (synthetic tests).
     pub fn empty() -> Self {
         Self {
-            fingerprint: String::new(),
             files: BTreeMap::new(),
             archives: BTreeMap::new(),
         }
     }
     pub fn mount(profile: &Profile) -> Result<Self> {
         profile.validate()?;
-        Self::from_captured_profile(profile)
+        Self::from_files(profile, &profile.files()?.0)
     }
 
-    pub(crate) fn from_captured_profile(profile: &Profile) -> Result<Self> {
+    pub(crate) fn from_files(profile: &Profile, files: &[ContentFile]) -> Result<Self> {
         let mut vfs = Self {
-            fingerprint: profile.fingerprint()?,
             files: BTreeMap::new(),
             archives: BTreeMap::new(),
         };
-        let mut files: Vec<_> = profile.files.iter().collect();
+        let mut files: Vec<_> = files.iter().collect();
         files.sort_by_key(|f| (f.root, normalize_path(&f.path).unwrap_or_default()));
         // Only the Zero Hour working directory participates in local file lookup.
         for f in files

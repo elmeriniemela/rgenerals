@@ -633,7 +633,7 @@ setup's start. A save that fails to load leaves the main menu with
 Every game started from a scenario records Last Replay, `artifacts/Replays/00000000.rep`
 (RecorderClass's `startRecording` on MSG_NEW_GAME; a restart records anew and a loaded
 save records nothing). It holds two JSON lines: the header (start and last write
-times, frames, local start time, rsage version, content fingerprint and map) and the
+times, frames, local start time, rsage version and map) and the
 session scenario with the recorded messages and the last frame as its tick limit. It
 is rewritten with the session (below). A replay plays that scenario (`playbackFile`):
 the viewer's own commands are dropped (`cullBadCommands`), the local player and

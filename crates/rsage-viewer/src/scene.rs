@@ -5069,8 +5069,7 @@ mod tests {
             {"type": "create_selected_group", "new_group": true, "objects": [id]}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 200,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 200,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaSupplyDropZone", 1000.0),
                 object(2, "TechReinforcementPad", 1300.0)],

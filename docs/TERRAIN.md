@@ -10,7 +10,7 @@ cargo build --release --locked
   'maps/tournament desert/tournament desert.map'
 ```
 
-The CLI reports archive provenance, profile fingerprint, compression, dimensions,
+The CLI reports the source archive, compression, dimensions,
 border, boundaries, height range and top-level chunk inventory. It emits no proprietary sample
 bytes. `assets list --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.

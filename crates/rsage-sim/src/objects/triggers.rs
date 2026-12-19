@@ -308,7 +308,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 10,
             objects: vec![setup(1, "Rock"), setup(2, "Shell")],
@@ -332,7 +331,7 @@ mod tests {
             template("Rock", "IMMOBILE"),
             template("Shell", "PROJECTILE"),
         ];
-        World::new(&s, templates.into(), "synthetic").unwrap()
+        World::new(&s, templates.into()).unwrap()
     }
 
     #[test]

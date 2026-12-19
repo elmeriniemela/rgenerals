@@ -3154,7 +3154,6 @@ fn present(
 /// GameData `ShellMapName` and its GAME_SHELL scenario: the map's own sides, teams,
 /// scripts and objects, with the detail settings' trees and fluff (not multiplayer).
 fn shell_map(
-    vfs: &rsage_assets::vfs::VirtualFileSystem,
     catalog: &rsage_assets::data::Catalog,
     display: &display::Settings,
 ) -> Option<(String, serde_json::Value)> {
@@ -3170,7 +3169,7 @@ fn shell_map(
     let map = name.replace('\\', "/").to_ascii_lowercase();
     let source = serde_json::json!({
         "schema_version": 2, "rules": rsage_sim::RULES,
-        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1_000_000,
+        "seed": 1, "tick_limit": 1_000_000,
         "terrain": {"map": map, "active_boundary": 0},
         "objects": [], "messages": [], "map_objects": true, "map_sides": true,
         "map_props": rsage_scenario::map_objects::MapProps::single_player(
@@ -3202,7 +3201,7 @@ fn load(vfs: &rsage_assets::vfs::VirtualFileSystem, job: Job, progress: &dyn Fn(
         Job::ShellMap(settings) => Loaded::ShellMap(
             (|| -> Result<_, Box<dyn Error>> {
                 let catalog = rsage_assets::data::Catalog::load(vfs)?;
-                let Some((name, source)) = shell_map(vfs, &catalog, &settings) else {
+                let Some((name, source)) = shell_map(&catalog, &settings) else {
                     return Ok(None);
                 };
                 let built = present_value(vfs, source.clone(), &name, &|_| {})?;
@@ -3620,10 +3619,6 @@ fn replay_header(source: &serde_json::Value) -> persist::ReplayHeader {
         frames: 0,
         time: persist::SaveDate::now(),
         version: persist::version(),
-        content: source["content_fingerprint"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
         map: persist::scenario_map(source),
         local: 0,
     }
@@ -4613,8 +4608,7 @@ mod installed_shadow_poses {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 30,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleComanche",
                 "position": [800.0, 600.0, 40.0], "module_tags": null,
@@ -4699,8 +4693,7 @@ mod installed_team_preparation {
             })
             .collect();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": objects, "messages": [],
             "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
@@ -4765,8 +4758,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
                 "position": [1010.0, 649.0, 40.0], "module_tags": null,
@@ -4947,8 +4939,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaInfantryRanger", 1010.0),
                 object(2, 1, "AmericaVehicleHumvee", 1060.0),
@@ -4997,8 +4988,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1400,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [
                 {"id": 1, "player": 1, "unit": "AmericaVehicleComanche", "position": [600.0, 1000.0, 40.0], "module_tags": null,
@@ -5061,8 +5051,7 @@ mod installed_team_preparation {
             })
             .collect();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1000,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1000,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": objects, "messages": [],
             "construction": {"players": [{"player": 1, "money": 10000}], "shroud_disabled": true}
@@ -5199,8 +5188,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1000,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1000,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1000, "CivilianBunker01", 700.0),
                 object(2, 1, "AmericaInfantryPathfinder", 600.0)],
@@ -5249,8 +5237,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleBattleShip",
                 "position": [600.0, 600.0, 0.0], "module_tags": null,
@@ -5302,8 +5289,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaStrategyCenter",
                 "position": [600.0, 600.0, 40.0], "module_tags": null,
@@ -5339,7 +5325,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
-        let (_, source) = super::shell_map(vfs, &catalog, &Default::default()).unwrap();
+        let (_, source) = super::shell_map(&catalog, &Default::default()).unwrap();
         assert_eq!(source["map_props"]["fluff_to_props"], false, "High");
         let map = source["terrain"]["map"].as_str().unwrap().to_owned();
         let load = |props: MapProps| {
@@ -5387,8 +5373,7 @@ mod installed_team_preparation {
         };
         let message = |tick: u32, m: serde_json::Value| serde_json::json!({"tick": tick, "player": 1, "message": m});
         let source = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "GLAInfantryTerrorist", [1600.0, 1115.0]),
                 object(2, 2, "CarSedan01", [1600.0, 1150.0]),
@@ -5492,7 +5477,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
-        let (_, source) = super::shell_map(vfs, &catalog, &Default::default()).unwrap();
+        let (_, source) = super::shell_map(&catalog, &Default::default()).unwrap();
         let (mut player, mut view) = super::prepare_value(vfs, source, "shell", false).unwrap();
         super::initial_camera(&player, &mut view);
         let start = view.camera.look_at();
@@ -5534,8 +5519,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 10, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 10, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -5579,8 +5563,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -5675,8 +5658,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -5734,7 +5716,7 @@ mod installed_team_preparation {
         let world = |objects: serde_json::Value| {
             let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
                 "schema_version": 2, "rules": rsage_sim::RULES,
-                "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
+                "seed": 1, "tick_limit": 10,
                 "map_objects": true,
                 "terrain": {"map": "maps/killing fields/killing fields.map", "active_boundary": 0},
                 "objects": objects, "messages": [],
@@ -5783,8 +5765,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 300,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "ClusterMinesBomb",
                 "position": [1000.0, 1000.0, 40.0], "module_tags": null,
@@ -5829,8 +5810,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 900,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 900,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [
                 object(1, 1, "AmericaVehicleComanche", [1300.0, 1000.0]),
@@ -5890,8 +5870,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 11000,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 11000,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "ChinaNuclearMissileLauncher", [1000.0, 1000.0]),
                 object(3, "ChinaPowerPlant", [1000.0, 700.0])],
@@ -5938,8 +5917,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 300,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "GLAInfantryTerrorist", [1000.0, 1000.0]),
                 object(2, 3, "CarSedan01", [1000.0, 1150.0])],
@@ -5978,8 +5956,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 600, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionGLA", "start": 1},
@@ -6020,8 +5997,7 @@ mod installed_team_preparation {
                 "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 100, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 100, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -6095,8 +6071,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 120, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 120, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -6192,8 +6167,7 @@ mod installed_team_preparation {
             serde_json::json!({"tick": tick, "player": 1, "message": m})
         };
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 2400, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 2400, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionAmerica", "start": 1},
@@ -6333,8 +6307,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 600,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleComanche",
                 "position": [350.0, 500.0, 40.0], "module_tags": null,
@@ -6383,8 +6356,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 30,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaPowerPlant", 600.0), object(2, "AmericaPowerPlant", 800.0),
                 object(3, "AmericaInfantryRanger", 1000.0)], "messages": [],
@@ -6554,8 +6526,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 30,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaPowerPlant", 400.0), object(2, "AmericaPowerPlant", 600.0),
                 object(3, "AmericaPowerPlant", 800.0), object(4, "AmericaParticleCannonUplink", 1000.0),
@@ -6646,8 +6617,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1100,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1100,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaAirfield", [450.0, 500.0, 43.75]),
                 object(2, "AmericaPowerPlant", [450.0, 750.0, 41.25])],
@@ -6702,8 +6672,7 @@ mod installed_team_preparation {
                 })
             };
             let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-                "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-                "seed": 1, "tick_limit": 1100,
+                "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1100,
                 "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
                 "objects": [object(1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]),
                     object(2, "AmericaInfantryRanger", [640.0, 560.0, 40.0]),
@@ -6819,8 +6788,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 2260,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 2260,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]),
                 object(2, 2, "AmericaTankCrusader", [750.0, 500.0, 40.0]),
@@ -6883,8 +6851,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 20,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 20,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaWarFactory", [500.0, 500.0, 40.0]),
                 object(2, "AmericaInfantryRanger", [800.0, 500.0, 40.0])],
@@ -6939,8 +6906,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1300,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaVehicleComanche", [700.0, 1000.0, 40.0]),
                 object(2, "AmericaAirfield", [400.0, 1000.0, 40.0])],
@@ -6992,8 +6958,7 @@ mod installed_team_preparation {
             })
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 350,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 350,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaVehicleTomahawk", 800.0), object(2, 2, "AmericaCommandCenter", 1050.0)],
             "messages": [
@@ -7090,8 +7055,7 @@ mod installed_team_preparation {
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 1450,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 1450,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             // Shroud off leaves fog: the construction site must be in the dozer's sight.
             "objects": [object(1, "AmericaVehicleDozer", [if fog {950.0} else {450.0}, 500.0, 40.0]),
@@ -7772,8 +7736,7 @@ mod installed_team_preparation {
         let vfs = session.mount(&profile).unwrap();
         let ai = |player| serde_json::json!({"player": player, "template": "FactionAmerica", "start": player, "ai": true});
         let fixture = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": ticks,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": ticks,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [ai(1), ai(2)]},
             "objects": [], "map_objects": true, "messages": []
@@ -7860,8 +7823,7 @@ mod installed_team_preparation {
         let vfs = session.mount(&profile).unwrap();
         let player = |player, start, ai| serde_json::json!({"player": player, "template": "FactionAmerica", "start": start, "ai": ai});
         let fixture = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 2400,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 2400,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [player(1, 1, true), player(2, 2, true)]},
             "objects": [], "map_objects": true, "messages": []
@@ -7967,8 +7929,7 @@ mod installed_team_preparation {
             })
         };
         let fixture = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 320,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 320,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 600.0), object(2, 900.0)],
             "messages": [
@@ -8118,8 +8079,7 @@ mod installed_team_preparation {
                 "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let fixture = serde_json::json!({
-            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
-            "seed":1,"tick_limit":200,
+            "schema_version":2,"rules":rsage_sim::RULES,"seed":1,"tick_limit":200,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             // The Ranger takes the shared skinned model; both vehicles draw as static models.
             "objects":[object(1, "AmericaVehicleDozer", 350.0), object(2, "AmericaTankCrusader", 450.0),
@@ -8213,8 +8173,7 @@ mod installed_team_preparation {
                 "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let fixture = serde_json::json!({
-            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
-            "seed":1,"tick_limit":200,
+            "schema_version":2,"rules":rsage_sim::RULES,"seed":1,"tick_limit":200,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             // The Crusader takes the shared primary model; the Humvee draws static.
             "objects":[object(1, "AmericaTankCrusader", 450.0), object(2, "AmericaVehicleHumvee", 350.0)],
@@ -8300,8 +8259,7 @@ mod installed_team_preparation {
             "aim_inputs":{"relative_angle":0.0,"aim_delta":0.0,"preventing_aim":false}})
         };
         let fixture = serde_json::json!({
-            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
-            "seed":1,"tick_limit":1000,
+            "schema_version":2,"rules":rsage_sim::RULES,"seed":1,"tick_limit":1000,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             "objects":[plant(1, 600.0), plant(2, 800.0)],
             "messages":[
@@ -8377,8 +8335,7 @@ mod installed_team_preparation {
             std::process::id()
         ));
         let fixture = serde_json::json!({
-            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
-            "seed":7,"tick_limit":30,"objects":[],"messages":[],"map_objects":true,
+            "schema_version":2,"rules":rsage_sim::RULES,"seed":7,"tick_limit":30,"objects":[],"messages":[],"map_objects":true,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             "skirmish":{"money":10000,"players":[{"player":1,"template":"FactionAmerica","start":1},{"player":2,"template":"FactionAmerica","start":2,"ai":true}]},
             "expect":[]
@@ -9172,8 +9129,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 30, "map_objects": true,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 30, "map_objects": true,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "skirmish": {"money": 10000, "players": [
                 {"player": 1, "template": "FactionGLA", "start": 1},
@@ -9218,8 +9174,7 @@ mod installed_team_preparation {
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 300,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "PoliceCar", "position": [500.0, 500.0, 0.0],
                 "module_tags": null,
@@ -9293,8 +9248,7 @@ mod installed_team_preparation {
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 300,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "GLAVehicleTechnicalChassisOne", 500.0),
                 object(2, 2, "AmericaInfantryRanger", 600.0)],
@@ -9377,8 +9331,7 @@ mod installed_team_preparation {
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 600,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "GLAVehicleTechnicalChassisOne", 500.0),
                 object(2, 2, "AmericaTankCrusader", 620.0)],
@@ -9458,8 +9411,7 @@ mod installed_team_preparation {
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
-            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
-            "seed": 1, "tick_limit": 60,
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 60,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "BaikonurRocketDetonation", 600.0),
                 object(2, "GenericTree", 640.0),

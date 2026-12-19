@@ -772,8 +772,6 @@ pub struct Shell {
     /// The map whose preview the art holds, and whether it has one.
     preview: Option<String>,
     preview_found: bool,
-    /// The content the written scenario names (`content_fingerprint`).
-    fingerprint: String,
     /// The shell frame of the last map list click, for its double click.
     last_click: Option<u32>,
     /// The lobby game running, for the score screen's honors.
@@ -955,7 +953,6 @@ impl Shell {
             menu_entered: None,
             preview: None,
             preview_found: false,
-            fingerprint: vfs.fingerprint.clone(),
             last_click: None,
             launched: None,
             requests: vec![],
@@ -1789,11 +1786,9 @@ impl Shell {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_millis() as u32);
-        let fingerprint = self.fingerprint.clone();
         let scenario = serde_json::json!({
             "schema_version": 2,
             "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": fingerprint,
             "seed": seed,
             "terrain": { "map": map.path(), "active_boundary": 0 },
             "skirmish": {
@@ -2355,7 +2350,6 @@ impl Shell {
         let scenario = serde_json::json!({
             "schema_version": 2,
             "rules": "zero_hour_1_04_source_subset_v1",
-            "content_fingerprint": self.fingerprint,
             "seed": seed,
             "terrain": { "map": map, "active_boundary": 0 },
             "objects": [],
@@ -2851,7 +2845,7 @@ impl Shell {
                     .iter()
                     .find(|m| m.key == key)
                     .map_or_else(|| e.header.map.clone(), |m| m.display.clone());
-                let color = if persist::replay_differs(&e.header, &self.fingerprint) {
+                let color = if persist::replay_differs(&e.header) {
                     [128, 128, 128, 255]
                 } else {
                     [255, 255, 255, 255]
@@ -2910,7 +2904,7 @@ impl Shell {
                     return;
                 };
                 let path = persist::replay_path(&self.replay_dir(), &entry.name);
-                if persist::replay_differs(&entry.header, &self.fingerprint) {
+                if persist::replay_differs(&entry.header) {
                     // testVersionPlayback: another version recorded it.
                     self.pending = Some(path);
                     let message = MessageBox::new(
@@ -6373,7 +6367,6 @@ mod tests {
         let save = persist::write_save(&saves, None, &info, &scenario, "{}").unwrap();
         let header = persist::ReplayHeader {
             version: persist::version(),
-            content: vfs.fingerprint.clone(),
             map: map.into(),
             ..Default::default()
         };

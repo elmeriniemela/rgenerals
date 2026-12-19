@@ -27,7 +27,6 @@ mod tests {
         let scenario = Scenario {
             schema_version: 2,
             rules: RULES.into(),
-            content_fingerprint: "synthetic".into(),
             tick_limit: 10,
             victory: true,
             objects: (1..=3)
@@ -69,7 +68,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let mut w = World::new(&scenario, vec![template].into(), "synthetic").unwrap();
+        let mut w = World::new(&scenario, vec![template].into()).unwrap();
         w.players = Some(Arc::new(Registry {
             relationships: [
                 (1, [(2, Relationship::Allies)].into()),

@@ -181,8 +181,8 @@ pub fn saves(dir: &Path) -> Vec<SaveEntry> {
     list
 }
 
-/// RecorderClass::ReplayHeader in rsage's terms: the version and content fingerprint
-/// stand for the original's version strings, exe and ini CRCs.
+/// RecorderClass::ReplayHeader in rsage's terms: the version stands for the
+/// original's version strings, exe and ini CRCs.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ReplayHeader {
     /// Unix seconds at `startRecording` and at the last write (`logGameEnd`).
@@ -193,7 +193,6 @@ pub struct ReplayHeader {
     /// The local time at `startRecording` (`timeVal`).
     pub time: SaveDate,
     pub version: String,
-    pub content: String,
     pub map: String,
     /// The local player's slot (`localPlayerIndex`; 0 in a skirmish).
     pub local: i32,
@@ -250,9 +249,9 @@ pub fn replays(dir: &Path) -> Vec<ReplayEntry> {
         })
         .collect()
 }
-/// `testVersionPlayback`: the replay was recorded by another version or content.
-pub fn replay_differs(header: &ReplayHeader, content: &str) -> bool {
-    header.version != version() || header.content != content
+/// `testVersionPlayback`: the replay was recorded by another version.
+pub fn replay_differs(header: &ReplayHeader) -> bool {
+    header.version != version()
 }
 
 #[cfg(test)]

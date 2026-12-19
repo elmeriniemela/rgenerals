@@ -502,7 +502,7 @@ mod tests {
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaTankCrusader",
                 "position": [600.0, 600.0, 40.0], "module_tags": null,
@@ -557,7 +557,7 @@ mod tests {
         let vfs = session.mount(&profile).unwrap();
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "seed": 1, "tick_limit": 300,
             "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
             "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleHumvee",
                 "position": [2320.0, 482.0, 0.0], "module_tags": null,

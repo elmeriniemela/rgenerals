@@ -357,7 +357,6 @@ mod tests {
         let scenario = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             tick_limit: 1,
             objects: vec![setup(1, "tower"), setup(2, "rock")],
             ..Default::default()
@@ -373,7 +372,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let mut w = World::new(&scenario, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&scenario, templates.into()).unwrap();
         w.enable_upgrades(vec![crate::upgrade::Template {
             name: "Upgrade_Test".into(),
             seconds: 0.0,

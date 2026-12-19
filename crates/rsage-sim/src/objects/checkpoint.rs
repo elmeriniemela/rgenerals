@@ -196,7 +196,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 1,
             tick_limit: 10,
             objects: vec![
@@ -210,7 +209,7 @@ mod tests {
             crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
                 .unwrap(),
         );
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         w.terrain = Some(terrain);
         let geometry = |shape, major, minor| crate::partition::Geometry {
             shape,
@@ -296,7 +295,6 @@ mod tests {
         let s = Scenario {
             schema_version: 2,
             rules: crate::RULES.into(),
-            content_fingerprint: "synthetic".into(),
             seed: 1,
             tick_limit: 10,
             objects: vec![
@@ -309,7 +307,7 @@ mod tests {
             crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
                 .unwrap(),
         );
-        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let mut w = World::new(&s, templates.into()).unwrap();
         w.terrain = Some(terrain);
         let geometry = |shape, major, minor| crate::partition::Geometry {
             shape,

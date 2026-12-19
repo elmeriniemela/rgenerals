@@ -51,7 +51,6 @@ fn world_on(terrain: Option<std::sync::Arc<rsage_sim::terrain::Terrain>>) -> Wor
     let s = Scenario {
         schema_version: 2,
         rules: RULES.into(),
-        content_fingerprint: "synthetic".into(),
         seed: 7,
         tick_limit: 10,
         objects: vec![Setup {
@@ -103,7 +102,7 @@ fn world_on(terrain: Option<std::sync::Arc<rsage_sim::terrain::Terrain>>) -> Wor
         }],
         ..Default::default()
     };
-    World::with_terrain(&s, vec![rock].into(), "synthetic", terrain).unwrap()
+    World::with_terrain(&s, vec![rock].into(), terrain).unwrap()
 }
 fn counter(e: &Engine, name: &str) -> i32 {
     e.counters
