@@ -147,6 +147,31 @@ impl Log {
     }
 }
 
+/// The files beside the session scenario that belong to its game.
+const SESSION_FILES: [&str; 4] = ["viewer.log", "perf.log", "loaded.sav", "trace.log"];
+/// Before a game (or restart) writes its session: keeps the previous game's session
+/// scenario `export` and its files, moving them into a folder beside them named by
+/// the local time (`20261220-124547`), so loads, restarts and later viewer runs
+/// never overwrite a marked game.
+pub fn keep_previous(export: &std::path::Path) {
+    let dir = export.parent().unwrap_or(std::path::Path::new("."));
+    if !dir.join("viewer.log").exists() {
+        return;
+    }
+    let kept = dir.join(jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string());
+    if let Err(error) = std::fs::create_dir_all(&kept) {
+        return eprintln!("Keeping the session in {}: {error}", kept.display());
+    }
+    let session = export.file_name().and_then(|n| n.to_str());
+    for name in session.into_iter().chain(SESSION_FILES) {
+        let from = dir.join(name);
+        if from.exists()
+            && let Err(error) = std::fs::rename(&from, kept.join(name))
+        {
+            eprintln!("Keeping {}: {error}", from.display());
+        }
+    }
+}
 /// The living objects with an AIUpdate within `MARK_RADIUS` of `at`, nearest first.
 pub fn near(world: &rsage_scenario::World, at: [f32; 2]) -> Vec<u32> {
     let mut near: Vec<(f32, u32)> = (world.core().objects())
@@ -305,5 +330,25 @@ mod tests {
         let mark = "T812 MARK 1 at 1030 760 objects 1286 2034";
         let read = super::marks(&format!("T5 P1 STOP\n{mark}\nT812 object 1286 x\n"));
         assert_eq!(read, [(812, vec![1286, 2034])]);
+    }
+    #[test]
+    fn a_new_session_keeps_the_previous_one() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/keep_previous_session");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let export = dir.join("session.json");
+        super::keep_previous(&export);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        for name in ["session.json", "viewer.log", "loaded.sav"] {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        super::keep_previous(&export);
+        let kept: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(kept.len(), 1);
+        let kept = kept[0].path();
+        for name in ["session.json", "viewer.log", "loaded.sav"] {
+            assert_eq!(std::fs::read_to_string(kept.join(name)).unwrap(), name);
+        }
     }
 }

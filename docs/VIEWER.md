@@ -27,14 +27,15 @@ pathfinder overlay) are keys only; the terminal reports speed changes
 and issued commands.
 
 The debug log `viewer.log`, written beside the session export (default
-`artifacts/sessions/viewer.log`, truncated at start), records each line with its tick:
+`artifacts/sessions/viewer.log`, one per game), records each line with its tick:
 
 - issued and rejected commands
 - pause, step, restart and speed changes, and failed session saves
 - each unported boundary the world reports (`World::boundaries`), once per note, with
   its object
 - AI state changes of the local player's selection
-- the save a game was loaded from (`Loaded save`)
+- the save a game was loaded from (`Loaded save`; the session keeps a copy,
+  `loaded.sav`)
 - developer marks (Ctrl+Shift+M): `MARK n at X Y objects ...` lists the living AI
   objects of any player within 200 of the object or ground under the cursor, then one
   line per object: template, owner, position, bridge layer, facing, health, AI state
@@ -43,10 +44,15 @@ The debug log `viewer.log`, written beside the session export (default
 
 It is presentation only and never enters the world. Synthetic evidence: `log::tests`.
 
+A new game, a load or a restart keeps the previous game's session: its scenario,
+`viewer.log`, `perf.log`, `loaded.sav` and `trace.log` move into a folder beside them
+named by the local time (`artifacts/sessions/20261220-124547/`). Kept sessions are
+never deleted.
+
 To look into a marked moment after a session, trace it before rebuilding with changed
-simulation code. The trace replays the latest session headlessly (continuing the loaded
-save, if any) and writes `trace.log` beside it: for each mark since the last restart,
-each marked object's line whenever it changes over the 15 s before the mark, and every
+simulation code. The trace replays the newest session whose log has marks, latest or
+kept, headlessly (continuing its `loaded.sav`, if any) and writes `trace.log` beside
+it: for each mark, each marked object's line whenever it changes over the 15 s before the mark, and every
 shot it fires (aim point, victim and where the victim stands). It reports a marked
 object whose replayed line differs from the live one, which means the replay diverged:
 
@@ -54,7 +60,7 @@ object whose replayed line differs from the live one, which means the replay div
 cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
 ```
 
-The frame timing log `perf.log` sits beside it (also truncated at start). A redraw
+The frame timing log `perf.log` sits beside it (also one per game). A redraw
 whose work or gap since the previous redraw reaches 40 ms logs one `slow frame` line:
 ticks run, the slowest `World::step`, per-phase milliseconds and object,
 particle-system and particle counts. Phases:

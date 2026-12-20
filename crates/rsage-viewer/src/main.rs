@@ -401,6 +401,10 @@ impl App<'_> {
                 self.script_camera = script_camera::State::default();
                 (self.screen_movie, self.radar_movie) = (None, None);
                 self.volume_overrides = 0;
+                // The restarted game is a new session; the old one is kept.
+                log::keep_previous(&self.export);
+                self.log = log::Log::create(&self.export.with_file_name("viewer.log"));
+                self.perf = perf::Perf::create(&self.export.with_file_name("perf.log"));
                 player.restart();
                 player.paused = false;
                 self.terrain.camera.zoom_limited = true;
@@ -3909,6 +3913,7 @@ impl<'a> Host<'a> {
         let Starting {
             source,
             name,
+            path,
             saved,
             recorder,
             fps,
@@ -3919,7 +3924,12 @@ impl<'a> Host<'a> {
         self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
             app.player.load(&world)?;
-            // `latest_session_traces_marks` restores the same save.
+            // `latest_session_traces_marks` restores the same save from the session's
+            // own copy, which a later save under the same name cannot overwrite.
+            let copy = self.export.with_file_name("loaded.sav");
+            if let Err(error) = std::fs::copy(&path, &copy) {
+                eprintln!("Copying {} to {}: {error}", path.display(), copy.display());
+            }
             app.log.line(&app.player, &format!("Loaded save {name}"));
         }
         self.load_progress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
@@ -4064,6 +4074,7 @@ impl<'a> Host<'a> {
             log: if backdrop {
                 Default::default()
             } else {
+                log::keep_previous(&self.export);
                 log::Log::create(&self.export.with_file_name("viewer.log"))
             },
             perf: if backdrop {
@@ -7679,8 +7690,8 @@ mod installed_team_preparation {
         draw_frames(player, view, renderer);
     }
 
-    /// Local integration: replays the latest viewer session headlessly and writes
-    /// `artifacts/sessions/trace.log`: for each Ctrl+Shift+M mark in its `viewer.log`,
+    /// Local integration: replays the newest viewer session with marks (the latest or a
+    /// kept one) headlessly and writes `trace.log` beside it: for each Ctrl+Shift+M mark,
     /// the `log::TRACE_TICKS` before it, each marked object's description whenever it
     /// changes and every shot it fires. Reports when the replay's objects at a mark
     /// differ from what the live game logged there.
@@ -7689,17 +7700,27 @@ mod installed_team_preparation {
         let Some(install) = rsage_assets::install::local() else {
             return;
         };
+        // The newest session, latest or kept, whose debug log has marks.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let path = root.join("artifacts/sessions/session.json");
-        let log = std::fs::read_to_string(path.with_file_name("viewer.log")).unwrap_or_default();
-        // The session holds the game since its last restart.
-        let log = log
-            .rsplit_once(" Restarted\n")
-            .map_or(log.as_str(), |(_, after)| after);
-        let marks = crate::log::marks(log);
-        if marks.is_empty() {
-            return eprintln!("no MARK lines beside {}", path.display());
-        }
+        let sessions = root.join("artifacts/sessions");
+        let kept = std::fs::read_dir(&sessions).into_iter().flatten().flatten();
+        let marked = std::iter::once(sessions.clone())
+            .chain(kept.map(|e| e.path()).filter(|p| p.is_dir()))
+            .filter_map(|dir| {
+                let log = std::fs::read_to_string(dir.join("viewer.log")).ok()?;
+                let modified = std::fs::metadata(dir.join("viewer.log"))
+                    .ok()?
+                    .modified()
+                    .ok()?;
+                (!crate::log::marks(&log).is_empty()).then_some((modified, dir, log))
+            })
+            .max_by_key(|m| m.0);
+        let Some((_, dir, log)) = marked else {
+            return eprintln!("no MARK lines in {}", sessions.display());
+        };
+        let path = dir.join("session.json");
+        eprintln!("tracing {}", path.display());
+        let marks = crate::log::marks(&log);
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
         let scenario: serde_json::Value =
@@ -7714,7 +7735,7 @@ mod installed_team_preparation {
             .find_map(|l| l.split_once(" Loaded save ").map(|(_, p)| p));
         let (setup, saved) = match loaded {
             Some(save) => {
-                let (setup, saved) = crate::persist::read_save(&root.join(save)).unwrap();
+                let (setup, saved) = crate::persist::read_save(&dir.join("loaded.sav")).unwrap();
                 eprintln!("continuing {save}");
                 (setup, Some(saved))
             }
