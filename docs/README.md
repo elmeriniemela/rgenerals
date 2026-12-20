@@ -11,7 +11,10 @@ Install Rust (`rustup`), a C toolchain, Vulkan and ALSA. On Arch Linux
 (replace `vulkan-intel` with your GPU's driver):
 
 ```bash
-sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader wayland libxkbcommon libx11 libxcursor libxi libxrandr alsa-lib
+sudo pacman -Syu --needed base-devel rustup \
+  vulkan-intel vulkan-icd-loader \
+  wayland libxkbcommon libx11 libxcursor libxi libxrandr \
+  alsa-lib
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked
 ```
