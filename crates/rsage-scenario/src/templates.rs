@@ -3458,29 +3458,36 @@ impl Store {
             if barrels.len() < 2 {
                 barrels.clear();
             }
-            // The original reads the drawable's current, animated state: a firing
-            // state (FIRING_<slot> or an alias of it) with its own model launches from
-            // that model's bone at its MANUAL animation's start frame, as the Scud
-            // Storm's raised missiles do.
-            if let Some((firing, clip, last)) = firing_model(&module.module.fields, slot)
-                && !firing.eq_ignore_ascii_case(&model)
-            {
-                let path = format!("art/w3d/{}.w3d", firing.to_ascii_lowercase());
-                let bones = match clip.as_deref().and_then(|c| c.split_once('.')) {
-                    Some((_, clip)) => rsage_assets::w3d::animation::bone_transforms_at(
-                        vfs,
-                        &path,
-                        &format!("art/w3d/{}.w3d", clip.to_ascii_lowercase()),
-                        last,
-                    )?,
-                    None => rsage_assets::w3d::pristine_bone_transforms(vfs, &path)?,
-                };
-                let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
-                bone = find(&format!("{launch_bone}01"))
-                    .or_else(|| find(&launch_bone))
-                    .or(bone);
-                // Its own model's barrels are not read: one launch bone.
-                barrels.clear();
+            // The original reads the drawable's current, animated state
+            // (validateCachedBones): the firing state's model, posed at its first
+            // animation's start frame. The Scud Storm's raised missiles launch from
+            // their own model's bone at its MANUAL animation's start frame; infantry
+            // aim from their USING_WEAPON animation's pose, not the skeleton's base
+            // pose with its arms out.
+            if let Some((firing, clip, last)) = firing_model(&module.module.fields, slot) {
+                let own = firing.as_ref().filter(|f| !f.eq_ignore_ascii_case(&model));
+                let posed = clip.as_deref().and_then(|c| c.split_once('.'));
+                if own.is_some() || posed.is_some() {
+                    let path =
+                        format!("art/w3d/{}.w3d", own.unwrap_or(&model).to_ascii_lowercase());
+                    let bones = match posed {
+                        Some((_, clip)) => rsage_assets::w3d::animation::bone_transforms_at(
+                            vfs,
+                            &path,
+                            &format!("art/w3d/{}.w3d", clip.to_ascii_lowercase()),
+                            last,
+                        )?,
+                        None => rsage_assets::w3d::pristine_bone_transforms(vfs, &path)?,
+                    };
+                    let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
+                    bone = find(&format!("{launch_bone}01"))
+                        .or_else(|| find(&launch_bone))
+                        .or(bone);
+                    // Its own model's barrels are not read: one launch bone.
+                    if own.is_some() {
+                        barrels.clear();
+                    }
+                }
             }
             let weaponless = !template
                 .weapon_sets
@@ -4562,34 +4569,49 @@ pub struct SpawnClass {
     pub shrubbery: bool,
 }
 
-/// The model, animation and START_FRAME_LAST flag of the W3DModelDraw condition state
-/// the slot's FIRING_<A|B|C> condition selects: a ConditionState naming it, or the
-/// state an AliasConditionState with it follows.
-fn firing_model(fields: &[Entry], slot: usize) -> Option<(String, Option<String>, bool)> {
-    let firing = ["FIRING_A", "FIRING_B", "FIRING_C"][slot];
-    let mut last: Option<&[Entry]> = None;
-    for e in fields {
-        match (&e.token[..], &e.value) {
-            ("ConditionState", Value::Block { args, fields }) => {
-                last = Some(fields);
-                if !args.iter().any(|a| a == firing) {
-                    continue;
+/// The model (None: the default state's), first animation and START_FRAME_LAST flag
+/// of the W3DModelDraw condition state the drawable shows while the slot fires: the
+/// state of its FIRING_<A|B|C> condition, else of USING_WEAPON_<A|B|C> (rebels and
+/// other infantry define only that one). A state is a ConditionState naming the
+/// condition, or the state an AliasConditionState with it follows.
+fn firing_model(fields: &[Entry], slot: usize) -> Option<(Option<String>, Option<String>, bool)> {
+    let conditions = [
+        ["FIRING_A", "FIRING_B", "FIRING_C"][slot],
+        ["USING_WEAPON_A", "USING_WEAPON_B", "USING_WEAPON_C"][slot],
+    ];
+    conditions.iter().find_map(|&condition| {
+        let mut last: Option<&[Entry]> = None;
+        for e in fields {
+            match (&e.token[..], &e.value) {
+                ("ConditionState", Value::Block { args, fields }) => {
+                    last = Some(fields);
+                    if !args.iter().any(|a| a == condition) {
+                        continue;
+                    }
                 }
+                ("AliasConditionState", Value::Flags(t)) if t.iter().any(|a| a == condition) => {}
+                _ => continue,
             }
-            ("AliasConditionState", Value::Flags(t)) if t.iter().any(|a| a == firing) => {}
-            _ => continue,
-        }
-        let state = last?;
-        let token = |name: &str| {
-            state.iter().rev().find_map(|e| match &e.value {
-                Value::Tokens(t) if e.token == name && t.len() == 1 => Some(t[0].clone()),
+            let state = last?;
+            let token = |name: &str| {
+                state.iter().rev().find_map(|e| match &e.value {
+                    Value::Tokens(t) if e.token == name && t.len() == 1 => Some(t[0].clone()),
+                    _ => None,
+                })
+            };
+            // validateCachedBones poses the state's first animation (m_animations
+            // holds Animation and IdleAnimation entries in INI order).
+            let animation = state.iter().find_map(|e| match &e.value {
+                Value::Tokens(t) if matches!(&e.token[..], "Animation" | "IdleAnimation") => {
+                    t.first().cloned()
+                }
                 _ => None,
-            })
-        };
-        let end = state.iter().any(|e| {
-            e.token == "Flags" && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
-        });
-        return Some((token("Model")?, token("Animation"), end));
-    }
-    None
+            });
+            let end = state.iter().any(|e| {
+                e.token == "Flags" && matches!(&e.value, Value::Tokens(t) | Value::Flags(t) if t.iter().any(|f| f == "START_FRAME_LAST"))
+            });
+            return Some((token("Model"), animation, end));
+        }
+        None
+    })
 }

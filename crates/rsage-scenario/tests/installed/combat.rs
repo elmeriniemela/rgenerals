@@ -444,7 +444,7 @@ fn ecm_tank_jams_incoming_missiles() {
         "expect": [
             {"tick": 42, "object": 4, "see": "The first missile is jammed", "unit": "MissileDefenderMissile", "flags": ["JAMMED"]},
             {"tick": 100, "object": 3, "see": "The first volleys all scatter", "health": 300.0},
-            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 260.0},
+            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 220.0},
         ],
     }));
 }
@@ -2116,5 +2116,31 @@ fn an_unlit_palm_does_not_burn_passers_by() {
         "expect": [
             {"tick": 300, "object": 1, "see": "the Ranger walked through the palm unhurt", "near": [1000.0, 800.0], "health": 180},
         ],
+    }));
+}
+
+/// Weapon::calcProjectileLaunchPosition reads the launch bone from the drawable's
+/// firing state posed at its first animation's start frame (validateCachedBones):
+/// a Chemical rebel holds its sprayer forward in its USING_WEAPON_A pose, so the
+/// toxin stream leaves its muzzle toward the Ranger instead
+/// of sideways from the skeleton's arms-out base pose.
+#[test]
+fn chem_rebel_sprays_toxin_at_its_target() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "Chem_GLAInfantryRebel", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1080.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 4, "object": 3, "see": "The stream leaves the rebel's muzzle", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1015, 1000], "within": 1},
+            {"tick": 10, "object": 3, "see": "and flies at the Ranger", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1064, 1001], "within": 1},
+            {"tick": 30, "object": 2, "see": "The toxin killed the Ranger", "removed": true},
+        ],
+        "allowed_boundaries": [],
     }));
 }

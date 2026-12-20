@@ -17,12 +17,16 @@ unnumbered bone. Shot records carry the fired barrel for client effects, and a
 projectile launches from its barrel's numbered launch bone (`getProjectileLaunchOffset`;
 a barrel without one launches from the model origin, one past the count from the
 first), so the Overlord's shells alternate barrels
-(`combat::overlord_alternates_its_barrels`). A slot whose FIRING state
-(a ConditionState naming FIRING_A/B/C, or the state an AliasConditionState with it
-follows) has its own model launches from that model's bone at its animation's start
-frame (START_FRAME_LAST: its last). The Scud Storm's raised missiles do this
-(`abilities::gla_scud_storm`) from that one bone. Other condition-specific barrel
-layouts remain unported.
+(`combat::overlord_alternates_its_barrels`). The launch bone comes from the slot's
+firing state: the state of FIRING_A/B/C, else of USING_WEAPON_A/B/C (a ConditionState
+naming it, or the state an AliasConditionState with it follows), posed at its first
+animation's start frame (START_FRAME_LAST: its last), as `validateCachedBones` poses
+pristine bones. A firing state with its own model launches from that model's one bone,
+as the Scud Storm's raised missiles do (`abilities::gla_scud_storm`). Infantry aim
+from their weapon pose, so a Chemical rebel's toxin stream leaves its muzzle toward
+its target (`combat::chem_rebel_sprays_toxin_at_its_target`). The original reads the
+drawable's current state at each shot; rsage fixes the firing state's pose, and other
+condition-specific barrel layouts remain unported.
 
 | Step | Source | Rust |
 |---|---|---|
