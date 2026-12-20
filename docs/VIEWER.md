@@ -209,9 +209,10 @@ runs at a time: arrows, the 3-pixel window edge, or the right button held, whose
 grows with the cursor's distance from the press (the anchor trailing within half a
 screen). Each client frame moves the view Horizontal/VerticalScrollSpeedFactor times
 100 times the options' scroll factor screen units (`scrollBy`), within the map's
-`calcCameraConstraints` extent. Those units, and the right drag's distance, are pixels
-of the 800x600 canvas the windows lay out on rather than of the window, so a larger
-window does not scroll slower than the original at 800x600. A draw moves it by the fraction of a client frame
+`calcCameraConstraints` extent. Those units, and the right drag's distance, are square pixels
+of the window scaled to the 800x600 canvas's width (`scrollBy`'s integer aspect is 1
+there), so each axis scrolls as fast as the original at 800x600 whatever the window's
+size or shape. A draw moves it by the fraction of a client frame
 since the last one, so a display faster than 30 frames a second scrolls evenly. A
 wheel notch stops the scroll. The options' scroll
 speed slider (SLIDERDATA 10–145) sets the factor to its position in percent; Defaults
@@ -699,7 +700,7 @@ view (`W3DView::setHeight`) keeps the display's top `(Int)(height * 0.8)` rows a
 shown default-stage bar and the whole display while the bar is lowered or hidden (and
 behind the shell); the horizontal field of view stays 50 degrees, so the vertical one
 follows the view's aspect, and picking, projection, `calcCameraConstraints` and
-`scrollBy` use the view's height (`scrollBy`'s aspect is the sizes' integer quotient).
+`scrollBy` use the view's height.
 Each game starts with `ShowControlBar(FALSE)`: ControlBarParent slides up from a
 screen width below rest (ProcessAnimateWindowSlideFromBottom, 40 pixels a client frame,
 slowing by 0.67 within 80), and the shortcut bar slides in again. F9

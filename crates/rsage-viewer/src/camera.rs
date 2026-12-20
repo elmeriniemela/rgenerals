@@ -407,16 +407,19 @@ impl Camera {
     /// carried onto the view plane one unit before the eye (`Device_To_World_Space`),
     /// moves the look-at point by that plane's ground-plane part. The resolution is
     /// the 800x600 canvas the game's windows lay out on, so the speed does not fall
-    /// with the window's size; `m_scrollAmount` keeps the whole frame's offset.
+    /// with the window's size or shape; `m_scrollAmount` keeps the whole frame's offset.
     pub fn scroll_by(&mut self, delta: [f32; 2], frames: f32) {
         self.scroll_amount = delta[0].hypot(delta[1]);
         if delta == [0.0; 2] {
             return;
         }
         let delta = delta.map(|v| v * frames);
-        let (width, height) = (WIDTH, self.view_rows());
-        // `getWidth()/getHeight()` divides the views' integer sizes.
-        let aspect = (width as i32 / height as i32) as f32;
+        // The view's height on that canvas scaled to the window's shape, so a wide
+        // window's shorter view plane moves as far a pixel as 800x600's.
+        let (width, height) = (WIDTH, self.view_pixels() * WIDTH / self.screen[0]);
+        // `getWidth()/getHeight()` divides the views' integer sizes: 800/480 and
+        // 800/600 are both 1.
+        let aspect = 1.0;
         let [_, right, up, _, projection] = self.vectors();
         // The view plane spans 2 / focal at unit distance; device y runs down.
         let dx = delta[0] * SCROLL_RESOLUTION / width * 2.0 / projection[0];

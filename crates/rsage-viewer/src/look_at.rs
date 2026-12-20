@@ -9,7 +9,7 @@
 //! (`MSG_RAW_MOUSE_WHEEL` falls through to `MSG_META_OPTIONS`).
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::camera::Camera;
-use crate::render::{HEIGHT, WIDTH};
+use crate::render::WIDTH;
 use winit::keyboard::KeyCode;
 
 /// `SCROLL_AMT`.
@@ -179,11 +179,11 @@ impl LookAt {
                 let [cx, cy] = self.current;
                 self.anchor[0] = self.anchor[0].clamp(cx - max_x, cx + max_x);
                 self.anchor[1] = self.anchor[1].clamp(cy - max_y, cy + max_y);
-                // The cursor's distance in logical canvas pixels, as scrollBy's.
-                let [sx, sy] = [WIDTH / camera.screen[0], HEIGHT / camera.screen[1]];
+                // The cursor's distance in canvas pixels, square as scrollBy's.
+                let scale = WIDTH / camera.screen[0];
                 offset = [
-                    h * (cx - self.anchor[0]) * sx,
-                    v * (cy - self.anchor[1]) * sy,
+                    h * (cx - self.anchor[0]) * scale,
+                    v * (cy - self.anchor[1]) * scale,
                 ];
                 let length = offset[0].hypot(offset[1]);
                 let unit = if length != 0.0 {
@@ -270,30 +270,43 @@ mod tests {
         assert!((halves.look_at()[0] - whole.look_at()[0]).abs() < 1e-3);
     }
 
-    /// The arrow keys and a right drag of the same share of the window scroll as far
-    /// in a window four times the 800x600 canvas, and a fraction of a client frame
-    /// keeps the whole frame's scroll amount (which holds the camera height).
+    /// The arrow keys and a right drag of the same share of the window's width scroll
+    /// each axis as far in a window four times the 800x600 canvas or a 16:9 one, and a
+    /// fraction of a client frame keeps the whole frame's scroll amount (which holds
+    /// the camera height).
     #[test]
     fn scrolling_speed_ignores_the_window_size() {
-        let run = |screen: [f32; 2], key: bool| {
+        let run = |screen: [f32; 2], code: KeyCode, key: bool| {
             let mut camera = camera();
             camera.screen = screen;
+            camera.view_height = 0.8;
             let mut look = LookAt::default();
+            let at = [screen[0] / 2.0, screen[1] / 2.0];
             if key {
-                look.key(KeyCode::ArrowRight, true, false, true);
+                look.key(code, true, false, true);
             } else {
-                look.right_down([screen[0] / 2.0, screen[1] / 2.0], false, true);
-                look.mouse([screen[0] * 0.6, screen[1] / 2.0], &mut camera, true);
+                let dx = screen[0] / 10.0;
+                look.right_down(at, false, true);
+                let to = match code {
+                    KeyCode::ArrowRight => [at[0] + dx, at[1]],
+                    _ => [at[0], at[1] - dx],
+                };
+                look.mouse(to, &mut camera, true);
             }
             look.frame(0.25, &mut camera, 0.5);
-            assert_eq!(camera.scroll_amount, look.amount[0]);
+            assert_eq!(camera.scroll_amount, look.amount[0].hypot(look.amount[1]));
             assert!(camera.scroll_amount > 10.0);
-            camera.look_at()[0] - 1000.0
+            let [x, y] = camera.look_at();
+            (x - 1000.0).hypot(y - 1000.0)
         };
         for key in [true, false] {
-            let small = run([800.0, 600.0], key);
-            assert!(small > 0.0);
-            assert!((run([3200.0, 2400.0], key) - small).abs() < 1e-3);
+            for code in [KeyCode::ArrowRight, KeyCode::ArrowUp] {
+                let small = run([800.0, 600.0], code, key);
+                assert!(small > 0.0);
+                for screen in [[3200.0, 2400.0], [1920.0, 1080.0]] {
+                    assert!((run(screen, code, key) - small).abs() < 1e-3, "{screen:?}");
+                }
+            }
         }
     }
 
