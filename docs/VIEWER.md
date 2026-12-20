@@ -209,7 +209,9 @@ runs at a time: arrows, the 3-pixel window edge, or the right button held, whose
 grows with the cursor's distance from the press (the anchor trailing within half a
 screen). Each client frame moves the view Horizontal/VerticalScrollSpeedFactor times
 100 times the options' scroll factor screen units (`scrollBy`), within the map's
-`calcCameraConstraints` extent; a draw moves it by the fraction of a client frame
+`calcCameraConstraints` extent. Those units, and the right drag's distance, are pixels
+of the 800x600 canvas the windows lay out on rather than of the window, so a larger
+window does not scroll slower than the original at 800x600. A draw moves it by the fraction of a client frame
 since the last one, so a display faster than 30 frames a second scrolls evenly. A
 wheel notch stops the scroll. The options' scroll
 speed slider (SLIDERDATA 10–145) sets the factor to its position in percent; Defaults

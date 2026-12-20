@@ -97,7 +97,7 @@ pub struct Camera {
     max_height: Option<f32>,
     /// `InGameUI::isScrolling` and the last scroll's length (`m_scrollAmount`).
     pub scrolling: bool,
-    scroll_amount: f32,
+    pub scroll_amount: f32,
     /// TerrainLogic's ground heights and extent.
     terrain: Option<Arc<rsage_sim::terrain::Terrain>>,
 }
@@ -402,16 +402,19 @@ impl Camera {
         self.height = max;
         self.constrain();
     }
-    /// `W3DView::scrollBy` of a pixel offset: the offset times SCROLL_RESOLUTION, from
-    /// the screen's corner, carried onto the view plane one unit before the eye
-    /// (`Device_To_World_Space`), moves the look-at point by that plane's ground-plane
-    /// part.
-    pub fn scroll_by(&mut self, delta: [f32; 2]) {
+    /// `W3DView::scrollBy` of a client frame's offset in logical canvas pixels, moved
+    /// `frames` of it: the offset times SCROLL_RESOLUTION, from the screen's corner,
+    /// carried onto the view plane one unit before the eye (`Device_To_World_Space`),
+    /// moves the look-at point by that plane's ground-plane part. The resolution is
+    /// the 800x600 canvas the game's windows lay out on, so the speed does not fall
+    /// with the window's size; `m_scrollAmount` keeps the whole frame's offset.
+    pub fn scroll_by(&mut self, delta: [f32; 2], frames: f32) {
         self.scroll_amount = delta[0].hypot(delta[1]);
         if delta == [0.0; 2] {
             return;
         }
-        let (width, height) = (self.screen[0], self.view_pixels());
+        let delta = delta.map(|v| v * frames);
+        let (width, height) = (WIDTH, self.view_rows());
         // `getWidth()/getHeight()` divides the views' integer sizes.
         let aspect = (width as i32 / height as i32) as f32;
         let [_, right, up, _, projection] = self.vectors();
@@ -714,7 +717,7 @@ mod tests {
             camera.set_angle(angle);
             let point = camera.target;
             let before = camera.project(point).unwrap();
-            camera.scroll_by([80.0, 0.0]);
+            camera.scroll_by([80.0, 0.0], 1.0);
             let after = camera.project(point).unwrap();
             assert!(after[0] < before[0] - 1.0, "{angle}");
             assert!((after[1] - before[1]).abs() < 0.01);
@@ -724,7 +727,7 @@ mod tests {
             zoomed.stock([37.5, 0.0, 232.0]);
             zoomed.zoom = 0.5;
             zoomed.set_angle(angle);
-            zoomed.scroll_by([80.0, 0.0]);
+            zoomed.scroll_by([80.0, 0.0], 1.0);
             assert!((moved(&zoomed) - first).abs() < 1e-3);
         }
     }
@@ -752,7 +755,7 @@ mod tests {
         camera.zoom_steps(100);
         assert_eq!(camera.height, 120.0);
         camera.scrolling = true;
-        camera.scroll_by([80.0, 0.0]);
+        camera.scroll_by([80.0, 0.0], 1.0);
         let held = camera.zoom;
         camera.settle(1.0, false);
         assert_eq!(camera.zoom, held);

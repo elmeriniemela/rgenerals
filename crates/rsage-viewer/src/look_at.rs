@@ -9,6 +9,7 @@
 //! (`MSG_RAW_MOUSE_WHEEL` falls through to `MSG_META_OPTIONS`).
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::camera::Camera;
+use crate::render::{HEIGHT, WIDTH};
 use winit::keyboard::KeyCode;
 
 /// `SCROLL_AMT`.
@@ -178,7 +179,12 @@ impl LookAt {
                 let [cx, cy] = self.current;
                 self.anchor[0] = self.anchor[0].clamp(cx - max_x, cx + max_x);
                 self.anchor[1] = self.anchor[1].clamp(cy - max_y, cy + max_y);
-                offset = [h * (cx - self.anchor[0]), v * (cy - self.anchor[1])];
+                // The cursor's distance in logical canvas pixels, as scrollBy's.
+                let [sx, sy] = [WIDTH / camera.screen[0], HEIGHT / camera.screen[1]];
+                offset = [
+                    h * (cx - self.anchor[0]) * sx,
+                    v * (cy - self.anchor[1]) * sy,
+                ];
                 let length = offset[0].hypot(offset[1]);
                 let unit = if length != 0.0 {
                     [offset[0] / length, offset[1] / length]
@@ -206,7 +212,7 @@ impl LookAt {
             }
         }
         self.amount = offset;
-        camera.scroll_by(offset.map(|v| v * frames));
+        camera.scroll_by(offset, frames);
     }
 }
 
@@ -262,6 +268,33 @@ mod tests {
         let second = halves.look_at()[0] - 1000.0 - first;
         assert!(first > 0.0 && (first - second).abs() < 1e-3);
         assert!((halves.look_at()[0] - whole.look_at()[0]).abs() < 1e-3);
+    }
+
+    /// The arrow keys and a right drag of the same share of the window scroll as far
+    /// in a window four times the 800x600 canvas, and a fraction of a client frame
+    /// keeps the whole frame's scroll amount (which holds the camera height).
+    #[test]
+    fn scrolling_speed_ignores_the_window_size() {
+        let run = |screen: [f32; 2], key: bool| {
+            let mut camera = camera();
+            camera.screen = screen;
+            let mut look = LookAt::default();
+            if key {
+                look.key(KeyCode::ArrowRight, true, false, true);
+            } else {
+                look.right_down([screen[0] / 2.0, screen[1] / 2.0], false, true);
+                look.mouse([screen[0] * 0.6, screen[1] / 2.0], &mut camera, true);
+            }
+            look.frame(0.25, &mut camera, 0.5);
+            assert_eq!(camera.scroll_amount, look.amount[0]);
+            assert!(camera.scroll_amount > 10.0);
+            camera.look_at()[0] - 1000.0
+        };
+        for key in [true, false] {
+            let small = run([800.0, 600.0], key);
+            assert!(small > 0.0);
+            assert!((run([3200.0, 2400.0], key) - small).abs() < 1e-3);
+        }
     }
 
     /// Source-derived LookAtTranslator: holding the right button scrolls by the
