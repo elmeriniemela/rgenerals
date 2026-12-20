@@ -34,9 +34,25 @@ The debug log `viewer.log`, written beside the session export (default
 - each unported boundary the world reports (`World::boundaries`), once per note, with
   its object
 - AI state changes of the local player's selection
+- the save a game was loaded from (`Loaded save`)
+- developer marks (Ctrl+Shift+M): `MARK n at X Y objects ...` lists the living AI
+  objects of any player within 200 of the object or ground under the cursor, then one
+  line per object: template, owner, position, bridge layer, facing, health, AI state
+  and goal, victim and where it stands, ground target, aiming/firing, turret and path
 - victory or defeat
 
 It is presentation only and never enters the world. Synthetic evidence: `log::tests`.
+
+To look into a marked moment after a session, trace it before rebuilding with changed
+simulation code. The trace replays the latest session headlessly (continuing the loaded
+save, if any) and writes `trace.log` beside it: for each mark since the last restart,
+each marked object's line whenever it changes over the 15 s before the mark, and every
+shot it fires (aim point, victim and where the victim stands). It reports a marked
+object whose replayed line differs from the live one, which means the replay diverged:
+
+```bash
+cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::latest_session_traces_marks -- --exact --nocapture
+```
 
 The frame timing log `perf.log` sits beside it (also truncated at start). A redraw
 whose work or gap since the previous redraw reaches 40 ms logs one `slow frame` line:
@@ -96,6 +112,7 @@ speed's tick rate (two ticks at 1x) and drops the excess, never skipping ticks. 
 | Ctrl+Shift+G | Viewer: toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
 | P or Pause | Viewer: pause/resume |
 | Period | Viewer: pause and advance exactly one simulation tick |
+| Ctrl+Shift+M | Viewer: mark something odd under the cursor in the debug log (above) |
 | Ctrl+Shift+R | Viewer: restore initial world, RNG, command cursor and indicators |
 | Minus / Plus | Viewer: 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | Escape, options button | Open/close the quit menu, which pauses the game; Escape first closes diplomacy or the options menu |

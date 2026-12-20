@@ -14,7 +14,14 @@ pub struct Log {
     ai: BTreeMap<u32, String>,
     tick: Option<u32>,
     outcome: bool,
+    marks: usize,
 }
+/// A mark describes, and its trace follows, the AI objects this close to the marked
+/// point (2D distance).
+pub const MARK_RADIUS: f32 = 200.0;
+/// The trace of a mark covers the ticks this long before it (15 s).
+#[cfg(test)]
+pub const TRACE_TICKS: u32 = 450;
 impl Log {
     /// Truncates `path`; a log that cannot be created reports once and stays silent.
     pub fn create(path: &std::path::Path) -> Self {
@@ -52,6 +59,30 @@ impl Log {
         if writeln!(out, "{line}").is_err() {
             self.out = None;
         }
+    }
+    /// A developer mark at the game-space point `at`: one `MARK` line listing the AI
+    /// objects near it (`latest_session_traces_marks` reads it back), then each
+    /// object's description. Returns the mark's number.
+    pub fn mark(&mut self, player: &Playback, at: [f32; 2]) -> usize {
+        self.marks += 1;
+        let world = &player.world;
+        let near = near(world, at);
+        let ids: Vec<String> = near.iter().map(u32::to_string).collect();
+        let line = format!(
+            "MARK {} at {:.0} {:.0} objects {}",
+            self.marks,
+            at[0],
+            at[1],
+            ids.join(" ")
+        );
+        self.line(player, &line);
+        let views = world.ai_views().unwrap_or_default();
+        for id in near {
+            if let Some(text) = describe(world, &views, id) {
+                self.line(player, &text);
+            }
+        }
+        self.marks
     }
     /// After playback advances: each unported boundary once, the selection's AI state
     /// changes, the match outcome and the scenario's tick limit result.
@@ -116,6 +147,131 @@ impl Log {
     }
 }
 
+/// The living objects with an AIUpdate within `MARK_RADIUS` of `at`, nearest first.
+pub fn near(world: &rsage_scenario::World, at: [f32; 2]) -> Vec<u32> {
+    let mut near: Vec<(f32, u32)> = (world.core().objects())
+        .filter(|o| o.ai().is_some() && o.actor.health > 0.0)
+        .map(|o| {
+            let d = (o.position[0] - at[0]).hypot(o.position[1] - at[1]);
+            (d, o.actor.id)
+        })
+        .filter(|(d, _)| *d <= MARK_RADIUS)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().map(|(_, id)| id).collect()
+}
+/// One line of what an object is doing: template, owner, position, bridge layer,
+/// facing and health; its AI state and goal, victim and position target, attack
+/// aim/fire; its turret; its path. `views` is `World::ai_views` of the same frame.
+pub fn describe(
+    world: &rsage_scenario::World,
+    views: &[rsage_scenario::AiView],
+    id: u32,
+) -> Option<String> {
+    let core = world.core();
+    let o = core.object(id)?;
+    let p = o.position;
+    let mut text = format!(
+        "object {id} {} P{} at {:.1} {:.1} {:.1} layer {} facing {:.2} health {:.0}",
+        core.templates()[o.template].name,
+        o.actor.player,
+        p[0],
+        p[1],
+        p[2],
+        core.layer(id),
+        core.orientation(id).unwrap_or(0.0),
+        o.actor.health,
+    );
+    let Some(ai) = o.ai() else {
+        return Some(text);
+    };
+    let s = ai.snapshot();
+    if let Some(view) = views.iter().find(|v| v.id == id) {
+        text += &format!(" | {}", view.state.unwrap_or("AI_NONE"));
+    }
+    let g = s.goal_position;
+    text += &match s.goal_object {
+        Some(goal) => format!(" goal object {goal}"),
+        None => format!(" goal {:.0} {:.0} {:.0}", g[0], g[1], g[2]),
+    };
+    if let Some(victim) = ai.current_victim() {
+        text += &format!(" victim {victim}");
+        if let Some(v) = core.object(victim) {
+            let v = v.position;
+            text += &format!(" at {:.0} {:.0} {:.0}", v[0], v[1], v[2]);
+        }
+    }
+    if let Some(t) = ai.position_target() {
+        text += &format!(" attacking ground {:.0} {:.0} {:.0}", t[0], t[1], t[2]);
+    }
+    if s.attack.aiming {
+        text += " aiming";
+    }
+    if s.attack.firing {
+        text += " firing";
+    }
+    if let Some(t) = &s.turret {
+        text += &format!(" | turret {:.2} pitch {:.2}", t.angle, t.pitch);
+        if let Some(target) = t.target {
+            text += &format!(" target {target}");
+        }
+    }
+    if let Some(m) = &s.motion {
+        text += &format!(" | path {} nodes", m.path_nodes);
+        if let Some(l) = m.path_last {
+            text += &format!(" to {:.0} {:.0} {:.0}", l[0], l[1], l[2]);
+        }
+        if m.waiting_for_path {
+            text += " waiting";
+        }
+        if m.moving {
+            text += " moving";
+        }
+    }
+    Some(text)
+}
+/// The frame's shots by `ids`: slot, aim point and the victim with where it stands.
+#[cfg(test)]
+pub fn shots(world: &rsage_scenario::World, ids: &[u32]) -> Vec<String> {
+    let core = world.core();
+    let mut lines = vec![];
+    for s in core.shots().iter().filter(|s| ids.contains(&s.source)) {
+        let t = s.target;
+        let mut line = format!(
+            "object {} fires slot {} at {:.1} {:.1} {:.1}",
+            s.source, s.slot, t[0], t[1], t[2]
+        );
+        if let Some(victim) = s.victim {
+            line += &format!(" victim {victim}");
+            if let Some(v) = core.object(victim) {
+                let v = v.position;
+                line += &format!(" standing at {:.1} {:.1} {:.1}", v[0], v[1], v[2]);
+            }
+        }
+        lines.push(line);
+    }
+    for s in core.temp_shots().iter().filter(|s| ids.contains(&s.source)) {
+        let t = s.target;
+        lines.push(format!(
+            "object {} fires {} at {:.1} {:.1} {:.1} victim {:?}",
+            s.source, s.weapon, t[0], t[1], t[2], s.victim
+        ));
+    }
+    lines
+}
+/// The `MARK` lines of a `viewer.log`: each mark's tick and object IDs.
+#[cfg(test)]
+pub fn marks(log: &str) -> Vec<(u32, Vec<u32>)> {
+    log.lines()
+        .filter_map(|line| {
+            let (tick, rest) = line.strip_prefix('T')?.split_once(" MARK ")?;
+            let (_, ids) = rest.split_once(" objects")?;
+            let ids = ids.split_whitespace().filter_map(|i| i.parse().ok());
+            Some((tick.parse().ok()?, ids.collect()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -146,5 +302,8 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[..2], ["T0 Playback speed 2x", "T7 P1 STOP"]);
         assert_eq!(lines.last(), Some(&"T0 Restarted"));
+        let mark = "T812 MARK 1 at 1030 760 objects 1286 2034";
+        let read = super::marks(&format!("T5 P1 STOP\n{mark}\nT812 object 1286 x\n"));
+        assert_eq!(read, [(812, vec![1286, 2034])]);
     }
 }

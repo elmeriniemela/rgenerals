@@ -1774,6 +1774,24 @@ impl ApplicationHandler for App<'_> {
                         }
                         None
                     }
+                    KeyCode::KeyM if ctrl && shift => {
+                        // Under the cursor: the picked object, else the ground.
+                        let core = self.player.world.core();
+                        let at = match input::pick(&self.terrain, &self.player, self.cursor) {
+                            Some(input::Pick::Actor(id)) => core.object(id).map(|o| o.position),
+                            Some(input::Pick::Ground(p)) => Some(p),
+                            None => None,
+                        };
+                        let line = match at {
+                            Some(p) => {
+                                let n = self.log.mark(&self.player, [p[0], p[1]]);
+                                format!("Mark {n} at T{}", self.player.world.tick())
+                            }
+                            None => "Mark: no ground under the cursor".to_string(),
+                        };
+                        eprintln!("{line}");
+                        None
+                    }
                     KeyCode::KeyR if ctrl && shift => Some(Action::Restart),
                     // TOGGLE_CAMERA_TRACKING_DRAWABLE sets tracking on; it never
                     // toggles it off.
@@ -3897,10 +3915,12 @@ impl<'a> Host<'a> {
             campaign,
             ..
         } = starting;
-        let mut app = self.new_app(source, name, recorder, false, built)?;
+        let mut app = self.new_app(source, name.clone(), recorder, false, built)?;
         self.load_progress(LOAD_PROGRESS_MAX_ALL_THE_FREAKN_OBJECTS);
         if let Some(world) = saved {
             app.player.load(&world)?;
+            // `latest_session_traces_marks` restores the same save.
+            app.log.line(&app.player, &format!("Loaded save {name}"));
         }
         self.load_progress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
         app.player.paused = self.paused;
@@ -7657,6 +7677,102 @@ mod installed_team_preparation {
             .map_err(|error| eprintln!("no GPU adapter, CPU phases only: {error}"))
             .ok();
         draw_frames(player, view, renderer);
+    }
+
+    /// Local integration: replays the latest viewer session headlessly and writes
+    /// `artifacts/sessions/trace.log`: for each Ctrl+Shift+M mark in its `viewer.log`,
+    /// the `log::TRACE_TICKS` before it, each marked object's description whenever it
+    /// changes and every shot it fires. Reports when the replay's objects at a mark
+    /// differ from what the live game logged there.
+    #[test]
+    fn latest_session_traces_marks() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("artifacts/sessions/session.json");
+        let log = std::fs::read_to_string(path.with_file_name("viewer.log")).unwrap_or_default();
+        // The session holds the game since its last restart.
+        let log = log
+            .rsplit_once(" Restarted\n")
+            .map_or(log.as_str(), |(_, after)| after);
+        let marks = crate::log::marks(log);
+        if marks.is_empty() {
+            return eprintln!("no MARK lines beside {}", path.display());
+        }
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let scenario: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let messages: Vec<rsage_sim::objects::MessageRecord> =
+            serde_json::from_value(scenario["messages"].clone()).unwrap();
+        // A game loaded from a save continues that save (built from the save's own
+        // setup, whose tick limit is part of its identity), taking the session's later
+        // commands live as the viewer did.
+        let loaded = log
+            .lines()
+            .find_map(|l| l.split_once(" Loaded save ").map(|(_, p)| p));
+        let (setup, saved) = match loaded {
+            Some(save) => {
+                let (setup, saved) = crate::persist::read_save(&root.join(save)).unwrap();
+                eprintln!("continuing {save}");
+                (setup, Some(saved))
+            }
+            None => (scenario, None),
+        };
+        let prepared = rsage_scenario::load_value(vfs, setup).unwrap();
+        let mut world = match saved {
+            Some(saved) => prepared.initial.restore(&saved).unwrap(),
+            None => prepared.initial,
+        };
+        let done = world.core().messages().len().min(messages.len());
+        let mut pending = messages[done..].iter().peekable();
+        let end = marks.iter().map(|m| m.0).max().unwrap();
+        let mut traces = vec![String::new(); marks.len()];
+        let mut last: Vec<std::collections::BTreeMap<u32, String>> =
+            vec![Default::default(); marks.len()];
+        while world.tick() < end {
+            while let Some(m) = pending.next_if(|m| m.tick == world.tick()) {
+                world.core_mut().queue_message(m.clone()).unwrap();
+            }
+            world.step(|_| {});
+            let tick = world.tick();
+            let views = world.ai_views().unwrap_or_default();
+            for (n, (mark, ids)) in marks.iter().enumerate() {
+                if tick + crate::log::TRACE_TICKS < *mark || tick > *mark {
+                    continue;
+                }
+                let trace = &mut traces[n];
+                for &id in ids {
+                    let text = crate::log::describe(&world, &views, id)
+                        .unwrap_or_else(|| format!("object {id} gone"));
+                    if last[n].get(&id) != Some(&text) {
+                        *trace += &format!("T{tick} {text}\n");
+                        last[n].insert(id, text.clone());
+                    }
+                    if tick == *mark && !log.lines().any(|l| l == format!("T{tick} {text}")) {
+                        eprintln!(
+                            "mark {}: the replay differs from the live game: {text}",
+                            n + 1
+                        );
+                    }
+                }
+                for line in crate::log::shots(&world, ids) {
+                    *trace += &format!("T{tick} {line}\n");
+                }
+            }
+        }
+        let mut out = String::new();
+        for (n, (mark, ids)) in marks.iter().enumerate() {
+            out += &format!(
+                "MARK {} at T{mark}: objects {ids:?}\n{}\n",
+                n + 1,
+                traces[n]
+            );
+        }
+        let trace = path.with_file_name("trace.log");
+        std::fs::write(&trace, out).unwrap();
+        eprintln!("{} marks traced to {}", marks.len(), trace.display());
     }
 
     /// Steps `player` one frame per tick to its tick limit through the live CPU frame
