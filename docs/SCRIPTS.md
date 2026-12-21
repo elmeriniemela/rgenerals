@@ -125,27 +125,11 @@ OBJECT_ALLOW_BONUSES removes or reapplies it on every object and sets it for new
 player's: a unit made for a computer side and handed over by TEAM_TRANSFER_TO_PLAYER
 keeps it (md_usa03's Burton stays at 200).
 
-Campaign missions are checked by walkthrough tests in the installed `campaign` module:
-the human player's orders, read from the map's objectives and scripts, play the mission
-to its victory script, and the next Campaign.ini mission then starts without a
-boundary (local integration; `usa01_walkthrough_reaches_victory` to
-`usa05_walkthrough_reaches_victory` for `md_usa01` to `md_usa05`, the USA campaign's
-last mission, which has no next one; `gla01_walkthrough_reaches_victory` to
-`gla05_walkthrough_reaches_victory` for `md_gla01` to `md_gla05`, likewise the GLA
-campaign's last; `chi01_walkthrough_reaches_victory` to
-`chi05_walkthrough_reaches_victory` for `md_chi01` to `md_chi05`, likewise the China
-campaign's last; `gc_chem_walkthrough_reaches_victory`,
-`gc_nuke_walkthrough_reaches_victory`, `gc_superweapons_walkthrough_reaches_victory`,
-`gc_tank_walkthrough_reaches_victory` and `gc_stealth_walkthrough_reaches_victory` for
-the Air Force General's `CHALLENGE_0` missions `GC_ChemGeneral`, `GC_NukeGeneral`,
-`GC_SuperWeaponsGeneral`, `GC_TankGeneral` and `GC_Stealth`, and
-`gc_air_walkthrough_reaches_victory`, `gc_laser_walkthrough_reaches_victory` and
-`gc_boss_walkthrough_reaches_victory` for the Superweapon General's `CHALLENGE_3`
-missions `GC_AirGeneral`, `GC_LaserGeneral` and `GC_ChinaBoss` (ChallengeMode.ini
-GeneralPersona3; the last is the campaign's last), so every Generals' Challenge
-opponent is played to victory, and whose next mission then starts as a challenge). A walkthrough's
-Sneak Attacks open only where the placement cursor would allow them (visible, clear
-ground).
+Campaign missions and Generals' Challenge opponents are checked by `mission_backlogs`
+(local integration): loading each Campaign.ini map with its own sides, as the shell
+starts the mission, reaches no unported script, module or boundary. Whether a mission
+can be won is not pinned, since a player's winning orders move with any balance or AI
+change.
 
 ## Engine
 

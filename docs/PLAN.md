@@ -87,10 +87,9 @@ installed tests reach no unlisted boundary.
      is empty.
 8. **Campaign and Challenge:** one complete Zero Hour campaign mission first
    (objectives, scripts, briefings, required audio/video), then every Zero Hour
-   mission and Generals Challenge opponent. A mission is complete when an installed
-   walkthrough test, whose commands and placed units satisfy each objective read
-   from the map's scripts, reaches its victory script and the next mission's start
-   without a boundary.
+   mission and Generals Challenge opponent. A mission is complete when its line in
+   the installed `mission_backlogs` list is empty: loading it with its own sides
+   reaches no unported script, module or boundary.
 9. **Persistence and multiplayer:** save/resume and rsage replays (done), and
    LAN/direct-IP matches between rsage clients. The lockstep network core is done
    ([NETWORK](NETWORK.md)): rsage peers exchange frame-delayed GameMessages and

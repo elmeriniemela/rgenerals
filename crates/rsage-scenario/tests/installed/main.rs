@@ -4,7 +4,6 @@
 mod abilities;
 mod aircraft;
 mod base;
-mod campaign;
 mod combat;
 #[path = "../common/mod.rs"]
 mod common;

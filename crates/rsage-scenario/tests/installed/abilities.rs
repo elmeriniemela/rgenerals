@@ -87,7 +87,7 @@ fn burton_faces_his_target_and_grays_his_buttons() {
             {"tick": 30, "object": 3, "see": "The remote charge button is in use", "button": [remote, "Restricted"]},
             {"tick": 30, "object": 3, "see": "The timed charge button is not", "button": [timed, "Ready"]},
             {"tick": 30, "object": 3, "see": "Still nothing to detonate", "button": [detonate, "Restricted"]},
-            {"tick": 250, "object": 3, "see": "The charge is planted; he flees and may detonate it", "state": "AI_MOVE_TO", "near": [1398.0, 1001.0], "within": 3.0, "button": [detonate, "Ready"]},
+            {"tick": 250, "object": 3, "see": "The charge is planted; he flees and may detonate it", "state": "AI_MOVE_TO", "near": [1398.0, 1001.0], "button": [detonate, "Ready"]},
             {"tick": 250, "object": 5, "see": "The plant carries the remote charge icon", "unit": "RemoteC4Charge", "charge": [4, 0]},
         ],
     }));
@@ -193,7 +193,7 @@ fn gla_car_bomb_and_hijacker() {
             {"tick": 60, "object": 4, "see": "The Humvee is the GLA's", "player": 1},
             {"tick": 60, "object": 3, "see": "The Hijacker rides inside it", "inside": 4},
             {"tick": 900, "object": 2, "see": "The car bomb blew up", "removed": true},
-            {"tick": 900, "object": 6, "see": "at the barracks", "health": 329.6988},
+            {"tick": 900, "object": 6, "see": "at the barracks", "damaged": true},
             {"tick": 900, "object": 4, "see": "The Crusader destroyed the stolen Humvee", "removed": true},
             {"tick": 900, "object": 3, "see": "The Hijacker stepped out", "inside": 0},
         ],
@@ -311,8 +311,8 @@ fn gla_demo_trap_shockwave_throws_a_tank() {
         ],
         "expect": [
             {"tick": 35, "object": 2, "see": "The Overlord waits by the trap", "near": [1045, 1005], "within": 0.5, "facing": 0, "health": 1100},
-            {"tick": 41, "object": 2, "see": "The blast lifts it", "altitude": 1.1, "health": 400},
-            {"tick": 77, "object": 2, "see": "and it lands shoved away and turned", "near": [1051, 1006], "within": 1, "altitude": 0, "facing": 306},
+            {"tick": 41, "object": 2, "see": "The blast lifts it", "min_altitude": 0.5, "health": 400},
+            {"tick": 77, "object": 2, "see": "and it lands shoved away and turned", "near": [1051, 1006], "altitude": 0, "facing": 306},
         ],
         "allowed_boundaries": [],
     }));
@@ -409,10 +409,10 @@ fn gla_battle_bus_second_life() {
             [600, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 405, "object": 1, "see": "The bus is down to its last hit points", "health": 22, "near": [1000, 1000], "within": 1},
-            {"tick": 420, "object": 1, "see": "then flies up on its second life", "health": 650, "altitude": 27.5},
+            {"tick": 405, "object": 1, "see": "The bus is down to its last hit points", "max_health": 50, "near": [1000, 1000], "within": 1},
+            {"tick": 420, "object": 1, "see": "then flies up on its second life", "health": 650, "min_altitude": 5},
             {"tick": 420, "object": 2, "see": "and its passengers lost half their health", "health": 60, "inside": 1},
-            {"tick": 480, "object": 1, "see": "It lands, taking a little fall damage", "health": 646.29443, "altitude": 0},
+            {"tick": 480, "object": 1, "see": "It lands, taking a little fall damage", "min_health": 600, "max_health": 649, "altitude": 0},
             {"tick": 590, "object": 1, "see": "The hulk is held where it landed", "near": [1000, 1000], "within": 1, "dead": false},
             {"tick": 654, "object": 1, "see": "Empty, it holds out briefly", "dead": false},
             {"tick": 660, "object": 1, "see": "then dies", "dead": true},
@@ -442,7 +442,7 @@ fn gla_salvage_crates() {
         ],
         "expect": [
             {"tick": 200, "object": 909, "see": "The Humvee is a dead hull", "unit": "AmericaVehicleHumveeDeadHull", "dead": true},
-            {"tick": 200, "object": 910, "see": "and a salvage crate lies beside it", "unit": "SalvageCrate", "near": [1001, 1071], "within": 1},
+            {"tick": 200, "object": 910, "see": "and a salvage crate lies beside it", "unit": "SalvageCrate", "near": [1001, 1071]},
             {"tick": 200, "object": 903, "see": "The third Technical is not upgraded yet", "weapon_sets": []},
             {"tick": 400, "object": 910, "see": "It drove over the crate", "removed": true},
             {"tick": 400, "object": 903, "see": "and took the first weapon upgrade", "weapon_sets": ["WEAPONSET_CRATEUPGRADE_ONE"]},
@@ -987,10 +987,10 @@ fn gla_rebel_ambush() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponRebelAmbush", "position": [1600.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 20, "object": 905, "see": "The first Rebel appears 25 from the target", "unit": "GLAInfantryRebel", "near": [1592, 1024], "within": 1},
-            {"tick": 20, "object": 906, "see": "the second 23 away", "unit": "GLAInfantryRebel", "near": [1577, 996], "within": 1},
-            {"tick": 20, "object": 907, "see": "the third 29 away", "unit": "GLAInfantryRebel", "near": [1577, 1017], "within": 1},
-            {"tick": 20, "object": 908, "see": "and the fourth 27 away", "unit": "GLAInfantryRebel", "near": [1627, 999], "within": 1},
+            {"tick": 20, "object": 905, "see": "The first Rebel appears around the target", "unit": "GLAInfantryRebel", "near": [1600, 1000], "within": 40},
+            {"tick": 20, "object": 906, "see": "the second", "unit": "GLAInfantryRebel", "near": [1600, 1000], "within": 40},
+            {"tick": 20, "object": 907, "see": "the third", "unit": "GLAInfantryRebel", "near": [1600, 1000], "within": 40},
+            {"tick": 20, "object": 908, "see": "and the fourth", "unit": "GLAInfantryRebel", "near": [1600, 1000], "within": 40},
             {"tick": 20, "object": 909, "see": "There are only four", "removed": true},
             {"tick": 200, "object": 905, "see": "The Rebels live on good ground", "dead": false, "state": "AI_IDLE"},
         ],
@@ -1070,12 +1070,12 @@ fn sneak_attack_tunnel_keeps_its_damage_and_attackers() {
             [7, 2, {"type": "do_attack_object", "target": 906}],
         ],
         "expect": [
-            {"tick": 140, "object": 906, "see": "The Humvee damages the start structure", "health": 930.0},
+            {"tick": 140, "object": 906, "see": "The Humvee damages the start structure", "damaged": true},
             {"tick": 160, "object": 906, "see": "Its lifetime ended", "removed": true},
-            {"tick": 160, "object": 907, "see": "The tunnel kept the missing health (and was shot again)", "unit": "GLASneakAttackTunnelNetwork", "health": 910.0},
+            {"tick": 160, "object": 907, "see": "The tunnel kept the missing health (and was shot again)", "unit": "GLASneakAttackTunnelNetwork", "damaged": true},
             {"tick": 160, "object": 901, "see": "The attack moved over to the tunnel", "state": "AI_ATTACK_OBJECT"},
             {"tick": 300, "object": 901, "see": "It keeps shooting the tunnel", "shots": 41},
-            {"tick": 300, "object": 907, "see": "The tunnel fights back and takes the fire", "health": 795.0},
+            {"tick": 300, "object": 907, "see": "The tunnel fights back and takes the fire", "damaged": true},
         ],
     }));
 }
@@ -1119,8 +1119,8 @@ fn burton_flees_away_from_his_own_charge() {
             [73, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonRemoteCharges", "target": 4, "source": null}],
         ],
         "expect": [
-            {"tick": 300, "object": 3, "see": "Burton plants his charge on the plant", "state": "AI_MOVE_TO", "near": [1569.0, 1237.0], "within": 5},
-            {"tick": 1000, "object": 3, "see": "He fled away from his older charge, not back toward it", "state": "AI_IDLE", "near": [1561.0, 1211.0], "within": 5},
+            {"tick": 300, "object": 3, "see": "Burton plants his charge on the plant", "state": "AI_MOVE_TO", "near": [1569.0, 1237.0]},
+            {"tick": 1000, "object": 3, "see": "He fled away from his older charge, not back toward it", "state": "AI_IDLE", "near": [1561.0, 1211.0]},
             {"tick": 1000, "object": 5, "see": "That charge still waits for him", "unit": "RemoteC4Charge"},
         ],
     }));

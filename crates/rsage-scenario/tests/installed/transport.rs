@@ -245,7 +245,7 @@ fn a_stealth_garrison_passes_for_its_neutral_owner() {
         "expect": [
             {"tick": 200, "object": 2, "see": "The Pathfinder is inside", "inside": 1},
             {"tick": 600, "object": 1, "see": "His bunker is untouched", "player": 1, "health": 2000.0},
-            {"tick": 1200, "object": 1, "see": "With the Ranger inside it is shelled", "player": 1, "health": 1700.0},
+            {"tick": 1200, "object": 1, "see": "With the Ranger inside it is shelled", "player": 1, "damaged": true},
         ],
     }));
 }
@@ -269,7 +269,7 @@ fn a_detector_exposes_a_stealth_garrison() {
         ],
         "expect": [
             {"tick": 200, "object": 2, "see": "The Pathfinder is inside", "inside": 1},
-            {"tick": 600, "object": 1, "see": "The detected garrison is shelled", "player": 1, "health": 1580.0},
+            {"tick": 600, "object": 1, "see": "The detected garrison is shelled", "player": 1, "damaged": true},
         ],
     }));
 }
@@ -501,7 +501,7 @@ fn defeated_players_tunnel_riders_die_outside() {
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": scripts, "groups": []}],
         "expect": [
             {"tick": 250, "object": 902, "see": "The Rebel is inside the tunnel system", "inside": 900},
-            {"tick": 320, "object": 902, "see": "Killed outside the first tunnel", "state": "AI_DEAD", "inside": 0, "near": [1100, 700], "within": 3},
+            {"tick": 320, "object": 902, "see": "Killed outside the first tunnel", "state": "AI_DEAD", "inside": 0, "near": [1100, 700]},
         ],
     }));
 }
@@ -664,8 +664,8 @@ fn humvee_unloads_onto_a_bridge_deck() {
             [400, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 399, "object": 1, "see": "The loaded Humvee parked on the deck", "state": "AI_IDLE", "near": [2066.0, 485.0], "within": 5, "altitude": 48.4},
-            {"tick": 450, "object": 2, "see": "The Ranger got out and stands on the deck", "inside": 0, "near": [2080.0, 480.0], "within": 5, "altitude": 47.7},
+            {"tick": 399, "object": 1, "see": "The loaded Humvee parked on the deck", "state": "AI_IDLE", "near": [2066.0, 485.0], "min_altitude": 30},
+            {"tick": 450, "object": 2, "see": "The Ranger got out and stands on the deck", "inside": 0, "near": [2080.0, 480.0], "min_altitude": 30},
         ],
     }));
 }

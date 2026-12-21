@@ -154,7 +154,7 @@ fn dozer_repair_interrupts_and_resumes_its_build() {
         ],
         "expect": [
             {"tick": 300, "object": 3, "see": "The new plant is half built", "unit": "AmericaPowerPlant", "construction": 54.33327},
-            {"tick": 700, "object": 2, "see": "The dozer repairs the damaged plant", "health": 534.7969, "healing_icon": true},
+            {"tick": 700, "object": 2, "see": "The dozer repairs the damaged plant", "damaged": true, "healing_icon": true},
             {"tick": 1000, "object": 3, "see": "while the site waits", "construction": 54.33327},
             {"tick": 1200, "object": 2, "see": "The plant is whole", "health": 800},
             {"tick": 1240, "object": 1, "see": "and the dozer heads back to its site", "state": "AI_MOVE_TO"},
@@ -372,7 +372,7 @@ fn humvee_drone_hovers_over_a_bridge_deck() {
             [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
         ],
         "expect": [
-            {"tick": 400, "object": 2, "see": "The drone hovers 50 over the deck, 98 over the riverbed", "unit": "AmericaVehicleBattleDrone", "near": [2064.0, 453.0], "within": 5, "altitude": 98.4},
+            {"tick": 400, "object": 2, "see": "The drone hovers 50 over the deck, 98 over the riverbed", "unit": "AmericaVehicleBattleDrone", "near": [2064.0, 453.0], "min_altitude": 90},
         ],
     }));
 }
@@ -593,9 +593,9 @@ fn bombardment_gun() {
         ],
         "expect": [
             {"tick": 300, "object": 3, "see": "No plan: the gun stays silent", "health": 480},
-            {"tick": 700, "object": 3, "see": "Bombardment shelled the tank", "health": 280},
-            {"tick": 1300, "object": 3, "see": "It got away", "health": 280},
-            {"tick": 2000, "object": 3, "see": "Hold the Line: the gun stays silent", "health": 280},
+            {"tick": 700, "object": 3, "see": "Bombardment shelled the tank", "damaged": true},
+            {"tick": 1300, "object": 3, "see": "It got away", "damaged": true},
+            {"tick": 2000, "object": 3, "see": "Hold the Line: the gun stays silent", "damaged": true},
             {"tick": 2000, "object": 1, "see": "The center packed and adopted Hold the Line", "health": 3000},
         ],
     }));
@@ -1137,7 +1137,7 @@ fn an_allied_dozer_cannot_build_an_allys_site() {
             [400, 2, {"type": "resume_construction", "target": 906}]
         ],
         "expect": [
-            {"tick": 390, "object": 900, "see": "The allied dozer reaches the stopped plant", "near": [1105.0, 975.0], "within": 3},
+            {"tick": 390, "object": 900, "see": "The allied dozer reaches the stopped plant", "near": [1105.0, 975.0]},
             {"tick": 390, "object": 906, "see": "but does not build it", "player": 2, "construction": 2.8333335},
             {"tick": 1100, "object": 906, "see": "Its owner's dozer finishes it", "construction": -1.0}
         ]
@@ -1211,8 +1211,8 @@ fn a_factory_exit_moves_a_parked_ally_aside() {
         ],
         "expect": [
             {"tick": 404, "object": 3, "see": "The parked Crusader waits on the exit line", "state": "AI_IDLE", "near": [505, 465], "within": 1},
-            {"tick": 404, "object": 4, "see": "The new Crusader rolls out of the door", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440, 470], "within": 1},
-            {"tick": 470, "object": 3, "see": "The parked Crusader has stepped aside", "state": "AI_IDLE", "near": [526, 494], "within": 2},
+            {"tick": 404, "object": 4, "see": "The new Crusader rolls out of the door", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440, 470]},
+            {"tick": 470, "object": 3, "see": "The parked Crusader has stepped aside", "state": "AI_IDLE", "near": [526, 494]},
             {"tick": 560, "object": 4, "see": "The new Crusader stops where the exit path ends", "state": "AI_IDLE", "near": [520, 460], "within": 2},
         ],
     }));

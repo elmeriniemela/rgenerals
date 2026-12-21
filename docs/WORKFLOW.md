@@ -62,6 +62,13 @@ construction, queues, experience and deaths with tick slack. Avoid intermediate
 movement, transient altitudes, exact fight health/shot counts and unfinished AI
 outcomes. Determinism is rsage's own (D37).
 
+A failure must mean a regression, never an intended change elsewhere. Pin an exact
+number only when the original source or INI fixes it (one hit's damage, a rate from
+time 0, a bone, a parking space, a cruise height); otherwise state the behavior with
+`damaged`, `min_health`/`max_health`, `min_altitude`/`max_altitude` and the default
+`near` slack (20). Never pin who wins a long AI match or script a human's orders
+through a whole mission: both move with every balance or AI change.
+
 ## Known setup pitfalls
 
 - Query terrain and set building Z to its height (40 on the Tournament Desert plateau).

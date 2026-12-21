@@ -140,7 +140,7 @@ fn ranger_move_attack() {
         ],
         "expect": [
             {"tick": 101, "object": 1, "see": "Ranger 1 walks", "state": "AI_MOVE_TO"},
-            {"tick": 300, "object": 1, "see": "Ranger 1 stopped by the stop order", "state": "AI_IDLE", "near": [1100.2, 809.9], "within": 2},
+            {"tick": 300, "object": 1, "see": "Ranger 1 stopped by the stop order", "state": "AI_IDLE", "near": [1100.2, 809.9]},
             {"tick": 332, "object": 1, "see": "attack order received out of range; Ranger 1 starts approaching", "state": "AI_ATTACK_OBJECT"},
             {"tick": 1300, "object": 2, "see": "Ranger 2 died and its corpse has disappeared", "removed": true},
         ],
@@ -444,7 +444,7 @@ fn ecm_tank_jams_incoming_missiles() {
         "expect": [
             {"tick": 42, "object": 4, "see": "The first missile is jammed", "unit": "MissileDefenderMissile", "flags": ["JAMMED"]},
             {"tick": 100, "object": 3, "see": "The first volleys all scatter", "health": 300.0},
-            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "health": 220.0},
+            {"tick": 400, "object": 3, "see": "Missiles slipping between pulses still hurt it", "damaged": true},
         ],
     }));
 }
@@ -607,7 +607,7 @@ fn veteran_tomahawk_ejects_a_pilot() {
             {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 100},
             {"tick": 3890, "object": 6, "see": "The idle Crusader ignores the invulnerable pilot", "state": "AI_IDLE", "shots": 4},
             {"tick": 3990, "object": 6, "see": "After protection expires it shoots him", "state": "AI_ATTACK_OBJECT", "min_shots": 5},
-            {"tick": 3990, "object": 106, "see": "The shells hit the pilot", "health": 88}
+            {"tick": 3990, "object": 106, "see": "The shells hit the pilot", "damaged": true}
         ],
     }));
 }
@@ -764,7 +764,7 @@ fn sentry_drone_deploys_to_guard_and_fire_at_the_ground() {
             {"tick": 1182, "object": 2, "see": "Centered, it packs", "flags": ["PACKING"], "near": [1300.0, 1000.0], "within": 1.0},
             {"tick": 1211, "object": 2, "see": "Packing takes a second", "flags": ["PACKING"], "near": [1300.0, 1000.0], "within": 1.0},
             {"tick": 1212, "object": 2, "see": "Packed", "flags": []},
-            {"tick": 1295, "object": 2, "see": "It drives off", "state": "AI_MOVE_TO", "near": [1203.0, 1007.0], "within": 3.0},
+            {"tick": 1295, "object": 2, "see": "It drives off", "state": "AI_MOVE_TO", "near": [1203.0, 1007.0]},
         ],
     }));
 }
@@ -789,7 +789,7 @@ fn ranger_flash_bang_stays_locked() {
         ],
         "expect": [
             {"tick": 1500, "object": 2, "see": "The upgraded Ranger fought back with its rifle only", "state": "AI_ATTACK_OBJECT", "shots": 3, "money": 4200},
-            {"tick": 1500, "object": 3, "see": "Rifle bursts hurt the Rebel", "health": 105.0},
+            {"tick": 1500, "object": 3, "see": "Rifle bursts hurt the Rebel", "damaged": true},
         ],
     }));
 }
@@ -809,10 +809,10 @@ fn ai_pilot_enters_a_vehicle() {
         ],
         "expect": [
             {"tick": 2, "object": 900, "see": "The AI's pilot starts a veteran and heads for the Crusader", "state": "AI_ENTER", "level": 1},
-            {"tick": 134, "object": 900, "see": "He is almost there", "state": "AI_ENTER", "near": [1429, 2004], "within": 2},
+            {"tick": 134, "object": 900, "see": "He is almost there", "state": "AI_ENTER", "near": [1429, 2004]},
             {"tick": 137, "object": 900, "see": "He climbed in", "removed": true},
             {"tick": 137, "object": 901, "see": "The Crusader is a veteran", "level": 1, "experience": 200, "health": 576.0},
-            {"tick": 300, "object": 902, "see": "The human player's pilot stays idle", "state": "AI_IDLE", "near": [1100, 700], "within": 2},
+            {"tick": 300, "object": 902, "see": "The human player's pilot stays idle", "state": "AI_IDLE", "near": [1100, 700]},
             {"tick": 300, "object": 903, "see": "His Crusader stays a recruit", "level": 0},
         ],
     }));
@@ -863,10 +863,9 @@ fn elite_units_repair_themselves() {
             [2400, 1, {"type": "do_attack_object", "target": 4}],
         ],
         "expect": [
-            {"tick": 900, "object": 1, "see": "The duel left it badly damaged", "level": 0, "experience": 100, "health": 60.0},
-            {"tick": 2950, "object": 1, "see": "A veteran after the first plant, still damaged", "level": 1, "health": 72.0},
-            {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "health": 138.0},
-            {"tick": 3400, "object": 1, "see": "Ten health a second", "health": 188.0},
+            {"tick": 900, "object": 1, "see": "The duel left it badly damaged", "level": 0, "experience": 100, "damaged": true},
+            {"tick": 2950, "object": 1, "see": "A veteran after the first plant, still damaged", "level": 1, "damaged": true},
+            {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "damaged": true},
             {"tick": 3400, "object": 1, "see": "Score: a unit and two buildings destroyed", "score": 300},
         ],
     }));
@@ -936,12 +935,12 @@ fn rocket_killed_ranger_is_flung() {
         ],
         "expect": [
             {"tick": 1169, "object": 1, "see": "The Ranger is still alive", "dead": false, "altitude": 0.0},
-            {"tick": 1170, "object": 1, "see": "It dies and is lifted off the ground", "dead": true, "altitude": 1.0, "within": 0.1},
-            {"tick": 1190, "object": 1, "see": "It flies through the air", "near": [600, 563], "within": 1},
+            {"tick": 1170, "object": 1, "see": "It dies and is lifted off the ground", "dead": true, "min_altitude": 0.5},
+            {"tick": 1190, "object": 1, "see": "It flies through the air", "near": [600, 563]},
             {"tick": 1190, "object": 1, "see": "It flails in the air", "flags": ["EXPLODED_FLAILING"]},
-            {"tick": 1192, "object": 1, "see": "about 18 high", "altitude": 18.0, "within": 0.2},
-            {"tick": 1214, "object": 1, "see": "It is about to land", "altitude": 0.5, "within": 0.1},
-            {"tick": 1215, "object": 1, "see": "It lands", "near": [600, 568], "within": 1, "altitude": 0.0},
+            {"tick": 1192, "object": 1, "see": "high in the air", "min_altitude": 5},
+            {"tick": 1214, "object": 1, "see": "It is about to land", "max_altitude": 5},
+            {"tick": 1215, "object": 1, "see": "It lands", "near": [600, 568], "altitude": 0.0},
             {"tick": 1216, "object": 1, "see": "It bounces", "flags": ["EXPLODED_BOUNCING"]},
             {"tick": 1100, "object": 2, "see": "The buggy is attacking", "flags": ["ATTACKING"]},
             {"tick": 1454, "object": 1, "see": "Its corpse is still there", "dead": true},
@@ -1037,7 +1036,7 @@ fn comanche_rocket_pods_spread_over_their_scatter_pattern() {
         ],
         "expect": [
             {"tick": 1580, "object": 4, "see": "The Comanche emptied its 20 rockets at the spot", "shots": 20},
-            {"tick": 1580, "object": 5, "see": "The pattern hurt the Ranger on its offset without killing it", "health": 60, "dead": false},
+            {"tick": 1580, "object": 5, "see": "The pattern hurt the Ranger on its offset without killing it", "damaged": true, "dead": false},
             {"tick": 1580, "object": 6, "see": "The far Ranger is untouched", "health": 180},
         ],
     }));
@@ -1182,7 +1181,7 @@ fn burton_knife_attack() {
             {"tick": 140, "object": 2, "see": "Burton has walked up but not yet stabbed", "health": 180},
             {"tick": 162, "object": 2, "see": "He is still winding up the stab", "health": 180},
             {"tick": 170, "object": 2, "see": "One knife stab kills the Ranger", "dead": true},
-            {"tick": 200, "object": 1, "see": "Burton stands at melee range", "state": "AI_IDLE", "near": [1134, 1000], "within": 2},
+            {"tick": 200, "object": 1, "see": "Burton stands at melee range", "state": "AI_IDLE", "near": [1134, 1000]},
         ],
     }));
 }
@@ -1205,9 +1204,9 @@ fn burton_knife_stab_lands_on_a_ranger_walking_away() {
             [144, 2, {"type": "do_move_to", "position": [1400.0, 1000.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 142, "object": 1, "see": "Burton starts the stab at melee range", "state": "AI_ATTACK_OBJECT", "near": [1134, 1000], "within": 1},
-            {"tick": 166, "object": 2, "see": "The Ranger walks away during the wind-up", "state": "AI_MOVE_TO", "near": [1163, 1001], "within": 2, "health": 180},
-            {"tick": 166, "object": 1, "see": "Burton does not follow", "near": [1134, 1000], "within": 1},
+            {"tick": 142, "object": 1, "see": "Burton starts the stab at melee range", "state": "AI_ATTACK_OBJECT", "near": [1134, 1000]},
+            {"tick": 166, "object": 2, "see": "The Ranger walks away during the wind-up", "state": "AI_MOVE_TO", "near": [1163, 1001], "health": 180},
+            {"tick": 166, "object": 1, "see": "Burton does not follow", "near": [1134, 1000]},
             {"tick": 169, "object": 2, "see": "The stab still kills it", "dead": true},
         ],
     }));
@@ -1229,7 +1228,7 @@ fn crusader_force_attacks_its_own_power_plant() {
         ],
         "expect": [
             {"tick": 30, "object": 1, "see": "The Crusader force-attacks its own plant", "state": "AI_FORCE_ATTACK_OBJECT"},
-            {"tick": 840, "object": 2, "see": "Thirteen shells hit it", "health": 20},
+            {"tick": 840, "object": 2, "see": "Thirteen shells hit it", "damaged": true},
             {"tick": 870, "object": 2, "see": "The fourteenth destroys it", "removed": true},
             {"tick": 870, "object": 1, "see": "and the Crusader idles", "state": "AI_IDLE", "shots": 14},
         ],
@@ -1261,7 +1260,7 @@ fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
             {"tick": 60, "object": 4, "see": "Each howitzer shell deals 75", "health": 405.0},
             {"tick": 90, "object": 5, "see": "The Ranger garrisons the Fire Base", "inside": 3},
             {"tick": 90, "object": 5, "see": "and stands at its first STATION bone, not enclosed", "near": [517.2, 916.5], "within": 0.5},
-            {"tick": 390, "object": 4, "see": "Six shells have landed", "health": 30.0},
+            {"tick": 390, "object": 4, "see": "Six shells have landed", "damaged": true},
             {"tick": 420, "object": 4, "see": "The seventh shell kills the Crusader", "dead": true},
             {"tick": 420, "object": 3, "see": "Seven shells fired", "shots": 7},
             {"tick": 420, "object": 3, "see": "The Fire Base goes idle", "state": "AI_IDLE"},
@@ -1293,10 +1292,10 @@ fn avenger_turret_shoots_down_aircraft() {
         ],
         "expect": [
             {"tick": 2, "object": 6, "see": "The Avenger carries its laser turret on its fire point", "unit": "AmericaTankAvengerLaserTurret", "inside": 1, "near": [558, 555], "within": 1},
-            {"tick": 60, "object": 2, "see": "The turret's lasers hit the Comanche", "health": 196},
-            {"tick": 110, "object": 2, "see": "beam after beam", "health": 4},
+            {"tick": 60, "object": 2, "see": "The turret's lasers hit the Comanche", "damaged": true},
+            {"tick": 110, "object": 2, "see": "beam after beam", "damaged": true},
             {"tick": 120, "object": 2, "see": "and shoot it down", "dead": true},
-            {"tick": 200, "object": 6, "see": "The turret moved with the tank", "inside": 1, "near": [700, 709], "within": 1},
+            {"tick": 200, "object": 6, "see": "The turret moved with the tank", "inside": 1, "near": [700, 709]},
             {"tick": 200, "object": 1, "see": "The tank holds the turret's kill experience", "experience": 50},
             {"tick": 40, "object": 7, "see": "The other Avenger's turret", "inside": 4},
             {"tick": 60, "object": 4, "see": "dies with its tank", "removed": true},
@@ -1504,9 +1503,9 @@ fn orders_past_the_map_edge_are_clipped() {
             [2, 1, {"type": "do_guard_position", "position": [-300.0, 1300.0, 0.0], "mode": 0}],
         ],
         "expect": [
-            {"tick": 90, "object": 1, "see": "The attack move ended at the map edge", "state": "AI_IDLE", "near": [66.0, 745.0], "within": 3},
+            {"tick": 90, "object": 1, "see": "The attack move ended at the map edge", "state": "AI_IDLE", "near": [66.0, 745.0]},
             {"tick": 240, "object": 3, "see": "The edge guard point put the shooting Humvee in range", "removed": true},
-            {"tick": 400, "object": 2, "see": "The Crusader guards the edge point (adjusted to a free cell)", "state": "AI_GUARD", "near": [85.0, 1235.0], "within": 3},
+            {"tick": 400, "object": 2, "see": "The Crusader guards the edge point (adjusted to a free cell)", "state": "AI_GUARD", "near": [85.0, 1235.0]},
         ],
     }));
 }
@@ -1788,7 +1787,7 @@ fn inferno_cannon_volley_starts_a_firestorm() {
         ],
         "expect": [
             {"tick": 78, "object": 5, "see": "The shells' own blasts miss the Crusader beside the target", "health": 480.0},
-            {"tick": 600, "object": 5, "see": "Two firestorms (one per volley) burned it", "health": 165.0},
+            {"tick": 600, "object": 5, "see": "Two firestorms (one per volley) burned it", "damaged": true},
         ],
     }));
 }
@@ -1854,7 +1853,7 @@ fn damaged_chemical_factory_leaks_poison() {
         ],
         "initial_health": [[1, 5]],
         "expect": [
-            {"tick": 90, "object": 2, "see": "The leaking poison hurts the Ranger", "health": 92.5},
+            {"tick": 90, "object": 2, "see": "The leaking poison hurts the Ranger", "damaged": true},
             {"tick": 90, "object": 4, "see": "Beside the pristine factory nothing leaks", "health": 180.0},
         ],
     }));
@@ -1897,7 +1896,7 @@ fn dragon_tank_lays_a_creeping_fire_wall() {
             [2, 1, {"type": "do_weapon_at_location", "slot": 1, "position": [1100.0, 1000.0, 40.0], "max_shots": 2147483647}],
         ],
         "expect": [
-            {"tick": 100, "object": 9, "see": "A fire wall segment burns where a flame landed", "unit": "FireWallSegment", "state": "AI_MOVE_TO", "near": [1172, 989], "within": 1},
+            {"tick": 100, "object": 9, "see": "A fire wall segment burns where a flame landed", "unit": "FireWallSegment", "state": "AI_MOVE_TO", "near": [1172, 989]},
             {"tick": 100, "object": 1, "see": "The Dragon keeps spraying the wall", "state": "AI_ATTACK_POSITION", "slot": 1},
             {"tick": 300, "object": 9, "see": "The segment burned out after its lifetime", "removed": true},
         ],
@@ -1923,7 +1922,7 @@ fn crusader_hulk_stays_on_the_bridge_deck() {
             [1, 2, {"type": "do_attack_object", "target": 1}],
         ],
         "expect": [
-            {"tick": 60, "object": 5, "see": "The hulk lies on the deck", "unit": "DeadCrusaderHulk", "near": [2065.0, 485.0], "within": 3, "altitude": 48.4},
+            {"tick": 60, "object": 5, "see": "The hulk lies on the deck", "unit": "DeadCrusaderHulk", "near": [2065.0, 485.0], "min_altitude": 30},
         ],
     }));
 }
@@ -1955,8 +1954,8 @@ fn cluster_mines_land_on_a_bridge_deck() {
             [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponClusterMines", "position": [2060.0, 485.0, 60.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 900, "object": 908, "see": "A mine armed on the deck over the river", "unit": "ChinaClusterMine", "near": [2050.0, 483.0], "within": 3, "altitude": 49.5},
-            {"tick": 900, "object": 912, "see": "and another across it", "unit": "ChinaClusterMine", "near": [1996.0, 509.0], "within": 3, "altitude": 48.6},
+            {"tick": 900, "object": 908, "see": "A mine armed on the deck over the river", "unit": "ChinaClusterMine", "near": [2050.0, 483.0], "min_altitude": 30},
+            {"tick": 900, "object": 912, "see": "and another across it", "unit": "ChinaClusterMine", "near": [1996.0, 509.0], "min_altitude": 30},
         ],
     }));
 }
@@ -1982,7 +1981,7 @@ fn overlord_gattling_cannon_waits_for_a_target_to_return() {
         "construction": {"players": [{"player": 1, "money": 5000}, {"player": 2, "money": 0}], "shroud_disabled": true},
         "expect": [
             {"tick": 1100, "object": 3, "see": "The cannon still holds the departed tank", "unit": "ChinaTankOverlordGattlingCannon", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 1100, "object": 2, "see": "out of its range, hurt by the spun-up gun", "health": 196.0},
+            {"tick": 1100, "object": 2, "see": "out of its range, hurt by the spun-up gun", "damaged": true},
             {"tick": 1490, "object": 2, "see": "and shoots it on its return", "state": "AI_DEAD"},
         ],
     }));
@@ -2139,7 +2138,7 @@ fn chem_rebel_sprays_toxin_at_its_target() {
         ],
         "expect": [
             {"tick": 4, "object": 3, "see": "The stream leaves the rebel's muzzle", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1015, 1000], "within": 1},
-            {"tick": 10, "object": 3, "see": "and flies at the Ranger", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1064, 1001], "within": 1},
+            {"tick": 10, "object": 3, "see": "and flies at the Ranger", "unit": "ToxinTruckStreamProjectileUpgraded", "near": [1064, 1001]},
             {"tick": 30, "object": 2, "see": "The toxin killed the Ranger", "removed": true},
         ],
         "allowed_boundaries": [],

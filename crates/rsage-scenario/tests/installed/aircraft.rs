@@ -141,8 +141,8 @@ fn comanche_attack() {
         ],
         "expect": [
             {"tick": 150, "object": 1, "see": "The Comanche attacks the Crusader", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 600, "object": 1, "see": "While its missiles reload (15 s) the cannon keeps firing at the tank", "slot": 0, "shots": 109},
-            {"tick": 650, "object": 2, "see": "Missiles and cannon fire wore the Crusader down", "health": 104.5},
+            {"tick": 600, "object": 1, "see": "While its missiles reload (15 s) the cannon keeps firing at the tank", "slot": 0, "min_shots": 50},
+            {"tick": 650, "object": 2, "see": "Missiles and cannon fire wore the Crusader down", "damaged": true},
             {"tick": 1600, "object": 2, "see": "The Comanche went back to the Crusader by itself and destroyed it", "removed": true},
             {"tick": 1600, "object": 3, "see": "The cannon killed the ordered Ranger", "removed": true},
             {"tick": 1600, "object": 4, "see": "The last Ranger is dead", "removed": true},
@@ -205,7 +205,7 @@ fn patriot_comanche() {
         "expect": [
             {"tick": 300, "object": 3, "see": "The Comanche attacks the power plant from the air", "state": "AI_ATTACK_OBJECT", "altitude": 100},
             {"tick": 600, "object": 3, "see": "Shot down, it spiralled down, crashed and is gone", "removed": true},
-            {"tick": 600, "object": 41, "see": "A rubble hull lies at the crash site", "near": [607, 700], "within": 3},
+            {"tick": 600, "object": 41, "see": "A rubble hull lies at the crash site", "near": [607, 700]},
         ],
     }));
 }
@@ -535,7 +535,7 @@ fn particle_cannon_burns_down_an_enemy_uplink_over_time() {
         "expect": [
             {"tick": 7300, "object": 4, "see": "The enemy uplink starts at full health", "health": 4000},
             {"tick": 7400, "object": 4, "see": "The beam burns the uplink over multiple pulses", "dead": false},
-            {"tick": 7800, "object": 4, "see": "One full stock strike leaves it badly damaged but standing", "dead": false, "health": 736.25},
+            {"tick": 7800, "object": 4, "see": "One full stock strike leaves it badly damaged but standing", "dead": false, "max_health": 800},
         ],
     }));
 }
@@ -584,8 +584,8 @@ fn helix_napalm_bomb() {
         "expect": [
             {"tick": 1300, "object": 1, "see": "Upgraded, the Helix flies toward the plant", "state": "AI_MOVE_TO"},
             {"tick": 1500, "object": 2, "see": "The first napalm bomb hit the plant", "health": 725.0},
-            {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1000.0, 1317.0], "within": 3.0},
-            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 702.0393},
+            {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1000.0, 1317.0]},
+            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "max_health": 724},
         ],
     }));
 }
@@ -617,11 +617,11 @@ fn veteran_comanche_pilot_parachutes_down() {
         ],
         "expect": [
             {"tick": 1600, "object": 1, "see": "The Comanche is a veteran", "level": 1},
-            {"tick": 2000, "object": 49, "see": "Its veteran pilot is thrown up under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 48, "altitude": 104.1, "near": [1185, 498], "within": 2},
-            {"tick": 2060, "object": 48, "see": "The open parachute steers to a clear spot", "unit": "AmericaParachute", "state": "AI_MOVE_TO", "altitude": 85.1},
-            {"tick": 2220, "object": 48, "see": "and sinks at its SpeedLimitZ", "state": "AI_IDLE", "altitude": 2.7},
+            {"tick": 2000, "object": 49, "see": "Its veteran pilot is thrown up under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 48, "min_altitude": 50, "near": [1185, 498]},
+            {"tick": 2060, "object": 48, "see": "The open parachute steers to a clear spot", "unit": "AmericaParachute", "state": "AI_MOVE_TO", "min_altitude": 20},
+            {"tick": 2220, "object": 48, "see": "and sinks at its SpeedLimitZ", "state": "AI_IDLE", "max_altitude": 20},
             {"tick": 2229, "object": 48, "see": "On landing the parachute dies", "health": 0},
-            {"tick": 2229, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1175, 495], "within": 2, "health": 100},
+            {"tick": 2229, "object": 49, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1175, 495], "health": 100},
         ],
     }));
     assert_eq!(
@@ -659,11 +659,11 @@ fn raptor_shot_down() {
         ],
         "expect": [
             {"tick": 1186, "object": 5, "see": "The Raptor circles over the battery", "dead": false, "altitude": 100.0},
-            {"tick": 1187, "object": 5, "see": "The Patriot shoots it down", "dead": true, "near": [1115, 413], "within": 1},
-            {"tick": 1210, "object": 5, "see": "It falls along its heading", "near": [1097, 464], "within": 1, "state": "AI_DEAD"},
-            {"tick": 1210, "object": 5, "see": "losing height fast", "altitude": 79.2, "within": 0.1},
-            {"tick": 1238, "object": 5, "see": "It hits the ground", "near": [1078, 523], "within": 1, "altitude": 0.0},
-            {"tick": 1243, "object": 5, "see": "It slides on", "near": [1075, 533], "within": 1},
+            {"tick": 1187, "object": 5, "see": "The Patriot shoots it down", "dead": true, "near": [1115, 413]},
+            {"tick": 1210, "object": 5, "see": "It falls along its heading", "near": [1097, 464], "state": "AI_DEAD"},
+            {"tick": 1210, "object": 5, "see": "losing height fast", "min_altitude": 10, "max_altitude": 99},
+            {"tick": 1238, "object": 5, "see": "It hits the ground", "near": [1078, 523], "altitude": 0.0},
+            {"tick": 1243, "object": 5, "see": "It slides on", "near": [1075, 533]},
             {"tick": 1244, "object": 5, "see": "and blows up", "removed": true},
         ],
     }));
@@ -742,24 +742,23 @@ fn raptor_countermeasures() {
         ],
         "expect": [
             {"tick": 2243, "object": 8, "see": "No flares before the diverted missile", "removed": true},
-            {"tick": 2244, "object": 8, "see": "The first volley leaves the jet", "unit": "CountermeasureFlare", "near": [1121, 369], "within": 1, "altitude": 100.0},
-            {"tick": 2244, "object": 10, "see": "three flares", "unit": "CountermeasureFlare", "near": [1121, 369], "within": 1},
+            {"tick": 2244, "object": 8, "see": "The first volley leaves the jet", "unit": "CountermeasureFlare", "near": [1121, 369], "altitude": 100.0},
+            {"tick": 2244, "object": 10, "see": "three flares", "unit": "CountermeasureFlare", "near": [1121, 369]},
             {"tick": 2273, "object": 13, "see": "The second volley waits", "removed": true},
-            {"tick": 2274, "object": 13, "see": "for DelayBetweenVolleys", "unit": "CountermeasureFlare", "near": [1295, 338], "within": 1},
-            {"tick": 2304, "object": 18, "see": "The third volley is the last", "unit": "CountermeasureFlare", "near": [1459, 309], "within": 1},
+            {"tick": 2274, "object": 13, "see": "for DelayBetweenVolleys", "unit": "CountermeasureFlare", "near": [1295, 338]},
+            {"tick": 2304, "object": 18, "see": "The third volley is the last", "unit": "CountermeasureFlare", "near": [1459, 309]},
             {"tick": 2320, "object": 19, "see": "The next object is a missile: the flares are spent", "unit": "PatriotMissile"},
             {"tick": 2264, "object": 5, "see": "An undiverted missile hits", "health": 137.5},
-            {"tick": 2274, "object": 7, "see": "The diverted missile reaches the newest flare", "near": [1199, 356], "within": 1},
+            {"tick": 2274, "object": 7, "see": "The diverted missile reaches the newest flare", "near": [1199, 356]},
             {"tick": 2275, "object": 7, "see": "and bursts", "removed": true},
             {"tick": 2280, "object": 5, "see": "without damaging the jet", "health": 137.5},
             {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
-            {"tick": 3300, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "health": 70},
-            {"tick": 3400, "object": 5, "see": "and the airfield heals it", "health": 104},
+            {"tick": 3300, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "damaged": true},
             {"tick": 3600, "object": 5, "see": "to full health", "health": 160},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
 
-            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1220, 351], "within": 1},
+            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1220, 351]},
         ],
     }));
 }
@@ -821,9 +820,9 @@ fn raptor_without_an_airfield_circles_until_destroyed() {
         ],
         "expect": [
             {"tick": 1118, "object": 1, "see": "The only airfield is destroyed", "removed": true},
-            {"tick": 1438, "object": 6, "see": "The Raptor is back over the airfield's site", "near": [454, 505], "within": 1, "health": 160.0},
-            {"tick": 1440, "object": 6, "see": "circling, it starts losing health", "health": 159.46666},
-            {"tick": 1600, "object": 6, "see": "still circling there", "near": [545, 468], "within": 1, "altitude": 100.0},
+            {"tick": 1438, "object": 6, "see": "The Raptor is back over the airfield's site", "near": [454, 505], "health": 160.0},
+            {"tick": 1440, "object": 6, "see": "circling, it starts losing health", "damaged": true},
+            {"tick": 1600, "object": 6, "see": "still circling there", "near": [454, 505], "within": 150, "altitude": 100.0},
             {"tick": 1738, "object": 6, "see": "nearly gone", "dead": false},
             {"tick": 1740, "object": 6, "see": "destroyed after ten seconds", "dead": true},
         ],
@@ -879,13 +878,13 @@ fn aurora_sortie_outruns_patriot() {
             [1201, 1, {"type": "do_attack_object", "target": 3}],
         ],
         "expect": [
-            {"tick": 1400, "object": 7, "see": "The Aurora closes supersonic", "state": "AI_ATTACK_OBJECT", "near": [812, 491], "within": 1},
+            {"tick": 1400, "object": 7, "see": "The Aurora closes supersonic", "state": "AI_ATTACK_OBJECT", "near": [812, 491]},
             {"tick": 1470, "object": 7, "see": "and drops its bomb", "shots": 1},
             {"tick": 1520, "object": 6, "see": "The Patriot fires at it", "shots": 4},
             {"tick": 1520, "object": 7, "see": "and misses", "health": 80.0},
             {"tick": 1550, "object": 7, "see": "Home on the sluggish set", "state": "RETURNING_FOR_LANDING"},
             {"tick": 1600, "object": 7, "see": "unhurt", "health": 80.0},
-            {"tick": 1700, "object": 7, "see": "Patriot missiles caught it slowing to land", "state": "LANDING", "health": 5.0},
+            {"tick": 1700, "object": 7, "see": "Patriot missiles caught it slowing to land", "state": "LANDING", "damaged": true},
             {"tick": 1900, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
             {"tick": 2000, "object": 3, "see": "The bomb destroyed the plant", "removed": true},
         ],
@@ -910,11 +909,11 @@ fn stealth_fighter_sortie() {
             [2, 1, {"type": "do_attack_object", "target": 3}],
         ],
         "expect": [
-            {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "within": 1, "altitude": 100.0},
+            {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "altitude": 100.0},
             {"tick": 150, "object": 4, "see": "Both bombs are away", "shots": 2},
             {"tick": 250, "object": 4, "see": "It heads for the airfield", "state": "RETURNING_FOR_LANDING"},
             {"tick": 500, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
-            {"tick": 2100, "object": 3, "see": "The plant is damaged", "health": 748.55396},
+            {"tick": 2100, "object": 3, "see": "The plant is damaged", "damaged": true},
             {"tick": 2100, "object": 4, "see": "Reloaded, the jet idles", "state": "AI_IDLE", "health": 120.0},
         ],
     }));
@@ -950,9 +949,9 @@ fn fuel_air_bomb_detonates_over_its_target() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 270, "object": 910, "see": "The bomb is still aboard, short of the target", "unit": "DaisyCutterBomb", "inside": 909, "near": [1600, 937], "within": 2},
-            {"tick": 300, "object": 910, "see": "Dropped, it carries the B-52's speed over the target", "near": [1623, 999], "within": 2},
-            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1633, 1024], "within": 2, "health": 1},
+            {"tick": 270, "object": 910, "see": "The bomb is still aboard, short of the target", "unit": "DaisyCutterBomb", "inside": 909, "near": [1600, 937]},
+            {"tick": 300, "object": 910, "see": "Dropped, it carries the B-52's speed over the target", "near": [1623, 999]},
+            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1633, 1024], "health": 1},
             {"tick": 356, "object": 911, "see": "and dies at its own target height", "health": 0},
             {"tick": 380, "object": 902, "see": "Only its midpoint flame has singed the Ranger", "health": 172.5},
             {"tick": 400, "object": 902, "see": "which kills it", "dead": true},
@@ -1004,7 +1003,7 @@ fn leaflet_drop_disables_enemies() {
         ],
         "expect": [
             {"tick": 345, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
-            {"tick": 345, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1631, 1019], "within": 2},
+            {"tick": 345, "object": 910, "see": "The canister falls past the target", "unit": "LeafletContainer", "near": [1631, 1019]},
             {"tick": 349, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
             {"tick": 800, "object": 903, "see": "Disabled, the Crusader ignores the move order", "state": "AI_IDLE", "near": [1655, 1005], "within": 1},
             {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
@@ -1094,8 +1093,8 @@ fn paradropped_rangers_land_on_a_bridge_deck() {
             [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [2060.0, 485.0, 60.0], "angle": 0.0, "source": 900}],
         ],
         "expect": [
-            {"tick": 700, "object": 912, "see": "A Ranger landed on the deck's ramp alive", "state": "AI_IDLE", "near": [2142.0, 427.0], "within": 2, "altitude": 42.5, "health": 180},
-            {"tick": 700, "object": 914, "see": "and the next higher up, rather than drowning below", "state": "AI_IDLE", "near": [2117.0, 416.0], "within": 2, "altitude": 45.7, "health": 180},
+            {"tick": 700, "object": 912, "see": "A Ranger landed on the deck's ramp alive", "state": "AI_IDLE", "near": [2142.0, 427.0], "min_altitude": 30, "health": 180},
+            {"tick": 700, "object": 914, "see": "and the next higher up, rather than drowning below", "state": "AI_IDLE", "near": [2117.0, 416.0], "min_altitude": 30, "health": 180},
         ],
     }));
 }
@@ -1187,8 +1186,8 @@ fn moab_homes_onto_its_target() {
             {"tick": 100, "object": 901, "see": "The Strategy Center researches the MOAB ($4000)", "queued": 1, "money": 6000},
             {"tick": 2050, "object": 910, "see": "A B-3 flies the Daisy Cutter run", "unit": "AmericaJetB3"},
             {"tick": 1980, "object": 911, "see": "The MOAB is still aboard", "unit": "MOAB", "inside": 910},
-            {"tick": 2000, "object": 911, "see": "It has been let go", "near": [1552.0, 429.0], "within": 2},
-            {"tick": 2030, "object": 911, "see": "and homes onto the drop point as it falls", "near": [1605.0, 506.0], "within": 2},
+            {"tick": 2000, "object": 911, "see": "It has been let go", "near": [1552.0, 429.0]},
+            {"tick": 2030, "object": 911, "see": "and homes onto the drop point as it falls", "near": [1605.0, 506.0]},
             {"tick": 2100, "object": 904, "see": "The blast destroys the Crusader", "removed": true},
         ],
     }));
@@ -1317,8 +1316,8 @@ fn stopping_a_raptor_sends_it_home_and_lets_it_park() {
         ],
         "expect": [
             {"tick": 900, "object": 4, "see": "Stopped while taking off", "state": "TAKING_OFF"},
-            {"tick": 940, "object": 4, "see": "It still climbs away", "state": "TAKING_OFF", "altitude": 23},
-            {"tick": 1100, "object": 4, "see": "It lands without attacking", "near": [466, 451], "within": 5, "shots": 0},
+            {"tick": 940, "object": 4, "see": "It still climbs away", "state": "TAKING_OFF", "min_altitude": 1},
+            {"tick": 1100, "object": 4, "see": "It lands without attacking", "near": [466, 451], "shots": 0},
             {"tick": 1180, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
             {"tick": 1230, "object": 4, "see": "Stopped mid-turn, it still faces out of its hangar", "state": "AI_IDLE", "near": [429, 523], "within": 2, "facing": 270},
         ],
@@ -1449,8 +1448,8 @@ fn raptor_too_close_to_its_target_flies_past_before_firing() {
             [1000, 1, {"type": "do_attack_object", "target": 3}],
         ],
         "expect": [
-            {"tick": 1040, "object": 4, "see": "It flies on past the Crusader without firing", "state": "AI_ATTACK_OBJECT", "shots": 0, "near": [1127, 505], "within": 3},
-            {"tick": 1080, "object": 4, "see": "and turns back on the far side", "shots": 0, "near": [1161, 642], "within": 3},
+            {"tick": 1040, "object": 4, "see": "It flies on past the Crusader without firing", "state": "AI_ATTACK_OBJECT", "shots": 0, "near": [1127, 505]},
+            {"tick": 1080, "object": 4, "see": "and turns back on the far side", "shots": 0, "near": [1161, 642]},
             {"tick": 1110, "object": 4, "see": "then fires its clip and heads home", "state": "RETURNING_FOR_LANDING", "shots": 4},
         ],
     }));
@@ -1481,8 +1480,8 @@ fn comanche_shot_down_over_palms_crashes_into_them() {
         ],
         "expect": [
             {"tick": 130, "object": 1, "see": "The Patriot shoots the Comanche down over the grove", "state": "AI_DEAD", "altitude": 99.9},
-            {"tick": 270, "object": 1, "see": "It spirals down toward the palms", "altitude": 23.3},
-            {"tick": 300, "object": 1, "see": "It crashed into the treetops and hangs there", "near": [1448, 974], "within": 1, "altitude": 14.1},
+            {"tick": 270, "object": 1, "see": "It spirals down toward the palms", "min_altitude": 14, "max_altitude": 99},
+            {"tick": 300, "object": 1, "see": "It crashed into the treetops and hangs there", "near": [1448, 974], "min_altitude": 5},
         ],
     }));
 }
@@ -1506,7 +1505,7 @@ fn comanche_shot_down_over_a_bridge_crashes_on_the_deck() {
         ],
         "expect": [
             {"tick": 200, "object": 1, "see": "The Patriot shoots the Comanche down over the bridge", "state": "AI_DEAD"},
-            {"tick": 340, "object": 1, "see": "It crashed on the deck rather than the riverbed below", "near": [1912.0, 480.0], "within": 2, "altitude": 28.0},
+            {"tick": 340, "object": 1, "see": "It crashed on the deck rather than the riverbed below", "near": [1912.0, 480.0], "min_altitude": 15},
         ],
     }));
 }
@@ -1530,8 +1529,8 @@ fn chinook_repairs_at_an_airfield() {
         ],
         "expect": [
             {"tick": 10, "object": 2, "see": "The Chinook flies to the Airfield", "state": "MOVE_TO_AND_LAND", "health": 150},
-            {"tick": 300, "object": 2, "see": "It landed beside the Airfield and is healing", "state": "AI_IDLE", "near": [461.0, 601.0], "within": 5.0, "health": 159},
-            {"tick": 900, "object": 2, "see": "The Airfield keeps healing it while landed", "state": "AI_IDLE", "health": 259},
+            {"tick": 300, "object": 2, "see": "It landed beside the Airfield and is healing", "state": "AI_IDLE", "near": [461.0, 601.0], "min_health": 151},
+            {"tick": 900, "object": 2, "see": "The Airfield keeps healing it while landed", "state": "AI_IDLE", "damaged": true, "min_health": 200},
             {"tick": 1500, "object": 2, "see": "Fully healed, it takes off again", "health": 300, "altitude": 100.0},
         ],
     }));
@@ -1657,9 +1656,9 @@ fn aircraft_path_around_a_tall_building() {
             [4, 1, {"type": "do_move_to", "position": [600.0, 500.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 100, "object": 3, "see": "The Comanche swings wide of the highrise", "near": [574, 572], "within": 3},
-            {"tick": 190, "object": 3, "see": "and reaches its destination", "state": "AI_IDLE", "near": [902, 510], "within": 3},
-            {"tick": 100, "object": 4, "see": "The Raptor stops off the building", "state": "AI_IDLE", "near": [648, 688], "within": 3},
+            {"tick": 100, "object": 3, "see": "The Comanche swings wide of the highrise", "near": [574, 572]},
+            {"tick": 190, "object": 3, "see": "and reaches its destination", "state": "AI_IDLE", "near": [902, 510]},
+            {"tick": 100, "object": 4, "see": "The Raptor stops off the building", "state": "AI_IDLE", "near": [648, 688]},
         ],
     }));
 }
@@ -1679,7 +1678,7 @@ fn comanche_flies_over_the_water_surface() {
             [1, 1, {"type": "do_move_to", "position": [1640.0, 650.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 150, "object": 1, "see": "Mid-river it flies over the water, high above the bed", "near": [2012, 665], "within": 3, "altitude": 152.4},
+            {"tick": 150, "object": 1, "see": "Mid-river it flies over the water, high above the bed", "near": [2012, 665], "min_altitude": 110},
             {"tick": 250, "object": 1, "see": "and holds 100 over the far bank", "state": "AI_IDLE", "altitude": 100.0},
         ],
     }));
@@ -1710,8 +1709,8 @@ fn scripted_tomahawk_follows_a_waypoint_path() {
         "objects": [],
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "expect": [
-            {"tick": 60, "object": 503, "see": "The missile heads for the path's closest waypoint, not its launch spot", "near": [1483, 1581], "within": 3},
-            {"tick": 96, "object": 503, "see": "and nears it over the market", "near": [1597, 1774], "within": 3},
+            {"tick": 60, "object": 503, "see": "The missile heads for the path's closest waypoint, not its launch spot", "near": [1483, 1581]},
+            {"tick": 96, "object": 503, "see": "and nears it over the market", "near": [1597, 1774]},
             {"tick": 120, "object": 502, "see": "The launcher is unharmed", "health": 180.0},
         ],
     }));

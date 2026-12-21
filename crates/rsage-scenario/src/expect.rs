@@ -23,6 +23,13 @@ pub struct Expectation {
     /// Height above the logical terrain, within one unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub altitude: Option<f32>,
+    /// Height above the logical terrain is at least this (airborne, or above a
+    /// surface below).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_altitude: Option<f32>,
+    /// Height above the logical terrain is at most this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_altitude: Option<f32>,
     /// The drawn model's height above the logical terrain (altitude plus the
     /// drawable's instance lift), within one unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -32,6 +39,16 @@ pub struct Expectation {
     pub facing: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<f32>,
+    /// Health is below the object's maximum (true) or at it (false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damaged: Option<bool>,
+    /// Health is at least this (for damage or healing over time, whose exact sum
+    /// moves with timing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_health: Option<f32>,
+    /// Health is at most this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_health: Option<f32>,
     /// Cumulative shots fired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shots: Option<u32>,
@@ -330,6 +347,18 @@ impl Checker {
                         })
                     })
                     && e.health.is_none_or(|h| actor.health == h)
+                    && e.damaged.is_none_or(|d| {
+                        world
+                            .core()
+                            .max_health_of(e.object)
+                            .is_some_and(|m| (actor.health < m) == d)
+                    })
+                    && e.min_health.is_none_or(|h| actor.health >= h)
+                    && e.max_health.is_none_or(|h| actor.health <= h)
+                    && e.min_altitude
+                        .is_none_or(|a| altitude_above_ground.is_some_and(|h| h >= a))
+                    && e.max_altitude
+                        .is_none_or(|a| altitude_above_ground.is_some_and(|h| h <= a))
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.slot.is_none_or(|s| object.current_slot() == s)
@@ -418,9 +447,14 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
             && (e.state.is_some()
                 || e.near.is_some()
                 || e.altitude.is_some()
+                || e.min_altitude.is_some()
+                || e.max_altitude.is_some()
                 || e.drawn_altitude.is_some()
                 || e.facing.is_some()
                 || e.health.is_some()
+                || e.min_health.is_some()
+                || e.damaged.is_some()
+                || e.max_health.is_some()
                 || e.shots.is_some()
                 || e.min_shots.is_some()
                 || e.slot.is_some()

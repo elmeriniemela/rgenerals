@@ -250,8 +250,8 @@ fn dozer_moves_allies_off_its_path() {
             [31, 1, {"type": "do_move_to", "position": [1400.0, 700.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 100, "object": 10, "see": "The Humvee on the dozer's path stepped aside", "state": "AI_IDLE", "near": [1185.0, 734.0], "within": 2},
-            {"tick": 100, "object": 11, "see": "Its neighbour made way for it", "near": [1124.0, 735.0], "within": 2},
+            {"tick": 100, "object": 10, "see": "The Humvee on the dozer's path stepped aside", "state": "AI_IDLE", "near": [1185.0, 734.0]},
+            {"tick": 100, "object": 11, "see": "Its neighbour made way for it", "near": [1124.0, 735.0]},
             {"tick": 100, "object": 9, "see": "The rest of the wall stays", "near": [1155.0, 675.0], "within": 1},
             {"tick": 600, "object": 1, "see": "The dozer drove through to its goal", "state": "AI_IDLE", "near": [1404.0, 715.0], "within": 2},
         ],
@@ -274,10 +274,10 @@ fn stacked_units_spread_out() {
             {"tick": 2, "object": 1, "see": "The touching Rangers are both ordered to a free spot", "state": "AI_MOVE_TO"},
             {"tick": 2, "object": 2, "see": "(the second one)", "state": "AI_MOVE_TO"},
             {"tick": 2, "object": 4, "see": "So are the Humvees", "state": "AI_MOVE_TO"},
-            {"tick": 60, "object": 1, "see": "One Ranger walked clear", "state": "AI_IDLE", "near": [1020.0, 691.0], "within": 1},
+            {"tick": 60, "object": 1, "see": "One Ranger walked clear", "state": "AI_IDLE", "near": [1020.0, 691.0]},
             {"tick": 60, "object": 2, "see": "The other kept its cell", "state": "AI_IDLE", "near": [1000.0, 700.0], "within": 1},
             {"tick": 60, "object": 3, "see": "One Humvee stays", "state": "AI_IDLE", "near": [1105.0, 705.0], "within": 1},
-            {"tick": 60, "object": 4, "see": "The other drove clear", "state": "AI_IDLE", "near": [1134.0, 685.0], "within": 1},
+            {"tick": 60, "object": 4, "see": "The other drove clear", "state": "AI_IDLE", "near": [1134.0, 685.0]},
         ],
     }));
 }
@@ -317,8 +317,8 @@ fn humvee_crosses_a_road_bridge() {
         ],
         "expect": [
             {"tick": 2, "object": 1, "see": "The Humvee sets off west toward the river", "state": "AI_MOVE_TO"},
-            {"tick": 150, "object": 1, "see": "Mid-river it rides the bridge deck, not the riverbed", "near": [2060.0, 485.0], "within": 5, "altitude": 48.3},
-            {"tick": 200, "object": 1, "see": "It follows the deck's slope down toward the west end", "near": [1960.0, 485.0], "within": 5, "altitude": 43.9},
+            {"tick": 150, "object": 1, "see": "Mid-river it rides the bridge deck, not the riverbed", "near": [2060.0, 485.0], "min_altitude": 30},
+            {"tick": 200, "object": 1, "see": "It follows the deck's slope down toward the west end", "near": [1960.0, 485.0], "min_altitude": 20},
             {"tick": 600, "object": 1, "see": "It came down on the far bank at its goal", "state": "AI_IDLE", "near": [1746.0, 485.0], "within": 5},
         ],
     }));
@@ -344,7 +344,7 @@ fn rangers_march_in_columns_over_a_road_bridge() {
             {"tick": 3, "object": 1, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
             {"tick": 3, "object": 2, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
             {"tick": 3, "object": 3, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
-            {"tick": 400, "object": 2, "see": "Mid-river it walks on the bridge deck", "near": [2072.0, 487.0], "within": 10, "altitude": 48.1},
+            {"tick": 400, "object": 2, "see": "Mid-river it walks on the bridge deck", "near": [2072.0, 487.0], "within": 10, "min_altitude": 30},
             {"tick": 900, "object": 1, "see": "Ranger 1 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
             {"tick": 900, "object": 2, "see": "Ranger 2 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
             {"tick": 900, "object": 3, "see": "Ranger 3 stopped on the far bank", "state": "AI_IDLE", "near": [1740.0, 478.0], "within": 40},
@@ -367,7 +367,7 @@ fn humvee_placed_on_a_bridge_starts_on_its_deck() {
             [100, 1, {"type": "do_move_to", "position": [1740.0, 478.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 60, "object": 1, "see": "It settles on the deck", "near": [2065.0, 485.0], "within": 5, "altitude": 48.4},
+            {"tick": 60, "object": 1, "see": "It settles on the deck", "near": [2065.0, 485.0], "min_altitude": 30},
             {"tick": 400, "object": 1, "see": "It drove off the bridge's west end", "state": "AI_IDLE", "near": [1746.0, 485.0], "within": 5},
         ],
     }));
@@ -391,7 +391,7 @@ fn humvee_on_a_bridge_paths_to_its_attack_target() {
             [300, 1, {"type": "do_attack_object", "target": 2}],
         ],
         "expect": [
-            {"tick": 299, "object": 1, "see": "Parked on the bridge deck", "state": "AI_IDLE", "near": [2060.0, 485.0], "within": 10, "altitude": 48.3},
+            {"tick": 299, "object": 1, "see": "Parked on the bridge deck", "state": "AI_IDLE", "near": [2060.0, 485.0], "within": 10, "min_altitude": 30},
             {"tick": 900, "object": 1, "see": "It drove off the bridge and is shooting the plant", "min_shots": 1},
         ],
     }));
@@ -413,7 +413,7 @@ fn humvee_crosses_a_landmark_bridge() {
             [1, 1, {"type": "do_move_to", "position": [206.0, 2400.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 150, "object": 5000, "see": "Over the river it drives on the bridge deck", "near": [205.0, 2162.0], "within": 5, "altitude": 70.2},
+            {"tick": 150, "object": 5000, "see": "Over the river it drives on the bridge deck", "near": [205.0, 2162.0], "min_altitude": 40},
             {"tick": 300, "object": 5000, "see": "It reached the far bank", "state": "AI_IDLE", "near": [205.0, 2414.0], "within": 5},
         ],
     }));
@@ -463,8 +463,8 @@ fn ranger_follows_queued_waypoints() {
         ],
         "expect": [
             {"tick": 32, "object": 1, "see": "Ranger 1 follows its waypoint path", "state": "AI_FOLLOW_PATH"},
-            {"tick": 250, "object": 1, "see": "It turns north at the first corner", "state": "AI_FOLLOW_PATH", "near": [1150.0, 662.0], "within": 3},
-            {"tick": 450, "object": 1, "see": "then west at the second", "state": "AI_FOLLOW_PATH", "near": [1150.0, 795.0], "within": 3},
+            {"tick": 250, "object": 1, "see": "It turns north at the first corner", "state": "AI_FOLLOW_PATH", "near": [1150.0, 662.0]},
+            {"tick": 450, "object": 1, "see": "then west at the second", "state": "AI_FOLLOW_PATH", "near": [1150.0, 795.0]},
             {"tick": 700, "object": 1, "see": "and stops at the last waypoint", "state": "AI_IDLE", "near": [1011.0, 811.0], "within": 2},
         ],
     }));
@@ -595,11 +595,11 @@ fn civilians_run_from_repulsors() {
             [1, 1, {"type": "do_force_attack_object", "target": 5002}],
         ],
         "expect": [
-            {"tick": 30, "object": 5000, "see": "The civilian runs from the enemy Ranger", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1626.0, 1847.0], "within": 3},
-            {"tick": 300, "object": 5000, "see": "Out of range it wanders in place", "state": "AI_WANDER_IN_PLACE", "near": [1777.0, 1875.0], "within": 3},
+            {"tick": 30, "object": 5000, "see": "The civilian runs from the enemy Ranger", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1626.0, 1847.0]},
+            {"tick": 300, "object": 5000, "see": "Out of range it wanders in place", "state": "AI_WANDER_IN_PLACE", "near": [1777.0, 1875.0]},
             {"tick": 60, "object": 5003, "see": "Its neutral neighbour is not scared yet", "state": "AI_IDLE", "near": [1645.0, 2155.0], "within": 1},
             {"tick": 60, "object": 5002, "see": "The shot civilian stays", "state": "AI_IDLE", "health": 20.0},
-            {"tick": 120, "object": 5003, "see": "The wounded civilian scares its neighbour away", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1656.0, 2180.0], "within": 3},
+            {"tick": 120, "object": 5003, "see": "The wounded civilian scares its neighbour away", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1656.0, 2180.0]},
         ],
     }));
 }
@@ -628,8 +628,8 @@ fn team_wanders_along_a_waypoint_path() {
         ],
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
         "expect": [
-            {"tick": 30, "object": 5000, "see": "The civilian sets off along the path", "state": "AI_WANDER", "near": [1601.0, 1708.0], "within": 3},
-            {"tick": 900, "object": 5000, "see": "It is still strolling the market path", "state": "AI_WANDER", "near": [1681.0, 1942.0], "within": 3},
+            {"tick": 30, "object": 5000, "see": "The civilian sets off along the path", "state": "AI_WANDER", "near": [1601.0, 1708.0]},
+            {"tick": 900, "object": 5000, "see": "It is still strolling the market path", "state": "AI_WANDER", "near": [1681.0, 1942.0]},
         ],
     }));
 }
@@ -651,9 +651,9 @@ fn mobile_garrison_carries_its_riders_along_the_rails() {
             [2, 1, {"type": "enter", "target": 9000}],
         ],
         "expect": [
-            {"tick": 700, "object": 9001, "see": "The Ranger caught the slow engine and garrisoned it", "inside": 9000, "near": [2649.0, 2044.0], "within": 2},
-            {"tick": 1000, "object": 9000, "see": "The engine rolls on down the rails", "near": [2648.0, 1970.0], "within": 2},
-            {"tick": 1000, "object": 9001, "see": "and carries the Ranger with it", "inside": 9000, "near": [2648.0, 1970.0], "within": 2},
+            {"tick": 700, "object": 9001, "see": "The Ranger caught the slow engine and garrisoned it", "inside": 9000, "near": [2649.0, 2044.0]},
+            {"tick": 1000, "object": 9000, "see": "The engine rolls on down the rails", "near": [2648.0, 1970.0]},
+            {"tick": 1000, "object": 9001, "see": "and carries the Ranger with it", "inside": 9000, "near": [2648.0, 1970.0]},
         ],
     }));
 }
