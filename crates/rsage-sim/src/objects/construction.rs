@@ -1069,7 +1069,8 @@ impl World {
             }
             Stage::Move => {
                 let o = self.objects[index].as_ref().unwrap();
-                let g = self.partition.as_ref().unwrap().entry(id).unwrap().geometry;
+                // getGeometryInfo: a contained dozer has no partition entry.
+                let g = self.retained.geometries[o.template];
                 let height = self.construction.as_ref().unwrap().specs[o.template].height;
                 let radius = match g.shape {
                     Shape::Box => {
