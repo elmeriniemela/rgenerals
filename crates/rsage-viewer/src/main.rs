@@ -7742,8 +7742,10 @@ mod installed_team_preparation {
             None => (scenario, None),
         };
         let prepared = rsage_scenario::load_value(vfs, setup).unwrap();
-        let mut world = match saved {
-            Some(saved) => prepared.initial.restore(&saved).unwrap(),
+        // A save made before a setup change cannot be continued; play a new session.
+        let mut world = match saved.map(|saved| prepared.initial.restore(&saved)) {
+            Some(Ok(world)) => world,
+            Some(Err(error)) => return eprintln!("cannot trace {}: {error}", dir.display()),
             None => prepared.initial,
         };
         let done = world.core().messages().len().min(messages.len());

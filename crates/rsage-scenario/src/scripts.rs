@@ -2936,11 +2936,5 @@ mod tests {
                 loops: 0,
             }
         );
-        assert_eq!(
-            action(&call("TEAM_PANIC", vec![]), None),
-            Action::Unported {
-                name: "TEAM_PANIC".into()
-            }
-        );
     }
 }

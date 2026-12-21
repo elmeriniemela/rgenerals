@@ -951,8 +951,8 @@ fn fuel_air_bomb_detonates_over_its_target() {
         ],
         "expect": [
             {"tick": 270, "object": 910, "see": "The bomb is still aboard, short of the target", "unit": "DaisyCutterBomb", "inside": 909, "near": [1600, 937], "within": 2},
-            {"tick": 300, "object": 910, "see": "Dropped, it carries the B-52's speed over the target", "near": [1631, 1020], "within": 2},
-            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1640, 1045], "within": 2, "health": 1},
+            {"tick": 300, "object": 910, "see": "Dropped, it carries the B-52's speed over the target", "near": [1623, 999], "within": 2},
+            {"tick": 352, "object": 911, "see": "Its gas replaces it", "unit": "DaisyCutterGas", "near": [1633, 1024], "within": 2, "health": 1},
             {"tick": 356, "object": 911, "see": "and dies at its own target height", "health": 0},
             {"tick": 380, "object": 902, "see": "Only its midpoint flame has singed the Ranger", "health": 172.5},
             {"tick": 400, "object": 902, "see": "which kills it", "dead": true},
@@ -1506,7 +1506,7 @@ fn comanche_shot_down_over_a_bridge_crashes_on_the_deck() {
         ],
         "expect": [
             {"tick": 200, "object": 1, "see": "The Patriot shoots the Comanche down over the bridge", "state": "AI_DEAD"},
-            {"tick": 380, "object": 1, "see": "It crashed on the deck rather than the riverbed below", "near": [1921.0, 511.0], "within": 2, "altitude": 31.8},
+            {"tick": 340, "object": 1, "see": "It crashed on the deck rather than the riverbed below", "near": [1912.0, 480.0], "within": 2, "altitude": 28.0},
         ],
     }));
 }

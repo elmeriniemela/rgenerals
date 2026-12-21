@@ -580,20 +580,14 @@ losing its dozer, the AI runs `SELL_EVERYTHING`; removal of its last structure
 defeats it and makes player 1 the winner. This early base
 assault complements the later recovery coverage below.
 
-`skirmish::usa_ai_fights_the_usa_ai` supplies local integration evidence under
-sustained opposition: a capture team takes an oil derrick, and the other AI loses
-its first Strategy Center site and starting dozer and trains another dozer, and
-player 2 wins by 48,000 frames. Small numeric changes move the outcome, so it is
-re-pinned from the current match. It rejects every unsupported boundary. The China
-and GLA mirrors, China against the GLA, and each faction and general against the
-USA AI run the same 48,000 frames (`skirmish::*_fights_*`, `*_plays_the_usa_ai`);
-the latter pin each standing Command Center's health, score and ACT_SUPERPOWER
-powers used (`AcademyStats::recordSpecialPowerUsed`). Most of them are decided by
-then, so late superweapons fire only in some: the China mirror's Nuclear Missile
-and the GLA's Scud Storm do. Hard matches (the slot's `"difficulty": "hard"`) put the
-GLA, Stealth and Tank generals against the Hard USA AI (`skirmish::hard_*`).
+The AI-against-AI matches supply local integration evidence under sustained
+opposition: the USA, China and GLA mirrors, China against the GLA, and each faction
+and general against the USA AI (`skirmish::*_fights_*`, `*_plays_the_usa_ai`, Hard
+matches as `skirmish::hard_*`) play 48,000 frames. Each rejects every unsupported
+boundary, and each side's score passes 10,000, so both AIs built and fought. Who wins
+moves with any change to combat, so no outcome is pinned.
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
-war factory through player commands, then checks their completed replacements.
+war factory through player commands, then finds a completed replacement of each.
 `processBaseBuilding` detects the missing objects and applies its rebuild delay;
 temporarily missing prerequisites reject construction normally and can be retried.
 

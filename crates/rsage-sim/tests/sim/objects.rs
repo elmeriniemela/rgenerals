@@ -308,14 +308,9 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
         .as_mut()
         .unwrap()
         .range = None;
-    // Without the ported weapon subset the attack is a recorded boundary -> idle.
+    // A unit that cannot attack fails its attack (cannotPossiblyAttackObject) -> idle.
     let mut w = World::new(&s, bad.into()).unwrap();
     w.step(|_| {});
-    assert!(
-        w.boundaries()
-            .iter()
-            .any(|b| b.object == 91 && b.note.contains("weapon"))
-    );
     assert_eq!(w.object(91).unwrap().ai().unwrap().state(), Some(AI_IDLE));
     s.objects[0].module_tags = Some(vec!["missing".into()]);
     assert!(World::new(&s, t).is_err());

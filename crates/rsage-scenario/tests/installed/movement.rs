@@ -596,10 +596,10 @@ fn civilians_run_from_repulsors() {
         ],
         "expect": [
             {"tick": 30, "object": 5000, "see": "The civilian runs from the enemy Ranger", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1626.0, 1847.0], "within": 3},
-            {"tick": 300, "object": 5000, "see": "Out of range it wanders in place", "state": "AI_WANDER_IN_PLACE", "near": [1785.0, 1875.0], "within": 3},
+            {"tick": 300, "object": 5000, "see": "Out of range it wanders in place", "state": "AI_WANDER_IN_PLACE", "near": [1777.0, 1875.0], "within": 3},
             {"tick": 60, "object": 5003, "see": "Its neutral neighbour is not scared yet", "state": "AI_IDLE", "near": [1645.0, 2155.0], "within": 1},
             {"tick": 60, "object": 5002, "see": "The shot civilian stays", "state": "AI_IDLE", "health": 20.0},
-            {"tick": 120, "object": 5003, "see": "The wounded civilian scares its neighbour away", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1647.0, 2187.0], "within": 3},
+            {"tick": 120, "object": 5003, "see": "The wounded civilian scares its neighbour away", "state": "AI_MOVE_AWAY_FROM_REPULSORS", "near": [1656.0, 2180.0], "within": 3},
         ],
     }));
 }

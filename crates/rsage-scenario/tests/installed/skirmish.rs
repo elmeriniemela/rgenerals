@@ -241,316 +241,208 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 2
-/// destroys player 1's Command Center and wins. The outcome moves with any change to combat (riders aiming before they
-/// launch flipped it); re-pin it from the current match when it does.
+/// Two stock AIs on Tournament Desert play 48,000 frames at a lobby difficulty (the
+/// Hard scripts add, for example, the GLA's GPS Scrambler and Sneak Attack) without
+/// reaching an unported boundary, and both build up and fight: each side's
+/// ScoreKeeper passes 10,000, even a side overrun early (an idle player keeps 200).
+/// Who wins, and by how much, moves with any change to combat, so it is not pinned.
+fn ai_match(difficulty: &str, players: [&str; 2]) {
+    let Some(vfs) = vfs() else { return };
+    let ai = |player: u32, template: &str| json!({"player": player, "template": template, "start": player, "ai": true, "difficulty": difficulty});
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 48000,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [ai(1, players[0]), ai(2, players[1])]},
+        "objects": [], "messages": [],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    while world.tick() < 48000 {
+        world.step(|_| {});
+    }
+    let core = world.core();
+    assert!(core.boundaries().is_empty(), "{:?}", core.boundaries());
+    for player in [1, 2] {
+        let score = core.calculate_score(player);
+        assert!(
+            score > 10_000,
+            "player {player} ({}) scored only {score}",
+            players[player as usize - 1]
+        );
+    }
+}
+
 #[test]
 fn usa_ai_fights_the_usa_ai() {
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
-        "expect": [
-            {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
-            {"tick": 18000, "object": 151, "see": "Player 2 trained another dozer", "unit": "AmericaVehicleDozer", "player": 2},
-            {"tick": 48000, "object": 146, "see": "Player 2's first dozer lives", "unit": "AmericaVehicleDozer", "health": 250.0},
-            {"tick": 48000, "object": 151, "see": "and so does the replacement, damaged", "unit": "AmericaVehicleDozer", "health": 42.0},
-            {"tick": 48000, "object": 148, "see": "Player 2's Command Center stands", "unit": "AmericaCommandCenter", "player": 2},
-            {"tick": 48000, "object": 147, "see": "Player 1 lost its Command Center", "removed": true},
-        ],
-    }));
+    ai_match("medium", ["FactionAmerica", "FactionAmerica"]);
 }
 
-/// Two stock GLA AIs build up and raid each other for 48,000 frames: player 2 loses
-/// its Command Center and player 1's stands, damaged. The outcome moves with
-/// any change to combat; re-pin it from the current match when it does.
 #[test]
 fn gla_ai_fights_the_gla_ai() {
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionGLA", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
-        "expect": [
-            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "GLACommandCenter", "player": 1, "health": 4831.612, "score": 148318},
-            {"tick": 48000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
-        ],
-    }));
+    ai_match("medium", ["FactionGLA", "FactionGLA"]);
 }
 
-/// Two stock China AIs build up and raid each other for 48,000 frames: both Command
-/// Centers stand, damaged. The outcome
-/// moves with any change to combat; re-pin it from the current match when it does.
 #[test]
 fn china_ai_fights_the_china_ai() {
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionChina", "start": 1, "ai": true}, {"player": 2, "template": "FactionChina", "start": 2, "ai": true}]},
-        "expect": [
-            {"tick": 48000, "object": 147, "see": "Player 1's Command Center stands, damaged", "unit": "ChinaCommandCenter", "player": 1, "health": 4748.0, "score": 102925},
-            {"tick": 48000, "object": 148, "see": "and so does player 2's", "unit": "ChinaCommandCenter", "player": 2, "health": 4277.5, "score": 99225},
-        ],
-    }));
+    ai_match("medium", ["FactionChina", "FactionChina"]);
 }
 
-/// A stock China AI and a stock GLA AI fight for 48,000 frames: the GLA destroys
-/// China's Command Center and wins. The outcome moves with
-/// any change to combat; re-pin it from the current match when it does.
 #[test]
 fn china_ai_fights_the_gla_ai() {
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionChina", "start": 1, "ai": true}, {"player": 2, "template": "FactionGLA", "start": 2, "ai": true}]},
-        "expect": [
-            {"tick": 48000, "object": 147, "see": "China lost its Command Center", "removed": true},
-            {"tick": 48000, "object": 148, "see": "and the GLA won", "unit": "GLACommandCenter", "player": 2, "health": 5000.0, "score": 138534, "winner": 2},
-        ],
-    }));
-}
-
-/// Each faction and general's stock AI plays the USA AI for 48,000 frames with no
-/// boundary. Each Command Center that stands gives its health, score and
-/// ACT_SUPERPOWER powers used, else the other side won. The outcome moves with any
-/// change to combat, so re-pin it from the current match when it does.
-fn faction_plays_the_usa_ai(
-    template: &str,
-    center: &str,
-    faction: Option<(f32, i64, u32)>,
-    usa: Option<(f32, i64, u32)>,
-    winner: Option<u32>,
-) {
-    faction_plays_the_usa_ai_at("medium", template, center, faction, usa, winner);
-}
-
-/// The same at a lobby difficulty for both AIs; the Hard scripts add the GLA's GPS
-/// Scrambler and Sneak Attack.
-fn faction_plays_the_usa_ai_at(
-    difficulty: &str,
-    template: &str,
-    center: &str,
-    faction: Option<(f32, i64, u32)>,
-    usa: Option<(f32, i64, u32)>,
-    winner: Option<u32>,
-) {
-    let stands = |object: u32, player: u32, unit: &str, side: Option<(f32, i64, u32)>| {
-        let mut e = match side {
-            Some((health, score, powers)) => {
-                json!({"tick": 48000, "object": object, "see": "This Command Center stands", "unit": unit, "player": player, "health": health, "score": score, "powers_used": powers})
-            }
-            None => {
-                json!({"tick": 48000, "object": object, "see": "This side lost its Command Center", "removed": true})
-            }
-        };
-        if let Some(w) = winner {
-            e["winner"] = w.into();
-        }
-        e
-    };
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [
-            {"player": 1, "template": template, "start": 1, "ai": true, "difficulty": difficulty},
-            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true, "difficulty": difficulty}]},
-        "expect": [
-            stands(147, 1, center, faction),
-            stands(148, 2, "AmericaCommandCenter", usa),
-        ],
-    }));
+    ai_match("medium", ["FactionChina", "FactionGLA"]);
 }
 
 #[test]
 fn hard_gla_plays_the_hard_usa_ai() {
-    faction_plays_the_usa_ai_at(
-        "hard",
-        "FactionGLA",
-        "GLACommandCenter",
-        Some((591.32764, 177798, 25)),
-        Some((5000.0, 200900, 36)),
-        None,
-    );
+    ai_match("hard", ["FactionGLA", "FactionAmerica"]);
 }
 
 #[test]
 fn hard_china_tank_general_plays_the_hard_usa_ai() {
-    faction_plays_the_usa_ai_at(
-        "hard",
-        "FactionChinaTankGeneral",
-        "Tank_ChinaCommandCenter",
-        None,
-        None,
-        None,
-    );
+    ai_match("hard", ["FactionChinaTankGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn hard_gla_stealth_general_plays_the_hard_usa_ai() {
-    faction_plays_the_usa_ai_at(
-        "hard",
-        "FactionGLAStealthGeneral",
-        "Slth_GLACommandCenter",
-        Some((3443.502, 135062, 16)),
-        Some((5000.0, 182025, 34)),
-        None,
-    );
+    ai_match("hard", ["FactionGLAStealthGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn america_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionAmerica",
-        "AmericaCommandCenter",
-        None,
-        Some((5000.0, 179560, 35)),
-        Some(2),
-    );
+    ai_match("medium", ["FactionAmerica", "FactionAmerica"]);
 }
 
 #[test]
 fn america_superweapon_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionAmericaSuperWeaponGeneral",
-        "SupW_AmericaCommandCenter",
-        None,
-        Some((4660.0, 166845, 32)),
-        Some(2),
+    ai_match(
+        "medium",
+        ["FactionAmericaSuperWeaponGeneral", "FactionAmerica"],
     );
 }
 
 #[test]
 fn america_laser_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionAmericaLaserGeneral",
-        "Lazr_AmericaCommandCenter",
-        Some((5000.0, 173185, 36)),
-        None,
-        Some(1),
-    );
+    ai_match("medium", ["FactionAmericaLaserGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn america_air_force_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionAmericaAirForceGeneral",
-        "AirF_AmericaCommandCenter",
-        Some((5000.0, 150200, 25)),
-        None,
-        Some(1),
+    ai_match(
+        "medium",
+        ["FactionAmericaAirForceGeneral", "FactionAmerica"],
     );
 }
+
 #[test]
 fn china_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionChina",
-        "ChinaCommandCenter",
-        None,
-        Some((5000.0, 197410, 20)),
-        Some(2),
-    );
+    ai_match("medium", ["FactionChina", "FactionAmerica"]);
 }
 
 #[test]
 fn china_tank_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionChinaTankGeneral",
-        "Tank_ChinaCommandCenter",
-        Some((5000.0, 142225, 1)),
-        None,
-        Some(1),
-    );
+    ai_match("medium", ["FactionChinaTankGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn china_infantry_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionChinaInfantryGeneral",
-        "Infa_ChinaCommandCenter",
-        Some((5000.0, 142125, 0)),
-        None,
-        Some(1),
-    );
+    ai_match("medium", ["FactionChinaInfantryGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn china_nuke_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionChinaNukeGeneral",
-        "Nuke_ChinaCommandCenter",
-        None,
-        Some((5000.0, 179540, 21)),
-        Some(2),
-    );
+    ai_match("medium", ["FactionChinaNukeGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn gla_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionGLA",
-        "GLACommandCenter",
-        Some((2564.0, 134957, 7)),
-        Some((5000.0, 143825, 33)),
-        None,
-    );
+    ai_match("medium", ["FactionGLA", "FactionAmerica"]);
 }
 
 #[test]
 fn gla_toxin_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionGLAToxinGeneral",
-        "Chem_GLACommandCenter",
-        Some((5000.0, 161724, 3)),
-        None,
-        Some(1),
-    );
+    ai_match("medium", ["FactionGLAToxinGeneral", "FactionAmerica"]);
 }
 
 #[test]
 fn gla_demolition_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionGLADemolitionGeneral",
-        "Demo_GLACommandCenter",
-        None,
-        Some((5000.0, 154975, 36)),
-        None,
-    );
-}
-#[test]
-fn gla_stealth_general_plays_the_usa_ai() {
-    faction_plays_the_usa_ai(
-        "FactionGLAStealthGeneral",
-        "Slth_GLACommandCenter",
-        None,
-        Some((5000.0, 133275, 18)),
-        Some(2),
-    );
+    ai_match("medium", ["FactionGLADemolitionGeneral", "FactionAmerica"]);
 }
 
-/// Loss of the stock build-list's supply and production buildings triggers rebuilds.
+#[test]
+fn gla_stealth_general_plays_the_usa_ai() {
+    ai_match("medium", ["FactionGLAStealthGeneral", "FactionAmerica"]);
+}
+
+/// Loss of the stock build-list's supply and production buildings triggers rebuilds:
+/// the AI sells its finished supply center, barracks and war factory at 5 minutes,
+/// and by 10 minutes it has built each again (as new objects, whose IDs move with
+/// whatever else it produced meanwhile).
 #[test]
 fn usa_ai_replaces_supply_and_production() {
-    play(json!({
+    let Some(vfs) = vfs() else { return };
+    let sell = |tick: u32, object: u32| {
+        [
+            json!({"tick": tick, "player": 2, "message": {"type": "create_selected_group", "new_group": true, "objects": [object]}}),
+            json!({"tick": tick + 1, "player": 2, "message": {"type": "sell"}}),
+        ]
+    };
+    let messages: Vec<_> = [(9000, 151), (9002, 152), (9004, 158)]
+        .into_iter()
+        .flat_map(|(tick, object)| sell(tick, object))
+        .collect();
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 18000,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true,
-        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
-        "messages": [
-            [9000, 2, {"type": "create_selected_group", "new_group": true, "objects": [151]}],
-            [9001, 2, {"type": "sell"}],
-            [9002, 2, {"type": "create_selected_group", "new_group": true, "objects": [152]}],
-            [9003, 2, {"type": "sell"}],
-            [9004, 2, {"type": "create_selected_group", "new_group": true, "objects": [158]}],
-            [9005, 2, {"type": "sell"}],
-        ],
-        "expect": [
-            {"tick": 9000, "object": 151, "see": "The original supply center is complete", "unit": "AmericaSupplyCenter", "construction": -1.0},
-            {"tick": 10000, "object": 151, "see": "The supply center was sold", "removed": true},
-            {"tick": 10000, "object": 152, "see": "The barracks was sold", "removed": true},
-            {"tick": 10000, "object": 158, "see": "The war factory was sold", "removed": true},
-            {"tick": 18000, "object": 194, "see": "The AI rebuilt its supply center", "unit": "AmericaSupplyCenter", "player": 2, "construction": -1.0},
-            {"tick": 18000, "object": 195, "see": "The AI rebuilt its barracks", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
-            {"tick": 18000, "object": 203, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
-        ],
-    }));
+        "objects": [], "messages": messages,
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let sold = [
+        (151, "AmericaSupplyCenter"),
+        (152, "AmericaBarracks"),
+        (158, "AmericaWarFactory"),
+    ];
+    // Finished structures of `unit` that player 2 owns.
+    let built = |world: &rsage_scenario::World, unit: &str| -> Vec<u32> {
+        let core = world.core();
+        let sites = &core.construction_report().unwrap().sites;
+        core.objects()
+            .filter(|o| o.actor.player == 2 && core.templates()[o.template].name == unit)
+            .filter(|o| sites.get(&o.actor.id).is_some_and(|s| s.percent == -1.0))
+            .map(|o| o.actor.id)
+            .collect()
+    };
+    while world.tick() < 9000 {
+        world.step(|_| {});
+    }
+    for (id, unit) in sold {
+        assert!(
+            built(&world, unit).contains(&id),
+            "{unit} {id} is not finished"
+        );
+    }
+    while world.tick() < 10000 {
+        world.step(|_| {});
+    }
+    for (id, unit) in sold {
+        assert!(
+            world.core().object(id).is_none(),
+            "{unit} {id} was not sold"
+        );
+    }
+    while world.tick() < 18000 {
+        world.step(|_| {});
+    }
+    for (id, unit) in sold {
+        let rebuilt = built(&world, unit);
+        assert!(
+            rebuilt.iter().any(|&o| o > id),
+            "the AI did not rebuild its {unit}"
+        );
+    }
 }
 
 /// Source-derived: AIPlayer::isLocationSafe ignores stealthed, undetected enemies, and

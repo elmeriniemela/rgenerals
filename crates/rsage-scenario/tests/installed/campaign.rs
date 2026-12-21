@@ -770,8 +770,18 @@ fn raze(w: &World, names: &[&str]) -> Vec<Message> {
         message(json!({"type": "do_attack_move_to", "position": p})),
     ];
     if let Some(burton) = burton.filter(|&b| idle(w, b)) {
+        // Idle beside the target, he has just planted his charges: he steps back out of
+        // the blast (the building's death takes him with it).
+        let b = w.core().object(burton).unwrap().position;
+        let (dx, dy) = (b[0] - p[0], b[1] - p[1]);
+        let d = hypot(dx, dy).max(1.0);
         m.push(select(&[burton]));
-        m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonTimedCharges", "target": target, "source": null})));
+        if d < 300.0 {
+            let away = [p[0] + dx / d * 400.0, p[1] + dy / d * 400.0, b[2]];
+            m.push(message(json!({"type": "do_move_to", "position": away})));
+        } else {
+            m.push(message(json!({"type": "do_special_power_at_object", "power": "SpecialAbilityColonelBurtonTimedCharges", "target": target, "source": null})));
+        }
     }
     m
 }
@@ -1491,7 +1501,7 @@ fn usa05_walkthrough_reaches_victory() {
             },
             orders: |w| {
                 let enemy = player_named(w, "Toxin_GLA_2");
-                let army = strike_force(w)
+                let army: Vec<u32> = strike_force(w)
                     .into_iter()
                     .filter(|&id| {
                         let core = w.core();
@@ -1499,14 +1509,36 @@ fn usa05_walkthrough_reaches_victory() {
                             != "AmericaInfantryRanger"
                     })
                     .collect();
+                // Toxin_GLA_1's guard Scorpions west of the barracks site shell the
+                // barracks and the second war factory: the first Crusaders clear them.
+                const GUARDS: [f32; 3] = [2080.0, 670.0, 0.0];
+                let guards = !enemies_near(w, GUARDS, 250.0).is_empty();
+                let tanks = army
+                    .iter()
+                    .filter(|&&id| {
+                        let core = w.core();
+                        core.templates()[core.object(id).unwrap().template].name
+                            == "AmericaTankCrusader"
+                    })
+                    .count();
                 let mut m = command_base(
                     w,
-                    army,
+                    if guards && tanks >= 6 {
+                        vec![]
+                    } else {
+                        army.clone()
+                    },
                     BASE,
                     &usa05_plan(),
                     enemy,
                     (usize::MAX, usize::MAX),
                 );
+                if guards && tanks >= 6 {
+                    m.push(select(&army));
+                    m.push(message(
+                        json!({"type": "do_attack_move_to", "position": GUARDS}),
+                    ));
+                }
                 m.extend(train_rangers(w, 8));
                 m.extend(capture_ids(w, &derricks_near(w, [2900.0, 800.0], 1000.0)));
                 m
@@ -1863,7 +1895,10 @@ fn gla02_orders(w: &World) -> Vec<Message> {
     // Vehicles only: the enemy's stealthed snipers pick off infantry. No worker
     // takes the money a structure's order is about to spend.
     let workers = if base.is_empty() { 6 } else { 0 };
-    let mut m = gla_economy(w, workers, base.is_empty(), false);
+    // A raided base (a stealthed Combat Bike parks by the supply stash) needs a few
+    // vehicles to shoot what the radar vans reveal, whatever the plan still waits on.
+    let raided = damaged_building(w).is_some() && gla02_army(w).len() < 4;
+    let mut m = gla_economy(w, workers, base.is_empty() || raided, false);
     if base.is_empty() {
         m.extend(rebel_capture(w, 3, &GLA02_WELLS));
     }
@@ -3528,7 +3563,10 @@ fn gla04_force(w: &World) -> Vec<u32> {
             let p = core.object(id).unwrap().position;
             // Team B holds the east bank north of the bunker line (Bottom_Half).
             let team_b = p[0] > 1900.0 && p[1] < 1750.0;
+            // What no longer fit on the ferry stays at its west landing.
+            let ashore = hypot(p[0] - 433.0, p[1] - 1195.0) < 300.0;
             name != "GLAVehicleRadarVan"
+                && !ashore
                 && name != "CivilianVehicleFerry"
                 && name != "GLAInfantryJarmenKell"
                 && name != "ToxicSupplyTruck"
@@ -3661,7 +3699,8 @@ fn gla04_clear(w: &World, ids: &[u32], bunkers: &[([f32; 2], [f32; 2])]) -> Opti
 fn gla04_docks_tractors(w: &World) -> Vec<Message> {
     let (east, west): (Vec<u32>, Vec<u32>) = gla04_kind(w, false)
         .into_iter()
-        .partition(|&id| w.core().object(id).unwrap().position[0] > 2440.0);
+        // Arrived at the lane's end (2450, within the 40 `gla04_follow` stops at).
+        .partition(|&id| w.core().object(id).unwrap().position[0] > 2400.0);
     let mut m = gla04_follow(w, &west, &GLA04_FACILITY_LANE);
     // Tractors that took up the unpowered Patriot on the road (a base defense they
     // acquire on their own) leave it for the docks.
@@ -3890,8 +3929,21 @@ fn gla04_ferry(w: &World) -> Vec<Message> {
             hypot(p[0] - f[0], p[1] - f[1]) < 500.0
         })
         .collect();
-    if at_start && !boarding.is_empty() {
-        let idle: Vec<u32> = boarding.into_iter().filter(|&id| idle(w, id)).collect();
+    // The ferry's RailedTransportContain holds 10 slots: infantry board first, and
+    // what no longer fits stays ashore once the rest are aboard.
+    let slots = |id: u32| core.templates()[core.object(id).unwrap().template].transport_slots;
+    let mut free = 10 - riders.iter().map(|&id| slots(id)).sum::<i32>();
+    let mut fitting: Vec<u32> = vec![];
+    let mut queue = boarding;
+    queue.sort_by_key(|&id| slots(id));
+    for id in queue {
+        if slots(id) <= free {
+            free -= slots(id);
+            fitting.push(id);
+        }
+    }
+    if at_start && !fitting.is_empty() {
+        let idle: Vec<u32> = fitting.into_iter().filter(|&id| idle(w, id)).collect();
         if idle.is_empty() {
             return vec![];
         }
@@ -5713,6 +5765,36 @@ const GC_AIRF_PLAN: [(&str, Option<&str>, [f32; 2], u32); 19] = [
     ("AirF_AmericaPatriotBattery", None, [1150.0, 500.0], 1000),
 ];
 
+/// GC_AIRF_PLAN with the Patriots before the Particle Cannon: the Air Force
+/// General's Comanche and Raptor waves reach the Superweapon General's base before
+/// the uplink is paid for.
+const GC_SUPW_PLAN: [(&str, Option<&str>, [f32; 2], u32); 19] = [
+    ("AirF_AmericaPowerPlant", None, [600.0, 200.0], 800),
+    ("AirF_AmericaSupplyCenter", None, [400.0, 120.0], 2000),
+    ("AirF_AmericaBarracks", None, [550.0, 450.0], 600),
+    ("AirF_AmericaWarFactory", None, [700.0, 450.0], 2000),
+    ("AirF_AmericaPowerPlant", None, [800.0, 200.0], 800),
+    ("AirF_AmericaStrategyCenter", None, [900.0, 650.0], 2500),
+    ("AirF_AmericaSupplyDropZone", None, [250.0, 450.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [1000.0, 200.0], 800),
+    ("AirF_AmericaSupplyDropZone", None, [1100.0, 700.0], 2500),
+    ("AirF_AmericaPowerPlant", None, [1000.0, 350.0], 800),
+    ("AirF_AmericaAirfield", None, [450.0, 700.0], 800),
+    ("AirF_AmericaPowerPlant", None, [200.0, 600.0], 800),
+    ("AirF_AmericaPatriotBattery", None, [650.0, 750.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [950.0, 850.0], 1000),
+    ("AirF_AmericaPatriotBattery", None, [1150.0, 500.0], 1000),
+    (
+        "AirF_AmericaParticleCannonUplink",
+        None,
+        [200.0, 850.0],
+        5000,
+    ),
+    ("AirF_AmericaPowerPlant", None, [350.0, 400.0], 800),
+    ("AirF_AmericaPowerPlant", None, [1100.0, 200.0], 800),
+    ("AirF_AmericaAirfield", None, [450.0, 700.0], 800),
+];
+
 /// Whether `template` is one the enemy must lose: one of `goal`, or with none
 /// given, a build facility (Player::hasAnyBuildFacility).
 fn gc_goal(w: &World, template: usize, goal: &[&str]) -> bool {
@@ -5848,7 +5930,7 @@ const GC_AIRF: GcGeneral = GcGeneral {
 const GC_SUPW: GcGeneral = GcGeneral {
     prefix: "SupW_",
     sciences: &[],
-    plan: &GC_AIRF_PLAN,
+    plan: &GC_SUPW_PLAN,
     base: [GC_AIRF_BASE[0], GC_AIRF_BASE[1]],
     tank: None,
     goal: &[],
