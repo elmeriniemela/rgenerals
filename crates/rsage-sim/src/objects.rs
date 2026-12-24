@@ -4965,6 +4965,14 @@ impl World {
     fn effectively_dead(o: &Object) -> bool {
         o.has_body && o.actor.health <= 0.0
     }
+    /// `Object::isEffectivelyDead` for the client: dead once killed; an InactiveBody
+    /// (a beacon, health 0) lives until then.
+    pub fn is_effectively_dead(&self, id: u32) -> bool {
+        self.object(id).is_none_or(|o| {
+            let inactive = (o.modules.iter()).any(|m| matches!(m, ModuleData::InactiveBody { .. }));
+            o.actor.death_tick.is_some() || (!inactive && Self::effectively_dead(o))
+        })
+    }
     /// The model conditions this object's modules set beyond the damage state, weapon
     /// set and the viewer's own: PowerPlantUpdate's rods, FlammableUpdate's AFLAME and
     /// SMOLDERING (set with OBJECT_STATUS_BURNED, never cleared) and BURNED.

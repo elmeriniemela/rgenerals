@@ -416,7 +416,7 @@ impl NetUi {
     }
 }
 /// A text entry's typing up to its MAXLEN.
-fn edit(entry: &mut String, backspace: bool, text: Option<&str>, max: usize) {
+pub(crate) fn edit(entry: &mut String, backspace: bool, text: Option<&str>, max: usize) {
     if backspace {
         entry.pop();
     } else if let Some(text) = text {

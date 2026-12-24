@@ -53,6 +53,10 @@ pub enum Action {
     IdleWorker,
     /// ButtonPlaceBeacon: arm Command_PlaceBeacon.
     PlaceBeacon,
+    /// ButtonDeleteBeacon: MSG_REMOVE_BEACON.
+    DeleteBeacon,
+    /// ButtonClearBeaconText: EditBeaconText emptied (nothing is sent).
+    ClearBeaconText,
     /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
@@ -222,7 +226,7 @@ fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f3
 
 /// `setControlBarSchemeByPlayer`: ButtonPlaceBeacon shows in a LAN game for an
 /// active (non-observer) local player.
-fn beacon_button(player: &Playback) -> bool {
+pub fn beacon_button(player: &Playback) -> bool {
     let core = player.world.core();
     player.network.is_some()
         && player.local.is_some_and(|l| {
@@ -249,7 +253,16 @@ enum Context {
     UnderConstruction(u32),
     /// CB_CONTEXT_OCL_TIMER: a structure with an OCLUpdate.
     OclTimer(u32),
+    /// CB_CONTEXT_BEACON: a player's PlayerTemplate BeaconName object.
+    Beacon(u32),
     MultiSelect,
+}
+/// The selected beacon the control bar shows (CB_CONTEXT_BEACON).
+pub fn selected_beacon(player: &Playback) -> Option<u32> {
+    match context(player) {
+        Context::Beacon(id) => Some(id),
+        _ => None,
+    }
 }
 fn context(player: &Playback) -> Context {
     let group = crate::input::bar_selection(player);
@@ -271,6 +284,14 @@ fn context(player: &Playback) -> Context {
             }
             if crate::input::ocl_timer_context(player, id) {
                 return Context::OclTimer(id);
+            }
+            // A beacon has no command set: its owner's BeaconName shows the beacon
+            // window.
+            if core.object(id).is_some_and(|o| {
+                core.beacon_template(o.actor.player)
+                    == Some(player.templates[o.template].name.as_str())
+            }) {
+                return Context::Beacon(id);
             }
             let queue = !crate::input::queue_rows(player).is_empty();
             Context::Command { id, queue }
@@ -362,6 +383,17 @@ pub fn hit_test(
                     .is_some_and(|w| inside(cursor, rect(w)))
             {
                 return Some(Action::Slot(1));
+            }
+        }
+        Context::Beacon(id) => {
+            let hit = |name: &str| {
+                window(player, &format!("{BAR}{name}")).is_some_and(|w| inside(cursor, rect(w)))
+            };
+            if hit("ButtonDeleteBeacon") && player.network.is_some() {
+                return Some(Action::DeleteBeacon);
+            }
+            if own_beacon(player, id) && hit("ButtonClearBeaconText") && player.network.is_some() {
+                return Some(Action::ClearBeaconText);
             }
         }
         Context::None => {}
@@ -574,6 +606,7 @@ pub fn draw(hud: &Hud) -> Canvas {
             Context::None => {}
             Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
             Context::OclTimer(id) => ocl_timer(&mut c, hud, id, &mut tooltip),
+            Context::Beacon(id) => beacon_window(&mut c, hud, id),
             Context::Command { .. } | Context::MultiSelect => {
                 commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
             }
@@ -2685,6 +2718,47 @@ fn shortcuts(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut O
 /// rally point button on an AUTO_RALLYPOINT tech building, none on another tech
 /// building) and the minutes and seconds to the next creation over a progress bar.
 /// Both change only when the whole seconds do, so the bar steps once a second.
+/// The beacon is the local player's (`isLocallyControlled`).
+fn own_beacon(player: &Playback, id: u32) -> bool {
+    let core = player.world.core();
+    core.object(id)
+        .is_some_and(|o| Some(o.actor.player) == player.local)
+}
+/// BeaconWindow (`populateBeacon`): ButtonDeleteBeacon, and for the local player's own
+/// beacon StaticTextBeaconLabel, EditBeaconText with its focus cursor and
+/// ButtonClearBeaconText.
+fn beacon_window(c: &mut Canvas, hud: &Hud, id: u32) {
+    let player = hud.player;
+    let skin = hud.skin();
+    let own = own_beacon(player, id);
+    for name in [
+        "ButtonDeleteBeacon",
+        "StaticTextBeaconLabel",
+        "EditBeaconText",
+        "ButtonClearBeaconText",
+    ] {
+        if name != "ButtonDeleteBeacon" && !own {
+            continue;
+        }
+        let Some(w) = window(player, &format!("{BAR}{name}")) else {
+            continue;
+        };
+        if name == "EditBeaconText" {
+            let typed = (player.beacons.entry.as_ref())
+                .filter(|(e, _)| *e == id)
+                .map_or("", |(_, t)| t.as_str());
+            let blink = (player.world.tick() / 15).is_multiple_of(2);
+            let text = if blink {
+                format!("{typed}_")
+            } else {
+                typed.to_owned()
+            };
+            crate::shell::text_entry(c, &skin, w, rect(w), 0, &text, None);
+            continue;
+        }
+        draw_window(c, &skin, w, &Look::default());
+    }
+}
 fn ocl_timer(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) {
     let player = hud.player;
     let core = player.world.core();
@@ -2815,7 +2889,8 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
     let portrait = match context {
         Context::Command { id, queue: false }
         | Context::UnderConstruction(id)
-        | Context::OclTimer(id) => Some(id),
+        | Context::OclTimer(id)
+        | Context::Beacon(id) => Some(id),
         // populateMultiSelect: setPortraitByObject of the first unsold member.
         Context::MultiSelect => crate::input::multi_select_portrait(player),
         _ => None,
@@ -3761,6 +3836,7 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
             health_bar(c, player, view, id);
         }
         emoticons(c, hud, view);
+        captions(c, hud, view);
         construct_percents(c, hud, view);
         healing_icons(c, hud, view);
         bombed_icons(c, hud, view);
@@ -4189,6 +4265,47 @@ fn ammo_pips(c: &mut Canvas, hud: &Hud, view: &View, id: u32) {
         x += w + 1.0;
     }
 }
+/// `Drawable::drawCaption` for every shown beacon with MSG_SET_BEACON_TEXT's text:
+/// centered on the geometry's center over a translucent black box with a dark border,
+/// in InGameUI's DrawableCaptionColor with a black drop shadow.
+fn captions(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    let core = player.world.core();
+    let font = language_font(player, "DrawableCaptionFont", true);
+    let color = rgba(player.control_bar.in_game_ui.drawable_caption_color);
+    for o in core.objects() {
+        let id = o.actor.id;
+        let Some(text) = core.caption(id) else {
+            continue;
+        };
+        if player.beacons.hidden.contains(&id)
+            || !crate::presentation::presented(core, &o.actor)
+            || !crate::presentation::visible(player, view, o)
+        {
+            continue;
+        }
+        let height = core.object_height(id).unwrap_or(0.0);
+        let center = (core.partition().and_then(|p| p.entry(id))).map_or(0.0, |e| {
+            let g = e.geometry;
+            rsage_sim::projectile::bounds(g.shape, g.major, g.minor, height).center
+        });
+        let Some(at) = view
+            .camera
+            .project([o.position[0], o.position[2] + center, o.position[1]])
+        else {
+            continue;
+        };
+        let (width, tall) = (crate::text::width(&font, text), crate::text::height(&font));
+        let [x, y] = [(at[0] - (width / 2.0).trunc()).trunc(), at[1].trunc()];
+        box_and_border(
+            c,
+            [x - 1.0, y - 1.0, width + 2.0, tall + 2.0],
+            [0, 0, 0, 125],
+            [20, 20, 20, 255],
+        );
+        c.text_dropped(x, y, &font, text, [color, TEXT[1]]);
+    }
+}
 /// `Drawable::drawConstructPercent` for every drawn structure under construction and not
 /// sold: CONTROLBAR:UnderConstructionDesc, white with a black drop shadow, centered on the
 /// geometry's center.
@@ -4573,12 +4690,14 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View, events: &[crate::sounds
     }
     // drawSingleGenericEvent: a triangle that shrinks from half the image width to
     // six radar cells over 1.5 seconds while spinning a full turn, fading out over
-    // its last half second.
+    // its last half second; drawSingleBeaconEvent's beacon pulse starts at a tenth
+    // of the width.
     let frame = player.world.tick();
     let region = [f(ul[0]), f(ul[1]), f(ul[0] + sw), f(ul[1] + sh)];
     for e in events.iter().filter(|e| e.drawn()) {
         let age = frame.wrapping_sub(e.created) as f32;
-        let size = ((sw as f32 / 2.0) * (1.0 - age / 45.0)) as i32;
+        let largest = sw as f32 / if e.beacon() { 10.0 } else { 2.0 };
+        let size = (largest * (1.0 - age / 45.0)) as i32;
         let size = size.max(6) as f32;
         let spin = std::f32::consts::TAU * (age / 45.0);
         let at = r.world_to_radar([e.at[0], e.at[1]]);

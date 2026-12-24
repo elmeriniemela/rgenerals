@@ -469,6 +469,16 @@ impl App<'_> {
                 self.ui("GUIClick");
                 self.mode = input::Mode::Beacon;
             }
+            Action::DeleteBeacon => {
+                self.ui("GUIClick");
+                self.send(rsage_sim::objects::Message::RemoveBeacon);
+            }
+            Action::ClearBeaconText => {
+                self.ui("GUIClick");
+                if let Some((_, text)) = &mut self.player.beacons.entry {
+                    text.clear();
+                }
+            }
             Action::IdleWorker => {
                 if let Some((message, at)) = input::next_idle_worker(&self.player) {
                     self.send(message);
@@ -763,6 +773,10 @@ impl App<'_> {
     /// The network's notices and disconnect screen each frame: the screen hides the
     /// chat, quit menu and diplomacy as it comes up (`DisconnectMenu::showScreen`).
     fn network_frame(&mut self) {
+        // populateBeacon as the control bar's context follows the selection.
+        let selected = scene::selected_beacon(&self.player);
+        let p = &mut self.player;
+        p.beacons.follow(p.world.core(), selected, p.local);
         let Some(network) = &mut self.player.network else {
             return;
         };
@@ -811,6 +825,9 @@ impl App<'_> {
             }
             return true;
         }
+        if self.player.beacons.entry.is_some() {
+            return self.beacon_key(event);
+        }
         if down && !event.repeat && !self.quit && (enter || backspace) {
             let kind = if enter {
                 netui::ChatType::Everyone
@@ -821,6 +838,67 @@ impl App<'_> {
             return true;
         }
         false
+    }
+    /// EditBeaconText with the keyboard focus (GadgetTextEntryInput, BeaconWindowInput):
+    /// typed text, Backspace and the arrow and Tab keys stay in the entry; Enter
+    /// sends MSG_SET_BEACON_TEXT for a lone selection (GEM_EDIT_DONE); Escape
+    /// deselects everything. Ctrl and Alt combinations, Delete and the function and
+    /// paging keys go on to the game. True when the key was the entry's.
+    fn beacon_key(&mut self, event: &winit::event::KeyEvent) -> bool {
+        use beacon::EntryKey;
+        let PhysicalKey::Code(code) = event.physical_key else {
+            return false;
+        };
+        let key = match code {
+            _ if self.ctrl || self.alt => EntryKey::Passed,
+            KeyCode::Escape => EntryKey::Escape,
+            KeyCode::Enter | KeyCode::NumpadEnter => EntryKey::Enter,
+            KeyCode::Backspace => EntryKey::Backspace,
+            KeyCode::ArrowUp
+            | KeyCode::ArrowDown
+            | KeyCode::ArrowLeft
+            | KeyCode::ArrowRight
+            | KeyCode::Tab => EntryKey::Navigation,
+            KeyCode::Delete
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::CapsLock
+            | KeyCode::F1
+            | KeyCode::F2
+            | KeyCode::F3
+            | KeyCode::F4
+            | KeyCode::F5
+            | KeyCode::F6
+            | KeyCode::F7
+            | KeyCode::F8
+            | KeyCode::F9
+            | KeyCode::F10
+            | KeyCode::F11
+            | KeyCode::F12 => EntryKey::Passed,
+            _ => match event.text.as_deref() {
+                Some(text) => EntryKey::Text(text),
+                None => EntryKey::Navigation,
+            },
+        };
+        if event.state != ElementState::Pressed {
+            return key != EntryKey::Passed;
+        }
+        let lone = input::selection(&self.player).len() == 1;
+        let max = beacon_text_length(&self.player);
+        match self.player.beacons.entry_key(key, lone, max) {
+            None => false,
+            Some(beacon::EntryAction::Deselect) => {
+                self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+                true
+            }
+            Some(beacon::EntryAction::Send(text)) => {
+                self.send(rsage_sim::objects::Message::SetBeaconText { text });
+                true
+            }
+            Some(beacon::EntryAction::Nothing) => true,
+        }
     }
     /// A click on the network windows.
     fn network_click(&mut self, click: netui::Click) {
@@ -1721,6 +1799,19 @@ impl ApplicationHandler for App<'_> {
                         None
                     }
                     KeyCode::Tab => Some(Action::Diplomacy),
+                    // MSG_META_PLACE_BEACON (Ctrl+B) arms Command_PlaceBeacon below
+                    // MaxBeaconsPerPlayer; MSG_META_REMOVE_BEACON (Delete).
+                    KeyCode::KeyB if ctrl && !shift => {
+                        if scene::beacon_button(&self.player) && scene::beacon_enabled(&self.player)
+                        {
+                            self.mode = input::Mode::Beacon;
+                        }
+                        None
+                    }
+                    KeyCode::Delete if self.player.network.is_some() => {
+                        self.send(Message::RemoveBeacon);
+                        None
+                    }
                     KeyCode::F12 => {
                         if let Some(renderer) = &mut self.renderer {
                             renderer.capture = true;
@@ -3318,13 +3409,7 @@ fn present_value(
     progress(70);
     // The templates whose drawables carry a SwayClientUpdate.
     if let Ok(things) = rsage_assets::data::Things::build(&catalog) {
-        player.beacons.specs = (player.templates.iter())
-            .map(|t| {
-                let thing = things.get(&t.name)?;
-                let m = (thing.client_updates.iter()).find(|m| m.module.name == beacon::UPDATE)?;
-                Some(beacon::Spec::parse(&m.module.fields))
-            })
-            .collect();
+        player.beacons.load_specs(&player.templates, &things);
         player.sway.swaying = player
             .templates
             .iter()
@@ -3456,6 +3541,14 @@ fn present_value(
 /// Viewer preferences live with local artifacts, never in the installed game.
 /// `W3DDisplay::takeScreenShot`: the first free `sshotNNN.bmp`, counting from 1, as a
 /// 24-bit bottom-up bitmap (under `artifacts/`, the viewer's user data).
+/// EditBeaconText's MAXLEN.
+fn beacon_text_length(player: &playback::Playback) -> usize {
+    let name = "ControlBar.wnd:EditBeaconText";
+    (player.control_bar.windows.iter())
+        .find(|w| w.name == name)
+        .and_then(|w| w.data.iter().find(|(k, _)| k == "MAXLEN"))
+        .map_or(64, |&(_, v)| v.max(0) as usize)
+}
 /// The frame F12 (CommandMap.ini's TAKE_SCREENSHOT, in the game and the shell) copied.
 fn save_capture(renderer: &mut Renderer) {
     if let Some(shot) = renderer.captured.take() {

@@ -249,9 +249,13 @@ impl RadarEvent {
             _ => [[0; 4]; 2],
         }
     }
-    /// W3DRadar::drawEvents skips fake events (and draws beacon pulses apart).
+    /// W3DRadar::drawEvents draws every active event but a fake one.
     pub fn drawn(&self) -> bool {
-        self.active && self.kind != RADAR_FAKE && self.kind != RADAR_BEACON_PULSE
+        self.active && self.kind != RADAR_FAKE
+    }
+    /// A beacon pulse (`drawSingleBeaconEvent`, without the RadarEvent sound).
+    pub fn beacon(&self) -> bool {
+        self.kind == RADAR_BEACON_PULSE
     }
 }
 /// `Radar::m_event`: the last MAX_RADAR_EVENTS events, and `m_lastRadarEvent`.
@@ -664,7 +668,7 @@ impl Triggers {
             let mut new = 0;
             for e in &mut self.radar.events {
                 if e.drawn() && !e.sound_played {
-                    new += 1;
+                    new += usize::from(!e.beacon());
                     e.sound_played = true;
                 }
             }
@@ -2231,7 +2235,8 @@ End
         assert_eq!(radar.last_event(), Some([1.0, 2.0, 0.0]));
         let e = radar.events[0];
         assert_eq!((e.die, e.fade), (130, 115));
-        assert!(e.drawn() && !radar.events[1].drawn());
+        assert!(e.drawn() && !e.beacon());
+        assert!(radar.events[1].drawn() && radar.events[1].beacon());
         radar.update(130);
         assert!(radar.events[0].active);
         radar.update(131);

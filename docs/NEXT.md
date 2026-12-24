@@ -1,28 +1,31 @@
-# Next: complete LAN beacons
+# Next: observer control bar
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). LAN beacons place, pulse and
-smoke ([NETWORK](NETWORK.md#frames-and-commands): "Beacons"), but their caption, control
-bar context, keys, radar pulse and EVA message are not ported
-([NETWORK](NETWORK.md#boundaries), [VIEWER](VIEWER.md#audio)).
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). A LAN observer, or a local player
+defeated while others play on, keeps the ordinary command bar; the observer windows are
+not ported ([VIEWER](VIEWER.md#stock-interface) boundaries).
 
 ## Outcome
 
-- A selected own beacon shows its control bar context (`ControlBar::populateBeacon`:
-  EditBeaconText and ButtonDeleteBeacon); typed text goes out as MSG_SET_BEACON_TEXT
-  and every ally sees the caption over the beacon (`Drawable::drawCaption`), Delete
-  sends MSG_REMOVE_BEACON.
-- The PLACE_BEACON and REMOVE_BEACON keys (CommandMap.ini) act as the original's.
-- The radar draws each beacon's pulse (`Radar::tryEvent`/`W3DRadar` beacon marker),
-  EVA says BeaconDetected's message as its EVA event, and the failsafe smoke takes its
-  owner's tint.
+- `ControlBar::setControlBarSchemeByPlayer`: an inactive local player gets the observer
+  command bar (CB_CONTEXT_OBSERVER_LIST), hides ButtonPlaceBeacon and ButtonIdleWorker
+  and disables ButtonGeneral.
+- `populateObserverList`: ButtonPlayer0..7 with each non-observer slot player's
+  PlayerTemplate enabled image and tooltip, StaticTextPlayer0..7 in the player's color
+  with CONTROLBAR:ObsPlayerLabel and the team (Team:AI for teamless AIs).
+- A player button opens ObserverPlayerInfoWindow (`populateObserverInfoWindow`: units,
+  buildings, kills and losses, name in color, flag watermark, portrait); ButtonCancel
+  returns to the list.
+- The money display, power bar and its tooltip follow the looked-at player
+  (`getObserverLookAtPlayer`), as do local sounds (`shouldPlayLocally`).
 
 ## First reads
 
-- `ControlBarBeacon.cpp`, `GameLogicDispatch.cpp` (MSG_*_BEACON), `Drawable.cpp`
-  (`drawCaption`), `BeaconClientUpdate.cpp`, `W3DRadar.cpp`, `Eva.cpp`.
-- [NETWORK](NETWORK.md) "Beacons" and the viewer's `beacon.rs`.
+- `ControlBarObserver.cpp`, `ControlBar.cpp` (`setControlBarSchemeByPlayer`,
+  CB_CONTEXT_OBSERVER_LIST), `InGameUI.cpp` money, `W3DControlBar.cpp` power,
+  `GameAudio.cpp` `shouldPlayLocally`.
+- The viewer's `scene.rs` contexts and `beacon_button`.
 
 ## Acceptance
 
-Exact-name tests: a placed beacon's text reaching an ally's caption, delete and the
-keys, and the radar pulse and EVA event on a stock LAN pair.
+Exact-name tests: a stock LAN observer's list buttons and labels, a click opening
+the info window with the looked-at player's counts and money, and Cancel.

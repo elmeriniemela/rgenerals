@@ -1680,7 +1680,7 @@ mod tests {
         };
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&install).unwrap();
-        let mut shells = lobby_pair(vfs, "transfer", ["127.0.0.5", "127.0.0.6"]);
+        let mut shells = lobby_pair(vfs, "transfer", ["127.0.0.11", "127.0.0.12"]);
         let root = PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../target/shell-lan-transfer-maps"

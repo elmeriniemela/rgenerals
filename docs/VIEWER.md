@@ -846,13 +846,12 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
   corner height, white for landmark bridges whose object names no Roads.ini bridge
   (`radar::tests::stock_working_bridge_takes_its_radar_color`); a bridge turning to
   or from rubble queues a refresh three seconds later (`queueTerrainRefresh`).
-  Beacon pulses are not ported. Radar
+  Beacon pulses draw as `drawSingleBeaconEvent` ([NETWORK](NETWORK.md)). Radar
   events come from the sound triggers' call sites ([Audio](#audio)),
   including StealthDetectorUpdate's STEALTH_DISCOVERED and STEALTH_NEUTRALIZED and
   BattlePlanUpdate's unpacking BATTLE_PLAN event in its player's color and that color
   less three quarters (`createPlayerEvent`). An exhausted Overcharge adds an
-  information event for its owner. Not reached: beacon pulses (network-game
-  beacons).
+  information event for its owner.
 - Contained objects never show; every USA container encloses its riders, whose hidden
   drawables also keep them off the original's radar (`isTemporarilyHidden`).
 - The terrain image is built once, so later terrain changes do not reach it.
@@ -923,7 +922,7 @@ The scripts' InGameUI calls ([SCRIPTS](SCRIPTS.md)) are source-derived:
 Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_around_its_text`.
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
-beacon button only draws; the mouse tooltip's garrison-owner and night colors;
+mouse tooltip's garrison-owner and night colors;
 observer windows and chat
 are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
 for the video panel's).
@@ -943,8 +942,8 @@ over it, starting at the whole seconds left (at most its last frame) and steppin
 second. Both are 65% of the box wide, sized from the clock's frame, 5 pixels below the
 box's middle. Evidence: the `charge` expectation of
 `abilities::burton_timed_charge_counts_down_over_its_target` and `ui_art::tests`.
-Script emoticons are drawn ([SCRIPTS](SCRIPTS.md)); captions belong to network-game
-beacons and are not drawn. A container's EXIT_CONTAINER buttons and
+Script emoticons are drawn ([SCRIPTS](SCRIPTS.md)), and so are network-game beacons'
+captions ([NETWORK](NETWORK.md)). A container's EXIT_CONTAINER buttons and
 the portrait show each rider's rank chevron (`calculateVeterancyOverlayForObject`).
 
 Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
@@ -1091,7 +1090,7 @@ and Drawable::update restarts only enabled loops
 A tunnel network's rider leaves with the unload sounds of the tunnel it exits
 (`TunnelContain::onRemoving`, `sounds::tests::stock_tunnel_unload_sounds_at_the_exit_tunnel`).
 
-Not ported: EVA's beacon message (network beacons); defector sounds (script
+Not ported: defector sounds (script
 defection); JetAIUpdate's LockonTickSound (no stock jet sets Lockon fields) and
 cheers (network games only); the MinVolume override; Roads.ini bridge
 transition sounds (only immortal road bridges name them); cave unload sounds

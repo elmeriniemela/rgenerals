@@ -37,6 +37,28 @@ impl Spec {
     }
 }
 
+/// A key as EditBeaconText sees it (GadgetTextEntryInput, BeaconWindowInput).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EntryKey<'a> {
+    Escape,
+    Enter,
+    Backspace,
+    Text(&'a str),
+    /// The arrow and Tab keys (focus moves; nothing else takes them).
+    Navigation,
+    /// Ctrl/Alt combinations, Delete, the function and paging keys: the game's.
+    Passed,
+}
+/// What a key in EditBeaconText asks of the game.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EntryAction {
+    /// BeaconWindowInput's Escape: deselect everything.
+    Deselect,
+    /// GEM_EDIT_DONE with one object selected: MSG_SET_BEACON_TEXT.
+    Send(String),
+    Nothing,
+}
+
 /// One beacon drawable's client state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Beacon {
@@ -55,6 +77,9 @@ pub struct Beacons {
     pub hidden: BTreeSet<u32>,
     /// The radar pulses this frame: position and frames to live.
     pub pulses: Vec<([f32; 3], u32)>,
+    /// EditBeaconText of the selected own beacon (`populateBeacon`): the beacon and
+    /// the text being typed.
+    pub entry: Option<(u32, String)>,
 }
 
 /// Whether `local` sees `placer`'s beacon: `placer` counts it an ally (a player is
@@ -74,6 +99,34 @@ pub fn smoke_name([r, g, b]: [u8; 3]) -> String {
 }
 
 impl Beacons {
+    /// Each world template's BeaconClientUpdate, by template index.
+    pub fn load_specs(
+        &mut self,
+        templates: &[rsage_sim::objects::ThingTemplate],
+        things: &rsage_assets::data::Things,
+    ) {
+        self.specs = (templates.iter())
+            .map(|t| {
+                let thing = things.get(&t.name)?;
+                let m = (thing.client_updates.iter()).find(|m| m.module.name == UPDATE)?;
+                Some(Spec::parse(&m.module.fields))
+            })
+            .collect();
+    }
+    /// `populateBeacon` on a context switch: the selected beacon (`selected`), when
+    /// locally controlled, gets EditBeaconText with its caption and the keyboard
+    /// focus; any other context drops the entry.
+    pub fn follow(&mut self, core: &World, selected: Option<u32>, local: Option<u32>) {
+        let own = selected.filter(|&id| {
+            core.object(id)
+                .is_some_and(|o| Some(o.actor.player) == local)
+        });
+        match own {
+            Some(id) if self.entry.as_ref().is_some_and(|(e, _)| *e == id) => {}
+            Some(id) => self.entry = Some((id, core.caption(id).unwrap_or_default().to_owned())),
+            None => self.entry = None,
+        }
+    }
     /// The logic frame's beacon notices: a beacon `local` must not see is hidden at
     /// once, and so is one `local` removed from its view.
     pub fn notices(&mut self, core: &World, local: Option<u32>) {
@@ -116,6 +169,25 @@ impl Beacons {
         }
         self.live.retain(|id, _| alive.contains(id));
         self.hidden.retain(|id| alive.contains(id));
+    }
+    /// A key while EditBeaconText has the focus; `None` passes it to the game. `lone`
+    /// is a selection of one object; `max` the entry's MAXLEN.
+    pub fn entry_key(&mut self, key: EntryKey, lone: bool, max: usize) -> Option<EntryAction> {
+        let (_, text) = self.entry.as_mut()?;
+        Some(match key {
+            EntryKey::Passed => return None,
+            EntryKey::Escape => EntryAction::Deselect,
+            EntryKey::Enter if lone => EntryAction::Send(text.clone()),
+            EntryKey::Enter | EntryKey::Navigation => EntryAction::Nothing,
+            EntryKey::Backspace => {
+                crate::netui::edit(text, true, None, max);
+                EntryAction::Nothing
+            }
+            EntryKey::Text(typed) => {
+                crate::netui::edit(text, false, Some(typed), max);
+                EntryAction::Nothing
+            }
+        })
     }
     /// The smoke systems `hideBeacon` stops.
     pub fn stopped(&self) -> impl Iterator<Item = u32> + '_ {

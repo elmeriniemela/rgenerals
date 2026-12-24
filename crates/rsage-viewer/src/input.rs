@@ -94,7 +94,7 @@ pub fn selection(player: &Playback) -> Vec<u32> {
     core.selection(local)
         .iter()
         .copied()
-        .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
+        .filter(|&id| !core.is_effectively_dead(id))
         .collect()
 }
 /// `InGameUI::evaluateSoloNexus`: the one MOB_NEXUS of a selection otherwise made of

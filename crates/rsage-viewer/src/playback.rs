@@ -999,26 +999,18 @@ mod installed_network {
     use super::*;
     use rsage_scenario::lan;
 
-    /// Local integration (TheNetwork in the viewer): two viewers' playbacks of one LAN
-    /// game, each with its own seat and UDP socket on 127.0.0.x. A selection one
-    /// viewer sends through `input::send` reaches both worlds on the same frame, and
-    /// the frames keep equal logic CRCs without a desync. A chat line from one
-    /// shows on the other in the sender's color.
-    #[test]
-    fn two_lan_playbacks_play_in_lockstep_over_udp() {
-        let Some(install) = rsage_assets::install::local() else {
-            return;
-        };
-        let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&install).unwrap();
+    /// Two American players of a Tournament Desert LAN game, each with its own seat
+    /// and UDP socket on its 127.0.0.x address, on the given teams.
+    fn lan_pair(
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        ips: [[u8; 4]; 2],
+        teams: [i32; 2],
+    ) -> Vec<Playback> {
         let store = rsage_scenario::templates::Store::new(vfs).unwrap();
         let factions: Vec<String> = store.factions().into_iter().map(|f| f.name).collect();
-        let ips = [
-            std::net::Ipv4Addr::new(127, 0, 0, 5),
-            std::net::Ipv4Addr::new(127, 0, 0, 6),
-        ];
+        let ips = ips.map(std::net::Ipv4Addr::from);
         let usa = factions.iter().position(|f| f == "FactionAmerica").unwrap() as i32;
-        let mut players: Vec<Playback> = (0..2)
+        (0..2)
             .map(|local| {
                 let mut game = lan::GameInfo::new(u32::from(ips[local]), 10_000);
                 game.enter_game(7);
@@ -1029,11 +1021,13 @@ mod installed_network {
                         &format!("P{i}"),
                         u32::from(*ip),
                     );
-                    (slot.template, slot.start) = (usa, i as i32);
+                    (slot.template, slot.start, slot.team) = (usa, i as i32, teams[i]);
                     game.set_slot(i, slot);
                 }
                 let prepared = rsage_scenario::load_value(vfs, game.scenario(&factions)).unwrap();
                 let mut player = Playback::new(prepared, false);
+                let things = rsage_assets::data::Things::build(store.catalog()).unwrap();
+                player.beacons.load_specs(&player.templates, &things);
                 let start = crate::shell::NetworkStart {
                     local,
                     players: game.network_players(),
@@ -1046,7 +1040,116 @@ mod installed_network {
                 player.network = Some(Network::new(&start).unwrap());
                 player
             })
-            .collect();
+            .collect()
+    }
+    /// Both playbacks to `tick`, calling `each` after every round.
+    fn run_to(players: &mut [Playback], tick: u32, mut each: impl FnMut(&mut [Playback])) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while players.iter().any(|p| p.world.tick() < tick) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the playbacks stalled"
+            );
+            for player in players.iter_mut() {
+                if player.world.tick() < tick {
+                    player.tick();
+                }
+            }
+            each(players);
+        }
+    }
+
+    /// Local integration (MSG_PLACE_BEACON, populateBeacon, EditBeaconText's
+    /// GEM_EDIT_DONE, MSG_SET_BEACON_TEXT, MSG_REMOVE_BEACON, BeaconClientUpdate):
+    /// P1 places a beacon its ally sees pulse on the radar, selects it, which gives the
+    /// beacon window its empty text entry, types a caption that reaches both worlds,
+    /// then deletes the beacon everywhere.
+    #[test]
+    fn lan_beacon_takes_a_caption_and_is_deleted() {
+        use crate::beacon::{EntryAction, EntryKey};
+        use rsage_sim::objects::Message;
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let mut players = lan_pair(vfs, [[127, 0, 0, 9], [127, 0, 0, 10]], [0, 0]);
+        assert!(crate::scene::beacon_button(&players[1]));
+        assert!(crate::scene::beacon_enabled(&players[1]));
+        run_to(&mut players, 10, |_| {});
+        let at = players[1]
+            .world
+            .core()
+            .objects()
+            .find(|o| o.actor.player == 2)
+            .unwrap()
+            .position;
+        crate::input::send(&mut players[1], Message::PlaceBeacon { position: at }).unwrap();
+        let mut pulsed = false;
+        run_to(&mut players, 120, |p| {
+            pulsed |= !p[0].beacons.pulses.is_empty()
+        });
+        assert!(pulsed, "the ally's radar pulses");
+        let core = players[1].world.core();
+        let beacon = core.beacon_template(2).unwrap().to_owned();
+        let id = (core.objects())
+            .find(|o| players[1].templates[o.template].name == beacon)
+            .map(|o| o.actor.id)
+            .unwrap();
+        let select = Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![id],
+        };
+        crate::input::send(&mut players[1], select).unwrap();
+        run_to(&mut players, 160, |_| {});
+        let p = &mut players[1];
+        assert_eq!(crate::scene::selected_beacon(p), Some(id));
+        p.beacons.follow(p.world.core(), Some(id), p.local);
+        assert_eq!(p.beacons.entry, Some((id, String::new())));
+        for key in [
+            EntryKey::Text("Rallx"),
+            EntryKey::Backspace,
+            EntryKey::Text("y"),
+        ] {
+            assert_eq!(
+                p.beacons.entry_key(key, true, 64),
+                Some(EntryAction::Nothing)
+            );
+        }
+        assert_eq!(p.beacons.entry_key(EntryKey::Passed, true, 64), None);
+        let Some(EntryAction::Send(text)) = p.beacons.entry_key(EntryKey::Enter, true, 64) else {
+            panic!("Enter sends the text");
+        };
+        crate::input::send(p, Message::SetBeaconText { text }).unwrap();
+        run_to(&mut players, 200, |_| {});
+        for p in &players {
+            assert_eq!(p.world.core().caption(id), Some("Rally"));
+        }
+        crate::input::send(&mut players[1], Message::RemoveBeacon).unwrap();
+        run_to(&mut players, 240, |_| {});
+        for p in &players {
+            assert!(p.world.core().object(id).is_none(), "the beacon is gone");
+        }
+        let p = &mut players[1];
+        p.beacons
+            .follow(p.world.core(), crate::scene::selected_beacon(p), p.local);
+        assert_eq!(p.beacons.entry, None);
+    }
+
+    /// Local integration (TheNetwork in the viewer): two viewers' playbacks of one LAN
+    /// game, each with its own seat and UDP socket on 127.0.0.x. A selection one
+    /// viewer sends through `input::send` reaches both worlds on the same frame, and
+    /// the frames keep equal logic CRCs without a desync. A chat line from one
+    /// shows on the other in the sender's color.
+    #[test]
+    fn two_lan_playbacks_play_in_lockstep_over_udp() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let ips = [[127, 0, 0, 5], [127, 0, 0, 6]];
+        let mut players = lan_pair(vfs, ips, [-1, -1]);
         assert_eq!((players[0].local, players[1].local), (Some(1), Some(2)));
         let message = rsage_sim::objects::Message::CreateSelectedGroup {
             new_group: true,

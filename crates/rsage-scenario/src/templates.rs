@@ -212,6 +212,8 @@ pub struct InGameUi {
     pub floating_move_up: f32,
     pub floating_vanish: f32,
     pub caption_color: [u8; 4],
+    /// DrawableCaptionColor: a beacon's caption text.
+    pub drawable_caption_color: [u8; 4],
     /// MilitaryCaptionPosition, in 800x600 pixels.
     pub caption_position: [i32; 2],
     pub caption_title_font: rsage_assets::wnd::Font,
@@ -251,6 +253,7 @@ impl Default for InGameUi {
             floating_move_up: 0.0,
             floating_vanish: 0.0,
             caption_color: [200, 200, 30, 255],
+            drawable_caption_color: [255, 255, 255, 255],
             caption_position: [10, 380],
             caption_title_font: rsage_assets::wnd::Font {
                 name: "Courier".into(),
@@ -1622,6 +1625,9 @@ impl Store {
                 ("FloatingTextTimeOut", Value::UInt(v)) => ui.floating_timeout = *v,
                 ("FloatingTextMoveUpSpeed", Value::Real(v)) => ui.floating_move_up = *v,
                 ("FloatingTextVanishRate", Value::Real(v)) => ui.floating_vanish = *v,
+                ("DrawableCaptionColor", Value::Ints(c)) => {
+                    ui.drawable_caption_color = color(c).unwrap_or(ui.drawable_caption_color)
+                }
                 ("MilitaryCaptionColor", Value::Ints(c)) => {
                     ui.caption_color = color(c).unwrap_or(ui.caption_color)
                 }

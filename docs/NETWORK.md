@@ -48,11 +48,18 @@ the wire format is rsage's own (D32).
   BeaconPlaced, gets an information radar event and EVA's BeaconDetected; anyone
   else's copy is hidden (`hideBeacon`). A refusal says GUI:TooManyBeacons to the
   placer or GUI:BeaconPlacementFailed to everyone. Each beacon trails its house
-  color's BeaconSmoke and pulses on the radar every RadarPulseFrequency frames.
-  Evidence: `network::lan_beacons_stop_at_the_limit`. Not ported: the beacon
-  control bar context (EditBeaconText, ButtonDeleteBeacon) and caption drawing,
-  the PLACE_BEACON/REMOVE_BEACON keys, the beacon pulse's radar drawing and the
-  failsafe smoke's tint.
+  color's BeaconSmoke (the white failsafe tinted to it, `tintAllColors`) and pulses
+  on the radar every RadarPulseFrequency frames, a spinning triangle from a tenth of
+  the radar's width (`drawSingleBeaconEvent`). A selected beacon shows BeaconWindow
+  (`populateBeacon`): ButtonDeleteBeacon sends MSG_REMOVE_BEACON, and on the
+  player's own beacon EditBeaconText takes the keyboard with its caption; Enter sends
+  MSG_SET_BEACON_TEXT for a lone selection, Escape deselects, ButtonClearBeaconText
+  empties the entry. Every player who sees the beacon draws its caption over a
+  translucent box (`Drawable::drawCaption`). Ctrl+B (PLACE_BEACON) arms the placement
+  below the limit and Delete (DELETE_BEACON) removes the selected beacons. Evidence:
+  `network::lan_beacons_stop_at_the_limit` and
+  `playback::installed_network::lan_beacon_takes_a_caption_and_is_deleted`. Not
+  ported: the language filter on captions.
 
 ## Disconnects
 
