@@ -6687,10 +6687,11 @@ impl World {
                         deck_offset,
                         surface: water_surface.unwrap_or(ground),
                     },
+                    // moveTowardsPositionWheels' turn projection: validMovementTerrain, so
+                    // structure footprints (obstacle cells) never block the turn.
                     |p| {
                         mover.is_none_or(|m| {
-                            allow_invalid
-                                || finder.valid_movement_position(m.crusher, m.surfaces, p)
+                            finder.valid_movement_terrain_on(m.layer, m.surfaces, p)
                         })
                     },
                 );

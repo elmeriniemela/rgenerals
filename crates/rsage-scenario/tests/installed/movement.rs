@@ -804,3 +804,41 @@ fn combat_cycle_leans_into_a_turn() {
         ],
     }));
 }
+
+/// Player 2's dozer leaves its Command Center's UnitCreatePoint, inside the building's
+/// footprint, for a goal behind it. moveTowardsPositionWheels' turn projection only
+/// checks validMovementTerrain, which accepts structure cells, so the dozer backs out in a
+/// three-point turn instead of pivoting on the spot (where it could lock up facing away).
+#[test]
+fn dozer_backs_out_of_its_command_center() {
+    let scripts = [json!({
+        "name": "Place", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]], "false_actions": [], "actions": [
+            {"type": "create_object", "unit": "U1", "template": "AmericaParticleCannonUplink",
+                "team": "teamplayer1", "position": [1147.0, 2124.0, 0.0], "angle": 5.497787},
+            {"type": "create_object", "unit": "P1", "template": "AmericaPatriotBattery",
+                "team": "teamplayer1", "position": [1099.0, 2203.0, 0.0], "angle": 0.79},
+            {"type": "create_object", "unit": "Dozer", "template": "AmericaVehicleDozer",
+                "team": "teamplayer1", "position": [1048.283, 2090.6682, 0.0], "angle": 3.926991},
+        ],
+    })];
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [[900, 1, "AmericaPowerPlant", [1250.0, 900.0, 0.0]]],
+        "scripts": [{"player": 2, "difficulty": "normal", "scripts": scripts, "groups": []}],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [907]}],
+            [1, 2, {"type": "do_move_to", "position": [1349.75, 2511.87, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 903, "see": "Player 2's Command Center faces 225", "unit": "AmericaCommandCenter", "near": [1011, 2103], "facing": 225},
+            {"tick": 30, "object": 907, "see": "The dozer backs out through the footprint", "state": "AI_MOVE_TO", "near": [1053, 2099], "within": 1, "facing": 201},
+            {"tick": 100, "object": 907, "see": "then drives forward north past the building", "near": [1038, 2137], "within": 1, "facing": 61},
+            {"tick": 600, "object": 907, "see": "and reaches its goal", "state": "AI_IDLE", "near": [1334, 2514], "within": 2},
+        ],
+    }));
+}

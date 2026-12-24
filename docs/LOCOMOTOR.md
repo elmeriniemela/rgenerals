@@ -88,7 +88,9 @@ AmericaVehicleDozer uses FOUR_WHEELS despite its tracked model. Its stock defini
 supplies speed 30/30, damaged speed 25/30, acceleration 30/900 (damaged 8/900),
 braking 50/900, turn rate 90 degrees/second (damaged 60), MinTurnSpeed 25/30,
 TurnPivotOffset -0.5 and CanMoveBackwards Yes. Original wheel logic retains reverse
-and three-point flags, speed-scaled turning, projected half/end passability checks,
+and three-point flags, speed-scaled turning, projected half/end `validMovementTerrain`
+checks (structure and impassable cells pass, so a dozer born inside its Command Center
+backs out rather than pivoting in place, `movement::dozer_backs_out_of_its_command_center`),
 slowdown, the 90-frame donut timer and the braking-factor overwrite to 1.0.
 Pivot turning preserves the planar matrix column across updates, including original
 Matrix3D multiplication order and cached atan2 yaw refresh after physics translation.
