@@ -141,6 +141,10 @@ Terrorist or Saboteur could use to hijack, make a car bomb or sabotage
 (`ActionManager::canHijackVehicle`, `canConvertObjectToCarBomb`, `canSabotageBuilding`)
 sends MSG_ENTER before entering or attacking is considered. The HIJACK_VEHICLE,
 CONVERT_TO_CARBOMB and SABOTAGE_BUILDING buttons arm the same test for the next click.
+A salvage crate (SELECTABLE but dead, so never selected) is picked while a SALVAGER is
+selected; a click on it sends MSG_DO_SALVAGE (`canSelectionSalvage`), which moves as
+MSG_DO_MOVETO with the move cursor and the VoiceSalvage response
+(`stock_technical_salvages_a_crate`).
 An enemy that no selected unit can attack, or a neutral structure, is captured or hacked
 when a selected unit could do it now (ready, unshrouded; `canCaptureBuilding`,
 `canDisableVehicleViaHacking`, `canStealCashViaHacking`, then

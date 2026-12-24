@@ -1423,6 +1423,14 @@ impl World {
     /// `executeCrateBehavior`'s goal test: a Veterancy crate runs only while its AI is
     /// entering the collider, a Saboteur's only on the building it was sent into
     /// (money and heal crates always run).
+    /// `Object::isSalvageCrate`: it has a SalvageCrateCollide.
+    pub fn is_salvage_crate(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| {
+            o.modules.iter().any(|m| {
+                matches!(m, ModuleData::Crate { data, .. } if matches!(data.kind, CrateKind::Salvage { .. }))
+            })
+        })
+    }
     fn crate_goal(&self, kind: &CrateKind, crate_id: u32, other: &Object) -> bool {
         let goal = self
             .object(crate_id)
@@ -2353,6 +2361,8 @@ impl World {
                     if let Some(l) = self.locomotors.get_mut(&id) {
                         l.set_precise_z(true);
                     }
+                    // The StartDive per-unit sound at the aircraft's position.
+                    self.sound(id, SoundSource::PerUnit("StartDive"), Some(position), None);
                 }
             }
             Dive::Diving => {

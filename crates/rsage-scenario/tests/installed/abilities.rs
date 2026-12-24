@@ -539,28 +539,49 @@ fn china_hackers() {
 /// he packs up first.
 #[test]
 fn china_internet_hack() {
-    play(json!({
-        "money": [[1, 0]],
-        "objects": [
-            [1, 1, "ChinaInfantryHacker", [1000, 1000, 40.0]],
-            [2, 1, "ChinaInternetCenter", [1500, 1000, 40.0]],
-            [3, 1, "ChinaInfantryHacker", [1500, 1250, 40.0]],
-        ],
-        "messages": [
-            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
-            [2, 1, {"type": "internet_hack"}],
-            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
-            [4, 1, {"type": "enter", "target": 2}],
-            [1200, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
-            [1201, 1, {"type": "do_move_to", "position": [1200.0, 1000.0, 40.0]}],
-        ],
-        "expect": [
-            {"tick": 1200, "object": 1, "see": "The field Hacker has been hacking", "experience": 15},
-            {"tick": 1200, "object": 3, "see": "The second Hacker sits in the Internet Center", "inside": 2},
-            {"tick": 1350, "object": 1, "see": "Told to move, the Hacker is still packing his laptop", "near": [1000.0, 1000.0], "within": 1.0},
-            {"tick": 1500, "object": 1, "see": "Packed up, the Hacker walks to the ordered point", "state": "AI_MOVE_TO"},
-        ],
-    }));
+    let mut heard = std::collections::BTreeMap::<&str, usize>::new();
+    crate::common::play_observing(
+        json!({
+            "money": [[1, 0]],
+            "objects": [
+                [1, 1, "ChinaInfantryHacker", [1000, 1000, 40.0]],
+                [2, 1, "ChinaInternetCenter", [1500, 1000, 40.0]],
+                [3, 1, "ChinaInfantryHacker", [1500, 1250, 40.0]],
+            ],
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [2, 1, {"type": "internet_hack"}],
+                [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+                [4, 1, {"type": "enter", "target": 2}],
+                [1200, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [1201, 1, {"type": "do_move_to", "position": [1200.0, 1000.0, 40.0]}],
+            ],
+            "expect": [
+                {"tick": 1200, "object": 1, "see": "The field Hacker has been hacking", "experience": 15},
+                {"tick": 1200, "object": 3, "see": "The second Hacker sits in the Internet Center", "inside": 2},
+                {"tick": 1350, "object": 1, "see": "Told to move, the Hacker is still packing his laptop", "near": [1000.0, 1000.0], "within": 1.0},
+                {"tick": 1500, "object": 1, "see": "Packed up, the Hacker walks to the ordered point", "state": "AI_MOVE_TO"},
+            ],
+        }),
+        |_, notices, _| {
+            for n in notices {
+                if let rsage_sim::objects::Notice::Sound {
+                    source:
+                        rsage_sim::objects::SoundSource::PerUnit(name @ ("UnitUnpack" | "UnitPack")),
+                    ..
+                } = n
+                {
+                    *heard.entry(name).or_default() += 1;
+                }
+            }
+        },
+    );
+    if crate::common::vfs().is_some() {
+        assert_eq!(
+            heard,
+            std::collections::BTreeMap::from([("UnitPack", 1), ("UnitUnpack", 2)])
+        );
+    }
 }
 
 /// A GLA Bomb Truck disguises itself as an enemy Humvee, drives past another Humvee that

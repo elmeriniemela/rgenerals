@@ -330,7 +330,8 @@ SnapToGroundOnDeath (or being below the terrain) puts it on the ground. The Fuel
 bomb dies 50 above the ground; its gas, created there, dies at 40 and its
 SlowDeathBehavior detonates. Evidence: `aircraft::fuel_air_bomb_detonates_over_its_target`.
 `update`'s dive logic runs before the AI: within DiveStartDistance (2D) of the target
-the transport is diving until DiveEndDistance (3D) with a precise Z position. While its
+the transport is diving until DiveEndDistance (3D) with a precise Z position; the dive
+plays its StartDive per-unit sound there (the A-10's A10ThunderboltDive). While its
 physics velocity climbs under 5 it temporarily locks StrafingWeaponSlot and fires it
 when ready, at a point sweeping from the target ahead by the dive ratio (the A-10's
 Vulcan). A `FireWeapon` delivery fires the transport's current weapon, when ready, at the

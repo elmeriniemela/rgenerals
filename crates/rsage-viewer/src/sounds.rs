@@ -1816,6 +1816,7 @@ impl Triggers {
                 | M::DoForceAttackObject { .. }
                 | M::DoAttackObject { .. } => "TerroristInCarAttackVoice",
                 M::DoMoveTo { .. }
+                | M::DoSalvage { .. }
                 | M::AddWaypoint { .. }
                 | M::DoAttackMoveTo { .. }
                 | M::GetRepaired { .. }
@@ -1885,6 +1886,7 @@ impl Triggers {
                     chosen = voice(Voice::PerUnit(name));
                 }
                 M::DoMoveTo { .. }
+                | M::DoSalvage { .. }
                 | M::AddWaypoint { .. }
                 | M::DoAttackMoveTo { .. }
                 | M::GetRepaired { .. }
@@ -1898,6 +1900,10 @@ impl Triggers {
                     }
                     if chosen.is_none() {
                         chosen = voice(Voice::Field("VoiceMove"));
+                    }
+                    if matches!(message, M::DoSalvage { .. }) && has("VoiceSalvage") {
+                        chosen = voice(Voice::PerUnit("VoiceSalvage"));
+                        skip = true;
                     }
                     // Workers (INFANTRY, DOZER and HARVESTER) with the Worker Shoes.
                     let shoes = world

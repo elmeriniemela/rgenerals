@@ -9485,6 +9485,52 @@ mod installed_team_preparation {
         aircraft_powers_deliver(player, center);
     }
 
+    /// Local integration with source-derived CommandXlat: a right click on a salvage
+    /// crate with a SALVAGER selected is MSG_DO_SALVAGE (canSelectionSalvage), which
+    /// voices VoiceSalvage and moves the Technical onto the crate as MSG_DO_MOVETO.
+    #[test]
+    fn stock_technical_salvages_a_crate() {
+        use rsage_sim::objects::Message;
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let setup = |id: u32, player: u32, unit: &str, at: [f32; 3]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit, "position": at,
+                "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600, "map_objects": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionGLA", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                setup(900, 1, "GLAVehicleTechnical", [1200.0, 700.0, 0.0]),
+                setup(901, 2, "SalvageCrate", [1300.0, 700.0, 0.0]),
+            ],
+            "messages": [],
+        });
+        let (mut player, _view) = super::prepare_value(vfs, scenario, "salvage", false).unwrap();
+        player.local = Some(1);
+        player.single_step();
+        let select = Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![900],
+        };
+        crate::input::send(&mut player, select).unwrap();
+        player.single_step();
+        let message =
+            crate::input::context_message(&player, Some(crate::input::Pick::Actor(901))).unwrap();
+        assert!(matches!(message, Message::DoSalvage { .. }), "{message:?}");
+        crate::input::send(&mut player, message).unwrap();
+        while player.world.tick() < 300 && player.world.core().object(901).is_some() {
+            player.single_step();
+        }
+        assert!(player.world.core().object(901).is_none(), "picked up");
+    }
     /// Local integration with source-derived W3DScienceModelDraw: the SalvageCrate
     /// draws only for an active local player with SCIENCE_GLA (the GLA's intrinsic
     /// science). An American player does not see it, even one owning it.

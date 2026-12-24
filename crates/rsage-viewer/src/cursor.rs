@@ -220,6 +220,8 @@ pub fn name<'a>(
                     return "Move";
                 }
             }
+            // MSG_DO_SALVAGE_HINT.
+            Some(Message::DoSalvage { .. }) => return "Move",
             Some(Message::SetRallyPoint { .. }) => return "SetRallyPoint",
             Some(Message::DoRepair { .. }) => return "DoRepair",
             Some(Message::ResumeConstruction { .. }) => return "ResumeConstruction",

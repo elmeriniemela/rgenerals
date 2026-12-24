@@ -74,6 +74,8 @@ impl World {
             frames: (data.unpack as f32 * v) as u32,
             pending: None,
         });
+        // UnpackingState::onEnter.
+        self.sound(id, SoundSource::PerUnit("UnitUnpack"), None, None);
     }
     /// `HackInternetAIUpdate::aiDoCommand` while hacking or packing: the order waits
     /// until the Hacker has packed up. True when the order was held.
@@ -106,6 +108,8 @@ impl World {
             let pack = if contained { 0 } else { data.pack };
             h.stage = Stage::Packing;
             h.frames = (pack as f32 * v) as u32;
+            // PackingState::onEnter.
+            self.sound(id, SoundSource::PerUnit("UnitPack"), None, None);
         }
         self.objects[index].as_mut().unwrap().hacking = Some(h);
         true

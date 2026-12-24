@@ -1027,41 +1027,58 @@ fn command_center_strike_powers() {
         "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
         "false_actions": [],
     });
-    play(json!({
-        "map_objects": true,
-        "allowed_boundaries": [],
-        "skirmish": {"money": 10000, "players": [
-            {"player": 1, "template": "FactionAmerica", "start": 1},
-            {"player": 2, "template": "FactionAmerica", "start": 2}]},
-        "objects": [
-            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
-            [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
-            [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
-            [904, 2, "AmericaTankCrusader", [1600.0, 500.0, 0.0]],
-        ],
-        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
-        "messages": [
-            [5, 1, {"type": "purchase_science", "science": "SCIENCE_A10ThunderboltMissileStrike1"}],
-            [6, 1, {"type": "purchase_science", "science": "SCIENCE_Paradrop1"}],
-            [7, 1, {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}],
-            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponA10ThunderboltMissileStrike", "position": [1620.0, 1000.0, 69.375], "angle": 0.0, "source": 900}],
-            [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [1300.0, 900.0, 0.0], "angle": 0.0, "source": 900}],
-            [13, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1600.0, 500.0, 0.0], "angle": 0.0, "source": 900}],
-        ],
-        "expect": [
-            {"tick": 200, "object": 910, "see": "The A-10 flies in", "unit": "AmericaJetA10Thunderbolt"},
-            {"tick": 200, "object": 912, "see": "Paradropped Rangers descend", "unit": "AmericaInfantryRanger", "inside": 913},
-            {"tick": 200, "object": 925, "see": "The B-52's bomb has already become its gas", "unit": "DaisyCutterGas"},
-            {"tick": 288, "object": 910, "see": "Outside DiveStartDistance the A-10 holds fire", "shots": 0},
-            {"tick": 352, "object": 910, "see": "then strafes toward the target until DiveEndDistance", "shots": 23},
-            {"tick": 430, "object": 910, "see": "and stops", "shots": 23},
-            {"tick": 340, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
-            {"tick": 360, "object": 902, "see": "They kill it", "dead": true},
-            {"tick": 380, "object": 903, "see": "and the Crusader", "dead": true},
-            {"tick": 330, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
-            {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
-        ],
-    }));
+    let mut heard = std::collections::BTreeMap::<&str, usize>::new();
+    crate::common::play_observing(
+        json!({
+            "map_objects": true,
+            "allowed_boundaries": [],
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [
+                [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+                [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
+                [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
+                [904, 2, "AmericaTankCrusader", [1600.0, 500.0, 0.0]],
+            ],
+            "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+            "messages": [
+                [5, 1, {"type": "purchase_science", "science": "SCIENCE_A10ThunderboltMissileStrike1"}],
+                [6, 1, {"type": "purchase_science", "science": "SCIENCE_Paradrop1"}],
+                [7, 1, {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}],
+                [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponA10ThunderboltMissileStrike", "position": [1620.0, 1000.0, 69.375], "angle": 0.0, "source": 900}],
+                [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [1300.0, 900.0, 0.0], "angle": 0.0, "source": 900}],
+                [13, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1600.0, 500.0, 0.0], "angle": 0.0, "source": 900}],
+            ],
+            "expect": [
+                {"tick": 200, "object": 910, "see": "The A-10 flies in", "unit": "AmericaJetA10Thunderbolt"},
+                {"tick": 200, "object": 912, "see": "Paradropped Rangers descend", "unit": "AmericaInfantryRanger", "inside": 913},
+                {"tick": 200, "object": 925, "see": "The B-52's bomb has already become its gas", "unit": "DaisyCutterGas"},
+                {"tick": 288, "object": 910, "see": "Outside DiveStartDistance the A-10 holds fire", "shots": 0},
+                {"tick": 352, "object": 910, "see": "then strafes toward the target until DiveEndDistance", "shots": 23},
+                {"tick": 430, "object": 910, "see": "and stops", "shots": 23},
+                {"tick": 340, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
+                {"tick": 360, "object": 902, "see": "They kill it", "dead": true},
+                {"tick": 380, "object": 903, "see": "and the Crusader", "dead": true},
+                {"tick": 330, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
+                {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
+            ],
+        }),
+        |_, notices, _| {
+            for n in notices {
+                if let rsage_sim::objects::Notice::Sound {
+                    source: rsage_sim::objects::SoundSource::PerUnit(name @ "StartDive"),
+                    ..
+                } = n
+                {
+                    *heard.entry(name).or_default() += 1;
+                }
+            }
+        },
+    );
+    if crate::common::vfs().is_some() {
+        assert_eq!(heard, std::collections::BTreeMap::from([("StartDive", 1)]));
+    }
 }
 
 /// ParachuteContain lets the canopy and its rider take the highest layer under them

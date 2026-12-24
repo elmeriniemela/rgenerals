@@ -451,14 +451,21 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
         sources.entry(s.id).or_default().push(s);
     }
     let mut best: Option<(f32, u32)> = None;
+    // Salvage crates are SELECTABLE but dead: the context pick still finds them for
+    // canSelectionSalvage (a selected SALVAGER), never for selection.
+    let salvager = selection(player)
+        .iter()
+        .filter_map(|&id| core.object(id))
+        .any(|m| kind(player, m, "SALVAGER"));
     for o in core.objects() {
         let p = [o.position[0], o.position[2], o.position[1]];
         let a = dir[0] * dir[0] + dir[2] * dir[2];
-        if o.actor.health <= 0.0
+        let salvage = salvager && core.is_salvage_crate(o.actor.id);
+        if (o.actor.health <= 0.0 && !salvage)
             || a == 0.0
             || core.contained_by(o.actor.id).is_some()
             || core.unselectable(o.actor.id)
-            || !(core.selectable(o.actor.id) || kind(player, o, "STRUCTURE"))
+            || !(core.selectable(o.actor.id) || kind(player, o, "STRUCTURE") || salvage)
             || !crate::presentation::visible(player, view, o)
         {
             continue;
@@ -751,6 +758,12 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
                 .any(|kind| any(&|m| core.can_do_enter_action(m.actor.id, target, kind)))
             {
                 return Some(Message::Enter { target });
+            }
+            // canSelectionSalvage: a salvage crate and any selected SALVAGER.
+            if core.is_salvage_crate(target) && any(&|m| kind(player, m, "SALVAGER")) {
+                return Some(Message::DoSalvage {
+                    position: o.position,
+                });
             }
             let ability = |group: &[u32]| {
                 core.context_ability(group, target)

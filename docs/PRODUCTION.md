@@ -196,7 +196,8 @@ the Worker's Shoes boost per delivery. A Worker ferrying supplies keeps its
 ## Internet hacking
 
 `HackInternetAIUpdate`: the Hacker's button (MSG_INTERNET_HACK, restricted while hacking) clears
-his machine and unpacks (UnpackTime with the variation draw); then every CashUpdateDelay
+his machine and unpacks (UnpackTime with the variation draw, UnitUnpack; packing plays
+UnitPack; `abilities::china_internet_hack` hears both); then every CashUpdateDelay
 (CashUpdateDelayFast inside a container) his player gets the cash amount of his veterancy level
 (falling back to lower levels, else 1), counted as earned, and he gains XpPerCashUpdate. Each
 payment floats a green `GUI:AddCash` 20 above him (jittered within 30% of his Internet Center's

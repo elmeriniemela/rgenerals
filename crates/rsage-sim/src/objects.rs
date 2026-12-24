@@ -1592,6 +1592,9 @@ pub enum Message {
     DoForceAttackGround { position: [f32; 3] },
     /// MSG_DO_MOVETO.
     DoMoveTo { position: [f32; 3] },
+    /// MSG_DO_SALVAGE: a right click on a salvage crate with a SALVAGER selected moves
+    /// the group to the crate exactly as MSG_DO_MOVETO does.
+    DoSalvage { position: [f32; 3] },
     /// MSG_ADD_WAYPOINT: waypoint mode (Alt held) appends to each member's path.
     AddWaypoint { position: [f32; 3] },
     /// MSG_DO_ATTACKMOVETO.
@@ -7548,6 +7551,7 @@ impl World {
             Message::DoAttackObject { .. }
                 | Message::DoForceAttackObject { .. }
                 | Message::DoMoveTo { .. }
+                | Message::DoSalvage { .. }
                 | Message::AddWaypoint { .. }
                 | Message::DoGuardPosition { .. }
                 | Message::DoGuardObject { .. }
@@ -7887,7 +7891,7 @@ impl World {
                     self.get_healed(id, target, CommandSource::Player);
                 }
             }
-            Message::DoMoveTo { position } => {
+            Message::DoMoveTo { position } | Message::DoSalvage { position } => {
                 let Some(members) = group else { return };
                 self.group_move_to_position(&members, position, CommandSource::Player);
             }
