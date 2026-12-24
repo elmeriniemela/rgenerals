@@ -34,7 +34,7 @@ condition-specific barrel layouts remain unported.
 | Scatter | `m_scatterRadius`, `ScatterRadiusVsInfantry` (two logic draws: radius, angle) | same order; structure victims aim at their center |
 | Create | `ThingFactory::newObject`, `setProducer`, partition registration at the origin | `new_object` + `register_spawned`, then moved to the launch bone |
 | Launch position | `Weapon::calcProjectileLaunchPosition`, `W3DModelDraw::getProjectileLaunchOffset`, `validateWeaponBarrelInfo` | `projectile::launch_transform`, pristine `TurretMS01` bone and turret position from the W3D hierarchy |
-| Flight | `DumbProjectileBehavior::{projectileFireAtObjectOrPosition,calcFlightPath,update}`, `BezierSegment`, `BezFwdIterator`; a `ScaleWeaponSpeed` weapon launches at `MinWeaponSpeed` plus the share of its range band (`MinimumAttackRange` to `AttackRange`, 2D from the shell to the aim point) of the step up to `WeaponSpeed` (`combat::inferno_cannon_lobs_a_short_shot_slowly`) | `projectile::Flight`, `Weapon::launch_speed`, `bezier::Segment` |
+| Flight | `DumbProjectileBehavior::{projectileFireAtObjectOrPosition,calcFlightPath,update}`, `BezierSegment`, `BezFwdIterator`; a `ScaleWeaponSpeed` weapon launches at `MinWeaponSpeed` plus the share of its range band (`MinimumAttackRange` to `AttackRange`, 2D from the shell to the aim point) of the step up to `WeaponSpeed` (`combat::inferno_cannon_lobs_a_short_shot_slowly`). OrientToFlightPath turns the shell along each step (`buildTransformMatrix`: yaw and pitch, `combat::inferno_shell_pitches_along_its_arc`); TumbleRandomly instead gives its physics random pitch, yaw and roll rates up to 1/PI a frame at launch, and the shell spins (`combat::angry_mob_rocks_tumble_in_flight`) | `projectile::Flight`, `Weapon::launch_speed`, `bezier::Segment` |
 | Terrain clearance | `PartitionManager::estimateTerrainExtremesAlongLine`, `calcHeights` | `Partition::cache_terrain`, `terrain_extremes_along_line` |
 | Ground contact | `PhysicsBehavior::update` → `onCollide(NULL)` → `projectileHandleCollision` → `detonate` | `World::update_physics` landing → `projectile_collide(None)` |
 | Bridge decks | the end of `DumbProjectileBehavior::update`: `getHighestLayerForDestination` each step; dropping from a bridge layer to the ground while over that bridge detonates 2 above the deck (`particles::tests::stock_inferno_shell_detonates_on_the_bridge_deck_above_its_target`) | `projectile_bridge_layer` |
@@ -115,8 +115,7 @@ vehicle's terrain decal.
 
 ## Not ported
 
-The damaged `AVLeopard_D` model's bones. Shell animation and shell pitch are not
-presented. Main turret drawing is described in
+The damaged `AVLeopard_D` model's bones. Shell animation is not presented. Main turret drawing is described in
 [MODELS](MODELS.md#original-raw-idle-animation-subset).
 
 ## Guided missiles: Tomahawk

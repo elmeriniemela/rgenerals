@@ -397,6 +397,18 @@ impl World {
                 _ => None,
             })
             .expect("projectile module");
+        // TumbleRandomly: pitch, yaw and roll rates of up to 1/PI a frame.
+        if data.tumble_randomly && self.physics.contains_key(&pid) {
+            let limit = 1.0 / std::f32::consts::PI;
+            let pitch = self.random.logic.real(-limit, limit);
+            let yaw = self.random.logic.real(-limit, limit);
+            let roll = self.random.logic.real(-limit, limit);
+            self.physics
+                .get_mut(&pid)
+                .unwrap()
+                .1
+                .set_rates(yaw, roll, pitch);
+        }
         let flight = Flight::launch(
             &data,
             &weapon,

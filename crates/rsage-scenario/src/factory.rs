@@ -277,7 +277,7 @@ fn missile_ai(
 
 /// DumbProjectileBehaviorModuleData for the bounded tank-shell subset.
 fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
-    // Tumbling and the garrison hit FX are presentation.
+    // The garrison hit FX is presentation.
     const SUPPORTED: [&str; 13] = [
         "TumbleRandomly",
         "GarrisonHitKillRequiredKindOf",
@@ -310,6 +310,7 @@ fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
         ),
         detonate_calls_kill: boolean(fields, "DetonateCallsKill", false),
         orient_to_flight_path: boolean(fields, "OrientToFlightPath", true),
+        tumble_randomly: boolean(fields, "TumbleRandomly", false),
         first_height: real(fields, "FirstHeight", 0.0),
         second_height: real(fields, "SecondHeight", 0.0),
         first_percent_indent: real(fields, "FirstPercentIndent", 0.0),

@@ -37,6 +37,10 @@ pub struct Data {
     pub max_lifespan: u32,
     pub detonate_calls_kill: bool,
     pub orient_to_flight_path: bool,
+    /// TumbleRandomly: random pitch, yaw and roll rates at launch, and no
+    /// orientation along the flight path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tumble_randomly: bool,
     pub first_height: f32,
     pub second_height: f32,
     pub first_percent_indent: f32,
@@ -294,6 +298,10 @@ pub struct Flight {
     /// `Object::getLayer`: the bridge layer the shell flies over, else the ground.
     #[serde(default = "ground_layer")]
     pub layer: u8,
+    /// The unit flight direction `buildTransformMatrix` last oriented the shell along
+    /// (OrientToFlightPath): its yaw and pitch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heading: Option<P3>,
 }
 fn ground_layer() -> u8 {
     crate::route::LAYER_GROUND
@@ -388,6 +396,7 @@ impl Flight {
             detonated: false,
             layer: crate::route::LAYER_GROUND,
             no_collisions: false,
+            heading: None,
         };
         flight.calc_path(data, true, highest).then_some(flight)
     }
@@ -485,7 +494,7 @@ impl Flight {
         }
         let step = self.step as usize;
         let position = self.path[step];
-        let update = if data.orient_to_flight_path {
+        let update = if data.orient_to_flight_path && !data.tumble_randomly {
             let direction = if step > 0 {
                 let previous = self.path[step - 1];
                 normalize([
@@ -502,6 +511,7 @@ impl Flight {
                     next[2] - position[2],
                 ])
             };
+            self.heading = Some(direction);
             Update::Move {
                 position,
                 angle: Some(oriented_yaw(direction)),

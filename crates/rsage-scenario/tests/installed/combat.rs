@@ -2144,3 +2144,93 @@ fn chem_rebel_sprays_toxin_at_its_target() {
         "allowed_boundaries": [],
     }));
 }
+
+/// DumbProjectileBehavior with OrientToFlightPath: `buildTransformMatrix` along each
+/// flight step pitches the Inferno Cannon's lobbed shell nose up on the climb and nose
+/// down on the descent.
+#[test]
+fn inferno_shell_pitches_along_its_arc() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let setup = |id: u32, unit: &str, at: [f32; 3]| {
+        json!({"id": id, "player": 1, "unit": unit, "position": at, "module_tags": null,
+            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+    };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 600,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [setup(1, "ChinaVehicleInfernoCannon", [1000.0, 650.0, 40.0])],
+        "messages": [
+            {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 1, "player": 1, "message": {"type": "do_force_attack_ground", "position": [1250.0, 650.0, 40.0]}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let mut pitches = vec![];
+    while world.tick() < 600 && pitches.len() < 200 {
+        world.step(|_| {});
+        let core = world.core();
+        let shell = core
+            .objects()
+            .find(|o| core.templates()[o.template].name == "InfernoTankShell");
+        if let Some(shell) = shell {
+            let m = core.object_transform(shell.actor.id).unwrap();
+            pitches.push(m.0[2][0]);
+        } else if !pitches.is_empty() {
+            break;
+        }
+    }
+    assert!(pitches.len() > 10, "{pitches:?}");
+    assert!(pitches[1] > 0.2, "nose up on the climb: {pitches:?}");
+    assert!(
+        *pitches.last().unwrap() < -0.2,
+        "nose down on the descent: {pitches:?}"
+    );
+}
+
+/// DumbProjectileBehavior's TumbleRandomly: an angry mob's thrown rock takes random
+/// pitch, yaw and roll rates at launch and spins in flight instead of following its
+/// path.
+#[test]
+fn angry_mob_rocks_tumble_in_flight() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 900,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [
+            {"id": 1, "player": 1, "unit": "GLAInfantryAngryMobNexus", "position": [1000.0, 650.0, 40.0],
+             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}},
+            {"id": 2, "player": 2, "unit": "AmericaTankCrusader", "position": [1120.0, 650.0, 40.0],
+             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}},
+        ],
+        "messages": [
+            {"tick": 30, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 31, "player": 1, "message": {"type": "do_attack_object", "target": 2}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let mut axes: std::collections::BTreeMap<u32, Vec<[f32; 3]>> = Default::default();
+    while world.tick() < 900 {
+        world.step(|_| {});
+        let core = world.core();
+        for o in core.objects() {
+            if core.templates()[o.template].name == "GLAAngryMobRockProjectileObject" {
+                let m = core.object_transform(o.actor.id).unwrap();
+                axes.entry(o.actor.id)
+                    .or_default()
+                    .push([m.0[0][0], m.0[1][0], m.0[2][0]]);
+            }
+        }
+    }
+    let spun = axes.values().filter(|a| a.len() > 3).any(|a| {
+        let (first, last) = (a[0], a[a.len() - 1]);
+        (0..3).any(|i| (first[i] - last[i]).abs() > 0.1)
+    });
+    assert!(!axes.is_empty(), "no rock thrown");
+    assert!(spun, "{axes:?}");
+}

@@ -414,6 +414,9 @@ pub struct Locomotor {
     max_speed_cap: f32,
     /// `m_maintainPos` while MAINTAIN_POS_IS_VALID (non-thrust appearances).
     maintain_pos: Option<[f32; 3]>,
+    /// The OVER_WATER locomotor flag of `moveTowardsPositionHover`.
+    #[serde(default)]
+    pub over_water: bool,
     /// Air controllers: the transform's X column after the last setOrientation and
     /// the yaw read back from it, so idle refreshes keep the original rounding.
     air_rotation: Option<([f32; 2], u32)>,
@@ -467,6 +470,9 @@ pub struct Result {
     pub position: [f32; 3],
     pub angle: f32,
     pub blocked: bool,
+    /// A HOVER appearance ran `moveTowardsPositionHover`, which then updates its
+    /// OVER_WATER flag and model condition.
+    pub hovered: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ObjectReport {
@@ -538,6 +544,7 @@ impl Locomotor {
             precise_z: false,
             max_speed_cap: BIGNUM,
             maintain_pos: None,
+            over_water: false,
             air_rotation: None,
             thrust,
             definition,
@@ -703,6 +710,7 @@ impl Locomotor {
                 position,
                 angle,
                 blocked: input.blocked,
+                hovered: false,
             };
         }
         let dx = input.goal[0] - position[0];
@@ -757,6 +765,7 @@ impl Locomotor {
                 position,
                 angle,
                 blocked,
+                hovered: false,
             };
         }
         // WINGS never brake: braking would freeze their XY position in flight.
@@ -770,12 +779,16 @@ impl Locomotor {
         }
         let was_braking = physics.locomotor_braking();
         self.state.turning = 0;
+        let mut hovered = false;
         if self.definition.allow_airborne_motive || !airborne {
             let input = Inputs {
                 path_distance,
                 desired_speed,
                 ..input
             };
+            // LOCO_HOVER: neither WINGS nor OTHER.
+            hovered = self.definition.ground_hover.is_some()
+                || (self.definition.air.as_ref()).is_some_and(|a| a.wings.is_none() && !a.other);
             angle = if self.definition.air.is_some() || self.definition.ground_hover.is_some() {
                 self.move_hover(now, position, angle, physics, input)
             } else if self.definition.treads {
@@ -817,6 +830,7 @@ impl Locomotor {
             position,
             angle,
             blocked,
+            hovered,
         }
     }
     fn rotate_pivot(
@@ -1217,8 +1231,7 @@ impl Locomotor {
         }
         angle
     }
-    /// moveTowardsPositionHover: the OTHER 2D motion (its OverWater model-condition
-    /// bookkeeping is client-visible state and unported).
+    /// moveTowardsPositionHover: the OTHER 2D motion (the caller keeps OVER_WATER).
     fn move_hover(
         &mut self,
         now: u32,

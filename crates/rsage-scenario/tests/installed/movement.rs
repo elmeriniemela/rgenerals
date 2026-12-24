@@ -753,3 +753,35 @@ fn group_gathers_only_on_a_click_near_its_middle() {
         ],
     }));
 }
+
+/// Locomotor::moveTowardsPositionHover: a HOVER locomotor flags OVER_WATER while it
+/// moves where TerrainLogic::isUnderwater, here a Chinook crossing Winding River's
+/// river beside the KandaharBridge, and clears it over the far bank.
+#[test]
+fn chinook_flags_over_water_across_a_river() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 900,
+        "terrain": {"map": "maps/winding river/winding river.map", "active_boundary": 0},
+        "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleChinook",
+            "position": [2320.0, 482.0, 0.0], "module_tags": null,
+            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+        "messages": [
+            {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 1, "player": 1, "message": {"type": "do_move_to", "position": [1740.0, 478.0, 0.0]}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let mut crossed = false;
+    while world.tick() < 900 {
+        world.step(|_| {});
+        crossed |= world.core().object(1).unwrap().conditions.over_water;
+    }
+    let o = world.core().object(1).unwrap();
+    assert!(crossed, "OVER_WATER over the river");
+    assert!(!o.conditions.over_water, "cleared over the far bank");
+    assert!((o.position[0] - 1740.0).abs() < 30.0, "{:?}", o.position);
+}

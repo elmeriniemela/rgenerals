@@ -1824,7 +1824,8 @@ pub struct Conditions {
     /// MODELCONDITION_SECOND_LIFE: the landed Battle Bus hulk.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_life: bool,
-    /// MODELCONDITION_OVER_WATER (RailroadBehavior's sunk carriage).
+    /// MODELCONDITION_OVER_WATER (RailroadBehavior's sunk carriage, a HOVER
+    /// locomotor's move over water).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub over_water: bool,
     /// Drawable::setDrawableHidden (a train off its non-looping track).
@@ -6627,6 +6628,19 @@ impl World {
                     },
                 );
                 let handle = *handle;
+                // moveTowardsPositionHover: OVER_WATER while TerrainLogic::isUnderwater
+                // at the new position (it also flags the model condition).
+                if r.hovered {
+                    let [x, y, _] = r.position;
+                    let under = (self.pathfinder.as_ref().and_then(|p| p.water_height(x, y)))
+                        .is_some_and(|w| w > self.ground_height(x, y));
+                    let loco = self.locomotors.get_mut(&id).unwrap();
+                    if loco.over_water != under {
+                        loco.over_water = under;
+                        let o = self.objects[index].as_mut().unwrap();
+                        o.conditions.over_water = under;
+                    }
+                }
                 self.set_position(id, r.position)
                     .expect("bounded locomotor position");
                 self.set_orientation(id, r.angle)
@@ -8720,10 +8734,18 @@ impl World {
             o.freefall_disabled = true;
             o.conditions.freefall = true;
         }
+        // A tumbling shell keeps its physics rotation: its flight sets only the position.
+        let tumbling = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::Projectile { data, .. } if data.tumble_randomly));
         let projectile = self
             .projectiles
             .as_ref()
             .is_some_and(|p| p.flights.contains_key(&id) || p.missiles.contains_key(&id));
+        let oriented = projectile && !tumbling;
         // PhysicsBehavior::update destroys invalid transforms; spent missiles may
         // continue flying outside the map at MinSpeed.
         if result.position.iter().any(|v| !v.is_finite()) {
@@ -8732,13 +8754,13 @@ impl World {
         }
         self.set_position(id, result.position)
             .expect("finite physics position");
-        if let Some(tumble) = result.orientation.filter(|_| !projectile) {
+        if let Some(tumble) = result.orientation.filter(|_| !oriented) {
             self.partition
                 .as_mut()
                 .unwrap()
                 .set_transform(id, result.position, tumble)
                 .expect("physics transform yaw");
-        } else if !projectile {
+        } else if !oriented {
             let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
                 || {
                     rsage_compat::numeric::atan2(

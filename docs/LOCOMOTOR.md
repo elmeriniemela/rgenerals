@@ -103,7 +103,10 @@ moves the Dragon Tank's FireWallSegment objects. `moveTowardsPositionHover` runs
 `moveTowardsPositionOther` without lift, and its slowdown drops to MinSpeed rather
 than to zero, so WanderAIUpdate's short random moves keep the burning segment creeping
 until DeletionUpdate removes it (`combat::dragon_tank_lays_a_creeping_fire_wall`).
-The OVER_WATER model condition is not ported (the locomotor cannot cross water).
+Every HOVER locomotor's `moveTowardsPositionHover` also keeps its OVER_WATER flag and
+model condition: set while the new position is under water (`TerrainLogic::isUnderwater`),
+cleared on leaving it, so boats and the amphibious transport show their wake states
+(`movement::chinook_flags_over_water_across_a_river`).
 
 ## Airborne HOVER (Chinook)
 

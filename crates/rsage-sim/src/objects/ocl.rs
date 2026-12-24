@@ -76,9 +76,15 @@ impl World {
     /// heading, PhysicsBehavior's pitch/roll and a parachute's sway. No client state enters World.
     pub fn object_transform(&self, id: u32) -> Option<Matrix> {
         let (mut transform, _) = self.transform_of(id)?;
-        if let Some(heading) = self.locomotors.get(&id).and_then(|l| l.thrust_heading()) {
+        // A dumb projectile oriented along its flight path, else a THRUST missile.
+        let shell = (self.projectiles.as_ref())
+            .and_then(|p| p.flights.get(&id))
+            .and_then(|f| f.heading);
+        if let Some(heading) =
+            shell.or_else(|| self.locomotors.get(&id).and_then(|l| l.thrust_heading()))
+        {
             // Matrix3D::buildTransformMatrix: Rotate_Z(siny, cosy), then
-            // Rotate_Y(-sinp, cosp). The controller already unitized the heading.
+            // Rotate_Y(-sinp, cosp). The heading is already unitized.
             let xy = (heading[0] * heading[0] + heading[1] * heading[1]).sqrt();
             let (siny, cosy) = if xy != 0.0 {
                 (heading[1] / xy, heading[0] / xy)
