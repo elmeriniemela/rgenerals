@@ -91,7 +91,9 @@ TurnPivotOffset -0.5 and CanMoveBackwards Yes. Original wheel logic retains reve
 and three-point flags, speed-scaled turning, projected half/end `validMovementTerrain`
 checks (structure and impassable cells pass, so a dozer born inside its Command Center
 backs out rather than pivoting in place, `movement::dozer_backs_out_of_its_command_center`),
-slowdown, the 90-frame donut timer and the braking-factor overwrite to 1.0.
+slowdown, the donut timer (within four cells of the goal the wheels brake once 2.5 s
+pass; `startMove` on every move and `locoUpdate_maintainCurrentPosition` restart it)
+and the braking-factor overwrite to 1.0.
 Pivot turning preserves the planar matrix column across updates, including original
 Matrix3D multiplication order and cached atan2 yaw refresh after physics translation.
 No additional RNG draws occur. Stock dozer integration covers routing, stop and resume.

@@ -88,6 +88,10 @@ pub struct Snapshot {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Motion {
     pub mover: Mover,
+    /// The frame of the last `Locomotor::startMove` (AIInternalMoveToState::onEnter),
+    /// which resets a wheeled locomotor's donut timer.
+    #[serde(default)]
+    pub move_started: u32,
     /// m_locomotorGoalData.x for an ANGLE goal.
     goal_angle: f32,
     /// The current locomotor's `LocomotorWorksWhenDead`.
@@ -171,6 +175,7 @@ impl Motion {
     pub fn new(mover: Mover, close_enough: f32, max_speed: f32) -> Self {
         Self {
             mover,
+            move_started: 0,
             goal_angle: 0.0,
             works_when_dead: false,
             close_enough,
@@ -1364,7 +1369,8 @@ impl MoveState {
         if m.immobile {
             return crate::state_machine::FAILURE;
         }
-        // Locomotor::startMove only resets the donut timer (unported donut logic).
+        // Locomotor::startMove: the donut timer restarts (applied by the locomotor run).
+        m.move_started = ctx.now;
         self.try_one_more_repath = true;
         m.starting_move();
         // A motive physics object would set MOVING/CLIMBING (presentation only).

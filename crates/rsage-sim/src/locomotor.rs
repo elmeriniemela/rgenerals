@@ -376,6 +376,8 @@ impl Definition {
             && (0.000001..=99_999.0).contains(&self.wander_length)
     }
 }
+/// Locomotor.cpp DONUT_TIME_DELAY_SECONDS (2.5) in logic frames.
+const DONUT_FRAMES: u32 = 75;
 #[derive(Debug, Clone, Serialize, PartialEq, serde::Deserialize)]
 pub struct Snapshot {
     pub wheels: Option<WheelState>,
@@ -524,7 +526,7 @@ impl Locomotor {
             braking_factor: 1.0,
             moving_backwards: false,
             three_point_turn: false,
-            donut_timer: 90,
+            donut_timer: DONUT_FRAMES,
             rotation: None,
             angle_bits: 0,
         });
@@ -1009,7 +1011,7 @@ impl Locomotor {
         }
         let w = self.state.wheels.as_mut().unwrap();
         if input.path_distance > 40.0 {
-            w.donut_timer = now + 90;
+            w.donut_timer = now + DONUT_FRAMES;
         } else if w.donut_timer < now {
             self.state.braking = true;
         }
@@ -1881,6 +1883,13 @@ impl Locomotor {
         }
         self.handle_behavior_z(now, position, angle, physics, surface, damaged, maintain);
         angle
+    }
+    /// `m_donutTimer = now + DONUT_TIME_DELAY_SECONDS * LOGICFRAMES_PER_SECOND`
+    /// (startMove and locoUpdate_maintainCurrentPosition); only wheels read it.
+    pub fn restart_donut(&mut self, now: u32) {
+        if let Some(w) = self.state.wheels.as_mut() {
+            w.donut_timer = w.donut_timer.max(now + DONUT_FRAMES);
+        }
     }
     pub fn maintain(&mut self, now: u32, physics: &mut Physics) {
         self.state.braking = false;

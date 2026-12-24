@@ -6637,6 +6637,15 @@ impl World {
             .and_then(|o| o.ai.as_ref())
             .and_then(Ai::motion)
             .is_some_and(|m| m.allows_invalid_position());
+        let move_started = self.objects[index]
+            .as_ref()
+            .and_then(|o| o.ai.as_ref())
+            .and_then(Ai::motion)
+            .map_or(0, |m| m.move_started);
+        loco.restart_donut(move_started);
+        if command == LocoCommand::Maintain {
+            loco.restart_donut(self.tick);
+        }
         // Locomotor::setPhysicsOptions.
         physics.set_extra_friction(loco.extra_friction());
         match command {
