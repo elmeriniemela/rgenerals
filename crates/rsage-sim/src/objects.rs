@@ -3012,6 +3012,9 @@ pub struct World {
     dying_from_crush: bool,
     /// `enableLoadSounds(FALSE)` while a transport creates its payload.
     quiet_loads: bool,
+    /// RiderChangeContain `m_containing` while a new rider replaces the old one.
+    #[serde(default)]
+    rider_containing: bool,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -4200,6 +4203,7 @@ impl World {
             build_disabled: BTreeMap::new(),
             dying_from_crush: false,
             quiet_loads: false,
+            rider_containing: false,
             victory: None,
             dead_players: Default::default(),
             captions: Default::default(),

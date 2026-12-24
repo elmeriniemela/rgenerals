@@ -530,6 +530,32 @@ fn combat_bike_rider() {
     }));
 }
 
+/// A Tunnel Defender ordered onto a Combat Bike its Rebel rides: RiderChangeContain
+/// ignores capacity, and `onContaining` evacuates both riders instantly (the newcomer is
+/// already listed) without scuttling the bike, then arms it as the Defender's. The
+/// Defender stands outside, MASKED and unselectable, still believing the bike holds it;
+/// the empty bike keeps going.
+#[test]
+fn combat_bike_second_rider_empties_the_bike() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleCombatBike", [1150, 1000, 40.0]],
+            [2, 1, "GLAInfantryTunnelDefender", [1150, 1060, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "The Rebel was put off the bike", "inside": 0, "state": "AI_IDLE"},
+            {"tick": 300, "object": 2, "see": "The Defender thinks it rides the bike", "inside": 1},
+            {"tick": 300, "object": 1, "see": "The bike is armed for the Defender", "weapon_sets": ["RIDER3"]},
+            {"tick": 2400, "object": 1, "see": "The empty bike never scuttles", "state": "AI_IDLE"},
+        ],
+    }));
+}
+
 /// A rocket Combat Bike becomes a veteran by destroying two power plants; when its Tunnel
 /// Defender gets off he takes the bike's veterancy and the bike's resets
 /// (`RiderChangeContain::onRemoving`).

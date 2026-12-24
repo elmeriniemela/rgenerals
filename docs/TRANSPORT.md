@@ -270,10 +270,12 @@ Its `AnimationSteeringUpdate` leans the bike into turns: once MinTransitionTime 
 passed since its last change, PhysicsBehavior's turning sets CENTER_TO_LEFT or
 CENTER_TO_RIGHT, the turn ending swaps that for LEFT_TO_CENTER or RIGHT_TO_CENTER, and
 going straight clears it (`movement::combat_cycle_leans_into_a_turn`).
-Not ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
-`aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled, and
-`addToContain`'s later `onContainedBy` leaves the new rider outside yet MASKED, unselectable and
-thinking itself contained; the port refuses the entry).
+A second rider may enter an occupied bike once its InitialPayload exists (RiderChangeContain
+ignores capacity): `onContaining`'s `aiEvacuateInstantly` puts both riders out by the door
+without scuttling the bike (`m_containing`), which then keeps the newcomer's weapon set and
+command set while riderless, and `addToContain`'s later `onContainedBy` leaves the newcomer
+outside yet MASKED, unselectable and believing itself contained
+(`transport::combat_bike_second_rider_empties_the_bike`).
 
 ## Garrisons: occupying civilian buildings
 

@@ -872,6 +872,9 @@ impl World {
         {
             return false;
         }
+        // RiderChangeContain::isValidContainerFor never checks capacity: the new rider
+        // kicks the old one out (`onContaining`).
+        let check_capacity = check_capacity && data.rider_change.is_empty();
         let allowed = if self.allied(r, c) {
             data.allow_allies
         } else if self.hostile(r, c) {
@@ -1235,7 +1238,32 @@ impl World {
             self.receive_grant(ri, true, 0);
         }
         self.redeploy_occupants(container);
+        // RiderChangeContain::onContaining: once its payload exists, a bike evacuates
+        // every rider instantly (aiEvacuateInstantly), the newcomer included since it is
+        // already listed, without scuttling (m_containing). Each exits by the door and
+        // goes idle when AIExitInstantlyState succeeds.
+        let replacing = self
+            .transport_data(ci)
+            .is_some_and(|d| !d.rider_change.is_empty())
+            && self.objects[ci].as_ref().unwrap().payload_created;
+        if replacing {
+            self.rider_containing = true;
+            for r in self.riders(container) {
+                self.remove_from_contain(container, r, false);
+                self.idle_object(r);
+            }
+            self.rider_containing = false;
+        }
         self.rider_changed(ci, ri, true);
+        if replacing {
+            // addToContain's onContainedBy still runs: the newcomer stands outside,
+            // UNSELECTABLE and MASKED, believing the bike contains it.
+            let o = self.objects[ri].as_mut().unwrap();
+            o.contained_by = Some(container);
+            o.contained_frame = self.tick;
+            o.masked = true;
+            o.unselectable = true;
+        }
         self.let_riders_upgrade_weapon_set(ci);
         if self.transport_data(ci).is_some_and(|d| d.internet_hack) {
             self.hack_internet(rider, CommandSource::Ai);
@@ -1279,7 +1307,6 @@ impl World {
             && data.overlord.is_none()
             && !self.objects[index].as_ref().unwrap().payload_created
         {
-            self.objects[index].as_mut().unwrap().payload_created = true;
             let o = self.objects[index].as_ref().unwrap();
             let (player, position) = (o.actor.player, o.position);
             self.quiet_loads = true;
@@ -1291,6 +1318,8 @@ impl World {
                 }
             }
             self.quiet_loads = false;
+            // m_payloadCreated is set after the payload is contained.
+            self.objects[index].as_mut().unwrap().payload_created = true;
         }
         // GarrisonContain::onObjectCreated: the InitialRoster (here on the first update,
         // once the container is in the world).
@@ -2557,6 +2586,10 @@ impl World {
             let level = self.objects[ci].as_ref().unwrap().level;
             self.set_veterancy_level_with(ri, level, false, false);
             self.set_experience_and_level(ci, 0);
+            // A rider replaced by a new one does not scuttle the bike.
+            if self.rider_containing {
+                return;
+            }
             let c = self.objects[ci].as_mut().unwrap();
             c.unselectable = true;
             c.scuttle_at = Some(self.tick + data.scuttle_delay);
