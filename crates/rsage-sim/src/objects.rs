@@ -8783,7 +8783,18 @@ impl World {
             }
         } else if o.actor.health > 0.0 {
             let maximum = o.max_health;
-            self.attempt_damage(id, maximum, damage_type, death);
+            if let Some(hit) = self.hit_or_kill(index, maximum, damage_type, true)
+                && hit.died
+            {
+                self.on_die(
+                    index,
+                    None,
+                    death,
+                    hit.damage,
+                    hit.before - hit.health,
+                    hit.maximum,
+                );
+            }
         }
     }
     /// `Object::attemptDamage` without a source: the body's damage, then its die
@@ -11078,6 +11089,17 @@ impl World {
         raw_damage: f32,
         damage_type: crate::damage_types::DamageType,
     ) -> Option<Hit> {
+        self.hit_or_kill(j, raw_damage, damage_type, false)
+    }
+    /// ActiveBody::attemptDamage; `kill` is DamageInfo's m_kill (`Object::kill`): the
+    /// whole remaining health is taken whatever the armor and damage scalar.
+    fn hit_or_kill(
+        &mut self,
+        j: usize,
+        raw_damage: f32,
+        damage_type: crate::damage_types::DamageType,
+        kill: bool,
+    ) -> Option<Hit> {
         let tick = self.tick;
         let victim = self.objects[j].as_ref().unwrap();
         // ActiveBody::attemptDamage ignores everything on an indestructible body.
@@ -11097,7 +11119,13 @@ impl World {
             Some(armor) => armor.adjust_damage(damage_type, raw_damage),
             None => raw_damage,
         };
-        let damage = adjusted * self.battle_plan_armor_scalar(victim);
+        // The damage scalar (a Hold the Line battle plan) never adjusts unresistable
+        // damage, just like the armor code can't.
+        let damage = if damage_type == crate::damage_types::DamageType::Unresistable {
+            adjusted
+        } else {
+            adjusted * self.battle_plan_armor_scalar(victim)
+        };
         // DAMAGE_STATUS: the (armor-adjusted) amount is the status duration in msec;
         // health is untouched. The firing weapon starts the status.
         if damage_type == crate::damage_types::DamageType::Status {
@@ -11143,6 +11171,8 @@ impl World {
         let victim = self.objects[j].as_mut().unwrap();
         let before = victim.actor.health;
         let unresistable = damage_type == crate::damage_types::DamageType::Unresistable;
+        // "If the object is going to die, make sure we damage all remaining health."
+        let damage = if kill { before } else { damage };
         let mut second_life = None;
         let damage = match life {
             Some(BodyLife::Immortal) => damage.min((before - 1.0).max(0.0)),

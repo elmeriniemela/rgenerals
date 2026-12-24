@@ -449,6 +449,53 @@ fn script_presses_a_battle_plan_button() {
     }));
 }
 
+/// Hold the Line's damage scalar never softens unresistable damage, and `Object::kill`
+/// (DamageInfo's m_kill) takes all remaining health (ActiveBody::attemptDamage): a
+/// burning soldier created under the plan still dies at the end of its
+/// LifetimeUpdate rather than running on with a tenth of its health.
+#[test]
+fn hold_the_line_does_not_save_killed_units() {
+    let script = |name, condition, actions| {
+        json!({
+            "name": name, "active": true, "one_shot": true, "easy": true,
+            "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+            "conditions": [[condition]], "actions": actions, "false_actions": [],
+        })
+    };
+    let scripts = [
+        script(
+            "Plan",
+            json!({"type": "true"}),
+            json!([
+                {"type": "team_use_command_button", "team": "teamplayer0",
+                    "ability": "Command_InitiateBattlePlanHoldTheLine"},
+                {"type": "set_timer", "counter": "kill", "frames": 600},
+            ]),
+        ),
+        script(
+            "Kill",
+            json!({"type": "timer_expired", "counter": "kill"}),
+            json!([{"type": "create_object", "unit": "Burning", "template": "FlamingInfantry",
+                "team": "teamplayer0", "position": [1000.0, 1100.0, 0.0], "angle": 0.0}]),
+        ),
+    ];
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaStrategyCenter", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaPowerPlant", [1250.0, 900.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": scripts, "groups": []}],
+        "expect": [
+            {"tick": 610, "object": 906, "see": "A burning soldier created under Hold the Line", "unit": "FlamingInfantry", "health": 50, "bonuses": ["BATTLEPLAN_HOLDTHELINE"]},
+            {"tick": 720, "object": 906, "see": "still dies at the end of its lifetime", "health": 0},
+        ],
+    }));
+}
+
 /// TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE, as the Tank general's "China
 /// Frenzy Fire" script uses it: the default team's Command Center, the Frenzy's
 /// source, fires it at the own Battlemaster nearest the team's center

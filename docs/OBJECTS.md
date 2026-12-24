@@ -366,7 +366,10 @@ over the next few seconds.
 Quirks kept: `parseDebrisObjectNames` keeps only every other name; an inactive body's
 0/0 overkill ratio converts to the x87 integer indefinite (probability weight 1);
 the never-initialized `m_originalAllowBounce` is taken as false; `Object::kill` of a
-live ActiveBody is the UNRESISTABLE health path.
+live ActiveBody is the UNRESISTABLE health path with DamageInfo's m_kill, which takes all
+remaining health whatever the armor (`hit_or_kill`). The body's damage scalar (Hold the
+Line) never adjusts UNRESISTABLE damage
+(`base::hold_the_line_does_not_save_killed_units`).
 
 Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). FX and OCL choices draw as the original does; FX playback, sounds and particle systems
 are client side and not ported. An uncontained OCL creation takes its
