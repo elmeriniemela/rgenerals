@@ -1674,6 +1674,14 @@ pub enum Message {
     RemoveBeacon,
     /// MSG_SET_BEACON_TEXT (EditBeaconText's GEM_EDIT_DONE).
     SetBeaconText { text: String },
+    /// MSG_SET_REPLAY_CAMERA (LookAtTranslator with SaveCameraInReplays): the
+    /// player's view location for a replay's observer to follow; the logic ignores it.
+    SetReplayCamera {
+        target: [f32; 3],
+        yaw: f32,
+        pitch: f32,
+        zoom: f32,
+    },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4139,7 +4147,12 @@ impl World {
             scoring_disabled: false,
             topple_directions: vec![],
             tunnel_nemesis: BTreeMap::new(),
-            radar_forced: false,
+            // A replay's startNewGame: `Radar::forceOn` for its ReplayObserver.
+            radar_forced: s.players.as_ref().is_some_and(|r| {
+                r.local
+                    .and_then(|l| r.player(l))
+                    .is_some_and(|p| p.key == "ReplayObserver")
+            }),
             radar_hidden: false,
             radar_refreshes: 0,
             water_updates: vec![],
@@ -7518,13 +7531,18 @@ impl World {
                 }
             }
         }
-        // AssaultTransportAIUpdate::aiDoCommand for orders not from the AI.
+        // AssaultTransportAIUpdate::aiDoCommand for orders not from the AI (the
+        // beacon and replay camera messages order nobody).
         if !matches!(
             record.message,
             Message::CreateSelectedGroup { .. }
                 | Message::RemoveFromSelectedGroup { .. }
                 | Message::QueueUnitCreate { .. }
                 | Message::QueueUpgrade { .. }
+                | Message::PlaceBeacon { .. }
+                | Message::RemoveBeacon
+                | Message::SetBeaconText { .. }
+                | Message::SetReplayCamera { .. }
         ) {
             for &id in group.iter().flatten() {
                 self.assault_order(id, &record.message);
@@ -7569,6 +7587,7 @@ impl World {
             Message::PlaceBeacon { position } => self.place_beacon(player, position),
             Message::RemoveBeacon => self.remove_beacons(player),
             Message::SetBeaconText { text } => self.set_beacon_text(group.clone(), text),
+            Message::SetReplayCamera { .. } => {}
             Message::CancelUnitCreate { production_id } => {
                 if let Some(group) = group
                     && group.len() == 1

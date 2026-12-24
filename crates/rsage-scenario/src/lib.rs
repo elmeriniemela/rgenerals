@@ -196,6 +196,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         .as_object_mut()
         .and_then(|o| o.remove("map_sides"))
         .is_some_and(|v| v == serde_json::Value::Bool(true));
+    // GAME_REPLAY (`playbackFile`): the game is watched as ReplayObserver.
+    let replay = header
+        .as_object_mut()
+        .and_then(|o| o.remove("replay"))
+        .is_some_and(|v| v == serde_json::Value::Bool(true));
     if map_sides && skirmish.is_some() {
         return Err(Error("map_sides and skirmish are exclusive".into()));
     }
@@ -422,6 +427,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
             script_lists = game.lists;
+        }
+        // startNewGame in GAME_REPLAY: setLocalPlayer(ReplayObserver).
+        if replay && let Some(registry) = &mut source.players {
+            registry.local = (registry.players.iter())
+                .find(|p| p.key == "ReplayObserver")
+                .map(|p| p.id);
         }
         // Player::setPlayerType gives every computer player an AIPlayer; it needs
         // construction to build with.

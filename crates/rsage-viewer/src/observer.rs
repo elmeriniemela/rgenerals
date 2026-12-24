@@ -14,6 +14,9 @@ pub struct Observer {
     pub look: Option<u32>,
     /// `populateObserverInfoWindow`: units, buildings, units killed and units lost.
     pub counts: [i32; 4],
+    /// A replay with UseCameraInReplays (on unless Options.ini says otherwise): the
+    /// looked-at player's recorded camera and selection drive the view.
+    pub follow: bool,
 }
 impl Observer {
     /// ButtonPlayer: look at the row's player and fill its info window.
@@ -138,4 +141,106 @@ pub fn counts(core: &rsage_sim::objects::World, id: u32) -> [i32; 4] {
     let killed = score.map_or(0, |s| s.units_destroyed.values().sum());
     let lost = score.map_or(0, |s| s.units_lost);
     [units, buildings, killed, lost]
+}
+
+/// The last MSG_SET_REPLAY_CAMERA the followed player's frames since `from` ran, in a
+/// replay with UseCameraInReplays (`GameLogicDispatch`).
+pub fn replay_camera(player: &Playback, from: u32) -> Option<crate::camera::Location> {
+    let look = player.observer.look.filter(|_| player.observer.follow)?;
+    let core = player.world.core();
+    let messages = core.messages();
+    let start = messages.partition_point(|m| m.tick < from);
+    let end = messages.partition_point(|m| m.tick < core.tick());
+    messages[start..end]
+        .iter()
+        .rev()
+        .find_map(|m| match m.message {
+            rsage_sim::objects::Message::SetReplayCamera {
+                target,
+                yaw,
+                pitch,
+                zoom,
+            } if m.player == look => Some((target, yaw, pitch, zoom)),
+            _ => None,
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::playback::Playback;
+
+    /// Local integration (startNewGame in GAME_REPLAY, GameLogicDispatch's
+    /// MSG_SET_REPLAY_CAMERA and replay selection): a recorded skirmish replayed with
+    /// ReplayObserver as the local player gets the observer bar naming both players,
+    /// the revealed map and a forced radar. Looking at player 1 follows its recorded
+    /// camera and selected group; player 2's camera is ignored.
+    #[test]
+    fn stock_replay_watches_as_the_replay_observer() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let camera = |tick: u32, player: u32, x: f32| {
+            serde_json::json!({"tick": tick, "player": player, "message": {
+                "type": "set_replay_camera", "target": [x, 10.0, 500.0], "yaw": 0.5,
+                "pitch": 0.6, "zoom": 1.0}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "seed": 1, "tick_limit": 600,
+            "map_objects": true, "replay": true,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "local": 1, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2}]},
+            "objects": [{"id": 900, "player": 1, "unit": "AmericaInfantryRanger",
+                "position": [1250.0, 700.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 3, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [900]}},
+                camera(5, 1, 300.0),
+                camera(6, 2, 900.0),
+            ],
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let mut player = Playback::new(prepared, false);
+        player.observer.follow = true;
+        let core = player.world.core();
+        let local = player.local.unwrap();
+        assert_eq!(
+            core.players().unwrap().player(local).unwrap().key,
+            "ReplayObserver"
+        );
+        assert!(core.radar_forced());
+        assert!(super::bar_on(&player));
+        let names: Vec<u32> = super::rows(&player).iter().map(|r| r.player).collect();
+        assert_eq!(names, [1, 2]);
+        let far = core
+            .objects()
+            .find(|o| o.actor.player == 2)
+            .unwrap()
+            .position;
+        assert_eq!(
+            core.shroud_status(local, [far[0], far[1]]),
+            Some(rsage_sim::shroud::Status::Clear)
+        );
+        while player.world.tick() < 4 {
+            player.single_step();
+        }
+        assert!(
+            crate::input::selection(&player).is_empty(),
+            "nobody looked at yet"
+        );
+        player.observer.look_at(player.world.core(), 1);
+        assert_eq!(crate::input::selection(&player), [900]);
+        let from = player.world.tick();
+        while player.world.tick() < 8 {
+            player.single_step();
+        }
+        let (target, ..) = super::replay_camera(&player, from).unwrap();
+        assert_eq!(target[0], 300.0);
+        player.observer.follow = false;
+        assert_eq!(super::replay_camera(&player, from), None);
+    }
 }

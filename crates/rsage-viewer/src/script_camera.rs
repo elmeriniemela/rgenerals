@@ -489,6 +489,13 @@ pub struct State {
     pub slave: Option<(u32, String)>,
 }
 impl State {
+    /// `W3DView::isCameraMovementFinished`: no path, rotation, pitch or zoom runs.
+    pub fn movement_finished(&self) -> bool {
+        self.path.is_none()
+            && self.rotation.is_none()
+            && self.zoom.is_none()
+            && self.pitch.is_none()
+    }
     fn active(&self) -> bool {
         self.lock.is_some()
             || self.path.is_some()

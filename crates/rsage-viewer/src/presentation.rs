@@ -734,6 +734,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         }
         Message::RemoveBeacon => "REMOVE BEACON".into(),
         Message::SetBeaconText { text } => format!("BEACON TEXT {text:?}"),
+        Message::SetReplayCamera { target, .. } => format!("REPLAY CAMERA {target:?}"),
         Message::SelfDestruct { transfer } => format!(
             "SELF DESTRUCT{}",
             if *transfer { " (TRANSFER)" } else { "" }

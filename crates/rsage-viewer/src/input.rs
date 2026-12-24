@@ -87,7 +87,10 @@ pub struct QueueRow {
 
 /// The local player's living selection.
 pub fn selection(player: &Playback) -> Vec<u32> {
-    let Some(local) = player.local else {
+    // GameLogicDispatch in a replay with UseCameraInReplays: the looked-at player's
+    // selected group becomes the client's selection.
+    let follow = (player.observer.look).filter(|_| player.observer.follow);
+    let Some(local) = follow.or(player.local) else {
         return vec![];
     };
     let core = player.world.core();

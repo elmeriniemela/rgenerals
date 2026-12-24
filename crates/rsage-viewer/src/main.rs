@@ -160,6 +160,8 @@ struct App<'a> {
     last_group: Option<(u32, usize)>,
     /// LookAtXlat's camera bookmarks (Ctrl+F1-F8 save, F1-F8 recall).
     views: [Option<terrain::Location>; 8],
+    /// The last MSG_SET_REPLAY_CAMERA sent: its frame and location.
+    replay_camera: Option<(u32, terrain::Location)>,
     /// The last left click, for double-click detection.
     last_click: Option<(Instant, Option<u32>)>,
     /// The last alternate-scheme right click, for its double click.
@@ -678,6 +680,43 @@ impl App<'_> {
             Action::Panel => {}
         }
         self.last = Instant::now();
+    }
+    /// LookAtTranslator's MSG_SET_REPLAY_CAMERA (SaveCameraInReplays, on unless
+    /// Options.ini says otherwise; its check box is hidden): a recorded single player
+    /// or skirmish game keeps the view location once a frame when it changed.
+    fn record_replay_camera(&mut self) {
+        let tick = self.player.world.tick();
+        let location = self.terrain.camera.location();
+        if !matches!(self.recorder, Recorder::Record(_))
+            || self.player.network.is_some()
+            || self.player.local.is_none()
+            || self.player.finished()
+            || self
+                .replay_camera
+                .is_some_and(|(t, l)| t == tick || l == location)
+        {
+            return;
+        }
+        self.replay_camera = Some((tick, location));
+        let (target, yaw, pitch, zoom) = location;
+        let message = rsage_sim::objects::Message::SetReplayCamera {
+            target,
+            yaw,
+            pitch,
+            zoom,
+        };
+        if let Err(error) = input::send(&mut self.player, message) {
+            eprintln!("replay camera: {error}");
+        }
+    }
+    /// GameLogicDispatch's MSG_SET_REPLAY_CAMERA in a replay with UseCameraInReplays:
+    /// the looked-at player's recorded view, once no camera movement runs.
+    fn follow_replay_camera(&mut self, from: u32) {
+        if let Some(location) = observer::replay_camera(&self.player, from)
+            && self.script_camera.movement_finished()
+        {
+            self.terrain.camera.set_location(location);
+        }
     }
     /// Queue a GameMessage on the shared world's current frame.
     fn send(&mut self, message: rsage_sim::objects::Message) {
@@ -1952,7 +1991,10 @@ impl ApplicationHandler for App<'_> {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
                 let multiplier = self.script_camera.time_multiplier.0;
+                let before = self.player.world.tick();
+                self.record_replay_camera();
                 self.player.advance(elapsed, multiplier);
+                self.follow_replay_camera(before);
                 self.transition_credit = (self.transition_credit + elapsed.as_secs_f32()).min(0.25);
                 while self.transition_credit >= 1.0 / 30.0 {
                     self.transition_credit -= 1.0 / 30.0;
@@ -2622,6 +2664,9 @@ fn prepare_reporting(
     inspect: bool,
     progress: &dyn Fn(i32),
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
+    // The lobby's local slot: a replay's camera starts at the recorded player's spot.
+    let replay = scenario.get("replay") == Some(&serde_json::Value::Bool(true));
+    let lobby_local = scenario.pointer("/skirmish/local").and_then(|l| l.as_u64());
     let prepared = rsage_scenario::load_value(vfs, scenario)?;
     // The map, its sides and its objects stand; the original's drawables load their
     // models in its object loop (LOAD_PROGRESS_LOOP_ALL_THE_FREAKN_OBJECTS up to
@@ -2694,9 +2739,13 @@ fn prepare_reporting(
             .collect(),
     );
     let mut focus = presentation::positions(&player).unwrap_or_default();
-    // startNewGame: an observer's camera looks at the start spot it was given.
+    // startNewGame: the camera looks at the local slot's start spot, which is an
+    // observer's given spot, or in a replay the recorded player's.
     let observer_start = (player.seats.iter())
-        .find(|s| Some(s.player) == player.local && s.template == rsage_scenario::lobby::OBSERVER)
+        .find(|s| {
+            Some(u64::from(s.player)) == lobby_local
+                && (replay || s.template == rsage_scenario::lobby::OBSERVER)
+        })
         .and_then(|s| (player.world.core()).named_waypoint(&format!("Player_{}_Start", s.start)));
     if let Some([x, y]) = observer_start {
         focus.insert(0, [x, y, 0.0]);
@@ -4005,7 +4054,8 @@ impl<'a> Host<'a> {
                 (source, path, Some(world), Recorder::None)
             }
             Start::Replay(path) => {
-                let (_, source) = persist::read_replay(&path)?;
+                let (_, mut source) = persist::read_replay(&path)?;
+                source["replay"] = serde_json::Value::Bool(true);
                 (source, path.clone(), None, Recorder::Playback(path))
             }
         };
@@ -4116,6 +4166,7 @@ impl<'a> Host<'a> {
         if !backdrop && !matches!(recorder, Recorder::Playback(_)) {
             player.retaliation = Some(self.controls.retaliation);
         }
+        player.observer.follow = !backdrop && matches!(recorder, Recorder::Playback(_));
         // The shell map's game is silent; the shell keeps its devices while it runs.
         let audio = if backdrop {
             audio::Audio::new(vfs, audio::Bank::load(&catalog), false)
@@ -4179,6 +4230,7 @@ impl<'a> Host<'a> {
             groups: Default::default(),
             last_group: None,
             views: [None; 8],
+            replay_camera: None,
             last_click: None,
             last_right: None,
             cursor_inside: false,

@@ -1,28 +1,27 @@
-# Next: replays as the replay observer
+# Next: chat filter, mutes and slash commands
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). A replay plays from the recorded
-player's seat, while the original watches it as ReplayObserver with the observer bar
-([VIEWER](VIEWER.md#saves) replays, [VIEWER](VIEWER.md#stock-interface) boundaries).
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). LAN chat works, but it has no
+language filter, mutes or slash commands, and beacon captions are not filtered
+([NETWORK](NETWORK.md#boundaries)).
 
 ## Outcome
 
-- `GameLogic::startNewGame` in GAME_REPLAY: the local player becomes ReplayObserver
-  (map revealed permanently, `Radar::forceOn`, `refreshShroudForLocalPlayer`) and the
-  control bar its observer bar, so ButtonPlayer looks at any recorded player.
-- With UseCameraInReplay, the looked-at player's recorded camera and selection drive
-  the view (GameLogicDispatch's MSG_SET_REPLAY_CAMERA and selection paths), if rsage
-  records them; otherwise the camera stays free and the boundary is documented.
-- The quit menu, score screen and ending windows behave as in the original's replay
-  (QuitNoSave.wnd, ObserverQuit.wnd).
+- `LanguageFilter` loads `langdata.dat` and, while the options' language filter is
+  on, `filterLine` stars out its words (with `unHaxor`) in in-game chat, LAN lobby
+  chat (LANAPICallbacks), beacon captions (`Drawable::drawCaption`, ControlBarCallback)
+  and every other original caller.
+- Diplomacy's ButtonMute/ButtonUnMute per connected human slot toggle
+  `GameSlot::setMuted`; a muted player's chat stays unseen (`ConnectionManager`'s
+  `canSeeChat`), and InGameChat leaves muted slots out of its recipients.
+- `handleInGameSlashCommands` handles the original's in-game commands.
 
 ## First reads
 
-- `GameLogic.cpp` (GAME_REPLAY start), `GameLogicDispatch.cpp` (replay camera and
-  selection), `Recorder.cpp`, `ControlBarObserver.cpp`.
-- [VIEWER](VIEWER.md#saves) and the viewer's `observer.rs` and `persist.rs`.
+- `LanguageFilter.cpp`, `InGameChat.cpp`, `Diplomacy.cpp` (mute buttons),
+  `ConnectionManager.cpp` (`processChat`), `LANAPICallbacks.cpp` chat.
+- [NETWORK](NETWORK.md) "Chat" and the viewer's `netui.rs`.
 
 ## Acceptance
 
-Exact-name tests: a recorded skirmish replayed with ReplayObserver as the local
-player, its observer list naming the recorded players, a revealed map and the game
-ending to the score screen.
+Exact-name tests: a stock filtered word starred in a LAN chat line and a caption, a
+muted player's line unseen, and a slash command handled.

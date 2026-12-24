@@ -680,10 +680,18 @@ Every game started from a scenario records Last Replay, `artifacts/Replays/00000
 save records nothing). It holds two JSON lines: the header (start and last write
 times, frames, local start time, rsage version and map) and the
 session scenario with the recorded messages and the last frame as its tick limit. It
-is rewritten with the session (below). A replay plays that scenario (`playbackFile`):
-the viewer's own commands are dropped (`cullBadCommands`), the local player and
-camera stay the recorded player's, and the recorded last frame ends the game to the
-score screen (`stopPlayback`). The original flushes every command frame; this file is
+is rewritten with the session (below). A single player or skirmish game also records
+its view location once a frame when it changed (LookAtTranslator's
+MSG_SET_REPLAY_CAMERA with SaveCameraInReplays; the logic ignores it). A replay plays
+that scenario (`playbackFile`): the viewer's own commands are dropped
+(`cullBadCommands`), the local player is ReplayObserver (startNewGame in GAME_REPLAY:
+the map revealed, the radar forced on, the observer bar) with the camera starting at
+the recorded player's spot, and the recorded last frame ends the game to the score
+screen (`stopPlayback`). With UseCameraInReplays the observer bar's looked-at player's
+recorded camera moves the view once no camera movement runs, and its selected group is
+the shown selection (GameLogicDispatch); the recorded mouse cursor is not kept. Both
+camera options keep their Options.ini defaults (on): their check boxes are hidden.
+Local integration: `observer::tests::stock_replay_watches_as_the_replay_observer`. The original flushes every command frame; this file is
 at most ten seconds of game time behind until the game ends. Synthetic evidence:
 `playback::tests::saves_and_replays_continue_the_same_game`,
 `persist::tests::saves_take_the_lowest_free_number_and_list_newest_first`.
@@ -924,9 +932,8 @@ Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_aroun
 
 Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
 mouse tooltip's garrison-owner and night colors;
-the observer bar's last money text while it looks at no player (the original keeps it),
-the replay observer's bar (replays keep the recorded player) and chat
-are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
+the observer bar's last money text while it looks at no player (the original keeps it)
+and chat are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
 for the video panel's).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the
