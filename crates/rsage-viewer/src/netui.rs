@@ -226,6 +226,8 @@ impl NetUi {
                         player.in_game.sounds.push("GUIMessageReceived");
                     }
                 }
+                // Files only cross before the game (the map transfer screen).
+                Notice::File { .. } => {}
             }
         }
     }

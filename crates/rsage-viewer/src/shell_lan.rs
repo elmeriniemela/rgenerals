@@ -15,7 +15,7 @@ pub(super) const GAME_INFO: &str = "GameInfoWindow.wnd:";
 const DIRECT_NAME_LENGTH: usize = 12;
 const REMOTE_LENGTH: usize = 32;
 /// LANPreferences (`Network.ini`) with Options.ini's `IPAddress`.
-const LAN_PREFS: &str = "lan-options.json";
+pub(super) const LAN_PREFS: &str = "lan-options.json";
 /// The scenario a LAN game's start writes.
 const LAN_SCENARIO: &str = "lan.json";
 /// LANAPICallbacks' list colors.
@@ -62,6 +62,8 @@ pub struct Prefs {
     /// LANPreferences' RemoteIP0.. (NumRemoteIPs): the direct-connect addresses,
     /// latest first.
     pub remote_ips: Vec<String>,
+    /// LANPreferences' UseSystemMapDir "no": the map select lists the user's maps.
+    pub user_maps: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -74,6 +76,7 @@ impl Default for Prefs {
             cash: 0,
             superweapons: false,
             remote_ips: vec![],
+            user_maps: false,
         }
     }
 }
@@ -82,7 +85,7 @@ impl Default for Prefs {
 pub(super) struct Session {
     lan: Lan,
     socket: Option<lan::Socket>,
-    prefs: Prefs,
+    pub(super) prefs: Prefs,
     /// LanLobbyMenu's default name (`LANPreferences::getUserName`).
     default_name: String,
     lobby_chat: Vec<(String, [u8; 4])>,
@@ -201,15 +204,32 @@ impl Shell {
         }));
         self.show_lan_lobby();
     }
+    /// The multiplayer maps TheLAN finds by path.
+    fn lan_map_list(&self) -> std::collections::BTreeMap<String, usize> {
+        (self.maps.iter())
+            .filter(|m| m.multiplayer)
+            .map(|m| (m.path().to_lowercase(), m.players))
+            .collect()
+    }
+    /// TheLAN's maps after `MapCache::updateCache`.
+    pub(super) fn lan_maps(&mut self) {
+        let maps = self.lan_map_list();
+        let masks = self.lan_map_masks();
+        if let Some(s) = &mut self.lan {
+            s.lan.maps = maps;
+            s.lan.map_masks = masks;
+        }
+    }
+    fn lan_map_masks(&self) -> std::collections::BTreeMap<String, i32> {
+        (self.maps.iter())
+            .map(|m| (m.path().to_lowercase(), m.contents))
+            .collect()
+    }
     /// A new TheLAN at `ip` with the preferences and the multiplayer maps.
     fn build_lan(&self, prefs: &Prefs, name: &str, ip: std::net::Ipv4Addr, limits: Limits) -> Lan {
         let mut l = Lan::new(name, u32::from(ip), limits);
-        l.maps = self
-            .maps
-            .iter()
-            .filter(|m| m.multiplayer)
-            .map(|m| (m.path().to_lowercase(), m.players))
-            .collect();
+        l.maps = self.lan_map_list();
+        l.map_masks = self.lan_map_masks();
         l.prefs = lan::Preferences {
             template: prefs.template,
             color: prefs.color,
@@ -817,9 +837,14 @@ impl Shell {
                 self.lan_send_chat(ChatType::Emote);
             }
             "ButtonStart" => {
+                // The host's StartPressed; a client's Start only accepts.
                 self.sound("GUIClick");
                 if let Some(s) = &mut self.lan {
-                    s.lan.start_pressed();
+                    if s.lan.am_i_host() {
+                        s.lan.start_pressed();
+                    } else {
+                        s.lan.request_accept();
+                    }
                 }
             }
             "CheckboxLimitSuperweapons" => {
@@ -900,8 +925,8 @@ impl Shell {
             )
         })
     }
-    /// OnGameStart: the agreed game written as the scenario every peer loads, and
-    /// TheNetwork's seat for the host.
+    /// OnGameStart: DoAnyMapTransfers when a human slot lacks the map, then the
+    /// agreed game written as the scenario every peer loads, and TheNetwork's seat.
     fn lan_start(&mut self) {
         self.lan_save_prefs();
         let Some(s) = &self.lan else {
@@ -910,6 +935,143 @@ impl Shell {
         let Some(game) = s.lan.game().cloned() else {
             return;
         };
+        let mask = s.lan.map_transfer_mask();
+        let network = network_start(&game);
+        if mask == 0 {
+            self.lan_launch(&game, network);
+            return;
+        }
+        match crate::playback::Network::new(&network) {
+            Ok(net) => {
+                let transfer = transfer::Transfer::new(net, &game, mask, self.user_dir.clone());
+                self.enter_map_transfer(&game, transfer);
+            }
+            Err(error) => {
+                eprintln!("Network: {error}");
+                self.finish_map_transfers(false);
+            }
+        }
+    }
+    /// MapTransferLoadScreen::init: a row for each human slot in its house color,
+    /// the progress bar hidden for the host and the players with the map.
+    fn enter_map_transfer(&mut self, game: &lan::GameInfo, transfer: transfer::Transfer) {
+        let back = (self.screen, std::mem::take(&mut self.w));
+        let prefix = transfer::MAP_TRANSFER;
+        let mut w = Windows::default();
+        let mut colors = HashMap::new();
+        let humans: Vec<usize> = (0..MAX_SLOTS).filter(|&i| game.slots[i].human()).collect();
+        for (row, &i) in humans.iter().enumerate() {
+            let slot = &game.slots[i];
+            let rgb = usize::try_from(slot.color)
+                .ok()
+                .and_then(|c| self.colors.get(c))
+                .map_or([255; 3], |c| c.rgb.map(|v| v.clamp(0, 255) as u8));
+            let house = [rgb[0], rgb[1], rgb[2], 255];
+            for (name, text) in [
+                ("StaticTextPlayer", slot.name.clone()),
+                ("StaticTextProgress", String::new()),
+            ] {
+                let window = format!("{prefix}{name}{row}");
+                let border =
+                    bar_window(&self.bar, &window).map_or([0, 0, 0, 255], |w| w.text_colors[1]);
+                colors.insert(window.clone(), [house, border]);
+                w.text.insert(window, text);
+            }
+            if i == 0 || slot.has_map {
+                w.hide(&format!("{prefix}ProgressLoad{row}"), true);
+            }
+        }
+        for row in humans.len()..MAX_SLOTS {
+            for name in ["ProgressLoad", "StaticTextPlayer", "StaticTextProgress"] {
+                w.hide(&format!("{prefix}{name}{row}"), true);
+            }
+        }
+        self.w = w;
+        self.screen = Screen::Loading;
+        self.dropped = None;
+        self.load_screen = Some(LoadScreen {
+            prefix,
+            request: None,
+            drawn: false,
+            percent: 0,
+            colors,
+            back,
+        });
+        self.transfer = Some(transfer);
+    }
+    /// doFileTransfer's loop, a pass a shell frame, and its screen's texts
+    /// (`setCurrentFilename`, `processTimeout`, `processProgress`).
+    pub(super) fn transfer_update(&mut self) {
+        let now = u64::from(self.frame) * 100 / 3;
+        let Some(t) = &mut self.transfer else {
+            return;
+        };
+        let done = t.step(now);
+        let prefix = transfer::MAP_TRANSFER;
+        let leaf = t.file.rsplit('/').next().unwrap_or("").to_owned();
+        let seconds = t.seconds_left;
+        let progress = t.progress;
+        let format = |label: &str, args: &[crate::ingame::Arg]| {
+            crate::ingame::format(bar_label(&self.bar, label), args)
+        };
+        let file = format("MapTransfer:CurrentFile", &[crate::ingame::Arg::Str(&leaf)]);
+        let timeout = format(
+            "MapTransfer:Timeout",
+            &[
+                crate::ingame::Arg::Num((seconds / 60) as f64),
+                crate::ingame::Arg::Num((seconds % 60) as f64),
+            ],
+        );
+        let states: Vec<String> = (progress.iter())
+            .map(|&(_, state)| {
+                if state.is_empty() {
+                    String::new()
+                } else {
+                    bar_label(&self.bar, state).to_owned()
+                }
+            })
+            .collect();
+        self.w
+            .text
+            .insert(format!("{prefix}StaticTextCurrentFile"), file);
+        self.w
+            .text
+            .insert(format!("{prefix}StaticTextTimeout"), timeout);
+        for (row, state) in states.into_iter().enumerate() {
+            if !state.is_empty() {
+                self.w
+                    .text
+                    .insert(format!("{prefix}StaticTextProgress{row}"), state);
+            }
+        }
+        let Some(ok) = done else {
+            return;
+        };
+        let network = self.transfer.take().map(|t| t.network);
+        self.load_screen = None;
+        self.transferred = network.filter(|_| ok);
+        self.finish_map_transfers(ok);
+    }
+    /// OnGameStart after DoAnyMapTransfers: `updateCache`, then the game starts with
+    /// the map found, or the local player leaves with GUI:CouldNotTransferMap.
+    fn finish_map_transfers(&mut self, ok: bool) {
+        self.update_cache();
+        let Some(s) = &mut self.lan else {
+            return;
+        };
+        s.lan.finish_map_transfers(ok);
+        let started = s.lan.game().filter(|g| g.in_progress).cloned();
+        match started {
+            Some(game) => self.lan_launch(&game, network_start(&game)),
+            None => {
+                self.transferred = None;
+                self.lan_update();
+            }
+        }
+    }
+    /// The agreed game written as the scenario every peer loads, on the multiplayer
+    /// load screen.
+    fn lan_launch(&mut self, game: &lan::GameInfo, network: NetworkStart) {
         let Some(map) = self
             .maps
             .iter()
@@ -927,27 +1089,6 @@ impl Shell {
             eprintln!("LAN scenario: {error}");
             return;
         }
-        let local_ip = std::net::Ipv4Addr::from(game.local_ip);
-        let local = game.local_slot().unwrap_or(0);
-        let network = NetworkStart {
-            local,
-            players: game.network_players(),
-            addresses: game
-                .slots
-                .iter()
-                .enumerate()
-                .map(|(i, slot)| {
-                    (slot.human() && i != local).then(|| {
-                        std::net::SocketAddr::from((
-                            std::net::Ipv4Addr::from(slot.ip),
-                            lan::GAME_PORT,
-                        ))
-                    })
-                })
-                .collect(),
-            bind: lan::bind_address(local_ip, lan::GAME_PORT),
-            crc_interval: game.crc_interval.max(1) as u32,
-        };
         self.launched = None;
         let request = Request::Start {
             scenario: path,
@@ -955,6 +1096,28 @@ impl Shell {
             network: Some(network),
         };
         self.enter_multiplayer_load(request, &map, game.seed as u32);
+    }
+}
+
+/// TheNetwork's seat in `game`: the local slot, each human slot's game address.
+fn network_start(game: &lan::GameInfo) -> NetworkStart {
+    let local_ip = std::net::Ipv4Addr::from(game.local_ip);
+    let local = game.local_slot().unwrap_or(0);
+    NetworkStart {
+        local,
+        players: game.network_players(),
+        addresses: game
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                (slot.human() && i != local).then(|| {
+                    std::net::SocketAddr::from((std::net::Ipv4Addr::from(slot.ip), lan::GAME_PORT))
+                })
+            })
+            .collect(),
+        bind: lan::bind_address(local_ip, lan::GAME_PORT),
+        crc_interval: game.crc_interval.max(1) as u32,
     }
 }
 
@@ -1504,5 +1667,116 @@ mod tests {
         assert_eq!(na.addresses[1], Some("127.0.0.8:8088".parse().unwrap()));
         assert_eq!(nb.addresses[0], Some("127.0.0.7:8088".parse().unwrap()));
         assert_eq!(nb.bind, "127.0.0.8:8088".parse().unwrap());
+    }
+
+    /// Local integration (LanMapSelectMenu, OnHasMap, DoAnyMapTransfers over UDP
+    /// loopback): only Alice has a user map. Her map list's RadioButtonUserMaps lists
+    /// it, Bob joins without it and is told it will transfer, and at the start the
+    /// transfer screen sends him its files before both load the same game.
+    #[test]
+    fn installed_lan_shells_transfer_a_user_map() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let mut shells = lobby_pair(vfs, "transfer", ["127.0.0.5", "127.0.0.6"]);
+        let root = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-lan-transfer-maps"
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let (alice, bob) = (root.join("alice"), root.join("bob"));
+        std::fs::create_dir_all(alice.join("mine")).unwrap();
+        std::fs::create_dir_all(&bob).unwrap();
+        let stock = "maps/tournament desert/tournament desert";
+        let map = vfs.read(&format!("{stock}.map")).unwrap();
+        std::fs::write(alice.join("mine/mine.map"), &map).unwrap();
+        std::fs::write(
+            alice.join("mine/mine.tga"),
+            vfs.read(&format!("{stock}.tga")).unwrap(),
+        )
+        .unwrap();
+        for (shell, dir) in shells.iter_mut().zip([&alice, &bob]) {
+            shell.user_dir = Some(dir.clone());
+            shell.update_cache();
+        }
+        let mine = "user\\maps\\mine\\mine.map";
+        assert!(
+            shells[0]
+                .maps
+                .iter()
+                .any(|m| m.key == mine && m.contents == 3)
+        );
+        assert!(!shells[1].maps.iter().any(|m| m.key == mine));
+
+        click(&mut shells[0], &format!("{LAN_LOBBY}ButtonHost"));
+        run(&mut shells, 2);
+        click(&mut shells[0], &format!("{LAN_GAME}ButtonSelectMap"));
+        run(&mut shells, 1);
+        assert!(shells[0].select && shells[0].map_rows().iter().all(|m| m.official));
+        click(&mut shells[0], &format!("{LAN_SELECT}RadioButtonUserMaps"));
+        let keys: Vec<&str> = shells[0]
+            .map_rows()
+            .iter()
+            .map(|m| m.key.as_str())
+            .collect();
+        assert_eq!(keys, [mine]);
+        shells[0].select_row = 0;
+        click(&mut shells[0], &format!("{LAN_SELECT}ButtonOK"));
+        run(&mut shells, 1);
+        let game = shells[0].lan_game().unwrap();
+        assert_eq!(
+            (game.map.as_str(), game.map_mask),
+            ("user/maps/mine/mine.map", 3)
+        );
+
+        shells[1].lan.as_mut().unwrap().selected = Some(0);
+        click(&mut shells[1], &format!("{LAN_LOBBY}ButtonJoin"));
+        run(&mut shells, 2);
+        assert_eq!(shells[1].local_slot(), 1);
+        assert!(!shells[0].lan_game().unwrap().slots[1].has_map);
+        let told = crate::ingame::format(
+            bar_label(&shells[1].bar, "GUI:LocalPlayerNoMapWillTransfer"),
+            &[crate::ingame::Arg::Str("mine.map")],
+        );
+        let chat = &shells[1].lan.as_ref().unwrap().game_chat;
+        assert!(chat.iter().any(|(line, _)| *line == told), "{chat:?}");
+
+        click(&mut shells[1], &format!("{LAN_GAME}ButtonStart"));
+        run(&mut shells, 1);
+        click(&mut shells[0], &format!("{LAN_GAME}ButtonStart"));
+        run(&mut shells, 6);
+        for shell in &shells {
+            assert!(shell.transfer.is_some(), "the transfer screen is up");
+            assert_eq!(shell.screen, Screen::Loading);
+        }
+        let file = format!("{}StaticTextCurrentFile", transfer::MAP_TRANSFER);
+        assert!(shells[1].w.text.get(&file).is_some_and(|t| !t.is_empty()));
+        let mut started = [false; 2];
+        for _ in 0..600 {
+            run(&mut shells, 1);
+            for (i, shell) in shells.iter().enumerate() {
+                started[i] |= shell
+                    .requests
+                    .iter()
+                    .any(|r| matches!(r, Request::Start { .. }));
+            }
+            if started == [true, true] {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(started, [true, true]);
+        assert_eq!(std::fs::read(bob.join("mine/mine.map")).unwrap(), map);
+        assert!(bob.join("mine/mine.tga").exists());
+        assert!(shells[1].maps.iter().any(|m| m.key == mine));
+        for shell in &shells {
+            assert!(
+                shell.transferred.is_some(),
+                "the game keeps the transfer's network"
+            );
+            assert!(shell.lan_game().unwrap().in_progress);
+        }
     }
 }

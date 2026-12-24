@@ -17,6 +17,13 @@ pub const MAX_SLOTS: usize = 8;
 pub const LOBBY_PORT: u16 = 8086;
 /// NETWORK_BASE_PORT_NUMBER: each LAN slot's game port.
 pub const GAME_PORT: u16 = 8088;
+/// `WouldMapTransfer`: a map in the user's map folder can be sent to a player
+/// without it (`DoAnyMapTransfers`); official maps cannot.
+pub fn would_map_transfer(map: &str) -> bool {
+    map.to_ascii_lowercase()
+        .replace('\\', "/")
+        .starts_with(rsage_assets::vfs::USER_MAPS)
+}
 /// LANAPI::s_resendDelta: how often a client announces itself (ms).
 pub const RESEND_MS: u64 = 10_000;
 /// LANAPI's `m_actionTimeout` (ms).
@@ -821,6 +828,10 @@ pub struct Lan {
     pub limits: Limits,
     /// The local map cache: each map's VFS path (lower case) and player count.
     pub maps: std::collections::BTreeMap<String, usize>,
+    /// Each cached map's contents mask (`GameInfo::setMap`'s `m_mapMask`: 1 the map,
+    /// 2 its TGA preview, 4 map.ini, 8 map.str, 16 solo.ini, 32 assetusage.txt,
+    /// 64 readme.txt).
+    pub map_masks: std::collections::BTreeMap<String, i32>,
     pub prefs: Preferences,
     /// MultiplayerSettings' StartCountdownTimer (seconds).
     pub countdown: i32,
@@ -852,6 +863,7 @@ impl Lan {
             events: vec![],
             limits,
             maps: Default::default(),
+            map_masks: Default::default(),
             prefs: Preferences {
                 template: RANDOM,
                 color: -1,
@@ -1072,7 +1084,12 @@ impl Lan {
         );
         if !has_map {
             let leaf = map.rsplit('/').next().unwrap_or(&map).to_owned();
-            self.system(Text::Label("GUI:LocalPlayerNoMap", vec![leaf]));
+            let label = if would_map_transfer(&map) {
+                "GUI:LocalPlayerNoMapWillTransfer"
+            } else {
+                "GUI:LocalPlayerNoMap"
+            };
+            self.system(Text::Label(label, vec![leaf]));
         }
     }
     /// RequestChat.
@@ -1179,11 +1196,13 @@ impl Lan {
     fn host_menu_init(&mut self) {
         let prefs = self.prefs.clone();
         let players = self.maps.get(&prefs.map.to_lowercase()).copied();
+        let mask = self.map_mask(&prefs.map);
         let game = self.game_mut().unwrap();
         game.slots[0].color = prefs.color;
         game.slots[0].template = prefs.template;
         game.slots[0].nat = NAT_SIMPLE;
         game.map = prefs.map.clone();
+        game.map_mask = mask;
         if prefs.starting_cash != 0 {
             game.starting_cash = prefs.starting_cash;
         }
@@ -1316,11 +1335,13 @@ impl Lan {
         superweapons: Option<bool>,
     ) {
         let players = map.and_then(|m| self.maps.get(&m.to_lowercase()).copied());
+        let mask = map.map_or(0, |m| self.map_mask(m));
         let Some(game) = self.game_mut().filter(|g| g.am_i_host()) else {
             return;
         };
         if let Some(map) = map {
             game.map = map.to_owned();
+            game.map_mask = mask;
             for slot in &mut game.slots {
                 slot.start = -1;
             }
@@ -1389,6 +1410,21 @@ impl Lan {
         if random + teams.len() < 2 {
             self.system(Text::Label("GUI:SandboxMode", vec![]));
         }
+        // An official map cannot be sent, so each unready player without it is named
+        // and nobody accepts.
+        let game = self.game().unwrap();
+        let mut all_have_map = true;
+        if !would_map_transfer(&game.map) {
+            let leaf = game.map.rsplit('/').next().unwrap_or("").to_owned();
+            let missing: Vec<String> = (game.slots.iter())
+                .filter(|s| s.human() && !s.accepted && !s.has_map)
+                .map(|s| s.name.clone())
+                .collect();
+            for name in missing {
+                all_have_map = false;
+                self.system(Text::Label("GUI:PlayerNoMap", vec![name, leaf.clone()]));
+            }
+        }
         let game = self.game_mut().unwrap();
         let ready = game.slots.iter().all(|s| !s.human() || s.accepted);
         if ready {
@@ -1404,7 +1440,7 @@ impl Lan {
                 self.request_game_start();
             }
             self.events.push(Event::StartButtonDisabled);
-        } else {
+        } else if all_have_map {
             self.system(Text::Label("GUI:NotifiedStartIntent", vec![]));
             self.request_accept();
         }
@@ -1782,8 +1818,13 @@ impl Lan {
         slot.set_map_availability(has_map);
         let name = slot.name.clone();
         let leaf = game.map.rsplit('/').next().unwrap_or("").to_owned();
+        let label = if would_map_transfer(&game.map) {
+            "GUI:PlayerNoMapWillTransfer"
+        } else {
+            "GUI:PlayerNoMap"
+        };
         if !has_map {
-            self.system(Text::Label("GUI:PlayerNoMap", vec![name, leaf]));
+            self.system(Text::Label(label, vec![name, leaf]));
         }
         self.events.push(Event::SlotList);
     }
@@ -1797,31 +1838,70 @@ impl Lan {
         self.system(Text::Label(label, vec![seconds.to_string()]));
     }
     /// OnGameStart: the game starts (open slots close) and the host's menu hands it
-    /// to the network core.
+    /// to the network core. When a human slot lacks the map, DoAnyMapTransfers first
+    /// sends it (`map_transfer_mask`) and `finish_map_transfers` starts the game
+    /// afterwards; a missing official map cannot be sent, so that player leaves.
     fn on_game_start(&mut self) {
-        let has_map = self
-            .game()
-            .is_some_and(|g| self.maps.contains_key(&g.map.to_lowercase()));
+        let Some(game) = self.game() else {
+            return;
+        };
+        let map = game.map.to_lowercase();
+        if !self.maps.contains_key(&map) && !would_map_transfer(&map) {
+            self.map_transfer_failed();
+            return;
+        }
+        if self.map_transfer_mask() == 0 {
+            self.game_mut().unwrap().start_game();
+        }
+        self.events.push(Event::GameStart);
+    }
+    /// `GameInfo::setMap`'s contents mask of a cached map (0 for an unknown one).
+    fn map_mask(&self, map: &str) -> i32 {
+        self.map_masks
+            .get(&map.to_lowercase())
+            .copied()
+            .unwrap_or(0)
+    }
+    /// DoAnyMapTransfers' mask: the human slots after the host's without the map.
+    pub fn map_transfer_mask(&self) -> u32 {
+        let Some(game) = self.game() else {
+            return 0;
+        };
+        (1..MAX_SLOTS)
+            .filter(|&i| game.slots[i].human() && !game.slots[i].has_map)
+            .fold(0, |mask, i| mask | 1 << i)
+    }
+    /// The rest of OnGameStart after DoAnyMapTransfers: with the files sent and the
+    /// map in the cache (`updateCache`, `findMap`) the game starts, otherwise
+    /// `map_transfer_failed`.
+    pub fn finish_map_transfers(&mut self, files_ok: bool) {
+        let Some(game) = self.game() else {
+            return;
+        };
+        if files_ok && self.maps.contains_key(&game.map.to_lowercase()) {
+            self.game_mut().unwrap().start_game();
+        } else {
+            self.map_transfer_failed();
+        }
+    }
+    /// OnGameStart after DoAnyMapTransfers when the map still is not in the cache:
+    /// the local player leaves the game for the lobby with GUI:CouldNotTransferMap.
+    pub fn map_transfer_failed(&mut self) {
         if self.current.is_none() {
             return;
         }
-        if !has_map {
-            let name = self.name.clone();
-            self.on_player_leave(&name);
-            if let Some(c) = self.current {
-                self.remove_game(c);
-            }
-            self.in_lobby = true;
-            self.chat(
-                "",
-                0,
-                Text::Label("GUI:CouldNotTransferMap", vec![]),
-                ChatType::System,
-            );
-            return;
+        let name = self.name.clone();
+        self.on_player_leave(&name);
+        if let Some(c) = self.current {
+            self.remove_game(c);
         }
-        self.game_mut().unwrap().start_game();
-        self.events.push(Event::GameStart);
+        self.in_lobby = true;
+        self.chat(
+            "",
+            0,
+            Text::Label("GUI:CouldNotTransferMap", vec![]),
+            ChatType::System,
+        );
     }
     /// OnGameOptions.
     fn on_game_options(&mut self, ip: u32, slot: usize, options: &str) {

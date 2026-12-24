@@ -120,6 +120,21 @@ impl Network {
             started: std::time::Instant::now(),
         })
     }
+    /// Sends and drains the socket (`liteupdate`, as the map transfer screen does).
+    pub fn exchange(&mut self) {
+        if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {
+            eprintln!("Network: {error}");
+        }
+    }
+    #[cfg(test)]
+    pub fn local_addr(&self) -> std::net::SocketAddr {
+        self.socket.local_addr().unwrap()
+    }
+    /// The game starts on a network the map transfer already used: its host clock
+    /// starts over with the game.
+    pub fn restart_clock(&mut self) {
+        self.started = std::time::Instant::now();
+    }
     /// Sends and drains the socket, then runs the next frame when it is ready.
     fn update(&mut self, world: &mut World, recent: &mut Vec<Event>) -> bool {
         if let Err(error) = self.peer.exchange_udp(&self.socket, &mut self.addresses) {

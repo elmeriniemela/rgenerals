@@ -3939,7 +3939,15 @@ impl<'a> Host<'a> {
         app.player.paused = self.paused;
         app.player.fps = fps;
         if let Some(start) = self.network.take() {
-            app.player.network = Some(playback::Network::new(&start)?);
+            // A map transfer's network carries on into the game.
+            let transferred = self.shell.as_mut().and_then(|s| s.transferred.take());
+            app.player.network = Some(match transferred {
+                Some(mut network) => {
+                    network.restart_clock();
+                    network
+                }
+                None => playback::Network::new(&start)?,
+            });
         }
         app.campaign = campaign;
         // startNewGame ends with ShowControlBar(FALSE).

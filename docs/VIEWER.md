@@ -448,7 +448,13 @@ instead. Evidence: local integration
   game's slots. Each choice goes to the host; the host's slot boxes kick, open, close
   or set AI slots, human slots may pick Observer, and the accept boxes light per
   player. A client's Start is Accept and is greyed out once pressed; the host's Start
-  counts down. Chat lines show `[name] text` in the slot's color and emotes in
+  counts down. The map list's RadioButtonUserMaps lists the user's multiplayer maps
+  (UseSystemMapDir in the preferences). A player without a user map is told it will
+  transfer, and at the start MapTransferScreen.wnd shows DoAnyMapTransfers: the
+  current file, the two-minute timeout and each player's name and progress text
+  in its house color, while the host sends the folder's files over the game's own peer into the
+  guest's `artifacts/Maps`. The game then keeps that peer; a timeout or a still
+  missing map returns to the lobby with GUI:CouldNotTransferMap. Chat lines show `[name] text` in the slot's color and emotes in
   magenta. A started game writes `artifacts/lan.json` and plays through
   `network::Peer` on UDP port 8088, with QuitNoSave.wnd unpaused: Restart reads
   Surrender and surrenders, and Exit self-destructs before leaving. In game, Enter
@@ -463,7 +469,8 @@ instead. Evidence: local integration
   map, cash, superweapon limit and the remote addresses) and `ip`, the LAN address (Options.ini's
   IPAddress); empty uses the default route's interface. Evidence: local integration
   `shell::lan::tests::installed_lan_shells_host_join_and_start`,
-  `shell::lan::tests::installed_lan_shells_direct_connect` and
+  `shell::lan::tests::installed_lan_shells_direct_connect`,
+  `shell::lan::tests::installed_lan_shells_transfer_a_user_map` and
   `playback::installed_network::two_lan_playbacks_play_in_lockstep_over_udp`.
 - **Generals' Challenge** (ChallengeMenu.wnd, ChallengeMenu.cpp, ChallengeMode.ini):
   Challenge slides in the training logo and the difficulty menu (`launchChallengeMenu`);
@@ -513,10 +520,10 @@ instead. Evidence: local integration
   multiplayer maps grouped by player count, the official ones starred, or with
   RadioButtonUserMaps the user's single player then multiplayer maps (the button
   starts on the current map's folder). User maps are each `artifacts/Maps/<name>/`
-  folder, mounted as `user/maps/` when the viewer starts; `MapCache::addMap` reads
+  folder, served as `user/maps/` from disk; `MapCache::addMap` reads
   their start waypoints, TECH_BUILDING and SUPPLY_SOURCE_ON_PREVIEW objects, extent and
-  `mapName` (the game's strings, then the folder's map.str, else the file name). The
-  LAN lobby lists only system maps. The preview is
+  `mapName` (the game's strings, then the folder's map.str, else the file name),
+  read again each time a map list opens or switches (`updateCache`). The preview is
   the map's TGA letterboxed by `findDrawPositions`, with start buttons, tech building
   and supply markers and a skinny border. Start refuses too many players
   (`GUI:TooManyPlayers`) or a missing map (`GUI:CantFindMap`), then writes the lobby
@@ -616,8 +623,7 @@ up and down buttons stepping whole rows (`adjustDisplay`), and the slider's fixe
 partial rows clipped inside the box. A row click counts from the box's top, not the
 text's, as the original does. Source-derived `listbox::tests`.
 
-Not ported: online and network play, chat, map transfer to
-LAN guests, and rescanning the user map folder while the viewer runs. Hovering a battle honor list's spacer
+Not ported: online play and the map transfer bars' house color. Hovering a battle honor list's spacer
 row above the streak or wins honor reads its count as honor bits in the original;
 rsage shows `TOOLTIP:BattleHonors` there.
 

@@ -307,7 +307,7 @@ const LAYOUTS: [&str; 18] = [
 /// the score screen with its replay save popup, the load and replay menus, the
 /// credits, the challenge menu, the load screens, the options menu and both message
 /// boxes, with the LAN lobby's game info window and NetworkDirectConnect.
-pub const SHELL_LAYOUTS: [&str; 22] = [
+pub const SHELL_LAYOUTS: [&str; 23] = [
     "window/menus/blankwindow.wnd",
     "window/menus/mainmenu.wnd",
     "window/menus/skirmishgameoptionsmenu.wnd",
@@ -324,6 +324,7 @@ pub const SHELL_LAYOUTS: [&str; 22] = [
     "window/menus/creditsmenu.wnd",
     "window/menus/challengemenu.wnd",
     "window/menus/multiplayerloadscreen.wnd",
+    "window/menus/maptransferscreen.wnd",
     "window/menus/singleplayerloadscreen.wnd",
     "window/menus/challengeloadscreen.wnd",
     "window/menus/shellgameloadscreen.wnd",
@@ -408,9 +409,12 @@ impl Store {
             shrubbery: thing.is_kind_of("SHRUBBERY"),
         }))
     }
-    /// `ThingTemplate::isKindOf` of a named template; false when there is none.
-    pub fn is_kind_of(&self, name: &str, kind: &str) -> bool {
-        self.things.get(name).is_some_and(|t| t.is_kind_of(kind))
+    /// The templates whose KindOf holds `kind` (`ThingTemplate::isKindOf`).
+    pub fn names_of_kind(&self, kind: &str) -> std::collections::HashSet<String> {
+        (self.things.templates.iter())
+            .filter(|t| t.is_kind_of(kind))
+            .map(|t| t.name.clone())
+            .collect()
     }
     pub fn contains(&self, name: &str) -> bool {
         self.things.get(name).is_some()

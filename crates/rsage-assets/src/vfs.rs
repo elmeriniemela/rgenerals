@@ -32,9 +32,13 @@ pub struct VirtualFile {
     pub shadowed: Vec<Source>,
 }
 
+/// The virtual folder of the player's own maps.
+pub const USER_MAPS: &str = "user/maps/";
+
 pub struct VirtualFileSystem {
     files: BTreeMap<String, Vec<Source>>,
     archives: BTreeMap<PathBuf, BigArchive>,
+    user_maps: Option<PathBuf>,
 }
 
 impl VirtualFileSystem {
@@ -43,14 +47,12 @@ impl VirtualFileSystem {
         Self {
             files: BTreeMap::new(),
             archives: BTreeMap::new(),
+            user_maps: None,
         }
     }
     pub fn mount(install: &Installation) -> Result<Self> {
         let files = install.files()?;
-        let mut vfs = Self {
-            files: BTreeMap::new(),
-            archives: BTreeMap::new(),
-        };
+        let mut vfs = Self::empty();
         let mut files: Vec<_> = files.iter().collect();
         files.sort_by_key(|f| (f.root, normalize_path(&f.path).unwrap_or_default()));
         // Only the Zero Hour working directory participates in local file lookup.
@@ -90,14 +92,25 @@ impl VirtualFileSystem {
         Ok(vfs)
     }
 
-    /// `MapCache::getUserMapDir`'s maps: every file of each `<dir>/<folder>/` mounts
-    /// as the loose file `user/maps/<folder>/<file>` (the map, its TGA preview,
-    /// map.ini and map.str). A missing directory mounts nothing. Returns the count.
-    pub fn add_user_maps(&mut self, dir: &std::path::Path) -> Result<usize> {
-        let Ok(folders) = std::fs::read_dir(dir) else {
-            return Ok(0);
+    /// `MapCache::getUserMapDir`: every file of each `<dir>/<folder>/` reads as
+    /// `user/maps/<folder>/<file>` (the map, its TGA preview, map.ini and map.str).
+    /// The folder is read on each lookup, so maps added later (a map transfer) appear.
+    pub fn set_user_maps(&mut self, dir: PathBuf) {
+        self.user_maps = Some(dir);
+    }
+    pub fn user_maps(&self) -> Option<&std::path::Path> {
+        self.user_maps.as_deref()
+    }
+    /// The user map folder's files, by virtual path.
+    fn user_files(&self) -> BTreeMap<String, Source> {
+        let mut out = BTreeMap::new();
+        let Some(folders) = self
+            .user_maps
+            .as_ref()
+            .and_then(|d| std::fs::read_dir(d).ok())
+        else {
+            return out;
         };
-        let mut count = 0;
         for folder in folders.flatten() {
             let Ok(files) = std::fs::read_dir(folder.path()) else {
                 continue;
@@ -105,15 +118,15 @@ impl VirtualFileSystem {
             let folder = folder.file_name().to_string_lossy().into_owned();
             for file in files.flatten() {
                 let Ok(meta) = file.metadata() else { continue };
+                let name = file.file_name().to_string_lossy().into_owned();
+                let Ok(path) = normalize_path(&format!("{USER_MAPS}{folder}/{name}")) else {
+                    continue;
+                };
                 if !meta.is_file() {
                     continue;
                 }
-                let name = file.file_name().to_string_lossy().into_owned();
-                let Ok(path) = normalize_path(&format!("user/maps/{folder}/{name}")) else {
-                    continue;
-                };
-                self.files.entry(path).or_default().insert(
-                    0,
+                out.insert(
+                    path,
                     Source {
                         root: Root::User,
                         file: file.path().display().to_string(),
@@ -123,10 +136,9 @@ impl VirtualFileSystem {
                         physical: file.path(),
                     },
                 );
-                count += 1;
             }
         }
-        Ok(count)
+        out
     }
 
     pub fn list(&self, prefix: &str) -> Result<Vec<VirtualFile>> {
@@ -135,7 +147,7 @@ impl VirtualFileSystem {
         } else {
             normalize_path(prefix)?
         };
-        Ok(self
+        let mut out: Vec<VirtualFile> = self
             .files
             .iter()
             .filter(|(p, _)| p.starts_with(&prefix))
@@ -144,15 +156,30 @@ impl VirtualFileSystem {
                 winner: s[0].clone(),
                 shadowed: s[1..].to_vec(),
             })
-            .collect())
+            .collect();
+        if USER_MAPS.starts_with(&prefix) || prefix.starts_with(USER_MAPS) {
+            out.extend(
+                (self.user_files().into_iter())
+                    .filter(|(p, _)| p.starts_with(&prefix))
+                    .map(|(path, winner)| VirtualFile {
+                        path,
+                        winner,
+                        shadowed: vec![],
+                    }),
+            );
+            out.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+        Ok(out)
     }
 
-    pub fn source(&self, path: &str) -> Result<&Source> {
+    pub fn source(&self, path: &str) -> Result<Source> {
         let normalized = normalize_path(path)?;
-        self.files
-            .get(&normalized)
-            .map(|v| &v[0])
-            .ok_or_else(|| Error(format!("virtual file not found: {path}")))
+        let found = if normalized.starts_with(USER_MAPS) {
+            self.user_files().remove(&normalized)
+        } else {
+            self.files.get(&normalized).map(|v| v[0].clone())
+        };
+        found.ok_or_else(|| Error(format!("virtual file not found: {path}")))
     }
 
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {

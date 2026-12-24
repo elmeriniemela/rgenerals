@@ -104,6 +104,19 @@ rules, and LanGameOptionsMenu's StartPressed and slot choices:
   enough teams (one team plays in sandbox mode). Once every human has accepted, open
   slots close and a 5-second countdown (`StartCountdownTimer`) ends in `GameStart`;
   otherwise a client's Start accepts.
+- **Map availability** (OnHasMap, RequestHasMap, `WouldMapTransfer`): a player
+  without the game's map says so; for a user map the lobby says it will transfer
+  (GUI:PlayerNoMapWillTransfer), for an official one the host's Start names each
+  unready player without it and nobody accepts. The host's map choice carries
+  `GameInfo::setMap`'s contents mask (the map, TGA preview, map.ini, map.str,
+  solo.ini, assetusage.txt, readme.txt).
+- **Map transfer** (DoAnyMapTransfers, `doFileTransfer`): when human slots lack the
+  map, the game starts only after the host announces and sends each masked file
+  (`Peer::send_file_announce`, `send_file`) and every such slot reports 100 percent
+  (`file_transfer_progress`); each file has two minutes. Files cross as wrapped
+  chunks whose progress each receiver reports whenever it rises
+  (NetCommandWrapperList, `processFileProgress`), a datagram's worth at a time; a
+  whole file is a `Notice::File` the client writes into its user map folder.
 - **Timeouts**: a join or leave waits 5 s; a host silent for 160 s leaves its
   clients' setups, and a player silent for 80 s is dropped from the host's.
 
@@ -138,6 +151,7 @@ socket; packets go directly to each peer rather than through the packet router.
 
 - Synthetic, source-derived unit tests in `network::tests`: execution frames, waiting
   for lost commands and slot order, CRC mismatch, run-ahead change, leaving, chat,
+  a file sent to the one guest without it,
   votes, and a silent slot's frame relayed to the peer behind before the router drops
   it and destroys its player on one frame everywhere.
 - `network::two_peers_in_one_process_keep_identical_checksums`: two human players'
@@ -164,9 +178,8 @@ socket; packets go directly to each peer rather than through the packet router.
 - Several viewers on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.
-- The LAN lobby ports no serial or login checks, machine names, map transfer
-  (a client without the map leaves at the start), MOTD, observers' special start
+- The LAN lobby ports no serial or login checks, machine names, MOTD, observers' special start
   rules or the host's `m_lastHeard`-driven ping display.
-- No packet-router relaying of ordinary traffic, frame resend requests, file transfer
-  or NAT traversal; the run-ahead metrics come from the host.
+- No packet-router relaying of ordinary traffic, frame resend requests, Targa
+  compression in file transfers (COMPRESS_TARGAS) or NAT traversal; the run-ahead metrics come from the host.
 - The two-process check runs one build; different build profiles rely on D37.

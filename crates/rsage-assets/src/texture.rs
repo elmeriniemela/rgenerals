@@ -330,7 +330,7 @@ fn load_at(
     if let Some(dds_path) = dds_name(&path)
         && let Ok(source) = vfs.source(&dds_path)
     {
-        let bytes = read_texture(vfs, &dds_path, source)?;
+        let bytes = read_texture(vfs, &dds_path, &source)?;
         match dds(&bytes) {
             Ok(mut image) => {
                 if mipmapped {
@@ -357,7 +357,7 @@ fn load_at(
     }
     match vfs.source(&path) {
         Ok(source) => {
-            let bytes = read_texture(vfs, &path, source)?;
+            let bytes = read_texture(vfs, &path, &source)?;
             match tga(&bytes) {
                 Ok(mut image) => {
                     if mipmapped {

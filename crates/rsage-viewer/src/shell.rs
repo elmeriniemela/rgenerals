@@ -7,6 +7,8 @@
 use crate::credits::{Credits, Style as CreditStyle};
 #[path = "shell_lan.rs"]
 mod lan;
+#[path = "shell_transfer.rs"]
+mod transfer;
 use crate::listbox::{Geometry, Press, Scroll};
 use crate::persist;
 use crate::render::Canvas;
@@ -117,11 +119,35 @@ pub struct MapInfo {
     pub starts: Vec<[f32; 2]>,
     pub techs: Vec<[f32; 2]>,
     pub supplies: Vec<[f32; 2]>,
+    /// `GameInfo::setMap`'s contents mask: which of the map's files exist.
+    pub contents: i32,
 }
 impl MapInfo {
     /// The installed file path.
     pub fn path(&self) -> String {
         self.key.replace('\\', "/")
+    }
+    /// The map's files (FileTransfer.cpp's `Get*FromMap`) with their contents mask
+    /// bit, in DoAnyMapTransfers' order: the map itself last.
+    pub fn files(&self) -> Vec<(i32, String)> {
+        let path = self.path();
+        let (dir, file) = path.rsplit_once('/').unwrap_or(("", &path));
+        let base = file.strip_suffix(".map").unwrap_or(file);
+        vec![
+            (2, format!("{dir}/{base}.tga")),
+            (4, format!("{dir}/map.ini")),
+            (8, format!("{dir}/map.str")),
+            (16, format!("{dir}/solo.ini")),
+            (32, format!("{dir}/assetusage.txt")),
+            (64, format!("{dir}/readme.txt")),
+            (1, path.clone()),
+        ]
+    }
+    /// `GameInfo::setMap`: the map, and each of its other files found.
+    fn find_contents(&mut self, vfs: &VirtualFileSystem) {
+        self.contents = (self.files().iter())
+            .filter(|(bit, file)| *bit == 1 || vfs.source(file).is_ok())
+            .fold(0, |mask, (bit, _)| mask | bit);
     }
 }
 /// MapCache.ini in key order (`std::map`), its names unescaped (`_XX` hex bytes) and
@@ -172,6 +198,7 @@ pub fn parse_map_cache(text: &str, bar: &ControlBar) -> Vec<MapInfo> {
                     starts: vec![],
                     techs: vec![],
                     supplies: vec![],
+                    contents: 0,
                 },
                 String::new(),
                 BTreeMap::new(),
@@ -235,11 +262,7 @@ pub const USER_MAPS: &str = "user\\maps\\";
 /// while consecutive, at least one), its TECH_BUILDING and
 /// SUPPLY_SOURCE_ON_PREVIEW objects, the playable extent and the WorldInfo `mapName`
 /// looked up in the game's strings and its map.str (else the file name with `.map`), with ` (N)` for two or more players.
-pub fn user_maps(
-    vfs: &VirtualFileSystem,
-    store: &rsage_scenario::templates::Store,
-    bar: &ControlBar,
-) -> Vec<MapInfo> {
+pub fn user_maps(vfs: &VirtualFileSystem, kinds: &MapKinds, bar: &ControlBar) -> Vec<MapInfo> {
     let mut maps = vec![];
     for file in vfs.list("user/maps/").unwrap_or_default() {
         let parts: Vec<&str> = file.path.split('/').collect();
@@ -262,9 +285,9 @@ pub fn user_maps(
             if o.properties.int("waypointID").is_some() {
                 let name = o.properties.ascii("waypointName").unwrap_or_default();
                 waypoints.insert(name.to_owned(), at);
-            } else if store.is_kind_of(&o.name, "TECH_BUILDING") {
+            } else if kinds.tech.contains(&o.name) {
                 techs.push(at);
-            } else if store.is_kind_of(&o.name, "SUPPLY_SOURCE_ON_PREVIEW") {
+            } else if kinds.supply.contains(&o.name) {
                 supplies.push(at);
             }
         }
@@ -302,9 +325,21 @@ pub fn user_maps(
             starts,
             techs,
             supplies,
+            contents: 0,
         });
     }
+    for m in &mut maps {
+        m.find_contents(vfs);
+    }
     maps
+}
+
+/// The templates MapCache::loadMap records on a map's preview: KINDOF_TECH_BUILDING
+/// and KINDOF_SUPPLY_SOURCE_ON_PREVIEW.
+#[derive(Default)]
+pub struct MapKinds {
+    tech: std::collections::HashSet<String>,
+    supply: std::collections::HashSet<String>,
 }
 
 /// `SlotState`.
@@ -835,6 +870,13 @@ pub struct Shell {
     /// TextEntryPlayerName has the keyboard focus.
     typing: bool,
     pub maps: Vec<MapInfo>,
+    /// DoAnyMapTransfers before a LAN game loads, and its network once done (the
+    /// game takes it).
+    transfer: Option<transfer::Transfer>,
+    pub transferred: Option<crate::playback::Network>,
+    map_kinds: MapKinds,
+    /// The user map folder (`MapCache::getUserMapDir`), when the VFS has one.
+    user_dir: Option<PathBuf>,
     pub factions: Vec<Faction>,
     pub colors: Vec<Color>,
     pub money_choices: Vec<u32>,
@@ -919,7 +961,14 @@ impl Shell {
         };
         let handler = Handler::parse(&text("data/ini/windowtransitions.ini"));
         let mut maps = parse_map_cache(&text("maps/mapcache.ini"), &bar);
-        maps.extend(user_maps(vfs, &store, &bar));
+        let map_kinds = MapKinds {
+            tech: store.names_of_kind("TECH_BUILDING"),
+            supply: store.names_of_kind("SUPPLY_SOURCE_ON_PREVIEW"),
+        };
+        for m in &mut maps {
+            m.find_contents(vfs);
+        }
+        maps.extend(user_maps(vfs, &map_kinds, &bar));
         maps.sort_by(|a, b| a.key.cmp(&b.key));
         let mut extra: Vec<&str> = vec![
             "MutiPlayer_ScoreScreen",
@@ -1023,6 +1072,10 @@ impl Shell {
             dropped: None,
             typing: false,
             maps,
+            transfer: None,
+            transferred: None,
+            map_kinds,
+            user_dir: vfs.user_maps().map(PathBuf::from),
             factions,
             colors,
             money_choices,
@@ -1954,16 +2007,18 @@ impl Shell {
             self.map_info()
         }
     }
-    /// SkirmishMapSelectMenu's list: the system multiplayer maps, or with
-    /// RadioButtonUserMaps the user's single player maps followed by its multiplayer ones.
-    /// The lobbies off the skirmish menu list only system maps.
+    /// The map select's list: the system multiplayer maps, or with RadioButtonUserMaps
+    /// the user's maps: in SkirmishMapSelectMenu its single player maps followed by its
+    /// multiplayer ones, in LanMapSelectMenu only the multiplayer ones.
     fn map_rows(&self) -> Vec<&MapInfo> {
-        if self.user_maps && self.lan.is_none() {
+        if !self.user_maps {
+            self.map_group("maps\\", true)
+        } else if self.lan.is_some() {
+            self.map_group(USER_MAPS, true)
+        } else {
             let mut rows = self.map_group(USER_MAPS, false);
             rows.extend(self.map_group(USER_MAPS, true));
             rows
-        } else {
-            self.map_group("maps\\", true)
         }
     }
     /// populateMapListboxNoReset: the maps under `dir` with that multiplayer flag,
@@ -2007,14 +2062,33 @@ impl Shell {
             None
         }
     }
+    /// `MapCache::updateCache`: the user map folder read again (a map added since,
+    /// or received in a map transfer, joins the cache), and TheLAN's map list.
+    pub(super) fn update_cache(&mut self) {
+        let Some(dir) = &self.user_dir else {
+            return;
+        };
+        let mut vfs = VirtualFileSystem::empty();
+        vfs.set_user_maps(dir.clone());
+        let user = user_maps(&vfs, &self.map_kinds, &self.bar);
+        self.maps.retain(|m| m.official);
+        self.maps.extend(user);
+        self.maps.sort_by(|a, b| a.key.cmp(&b.key));
+        self.lan_maps();
+    }
     /// SkirmishMapSelectMenuInit: hides the lobby's map controls, selects the current
     /// map's row.
     fn open_select(&mut self) {
+        self.update_cache();
         self.select = true;
         self.dropped = None;
         self.typing = false;
-        // The current map's folder picks the radio button (`m_isOfficial`).
-        self.user_maps = self.maps.iter().any(|m| m.key == self.map && !m.official);
+        // The current map's folder picks the radio button (`m_isOfficial`), else
+        // LANPreferences' UseSystemMapDir.
+        self.user_maps = match self.map_info() {
+            Some(m) => !m.official,
+            None => self.lan.as_ref().is_some_and(|s| s.prefs.user_maps),
+        };
         self.select_list();
     }
     /// populateMapListbox's selection: the current map's row, else the first, scrolled
@@ -3788,7 +3862,7 @@ impl Shell {
             Screen::SaveLoad | Screen::Replays => self.menu_update(),
             Screen::Credits => self.credits_update(),
             Screen::Challenge => self.challenge_update(),
-            Screen::Loading => {}
+            Screen::Loading => self.transfer_update(),
             Screen::Score => {
                 // PopupReplayUpdate: "Replay Saved" closes the popup after a second.
                 if let Some(at) = self.replay_popup.as_ref().and_then(|p| p.saved_at)
@@ -4149,12 +4223,9 @@ impl Shell {
                     );
                     look.disabled = true;
                 }
-                if short == "RadioButtonUserMaps" && self.lan.is_some() {
-                    look.disabled = true;
-                }
                 look.checked = match short {
-                    "RadioButtonSystemMaps" => !self.user_maps || self.lan.is_some(),
-                    "RadioButtonUserMaps" => self.user_maps && self.lan.is_none(),
+                    "RadioButtonSystemMaps" => !self.user_maps,
+                    "RadioButtonUserMaps" => self.user_maps,
                     _ => false,
                 };
             }
@@ -4188,6 +4259,17 @@ impl Shell {
                     "ParentShellGameLoadScreen" => look.image = Some("TitleScreen".into()),
                     "ProgressLoad" => return None,
                     _ => {}
+                }
+            }
+            transfer::MAP_TRANSFER => {
+                let load = self.load_screen.as_ref()?;
+                look.colors = load.colors.get(&w.name).copied();
+                if let Some(row) = short
+                    .strip_prefix("ProgressLoad")
+                    .and_then(|d| d.parse::<usize>().ok())
+                {
+                    let progress = self.transfer.as_ref().map_or(0, |t| t.progress[row].0);
+                    look.value = progress as f32 / 100.0;
                 }
             }
             MP_LOAD | SP_LOAD | CHALLENGE_LOAD | SHELL_LOAD => {
@@ -5206,9 +5288,15 @@ impl Shell {
                 self.sound("GUIClick");
                 self.close_select(false);
             }
-            "RadioButtonSystemMaps" | "RadioButtonUserMaps" if self.lan.is_none() => {
+            "RadioButtonSystemMaps" | "RadioButtonUserMaps" => {
+                self.update_cache();
                 self.user_maps = short == "RadioButtonUserMaps";
                 self.select_list();
+                // LanMapSelectMenu writes the choice (UseSystemMapDir).
+                if let Some(s) = &mut self.lan {
+                    s.prefs.user_maps = self.user_maps;
+                    write_json(&self.dir, lan::LAN_PREFS, &s.prefs);
+                }
             }
             "ListboxMap" => {
                 let Some(g) = self.map_geometry() else {

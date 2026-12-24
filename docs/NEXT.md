@@ -1,27 +1,28 @@
-# Next: user maps in LAN games, with map transfer
+# Next: complete LAN beacons
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). The skirmish lobby lists user
-maps ([VIEWER](VIEWER.md#game-shell)); the LAN lobby still lists only system maps and
-a guest without the host's map cannot join the game
-([NETWORK](NETWORK.md): "map transfer" not ported).
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). LAN beacons place, pulse and
+smoke ([NETWORK](NETWORK.md#frames-and-commands): "Beacons"), but their caption, control
+bar context, keys, radar pulse and EVA message are not ported
+([NETWORK](NETWORK.md#boundaries), [VIEWER](VIEWER.md#audio)).
 
 ## Outcome
 
-- LanMapSelectMenu's RadioButtonSystemMaps / RadioButtonUserMaps switch the list as
-  `LanMapSelectMenuInit` and its input handler do, and the host's game carries the
-  user map.
-- A guest without the map is marked as such in the lobby (`GameSlot::setMapAvailability`)
-  and, when the game starts, the host sends it the map folder's files as
-  `FileTransfer.cpp`'s `doFileTransfer` does over the ConnectionManager (file,
-  announce, progress and the transfer screen), after which both peers load the map.
+- A selected own beacon shows its control bar context (`ControlBar::populateBeacon`:
+  EditBeaconText and ButtonDeleteBeacon); typed text goes out as MSG_SET_BEACON_TEXT
+  and every ally sees the caption over the beacon (`Drawable::drawCaption`), Delete
+  sends MSG_REMOVE_BEACON.
+- The PLACE_BEACON and REMOVE_BEACON keys (CommandMap.ini) act as the original's.
+- The radar draws each beacon's pulse (`Radar::tryEvent`/`W3DRadar` beacon marker),
+  EVA says BeaconDetected's message as its EVA event, and the failsafe smoke takes its
+  owner's tint.
 
 ## First reads
 
-- `LanMapSelectMenu.cpp`, `LanGameOptionsMenu.cpp` (map availability), `FileTransfer.cpp`,
-  `ConnectionManager.cpp` (`sendFile`, `processFile*`) and LoadScreen's transfer screen.
-- [NETWORK](NETWORK.md) and the shell's LAN code (`shell_lan.rs`).
+- `ControlBarBeacon.cpp`, `GameLogicDispatch.cpp` (MSG_*_BEACON), `Drawable.cpp`
+  (`drawCaption`), `BeaconClientUpdate.cpp`, `W3DRadar.cpp`, `Eva.cpp`.
+- [NETWORK](NETWORK.md) "Beacons" and the viewer's `beacon.rs`.
 
 ## Acceptance
 
-Exact-name tests: the LAN list switching to a user map, and a headless two-peer game
-where the guest lacks the host's user map, receives it and both load the same map.
+Exact-name tests: a placed beacon's text reaching an ally's caption, delete and the
+keys, and the radar pulse and EVA event on a stock LAN pair.

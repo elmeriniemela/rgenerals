@@ -38,7 +38,7 @@ impl Session {
         Ok(&self.mounts[install])
     }
     /// `mount` with the player's map directory (`MapCache::getUserMapDir`) added under
-    /// `user/maps/`, read once when the installation first mounts.
+    /// `user/maps/` (read on each lookup).
     pub fn mount_with_user_maps(
         &mut self,
         install: &Installation,
@@ -46,7 +46,7 @@ impl Session {
     ) -> Result<&VirtualFileSystem> {
         if !self.mounts.contains_key(install) {
             let mut vfs = VirtualFileSystem::mount(install)?;
-            vfs.add_user_maps(maps)?;
+            vfs.set_user_maps(maps.to_owned());
             self.mounts.insert(install.clone(), vfs);
         }
         Ok(&self.mounts[install])

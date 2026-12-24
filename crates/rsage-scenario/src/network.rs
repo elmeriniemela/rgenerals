@@ -94,6 +94,19 @@ pub enum Command {
     /// A frame command or count of `slot`'s relayed by the sender
     /// (`sendSingleFrameToPlayer`).
     Relay { slot: usize, command: Box<Command> },
+    /// NETCOMMANDTYPE_FILEANNOUNCE: `file` (a virtual path) goes to the slots in `mask`
+    /// as command `id`.
+    FileAnnounce { id: u16, file: String, mask: u32 },
+    /// One NETCOMMANDTYPE_WRAPPER chunk of NETCOMMANDTYPE_FILE `id`: chunk `chunk` of
+    /// `chunks`, its bytes in hex.
+    FileChunk {
+        id: u16,
+        chunk: u32,
+        chunks: u32,
+        data: String,
+    },
+    /// NETCOMMANDTYPE_FILEPROGRESS: the sender has `progress` percent of file `id`.
+    FileProgress { id: u16, progress: i32 },
 }
 impl Command {
     /// NetCommandList's order within a sender's frame: NetCommandType, then ID.
@@ -128,6 +141,35 @@ pub enum Notice {
     DisconnectChat { from: usize, text: String },
     /// `disconnectPlayer`: Network:PlayerLeftGame.
     Left { slot: usize },
+    /// `processFile`: a transferred file arrived whole; the client writes it.
+    File { file: String, data: Vec<u8> },
+}
+
+/// The wrapped chunk size of a file command (rsage's own, D32).
+pub const FILE_CHUNK: usize = 4096;
+/// A datagram carries unacknowledged commands up to about this many encoded bytes.
+const PACKET_BUDGET: usize = 24 * 1024;
+
+/// ConnectionManager's file transfer tables (`s_fileCommandMap`,
+/// `s_fileRecipientMaskMap`, `s_fileProgressMap`) and NetCommandWrapperList's
+/// partial files.
+#[derive(Debug, Clone, Default)]
+struct Files {
+    paths: BTreeMap<u16, String>,
+    /// Each slot's percent of each file.
+    progress: Vec<BTreeMap<u16, i32>>,
+    /// The chunks of each file being received.
+    partial: BTreeMap<u16, (u32, BTreeMap<u32, Vec<u8>>)>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 /// DisconnectManager's state; slots are absolute, not the menu's translated rows.
@@ -239,6 +281,7 @@ pub struct Peer {
     disconnect: Disconnect,
     /// The host clock (ms) of the last update.
     now: u64,
+    files: Files,
 }
 
 impl Peer {
@@ -283,6 +326,10 @@ impl Peer {
                 ..Disconnect::default()
             },
             now: 0,
+            files: Files {
+                progress: vec![BTreeMap::new(); slots],
+                ..Files::default()
+            },
         }
     }
     pub fn local(&self) -> usize {
@@ -508,6 +555,16 @@ impl Peer {
                 }
             }
             Command::DisconnectFrame { frame } => self.process_disconnect_frame(from, frame),
+            Command::FileAnnounce { id, file, mask } => self.process_file_announce(id, file, mask),
+            Command::FileChunk {
+                id,
+                chunk,
+                chunks,
+                data,
+            } => self.process_file_chunk(id, chunk, chunks, &data),
+            Command::FileProgress { id, progress } => {
+                self.process_file_progress(from, id, progress)
+            }
             Command::DisconnectScreenOff { frame } => self.process_screen_off(from, frame),
             Command::Relay { slot, command } => {
                 // Only frame commands and counts of frames still to run.
@@ -538,10 +595,23 @@ impl Peer {
                 continue;
             }
             link.ack_sent = Some(link.received);
+            // A large file's chunks go a datagram's worth at a time.
+            let mut budget = 0;
+            let commands = (link.unacked.iter())
+                .take_while(|(_, c)| {
+                    let fits = budget < PACKET_BUDGET;
+                    budget += match c {
+                        Command::FileChunk { data, .. } => data.len() + 64,
+                        _ => 256,
+                    };
+                    fits
+                })
+                .cloned()
+                .collect();
             let packet = Packet {
                 from: self.local,
                 ack: link.received,
-                commands: link.unacked.iter().cloned().collect(),
+                commands,
             };
             out.push((slot, packet));
         }
@@ -687,6 +757,95 @@ impl Peer {
         self.send_command(command, !(1 << self.local));
         let from = self.local;
         self.notices.push(Notice::DisconnectChat { from, text });
+    }
+    /// `ConnectionManager::sendFileAnnounce`: `file` will go to the slots in `mask`;
+    /// the announce goes to every other slot. Returns the file's command ID.
+    pub fn send_file_announce(&mut self, file: &str, mask: u32) -> u16 {
+        let id = self.generate_id();
+        self.process_file_announce(id, file.to_owned(), mask);
+        let command = Command::FileAnnounce {
+            id,
+            file: file.to_owned(),
+            mask,
+        };
+        self.send_command(command, !(1 << self.local));
+        id
+    }
+    /// `ConnectionManager::sendFile`: the file's bytes to the slots in `mask`, wrapped
+    /// in chunks (NetCommandWrapperList).
+    pub fn send_file(&mut self, data: &[u8], mask: u32, id: u16) {
+        let chunks = data.len().div_ceil(FILE_CHUNK).max(1) as u32;
+        for chunk in 0..chunks {
+            let at = chunk as usize * FILE_CHUNK;
+            let bytes = &data[at.min(data.len())..(at + FILE_CHUNK).min(data.len())];
+            let command = Command::FileChunk {
+                id,
+                chunk,
+                chunks,
+                data: hex(bytes),
+            };
+            self.send_command(command, mask & !(1 << self.local));
+        }
+    }
+    /// `getFileTransferProgress`: `slot`'s percent of `file` (0 before its announce).
+    pub fn file_transfer_progress(&self, slot: usize, file: &str) -> i32 {
+        (self.files.paths.iter())
+            .find(|(_, f)| f.as_str() == file)
+            .and_then(|(id, _)| self.files.progress.get(slot)?.get(id).copied())
+            .unwrap_or(0)
+    }
+    /// `processFileAnnounce`: the slots outside the mask need nothing, so are done.
+    fn process_file_announce(&mut self, id: u16, file: String, mask: u32) {
+        self.files.paths.insert(id, file);
+        for (slot, progress) in self.files.progress.iter_mut().enumerate() {
+            progress.insert(id, if mask & (1 << slot) != 0 { 0 } else { 100 });
+        }
+    }
+    /// `processWrapper` and, once whole, `processFile`: the local progress goes to
+    /// every other slot whenever it rises (99 at most until the file is whole).
+    fn process_file_chunk(&mut self, id: u16, chunk: u32, chunks: u32, data: &str) {
+        let Some(bytes) = unhex(data) else {
+            return;
+        };
+        if chunks == 0 || chunk >= chunks {
+            return;
+        }
+        let local = self.local;
+        let old = self.files.progress[local].get(&id).copied().unwrap_or(0);
+        let entry = self
+            .files
+            .partial
+            .entry(id)
+            .or_insert((chunks, BTreeMap::new()));
+        if entry.0 != chunks {
+            return;
+        }
+        entry.1.insert(chunk, bytes);
+        let present = entry.1.len() as u32;
+        let new = if present == chunks {
+            100
+        } else {
+            (present as f32 / chunks as f32 * 100.0).min(99.0) as i32
+        };
+        if new == 100 {
+            let (_, parts) = self.files.partial.remove(&id).unwrap_or_default();
+            let data = parts.into_values().flatten().collect();
+            if let Some(file) = self.files.paths.get(&id).cloned() {
+                self.notices.push(Notice::File { file, data });
+            }
+        }
+        if new > old {
+            self.process_file_progress(local, id, new);
+            let command = Command::FileProgress { id, progress: new };
+            self.send_command(command, !(1 << local));
+        }
+    }
+    /// `processFileProgress`: progress never goes back.
+    fn process_file_progress(&mut self, slot: usize, id: u16, progress: i32) {
+        if let Some(p) = self.files.progress.get_mut(slot) {
+            let old = p.get(&id).copied().unwrap_or(0);
+            p.insert(id, old.max(progress));
+        }
     }
     /// The chats, disconnect chats and departures since the last call.
     pub fn take_notices(&mut self) -> Vec<Notice> {
@@ -1061,6 +1220,46 @@ mod tests {
     }
     fn stop() -> Message {
         Message::DoStop
+    }
+
+    /// Source-derived (sendFileAnnounce, sendFile, processWrapper, processFile,
+    /// processFileProgress, getFileTransferProgress): the host announces a map file
+    /// to the one guest without it; the file crosses in datagram-sized pieces, the
+    /// guest gets it whole and every peer sees both guests at 100 percent.
+    #[test]
+    fn a_file_transfers_to_the_guest_without_it() {
+        let players = vec![Some(1), Some(2), Some(3)];
+        let mut peers: Vec<Peer> = (0..3)
+            .map(|s| Peer::new(s, players.clone(), 1, 30))
+            .collect();
+        let data: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let file = "user/maps/mine/mine.map";
+        let id = peers[0].send_file_announce(file, 0b010);
+        deliver(&mut peers);
+        assert_eq!(peers[1].file_transfer_progress(1, file), 0);
+        assert_eq!(peers[1].file_transfer_progress(2, file), 100);
+        assert!(peers[0].settled());
+        peers[0].send_file(&data, 0b010, id);
+        let first = peers[0].outgoing();
+        let sizes: Vec<usize> = first.iter().map(|(_, p)| p.encode().len()).collect();
+        assert!(first.len() == 1 && sizes[0] < 60_000, "{sizes:?}");
+        peers[1].receive(first.into_iter().next().unwrap().1);
+        let partial = peers[1].file_transfer_progress(1, file);
+        assert!((1..100).contains(&partial), "{partial}");
+        deliver(&mut peers);
+        let notices = peers[1].take_notices();
+        assert_eq!(
+            notices,
+            [Notice::File {
+                file: file.into(),
+                data
+            }]
+        );
+        for peer in &peers {
+            assert_eq!(peer.file_transfer_progress(1, file), 100);
+            assert_eq!(peer.file_transfer_progress(2, file), 100);
+        }
+        assert!(peers[2].take_notices().is_empty());
     }
 
     /// Source-derived (Network::init, getExecutionFrame): the run-ahead starts at 30,
