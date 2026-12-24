@@ -323,8 +323,8 @@ fn raptor_guard_reloads_and_returns() {
         "expect": [
             {"tick": 780, "object": 6, "see": "Parked with four full missile pips", "ammo_pips": [4, 4]},
             {"tick": 1300, "object": 6, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
-            {"tick": 1620, "object": 6, "see": "It flew home and reloaded", "ammo_pips": [4, 4]},
-            {"tick": 1800, "object": 6, "see": "It took off again to resume the guard", "state": "AI_GUARD"},
+            {"tick": 1740, "object": 6, "see": "It flew home and reloaded", "ammo_pips": [4, 4]},
+            {"tick": 1920, "object": 6, "see": "It took off again to resume the guard", "state": "AI_GUARD"},
             {"tick": 2000, "object": 6, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],
     }));
@@ -794,11 +794,11 @@ fn raptor_countermeasures() {
             {"tick": 2280, "object": 5, "see": "without damaging the jet", "health": 137.5},
             {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
-            {"tick": 3330, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "damaged": true},
-            {"tick": 3600, "object": 5, "see": "to full health", "health": 160},
-            {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
+            {"tick": 3620, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "damaged": true},
+            {"tick": 3900, "object": 5, "see": "to full health", "health": 160},
+            {"tick": 3990, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
 
-            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1187, 356]},
+            {"tick": 4270, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1096, 373]},
         ],
     }));
 }
@@ -830,8 +830,8 @@ fn raptor_rehomes_after_losing_its_airfield() {
             {"tick": 1118, "object": 1, "see": "The first airfield is destroyed", "removed": true},
             {"tick": 1150, "object": 6, "see": "while the Raptor attacks", "state": "AI_ATTACK_OBJECT"},
             {"tick": 1350, "object": 6, "see": "Empty, it heads for the other airfield", "state": "RETURNING_FOR_LANDING"},
-            {"tick": 1650, "object": 6, "see": "and reloads in a space there", "state": "RELOAD_AMMO", "near": [429, 1023], "within": 1},
-            {"tick": 1900, "object": 6, "see": "ready again", "state": "AI_IDLE", "near": [429, 1023], "within": 1},
+            {"tick": 1780, "object": 6, "see": "and reloads in a space there", "state": "RELOAD_AMMO", "near": [429, 1023], "within": 1},
+            {"tick": 2030, "object": 6, "see": "ready again", "state": "AI_IDLE", "near": [429, 1023], "within": 1},
         ],
     }));
 }
@@ -924,8 +924,8 @@ fn aurora_sortie_outruns_patriot() {
             {"tick": 1520, "object": 7, "see": "and misses", "health": 80.0},
             {"tick": 1550, "object": 7, "see": "Home on the sluggish set", "state": "RETURNING_FOR_LANDING"},
             {"tick": 1600, "object": 7, "see": "unhurt", "health": 80.0},
-            {"tick": 1700, "object": 7, "see": "Patriot missiles caught it slowing to land", "state": "LANDING", "damaged": true},
-            {"tick": 1900, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 1640, "object": 7, "see": "Patriot missiles caught it slowing to land", "state": "LANDING", "damaged": true},
+            {"tick": 1920, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
             {"tick": 2000, "object": 3, "see": "The bomb destroyed the plant", "removed": true},
         ],
     }));
@@ -952,7 +952,7 @@ fn stealth_fighter_sortie() {
             {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "altitude": 100.0},
             {"tick": 150, "object": 4, "see": "Both bombs are away", "shots": 2},
             {"tick": 250, "object": 4, "see": "It heads for the airfield", "state": "RETURNING_FOR_LANDING"},
-            {"tick": 540, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 600, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
             {"tick": 2100, "object": 3, "see": "The plant is damaged", "damaged": true},
             {"tick": 2100, "object": 4, "see": "Reloaded, the jet idles", "state": "AI_IDLE", "health": 120.0},
         ],
@@ -1378,13 +1378,13 @@ fn stopping_a_raptor_sends_it_home_and_lets_it_park() {
             [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
             [781, 1, {"type": "do_attack_object", "target": 3}],
             [900, 1, {"type": "do_stop"}],
-            [1225, 1, {"type": "do_stop"}],
+            [1205, 1, {"type": "do_stop"}],
         ],
         "expect": [
             {"tick": 900, "object": 4, "see": "Stopped while taking off", "state": "TAKING_OFF"},
             {"tick": 940, "object": 4, "see": "It still climbs away", "state": "TAKING_OFF", "min_altitude": 1},
-            {"tick": 1110, "object": 4, "see": "It lands without attacking", "near": [481, 451], "shots": 0},
-            {"tick": 1220, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
+            {"tick": 1090, "object": 4, "see": "It lands without attacking", "near": [481, 451], "shots": 0},
+            {"tick": 1200, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
             {"tick": 1270, "object": 4, "see": "Stopped mid-turn, it still faces out of its hangar", "state": "AI_IDLE", "near": [429, 523], "within": 2, "facing": 270},
         ],
     }));

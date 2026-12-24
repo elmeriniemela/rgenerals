@@ -138,13 +138,14 @@ HeliTakeoffOrLandingState steers explicitly (precise height) between the spot an
 ApproachHeight above it, within 3 units; landing ends on the taxiing set, then
 RELOAD_AMMO and parked healing; taking off releases the space unless it is kept.
 Evidence: `aircraft::damaged_comanche_lands_at_the_airfield_for_repair` and
-`raptor_ordered_onto_its_airfield_lands`. JetOrHeliReturnForLandingState flies a
-helipad aircraft to its spot without adjusting the destination
-(`setAdjustsDestination(false)`). Runway jets still adjust it, unlike the original.
-Known difference: without that adjustment a returning runway jet passes the approach
-point at full speed and finishes its landing path high (`raptor_countermeasures`);
-the original's landing deceleration is not ported. Fast diagonal returns come from
-the `getForwardSpeed2D` quirk ([LOCOMOTOR](LOCOMOTOR.md)).
+`raptor_ordered_onto_its_airfield_lands`. JetOrHeliReturnForLandingState flies to
+the runway approach or helipad spot without adjusting the destination
+(`setAdjustsDestination(false)`). As in the original, a runway jet brakes toward
+MinSpeed at only its Braking rate, so it often ends the landing path (judged in 2D)
+still high above the runway end and sinks slowly under the taxi state's
+ultra-accurate friction before taxiing (`raptor_countermeasures`,
+`aurora_sortie_outruns_patriot`). Fast diagonal returns come from the
+`getForwardSpeed2D` quirk ([LOCOMOTOR](LOCOMOTOR.md)).
 
 ## Losing the airfield
 
