@@ -3388,11 +3388,17 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
 fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     let player = hud.player;
     let shown = crate::observer::shown_player(player);
-    let (Some(report), Some(local)) = (player.world.core().construction_report(), shown) else {
+    let Some(report) = player.world.core().construction_report() else {
         return;
     };
-    let (Some(p), Some(at), Some(w)) = (
-        report.players.get(&local),
+    // The observer bar looking at nobody keeps the last money text.
+    let money = match shown {
+        Some(id) => report.players.get(&id).map(|p| p.money),
+        None if crate::observer::bar_on(player) => player.observer.money,
+        None => None,
+    };
+    let (Some(money), Some(at), Some(w)) = (
+        money,
         placed(player, scheme, "MoneyDisplay"),
         window(player, &format!("{BAR}MoneyDisplay")),
     ) else {
@@ -3403,7 +3409,7 @@ fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
         .text
         .get("gui:controlbarmoneydisplay")
         .map_or("$ %d", String::as_str);
-    let text = printf(format, &[f64::from(p.money)]);
+    let text = printf(format, &[f64::from(money)]);
     draw_window(
         c,
         &hud.skin(),
@@ -3974,9 +3980,22 @@ fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
         text = format!("{text}\n{owner}");
     }
     let font = language_font(player, "TooltipFontName", true);
-    // UseTooltipAltBackColor with AdjustTooltipAltColor: half the owner's indicator
-    // color, at TooltipBackgroundColor's alpha.
-    let house = crate::presentation::house(player, owner);
+    // UseTooltipAltBackColor with AdjustTooltipAltColor: half the tooltip color, at
+    // TooltipBackgroundColor's alpha. A disguise shows its player's color and a
+    // garrisonable container its apparent controller's; anything else its indicator
+    // color (a script's custom color, else its owner's, at night the night color).
+    let disguised = core
+        .disguised_player(id)
+        .filter(|_| crate::presentation::sees_disguise(player, o));
+    let house = if let Some(p) = disguised {
+        crate::presentation::house(player, p)
+    } else if core.garrisonable(id) {
+        crate::presentation::house(player, owner)
+    } else if let Some(c) = o.custom_color {
+        [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0)
+    } else {
+        crate::presentation::model_house(player, o.actor.player, view.night())
+    };
     let back = if house == crate::ghost::NO_HOUSE {
         TIP_BACK
     } else {

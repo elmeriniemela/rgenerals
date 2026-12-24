@@ -1175,8 +1175,14 @@ mod installed_network {
         assert_eq!(hit(p, "ButtonPlayer1"), Some(Action::Panel));
         let canvas = crate::scene::draw(&crate::scene::Hud::idle(p));
         assert!(!canvas.vertices.is_empty());
+        let core = p.world.core();
+        p.observer.update(core);
+        let money = (core.construction_report().unwrap().players)[&rows[1].player].money;
         p.observer.cancel();
         assert_eq!(hit(p, "ButtonPlayer0"), Some(Action::ObserverPlayer(0)));
+        // InGameUI::update leaves MoneyDisplay's last text while nobody is looked at.
+        p.observer.update(p.world.core());
+        assert_eq!(p.observer.money, Some(money));
     }
 
     /// Local integration (MSG_PLACE_BEACON, populateBeacon, EditBeaconText's

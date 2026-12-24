@@ -937,10 +937,13 @@ The scripts' InGameUI calls ([SCRIPTS](SCRIPTS.md)) are source-derived:
 
 Synthetic evidence: `ingame::tests`, `scene::tests::popup_message_lays_out_around_its_text`.
 
-Boundaries: glyphs are unhinted rather than GDI's hinted ones; no window animation; the
-mouse tooltip's garrison-owner and night colors;
-and the observer bar's last money text while it looks at no player (the original keeps
-it) are not ported ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
+The mouse-over tooltip's color (`InGameUI` MSG_MOUSEOVER_DRAWABLE_HINT) is a disguise's
+player color, a garrisonable container's apparent controller's color, else the object's
+indicator color: a script's custom color, else its owner's, the night color on a night
+map. The observer bar looking at nobody keeps MoneyDisplay's last text.
+
+Boundaries: glyphs are unhinted rather than GDI's hinted ones and there is no window
+animation ([Game shell](#game-shell) for the menus, [Detail options](#detail-options)
 for the video panel's).
 `Drawable::drawIconUI` draws,
 in its order, the health bar, the construction percent of every visible site, the

@@ -17,6 +17,9 @@ pub struct Observer {
     /// A replay with UseCameraInReplays (on unless Options.ini says otherwise): the
     /// looked-at player's recorded camera and selection drive the view.
     pub follow: bool,
+    /// MoneyDisplay's last amount: `InGameUI::update` leaves the text alone while the
+    /// bar looks at no player.
+    pub money: Option<u32>,
 }
 impl Observer {
     /// ButtonPlayer: look at the row's player and fill its info window.
@@ -34,6 +37,11 @@ impl Observer {
             && core.tick().is_multiple_of(15)
         {
             self.counts = counts(core, id);
+        }
+        if let Some(id) = self.look
+            && let Some(p) = core.construction_report().and_then(|r| r.players.get(&id))
+        {
+            self.money = Some(p.money);
         }
     }
 }
