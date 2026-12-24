@@ -56,9 +56,9 @@ recovery. Synthetic evidence: `invalid_cliff_position_pushes_back_without_impedi
 Controllers are created after object creation in object-ID order. The three draws are
 literal, but original locomotor-set creation timing/order outside the current spawn path
 is still unported. Damaged limits, wandering and blocked branches have arithmetic
-coverage. Damage thresholds, bonuses/statuses, other locomotor appearances, nonzero minimum speeds/Z forces, extra friction,
-water/layers and collision callbacks remain open. Live routing and attack approach
-are covered by [MOVEMENT](MOVEMENT.md).
+coverage; the live appearances, pivots, Z behaviours and upgrades are described below,
+in [AIRCRAFT](AIRCRAFT.md) and in [UPGRADES](UPGRADES.md). Live routing and attack
+approach are covered by [MOVEMENT](MOVEMENT.md).
 The provider assumes legal terrain; it does not certify a route is passable.
 
 The constructor, controller/wrapper/turn/limit, forward-speed/scrub and physics
@@ -79,8 +79,7 @@ with the turn angle (`goalSpeed = (1 - |rel|/(PI/4)) * desired`, 0.6 x speed ins
 path cells while still turning), then brakes with its own `m_brakingFactor` (clamped to
 5). Stock `CrusaderLocomotor`: speed 30/25 damaged, acceleration/braking 1000,
 turn rate 180 degrees/second. Float literals such as `0.6f` stay single precision.
-Pivot offsets and
-tread-mark/animation presentation are unported.
+A nonzero `TurnPivotOffset` turns the hull around its pivot (`rotateObjAroundLocoPivot`).
 
 ## USA dozer wheels
 

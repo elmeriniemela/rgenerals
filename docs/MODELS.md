@@ -335,7 +335,6 @@ including on models without clips via a bind pose. Weapon FX bone positions stil
 read the default state's main turret. Each state's AltTurret, AltTurretPitch and their
 art angles (`m_turrets[1]`, only the scripted USA battleships) pose the same way with
 TURRET_ALT's angle and pitch (`battleship_alt_turret_poses_with_its_own_aim`).
-Scale changes remain unported.
 Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use

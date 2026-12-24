@@ -41,7 +41,8 @@ Three variants stand for modules without their own port:
   `SpecialPowerCreate`, the default and supply-center production exits, supply
   warehouse and center registration (the dock hub), `DeliverPayloadAIUpdate`,
   `ParachuteContain`, `SquishCollide` and
-  `SubdualDamageHelper` (ActiveBody heals subdual damage). The factory's `DELEGATED`
+  `SubdualDamageHelper` (ActiveBody heals subdual damage) and `ObjectDefectionHelper`
+  (`Object::defect` and `goInvulnerable` keep the object's defection timer). The factory's `DELEGATED`
   list is the only place that names them; it gives each a `Delegate` role, and the
   world reads the variant and role, never the name.
 - `ClientOnly`: the original effects are client FX, particles or drawable model

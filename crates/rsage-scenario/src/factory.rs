@@ -951,8 +951,11 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
                     tag: tag.into(),
                     name: name.into(),
                 },
-                // Subdual healing runs from the world's healing list (ActiveBody).
-                "SubdualDamageHelper" => ModuleData::Delegated {
+                // Subdual healing runs from the world's healing list (ActiveBody);
+                // the defection timer is the object's `defector_until`, which
+                // `Object::defect`, `goInvulnerable` and the world's defector update
+                // (its end-frame flash and ding) keep.
+                "SubdualDamageHelper" | "ObjectDefectionHelper" => ModuleData::Delegated {
                     tag: tag.into(),
                     name: name.into(),
                     role: rsage_sim::objects::Delegate::Data,

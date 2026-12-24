@@ -101,6 +101,7 @@ fn every_stock_template_constructs() {
     assert!(later.failures.is_empty() && later.objects <= later.templates && later.objects > 2000);
     assert_eq!(factory.modules["ActiveBody"][1], 0);
     assert_eq!(factory.modules["ObjectSMCHelper"], [factory.objects, 0]);
+    assert_eq!(factory.modules["ObjectDefectionHelper"][1], 0);
 }
 
 #[test]
