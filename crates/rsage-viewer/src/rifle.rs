@@ -24,7 +24,8 @@ pub fn motion_inputs(world: &rsage_scenario::World) -> Vec<(bool, f32)> {
                 .object(a.id)
                 .and_then(|o| o.ai())
                 .and_then(|ai| ai.motion())
-                .is_some_and(|m| m.snapshot().model_moving);
+                .is_some_and(|m| m.snapshot().model_moving)
+                && !core.dock_clears_moving(a.id);
             (moving, speeds.get(&a.id).copied().unwrap_or(0.0))
         })
         .collect()

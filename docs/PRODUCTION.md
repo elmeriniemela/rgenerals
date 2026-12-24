@@ -109,8 +109,10 @@ DOCKING on entry, DOCKING_ACTIVE instead of BEGINNING at the dock point, and onl
 DOCKING_ENDING on exit (kept until the next dock). `cancelDock` clears all four
 for the active docker. A gatherer or warehouse with boxes is CARRYING
 (`updateDrawableSupplyStatus`). These drive the Chinook's cargo-net draw module and
-the docks' animations (evidence `base::chinook_shows_its_cargo_net`). The Worker's
-MOVING clear during DOCKING_BEGINNING is not ported.
+the docks' animations (evidence `base::chinook_shows_its_cargo_net`). A supply source's
+`DockUpdate::update` clears the drawable's MOVING on its active docker when that is a
+Worker (DOZER and HARVESTER) at DOCKING_BEGINNING, so the Worker walks up to the pile
+in its docking animation (`base::worker_entering_a_supply_pile_drops_its_walk`).
 
 A supply warehouse's `SupplyWarehouseCripplingBehavior` cripples its dock when the
 body enters BODY_REALLYDAMAGED (UnitReallyDamagedThreshold, 35% in stock GameData,

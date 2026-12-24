@@ -1352,3 +1352,47 @@ fn team_attack_moves_to_the_nearest_enemy_value() {
         ],
     }));
 }
+
+/// DockUpdate::update of a supply source: while a Worker (DOZER and HARVESTER) it
+/// lets in is at DOCKING_BEGINNING, walking up to the pile, its drawable's MOVING is
+/// cleared, so it plays its docking animation instead of walking.
+#[test]
+fn worker_entering_a_supply_pile_drops_its_walk() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let aim = json!({"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false});
+    let unit = |id: u32, player: u32, unit: &str, [x, y, z]: [f32; 3]| json!({"id": id, "player": player, "unit": unit, "position": [x, y, z], "aim_inputs": aim, "module_tags": null});
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 900,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [
+            unit(1, 1, "GLASupplyStash", [1000.0, 1000.0, 0.0]),
+            unit(2, 1000, "SupplyPileSmall", [1051.0, 1350.0, 0.0]),
+            unit(3, 1, "GLAInfantryWorker", [1051.0, 1200.0, 0.0]),
+        ],
+        "messages": [
+            {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [3]}},
+            {"tick": 2, "player": 1, "message": {"type": "dock", "target": 2}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let (mut cleared, mut walked) = (0, 0);
+    while world.tick() < 900 {
+        world.step(|_| {});
+        let core = world.core();
+        let moving = (core
+            .object(3)
+            .and_then(|o| o.ai())
+            .and_then(|ai| ai.motion()))
+        .is_some_and(|m| m.snapshot().model_moving);
+        if core.dock_clears_moving(3) {
+            assert!(core.model_flags(3).contains(&"DOCKING_BEGINNING"));
+            cleared += usize::from(moving);
+        } else {
+            walked += usize::from(moving);
+        }
+    }
+    assert!(cleared > 0 && walked > 0, "{cleared} {walked}");
+}

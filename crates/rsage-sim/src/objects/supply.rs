@@ -156,6 +156,25 @@ impl World {
         (dock.spec.kind == crate::supply::DockKind::Warehouse)
             .then(|| dock.boxes.max(0) as u64 * u64::from(hub.box_value))
     }
+    /// `DockUpdate::update` of a supply source: its active docker, when a Worker
+    /// (DOZER and HARVESTER) at DOCKING_BEGINNING, has its drawable's MOVING cleared.
+    pub fn dock_clears_moving(&self, id: u32) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let t = &self.templates[o.template];
+        if !t.is_kind_of("DOZER") || !t.is_kind_of("HARVESTER") {
+            return false;
+        }
+        let hub = self.hub.borrow();
+        hub.stages.get(&id) == Some(&crate::supply::DockStage::Beginning)
+            && hub.docks.iter().any(|(&dock, d)| {
+                d.is_clear_to_enter(id)
+                    && self
+                        .object(dock)
+                        .is_some_and(|w| self.templates[w.template].is_kind_of("SUPPLY_SOURCE"))
+            })
+    }
     /// The logic-set model conditions without a dedicated client input: DockUpdate's
     /// DOCKING_* stages, updateDrawableSupplyStatus's CARRYING, AIAttackState's
     /// ATTACKING, AIInternalMoveToState's CLIMBING and the flung corpse's EXPLODED_*.
