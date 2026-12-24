@@ -2363,6 +2363,8 @@ impl View {
                 || player.stealth.shadowless(o.actor.id)
                 || player.beacons.hidden.contains(&o.actor.id)
                 || core.toppling(o.actor.id)
+                || core.sinking_infantry_death(o.actor.id)
+                || core.shadows_disabled(o.actor.id)
             {
                 continue;
             }
@@ -2518,6 +2520,8 @@ impl View {
                 || player.stealth.shadowless(o.actor.id)
                 || player.beacons.hidden.contains(&o.actor.id)
                 || core.toppling(o.actor.id)
+                || core.sinking_infantry_death(o.actor.id)
+                || core.shadows_disabled(o.actor.id)
             {
                 continue;
             }

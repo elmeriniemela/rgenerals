@@ -683,7 +683,10 @@ height samples under the rotated box (along the owner's x axis, v at -90°, at m
 samples a side) 0.1 above the ground, projects UVs from the owner and splits cells on
 the terrain's load-time `getFlipState` diagonals ([TERRAIN](TERRAIN.md#scorch-marks)). `flushDecals` multiplies the frame by the texture
 (`_PresetMultiplicativeShader`). Hidden and fogged owners cast none
-(`enableShadowInvisible`). DoShadow trees (`drawTrees`) add `shadow.tga` decals sized by
+(`enableShadowInvisible`). `setShadowsEnabled(false)` also removes decal and volume
+shadows from a toppling object (ToppleUpdate), from infantry whose slow death sinks
+(`SlowDeathBehavior::beginSlowDeath`) and from shrubbery a neutron scorch blast reached;
+W3DTreeDraw trees ignore the last one. DoShadow trees (`drawTrees`) add `shadow.tga` decals sized by
 their model box's X plus Y extents, except while falling or down. Decals draw after the
 terrain passes and before trees and objects.
 

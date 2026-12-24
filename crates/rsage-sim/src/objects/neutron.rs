@@ -615,8 +615,14 @@ impl World {
             (w.done, w.scorch_done) = (done, scorch_done);
         }
     }
-    /// `doScorchBlast`: everything within the outer radius (2D) looks burned. Its
-    /// ignition is commented out in the original.
+    /// The drawable's shadows were switched off (`setShadowsEnabled(FALSE)`): a
+    /// neutron scorch blast's shrubbery. Topples and sinking infantry deaths are
+    /// [`World::toppling`] and [`World::sinking_infantry_death`].
+    pub fn shadows_disabled(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.shadows_disabled)
+    }
+    /// `doScorchBlast`: everything within the outer radius (2D) looks burned and
+    /// shrubbery loses its shadows. Its ignition is commented out in the original.
     fn neutron_scorch_blast(&mut self, position: [f32; 3], outer: f32) {
         let Some(partition) = self.partition.as_ref().filter(|_| outer != 0.0) else {
             return;
@@ -628,7 +634,12 @@ impl World {
         });
         for (other, _) in others {
             if let Some(j) = self.index(other) {
-                self.objects[j].as_mut().unwrap().conditions.burned = true;
+                let shrubbery = self.templates[self.objects[j].as_ref().unwrap().template]
+                    .is_kind_of("SHRUBBERY");
+                let o = self.objects[j].as_mut().unwrap();
+                o.conditions.burned = true;
+                // Trees lose their shadows (W3DTreeDraw ignores it).
+                o.shadows_disabled |= shrubbery;
             }
         }
     }

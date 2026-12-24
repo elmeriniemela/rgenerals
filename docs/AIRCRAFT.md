@@ -557,7 +557,7 @@ weapon's ProjectileExhaust as the warhead arms. The owner sees the DeliveryDecal
 target from the firing until the missile detonates or dies
 (`particles::tests::stock_neutron_missile_launches_with_its_fx_exhaust_and_decal`).
 Not ported: the launch bone's animated pose (the pristine bone of the first door
-state declaring it is used) and scorch waves (BURNED model condition, tree shadows).
+state declaring it is used).
 It never collides in flight: the stock NeutronMissile has no PhysicsBehavior, whose
 onCollide is the only caller of `projectileHandleCollision`. While it rises over SpecialSpeedTime the drawn
 missile shakes along its own Y and Z axes by SpecialJitterDistance, less as it

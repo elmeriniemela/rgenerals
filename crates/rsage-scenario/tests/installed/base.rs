@@ -1015,7 +1015,8 @@ fn nuke_silo_door_opens_before_its_missile_is_ready() {
 /// The Nuke Silo's neutron missile: NeutronMissileUpdate climbs off the pad, turns
 /// for the point 500 above the target and drops straight down; HeightDieUpdate
 /// kills it 100 above the ground, and NeutronMissileSlowDeathBehavior's waves
-/// flatten the base around the target.
+/// flatten the base around the target. Its scorch blasts switch off the shadows of
+/// the trees they reach (`doScorchBlast`).
 #[test]
 fn nuke_silo_missile_destroys_the_target_base() {
     play(json!({
@@ -1027,6 +1028,7 @@ fn nuke_silo_missile_destroys_the_target_base() {
             [4, 2, "AmericaInfantryRanger", [1650.0, 1600.0, 40.0]],
             [5, 2, "AmericaTankCrusader", [1750.0, 1600.0, 40.0]],
             [6, 2, "AmericaInfantryRanger", [1850.0, 1600.0, 40.0]],
+            [7, 1000, "GenericTree", [1600.0, 1700.0, 40.0]],
         ],
         "messages": [
             [10850, 1, {"type": "do_special_power_at_location", "power": "SuperweaponNeutronMissile", "position": [1600.0, 1600.0, 40.0], "angle": 0.0, "source": 1}],
@@ -1039,6 +1041,8 @@ fn nuke_silo_missile_destroys_the_target_base() {
             {"tick": 11500, "object": 5, "see": "and the Crusader 150 out", "removed": true},
             {"tick": 11500, "object": 2, "see": "and flattened the Power Plant", "removed": true},
             {"tick": 11500, "object": 6, "see": "The Ranger 250 out is past the waves", "dead": false},
+            {"tick": 10990, "object": 7, "see": "The tree still casts its shadow", "shadowless": false},
+            {"tick": 11500, "object": 7, "see": "The scorch blasts took the tree's shadow", "shadowless": true},
         ],
     }));
 }

@@ -149,6 +149,9 @@ pub struct Expectation {
     /// OBJECT_STATUS_AFLAME (FlammableUpdate burning).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aflame: Option<bool>,
+    /// The drawable's shadows were switched off (a neutron scorch blast's shrubbery).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowless: Option<bool>,
     /// Supply boxes the object carries (a supply truck).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boxes: Option<i32>,
@@ -302,6 +305,8 @@ impl Checker {
                     && e.emp
                         .is_none_or(|h| world.core().emp_disabled(e.object) == h)
                     && e.aflame.is_none_or(|a| world.core().aflame(e.object) == a)
+                    && e.shadowless
+                        .is_none_or(|s| world.core().shadows_disabled(e.object) == s)
                     && e.boxes
                         .is_none_or(|b| world.core().truck_boxes(e.object) == Some(b))
                     && e.stored
@@ -477,6 +482,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.subdued.is_some()
                 || e.emp.is_some()
                 || e.aflame.is_some()
+                || e.shadowless.is_some()
                 || e.boxes.is_some()
                 || e.stored.is_some()
                 || e.queued.is_some()
@@ -688,6 +694,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if world.core().aflame(id) {
         observed.push_str(" aflame");
+    }
+    if world.core().shadows_disabled(id) {
+        observed.push_str(" shadowless");
     }
     if let Some(p) = player {
         observed.push_str(&format!(

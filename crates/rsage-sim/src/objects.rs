@@ -2033,6 +2033,9 @@ pub struct Object {
     firestorm: Option<firestorm::Firestorm>,
     /// OBJECT_STATUS_IS_CARBOMB.
     car_bomb: bool,
+    /// `Drawable::setShadowsEnabled(FALSE)` from a neutron scorch blast on shrubbery.
+    #[serde(default)]
+    shadows_disabled: bool,
     /// OBJECT_STATUS_HIJACKED.
     hijacked: bool,
     /// HijackerUpdate's vehicle while riding in it.
@@ -4559,6 +4562,7 @@ impl World {
             neutron_waves: None,
             firestorm: None,
             car_bomb: false,
+            shadows_disabled: false,
             hijacked: false,
             hijack: None,
             mob: None,
