@@ -38,6 +38,13 @@ impl World {
         for &player in revealed {
             shroud.reveal_map(player);
         }
+        // startNewGame: revealMapForPlayerPermanently for the replay observer and
+        // every observer slot.
+        for p in self.players.iter().flat_map(|r| &r.players) {
+            if p.is_observer() {
+                shroud.reveal_map_permanently(p.id);
+            }
+        }
         self.shroud = Some(shroud);
         self.retained.shroud_ranges = ranges.into();
         // The objects registered before the first frame look from their cells.

@@ -302,6 +302,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             }
             let (building, units, money) = store.player_template(&slot.template)?;
             start_money.push((slot.player, if money == 0 { lobby } else { money }));
+            // An observer has no StartingBuilding and places nothing.
+            if slot.template == lobby::OBSERVER {
+                continue;
+            }
             let map = &source.terrain.as_ref().unwrap().map;
             let waypoints = map_objects::waypoints(vfs, map)?;
             let at = |name: String| waypoints.get(&name).map(|p| [p[0], p[1]]);

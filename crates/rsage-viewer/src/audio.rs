@@ -599,6 +599,9 @@ pub struct Audio<'a> {
     /// The listener's facing on the ground (`m_listenerOrientation`).
     facing: [f32; 2],
     local: Option<u32>,
+    /// `shouldPlayLocally` for an inactive local player: the observer bar's looked-at
+    /// player (possibly none) stands in for it.
+    observed: Option<Option<u32>>,
     view: Option<[[f32; 4]; 5]>,
     preferences: [f32; 3],
     /// The scripts' sound (2-D and 3-D), speech and music volumes (`m_script*Volume`).
@@ -637,6 +640,7 @@ impl<'a> Audio<'a> {
             microphone: [0.0; 3],
             facing: [0.0, 1.0],
             local: None,
+            observed: None,
             view: None,
             preferences,
             script: [1.0; 3],
@@ -800,7 +804,7 @@ impl<'a> Audio<'a> {
         let Some(owner) = e.player_index(world) else {
             return info.has_type(ST_PLAYER) && info.has_type(ST_UI);
         };
-        let Some(local) = self.local else {
+        let Some(local) = self.observed.unwrap_or(self.local) else {
             return false;
         };
         if info.has_type(ST_PLAYER) {
@@ -875,6 +879,10 @@ impl<'a> Audio<'a> {
     }
     pub fn set_local(&mut self, local: Option<u32>) {
         self.local = local;
+    }
+    /// The observer bar's looked-at player while the local player is inactive.
+    pub fn set_observed(&mut self, observed: Option<Option<u32>>) {
+        self.observed = observed;
     }
     /// GameClientRandomValue (the client's stream, here the audio one).
     pub fn random_int(&mut self, low: i32, high: i32) -> i32 {

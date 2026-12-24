@@ -57,6 +57,10 @@ pub enum Action {
     DeleteBeacon,
     /// ButtonClearBeaconText: EditBeaconText emptied (nothing is sent).
     ClearBeaconText,
+    /// ButtonPlayer<n>: look at the observer list's row (`setObserverLookAtPlayer`).
+    ObserverPlayer(usize),
+    /// The observer info window's ButtonCancel: back to the list.
+    ObserverCancel,
     /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
@@ -131,7 +135,13 @@ struct Scheme<'a>(&'a [Entry]);
 impl<'a> Scheme<'a> {
     fn of(player: &'a Playback) -> Option<Self> {
         let bar = &player.control_bar;
-        let side = bar.sides.get(player.local_template.as_deref()?)?;
+        // setControlBarSchemeByPlayerTemplate(FactionObserver) for the observer bar.
+        let template = if crate::observer::bar_on(player) {
+            "FactionObserver"
+        } else {
+            player.local_template.as_deref()?
+        };
+        let side = bar.sides.get(template)?;
         bar.schemes.get(side).map(|f| Self(f))
     }
     fn get(&self, key: &str) -> Option<&'a Value> {
@@ -216,6 +226,10 @@ fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f3
     if short == "ButtonPlaceBeacon" && !beacon_button(player) {
         return None;
     }
+    // The observer bar hides ButtonIdleWorker.
+    if short == "ButtonIdleWorker" && crate::observer::bar_on(player) {
+        return None;
+    }
     if let (Some(scheme), Some((_, key))) = (scheme, PLACED.iter().find(|(name, _)| *name == short))
         && let Some(r) = scheme.corners(key)
     {
@@ -225,15 +239,17 @@ fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f3
 }
 
 /// `setControlBarSchemeByPlayer`: ButtonPlaceBeacon shows in a LAN game for an
-/// active (non-observer) local player.
+/// active local player.
 pub fn beacon_button(player: &Playback) -> bool {
-    let core = player.world.core();
     player.network.is_some()
-        && player.local.is_some_and(|l| {
-            core.players()
-                .and_then(|r| r.player(l))
-                .is_some_and(|p| p.faction != "FactionObserver")
-        })
+        && player
+            .local
+            .is_some_and(|l| crate::observer::active(player, l))
+}
+/// ButtonGeneral is enabled for a local player with a template, but not under the
+/// observer bar.
+fn general_enabled(player: &Playback) -> bool {
+    player.local_template.is_some() && !crate::observer::bar_on(player)
 }
 /// ButtonPlaceBeacon is enabled below MaxBeaconsPerPlayer.
 pub fn beacon_enabled(player: &Playback) -> bool {
@@ -256,6 +272,9 @@ enum Context {
     /// CB_CONTEXT_BEACON: a player's PlayerTemplate BeaconName object.
     Beacon(u32),
     MultiSelect,
+    /// CB_CONTEXT_OBSERVER_LIST (or its info window): the observer bar, whatever the
+    /// selection, with the first selected object's portrait.
+    Observer,
 }
 /// The selected beacon the control bar shows (CB_CONTEXT_BEACON).
 pub fn selected_beacon(player: &Playback) -> Option<u32> {
@@ -265,6 +284,9 @@ pub fn selected_beacon(player: &Playback) -> Option<u32> {
     }
 }
 fn context(player: &Playback) -> Context {
+    if crate::observer::bar_on(player) {
+        return Context::Observer;
+    }
     let group = crate::input::bar_selection(player);
     match group.as_slice() {
         [] => Context::None,
@@ -396,6 +418,22 @@ pub fn hit_test(
                 return Some(Action::ClearBeaconText);
             }
         }
+        Context::Observer => {
+            let hit = |name: &str| {
+                window(player, &format!("{BAR}{name}")).is_some_and(|w| inside(cursor, rect(w)))
+            };
+            if player.observer.look.is_some() {
+                if hit("ButtonCancel") {
+                    return Some(Action::ObserverCancel);
+                }
+            } else {
+                for row in 0..crate::observer::rows(player).len() {
+                    if hit(&format!("ButtonPlayer{row}")) {
+                        return Some(Action::ObserverPlayer(row));
+                    }
+                }
+            }
+        }
         Context::None => {}
         Context::Command { .. } | Context::MultiSelect => {
             for slot in crate::input::command_slots(player) {
@@ -414,7 +452,7 @@ pub fn hit_test(
             }
         }
     }
-    if player.local_template.is_some()
+    if general_enabled(player)
         && placed(player, scheme.as_ref(), "ButtonGeneral").is_some_and(|r| inside(cursor, r))
     {
         return Some(Action::Generals);
@@ -607,6 +645,7 @@ pub fn draw(hud: &Hud) -> Canvas {
             Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
             Context::OclTimer(id) => ocl_timer(&mut c, hud, id, &mut tooltip),
             Context::Beacon(id) => beacon_window(&mut c, hud, id),
+            Context::Observer => observer_window(&mut c, hud),
             Context::Command { .. } | Context::MultiSelect => {
                 commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
             }
@@ -653,6 +692,10 @@ pub fn draw(hud: &Hud) -> Canvas {
         if !ending && !player.in_game.tooltips_disabled(core.tick()) {
             build_tooltip(&mut c, hud, &tip);
         }
+    } else if let Some(name) = observer_tip(hud).filter(|_| c.fade.is_none()) {
+        let font = language_font(player, "TooltipFontName", true);
+        let tip = CursorTip::new(name);
+        draw_cursor_tooltip(&mut c, &font, &tip, hud.cursor, hud.still_ms, TIP_BACK);
     } else if let Some(view) = hud.view {
         cursor_tooltip(&mut c, hud, view);
     }
@@ -1477,9 +1520,10 @@ pub struct DiplomacyRow {
     pub status: String,
     pub color: [f32; 3],
     pub alive: bool,
+    pub observer: bool,
 }
-/// The occupied skirmish slots in order. An AI slot is named by its difficulty and
-/// has no lobby team (`Team:AI`); the human slot's team is `Team:0` (none chosen).
+/// The occupied skirmish slots in order. An AI slot is named by its difficulty; a
+/// slot's team is its lobby team plus one (`Team:0` none, `Team:AI` a teamless AI).
 pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
     let core = player.world.core();
     let Some(registry) = core.players() else {
@@ -1498,7 +1542,17 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
         .map(|p| {
             let ai = p.kind == rsage_sim::players::Kind::Computer;
             let name = slot_name(bar, p);
-            let alive = !core.player_defeated(p.id);
+            // hasSinglePlayerBeenDefeated holds for an observer, whose status is
+            // GUI:PlayerObserver.
+            let observer = p.is_observer();
+            let alive = !core.player_defeated(p.id) && !observer;
+            // The slot's `Team:%d` (team + 1), Team:AI for a teamless AI.
+            let seat = player.seats.iter().find(|s| s.player == p.id);
+            let team = match seat.map(|s| s.team) {
+                Some(Some(t)) => format!("Team:{}", t + 1),
+                _ if ai => "Team:AI".to_owned(),
+                _ => "Team:0".to_owned(),
+            };
             DiplomacyRow {
                 name,
                 side: bar
@@ -1506,11 +1560,13 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
                     .get(&p.faction)
                     .cloned()
                     .unwrap_or_else(|| p.faction.clone()),
-                team: label(player, if ai { "Team:AI" } else { "Team:0" }).to_owned(),
+                team: label(player, &team).to_owned(),
                 status: label(
                     player,
                     if alive {
                         "GUI:PlayerAlive"
+                    } else if observer {
+                        "GUI:PlayerObserver"
                     } else {
                         "GUI:PlayerDead"
                     },
@@ -1518,6 +1574,7 @@ pub fn diplomacy_rows(player: &Playback) -> Vec<DiplomacyRow> {
                 .to_owned(),
                 color: crate::presentation::house(player, p.id),
                 alive,
+                observer,
             }
         })
         .collect()
@@ -1618,6 +1675,7 @@ fn diplomacy(c: &mut Canvas, hud: &Hud) {
                 let row = rows.get(i)?;
                 let color = match column {
                     "Status" if row.alive => [0, 255, 0, 255],
+                    "Status" if row.observer => [255; 4],
                     "Status" => [255, 0, 0, 255],
                     _ => {
                         let [r, g, b] = row.color.map(|v| (v * 255.0).round() as u8);
@@ -2759,6 +2817,110 @@ fn beacon_window(c: &mut Canvas, hud: &Hud, id: u32) {
         draw_window(c, &skin, w, &Look::default());
     }
 }
+/// Whether ControlBar.wnd's window `i` lies inside the window named `root`.
+fn within(bar: &rsage_scenario::templates::ControlBar, i: usize, root: &str) -> bool {
+    let windows = &bar.windows;
+    let mut at = Some(i);
+    while let Some(j) = at {
+        if windows[j].name == root {
+            return true;
+        }
+        at = windows[j].parent;
+    }
+    false
+}
+/// The observer bar's context (`ControlBarObserver.cpp`): ObserverPlayerListWindow's
+/// rows (`populateObserverList`: each player's EnabledImage button and its label in
+/// the player's color over black), or for a looked-at player ObserverPlayerInfoWindow
+/// (`populateObserverInfoWindow`: the counts, the name in its color, its
+/// FlagWaterMark and the shown WinGeneralPortrait) with ButtonCancel.
+fn observer_window(c: &mut Canvas, hud: &Hud) {
+    let player = hud.player;
+    let bar = &player.control_bar;
+    let skin = hud.skin();
+    let black = [0, 0, 0, 255];
+    let colored = |rgb: [f32; 3]| {
+        let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+        [[r, g, b, 255], black]
+    };
+    let Some(look) = player.observer.look else {
+        let rows = crate::observer::rows(player);
+        let root = format!("{BAR}ObserverPlayerListWindow");
+        for (i, w) in bar.windows.iter().enumerate() {
+            if w.name == root || !within(bar, i, &root) {
+                continue;
+            }
+            let short = &w.name[BAR.len()..];
+            let row = |prefix: &str| {
+                short
+                    .strip_prefix(prefix)
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .map(|n| rows.get(n))
+            };
+            if let Some(row) = row("ButtonPlayer") {
+                let Some(row) = row else { continue };
+                let image = row.image.as_deref();
+                let at = rect(w);
+                cameo(c, hud, at, image, Availability::Ready, None, None, false);
+            } else if let Some(row) = row("StaticTextPlayer") {
+                let Some(row) = row else { continue };
+                let look = Look {
+                    text: Some(row.label.clone()),
+                    colors: Some(colored(row.color)),
+                    ..Look::default()
+                };
+                draw_window(c, &skin, w, &look);
+            } else {
+                draw_window(c, &skin, w, &Look::default());
+            }
+        }
+        return;
+    };
+    let root = format!("{BAR}ObserverPlayerInfoWindow");
+    let core = player.world.core();
+    let faction = core
+        .players()
+        .and_then(|r| r.player(look))
+        .map(|p| p.faction.clone())
+        .unwrap_or_default();
+    let counts = player.observer.counts;
+    for (i, w) in bar.windows.iter().enumerate() {
+        if w.name == root || !within(bar, i, &root) {
+            continue;
+        }
+        let mut shown = Look::default();
+        match &w.name[BAR.len()..] {
+            "StaticTextNumberOfUnits" => shown.text = Some(counts[0].to_string()),
+            "StaticTextNumberOfBuildings" => shown.text = Some(counts[1].to_string()),
+            "StaticTextNumberOfUnitsKilled" => shown.text = Some(counts[2].to_string()),
+            "StaticTextNumberOfUnitsLost" => shown.text = Some(counts[3].to_string()),
+            "StaticTextPlayerName" => {
+                shown.text = Some(player_name(core, bar, look).unwrap_or_default());
+                shown.colors = Some(colored(crate::presentation::house(player, look)));
+            }
+            "WinFlag" => shown.image = bar.flag_watermarks.get(&faction).cloned(),
+            // winHide(FALSE): its WND image shows.
+            "WinGeneralPortrait" => {}
+            _ if w.has("HIDDEN") => continue,
+            _ => {}
+        }
+        draw_window(c, &skin, w, &shown);
+    }
+}
+/// The tooltip of the observer list's moused-over ButtonPlayer (`winSetTooltip`).
+fn observer_tip(hud: &Hud) -> Option<String> {
+    let player = hud.player;
+    if player.bar_hidden || context(player) != Context::Observer || player.observer.look.is_some() {
+        return None;
+    }
+    let cursor = [hud.cursor[0], hud.cursor[1] - bar_offset(player)];
+    let rows = crate::observer::rows(player);
+    rows.iter().enumerate().find_map(|(i, row)| {
+        window(player, &format!("{BAR}ButtonPlayer{i}"))
+            .filter(|w| inside(cursor, rect(w)))
+            .map(|_| row.name.clone())
+    })
+}
 fn ocl_timer(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) {
     let player = hud.player;
     let core = player.world.core();
@@ -2893,6 +3055,8 @@ fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Contex
         | Context::Beacon(id) => Some(id),
         // populateMultiSelect: setPortraitByObject of the first unsold member.
         Context::MultiSelect => crate::input::multi_select_portrait(player),
+        // ControlBar::update's observer branch: setPortraitByObject of the first.
+        Context::Observer => crate::input::bar_selection(player).first().copied(),
         _ => None,
     };
     let Some(id) = portrait else {
@@ -3154,7 +3318,7 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
             pushed.or(s.image("GeneralButtonHightlited")),
             s.image("GeneralButtonDisabled"),
         ];
-        gadget(c, hud, at, images, player.local_template.is_some());
+        gadget(c, hud, at, images, general_enabled(player));
     }
     // ButtonLarge (setUpDownImages): the up images while the bar is low.
     if let Some(at) = placed(player, Some(s), "ButtonLarge") {
@@ -3187,8 +3351,8 @@ fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
 /// MoneyDisplay: `GUI:ControlBarMoneyDisplay`, centered (`InGameUI::update`).
 fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     let player = hud.player;
-    let (Some(report), Some(local)) = (player.world.core().construction_report(), player.local)
-    else {
+    let shown = crate::observer::shown_player(player);
+    let (Some(report), Some(local)) = (player.world.core().construction_report(), shown) else {
         return;
     };
     let (Some(p), Some(at), Some(w)) = (
@@ -3223,8 +3387,8 @@ fn power(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
     const INTERVALS: f32 = 3.0;
     const YELLOW: i32 = 5;
     let player = hud.player;
-    let (Some(report), Some(local)) = (player.world.core().construction_report(), player.local)
-    else {
+    let shown = crate::observer::shown_player(player);
+    let (Some(report), Some(local)) = (player.world.core().construction_report(), shown) else {
         return;
     };
     let (Some(p), Some([x, y, w, h])) = (

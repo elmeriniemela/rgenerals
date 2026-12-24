@@ -412,9 +412,13 @@ impl GameInfo {
             .map(|(i, s)| crate::Slot {
                 player: i as u32 + 1,
                 name: s.human().then(|| s.name.clone()),
-                template: usize::try_from(s.template)
-                    .ok()
-                    .and_then(|t| factions.get(t).cloned()),
+                template: if s.template == OBSERVER {
+                    Some(crate::lobby::OBSERVER.into())
+                } else {
+                    usize::try_from(s.template)
+                        .ok()
+                        .and_then(|t| factions.get(t).cloned())
+                },
                 start: (s.start >= 0).then(|| s.start as u32 + 1),
                 color: usize::try_from(s.color).ok(),
                 ai: s.ai(),

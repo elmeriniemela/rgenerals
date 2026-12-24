@@ -58,15 +58,7 @@ pub struct NetUi {
     disconnect_entry: String,
 }
 
-/// `isPlayerActive`: neither an observer nor dead.
-fn active(player: &Playback, id: u32) -> bool {
-    let core = player.world.core();
-    let observer = core
-        .players()
-        .and_then(|r| r.player(id))
-        .is_none_or(|p| p.faction == "FactionObserver");
-    !observer && !core.player_defeated(id)
-}
+use crate::observer::active;
 /// The slot's player (`player%d`): its ID in a LAN game is the slot plus one.
 fn slot_player(player: &Playback, slot: usize) -> Option<&rsage_sim::players::Player> {
     let id = slot as u32 + 1;

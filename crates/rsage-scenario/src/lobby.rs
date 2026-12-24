@@ -174,6 +174,8 @@ impl Store {
     }
 }
 
+/// PLAYERTEMPLATE_OBSERVER's PlayerTemplate (`startNewGame`'s FactionObserver).
+pub const OBSERVER: &str = "FactionObserver";
 /// Resolve every random lobby choice in slot order. `starts` holds the map's
 /// `Player_N_Start` positions, one per start spot (`MapMetaData::m_numPlayers`).
 pub fn resolve(
@@ -228,7 +230,9 @@ pub fn resolve(
         };
         chosen.push((template, color));
     }
-    // populateRandomStartPosition (non-observer slots; the lobby has no observers).
+    // populateRandomStartPosition: the non-observer slots, then each observer on a
+    // random taken spot (the first without players).
+    let observer = |slot: &Slot| slot.template.as_deref() == Some(OBSERVER);
     let spots = starts.len();
     let distance = |i: usize, j: usize| match (starts[i], starts[j]) {
         _ if i == j => 0.0,
@@ -240,6 +244,7 @@ pub fn resolve(
     let mut positions: Vec<Option<usize>> = vec![];
     for slot in slots {
         let p = match slot.start {
+            _ if observer(slot) => None,
             Some(s) if s >= 1 && (s as usize) <= spots => Some(s as usize - 1),
             Some(s) => return Err(Error(format!("map has no Player_{s}_Start"))),
             None => None,
@@ -253,12 +258,13 @@ pub fn resolve(
         }
         positions.push(p);
     }
-    if positions.iter().filter(|p| p.is_none()).count() > taken.iter().filter(|t| !**t).count() {
+    let unplaced = (slots.iter().zip(&positions)).filter(|(s, p)| p.is_none() && !observer(s));
+    if unplaced.count() > taken.iter().filter(|t| !**t).count() {
         return Err(Error("more lobby slots than start positions".into()));
     }
     let mut team_position = [None; MAX_SLOTS];
     for (i, slot) in slots.iter().enumerate() {
-        if positions[i].is_some() {
+        if positions[i].is_some() || observer(slot) {
             continue;
         }
         let team = slot.team.filter(|&t| (0..MAX_SLOTS as i32).contains(&t));
@@ -305,6 +311,22 @@ pub fn resolve(
         };
         taken[at] = true;
         positions[i] = Some(at);
+    }
+    let players = slots.iter().any(|s| !observer(s));
+    for (i, slot) in slots.iter().enumerate() {
+        if !observer(slot) {
+            continue;
+        }
+        positions[i] = Some(if players {
+            loop {
+                let p = random.int(0, spots as i32 - 1) as usize;
+                if taken[p] {
+                    break p;
+                }
+            }
+        } else {
+            0
+        });
     }
     Ok(slots
         .iter()
@@ -422,5 +444,32 @@ mod tests {
         }
         let slots = [slot(1, Some(5), None)];
         assert!(resolve(&slots, &factions, 8, &starts, 1).is_err());
+    }
+    /// Synthetic startNewGame observer slots: an observer keeps FactionObserver, takes
+    /// no spot from the players (even past the spot count) and lands on a taken one,
+    /// or the first spot when nobody plays.
+    #[test]
+    fn observers_take_a_players_spot() {
+        let factions = [faction("FactionAmerica", "CC", false)];
+        let starts = [0.0, 100.0].map(|x| Some([x, 0.0]));
+        let observer = |player| Slot {
+            template: Some(OBSERVER.into()),
+            ai: false,
+            ..slot(player, Some(2), None)
+        };
+        for seed in 0..10 {
+            let slots = [
+                observer(1),
+                slot(2, Some(2), None),
+                slot(3, None, None),
+                observer(4),
+            ];
+            let seats = resolve(&slots, &factions, 8, &starts, seed).unwrap();
+            assert_eq!(seats[0].template, OBSERVER);
+            assert_eq!((seats[1].start, seats[2].start), (2, 1));
+            assert!([1, 2].contains(&seats[0].start) && [1, 2].contains(&seats[3].start));
+        }
+        let seats = resolve(&[observer(1)], &factions, 8, &starts, 3).unwrap();
+        assert_eq!(seats[0].start, 1);
     }
 }

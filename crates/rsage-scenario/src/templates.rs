@@ -124,6 +124,10 @@ pub struct ControlBar {
     pub placement_angles: BTreeMap<String, f32>,
     /// PlayerTemplate name -> `Side`.
     pub sides: BTreeMap<String, String>,
+    /// PlayerTemplate name -> `EnabledImage` and `FlagWaterMark` (the observer
+    /// command bar's player buttons and info window flag).
+    pub enabled_images: BTreeMap<String, String>,
+    pub flag_watermarks: BTreeMap<String, String>,
     /// Player template name -> translated `DisplayName` (the diplomacy window's side).
     pub faction_names: BTreeMap<String, String>,
     /// Side -> its `ControlBarScheme` with the largest `ScreenCreationRes`
@@ -1766,6 +1770,12 @@ impl Store {
             let name = block.name().to_owned();
             if let Some(side) = last(&block.fields, "Side") {
                 bar.sides.insert(name.clone(), side);
+            }
+            if let Some(image) = last(&block.fields, "EnabledImage") {
+                bar.enabled_images.insert(name.clone(), image);
+            }
+            if let Some(image) = last(&block.fields, "FlagWaterMark") {
+                bar.flag_watermarks.insert(name.clone(), image);
             }
             if let Some(label) = last(&block.fields, "DisplayName") {
                 let shown = translate(&label).unwrap_or(label);

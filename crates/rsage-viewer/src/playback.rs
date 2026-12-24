@@ -24,6 +24,10 @@ pub struct Playback {
     pub local: Option<u32>,
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
+    /// The resolved lobby slots (GameInfo's), in slot order.
+    pub seats: Vec<rsage_scenario::Seat>,
+    /// The observer command bar's looked-at player.
+    pub observer: crate::observer::Observer,
     pub control_bar: rsage_scenario::templates::ControlBar,
     /// Map objects' ambient sound customization (presentation only).
     pub map_ambient: std::collections::BTreeMap<u32, rsage_scenario::map_objects::MapAmbient>,
@@ -178,6 +182,8 @@ impl Playback {
                 .find(|(p, _)| Some(*p) == local)
                 .map(|(_, t)| t.clone())
                 .or(registry_template),
+            seats: prepared.seats,
+            observer: Default::default(),
             control_bar: prepared.control_bar,
             map_ambient: prepared.map_ambient,
             map_props: prepared.map_props,
@@ -1006,11 +1012,23 @@ mod installed_network {
         ips: [[u8; 4]; 2],
         teams: [i32; 2],
     ) -> Vec<Playback> {
+        lan_game(vfs, &ips, &teams, &[None, None])
+    }
+    /// A Tournament Desert LAN game of human slots, each with its own seat and UDP
+    /// socket on its 127.0.0.x address, team, and PlayerTemplate index (None:
+    /// American).
+    fn lan_game(
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        ips: &[[u8; 4]],
+        teams: &[i32],
+        templates: &[Option<i32>],
+    ) -> Vec<Playback> {
         let store = rsage_scenario::templates::Store::new(vfs).unwrap();
         let factions: Vec<String> = store.factions().into_iter().map(|f| f.name).collect();
-        let ips = ips.map(std::net::Ipv4Addr::from);
+        let ips: Vec<_> = ips.iter().map(|&ip| std::net::Ipv4Addr::from(ip)).collect();
         let usa = factions.iter().position(|f| f == "FactionAmerica").unwrap() as i32;
-        (0..2)
+        let count = ips.len();
+        (0..count)
             .map(|local| {
                 let mut game = lan::GameInfo::new(u32::from(ips[local]), 10_000);
                 game.enter_game(7);
@@ -1021,7 +1039,13 @@ mod installed_network {
                         &format!("P{i}"),
                         u32::from(*ip),
                     );
-                    (slot.template, slot.start, slot.team) = (usa, i as i32, teams[i]);
+                    slot.template = templates[i].unwrap_or(usa);
+                    slot.start = if slot.template == lan::OBSERVER {
+                        -1
+                    } else {
+                        i as i32
+                    };
+                    slot.team = teams[i];
                     game.set_slot(i, slot);
                 }
                 let prepared = rsage_scenario::load_value(vfs, game.scenario(&factions)).unwrap();
@@ -1032,7 +1056,7 @@ mod installed_network {
                     local,
                     players: game.network_players(),
                     addresses: (0..lan::MAX_SLOTS)
-                        .map(|i| (i < 2 && i != local).then(|| (ips[i], lan::GAME_PORT).into()))
+                        .map(|i| (i < count && i != local).then(|| (ips[i], lan::GAME_PORT).into()))
                         .collect(),
                     bind: lan::bind_address(ips[local], lan::GAME_PORT),
                     crc_interval: 1,
@@ -1057,6 +1081,83 @@ mod installed_network {
             }
             each(players);
         }
+    }
+
+    /// Local integration (startNewGame's observer slot, setControlBarSchemeByPlayer,
+    /// ControlBarObserver.cpp): two American players and an observer. The observer
+    /// sees the whole map, takes no part in the victory conditions and gets the
+    /// observer bar without beacon or idle worker buttons: ButtonPlayer0/1 list the
+    /// players with their EnabledImage and ObsPlayerLabel, a click looks at a player
+    /// (counts, money), and ButtonCancel returns to the list.
+    #[test]
+    fn lan_observer_lists_the_players_and_looks_at_one() {
+        use crate::scene::{Action, hit_test};
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let ips = [[127, 0, 0, 13], [127, 0, 0, 14], [127, 0, 0, 15]];
+        let templates = [None, None, Some(lan::OBSERVER)];
+        let mut players = lan_game(vfs, &ips, &[-1, -1, -1], &templates);
+        run_to(&mut players, 40, |_| {});
+        let p = &mut players[2];
+        assert_eq!(p.local, Some(3));
+        let core = p.world.core();
+        assert!(core.players().unwrap().player(3).unwrap().is_observer());
+        assert!(
+            core.objects().all(|o| o.actor.player != 3),
+            "observers place nothing"
+        );
+        let enemy = (core.objects())
+            .find(|o| o.actor.player == 1)
+            .unwrap()
+            .position;
+        assert_eq!(
+            core.shroud_status(3, [enemy[0], enemy[1]]),
+            Some(rsage_sim::shroud::Status::Clear)
+        );
+        assert!(core.radar_forced());
+        assert_eq!(core.local_victory_state(), [false; 3]);
+        assert!(crate::observer::bar_on(p));
+        assert!(!crate::scene::beacon_button(p));
+        assert!(!crate::observer::bar_on(&players[0]));
+        // Diplomacy: the observer's status is GUI:PlayerObserver.
+        let rows = crate::scene::diplomacy_rows(&players[2]);
+        let observer = &rows[2];
+        assert!(!observer.alive && observer.observer);
+        assert!(rows[0].alive && !rows[0].observer);
+        assert_ne!(observer.status, rows[0].status);
+        let p = &mut players[2];
+        let rows = crate::observer::rows(p);
+        let names: Vec<_> = rows.iter().map(|r| (r.player, r.name.as_str())).collect();
+        assert_eq!(names, [(1, "P0"), (2, "P1")]);
+        assert_eq!(rows[0].image.as_deref(), Some("SSObserverUSA"));
+        assert!(rows[1].label.contains("P1"), "{}", rows[1].label);
+        let center = |p: &Playback, name: &str| {
+            let w = (p.control_bar.windows.iter())
+                .find(|w| w.name == format!("ControlBar.wnd:{name}"))
+                .unwrap();
+            let [x0, y0, x1, y1] = w.rect.map(|v| v as f32);
+            [(x0 + x1) / 2.0, (y0 + y1) / 2.0]
+        };
+        let hit = |p: &Playback, name: &str| hit_test(p, None, false, center(p, name));
+        assert_eq!(hit(p, "ButtonPlayer1"), Some(Action::ObserverPlayer(1)));
+        assert_eq!(crate::observer::shown_player(p), None);
+        p.observer.look_at(p.world.core(), rows[1].player);
+        assert_eq!(crate::observer::shown_player(p), Some(2));
+        let [units, buildings, killed, lost] = p.observer.counts;
+        assert!(
+            units >= 1 && buildings >= 1 && killed == 0 && lost == 0,
+            "{:?}",
+            p.observer.counts
+        );
+        assert_eq!(hit(p, "ButtonCancel"), Some(Action::ObserverCancel));
+        assert_eq!(hit(p, "ButtonPlayer1"), Some(Action::Panel));
+        let canvas = crate::scene::draw(&crate::scene::Hud::idle(p));
+        assert!(!canvas.vertices.is_empty());
+        p.observer.cancel();
+        assert_eq!(hit(p, "ButtonPlayer0"), Some(Action::ObserverPlayer(0)));
     }
 
     /// Local integration (MSG_PLACE_BEACON, populateBeacon, EditBeaconText's

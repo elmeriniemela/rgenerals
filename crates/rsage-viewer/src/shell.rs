@@ -656,6 +656,8 @@ pub struct ScoreRow {
     pub score: i32,
     pub counts: [i32; 7],
     pub side_icon: String,
+    /// `setObserverWindows`: a white name and StaticTextObserver instead of counts.
+    pub observer: bool,
 }
 /// The score screen's count windows, in `ScoreRow::counts` order.
 const COUNTS: [&str; 7] = [
@@ -3334,6 +3336,10 @@ impl Shell {
             let name = format!("{SCORE}StaticTextPlayer{i}");
             self.w.text.insert(name.clone(), row.name.clone());
             self.hide(&name, false);
+            if row.observer {
+                self.hide(&format!("{SCORE}StaticTextObserver{i}"), false);
+                continue;
+            }
             for (window, value) in COUNTS.iter().zip(row.counts) {
                 let name = format!("{SCORE}{window}{i}");
                 self.w.text.insert(name.clone(), value.to_string());
@@ -4248,8 +4254,10 @@ impl Shell {
                     })
                     && let Some(row) = self.score_row(i)
                 {
-                    // winSetEnabledTextColors: the player's color over the window's border.
-                    look.colors = Some([row.color, w.text_colors[1]]);
+                    // winSetEnabledTextColors: the player's color (an observer's white)
+                    // over the window's border.
+                    let color = if row.observer { [255; 4] } else { row.color };
+                    look.colors = Some([color, w.text_colors[1]]);
                 }
             }
             CHALLENGE => self.challenge_look(short, w, &mut look),
@@ -5789,6 +5797,7 @@ pub fn game_result(player: &crate::playback::Playback, factions: &[Faction]) -> 
                 .iter()
                 .find(|f| f.name == p.faction)
                 .map_or_else(String::new, |f| f.side_icon.clone()),
+            observer: p.is_observer(),
         }
     };
     // grabSinglePlayerInfo: the local player, then the totals of the listed players

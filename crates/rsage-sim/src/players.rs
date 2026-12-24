@@ -60,6 +60,12 @@ pub struct Player {
     /// Index into `Registry::teams` of "team" + `name`.
     pub default_team: usize,
 }
+impl Player {
+    /// `Player::isPlayerObserver`: PlayerTemplate FactionObserver (IsObserver).
+    pub fn is_observer(&self) -> bool {
+        self.faction == "FactionObserver"
+    }
+}
 /// A TeamPrototype; singleton prototypes have their one team from the start.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

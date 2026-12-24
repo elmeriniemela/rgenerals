@@ -35,6 +35,15 @@ the wire format is rsage's own (D32).
   next slot. A quitting LAN player first sends MSG_SELF_DESTRUCT (`exitQuitMenu`,
   `Message::SelfDestruct`): its assets go to the first living mutual ally in player
   order (`transferAssetsFromThat`), and it is killed (`killPlayer`).
+- **Observers** (`startNewGame`'s PLAYERTEMPLATE_OBSERVER slots): an observer slot
+  plays FactionObserver with no starting objects, starts on a random spot a player took
+  (the first spot when nobody plays) after the players' spots are settled, sees the
+  whole map (`revealMapForPlayerPermanently`, as the replay observer does), takes no
+  part in the victory conditions and gets the observer command bar
+  ([VIEWER](VIEWER.md#stock-interface)); its camera starts on its spot. Diplomacy
+  calls it GUI:PlayerObserver and the score screen lists it with StaticTextObserver
+  (`setObserverWindows`). Local integration:
+  `playback::installed_network::lan_observer_lists_the_players_and_looks_at_one`.
 - **Chat** (`ConnectionManager::sendChat`, `processChat`): NETCOMMANDTYPE_CHAT goes
   to every other slot at once, outside the frame commands, with a player mask; the
   sender sees its own line. The viewer's InGameChat shows `[name] text` in the
@@ -185,8 +194,8 @@ socket; packets go directly to each peer rather than through the packet router.
 - Several viewers on one machine each need their own `ip` in
   `artifacts/lan-options.json` (127.0.0.1 to 127.0.0.8, which the loopback lobby
   reaches in place of a broadcast) and their own working directory.
-- The LAN lobby ports no serial or login checks, machine names, MOTD, observers' special start
-  rules or the host's `m_lastHeard`-driven ping display.
+- The LAN lobby ports no serial or login checks, machine names, MOTD or the host's
+  `m_lastHeard`-driven ping display.
 - No packet-router relaying of ordinary traffic, frame resend requests, Targa
   compression in file transfers (COMPRESS_TARGAS) or NAT traversal; the run-ahead metrics come from the host.
 - The two-process check runs one build; different build profiles rely on D37.

@@ -22,6 +22,7 @@ mod mixer;
 mod model;
 mod movie;
 mod netui;
+mod observer;
 mod particles;
 mod perf;
 mod persist;
@@ -479,6 +480,18 @@ impl App<'_> {
                     text.clear();
                 }
             }
+            Action::ObserverPlayer(row) => {
+                self.ui("GUIClick");
+                if let Some(row) = observer::rows(&self.player).get(row) {
+                    let id = row.player;
+                    let core = self.player.world.core();
+                    self.player.observer.look_at(core, id);
+                }
+            }
+            Action::ObserverCancel => {
+                self.ui("GUIClick");
+                self.player.observer.cancel();
+            }
             Action::IdleWorker => {
                 if let Some((message, at)) = input::next_idle_worker(&self.player) {
                     self.send(message);
@@ -742,6 +755,10 @@ impl App<'_> {
         }
         self.audio.music(core);
         let listener = self.listener();
+        // shouldPlayLocally: an inactive local player hears as the player its
+        // observer bar looks at.
+        let observed = observer::bar_on(&self.player).then_some(self.player.observer.look);
+        self.audio.set_observed(observed);
         self.audio.update(core, &listener);
     }
     fn listener(&self) -> audio::Listener {
@@ -1989,6 +2006,8 @@ impl ApplicationHandler for App<'_> {
                             self.transitions.set_group("ControlBarArrow", false, bar, w);
                         }
                     }
+                    let core = self.player.world.core();
+                    self.player.observer.update(core);
                     // ControlBar::update's cameo flashes over the shown command buttons.
                     let shown: Vec<String> = input::command_slots(&self.player)
                         .into_iter()
@@ -2675,6 +2694,13 @@ fn prepare_reporting(
             .collect(),
     );
     let mut focus = presentation::positions(&player).unwrap_or_default();
+    // startNewGame: an observer's camera looks at the start spot it was given.
+    let observer_start = (player.seats.iter())
+        .find(|s| Some(s.player) == player.local && s.template == rsage_scenario::lobby::OBSERVER)
+        .and_then(|s| (player.world.core()).named_waypoint(&format!("Player_{}_Start", s.start)));
+    if let Some([x, y]) = observer_start {
+        focus.insert(0, [x, y, 0.0]);
+    }
     // Structures placed and units produced during the run (recorded commands or the
     // skirmish AI) appear mid-run: every other loaded template with a draw is a
     // static model.

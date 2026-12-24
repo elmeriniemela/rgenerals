@@ -202,6 +202,16 @@ impl World {
     /// `VictoryConditions::update`, run at the end of the frame after the destroy list.
     pub(super) fn update_victory(&mut self) {
         let Some(victory) = &self.victory else { return };
+        if victory.local_defeated.is_none() {
+            // cachePlayerPtrs: observers take no part.
+            let observers: Vec<u32> = (self.players.iter().flat_map(|r| &r.players))
+                .filter(|p| p.is_observer())
+                .map(|p| p.id)
+                .collect();
+            let v = self.victory.as_mut().unwrap();
+            v.players.retain(|p| !observers.contains(p));
+        }
+        let Some(victory) = &self.victory else { return };
         let players = victory.players.clone();
         let alive: Vec<u32> = players
             .iter()

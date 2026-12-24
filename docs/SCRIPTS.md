@@ -756,9 +756,10 @@ sends MSG_CLEAR_GAME_DATA (`Ending::game_over`). SPEECH_PLAY queues its dialog e
 for the client, and ENABLE_OBJECT_SOUND/DISABLE_OBJECT_SOUND toggle the named object's
 ambient sound ([VIEWER](VIEWER.md#audio)). `skirmish::player_defeats_the_usa_ai` checks the game ends.
 
-Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame` replaces
-the default rules with VICTORY_NOBUILDINGS) and observer players (the skirmish lobby
-offers none). Not ported: the kill order within a defeated team (object ID order is
+`cachePlayerPtrs` leaves observers (FactionObserver players, which a LAN lobby's
+observer slots play) out of the participants, so a local observer has no local player
+here. Not reached in a skirmish: the `hasAnyUnits`/`NOUNITS` rules (`startNewGame`
+replaces the default rules with VICTORY_NOBUILDINGS). Not ported: the kill order within a defeated team (object ID order is
 used; the original walks the team member lists), which no player sees since all of
 them die in the same frame. `Team::evacuateTeam` first empties every container; a
 GLA tunnel network's shared list empties at its first tunnel, where each rider then dies
