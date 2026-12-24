@@ -1059,14 +1059,8 @@ const DELEGATED: &[&str] = &[
 /// Modules whose original effects are drawable model conditions only:
 /// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`, run from the RadarUpgrade effect)
 /// and PREORDER (`PreorderCreate`),
-/// plus `RadiusDecalUpdate`, which only holds an OCL delivery's target decal, and
-/// `AnimationSteeringUpdate`'s CENTER_TO_LEFT/RIGHT turn conditions.
-const CLIENT_ONLY: &[&str] = &[
-    "AnimationSteeringUpdate",
-    "RadarUpdate",
-    "PreorderCreate",
-    "RadiusDecalUpdate",
-];
+/// plus `RadiusDecalUpdate`, which only holds an OCL delivery's target decal.
+const CLIENT_ONLY: &[&str] = &["RadarUpdate", "PreorderCreate", "RadiusDecalUpdate"];
 
 /// The simulation template for one catalog thing template.
 /// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
@@ -2225,6 +2219,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 amount: real(fields, "SelfHealAmount", 0.0),
             },
             "CheckpointUpdate" => ModuleData::Checkpoint { tag },
+            "AnimationSteeringUpdate" => ModuleData::AnimationSteering {
+                tag,
+                transition: uint(fields, "MinTransitionTime", 0),
+            },
             "EnemyNearUpdate" => ModuleData::EnemyNear {
                 tag,
                 delay: uint(fields, "ScanDelayTime", LOGICFRAMES_PER_SECOND),

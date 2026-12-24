@@ -225,6 +225,9 @@ impl World {
         {
             flags.push(flag);
         }
+        if let Some(turn) = o.steering.anim {
+            flags.push(turn.flag());
+        }
         if o.enemy_near.is_some_and(|e| e.near) {
             flags.push("ENEMYNEAR");
         }

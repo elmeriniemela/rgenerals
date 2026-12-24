@@ -266,6 +266,10 @@ the rider (`transport::combat_bike_rider_takes_its_veterancy_off`). A rider remo
 bike is deleted rather than left as a corpse. The rider's STATUS_RIDERn bit and SET_NORMAL
 locomotor set change nothing in stock data (only STATUS_RIDER8 has readers, for Chinooks). A bike
 that scuttles while stopped is IMMOBILE: every later move fails (`AIInternalMoveToState::onEnter`).
+Its `AnimationSteeringUpdate` leans the bike into turns: once MinTransitionTime has
+passed since its last change, PhysicsBehavior's turning sets CENTER_TO_LEFT or
+CENTER_TO_RIGHT, the turn ending swaps that for LEFT_TO_CENTER or RIGHT_TO_CENTER, and
+going straight clears it (`movement::combat_cycle_leans_into_a_turn`).
 Not ported: a second rider entering an occupied bike (RiderChangeContain ignores capacity, then
 `aiEvacuateInstantly` puts both riders out and leaves the bike riderless but unscuttled, and
 `addToContain`'s later `onContainedBy` leaves the new rider outside yet MASKED, unselectable and

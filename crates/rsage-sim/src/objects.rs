@@ -37,6 +37,7 @@ pub mod hack;
 mod heal;
 pub mod hijack;
 pub mod railed;
+pub mod steering;
 pub mod tensile;
 mod value_map;
 pub use contain::{GarrisonData, OverlordData, TransportData};
@@ -849,6 +850,11 @@ pub enum ModuleData {
     Checkpoint {
         tag: String,
     },
+    /// AnimationSteeringUpdate: the turn lean conditions, `MinTransitionTime` frames.
+    AnimationSteering {
+        tag: String,
+        transition: u32,
+    },
     /// EnemyNearUpdate: ENEMYNEAR while a seen enemy is in vision range, checked
     /// every `ScanDelayTime` frames.
     EnemyNear {
@@ -1020,6 +1026,7 @@ impl ModuleData {
             | Self::SpyVision { tag, .. }
             | Self::AutoDeposit { tag, .. }
             | Self::Checkpoint { tag }
+            | Self::AnimationSteering { tag, .. }
             | Self::EnemyNear { tag, .. }
             | Self::WarehouseCrippling { tag, .. }
             | Self::InactiveBody { tag }
@@ -2062,6 +2069,9 @@ pub struct Object {
     checkpoint: Option<checkpoint::Checkpoint>,
     /// EnemyNearUpdate's state.
     enemy_near: Option<checkpoint::EnemyNear>,
+    /// AnimationSteeringUpdate's state.
+    #[serde(default, skip_serializing_if = "steering::Steering::is_straight")]
+    steering: steering::Steering,
     /// RailedTransportAIUpdate's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     railed: Option<Box<railed::RailedAi>>,
@@ -4609,6 +4619,7 @@ impl World {
             hole: None,
             checkpoint: None,
             enemy_near: enemy_scan.map(checkpoint::EnemyNear::new),
+            steering: Default::default(),
             on_deck: false,
             reassign_parking: false,
             no_attack: false,
@@ -8511,6 +8522,9 @@ impl World {
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index, slot),
                 ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
                 ModuleData::Checkpoint { .. } => self.update_checkpoint(index),
+                ModuleData::AnimationSteering { transition, .. } => {
+                    self.update_steering(index, transition)
+                }
                 ModuleData::EnemyNear { delay, .. } => self.update_enemy_near(index, delay),
                 ModuleData::WarehouseCrippling { .. } => {
                     self.update_warehouse_crippling(index, slot)
@@ -11920,6 +11934,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoDeposit { .. }
         | ModuleData::Checkpoint { .. }
+        | ModuleData::AnimationSteering { .. }
         | ModuleData::EnemyNear { .. } => update,
         ModuleData::WarehouseCrippling { amount, .. } => update && amount.is_finite(),
         ModuleData::AutoHeal { data, .. } => {

@@ -785,3 +785,22 @@ fn chinook_flags_over_water_across_a_river() {
     assert!(!o.conditions.over_water, "cleared over the far bank");
     assert!((o.position[0] - 1740.0).abs() < 30.0, "{:?}", o.position);
 }
+
+/// AnimationSteeringUpdate: a Combat Cycle turning left leans in (CENTER_TO_LEFT),
+/// holds the lean through its MinTransitionTime, rights itself through
+/// LEFT_TO_CENTER after the turn and clears the condition riding straight.
+#[test]
+fn combat_cycle_leans_into_a_turn() {
+    play(json!({
+        "objects": [[1, 1, "GLAVehicleCombatBike", [400.0, 500.0, 40.0]]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [400.0, 900.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 20, "object": 1, "see": "The cycle leans into its left turn", "flags": ["CENTER_TO_LEFT"]},
+            {"tick": 40, "object": 1, "see": "Out of the turn it rights itself", "flags": ["LEFT_TO_CENTER"]},
+            {"tick": 60, "object": 1, "see": "Riding straight it is upright", "flags": []},
+        ],
+    }));
+}

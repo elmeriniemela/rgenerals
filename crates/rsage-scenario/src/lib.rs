@@ -1634,6 +1634,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),
                 ModuleData::AutoDeposit { .. } => ("AutoDepositUpdate", true),
                 ModuleData::Checkpoint { .. } => ("CheckpointUpdate", true),
+                ModuleData::AnimationSteering { .. } => ("AnimationSteeringUpdate", true),
                 ModuleData::EnemyNear { .. } => ("EnemyNearUpdate", true),
                 ModuleData::WarehouseCrippling { .. } => ("SupplyWarehouseCripplingBehavior", true),
                 ModuleData::Topple { .. } => ("ToppleUpdate", true),
