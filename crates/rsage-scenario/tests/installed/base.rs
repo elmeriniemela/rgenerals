@@ -701,7 +701,7 @@ fn lost_drone_can_be_bought_again() {
         "expect": [
             {"tick": 160, "object": 5, "see": "The first drone was bought for $300", "unit": "AmericaVehicleBattleDrone", "money": 4700},
             {"tick": 1000, "object": 5, "see": "The Missile Defenders shot it down", "removed": true},
-            {"tick": 1300, "object": 13, "see": "The second drone bought for $300 hovers there", "unit": "AmericaVehicleBattleDrone", "money": 4400, "altitude": 50},
+            {"tick": 1300, "object": 14, "see": "The second drone bought for $300 hovers there", "unit": "AmericaVehicleBattleDrone", "money": 4400, "altitude": 50},
         ],
     }));
 }

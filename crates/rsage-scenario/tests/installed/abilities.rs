@@ -219,7 +219,7 @@ fn gla_angry_mob_follows_and_attacks() {
         "expect": [
             {"tick": 99, "object": 3, "see": "A member stands by the nexus", "unit": "GLAInfantryAngryMobPistol01", "near": [1000, 1000], "within": 40},
             {"tick": 650, "object": 3, "see": "It followed the nexus", "near": [1250, 1000], "within": 60},
-            {"tick": 1000, "object": 1, "see": "The nexus's health fell with a lost member", "health": 91999.08},
+            {"tick": 1000, "object": 1, "see": "The nexus's health fell with two lost members", "health": 90999.09},
             {"tick": 1600, "object": 2, "see": "The mob killed the Ranger", "removed": true},
         ],
         "allowed_boundaries": [],

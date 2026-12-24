@@ -631,6 +631,10 @@ impl World {
         {
             return false;
         }
+        // INFANTRY_MOVES_THROUGH_INFANTRY is defined: infantry never impede infantry.
+        if self.kind(id, "INFANTRY") && self.kind(other, "INFANTRY") {
+            return false;
+        }
         let other_moving = self
             .motion_of(other)
             .is_some_and(|m| m.goal_type() != motion::GoalType::None);
@@ -638,9 +642,6 @@ impl World {
         let cur = dx * dx + dy * dy;
         let (ours, theirs) = (self.heading(id), self.heading(other));
         let d = dot(ours, theirs);
-        if self.kind(id, "INFANTRY") && self.kind(other, "INFANTRY") && d <= 0.25 {
-            return false; // we are not moving in the same direction.
-        }
         if cur < CELL * CELL * 0.0001 {
             return self.has_higher_path_priority(id, other);
         }

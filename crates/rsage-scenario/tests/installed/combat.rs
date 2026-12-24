@@ -416,7 +416,7 @@ fn missile_defender_squad() {
             {"tick": 450, "object": 6, "see": "The first Missile Defender waits at the rally point", "state": "AI_IDLE"},
             {"tick": 800, "object": 3, "see": "The tracking missiles destroyed the Humvee", "removed": true},
             {"tick": 2100, "object": 4, "see": "The first Ranger died under scattered missiles", "removed": true},
-            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "dead": true},
+            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "removed": true},
             {"tick": 2100, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE"},
         ],
     }));

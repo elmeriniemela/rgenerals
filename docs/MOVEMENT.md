@@ -83,7 +83,8 @@ NO_COLLIDE: dozers and harvesters always, others only when the path is blocked b
 ally. Each ally whose position cell lies under the mover's footprint on a path node
 (the first node excepted; infantry ignores infantry and pushes vehicles only off a
 blocked path) that is not moving, attacking, busy or using an ability gets
-`aiMoveAwayFromUnit`. It takes `getMoveAwayFromPath`, an A* to the nearest cell whose
+`aiMoveAwayFromUnit`. It takes `getMoveAwayFromPath`, an A* from the unit's own layer
+(a bridge deck included, changing layers at bridge ends) to the nearest cell whose
 box clears both this unit's path and the previous one's (it always moves at least a
 cell; if no path is found it retries pathing through units, which stays set), and
 runs it as the temporary AI_MOVE_OUT_OF_THE_WAY for up to ten seconds. The main
@@ -118,7 +119,7 @@ ignoring collisions (two seconds after a stuck repath or a repeated move-away re
 one second after leaving a transport or garrison) or pathing through units. A moving
 unit is blocked by a unit ahead within 45 degrees of its heading (34 against a
 stationary one) unless it is close to its goal, can crush or squish the other, is
-reversing, or both are infantry not walking the same way. Blocked, it slows to the
+reversing, or both are infantry (`INFANTRY_MOVES_THROUGH_INFANTRY` is defined). Blocked, it slows to the
 other's speed away from it; a vehicle asks blocking infantry to move away; otherwise it
 is blocked and stuck against a stationary blocker, and of two units blocking each other
 the one with lower path priority (infantry before vehicles, the one behind, then the

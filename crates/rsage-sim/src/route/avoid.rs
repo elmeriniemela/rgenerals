@@ -105,10 +105,10 @@ impl Pathfinder {
             start_pos[0] += CELL_SIZE * 0.5;
         }
         let (start_ndx, _) = self.world_to_cell(start_pos);
-        let mut parent = self.get_clipped_cell(position);
+        let mut parent = self.get_clipped_cell_on(mover.layer, position);
         self.tunneling = !self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent));
         let (ok, info) =
-            self.check_for_movement(&ctx, start_ndx, radius, center, false, LAYER_GROUND);
+            self.check_for_movement(&ctx, start_ndx, radius, center, false, mover.layer);
         if !ok || info.enemy_fixed {
             self.tunneling = true;
         }
@@ -144,12 +144,13 @@ impl Pathfinder {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
             let (px, py) = (self.x_index(parent), self.y_index(parent));
-            let c = self.adjust_coord_to_cell(px, py, center, LAYER_GROUND);
+            let layer = self.cells[parent].layer;
+            let c = self.adjust_coord_to_cell(px, py, center, layer);
             let (lo, hi) = ([c[0] - half, c[1] - half], [c[0] + half, c[1] + half]);
             let overlap = touches(avoid, lo, hi)
                 || avoid2.is_some_and(|p| touches(p, lo, hi))
                 || [px, py] == start_ndx; // always move at least one cell
-            if !overlap && self.check_destination(&ctx, [px, py], LAYER_GROUND, radius, center) {
+            if !overlap && self.check_destination(&ctx, [px, py], layer, radius, center) {
                 self.tunneling = false;
                 let path = self.build_actual_path(&ctx, position, parent, center, false);
                 self.release_info(parent);
@@ -157,6 +158,7 @@ impl Pathfinder {
                 return Some(path);
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
+            self.check_change_layers(parent);
             self.examine_neighboring_cells(&ctx, parent, None, center, radius, start_ndx, 0);
         }
         self.tunneling = false;

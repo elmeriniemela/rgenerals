@@ -969,7 +969,7 @@ fn shell_map_keeps_its_sides_teams_and_scripts() {
             {"tick": 1, "object": 60, "see": "A GLA rebel keeps its map team", "player": 1003, "team": "GLA_Infantry_Four", "money": 10000},
             {"tick": 1, "object": 30, "see": "Scenery belongs to the civilian side", "player": 1001, "team": "teamPlyrCivilian"},
             {"tick": 30, "object": 50, "see": "A terrorist sets off along its path", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1114, 621]},
-            {"tick": 300, "object": 50, "see": "and is further along it", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1289, 547]},
+            {"tick": 300, "object": 50, "see": "and is further along it", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1242, 585]},
             {"tick": 300, "object": 91, "see": "A Chinook flies its path", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS", "near": [1460, 226]},
             {"tick": 300, "object": 210, "see": "A Tomahawk guards where it stands", "state": "AI_GUARD", "near": [1385, 1259], "within": 5},
             {"tick": 300, "object": 287, "see": "A reinforcement rebel follows the GLA path", "team": "GLA_Infantry_One", "unit": "GLAInfantryRebel", "state": "AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS"},

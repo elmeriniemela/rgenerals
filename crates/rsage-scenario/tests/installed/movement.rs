@@ -23,6 +23,28 @@ fn ranger_move_map() {
     }));
 }
 
+/// Source-derived `INFANTRY_MOVES_THROUGH_INFANTRY` (AIPathfind.h): `blockedBy` never
+/// lets infantry impede infantry, so a Ranger walks straight through an idle Ranger
+/// facing the same way instead of stopping behind it.
+#[test]
+fn ranger_walks_through_an_idle_ranger() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [1000.0, 505.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [1030.0, 505.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1080.0, 505.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 60, "object": 1, "see": "The Ranger is past the idle one", "state": "AI_MOVE_TO", "near": [1037.0, 503.0], "within": 3.0},
+            {"tick": 150, "object": 1, "see": "and stands at its goal", "state": "AI_IDLE", "near": [1080.0, 505.0], "within": 6.0},
+            {"tick": 150, "object": 2, "see": "The idle Ranger stays idle", "state": "AI_IDLE", "near": [1030.0, 510.0], "within": 3.0},
+        ],
+    }));
+}
+
 /// Three Rangers gather at 1 s, march in columns from 10 s around the cliff band and stop
 /// together near (1900, 1600) at about 68 s.
 #[test]

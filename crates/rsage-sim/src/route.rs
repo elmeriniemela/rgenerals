@@ -1738,10 +1738,6 @@ impl Pathfinder {
             self.get_cell(c[0], c[1])
         }
     }
-    fn get_clipped_cell(&self, pos: [f32; 3]) -> usize {
-        let (c, _) = self.world_to_cell(pos);
-        self.get_cell(c[0], c[1]).unwrap()
-    }
     /// Pathfinder::isPointOnWall.
     pub fn point_on_wall(&self, x: f32, y: f32) -> bool {
         self.terrain.point_on_wall(x, y)
@@ -4733,7 +4729,7 @@ impl Pathfinder {
             let idle = self.get_cell(cell[0], cell[1]).is_some_and(|g| {
                 ctx.units.exists(self.pos_unit(g)) && ctx.units.idle(self.pos_unit(g))
             });
-            let (ok, info) = self.check_for_movement(ctx, cell, r, ctr, false, LAYER_GROUND);
+            let (ok, info) = self.check_for_movement(ctx, cell, r, ctr, false, self.cells[c].layer);
             let mut by_allies = info.ally_fixed_count != 0 || info.ally_goal;
             if idle {
                 by_allies = false;
