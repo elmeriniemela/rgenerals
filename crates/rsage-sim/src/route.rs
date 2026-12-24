@@ -1050,6 +1050,10 @@ impl Default for Path {
     }
 }
 impl Path {
+    /// `Path::peekCachedPointOnPath`: the last computePointOnPath result.
+    pub fn cached_point(&self) -> [f32; 3] {
+        self.cpop_out.pos_on_path
+    }
     /// `Path::appendNode`: a new tail, linked from the old one on an optimized path
     /// (where a repeat of the tail's x and y is ignored).
     pub fn append_node(&mut self, pos: [f32; 3], layer: u8) {

@@ -4321,6 +4321,17 @@ fn draw_vehicle(module: &str, fields: &[Entry]) -> Option<rsage_sim::objects::Dr
             rotation: real("TireRotationMultiplier", 0.0),
             powerslide_rotation: real("PowerslideRotationAddition", 0.0),
             police: false,
+            cab: text("CabBone"),
+            trailer: if text("CabBone").is_empty() {
+                String::new()
+            } else {
+                text("TrailerBone")
+            },
+            // The module data constructor leaves these unset; every stock truck
+            // with a cab sets them.
+            cab_rotation: real("CabRotationMultiplier", 0.0),
+            trailer_rotation: real("TrailerRotationMultiplier", 0.0),
+            damping: real("RotationDamping", 0.0),
         })
     };
     let tank = || {

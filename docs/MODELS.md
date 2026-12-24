@@ -475,8 +475,12 @@ over a 3..20 far attenuation range. When the car goes, the light fades over five
 frames. The original's ambient is half its diffuse; rsage's lights have one color
 (`installed_team_preparation::stock_police_car_flashes_its_light`, local
 integration). The chassis pitch, roll and height are the
-[client physics xform](VIEWER.md#playing). CabBone and TrailerBone (no USA truck has
-them) are not ported. Source-derived synthetic `draw_state::vehicle::tests` and
+[client physics xform](VIEWER.md#playing). Civilian and convoy trucks (BigRig,
+TankerTruck, ConvoyTruck*) bend at their CabBone: the cab turns Rotate_Z by
+CabRotationMultiplier times the wheel angle, clamped between straight ahead and the
+angle to the AI path's cached point on path, and the TrailerBone by
+-TrailerRotationMultiplier times the wheel angle, each closing RotationDamping of the gap
+per frame (`stock_big_rig_articulates_its_cab_and_trailer`). Source-derived synthetic `draw_state::vehicle::tests` and
 `sounds::tests::truck_landing_and_powerslide_sounds`, and stock-data headless
 evidence (`dozer_tires_spin_and_crusader_treads_scroll_while_driving`,
 `humvee_suspension_crusader_chassis_and_state_turret`).

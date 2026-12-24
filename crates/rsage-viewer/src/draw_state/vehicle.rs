@@ -2,7 +2,7 @@
 //! front tires' steering and every tire's suspension height
 //! (`Drawable::calcPhysicsXformWheels`' wheel info, `crate::sway`), tread texture
 //! scrolling, the dust, dirt, powerslide and tread debris systems and the landing and
-//! powerslide sounds. Cab and trailer bones (no USA truck has them) are not ported.
+//! powerslide sounds, and the articulated cab and trailer of civilian and convoy trucks.
 use super::Track;
 use rsage_assets::w3d::{LoadedModel, animation};
 use rsage_sim::objects::{DrawTank, DrawTruck, DrawVehicle};
@@ -36,6 +36,8 @@ pub struct Motion {
     pub wheel: Option<crate::sway::WheelInfo>,
     /// `isDrawableEffectivelyHidden` (enclosed in a container).
     pub hidden: bool,
+    /// `getRelativeAngle2D` to the AI path's cached point on path, with a path.
+    pub path_angle: Option<f32>,
 }
 /// Each locomotor-driven object's motion this logic frame.
 pub fn motions(world: &rsage_scenario::World, sway: &crate::sway::Sway) -> BTreeMap<u32, Motion> {
@@ -73,6 +75,14 @@ pub fn motions(world: &rsage_scenario::World, sway: &crate::sway::Sway) -> BTree
                     airborne: o.position[2] - ground > 9.0,
                     wheel: sway.wheels(l.id),
                     hidden: core.enclosed(l.id),
+                    path_angle: o.ai().and_then(|ai| ai.motion()?.path()).map(|path| {
+                        let p = path.cached_point();
+                        rsage_sim::objects::relative_angle(
+                            p[0] - o.position[0],
+                            p[1] - o.position[1],
+                            angle,
+                        )
+                    }),
                 },
             ))
         })
@@ -145,6 +155,9 @@ pub struct State {
     wheel: Option<crate::sway::WheelInfo>,
     front: f32,
     rear: f32,
+    /// `m_curCabRotation` and `m_curTrailerRotation`.
+    cab: f32,
+    trailer: f32,
     powersliding: bool,
     /// Each tread's `customUVOffset.X` on the model they belong to.
     treads: Vec<f32>,
@@ -163,6 +176,8 @@ impl Default for State {
             wheel: None,
             front: 0.0,
             rear: 0.0,
+            cab: 0.0,
+            trailer: 0.0,
             powersliding: false,
             treads: vec![],
             tread_model: String::new(),
@@ -182,7 +197,11 @@ impl State {
         model: &str,
         treads: &[Tread],
     ) -> bool {
-        let before = (self.wheel, self.front, self.rear, self.treads.clone());
+        let before = (
+            self.wheel,
+            [self.front, self.rear, self.cab, self.trailer],
+            self.treads.clone(),
+        );
         for e in self.emitters.iter_mut().flatten() {
             e.trigger = false;
         }
@@ -196,7 +215,12 @@ impl State {
                 self.tank_truck_treads(tank, motion, model, treads);
             }
         }
-        before != (self.wheel, self.front, self.rear, self.treads.clone())
+        before
+            != (
+                self.wheel,
+                [self.front, self.rear, self.cab, self.trailer],
+                self.treads.clone(),
+            )
     }
     /// `W3DTruckDraw::doDrawModule`, after calcPhysicsXformWheels; W3DTankTruckDraw's
     /// copy (`tank_truck`) does not turn its tires backwards when reversing.
@@ -208,6 +232,24 @@ impl State {
             return;
         }
         self.wheel = m.wheel;
+        if let Some(wheel) = m.wheel
+            && !data.cab.is_empty()
+        {
+            // The cab steers by the wheel angle, never past the path's next point.
+            let mut desired = wheel.angle * data.cab_rotation;
+            if let Some(goal) = m.path_angle {
+                desired = if goal < 0.0 {
+                    desired.max(goal).min(0.0)
+                } else {
+                    desired.min(goal).max(0.0)
+                };
+            }
+            self.cab += (desired - self.cab) * data.damping;
+            if !data.trailer.is_empty() {
+                let desired = -wheel.angle * data.trailer_rotation;
+                self.trailer += (desired - self.trailer) * data.damping;
+            }
+        }
         let frames_airborne = m.wheel.map_or(0, |w| w.frames_airborne);
         let v = m.velocity;
         let mut speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -395,6 +437,18 @@ impl Track {
             }
         };
         let mut controls = vec![];
+        let cab = bone(&truck.cab);
+        if cab != 0 {
+            let mut m = rsage_sim::matrix::IDENTITY;
+            m.rotate_z(s.cab);
+            controls.push((cab, m.0));
+            let trailer = bone(&truck.trailer);
+            if trailer != 0 {
+                let mut m = rsage_sim::matrix::IDENTITY;
+                m.rotate_z(s.trailer);
+                controls.push((trailer, m.0));
+            }
+        }
         // Front and rear pairs need their left bone; mid pairs need both.
         for (pair, [left, right]) in truck.tires.iter().enumerate() {
             let (l, r) = (bone(left), bone(right));
@@ -471,6 +525,7 @@ mod tests {
             rotation: 0.2,
             powerslide_rotation: 0.5,
             police: false,
+            ..Default::default()
         }))
     }
     fn moving(speed: f32, turning: i32) -> Motion {
@@ -529,6 +584,72 @@ mod tests {
         // The first frame takes the wheel info; then nothing changes.
         s.step(&data, Some(&still), "", &[]);
         assert!(!s.step(&data, Some(&still), "", &[]));
+    }
+    /// Source-derived W3DTruckDraw cab and trailer: the cab turns by
+    /// CabRotationMultiplier times the wheel angle, clamped between straight ahead and
+    /// the path's cached point, the trailer by -TrailerRotationMultiplier times it, both
+    /// closing RotationDamping of the gap each frame.
+    #[test]
+    fn truck_cab_and_trailer_follow_the_wheels() {
+        let DrawVehicle::Truck(mut truck) = truck() else {
+            unreachable!()
+        };
+        truck.cab = "CAB".into();
+        truck.trailer = "TRAILER".into();
+        truck.cab_rotation = 1.5;
+        truck.trailer_rotation = 0.2;
+        truck.damping = 0.7;
+        let data = DrawVehicle::Truck(truck);
+        let mut m = moving(1.0, 1);
+        m.wheel = Some(crate::sway::WheelInfo {
+            angle: 0.2,
+            ..Default::default()
+        });
+        let mut s = State::default();
+        assert!(s.step(&data, Some(&m), "", &[]));
+        assert!((s.cab - 0.21).abs() < 1e-6, "{}", s.cab);
+        assert!((s.trailer + 0.028).abs() < 1e-6, "{}", s.trailer);
+        s.step(&data, Some(&m), "", &[]);
+        assert!((s.cab - (0.21 + 0.09 * 0.7)).abs() < 1e-6, "{}", s.cab);
+        let mut s = State::default();
+        m.path_angle = Some(0.1);
+        s.step(&data, Some(&m), "", &[]);
+        assert!(
+            (s.cab - 0.07).abs() < 1e-6,
+            "clamped to the path: {}",
+            s.cab
+        );
+        let mut s = State::default();
+        m.path_angle = Some(-0.1);
+        s.step(&data, Some(&m), "", &[]);
+        assert_eq!(s.cab, 0.0, "a path the other way holds the cab straight");
+    }
+    /// Local integration: the stock BigRig's W3DTruckDraw names its model's CAB and
+    /// TRAILER bones with CabRotationMultiplier 1.5, TrailerRotationMultiplier 0.2
+    /// and RotationDamping 0.7.
+    #[test]
+    fn stock_big_rig_articulates_its_cab_and_trailer() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
+        let draw = store.load_unit("BigRig").unwrap().draw.clone().unwrap();
+        let Some(DrawVehicle::Truck(truck)) = &draw.vehicle else {
+            panic!("{:?}", draw.vehicle);
+        };
+        assert_eq!(
+            (truck.cab_rotation, truck.trailer_rotation, truck.damping),
+            (1.5, 0.2, 0.7)
+        );
+        let model = rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", draw.model)).unwrap();
+        let cab = animation::bone_index(&model, &truck.cab);
+        let trailer = animation::bone_index(&model, &truck.trailer);
+        assert!(
+            cab != 0 && trailer != 0 && cab != trailer,
+            "{cab} {trailer}"
+        );
     }
     /// Source-derived W3DTruckDraw emitters: moving on the ground runs dust (sized
     /// by speed up to SIZE_CAP) and dirt until it stops accelerating; turning runs the

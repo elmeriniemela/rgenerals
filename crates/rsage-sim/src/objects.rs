@@ -1266,6 +1266,15 @@ pub struct DrawTruck {
     /// W3DPoliceCarDraw: the flashing lights' clip and dynamic light.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub police: bool,
+    /// `CabBone` and `TrailerBone` (read only with a cab bone).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cab: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub trailer: String,
+    /// `CabRotationMultiplier`, `TrailerRotationMultiplier` and `RotationDamping`.
+    pub cab_rotation: f32,
+    pub trailer_rotation: f32,
+    pub damping: f32,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
