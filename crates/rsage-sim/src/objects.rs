@@ -2187,6 +2187,10 @@ pub struct Object {
     assault: assault::State,
     /// DeployStyleAIUpdate `m_state` and `m_frameToWaitForDeploy`.
     deploy: (deploy::State, u32),
+    /// The animation frame DeployStyleAIUpdate last set with ManualDeployAnimations
+    /// while (un)packing (`Drawable::setAnimationFrame`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deploy_frame: Option<u32>,
     /// The locked slot (`m_curWeapon` while `m_curWeaponLockedStatus` is set) and
     /// whether the lock is LOCKED_PERMANENTLY.
     weapon_lock: Option<(usize, bool)>,
@@ -4605,6 +4609,7 @@ impl World {
             max_shots: [None; 3],
             barrel: [(0, 0); 3],
             deploy: (deploy::State::ReadyToMove, 0),
+            deploy_frame: None,
             assault: Default::default(),
             payload_created: false,
             disguise: None,

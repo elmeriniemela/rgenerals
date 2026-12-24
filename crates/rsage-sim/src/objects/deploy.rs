@@ -11,6 +11,9 @@ pub struct DeployData {
     pub turrets_only_when_deployed: bool,
     #[serde(default)]
     pub turrets_must_center: bool,
+    /// `ManualDeployAnimations`: (un)packing poses the clip by progress.
+    #[serde(default)]
+    pub manual: bool,
 }
 /// `DeployStateTypes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -24,6 +27,13 @@ pub enum State {
 }
 
 impl World {
+    /// The clip frame ManualDeployAnimations last set, while the unit (un)packs.
+    pub fn deploy_animation_frame(&self, id: u32) -> Option<u32> {
+        let o = self.object(id)?;
+        matches!(o.deploy.0, State::Deploy | State::Undeploy)
+            .then_some(o.deploy_frame)
+            .flatten()
+    }
     /// `DeployStyleAIUpdate::update` before the AI runs: while (un)packing or aligning
     /// its turret the machine is held busy (setTemporaryState(AI_BUSY)) and the
     /// locomotor goal cleared; the AI update itself still runs (its turret turns).
@@ -81,7 +91,19 @@ impl World {
                 _ => {}
             }
         }
-        let state = self.objects[index].as_ref().unwrap().deploy.0;
+        // ManualDeployAnimations: DEPLOY shows getPackTime() minus the frames left (the
+        // pack time even when unpacking, wrapping as the unsigned original does past
+        // it), UNDEPLOY the frames left.
+        let o = self.objects[index].as_mut().unwrap();
+        let (state, wait) = o.deploy;
+        if data.manual {
+            let left = wait.wrapping_sub(now);
+            match state {
+                State::Deploy => o.deploy_frame = Some(data.pack.wrapping_sub(left)),
+                State::Undeploy => o.deploy_frame = Some(left),
+                _ => {}
+            }
+        }
         if matches!(
             state,
             State::Deploy | State::Undeploy | State::AligningTurrets

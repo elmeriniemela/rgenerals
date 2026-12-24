@@ -1009,7 +1009,10 @@ natural position; a new attack in range redeploys at once. While (un)packing or 
 holds the temporary AI_BUSY state (the turret goes on updating) and the locomotor goal is cleared.
 With TurretsFunctionOnlyWhenDeployed the weapon is chosen but cannot fire until READY_TO_ATTACK.
 `combat::sentry_drone_deploys_to_guard_and_fire_at_the_ground` covers guarding, a ground attack
-and packing. Not ported: the manual deploy animation frames.
+and packing. With ManualDeployAnimations (the Nuke Cannon) the MANUAL UNPACKING and
+PACKING clips are posed by progress (`Drawable::setAnimationFrame`): unpacking shows
+PackTime minus the frames left, packing the frames left, so a reversal runs the clip
+back from the same pose (`combat::nuke_cannon_poses_its_unpacking_by_progress`).
 
 ## Weapon coverage
 

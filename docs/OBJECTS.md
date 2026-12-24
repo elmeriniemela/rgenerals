@@ -64,8 +64,7 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 
 `rsage sim factory` creates all 2,115 stock templates in one world
 and reports ported and stub counts per module type; delegated and client-only
-modules count as ported. SpawnBehavior has a ported
-detached one-shot subset and explicit stubs for its other modes.
+modules count as ported.
 
 Objects have IDs with O(1) lookup, fixed positions, template references, module
 data and condition inputs. The scenario's creation order determines module
@@ -286,8 +285,8 @@ Synthetic timing/draw/filter and lifecycle tests cover
 this subset; `combat::ranger_move_attack` covers corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
-core. This is a preview: client random clip selection, FX/audio playback and LOD
-acceleration are not ported. No stock executable comparison has been made.
+core. Random clip choice, FX and sounds are the [viewer's](VIEWER.md); HLOD level
+switching, which changes draw cost only, is not ported.
 
 ## AI state-machine construction draws
 

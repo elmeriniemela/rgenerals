@@ -284,7 +284,7 @@ as `<This Object>`), which no stock campaign or challenge map sets.
 
 The connected economy slice precedes authored combat teams: AIPlayer's queue and
 production callbacks require the supply center's one-shot SpawnBehavior free unit.
-Other SpawnBehavior modes remain explicit boundaries. Authored instances now share
+Authored instances share
 the queue through the lifecycle below.
 Economy orders use the already-active default team; completed orders pass through the
 ready queue without new OnCreate actions. Polling follows ready → queued → production,

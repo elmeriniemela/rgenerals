@@ -836,6 +836,14 @@ impl Binding {
                 self.draw.animations_require_power,
             );
             self.step_track_duration(&mut tracks[at], &flags, speed, duration, !animate);
+            // DeployStyleAIUpdate's ManualDeployAnimations: Set_Animation(anim, frame)
+            // on the MANUAL (un)packing clip, held at its last frame past the end.
+            if let Some(frame) = core.deploy_animation_frame(actor.id)
+                && let Some(m) = self.metrics(&tracks[at])
+            {
+                tracks[at].frame = (frame as f32).min(m.frames.saturating_sub(1) as f32);
+                tracks[at].mode = "MANUAL".into();
+            }
             if self.draw.projectile_feedback.iter().any(|enabled| *enabled) {
                 self.update_clip_visibility(
                     &mut tracks[at],

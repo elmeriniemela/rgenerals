@@ -2291,3 +2291,62 @@ fn crusader_pursues_a_retreating_battlemaster() {
         ],
     }));
 }
+
+/// DeployStyleAIUpdate's ManualDeployAnimations: the Nuke Cannon's MANUAL (un)packing
+/// clip is posed by progress, getPackTime() minus the frames left while unpacking, the
+/// frames left while packing, so an order that reverses it mid-way runs the clip back
+/// from the same pose.
+#[test]
+fn nuke_cannon_poses_its_unpacking_by_progress() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let setup = |id: u32, player: u32, unit: &str, at: [f32; 3]| {
+        json!({"id": id, "player": player, "unit": unit, "position": at, "module_tags": null,
+            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+    };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 200,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [
+            setup(1, 1, "ChinaVehicleNukeLauncher", [400.0, 560.0, 40.0]),
+            setup(2, 2, "AmericaPowerPlant", [650.0, 560.0, 40.0]),
+        ],
+        "messages": [
+            {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 2, "player": 1, "message": {"type": "do_attack_object", "target": 2}},
+            {"tick": 40, "player": 1, "message": {"type": "do_move_to", "position": [300.0, 560.0, 40.0]}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    let mut frames = vec![];
+    while world.tick() < 200 {
+        world.step(|_| {});
+        frames.push((world.tick(), world.core().deploy_animation_frame(1)));
+    }
+    let posed: Vec<_> = frames
+        .iter()
+        .filter_map(|(t, f)| Some((*t, (*f)?)))
+        .collect();
+    let (start, first) = posed[0];
+    assert_eq!(first, 0, "{posed:?}");
+    let peak = posed.iter().map(|p| p.1).max().unwrap();
+    let (turn, _) = *posed.iter().find(|p| p.1 == peak).unwrap();
+    // Unpacking advances a frame per frame until the move order, then packing runs
+    // the clip back down to frame 0 and the cannon is free to move.
+    for pair in posed.windows(2) {
+        let [(a, fa), (b, fb)] = [pair[0], pair[1]];
+        assert_eq!(b, a + 1, "{posed:?}");
+        if b <= turn {
+            assert_eq!(fb, fa + 1, "{posed:?}");
+        } else {
+            assert!(fb + 1 == fa || fb == fa, "{posed:?}");
+        }
+    }
+    assert!(
+        turn - start > 20 && peak < 99,
+        "reversed mid-way: {posed:?}"
+    );
+    assert!(posed.last().unwrap().1 <= 1, "{posed:?}");
+}

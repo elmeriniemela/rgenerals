@@ -1157,6 +1157,7 @@ fn ai_update(
                     false,
                 ),
                 turrets_must_center: boolean(fields, "TurretsMustCenterBeforePacking", false),
+                manual: boolean(fields, "ManualDeployAnimations", false),
             }
         }),
         assault: (m.module.name == "AssaultTransportAIUpdate")
