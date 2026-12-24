@@ -1064,7 +1064,13 @@ fn command_center_strike_powers() {
                 {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
             ],
         }),
-        |_, notices, _| {
+        |_, notices, effects| {
+            // DeliverPayloadAIUpdate plays StrafeWeaponFX at each strafe point.
+            for e in effects {
+                if e.fx == "FX_DamageTankStruckSmallArms" && e.object.is_none() {
+                    *heard.entry("StrafeWeaponFX").or_default() += 1;
+                }
+            }
             for n in notices {
                 if let rsage_sim::objects::Notice::Sound {
                     source: rsage_sim::objects::SoundSource::PerUnit(name @ "StartDive"),
@@ -1077,7 +1083,10 @@ fn command_center_strike_powers() {
         },
     );
     if crate::common::vfs().is_some() {
-        assert_eq!(heard, std::collections::BTreeMap::from([("StartDive", 1)]));
+        assert_eq!(
+            heard,
+            std::collections::BTreeMap::from([("StartDive", 1), ("StrafeWeaponFX", 46)])
+        );
     }
 }
 

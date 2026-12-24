@@ -113,6 +113,9 @@ pub struct Delivery {
     pub dive_end_distance: f32,
     /// StrafingWeaponSlot (None: -1).
     pub strafing_slot: Option<usize>,
+    /// `StrafeWeaponFX`, played at each strafe point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strafe_fx: Option<String>,
     /// The transport's locomotor speed and turn rate, per frame, and preferred height.
     pub speed: f32,
     pub turn_rate: f32,

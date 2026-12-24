@@ -338,11 +338,14 @@ the transport is diving until DiveEndDistance (3D) with a precise Z position; th
 plays its StartDive per-unit sound there (the A-10's A10ThunderboltDive). While its
 physics velocity climbs under 5 it temporarily locks StrafingWeaponSlot and fires it
 when ready, at a point sweeping from the target ahead by the dive ratio (the A-10's
-Vulcan). A `FireWeapon` delivery fires the transport's current weapon, when ready, at the
+Vulcan), and each such frame plays StrafeWeaponFX at that point whether or not the
+weapon fired (the A-10 strike's FX_DamageTankStruckSmallArms). A `FireWeapon` delivery fires the transport's current weapon, when ready, at the
 target plus DropOffset for each payload item and destroys the item (`DeliveringState::update`;
-only the unreferenced SUPERWEAPON_NapalmStrike list sets it). Not ported:
-DestroyAttachedParticlesAtHeight, StrafeWeaponFX and
-UseSpawnRallyPoint (only a non-USA reinforcement pad sets it). Temp weapons deal blast
+only the unreferenced SUPERWEAPON_NapalmStrike list sets it). HeightDieUpdate's
+DestroyAttachedParticlesAtHeight is not modelled: only the four bomb gases set it, and
+they have no draw module and no particle system attached by their ignite FX, so there is
+nothing to destroy. Not ported: UseSpawnRallyPoint (only a non-USA reinforcement pad
+sets it). Temp weapons deal blast
 damage at once. Delivered objects set the `SpecialPowerCompletionDie` creator (see
 [SCRIPTS](SCRIPTS.md#faction-script-calls)). The nugget's DeliveryDecal of
 DeliveryDecalRadius shows at the target from `deliverToPosition` until

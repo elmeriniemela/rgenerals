@@ -2401,6 +2401,18 @@ impl World {
                 if self.tick >= Self::ready_at(o) {
                     self.fire_at(index, 0, Some(point), emit);
                 }
+                // FXList::doFXPos(m_strafeFX, &strafePoint), fired or not.
+                if let Some(fx) = data.strafe_fx.clone() {
+                    self.effects.push(Effect {
+                        object: None,
+                        fx,
+                        position: point,
+                        angle: None,
+                        player: None,
+                        concealed_by: vec![],
+                        radius: 0.0,
+                    });
+                }
             }
         }
     }
