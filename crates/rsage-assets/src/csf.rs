@@ -79,3 +79,66 @@ mod tests {
         assert!(super::parse(b"nope").is_err());
     }
 }
+
+/// `GameTextManager::parseMapStringFile`: a map's map.str, label then a quoted string
+/// (`\n` escapes, runs of spaces collapsed) up to END; `//` lines are comments.
+/// Labels are lowercased.
+pub fn parse_map_strings(text: &str) -> BTreeMap<String, String> {
+    let mut table = BTreeMap::new();
+    let mut lines = text.lines().map(str::trim);
+    while let Some(label) = lines.next() {
+        if label.is_empty() || label.starts_with("//") {
+            continue;
+        }
+        let mut value: Option<String> = None;
+        let mut quoted: Option<String> = None;
+        for line in lines.by_ref() {
+            if let Some(q) = &mut quoted {
+                q.push('\n');
+                match line.split_once('"') {
+                    Some((head, _)) => {
+                        q.push_str(head);
+                        value.get_or_insert(std::mem::take(q));
+                        quoted = None;
+                    }
+                    None => q.push_str(line),
+                }
+            } else if let Some(rest) = line.strip_prefix('"') {
+                match rest.split_once('"') {
+                    Some((text, _)) => {
+                        value.get_or_insert(text.to_owned());
+                    }
+                    None => quoted = Some(rest.to_owned()),
+                }
+            } else if line.eq_ignore_ascii_case("END") {
+                break;
+            }
+        }
+        let text = value
+            .unwrap_or_default()
+            .replace("\\n", "\n")
+            .replace("\\\\", "\\");
+        let text = text
+            .split(' ')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        table.insert(label.to_ascii_lowercase(), text);
+    }
+    table
+}
+
+#[cfg(test)]
+mod map_string_tests {
+    use super::*;
+
+    /// Source-derived: labels, quoted strings with escapes, comments and END.
+    #[test]
+    fn map_strings_read_labels_and_quotes() {
+        let t = parse_map_strings(
+            "// comment\nMAP:MyMap\n\"My  Map\\nTwo\"\nEND\n\nOBJ:Two\n\"a\nb\"\nEND\n",
+        );
+        assert_eq!(t["map:mymap"], "My Map\nTwo");
+        assert_eq!(t["obj:two"], "a\nb");
+    }
+}

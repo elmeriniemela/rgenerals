@@ -12,6 +12,8 @@ use std::{
 pub enum Root {
     ZeroHour,
     Generals,
+    /// The player's own files (user maps), outside the installations.
+    User,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -72,6 +74,7 @@ impl Installation {
         match root {
             Root::ZeroHour => &self.zero_hour,
             Root::Generals => &self.generals,
+            Root::User => unreachable!("user files are not installation files"),
         }
     }
 

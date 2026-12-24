@@ -226,6 +226,87 @@ pub fn parse_map_cache(text: &str, bar: &ControlBar) -> Vec<MapInfo> {
     maps.into_values().collect()
 }
 
+/// The virtual folder of the player's maps (`VirtualFileSystem::add_user_maps`), as
+/// MapCache keys spell it.
+pub const USER_MAPS: &str = "user\\maps\\";
+
+/// `MapCache::loadUserMaps` and `addMap` for every `<folder>\\<folder>.map` of the user
+/// map folder: the map's start waypoints (`WaypointMap::update`: Player_1_Start on
+/// while consecutive, at least one), its TECH_BUILDING and
+/// SUPPLY_SOURCE_ON_PREVIEW objects, the playable extent and the WorldInfo `mapName`
+/// looked up in the game's strings and its map.str (else the file name with `.map`), with ` (N)` for two or more players.
+pub fn user_maps(
+    vfs: &VirtualFileSystem,
+    store: &rsage_scenario::templates::Store,
+    bar: &ControlBar,
+) -> Vec<MapInfo> {
+    let mut maps = vec![];
+    for file in vfs.list("user/maps/").unwrap_or_default() {
+        let parts: Vec<&str> = file.path.split('/').collect();
+        let [_, _, folder, name] = parts[..] else {
+            continue;
+        };
+        if name.strip_suffix(".map") != Some(folder) {
+            continue;
+        }
+        let Ok(bytes) = vfs.read(&file.path) else {
+            continue;
+        };
+        let Ok((map, _)) = rsage_assets::map::decode(&bytes) else {
+            continue;
+        };
+        let mut waypoints: BTreeMap<String, [f32; 2]> = BTreeMap::new();
+        let (mut techs, mut supplies) = (vec![], vec![]);
+        for o in &map.world.objects {
+            let at = [o.position[0], o.position[1]];
+            if o.properties.int("waypointID").is_some() {
+                let name = o.properties.ascii("waypointName").unwrap_or_default();
+                waypoints.insert(name.to_owned(), at);
+            } else if store.is_kind_of(&o.name, "TECH_BUILDING") {
+                techs.push(at);
+            } else if store.is_kind_of(&o.name, "SUPPLY_SOURCE_ON_PREVIEW") {
+                supplies.push(at);
+            }
+        }
+        let starts: Vec<[f32; 2]> = (1..=MAX_SLOTS)
+            .map_while(|i| waypoints.get(&format!("Player_{i}_Start")).copied())
+            .collect();
+        let players = starts.len().max(1);
+        let dir = format!("user/maps/{folder}");
+        let tag = (map.world.info.as_ref())
+            .and_then(|d| d.ascii("mapName"))
+            .filter(|t| !t.is_empty());
+        // GameTextManager::fetch: the game's strings, then the map's map.str.
+        let name = match tag {
+            Some(tag) => (bar.text.get(&tag.to_ascii_lowercase()).cloned())
+                .or_else(|| {
+                    let b = vfs.read(&format!("{dir}/map.str")).ok()?;
+                    let table = rsage_assets::csf::parse_map_strings(&String::from_utf8_lossy(&b));
+                    table.get(&tag.to_ascii_lowercase()).cloned()
+                })
+                .unwrap_or_else(|| format!("MISSING: '{tag}'")),
+            None => name.to_owned(),
+        };
+        let size = |n: u32| (n.saturating_sub(2 * map.border)) as f32 * rsage_assets::map::XY_SCALE;
+        maps.push(MapInfo {
+            key: format!("{USER_MAPS}{folder}\\{folder}.map"),
+            display: if players >= 2 {
+                format!("{name} ({players})")
+            } else {
+                name
+            },
+            players,
+            multiplayer: players >= 2,
+            official: false,
+            extent: [0.0, 0.0, size(map.width), size(map.height)],
+            starts,
+            techs,
+            supplies,
+        });
+    }
+    maps
+}
+
 /// `SlotState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -739,6 +820,8 @@ pub struct Shell {
     leaving: Option<Next>,
     lobby_entered: Option<i32>,
     select: bool,
+    /// SkirmishMapSelectMenu lists the user's maps (RadioButtonUserMaps).
+    user_maps: bool,
     /// The map list's selected row and first visible row.
     select_row: usize,
     select_scroll: Scroll,
@@ -835,7 +918,9 @@ impl Shell {
                 .unwrap_or_default()
         };
         let handler = Handler::parse(&text("data/ini/windowtransitions.ini"));
-        let maps = parse_map_cache(&text("maps/mapcache.ini"), &bar);
+        let mut maps = parse_map_cache(&text("maps/mapcache.ini"), &bar);
+        maps.extend(user_maps(vfs, &store, &bar));
+        maps.sort_by(|a, b| a.key.cmp(&b.key));
         let mut extra: Vec<&str> = vec![
             "MutiPlayer_ScoreScreen",
             "UnknownMap",
@@ -926,6 +1011,7 @@ impl Shell {
             leaving: None,
             lobby_entered: None,
             select: false,
+            user_maps: false,
             select_row: 0,
             select_scroll: Scroll::default(),
             slots: [LobbySlot::new(SlotState::Closed); MAX_SLOTS],
@@ -1868,10 +1954,22 @@ impl Shell {
             self.map_info()
         }
     }
-    /// populateMapListboxNoReset: system multiplayer maps grouped by start spots, each
-    /// group sorted by display name without case (equal names keep the last), Armored
-    /// Fury and Scorched Earth left out.
+    /// SkirmishMapSelectMenu's list: the system multiplayer maps, or with
+    /// RadioButtonUserMaps the user's single player maps followed by its multiplayer ones.
+    /// The lobbies off the skirmish menu list only system maps.
     fn map_rows(&self) -> Vec<&MapInfo> {
+        if self.user_maps && self.lan.is_none() {
+            let mut rows = self.map_group(USER_MAPS, false);
+            rows.extend(self.map_group(USER_MAPS, true));
+            rows
+        } else {
+            self.map_group("maps\\", true)
+        }
+    }
+    /// populateMapListboxNoReset: the maps under `dir` with that multiplayer flag,
+    /// grouped by start spots, each group sorted by display name without case (equal
+    /// names keep the last), Armored Fury and Scorched Earth left out.
+    fn map_group(&self, dir: &str, multiplayer: bool) -> Vec<&MapInfo> {
         let mut rows = vec![];
         let most = self.maps.iter().map(|m| m.players).max().unwrap_or(0);
         for players in 0..=most {
@@ -1885,7 +1983,7 @@ impl Shell {
                 {
                     continue;
                 }
-                if m.key.starts_with("maps\\") && m.multiplayer && !m.display.is_empty() {
+                if m.key.starts_with(dir) && m.multiplayer == multiplayer && !m.display.is_empty() {
                     rows.push(m);
                 }
             }
@@ -1915,6 +2013,13 @@ impl Shell {
         self.select = true;
         self.dropped = None;
         self.typing = false;
+        // The current map's folder picks the radio button (`m_isOfficial`).
+        self.user_maps = self.maps.iter().any(|m| m.key == self.map && !m.official);
+        self.select_list();
+    }
+    /// populateMapListbox's selection: the current map's row, else the first, scrolled
+    /// into view.
+    fn select_list(&mut self) {
         let rows = self.map_rows();
         self.select_row = rows.iter().position(|m| m.key == self.map).unwrap_or(0);
         let visible = self.list_visible(&format!("{}ListboxMap", self.select_prefix()));
@@ -4044,10 +4149,14 @@ impl Shell {
                     );
                     look.disabled = true;
                 }
-                if short == "RadioButtonUserMaps" {
+                if short == "RadioButtonUserMaps" && self.lan.is_some() {
                     look.disabled = true;
                 }
-                look.checked = short == "RadioButtonSystemMaps";
+                look.checked = match short {
+                    "RadioButtonSystemMaps" => !self.user_maps || self.lan.is_some(),
+                    "RadioButtonUserMaps" => self.user_maps && self.lan.is_none(),
+                    _ => false,
+                };
             }
             SCORE => {
                 // canSaveReplay, and ScoreScreenEnableControls(FALSE) under the popup.
@@ -5096,6 +5205,10 @@ impl Shell {
             "ButtonBack" => {
                 self.sound("GUIClick");
                 self.close_select(false);
+            }
+            "RadioButtonSystemMaps" | "RadioButtonUserMaps" if self.lan.is_none() => {
+                self.user_maps = short == "RadioButtonUserMaps";
+                self.select_list();
             }
             "ListboxMap" => {
                 let Some(g) = self.map_geometry() else {
@@ -6186,6 +6299,116 @@ mod tests {
         assert!(shell.shows_shell_map());
     }
 
+    /// Local integration: stock maps copied into the user map folder join the map
+    /// cache with the metadata the stock MapCache.ini records for the originals
+    /// (MapCache::addMap), RadioButtonUserMaps lists the single player one before the
+    /// multiplayer one, and the chosen user map starts a skirmish the loader prepares.
+    #[test]
+    fn installed_user_maps_list_and_start() {
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let dir = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/shell-user-maps-test"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let user = dir.join("Maps");
+        {
+            let mut session = rsage_scenario::Session::default();
+            let vfs = session.mount(&install).unwrap();
+            for (from, to) in [
+                ("maps/tournament desert/tournament desert.map", "my desert"),
+                ("maps/md_usa01/md_usa01.map", "solo"),
+            ] {
+                std::fs::create_dir_all(user.join(to)).unwrap();
+                std::fs::write(user.join(format!("{to}/{to}.map")), vfs.read(from).unwrap())
+                    .unwrap();
+            }
+        }
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount_with_user_maps(&install, &user).unwrap();
+        let mut shell = Shell::load(vfs, dir.clone()).unwrap();
+        let find = |key: &str| shell.maps.iter().find(|m| m.key == key).unwrap().clone();
+        let stock = find("maps\\tournament desert\\tournament desert.map");
+        let mine = find("user\\maps\\my desert\\my desert.map");
+        assert!(!mine.official && mine.multiplayer);
+        assert_eq!(
+            (&mine.display, mine.players, mine.extent),
+            (&stock.display, stock.players, stock.extent)
+        );
+        let near = |a: &[[f32; 2]], b: &[[f32; 2]]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(p, q)| (p[0] - q[0]).abs() < 0.5 && (p[1] - q[1]).abs() < 0.5)
+        };
+        assert!(
+            near(&mine.starts, &stock.starts),
+            "{:?} {:?}",
+            mine.starts,
+            stock.starts
+        );
+        assert!(
+            near(&mine.techs, &stock.techs),
+            "{:?} {:?}",
+            mine.techs,
+            stock.techs
+        );
+        assert!(
+            near(&mine.supplies, &stock.supplies),
+            "{:?} {:?}",
+            mine.supplies,
+            stock.supplies
+        );
+        let solo = find("user\\maps\\solo\\solo.map");
+        assert!(!solo.multiplayer && solo.players == 1);
+
+        run(&mut shell, 1);
+        shell.key(false, false, false, Some("x"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSinglePlayer"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{MAIN}ButtonSkirmish"));
+        run(&mut shell, 3);
+        click(&mut shell, &format!("{LOBBY}ButtonSelectMap"));
+        run(&mut shell, 1);
+        assert!(shell.select && !shell.user_maps);
+        assert!(shell.map_rows().iter().all(|m| m.official));
+        click(&mut shell, &format!("{SELECT}RadioButtonUserMaps"));
+        assert!(shell.user_maps);
+        let keys: Vec<&str> = shell.map_rows().iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, [solo.key.as_str(), mine.key.as_str()]);
+        assert_eq!(shell.select_row, 0);
+        shell.select_row = 1;
+        click(&mut shell, &format!("{SELECT}ButtonOK"));
+        assert!(!shell.select);
+        assert_eq!(shell.map, mine.key);
+        click(&mut shell, &format!("{LOBBY}ButtonSelectMap"));
+        run(&mut shell, 1);
+        assert!(shell.user_maps && shell.select_row == 1);
+        click(&mut shell, &format!("{SELECT}ButtonBack"));
+        shell.draw();
+        click(&mut shell, &format!("{LOBBY}ButtonStart"));
+        shell.draw();
+        shell.advance(FRAME);
+        shell.draw();
+        shell.advance(FRAME);
+        let Some(Request::Start { scenario, .. }) = shell
+            .requests
+            .iter()
+            .find(|r| matches!(r, Request::Start { .. }))
+            .cloned()
+        else {
+            panic!("no start: {:?}", shell.requests);
+        };
+        let prepared = rsage_scenario::load_with_vfs(vfs, &scenario).unwrap();
+        assert_eq!(
+            prepared.map.as_deref(),
+            Some("user/maps/my desert/my desert.map")
+        );
+        assert_eq!(prepared.seats.len(), 2);
+    }
     /// Local integration: the stock shell reveals the main menu on a key, reaches the
     /// skirmish lobby through Single Player, writes a lobby scenario the loader
     /// prepares, and the score screen counts the victory into the career honors.

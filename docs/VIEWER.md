@@ -510,7 +510,13 @@ instead. Evidence: local integration
   map preview also picks (`handleStartPositionSelection`). Starting cash, the
   superweapon limit and the FPS limit (`reallyDoStart`: past 60 none, at least 15)
   are saved with the slots. Select Map opens SkirmishMapSelectMenu.wnd: MapCache.ini's
-  multiplayer maps grouped by player count, the official ones starred. The preview is
+  multiplayer maps grouped by player count, the official ones starred, or with
+  RadioButtonUserMaps the user's single player then multiplayer maps (the button
+  starts on the current map's folder). User maps are each `artifacts/Maps/<name>/`
+  folder, mounted as `user/maps/` when the viewer starts; `MapCache::addMap` reads
+  their start waypoints, TECH_BUILDING and SUPPLY_SOURCE_ON_PREVIEW objects, extent and
+  `mapName` (the game's strings, then the folder's map.str, else the file name). The
+  LAN lobby lists only system maps. The preview is
   the map's TGA letterboxed by `findDrawPositions`, with start buttons, tech building
   and supply markers and a skinny border. Start refuses too many players
   (`GUI:TooManyPlayers`) or a missing map (`GUI:CantFindMap`), then writes the lobby
@@ -597,7 +603,8 @@ instead. Evidence: local integration
 Evidence: local integration `shell::tests::installed_shell_tooltips_and_credits` hovers
 the stock windows; `shell::tests::installed_shell_reaches_a_skirmish_and_scores_it`
 drives the stock shell from the first key to a prepared lobby scenario and a scored
-victory; `shell::tests::installed_load_replay_and_save_menus` drives Load, Replay,
+victory; `shell::tests::installed_user_maps_list_and_start` lists copied stock maps as
+user maps and starts one; `shell::tests::installed_load_replay_and_save_menus` drives Load, Replay,
 Save Replay and the in-game save menu over written files; source-derived
 `shell::tests` and `transition::tests` cover the map cache, letterboxing, slot states
 and transitions.
@@ -609,8 +616,8 @@ up and down buttons stepping whole rows (`adjustDisplay`), and the slider's fixe
 partial rows clipped inside the box. A row click counts from the box's top, not the
 text's, as the original does. Source-derived `listbox::tests`.
 
-Not ported: online and network play, chat,
-user maps. Hovering a battle honor list's spacer
+Not ported: online and network play, chat, map transfer to
+LAN guests, and rescanning the user map folder while the viewer runs. Hovering a battle honor list's spacer
 row above the streak or wins honor reads its count as honor bits in the original;
 rsage shows `TOOLTIP:BattleHonors` there.
 

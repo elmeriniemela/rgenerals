@@ -90,6 +90,45 @@ impl VirtualFileSystem {
         Ok(vfs)
     }
 
+    /// `MapCache::getUserMapDir`'s maps: every file of each `<dir>/<folder>/` mounts
+    /// as the loose file `user/maps/<folder>/<file>` (the map, its TGA preview,
+    /// map.ini and map.str). A missing directory mounts nothing. Returns the count.
+    pub fn add_user_maps(&mut self, dir: &std::path::Path) -> Result<usize> {
+        let Ok(folders) = std::fs::read_dir(dir) else {
+            return Ok(0);
+        };
+        let mut count = 0;
+        for folder in folders.flatten() {
+            let Ok(files) = std::fs::read_dir(folder.path()) else {
+                continue;
+            };
+            let folder = folder.file_name().to_string_lossy().into_owned();
+            for file in files.flatten() {
+                let Ok(meta) = file.metadata() else { continue };
+                if !meta.is_file() {
+                    continue;
+                }
+                let name = file.file_name().to_string_lossy().into_owned();
+                let Ok(path) = normalize_path(&format!("user/maps/{folder}/{name}")) else {
+                    continue;
+                };
+                self.files.entry(path).or_default().insert(
+                    0,
+                    Source {
+                        root: Root::User,
+                        file: file.path().display().to_string(),
+                        kind: Kind::Loose,
+                        offset: 0,
+                        size: meta.len(),
+                        physical: file.path(),
+                    },
+                );
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
     pub fn list(&self, prefix: &str) -> Result<Vec<VirtualFile>> {
         let prefix = if prefix.is_empty() {
             String::new()

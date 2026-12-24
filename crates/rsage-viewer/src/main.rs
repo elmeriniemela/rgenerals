@@ -3501,6 +3501,8 @@ const CONTROLS: &str = "artifacts/mouse-options.json";
 /// The detail level, advanced display options, gamma and anti-aliasing persist beside
 /// them (`Options.ini`'s StaticGameLOD and display keys stay read-only).
 const DISPLAY: &str = "artifacts/display-options.json";
+/// `MapCache::getUserMapDir`: the player's own maps, one `<name>/<name>.map` folder each.
+const USER_MAP_DIR: &str = "artifacts/Maps";
 /// A saved options file, else the defaults.
 fn load_options<T: serde::de::DeserializeOwned + Default>(path: &str, what: &str) -> T {
     match std::fs::read(path) {
@@ -3546,7 +3548,7 @@ fn save_audio_preferences(values: [f32; 3]) -> Result<(), Box<dyn Error>> {
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     let install = rsage_assets::install::local()
         .ok_or("no game data; put it in assets/ZeroHour and assets/Generals")?;
-    let vfs = session.mount(&install)?;
+    let vfs = session.mount_with_user_maps(&install, std::path::Path::new(USER_MAP_DIR))?;
     let controls: scene::Controls = load_options(CONTROLS, "Mouse options");
     let mut host = Host {
         vfs,
