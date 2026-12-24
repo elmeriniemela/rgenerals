@@ -10365,6 +10365,11 @@ impl World {
         {
             loco.set_max_lift(lift);
         }
+        if let Some(speed) = effects.loco_max_speed
+            && let Some(loco) = self.locomotors.get_mut(&id)
+        {
+            loco.set_max_speed(speed);
+        }
         let producer = self.objects[index].as_ref().unwrap().producer;
         if self.parking_airfield(producer).is_some() {
             if let Some(landing) = effects.reserve_runway {

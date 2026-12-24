@@ -817,6 +817,8 @@ pub struct Effects {
     pub release_space: bool,
     /// Locomotor::setMaxLift.
     pub loco_max_lift: Option<f32>,
+    /// Locomotor::setMaxSpeed (until the next locomotor set change).
+    pub loco_max_speed: Option<f32>,
     /// ParkingPlaceBehavior::setHealee calls: (airfield, add), in order.
     pub healees: Vec<(u32, bool)>,
     /// AIAttackState::onEnter's `setMaxShotCount(NO_MAX_SHOTS_LIMIT)` per slot.

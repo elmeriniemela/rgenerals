@@ -91,8 +91,12 @@ An attack order takes off, closes and fires; a jet too close flies to the opposi
 state fails (`isOutOfAmmo`) and an idle jet runs RETURNING_FOR_LANDING to the runway approach,
 LANDING_AWAIT_CLEARANCE, LANDING (approach, runway end, runway start at reduced speed),
 TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTime`.
-`aircraft::raptor_sortie` covers it. Subset: landing speed is the larger of MinSpeed and
-half speed, and the first landing runway reservation has no circling pattern.
+`aircraft::raptor_sortie` covers it. The landing caps the NORMAL locomotor's speed at
+MinSpeed (`setMaxSpeed(getMinSpeed())`) until the next locomotor set change, so the jet
+brakes down the runway and parks later (`raptor_guard_reloads_and_returns`,
+`stealth_fighter_sortie`); a landing broken off keeps the cap until it taxis, as in the
+original. The first landing runway reservation has no circling pattern
+(CIRCLE_FOR_LANDING is not defined).
 
 Guard position, scripted TEAM_GUARD_AREA and TEAM_HUNT orders also go through
 `JetAIUpdate::aiDoCommand`: a parked jet takes off with the order pending, and these

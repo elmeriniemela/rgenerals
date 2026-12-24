@@ -323,7 +323,7 @@ fn raptor_guard_reloads_and_returns() {
         "expect": [
             {"tick": 780, "object": 6, "see": "Parked with four full missile pips", "ammo_pips": [4, 4]},
             {"tick": 1300, "object": 6, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
-            {"tick": 1600, "object": 6, "see": "It flew home and reloaded", "ammo_pips": [4, 4]},
+            {"tick": 1620, "object": 6, "see": "It flew home and reloaded", "ammo_pips": [4, 4]},
             {"tick": 1800, "object": 6, "see": "It took off again to resume the guard", "state": "AI_GUARD"},
             {"tick": 2000, "object": 6, "see": "The rearmed jet fired a second volley", "shots": 8},
         ],
@@ -754,7 +754,7 @@ fn raptor_countermeasures() {
             {"tick": 2280, "object": 5, "see": "without damaging the jet", "health": 137.5},
             {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
-            {"tick": 3300, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "damaged": true},
+            {"tick": 3330, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "damaged": true},
             {"tick": 3600, "object": 5, "see": "to full health", "health": 160},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
 
@@ -912,7 +912,7 @@ fn stealth_fighter_sortie() {
             {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "altitude": 100.0},
             {"tick": 150, "object": 4, "see": "Both bombs are away", "shots": 2},
             {"tick": 250, "object": 4, "see": "It heads for the airfield", "state": "RETURNING_FOR_LANDING"},
-            {"tick": 500, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 540, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
             {"tick": 2100, "object": 3, "see": "The plant is damaged", "damaged": true},
             {"tick": 2100, "object": 4, "see": "Reloaded, the jet idles", "state": "AI_IDLE", "health": 120.0},
         ],
@@ -1329,14 +1329,14 @@ fn stopping_a_raptor_sends_it_home_and_lets_it_park() {
             [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
             [781, 1, {"type": "do_attack_object", "target": 3}],
             [900, 1, {"type": "do_stop"}],
-            [1190, 1, {"type": "do_stop"}],
+            [1225, 1, {"type": "do_stop"}],
         ],
         "expect": [
             {"tick": 900, "object": 4, "see": "Stopped while taking off", "state": "TAKING_OFF"},
             {"tick": 940, "object": 4, "see": "It still climbs away", "state": "TAKING_OFF", "min_altitude": 1},
-            {"tick": 1100, "object": 4, "see": "It lands without attacking", "near": [466, 451], "shots": 0},
-            {"tick": 1180, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
-            {"tick": 1230, "object": 4, "see": "Stopped mid-turn, it still faces out of its hangar", "state": "AI_IDLE", "near": [429, 523], "within": 2, "facing": 270},
+            {"tick": 1110, "object": 4, "see": "It lands without attacking", "near": [481, 451], "shots": 0},
+            {"tick": 1220, "object": 4, "see": "It turns into its space", "state": "ORIENT_FOR_PARKING_PLACE", "near": [429, 523], "within": 2},
+            {"tick": 1270, "object": 4, "see": "Stopped mid-turn, it still faces out of its hangar", "state": "AI_IDLE", "near": [429, 523], "within": 2, "facing": 270},
         ],
     }));
 }

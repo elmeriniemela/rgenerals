@@ -440,10 +440,12 @@ impl<W: World> Bound<'_, '_, W> {
                 set.surfaces,
                 set.downhill_only,
                 set.close_enough,
-                set.min_speed.max(set.max_speed * 0.5),
+                set.min_speed,
                 set.works_when_dead,
             );
         }
+        // setMaxSpeed(getMinSpeed()): the jet slows to MinSpeed for the landing.
+        self.effects.loco_max_speed = Some(set.min_speed);
         self.effects.loco_max_lift = Some(crate::locomotor::BIGNUM);
         self.effects.ultra_accurate = Some(true);
         let producer = self.world.producer(self.id);
