@@ -216,8 +216,10 @@ checks the player terrain drop, non-rappelling passengers and latest-order defer
 `chinook_combat_drop_transport_loss` covers interception and rider survival/cleanup.
 These are stock-data `play` tests, not stock-executable comparisons.
 
+A Ranger who kills defenders plays his UnitSpecificFX CombatDropKillFX on the building
+(`getPerUnitFX`; twice in `chinook_combat_drop_occupied_building`).
 The viewer draws each rope with [W3DRopeDraw](VIEWER.md#particles). Not ported:
-combat-drop FX and bridge landing layers. Ropes use pristine model bones rather than animation-dependent
+bridge landing layers. Ropes use pristine model bones rather than animation-dependent
 bone transforms.
 
 ## Assault transports

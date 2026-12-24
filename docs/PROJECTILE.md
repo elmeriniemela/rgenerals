@@ -110,8 +110,9 @@ without a ProjectileUpdateInterface), such as the neutron mine's NeutronBlastObj
 is put at the target position, where its HeightDieUpdate kills it at once. Temp
 weapons whose shells fly as DumbProjectileBehavior or MissileAIUpdate remain a
 boundary. Evidence `combat::neutron_shell_kills_crews_and_leaves_tanks_neutral` and
-`combat::neutron_mine_kills_a_ranger_walking_over_it`. Not ported: removing the
-vehicle's terrain decal.
+`combat::neutron_mine_kills_a_ranger_walking_over_it`. The crewless vehicle loses its
+terrain decal (a horde ring) until a crew takes it over
+(`combat::neutron_blast_clears_the_crewless_vehicles_decal`).
 
 ## Not ported
 

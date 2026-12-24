@@ -99,6 +99,7 @@ impl TerrainDecals {
                 s.mark = mark;
                 match mark {
                     Some(DecalMark::ChemSuit) => s.set(Some(Kind::ChemSuit)),
+                    Some(DecalMark::None) => s.set(None),
                     Some(DecalMark::Crate) => {
                         s.set(Some(Kind::Crate));
                         let major = core.geometry_radii(o.template).map_or(0.0, |r| r.0);
@@ -110,8 +111,10 @@ impl TerrainDecals {
             }
             let dead = o.actor.health <= 0.0;
             // HordeUpdate::update's decal block, while alive.
+            // A crewless vehicle is disabled: its HordeUpdate does not run.
             if let Some(in_horde) = horde
                 && !dead
+                && s.mark != Some(DecalMark::None)
             {
                 if !icons {
                     s.set(None);

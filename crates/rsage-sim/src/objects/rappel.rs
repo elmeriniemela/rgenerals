@@ -86,6 +86,15 @@ impl World {
                 break;
             }
         }
+        // FXList::doFXObj(CombatDropKillFX, building).
+        if killed > 0
+            && let Some(fx) = self.templates[template]
+                .unit_fx
+                .get("CombatDropKillFX")
+                .cloned()
+        {
+            self.death_fx(building, &fx, true);
+        }
         if killed == 2 {
             self.kill_object(id);
         } else if self.valid_container_for(building, id, true) {

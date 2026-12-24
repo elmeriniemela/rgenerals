@@ -6,7 +6,7 @@
 //! newMap's factories, the one-per-pass processBaseBuilding, the smaller placement
 //! search, and no enemy, specific buildings or base defenses.
 //! Economy work orders run through production; base defenses and upgrades are in
-//! `defense`. Bridge repair and rebuild holes remain boundaries.
+//! `defense`. Bridge repair remains a boundary.
 use super::*;
 use crate::construction::Stage;
 mod defense;

@@ -2234,3 +2234,39 @@ fn angry_mob_rocks_tumble_in_flight() {
     assert!(!axes.is_empty(), "no rock thrown");
     assert!(spun, "{axes:?}");
 }
+
+/// NeutronBlastBehavior clears the crewless vehicle's terrain decal
+/// (`setTerrainDecal(TERRAIN_DECAL_NONE)`) until a crew takes it over.
+#[test]
+fn neutron_blast_clears_the_crewless_vehicles_decal() {
+    let Some(vfs) = crate::common::vfs() else {
+        return;
+    };
+    let setup = |id: u32, player: u32, unit: &str, at: [f32; 3]| {
+        json!({"id": id, "player": player, "unit": unit, "position": at, "module_tags": null,
+            "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+    };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "seed": 1, "tick_limit": 600,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": [
+            setup(1, 1, "ChinaVehicleNukeLauncher", [400.0, 560.0, 40.0]),
+            setup(2, 2, "AmericaInfantryRanger", [650.0, 560.0, 40.0]),
+            setup(3, 2, "AmericaTankCrusader", [660.0, 575.0, 40.0]),
+        ],
+        "messages": [
+            {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 2, "player": 1, "message": {"type": "switch_weapons", "slot": 1}},
+            {"tick": 3, "player": 1, "message": {"type": "do_attack_object", "target": 2}},
+        ],
+    });
+    let mut world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
+    while world.tick() < 600 {
+        world.step(|_| {});
+    }
+    assert_eq!(
+        world.core().decal_mark(3),
+        Some(rsage_sim::objects::DecalMark::None)
+    );
+}

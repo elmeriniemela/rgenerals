@@ -250,8 +250,12 @@ build-list structure that can research it (TOW Missile at the war factory).
 A build site the dozer has no quick path to (`clientSafeQuickDoesPathExist`) teleports the
 dozer onto the spot before it starts building, as `buildStructureWithDozer` does.
 
-Not ported: map-embedded player scripts' own behavior beyond the subset, rebuild holes
-and object upgrades from scripts.
+A destroyed GLA entry takes the rebuild hole its structure left (`getSpawnerID`) and,
+once the hole rebuilds it, the new structure (`getReconstructedBuildingID`), so the AI
+sends no worker to a site its hole is rebuilding.
+
+Not ported: map-embedded player scripts' own behavior beyond the subset and object
+upgrades from scripts.
 
 ### Mission computer players
 

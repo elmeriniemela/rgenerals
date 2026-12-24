@@ -761,39 +761,52 @@ fn chinook_combat_drop_terrain_and_deferred_orders() {
 /// AIRappelState kills two occupants at the cost of one Ranger, then captures the bunker.
 #[test]
 fn chinook_combat_drop_occupied_building() {
-    play(json!({
-        "allowed_boundaries": [],
-        "objects": [
-            [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
-            [2, 1, "AmericaInfantryRanger", [640.0, 540.0, 40.0]],
-            [3, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
-            [4, 1, "AmericaInfantryRanger", [640.0, 580.0, 40.0]],
-            [9, 1000, "CivilianBunker01", [1050.0, 560.0, 40.0]],
-            [10, 2, "AmericaInfantryRanger", [1160.0, 540.0, 40.0]],
-            [11, 2, "AmericaInfantryRanger", [1160.0, 560.0, 40.0]],
-            [12, 2, "AmericaInfantryRanger", [1160.0, 580.0, 40.0]],
-        ],
-        "messages": [
-            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
-            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [10, 11, 12]}],
-            [2, 1, {"type": "enter", "target": 1}],
-            [2, 2, {"type": "enter", "target": 9}],
-            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
-            [451, 1, {"type": "combat_drop", "target": 9, "position": [1050.0, 560.0, 40.0]}],
-        ],
-        "expect": [
-            {"tick": 440, "object": 9, "see": "Enemy infantry hold the bunker before the drop", "player": 2},
-            {"tick": 440, "object": 4, "see": "All three attackers boarded", "inside": 1},
-            {"tick": 1100, "object": 1, "see": "The Chinook finishes the building drop", "state": "AI_IDLE"},
-            {"tick": 1100, "object": 9, "see": "The survivors capture the cleared bunker", "player": 1},
-            {"tick": 1100, "object": 3, "see": "The Ranger who kills two defenders sacrifices himself", "removed": true},
-            {"tick": 1100, "object": 2, "see": "The next Ranger enters alive", "inside": 9, "dead": false},
-            {"tick": 1100, "object": 4, "see": "The last Ranger also enters", "inside": 9, "dead": false},
-            {"tick": 1100, "object": 10, "see": "The first defender was killed", "removed": true},
-            {"tick": 1100, "object": 11, "see": "The second defender was killed", "removed": true},
-            {"tick": 1100, "object": 12, "see": "The third defender was killed", "removed": true},
-        ],
-    }));
+    let mut kill_fx = 0;
+    crate::common::play_observing(
+        json!({
+            "allowed_boundaries": [],
+            "objects": [
+                [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+                [2, 1, "AmericaInfantryRanger", [640.0, 540.0, 40.0]],
+                [3, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+                [4, 1, "AmericaInfantryRanger", [640.0, 580.0, 40.0]],
+                [9, 1000, "CivilianBunker01", [1050.0, 560.0, 40.0]],
+                [10, 2, "AmericaInfantryRanger", [1160.0, 540.0, 40.0]],
+                [11, 2, "AmericaInfantryRanger", [1160.0, 560.0, 40.0]],
+                [12, 2, "AmericaInfantryRanger", [1160.0, 580.0, 40.0]],
+            ],
+            "messages": [
+                [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
+                [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [10, 11, 12]}],
+                [2, 1, {"type": "enter", "target": 1}],
+                [2, 2, {"type": "enter", "target": 9}],
+                [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+                [451, 1, {"type": "combat_drop", "target": 9, "position": [1050.0, 560.0, 40.0]}],
+            ],
+            "expect": [
+                {"tick": 440, "object": 9, "see": "Enemy infantry hold the bunker before the drop", "player": 2},
+                {"tick": 440, "object": 4, "see": "All three attackers boarded", "inside": 1},
+                {"tick": 1100, "object": 1, "see": "The Chinook finishes the building drop", "state": "AI_IDLE"},
+                {"tick": 1100, "object": 9, "see": "The survivors capture the cleared bunker", "player": 1},
+                {"tick": 1100, "object": 3, "see": "The Ranger who kills two defenders sacrifices himself", "removed": true},
+                {"tick": 1100, "object": 2, "see": "The next Ranger enters alive", "inside": 9, "dead": false},
+                {"tick": 1100, "object": 4, "see": "The last Ranger also enters", "inside": 9, "dead": false},
+                {"tick": 1100, "object": 10, "see": "The first defender was killed", "removed": true},
+                {"tick": 1100, "object": 11, "see": "The second defender was killed", "removed": true},
+                {"tick": 1100, "object": 12, "see": "The third defender was killed", "removed": true},
+            ],
+        }),
+        |_, _, effects| {
+            kill_fx += effects
+                .iter()
+                .filter(|e| e.fx == "FX_RangerCombatDropKill")
+                .count();
+        },
+    );
+    // CombatDropKillFX plays on the bunker for each Ranger who killed defenders.
+    if crate::common::vfs().is_some() {
+        assert_eq!(kill_fx, 2);
+    }
 }
 
 /// Losing the Chinook releases rappellers and kills passengers who cannot rappel.

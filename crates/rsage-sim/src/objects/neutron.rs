@@ -70,11 +70,15 @@ impl World {
                 self.kill_object(victim);
             } else {
                 self.make_unmanned(victim);
+                // Clear any terrain decals here.
+                if let Some(i) = self.index(victim) {
+                    self.objects[i].as_mut().unwrap().decal_mark = Some(DecalMark::None);
+                }
             }
         }
     }
     /// DISABLED_UNMANNED: the vehicle idles, is deselected for every player and joins
-    /// the neutral player's team. Removing its terrain decal is presentation.
+    /// the neutral player's team.
     ///
     /// `Object::setDisabledUntil(DISABLED_UNMANNED)` on a non-drone first plays the
     /// SplatterVehiclePilotsBrain sound. A template with a CARBOMB weapon set (the
@@ -131,6 +135,9 @@ impl World {
         };
         let v = self.objects[index].as_mut().unwrap();
         v.unmanned = false;
+        if v.decal_mark == Some(DecalMark::None) {
+            v.decal_mark = None;
+        }
         // Object::setCaptured, for SKIRMISH_PLAYER_HAS_COMPARISON_CAPTURED_UNITS.
         v.captured = true;
         self.defect(vehicle, player, 0);

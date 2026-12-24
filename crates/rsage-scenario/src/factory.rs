@@ -3205,6 +3205,18 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             _ => vec![],
         },
         reskinned_from: thing.reskinned_from.clone(),
+        unit_fx: match thing.field("UnitSpecificFX") {
+            Some(Value::Block { fields, .. }) => fields
+                .iter()
+                .filter_map(|e| {
+                    Some((
+                        e.token.clone(),
+                        field_text(std::slice::from_ref(e), &e.token)?,
+                    ))
+                })
+                .collect(),
+            _ => Default::default(),
+        },
         draw: crate::templates::draw(thing)?.map(|draw| rsage_sim::objects::DrawData {
             asset_scale: thing.field("Scale").and_then(Value::real).unwrap_or(1.0),
             ..draw

@@ -1422,6 +1422,9 @@ pub struct ThingTemplate {
     /// ThingFactory::newObject picks one of these (logic random) when present.
     #[serde(default)]
     pub build_variations: Vec<String>,
+    /// UnitSpecificFX (`getPerUnitFX`): the FX list a code name plays for this unit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unit_fx: BTreeMap<String, String>,
     /// ObjectReskin's original template (`m_reskinnedFrom`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reskinned_from: Option<String>,
@@ -2759,11 +2762,13 @@ pub enum Notice {
 }
 /// A terrain decal set by a logic call site (`Drawable::setTerrainDecal`): ArmorUpgrade's
 /// TERRAIN_DECAL_CHEMSUIT for Upgrade_AmericaChemicalSuits, CreateCrateDie's
-/// TERRAIN_DECAL_CRATE.
+/// TERRAIN_DECAL_CRATE, and NeutronBlastBehavior's TERRAIN_DECAL_NONE on a vehicle it
+/// leaves crewless (`None`, until a crew takes the vehicle over).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DecalMark {
     ChemSuit,
     Crate,
+    None,
 }
 /// Where a call site's sound comes from; the client resolves the event name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
