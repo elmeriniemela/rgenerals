@@ -242,5 +242,11 @@ mod tests {
         assert_eq!(target[0], 300.0);
         player.observer.follow = false;
         assert_eq!(super::replay_camera(&player, from), None);
+        // TOGGLE_FAST_FORWARD_REPLAY: one redraw runs to the next frame % 30 == 1.
+        (player.fast_forward, player.paused) = (true, false);
+        player.advance(std::time::Duration::ZERO, 1);
+        assert_eq!(player.world.tick(), 31);
+        player.advance(std::time::Duration::ZERO, 1);
+        assert_eq!(player.world.tick(), 61);
     }
 }

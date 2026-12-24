@@ -89,6 +89,9 @@ pub struct Playback {
     initial: World,
     credit: u128,
     speed: usize,
+    /// GlobalData's `m_TiVOFastMode` (a replay's TOGGLE_FAST_FORWARD_REPLAY): no frame
+    /// limit, and the display draws only on every 30th logic frame.
+    pub fast_forward: bool,
     /// The local player's client-side AcademyStats counts (presentation only).
     pub academy: crate::shell::ClientAcademy,
     /// A LAN game's lockstep peer (TheNetwork): every frame waits for all players'
@@ -231,6 +234,7 @@ impl Playback {
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
+            fast_forward: false,
             network: None,
             fps: 30,
         }
@@ -366,6 +370,18 @@ impl Playback {
     pub fn advance(&mut self, elapsed: Duration, time_multiplier: i32) {
         if self.paused || self.finished() {
             return;
+        }
+        if self.fast_forward {
+            // W3DDisplay::draw skips frames unless `getFrame() % 30 == 1`, and
+            // GameEngine::update drops its frame limit: one redraw per 30 frames.
+            self.credit = 0;
+            loop {
+                self.tick();
+                let tick = self.world.tick();
+                if tick % 30 == 1 || self.finished() || self.paused {
+                    return;
+                }
+            }
         }
         let (mut numerator, denominator) = SPEEDS[self.speed];
         if time_multiplier > 1 {
@@ -1383,5 +1399,58 @@ mod installed_network {
         let mut ui = crate::netui::NetUi::default();
         ui.notices(&mut players[0], notices, 0);
         assert!(players[0].in_game.lines.iter().all(Option::is_none));
+    }
+    /// Source-derived/local integration: MSG_DO_CHEER from one LAN peer runs
+    /// AIGroup::groupCheer on both: SPECIAL_CHEERING for three seconds.
+    #[test]
+    fn lan_cheer_sets_special_cheering_for_three_seconds() {
+        use rsage_sim::objects::Message;
+        let Some(install) = rsage_assets::install::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&install).unwrap();
+        let mut players = lan_pair(vfs, [[127, 0, 0, 18], [127, 0, 0, 19]], [-1, -1]);
+        run_to(&mut players, 10, |_| {});
+        let local = players[1].local.unwrap();
+        let id = (players[1].world.core().objects())
+            .find(|o| o.actor.player == local)
+            .map(|o| o.actor.id)
+            .unwrap();
+        let select = Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![id],
+        };
+        crate::input::send(&mut players[1], select).unwrap();
+        run_to(&mut players, 40, |_| {});
+        crate::input::send(&mut players[1], Message::DoCheer).unwrap();
+        let mut until = None;
+        run_to(&mut players, 120, |p| {
+            until = until.or(p[0]
+                .world
+                .core()
+                .object(id)
+                .unwrap()
+                .conditions
+                .cheering_until);
+        });
+        let until = until.unwrap();
+        for p in &players {
+            let core = p.world.core();
+            assert_eq!(
+                core.object(id).unwrap().conditions.cheering_until,
+                Some(until)
+            );
+            assert!(core.module_flags(id).contains(&"SPECIAL_CHEERING"));
+        }
+        run_to(&mut players, until, |_| {});
+        for p in &players {
+            assert!(
+                !p.world
+                    .core()
+                    .module_flags(id)
+                    .contains(&"SPECIAL_CHEERING")
+            );
+        }
     }
 }

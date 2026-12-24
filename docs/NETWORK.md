@@ -82,6 +82,11 @@ the wire format is rsage's own (D32).
   `network::lan_beacons_stop_at_the_limit` and
   `playback::installed_network::lan_beacon_takes_a_caption_and_is_deleted`. The
   caption text is language filtered when sent and when shown (below).
+- **Cheer** (CommandXlat's MSG_META_ALL_CHEER, `AIGroup::groupCheer`): in a network
+  game Ctrl+C (ALL_CHEER) plays MiscAudio's AllCheerSound and sends MSG_DO_CHEER;
+  every member of the sender's selection takes SPECIAL_CHEERING for three seconds,
+  until ObjectSMCHelper clears it. Evidence:
+  `playback::installed_network::lan_cheer_sets_special_cheering_for_three_seconds`.
 
 ## Disconnects
 

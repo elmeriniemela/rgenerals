@@ -1600,6 +1600,8 @@ pub enum Message {
     DoGuardObject { target: u32, mode: u8 },
     /// MSG_SELL: the selected structures.
     Sell,
+    /// MSG_DO_CHEER (MSG_META_ALL_CHEER in a network game): the selected group cheers.
+    DoCheer,
     /// MSG_TOGGLE_OVERCHARGE: the selected group's reactors.
     ToggleOvercharge,
     /// MSG_DO_REPAIR: the selected group repairs a structure (one dozer does it).
@@ -1828,6 +1830,10 @@ pub struct Conditions {
     /// Drawable::setDrawableHidden (a train off its non-looping track).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// `Object::m_smcUntil`: setSpecialModelConditionState's SPECIAL_CHEERING lasts
+    /// until ObjectSMCHelper wakes on this frame and clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cheering_until: Option<u32>,
 }
 fn rank_level_limit() -> i32 {
     1000
@@ -5000,6 +5006,10 @@ impl World {
             (o.flame.aflame, "AFLAME"),
             (o.flame.burned, "SMOLDERING"),
             (c.burned, "BURNED"),
+            (
+                c.cheering_until.is_some_and(|t| self.tick < t),
+                "SPECIAL_CHEERING",
+            ),
         ]
         .into_iter()
         .filter_map(|(on, flag)| on.then_some(flag))
@@ -7543,6 +7553,7 @@ impl World {
                 | Message::RemoveBeacon
                 | Message::SetBeaconText { .. }
                 | Message::SetReplayCamera { .. }
+                | Message::DoCheer
         ) {
             for &id in group.iter().flatten() {
                 self.assault_order(id, &record.message);
@@ -7990,6 +8001,16 @@ impl World {
                         );
                     } else {
                         self.order_passengers_out(container, CommandSource::Player);
+                    }
+                }
+            }
+            Message::DoCheer => {
+                // AIGroup::groupCheer: setSpecialModelConditionState(SPECIAL_CHEERING,
+                // LOGICFRAMES_PER_SECOND * 3) on each member.
+                let until = self.tick + 3 * 30;
+                for id in group.unwrap_or_default() {
+                    if let Some(o) = self.index(id).and_then(|i| self.objects[i].as_mut()) {
+                        o.conditions.cheering_until = Some(until);
                     }
                 }
             }

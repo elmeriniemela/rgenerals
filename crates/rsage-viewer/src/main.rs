@@ -1872,6 +1872,15 @@ impl ApplicationHandler for App<'_> {
                         }
                         None
                     }
+                    // MSG_META_ALL_CHEER (Ctrl+C) in a network game: AllCheerSound and
+                    // MSG_DO_CHEER.
+                    KeyCode::KeyC if ctrl && !shift && self.player.network.is_some() => {
+                        let core = self.player.world.core();
+                        self.triggers
+                            .misc_ui(&mut self.audio, core, "AllCheerSound");
+                        self.send(Message::DoCheer);
+                        None
+                    }
                     KeyCode::Delete if self.player.network.is_some() => {
                         self.send(Message::RemoveBeacon);
                         None
@@ -1956,6 +1965,23 @@ impl ApplicationHandler for App<'_> {
                     // toggles it off.
                     KeyCode::KeyT if ctrl && shift && self.alt => {
                         self.tracking = true;
+                        None
+                    }
+                    // TOGGLE_FAST_FORWARD_REPLAY (F, kept for other hotkeys): a
+                    // replay's m_TiVOFastMode, said with GUI:FF_ON or GUI:FF_OFF.
+                    KeyCode::KeyF
+                        if !ctrl && !shift && matches!(self.recorder, Recorder::Playback(_)) =>
+                    {
+                        let p = &mut self.player;
+                        p.fast_forward = !p.fast_forward;
+                        let label = if p.fast_forward {
+                            "GUI:FF_ON"
+                        } else {
+                            "GUI:FF_OFF"
+                        };
+                        let line = ingame::text(&p.control_bar, label).to_owned();
+                        let frame = p.world.tick();
+                        p.in_game.add_message_text(&p.control_bar, line, frame);
                         None
                     }
                     KeyCode::KeyF if ctrl => {
@@ -4175,6 +4201,14 @@ impl<'a> Host<'a> {
             player.retaliation = Some(self.controls.retaliation);
         }
         player.observer.follow = !backdrop && matches!(recorder, Recorder::Playback(_));
+        if player.observer.follow {
+            // startNewGame: a replay tells how to fast-forward.
+            let line = ingame::text(&player.control_bar, "GUI:FastForwardInstructions").to_owned();
+            let frame = player.world.tick();
+            player
+                .in_game
+                .add_message_text(&player.control_bar, line, frame);
+        }
         // The shell map's game is silent; the shell keeps its devices while it runs.
         let audio = if backdrop {
             audio::Audio::new(vfs, audio::Bank::load(&catalog), false)

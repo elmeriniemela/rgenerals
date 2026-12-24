@@ -1732,6 +1732,12 @@ impl Triggers {
         e.player = local;
         audio.add(&mut e, world);
     }
+    /// A MiscAudio event played as is (CommandXlat's AllCheerSound).
+    pub fn misc_ui(&mut self, audio: &mut Audio, world: &World, field: &str) {
+        if let Some(mut e) = self.misc(field) {
+            audio.add(&mut e, world);
+        }
+    }
     /// A refused placement: the builder's VoiceNoBuild, then PlaceEventTranslator's
     /// static NoCanDoSound.
     pub fn no_build(&mut self, audio: &mut Audio, world: &World, builder: u32) {

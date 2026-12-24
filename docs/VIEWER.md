@@ -691,6 +691,9 @@ screen (`stopPlayback`). With UseCameraInReplays the observer bar's looked-at pl
 recorded camera moves the view once no camera movement runs, and its selected group is
 the shown selection (GameLogicDispatch); the recorded mouse cursor is not kept. Both
 camera options keep their Options.ini defaults (on): their check boxes are hidden.
+A replay starts with GUI:FastForwardInstructions; F (TOGGLE_FAST_FORWARD_REPLAY) toggles
+`m_TiVOFastMode` with GUI:FF_ON/FF_OFF: no frame limit, and a redraw only every 30th
+frame (`W3DDisplay::draw`'s `getFrame() % 30 == 1`).
 Local integration: `observer::tests::stock_replay_watches_as_the_replay_observer`. The original flushes every command frame; this file is
 at most ten seconds of game time behind until the game ends. Synthetic evidence:
 `playback::tests::saves_and_replays_continue_the_same_game`,
@@ -1103,7 +1106,7 @@ A tunnel network's rider leaves with the unload sounds of the tunnel it exits
 
 Map objects' objectSoundAmbientMinVolume is parsed but, like every MinVolume, never
 read by the original. Not ported: JetAIUpdate's LockonTickSound (no stock jet sets
-Lockon fields) and cheers (network games only); Roads.ini bridge
+Lockon fields); Roads.ini bridge
 transition sounds (only immortal road bridges name them); cave unload sounds
 (no stock template has a CaveContain). TimeBetweenDrawableSounds is parsed but unused by the original.
 
