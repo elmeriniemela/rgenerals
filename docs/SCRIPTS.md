@@ -703,7 +703,10 @@ and `SharedSyncedTimer` powers use the player's ready frame, which starts ready 
 query. Powers with a `RequiredScience` need that science
 ([promotions](UPGRADES.md#generals-promotions)); firing OCL powers lives in
 [AIRCRAFT](AIRCRAFT.md#payload-delivery), other module kinds are a boundary note. A
-synthetic test covers the pause arithmetic.
+paused countdown (disabled, StartsPaused or scripted) shows the percent it had when the
+first pause began (`m_pausedPercent`; a power ready when paused shows 0.99999 and is not
+ready), and resuming credits the paused frames
+(`objects::special_power::tests::a_paused_countdown_holds_its_percent`).
 
 ## Victory conditions
 

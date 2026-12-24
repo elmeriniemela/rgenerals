@@ -46,14 +46,23 @@ impl World {
     /// resumes, credited with the paused frames, once it is not.
     pub(super) fn update_power_pauses(&mut self) {
         let now = self.tick;
-        for o in self.objects.iter_mut().flatten() {
+        for index in 0..self.objects.len() {
+            let Some(o) = self.objects[index].as_ref() else {
+                continue;
+            };
             let disabled = o.disabled(now);
             if o.special_powers.is_empty() || disabled == o.powers_paused {
                 continue;
             }
+            let percents: Vec<f32> = o
+                .special_powers
+                .iter()
+                .map(|t| self.percent_ready(o.actor.player, t))
+                .collect();
+            let o = self.objects[index].as_mut().unwrap();
             o.powers_paused = disabled;
-            for t in &mut o.special_powers {
-                t.pause(disabled, now);
+            for (t, percent) in o.special_powers.iter_mut().zip(percents) {
+                t.pause(disabled, now, percent);
             }
         }
     }
@@ -78,7 +87,9 @@ impl World {
                 t.available_on = now + p.reload;
             }
             if *starts_paused {
-                t.pause(true, now);
+                let percent =
+                    self.percent_ready(self.objects[index].as_ref().unwrap().actor.player, &t);
+                t.pause(true, now, percent);
             }
             timers.push(t);
         }
@@ -93,7 +104,7 @@ impl World {
             } = &o.modules[slot]
             {
                 for t in timers.iter_mut().filter(|t| &t.power == power) {
-                    t.pause(false, now);
+                    t.pause(false, now, 0.0);
                 }
             }
         }
@@ -134,7 +145,9 @@ impl World {
         let t = &mut self.objects[index].as_mut().unwrap().special_powers[slot];
         t.available_on = available;
         if t.starts_paused {
-            t.pause(true, now);
+            let t = t.clone();
+            let percent = self.percent_ready(player, &t);
+            self.objects[index].as_mut().unwrap().special_powers[slot].pause(true, now, percent);
         }
     }
     /// `Player::addScience`: each of the player's special power modules requiring the
@@ -175,28 +188,48 @@ impl World {
     pub fn special_power_status(&self, id: u32, power: &str) -> Option<(bool, f32)> {
         let o = self.object(id)?;
         let t = o.special_powers.iter().find(|t| t.power == power)?;
-        let template = self.retained.special_powers.get(power)?;
-        let player = o.actor.player;
-        if template.shared {
-            let frame = self
-                .shared_power_timers
-                .iter()
-                .find(|(p, n, _)| *p == player && n == power)
-                .map_or(self.tick, |t| t.2);
-            let left = frame.saturating_sub(self.tick) as f32;
-            return Some((
-                self.tick >= frame,
-                1.0 - left / (template.reload.max(1) as f32),
-            ));
+        self.retained.special_powers.get(power)?;
+        Some((
+            self.power_ready(o.actor.player, t),
+            self.percent_ready(o.actor.player, t),
+        ))
+    }
+    /// `SpecialPowerModule::isReady`: a shared power by its player's frame, else
+    /// unpaused at or past `m_availableOnFrame`.
+    fn power_ready(&self, player: u32, t: &Timer) -> bool {
+        match self.retained.special_powers.get(&t.power) {
+            Some(p) if p.shared => self.tick >= self.shared_ready_frame(player, &t.power),
+            _ => t.paused == 0 && self.tick >= t.available_on,
+        }
+    }
+    fn shared_ready_frame(&self, player: u32, power: &str) -> u32 {
+        self.shared_power_timers
+            .iter()
+            .find(|(p, n, _)| *p == player && n == power)
+            .map_or(self.tick, |t| t.2)
+    }
+    /// `SpecialPowerModule::getPercentReady`: a paused countdown shows the percent it
+    /// had when the pause began (a ready one 0.99999, so it is not ready).
+    pub(super) fn percent_ready(&self, player: u32, t: &Timer) -> f32 {
+        if t.paused > 0 && t.paused_percent == 1.0 {
+            return 0.99999;
+        }
+        let Some(template) = self.retained.special_powers.get(&t.power) else {
+            return 0.0;
+        };
+        if self.power_ready(player, t) {
+            return 1.0;
         }
         if t.paused > 0 {
-            return Some((false, 0.0));
+            return t.paused_percent;
         }
-        let left = t.available_on.saturating_sub(self.tick) as f32;
-        Some((
-            self.tick >= t.available_on,
-            1.0 - left / (template.reload.max(1) as f32),
-        ))
+        let ready = if template.shared {
+            self.shared_ready_frame(player, &t.power)
+        } else {
+            t.available_on
+        };
+        let left = ready.saturating_sub(self.tick) as f32;
+        1.0 - left / (template.reload.max(1) as f32)
     }
     /// `SpecialPowerModule::getReadyFrame`: the player's frame for a shared power,
     /// else the module's, pushed back by the frames paused so far.
@@ -1331,6 +1364,53 @@ mod tests {
         w.enable_special_powers(vec![template], vec![spec], None)
             .unwrap();
         assert_eq!(w.object(1).unwrap().special_powers[0].paused, 0);
+    }
+
+    /// Source-derived SpecialPowerModule::getPercentReady: a paused countdown shows the
+    /// percent it had when its first pause began (m_pausedPercent), a power paused when
+    /// ready shows 0.99999 and is not ready, and resuming credits the paused frames.
+    #[test]
+    fn a_paused_countdown_holds_its_percent() {
+        let templates = vec![ThingTemplate {
+            name: "Gantry".into(),
+            kind_of: vec!["STRUCTURE".into()],
+            ..Default::default()
+        }];
+        let mut w = gantry_world(templates);
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "name": "Cannon", "reload": 100, "shared": false, "science": null
+        }))
+        .unwrap();
+        let spec = Spec {
+            modules: vec![("Cannon".into(), false)],
+            create: false,
+            kinds: vec![Kind::SpecialAbility],
+            script_only: vec![false],
+        };
+        w.enable_special_powers(vec![template], vec![spec], None)
+            .unwrap();
+        let index = w.index(1).unwrap();
+        let pause = |w: &mut World, on: bool| {
+            let o = w.objects[index].as_ref().unwrap();
+            let percent = w.percent_ready(o.actor.player, &o.special_powers[0]);
+            let now = w.tick;
+            w.objects[index].as_mut().unwrap().special_powers[0].pause(on, now, percent);
+        };
+        let available = w.object(1).unwrap().special_powers[0].available_on;
+        w.tick = available - 75;
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((false, 0.25)));
+        pause(&mut w, true);
+        w.tick += 50;
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((false, 0.25)));
+        pause(&mut w, true);
+        pause(&mut w, false);
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((false, 0.25)));
+        pause(&mut w, false);
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((false, 0.25)));
+        w.tick += 75;
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((true, 1.0)));
+        pause(&mut w, true);
+        assert_eq!(w.special_power_status(1, "Cannon"), Some((false, 0.99999)));
     }
 
     /// Source-derived BuildAssistant::isLocationLegalToBuild: CLEAR_PATH binds only a

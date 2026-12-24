@@ -842,8 +842,7 @@ before it blows; a remote charge pings from a second after planting
 
 Not ported:
 splitting the completion time
-over a transition animation, shroud checks on targets, the disabled tint and the paused countdown's
-percentage display.
+over a transition animation and shroud checks on targets.
 
 ### Sabotage
 

@@ -2299,10 +2299,12 @@ impl World {
         if !self.retained.special_powers.contains_key(power) {
             return;
         }
-        let o = self.objects[index].as_mut().unwrap();
-        if let Some(t) = o.special_powers.iter_mut().find(|t| t.power == power) {
-            t.pause(pause, now);
-        }
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
+            return;
+        };
+        let percent = self.percent_ready(o.actor.player, &o.special_powers[slot]);
+        self.objects[index].as_mut().unwrap().special_powers[slot].pause(pause, now, percent);
     }
     /// doUnitIdleForFramecount: the unit idles and its sequential script waits.
     pub(super) fn unit_idle_for_frames(&mut self, engine: &mut Engine, unit: &str, frames: i32) {

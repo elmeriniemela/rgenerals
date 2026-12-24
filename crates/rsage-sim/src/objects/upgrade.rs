@@ -473,7 +473,7 @@ impl World {
                     let now = self.tick;
                     let o = self.objects[index].as_mut().unwrap();
                     for t in o.special_powers.iter_mut().filter(|t| t.power == power) {
-                        t.pause(false, now);
+                        t.pause(false, now, 0.0);
                     }
                 }
                 Effect::CommandSet {

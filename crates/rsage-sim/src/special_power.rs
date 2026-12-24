@@ -119,13 +119,17 @@ pub struct Timer {
     pub available_on: u32,
     pub paused: u32,
     pub paused_on: u32,
+    /// `m_pausedPercent`: getPercentReady when the first pause began.
+    #[serde(default)]
+    pub paused_percent: f32,
 }
 impl Timer {
-    /// `pauseCountdown`.
-    pub fn pause(&mut self, pause: bool, now: u32) {
+    /// `pauseCountdown`; `percent` is getPercentReady before the call.
+    pub fn pause(&mut self, pause: bool, now: u32, percent: f32) {
         if pause {
             if self.paused == 0 {
                 self.paused_on = now;
+                self.paused_percent = percent;
             }
             self.paused += 1;
         } else if self.paused > 0 {
@@ -147,13 +151,13 @@ mod tests {
             available_on: 100,
             ..Default::default()
         };
-        t.pause(true, 10);
-        t.pause(true, 20);
-        t.pause(false, 30);
+        t.pause(true, 10, 0.0);
+        t.pause(true, 20, 0.0);
+        t.pause(false, 30, 0.0);
         assert_eq!((t.paused, t.available_on), (1, 100));
-        t.pause(false, 40);
+        t.pause(false, 40, 0.0);
         assert_eq!((t.paused, t.available_on), (0, 130));
-        t.pause(false, 50);
+        t.pause(false, 50, 0.0);
         assert_eq!((t.paused, t.available_on), (0, 130));
     }
 }
