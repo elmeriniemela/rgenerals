@@ -4324,6 +4324,30 @@ impl Ai {
         if !self.allowed(world, id, false, CommandSource::Ai) || !mobile {
             return false;
         }
+        // JetAIUpdate::privateFollowPath ignores an exit-production path: the jet
+        // (re)starts its taxi from the hangar, a helipad jet awaits takeoff clearance.
+        if production && let Some(helipad) = self.s.jet.as_ref().map(|j| j.helipad) {
+            let state = if helipad {
+                jet::TAKING_OFF_AWAIT_CLEARANCE
+            } else {
+                jet::TAXI_FROM_HANGAR
+            };
+            self.command(
+                world,
+                id,
+                rng,
+                effects,
+                ctx,
+                CommandSource::Ai,
+                state,
+                |s| {
+                    if ignore != 0 {
+                        s.goal_ignore = ignore;
+                    }
+                },
+            );
+            return true;
+        }
         self.command(
             world,
             id,

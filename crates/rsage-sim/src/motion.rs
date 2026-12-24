@@ -725,8 +725,11 @@ impl Motion {
                         .sum::<f32>()
                         .sqrt();
                 }
-                if self.mover.airborne {
-                    // Flying: distance direct to the goal, ignoring obstacles.
+                // getTreatAsAircraftForLocoDistToGoal: flying (every ported HOVER
+                // locomotor flies) or following a multi-point path (extra distance
+                // past PATHFIND_CLOSE_ENOUGH) uses the direct distance, ignoring
+                // obstacles.
+                if self.mover.airborne || self.path_extra_distance > 1.0 {
                     let (dist, _) = path.flight_distance_to_goal(pos);
                     let goal = path.last().pos;
                     let (dx, dy) = (goal[0] - pos[0], goal[1] - pos[1]);
@@ -737,7 +740,6 @@ impl Motion {
                         dist
                     };
                 }
-                // getTreatAsAircraftForLocoDistToGoal: ground, no extra distance.
                 let info = ctx
                     .finder
                     .compute_point_on_path(path, &self.mover, ctx.units, pos);

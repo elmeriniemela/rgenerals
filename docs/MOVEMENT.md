@@ -38,7 +38,11 @@ each mover's position is registered in the pathfinder.
 - AIUpdateInterface: the pathfind queue after module updates (5,000-cell budget),
   `doPathfind`/`computePath`, wake rules, the movement-complete goal snap,
   `doLocomotor` POSITION_ON_PATH via `computePointOnPath` with bump-speed rules, and
-  `getLocomotorDistanceToGoal`. `setFinalPosition` never enables its slide in 1.04.
+  `getLocomotorDistanceToGoal`, which uses the direct (aircraft) distance while a
+  multi-point path's extra distance exceeds PATHFIND_CLOSE_ENOUGH; AIFollowPathState
+  never clears that distance on its last leg, so an exit path's rally leg is judged
+  the same way (evidence `movement::humvee_turns_at_the_war_factory_exit_point`).
+  `setFinalPosition` never enables its slide in 1.04.
 - `privateMoveToPosition` from AI while non-idle runs AI_MOVE_TO as a temporary
   state for up to 20 seconds, preserving the underlying state; player/script moves
   use the ordinary state change. This serves the [drone](UPGRADES.md#drones) controller.

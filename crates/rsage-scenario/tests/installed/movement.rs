@@ -492,6 +492,29 @@ fn ranger_follows_queued_waypoints() {
     }));
 }
 
+/// getTreatAsAircraftForLocoDistToGoal: a Humvee following its War Factory's exit path
+/// keeps the extra path distance of its first leg (AIFollowPathState::update never
+/// clears it), so it judges the rally point behind the factory by its direct distance
+/// and stops as it arrives instead of circling to hit the point exactly.
+#[test]
+fn humvee_turns_at_the_war_factory_exit_point() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "set_rally_point", "object": 1, "position": [450.0, 380.0, 0.0]}],
+            [2, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 790, "object": 2, "see": "The Humvee swings round the factory to its rally point", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [471.0, 398.0]},
+            {"tick": 800, "object": 2, "see": "and stops on arrival", "state": "AI_IDLE", "near": [454.0, 384.0], "within": 2},
+        ],
+    }));
+}
+
 /// MSG_DO_GUARD_OBJECT (privateGuardObject): a Ranger guarding a Humvee returns to it
 /// each time the Humvee moves more than two cells away.
 #[test]
