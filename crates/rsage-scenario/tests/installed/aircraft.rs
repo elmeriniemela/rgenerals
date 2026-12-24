@@ -1165,6 +1165,41 @@ fn paradropped_rangers_land_on_a_bridge_deck() {
     }));
 }
 
+/// A Paradrop beside Silent River's water: a canopy steering over the river comes
+/// within KillWhenLandingInWaterSlop (10) of the water surface and dies there
+/// (ParachuteContain::update, since the collide system may never meet the ground under
+/// water), and its Ranger, released onto the water, drowns (onRemoving's DEATH_FLOODED).
+#[test]
+fn paradropped_ranger_over_water_drowns() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "terrain": {"map": "maps/silent river/silent river.map", "active_boundary": 0},
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [2500.0, 800.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [6, 1, {"type": "purchase_science", "science": "SCIENCE_Paradrop1"}],
+            [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [1688.0, 1509.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 430, "object": 912, "see": "A Ranger's canopy steers over the river", "inside": 913, "health": 180},
+            {"tick": 440, "object": 913, "see": "and dies above the water", "dead": true, "near": [1660, 1486], "min_altitude": 5},
+            {"tick": 440, "object": 912, "see": "The Ranger drowns", "dead": true, "near": [1658, 1487]},
+        ],
+    }));
+}
+
 /// The Command Center's support powers through their buttons: Emergency Repair's
 /// single burst heals a damaged Crusader by 100, the Spy Drone hovers where it was
 /// sent and the Spy Satellite reveals an enemy Ranger for a while. Both sights come

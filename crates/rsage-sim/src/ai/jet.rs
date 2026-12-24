@@ -50,6 +50,9 @@ pub struct Jet {
     pub takeoff_follow: crate::motion::Follow,
     pub takeoff_path: Vec<[f32; 3]>,
     pub max_lift: f32,
+    /// JetTakeoffOrLandingState::m_landingSoundPlayed.
+    #[serde(default)]
+    pub landing_sound_played: bool,
     /// JetOrHeliCirclingDeadAirfieldState::m_checkAirfield.
     pub check_airfield: i32,
     /// m_landingPosForHelipadStuff (doLandingCommand).
@@ -86,6 +89,7 @@ impl Jet {
         ]);
         self.takeoff_follow.hash_state(crc);
         crc.update(&self.max_lift.to_bits().to_le_bytes());
+        crc.update(&[self.landing_sound_played as u8]);
         crc.update(&self.check_airfield.to_le_bytes());
         for v in self.heli_path.iter().flatten().chain(&self.landing_pos) {
             crc.update(&v.to_bits().to_le_bytes());
@@ -428,6 +432,7 @@ impl<W: World> Bound<'_, '_, W> {
         let j = self.jet();
         j.takeoff = false;
         j.landing = true;
+        j.landing_sound_played = false;
         self.effects.jet_air_loco = Some(true);
         let Some(set) = self.world.locomotor_set(self.id, false) else {
             return sm::FAILURE;
@@ -471,6 +476,13 @@ impl<W: World> Bound<'_, '_, W> {
             return sm::FAILURE;
         }
         self.effects.loco_max_lift = Some(crate::locomotor::BIGNUM);
+        // The wheels screech once the jet is within 0.25 of the ground (or deck).
+        if !self.jet().landing_sound_played && self.world.touched_down(self.id) {
+            self.jet().landing_sound_played = true;
+            self.effects
+                .sounds
+                .push(crate::objects::SoundSource::Misc("AircraftWheelScreech"));
+        }
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };

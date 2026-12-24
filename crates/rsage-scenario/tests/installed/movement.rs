@@ -391,7 +391,7 @@ fn humvee_on_a_bridge_paths_to_its_attack_target() {
             [300, 1, {"type": "do_attack_object", "target": 2}],
         ],
         "expect": [
-            {"tick": 299, "object": 1, "see": "Parked on the bridge deck", "state": "AI_IDLE", "near": [2060.0, 485.0], "within": 10, "min_altitude": 30},
+            {"tick": 299, "object": 1, "see": "Parked on the bridge deck", "state": "AI_IDLE", "near": [2066.0, 495.0], "within": 2, "min_altitude": 30},
             {"tick": 900, "object": 1, "see": "It drove off the bridge and is shooting the plant", "min_shots": 1},
         ],
     }));

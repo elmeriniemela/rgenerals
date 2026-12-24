@@ -521,6 +521,11 @@ pub trait World {
     fn parking_approach_height(&self, _id: u32) -> Option<f32> {
         None
     }
+    /// The object is within 0.25 of its highest layer's height plus its producer's
+    /// LandingDeckHeightOffset (JetTakeoffOrLandingState's wheel-screech test).
+    fn touched_down(&self, _id: u32) -> bool {
+        false
+    }
     /// JetAIUpdate's `m_producerLocation`.
     fn producer_location(&self, _id: u32) -> [f32; 3] {
         [0.0; 3]

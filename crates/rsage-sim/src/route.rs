@@ -3339,10 +3339,11 @@ impl Pathfinder {
         center: bool,
         surfaces: u32,
         cell: [i32; 2],
+        layer: u8,
         dest: &mut [f32; 3],
         starting_in_obstacle: bool,
     ) -> bool {
-        let Some(c) = self.get_cell(cell[0], cell[1]) else {
+        let Some(c) = self.get_cell_on(layer, cell[0], cell[1]) else {
             return false;
         };
         // IS_IMPASSABLE.
@@ -3361,7 +3362,7 @@ impl Pathfinder {
         if from_zone != zone {
             return false;
         }
-        *dest = self.adjust_coord_to_cell(cell[0], cell[1], center, LAYER_GROUND);
+        *dest = self.adjust_coord_to_cell(cell[0], cell[1], center, layer);
         true
     }
     /// Pathfinder::adjustToPossibleDestination for a ground mover. As in the original,
@@ -3390,7 +3391,8 @@ impl Pathfinder {
             return false;
         }
         let (surfaces, crusher) = (mover.surfaces, mover.crusher);
-        let parent = self.get_clipped_cell(position);
+        let destination_layer = self.terrain.layer_for_destination(*dest);
+        let parent = self.get_clipped_cell_on(mover.layer, position);
         let mut zone1 = self
             .zones
             .effective_zone(surfaces, crusher, self.cells[parent].zone);
@@ -3402,11 +3404,13 @@ impl Pathfinder {
                 self.zones.effective_terrain_zone(zone1),
             );
         }
-        let g = self.get_cell(goal[0], goal[1]).unwrap();
+        let g = self
+            .get_cell_on(destination_layer, goal[0], goal[1])
+            .unwrap();
         let zone2 = self
             .zones
             .effective_zone(surfaces, crusher, self.cells[g].zone);
-        if zone1 == zone2 && self.check_destination(&ctx, goal, LAYER_GROUND, radius, center) {
+        if zone1 == zone2 && self.check_destination(&ctx, goal, destination_layer, radius, center) {
             return true;
         }
         let (mut i, mut j) = (goal[0], goal[1]);
@@ -3424,9 +3428,10 @@ impl Pathfinder {
                         center,
                         surfaces,
                         [i, j],
+                        destination_layer,
                         dest,
                         obstacle,
-                    ) && self.check_destination(&ctx, [i, j], LAYER_GROUND, radius, center)
+                    ) && self.check_destination(&ctx, [i, j], destination_layer, radius, center)
                     {
                         return true;
                     }
@@ -3471,9 +3476,11 @@ impl Pathfinder {
         let crusher = ctx.mover.crusher;
         let surfaces = ctx.mover.surfaces;
         let mut cell_count = 0;
-        let goal = self.get_clipped_cell(raw_to);
+        let goal_layer = self.terrain.layer_for_destination(raw_to);
+        let goal = self.get_clipped_cell_on(goal_layer, raw_to);
         let (start, _) = self.world_to_cell(from);
-        let Some(mut parent) = self.get_cell_at(from) else {
+        let from_layer = self.terrain.layer_for_destination(from);
+        let Some(mut parent) = self.get_cell_on_at(from_layer, from) else {
             return MAX_COST;
         };
         let (pos2d, _) = self.world_to_cell(raw_to);
@@ -3505,12 +3512,14 @@ impl Pathfinder {
             if cell_count > MAX_CELL_COUNT {
                 continue;
             }
+            self.check_change_layers(parent);
             let mut flags = [false; 8];
             let (px, py) = (self.x_index(parent), self.y_index(parent));
+            let layer = self.cells[parent].layer;
             for i in 0..8 {
                 flags[i] = false;
                 let coord = [px + DELTA[i][0], py + DELTA[i][1]];
-                let Some(new) = self.get_cell(coord[0], coord[1]) else {
+                let Some(new) = self.get_cell_on(layer, coord[0], coord[1]) else {
                     continue;
                 };
                 let on_list = self.on_list(new);

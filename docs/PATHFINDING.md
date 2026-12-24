@@ -86,7 +86,13 @@ original leaves `cellBounds.hi` uninitialized; the port starts both bounds at th
 object's cell. Local stock-data gameplay `movement::ranger_walks_around_a_fence`
 checks arrival beyond a ChainLinkFence barrier. Bridge and wall layers are described
 in [TERRAIN](TERRAIN.md#bridges) and [walls](TERRAIN.md#walls). Closest-path, patch-path and safe-path searches are ported
-(`find_closest_path`, `patch_path`, `find_safe_path`). Crusher zones
+(`find_closest_path`, `patch_path`, `find_safe_path`). `findClosestPath`,
+`checkPathCost` and `adjustToPossibleDestination` take the goal on the destination's
+layer and start on the mover's (or the start point's) layer and change layers at bridge
+entry cells, so a unit on a deck never plans from the ground under it
+(`movement::humvee_on_a_bridge_paths_to_its_attack_target`). Not ported: the
+hierarchical pre-search's bridge layers (it starts on the ground; failing, the search
+runs with every zone passable). Crusher zones
 (`crusherGround`) join fence obstacle cells to the clear ground beside them, so a
 crusher's zone checks see through fences; `movement::crusader_drives_out_through_a_fenced_box`
 checks a Crusader leaving a sealed fence box. Wall pieces leave the wall layer as

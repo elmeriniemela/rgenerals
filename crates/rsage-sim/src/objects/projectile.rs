@@ -814,7 +814,7 @@ pub(super) struct Blast {
     pub primary: Option<u32>,
 }
 /// HUGE_DAMAGE_AMOUNT.
-const HUGE_DAMAGE: f32 = 999_999.0;
+pub(super) const HUGE_DAMAGE: f32 = 999_999.0;
 impl Blast {
     fn of_flight(shell: u32, f: &Flight) -> Self {
         Self {

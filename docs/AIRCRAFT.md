@@ -144,7 +144,8 @@ the runway approach or helipad spot without adjusting the destination
 MinSpeed at only its Braking rate, so it often ends the landing path (judged in 2D)
 still high above the runway end and sinks slowly under the taxi state's
 ultra-accurate friction before taxiing (`raptor_countermeasures`,
-`aurora_sortie_outruns_patriot`). Fast diagonal returns come from the
+`aurora_sortie_outruns_patriot`). The landing state plays MiscAudio
+AircraftWheelScreech once the jet comes within 0.25 of the ground (plus the deck offset). Fast diagonal returns come from the
 `getForwardSpeed2D` quirk ([LOCOMOTOR](LOCOMOTOR.md)).
 
 ## Losing the airfield
@@ -376,12 +377,14 @@ is the drawable instance matrix (`calcSwayMtx`) of the canopy, about its PARA_CO
 of the held rider. The rider hangs from PARA_ATTCH by its PARA_MAN, clamped above the
 ground; both are pristine default-model bones, and the per-condition model is ignored.
 Each frame the canopy and its rider take the highest layer at or below the canopy, so
-they land on bridge decks. An empty canopy dies. The ground collision
+they land on bridge decks. An empty canopy dies, and so does a ground-layer canopy
+within KillWhenLandingInWaterSlop (10) of a water surface. The ground collision
 (`onCollide(NULL)`) releases the rider and kills the canopy (its SlowDeathBehavior
 sinks it). `onRemoving` places the rider. The rider hunts for a skirmish AI and idles
-for a human. It dies off the map or on a cliff, water or impassable cell of its
-layer, so a deck over water is safe; without water surfaces, the DEATH_FLOODED
-landing (KillWhenLandingInWaterSlop) is that water-cell kill. Objects without a
+for a human. On the ground layer within the slop of a water surface it drowns
+(`DAMAGE_WATER`, DEATH_FLOODED; `aircraft::paradropped_ranger_over_water_drowns`). It
+dies off the map or on a cliff, water or impassable cell of its layer, so a deck over
+water is safe. Objects without a
 mover (canopies, mines, debris) keep their own layer for physics (`Object::m_layer`).
 Local stock-data gameplay `aircraft::paradropped_rangers_land_on_a_bridge_deck`.
 `ParachuteContain::onContaining` gives the rider `FREEFALL`; opening the canopy

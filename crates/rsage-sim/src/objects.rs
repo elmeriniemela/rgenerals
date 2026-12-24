@@ -3842,6 +3842,15 @@ impl ai::World for View<'_> {
         let producer = self.0.parking_airfield(self.producer(id))?;
         self.0.parking_spec(producer).map(|s| s.approach_height)
     }
+    fn touched_down(&self, id: u32) -> bool {
+        let (Some(o), Some(t)) = (self.0.object(id), self.0.terrain.as_ref()) else {
+            return false;
+        };
+        let p = o.position;
+        let layer = t.highest_layer_for_destination(p);
+        let ground = t.layer_height(p[0], p[1], layer) + self.0.carrier_deck_height(id);
+        p[2] - 0.25 <= ground
+    }
     fn producer_location(&self, id: u32) -> [f32; 3] {
         self.0
             .object(id)

@@ -2842,6 +2842,18 @@ impl World {
         if rider.is_none() {
             self.kill_object(id);
         }
+        // The collide system doesn't always collide a canopy falling into water with
+        // the ground, so a ground-layer canopy within the slop of the water dies.
+        let o = self.objects[index].as_ref().unwrap();
+        let p = o.position;
+        if !Self::effectively_dead(o)
+            && Self::object_layer(o) == crate::route::LAYER_GROUND
+            && self
+                .water_level(p[0], p[1])
+                .is_some_and(|w| p[2] - w < KILL_WHEN_LANDING_IN_WATER_SLOP)
+        {
+            self.kill_object(id);
+        }
         SLEEP_NONE
     }
     /// `ParachuteContain::onCollide(NULL)`: outside a container the canopy lets its
@@ -2870,7 +2882,32 @@ impl World {
                 self.build_idle(rider);
             }
         }
+        // Landing in the water drowns the rider (DEATH_FLOODED).
+        if let Some(o) = self.object(rider) {
+            let p = o.position;
+            if Self::object_layer(o) == crate::route::LAYER_GROUND
+                && self
+                    .water_level(p[0], p[1])
+                    .is_some_and(|w| p[2] <= w + KILL_WHEN_LANDING_IN_WATER_SLOP)
+            {
+                self.damage_from(
+                    rider,
+                    0,
+                    super::projectile::HUGE_DAMAGE,
+                    crate::damage_types::DamageType::Water,
+                    "FLOODED",
+                );
+            }
+        }
         self.kill_on_bad_land(rider);
+    }
+    /// `TerrainLogic::isUnderwater`: the water surface where it is above the ground.
+    fn water_level(&self, x: f32, y: f32) -> Option<f32> {
+        let ground = self.terrain.as_ref()?.sample(x, y).ok()?.height;
+        self.pathfinder
+            .as_ref()?
+            .water_height(x, y)
+            .filter(|&w| ground < w)
     }
     /// The bad-land kill ParachuteContain::onRemoving and an OCL's DiesOnBadLand share:
     /// off the map or on a cliff, water or impassable pathfind cell, the object dies.
@@ -2886,9 +2923,8 @@ impl World {
                 (p[1] / crate::pathfinding::CELL_SIZE) as i32,
             )
         });
-        // No water surfaces are loaded, so DEATH_FLOODED (KillWhenLandingInWaterSlop) is
-        // this water-cell kill. A missing cell is impassable; a world without a
-        // pathfinder (synthetic) has no cells to check.
+        // A missing cell is impassable; a world without a pathfinder (synthetic) has
+        // no cells to check.
         let bad = self.pathfinder.is_some()
             && cell.is_none_or(|(k, _)| {
                 matches!(
@@ -2903,6 +2939,10 @@ impl World {
         }
     }
 }
+
+/// ParachuteContainModuleData's KillWhenLandingInWaterSlop default (no stock
+/// template sets it).
+const KILL_WHEN_LANDING_IN_WATER_SLOP: f32 = 10.0;
 
 #[cfg(test)]
 mod tests {

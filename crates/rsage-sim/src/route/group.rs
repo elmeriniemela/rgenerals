@@ -387,9 +387,21 @@ impl Pathfinder {
         }
         let mut clip_from = from;
         self.clip(&mut clip_from, &mut to);
-        let goal = self.get_clipped_cell(to);
+        // The goal on the destination's layer, the start on the mover's.
+        let destination_layer = self.terrain.layer_for_destination(to);
+        let goal = self.get_clipped_cell_on(destination_layer, to);
+        if destination_layer == LAYER_WALL && self.cells[goal].zone == 0 {
+            return None;
+        }
+        // A goal on the ignored obstacle (the structure being entered) is accepted
+        // even when occupied.
+        let ignore = self.ignore_obstacle;
+        let goal_on_obstacle = ignore != 0
+            && units.exists(ignore)
+            && self.has_info(goal)
+            && self.info(goal).obstacle == ignore;
         let (start, _) = self.world_to_cell(from);
-        let mut parent = self.get_clipped_cell(clip_from);
+        let mut parent = self.get_clipped_cell_on(mover.layer, clip_from);
         let ctx = Ctx {
             mover,
             units,
@@ -398,8 +410,7 @@ impl Pathfinder {
         if !self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent)) {
             self.tunneling = true;
         }
-        let (ok, info) =
-            self.check_for_movement(&ctx, start, radius, center, blocked, LAYER_GROUND);
+        let (ok, info) = self.check_for_movement(&ctx, start, radius, center, blocked, mover.layer);
         if !ok || info.enemy_fixed {
             self.tunneling = true;
         }
@@ -438,10 +449,12 @@ impl Pathfinder {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
             let coord = [self.x_index(parent), self.y_index(parent)];
+            let layer = self.cells[parent].layer;
             if parent == goal {
-                if closest.is_some()
+                if !goal_on_obstacle
+                    && closest.is_some()
                     && !mover.can_path_through_units
-                    && !self.check_destination(&ctx, coord, LAYER_GROUND, radius, center)
+                    && !self.check_destination(&ctx, coord, layer, radius, center)
                 {
                     found_goal = true;
                     continue;
@@ -457,7 +470,7 @@ impl Pathfinder {
             let dx = (self.x_index(goal) - coord[0]).abs() as f32;
             let dy = (self.y_index(goal) - coord[1]).abs() as f32;
             if !self.tunneling
-                && self.check_destination(&ctx, coord, LAYER_GROUND, radius, center)
+                && self.check_destination(&ctx, coord, layer, radius, center)
                 && (!started_stuck
                     || self.valid_movement_cell(mover.crusher, mover.surfaces, Some(parent)))
             {
@@ -479,6 +492,7 @@ impl Pathfinder {
                 continue;
             }
             if !found_goal {
+                self.check_change_layers(parent);
                 count += self.examine_neighboring_cells(
                     &ctx,
                     parent,
