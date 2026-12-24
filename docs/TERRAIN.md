@@ -746,7 +746,13 @@ Other maps' rendering has fewer installed checks than Tournament Desert's. `skir
 multiplayer map in MapCache.ini, what loading it with two AI players reaches that is
 not ported (`rsage_scenario::map_gaps`: map object modules, what they create, script
 conditions and actions) or why it does not start; a map's gameplay is complete when its
-list is empty.
+list is empty. `skirmish::map_match_backlogs` then plays each of those maps: two
+Medium stock AIs (a faction pair rotated over the maps, starts 1 and 2) with the map
+objects for 48,000 frames, listing reached unported boundaries, panics and skirmish
+AIs that never build up (ScoreKeeper at most 2,000). The list is empty. A general on an
+older map whose embedded skirmish sides lack its Side is not a skirmish AI and stays
+idle, as in `Player::initFromDict` (GLA Toxin on Armored Fury, GLA Demolition on
+Scorched Earth).
 `skirmish::mission_backlogs` does the same for every Campaign.ini mission map loaded
 with its own sides (`rsage_scenario::mission_gaps`); Campaign.ini's demo mission map
 is not installed.

@@ -1338,3 +1338,105 @@ fn hard_ais_step_cost() {
     eprintln!("{TICKS} ticks in {:.1} s", all.elapsed().as_secs_f64());
     assert_eq!(world.tick(), TICKS);
 }
+
+/// Each official map played: two stock AIs (a faction pair rotated over the maps, at
+/// starts 1 and 2, Medium) play it with its map objects for 48,000 frames. Lists per
+/// map the unported boundaries the match reaches (`World::boundaries`, by note with
+/// the frames reaching it), a skirmish AI that never builds up (ScoreKeeper at most
+/// 2,000; an idle player keeps 200) or why it fails, most reached first. A general
+/// on a map whose embedded skirmish sides lack its Side is no skirmish AI: as in
+/// `Player::initFromDict`, it quietly becomes a human-type player and stays idle (GLA
+/// Toxin on Armored Fury, GLA Demolition on Scorched Earth). A map plays through when it
+/// is not listed; porting a gap shrinks the lists, and this table is updated with them.
+#[test]
+fn map_match_backlogs() {
+    let Some(vfs) = vfs() else { return };
+    const FACTIONS: [&str; 12] = [
+        "FactionAmerica",
+        "FactionChina",
+        "FactionGLA",
+        "FactionAmericaSuperWeaponGeneral",
+        "FactionChinaTankGeneral",
+        "FactionGLAToxinGeneral",
+        "FactionAmericaLaserGeneral",
+        "FactionChinaInfantryGeneral",
+        "FactionGLADemolitionGeneral",
+        "FactionAmericaAirForceGeneral",
+        "FactionChinaNukeGeneral",
+        "FactionGLAStealthGeneral",
+    ];
+    let maps = stock_skirmish_maps(vfs);
+    let play = |i: usize, map: &str| -> String {
+        let players = [FACTIONS[i % 12], FACTIONS[(i + 4) % 12]];
+        let ai = |player: u32, template: &str| json!({"player": player, "template": template, "start": player, "ai": true, "difficulty": "medium"});
+        let scenario = json!({
+            "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+            "seed": 1, "tick_limit": 48000,
+            "terrain": {"map": map, "active_boundary": 0},
+            "map_objects": true,
+            "skirmish": {"money": 10000, "players": [ai(1, players[0]), ai(2, players[1])]},
+            "objects": [], "messages": [],
+        });
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut world = match rsage_scenario::load_value(vfs, scenario) {
+                Ok(p) => p.initial,
+                Err(e) => return vec![format!("start: {e}")],
+            };
+            while world.tick() < 48000 {
+                world.step(|_| {});
+            }
+            let mut notes: std::collections::BTreeMap<String, usize> = Default::default();
+            for b in world.core().boundaries() {
+                *notes.entry(b.note.to_string()).or_default() += 1;
+            }
+            let mut ranked: Vec<_> = notes.into_iter().collect();
+            ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            let mut lines: Vec<String> = ranked
+                .into_iter()
+                .map(|(n, c)| format!("{c:>3} {n}"))
+                .collect();
+            for player in [1, 2] {
+                let registry = world.core().players().unwrap();
+                if !registry.player(player).unwrap().skirmish {
+                    continue;
+                }
+                let score = world.core().calculate_score(player);
+                if score <= 2_000 {
+                    lines.push(format!("player {player} scored only {score}"));
+                }
+            }
+            lines
+        }));
+        let lines = run.unwrap_or_else(|e| {
+            let msg = (e.downcast_ref::<String>().cloned())
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            vec![format!("panic: {}", msg.lines().next().unwrap_or(""))]
+        });
+        if lines.is_empty() {
+            return String::new();
+        }
+        let mut out = format!("{map} ({} vs {})\n", players[0], players[1]);
+        for l in lines {
+            out += &format!("    {l}\n");
+        }
+        out
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = std::sync::Mutex::new(vec![String::new(); maps.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(map) = maps.get(i) else { break };
+                    let text = play(i, map);
+                    results.lock().unwrap()[i] = text;
+                }
+            });
+        }
+    });
+    let actual: String = results.into_inner().unwrap().concat();
+    assert_eq!(actual, "", "\n{actual}");
+}

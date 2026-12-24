@@ -1,25 +1,26 @@
-# Next: AI matches on every official map
+# Next: user maps in the skirmish lobby
 
-Milestone 10 is active ([PLAN](PLAN.md#milestones)). Two stock AIs play Tournament
-Desert to 48,000 frames without an unported boundary (`skirmish::ai_match`), and
-`skirmish::map_backlogs` only loads each map. Other maps' terrain, map objects and
-scripts are not yet played through.
+Milestone 10 is active ([PLAN](PLAN.md#milestones)). Every official map plays through
+(`skirmish::map_match_backlogs`); the shell still lists only the install's MapCache.ini
+maps ([VIEWER](VIEWER.md#game-shell): "Not ported: … user maps").
 
 ## Outcome
 
-- An installed inventory, `skirmish::map_match_backlogs`, plays two stock AIs (a
-  faction pair rotated per map) on every official MapCache.ini map with its map
-  objects and lists, per map, the `World::boundaries` reached and any panic, most
-  reached first.
-- Ports for what it lists, in the owning feature docs, until the list is empty.
+- A user map directory (`artifacts/Maps/<name>/<name>.map`, with its TGA preview)
+  joins the VFS for map loading.
+- `MapCache::updateCache` builds the user maps' metadata from the map files (display
+  name, extent, start positions, tech and supply positions, player count), as
+  `MapCache::loadUserMaps` and `addMap` do.
+- SkirmishMapSelectMenu's RadioButtonSystemMaps / RadioButtonUserMaps switch the list
+  (`populateMapListbox` with official or unofficial maps), and a user map starts a
+  skirmish.
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#ai-suites) and `rsage_scenario::suite`.
-- `skirmish::ai_match` and `skirmish::map_backlogs` in `rsage-scenario`'s installed
-  tests.
+- `MapUtil.cpp` (`MapCache`, `populateMapListbox`) and `SkirmishMapSelectMenu.cpp`.
+- [VIEWER](VIEWER.md#game-shell) and the shell's map cache code in `rsage-viewer`.
 
 ## Acceptance
 
-`skirmish::map_match_backlogs` passes with an empty list, and each port has its own
-exact-name test.
+Exact-name tests: the cache entry a map file yields, and the map list switching to a
+user map that then loads as a skirmish scenario.
