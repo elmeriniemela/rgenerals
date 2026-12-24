@@ -74,7 +74,7 @@ added to MinHeight. Weapons with
 
 | Step | Source | Rust |
 |---|---|---|
-| Order while parked | `JetAIUpdate::aiDoCommand`: without air locomotion (or while taking off/landing) a move or attack order is stored as pending and the machine goes to TAKING_OFF_AWAIT_CLEARANCE | `jet_gate`, `JetCommand` |
+| Order while parked | `JetAIUpdate::aiDoCommand`: without air locomotion (or while taking off/landing) a move or attack order is stored as pending and the machine goes to TAKING_OFF_AWAIT_CLEARANCE. Player, script and skirmish-AI orders all pass it: team recruiting and reinforcement moves, waypoint paths, area and team attacks, guards and stops (`aircraft::script_area_attack_launches_a_parked_raptor`) | `jet_gate`, `order_held`, `JetCommand` |
 | Clearance | `JetAwaitingRunwayState`: `reserveRunway` for the space's runway (busy: next in line) | `jet_await_runway_update`, `reserve_runway` |
 | Taxi | `JetOrHeliTaxiState(FROM_PARKING)`: (turn point from `intersectInfiniteLine2D`,) runway prep and start | `jet_taxi_enter`, `intersect_infinite_lines` |
 | Pause | `JetPauseBeforeTakeoffState` (`AIFaceState` toward the runway end): wait for jets taxiing to takeoff, TakeoffPause, runway transfer to the next in line | `jet_pause_update` |

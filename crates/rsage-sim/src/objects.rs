@@ -2424,6 +2424,15 @@ pub(super) enum JetCommand {
     GuardRetaliate(u32, [f32; 3]),
     /// AICMD_ATTACKMOVE_TO_POSITION.
     AttackMove([f32; 3]),
+    /// AICMD_FOLLOW_WAYPOINT_PATH(_AS_TEAM)(_EXACT) from a script: the first
+    /// waypoint, as a team, exact.
+    FollowWaypoints(usize, bool, bool),
+    /// AICMD_ATTACK_TEAM from a script: the victim team instance.
+    AttackTeam(u32),
+    /// AICMD_ATTACK_AREA from a script: the trigger area.
+    AttackArea(usize),
+    /// AICMD_FORCE_ATTACK_OBJECT from a script.
+    ForceAttack(u32),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -5620,6 +5629,12 @@ impl World {
         self.choose_locomotor_set(index, parked)
             .expect("validated locomotor set");
     }
+    /// aiDoCommand's overrides for one script or AI order: JetAIUpdate (a parked jet
+    /// takes off first; one taking off or landing waits) and HackInternetAIUpdate (a
+    /// hacking Hacker packs up first). True when the order was held.
+    pub(super) fn order_held(&mut self, id: u32, source: CommandSource, cmd: JetCommand) -> bool {
+        self.jet_gate(id, source, cmd) || self.hack_gate(id, source, cmd)
+    }
     /// JetAIUpdate::aiDoCommand's interception: true when the command was stored as
     /// pending (taking off or landing, or parked: then the takeoff starts).
     pub(super) fn jet_gate(&mut self, id: u32, source: CommandSource, cmd: JetCommand) -> bool {
@@ -6116,8 +6131,19 @@ impl World {
         if self.jet_gate(id, source, cmd) {
             return;
         }
+        self.issue_jet_command(id, source, cmd);
+    }
+    /// A stored command given again (`aiDoCommand(m_mostRecentCommand)`), past
+    /// JetAIUpdate's interception.
+    pub(super) fn issue_jet_command(&mut self, id: u32, source: CommandSource, cmd: JetCommand) {
         let mobile = true;
         match cmd {
+            JetCommand::FollowWaypoints(waypoint, as_team, exact) => {
+                self.follow_path_order(id, waypoint, as_team, exact)
+            }
+            JetCommand::AttackTeam(instance) => self.attack_team_command(id, instance),
+            JetCommand::AttackArea(area) => self.attack_area_command(id, area),
+            JetCommand::ForceAttack(target) => self.force_attack_command(id, target),
             JetCommand::AttackPosition(position) => {
                 self.attack_position_order(id, position, source, ai::NO_MAX_SHOTS_LIMIT)
             }

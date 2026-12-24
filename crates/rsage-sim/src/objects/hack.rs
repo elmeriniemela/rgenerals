@@ -218,6 +218,10 @@ impl World {
                         }
                         JetCommand::AppendWaypoint(p) => self.append_waypoint_order(id, p, source),
                         JetCommand::AttackMove(p) => self.attack_move_order(id, p, source),
+                        JetCommand::FollowWaypoints(..)
+                        | JetCommand::AttackTeam(_)
+                        | JetCommand::AttackArea(_)
+                        | JetCommand::ForceAttack(_) => self.issue_jet_command(id, source, cmd),
                         // Stops and airfield landings are not held by the hacker.
                         JetCommand::Idle | JetCommand::Enter(_) | JetCommand::GetRepaired(_) => {}
                         JetCommand::Attack(t) => {

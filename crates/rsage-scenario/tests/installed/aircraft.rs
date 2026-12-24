@@ -406,6 +406,46 @@ fn script_raptor_area_guard_reloads_and_returns() {
     }));
 }
 
+/// TEAM_ATTACK_AREA on a parked Raptor goes through JetAIUpdate::aiDoCommand: the jet
+/// stores the order, takes off and attacks the enemy's inner perimeter from the air
+/// rather than taxiing there on its taxi locomotor.
+#[test]
+fn script_area_attack_launches_a_parked_raptor() {
+    let script = json!({
+        "name": "Raptor Attack Area", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "built_by_player", "types": "AmericaJetRaptor",
+            "player": "<This Player>"}]],
+        "actions": [{"type": "team_attack_area", "team": "teamplayer0", "area": "InnerPerimeter2"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [901, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [902, 2, "AmericaTankCrusader", [960.0, 1950.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1060.0, 1950.0, 0.0]],
+            [904, 2, "AmericaTankCrusader", [1010.0, 1900.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 700, "object": 909, "see": "The parked Raptor taxis to the runway", "state": "TAXI_TO_TAKEOFF"},
+            {"tick": 805, "object": 909, "see": "and takes off", "state": "TAKING_OFF"},
+            {"tick": 1000, "object": 909, "see": "then attacks the area from the air", "state": "AI_ATTACK_AREA", "min_altitude": 50.0},
+            {"tick": 1176, "object": 909, "see": "emptying its clip", "shots": 4},
+            {"tick": 1177, "object": 909, "see": "before flying home", "state": "RETURNING_FOR_LANDING"},
+        ],
+    }));
+}
+
 /// A ground attack queued while parked survives takeoff; the Raptor empties its
 /// clip into the location, then returns and reloads as after an object attack.
 #[test]

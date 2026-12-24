@@ -534,6 +534,9 @@ impl World {
                 continue;
             }
             let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
+            if self.order_held(id, CommandSource::Script, JetCommand::Idle) {
+                continue;
+            }
             self.command(
                 id,
                 CommandSource::Script,
@@ -744,6 +747,13 @@ impl World {
                 continue;
             }
             let mobile = self.is_mobile(o);
+            if self.order_held(
+                id,
+                CommandSource::Script,
+                JetCommand::FollowWaypoints(waypoint, as_team, false),
+            ) {
+                continue;
+            }
             self.command(
                 id,
                 CommandSource::Script,
@@ -926,20 +936,60 @@ impl World {
         let Some(victims) = self.script_team(engine, victim) else {
             return;
         };
-        let squad = self.team_members(victims);
         for id in attackers {
-            if self.object(id).unwrap().ai.is_none() {
+            if self.object(id).unwrap().ai.is_none()
+                || self.order_held(id, CommandSource::Script, JetCommand::AttackTeam(victims))
+            {
                 continue;
             }
-            let squad = squad.clone();
-            self.command(
-                id,
-                CommandSource::Script,
-                |ai, view, rng, effects, _, ctx| {
-                    ai.attack_team(view, id, rng, effects, ctx, squad, CommandSource::Script)
-                },
-            );
+            self.attack_team_command(id, victims);
         }
+    }
+    /// aiAttackTeam(CMD_FROM_SCRIPT) against the victim team's members.
+    pub(super) fn attack_team_command(&mut self, id: u32, victims: u32) {
+        let squad = self.team_members(victims);
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.attack_team(view, id, rng, effects, ctx, squad, CommandSource::Script)
+            },
+        );
+    }
+    /// aiAttackArea(CMD_FROM_SCRIPT) of a trigger area.
+    pub(super) fn attack_area_command(&mut self, id: u32, area: usize) {
+        let Some(o) = self.object(id) else { return };
+        let (mobile, projectile) = (
+            self.is_mobile(o),
+            self.templates[o.template].is_kind_of("PROJECTILE"),
+        );
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.attack_area(view, id, rng, effects, ctx, area, mobile, projectile)
+            },
+        );
+    }
+    /// aiForceAttackObject(NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT).
+    pub(super) fn force_attack_command(&mut self, id: u32, target: u32) {
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.attack_object(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    target,
+                    true,
+                    false,
+                    CommandSource::Script,
+                )
+            },
+        );
     }
     /// doNamedTransferAssetsToPlayer: setTeam to the player's default team, then
     /// updateTeamAndPlayerStuff's updateUpgradeModules.
@@ -1046,19 +1096,12 @@ impl World {
             return;
         };
         for id in self.team_group(instance) {
-            let o = self.object(id).unwrap();
-            if o.ai.is_none() {
+            if self.object(id).unwrap().ai.is_none()
+                || self.order_held(id, CommandSource::Script, JetCommand::AttackArea(area))
+            {
                 continue;
             }
-            let t = &self.templates[o.template];
-            let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
-            self.command(
-                id,
-                CommandSource::Script,
-                |ai, view, rng, effects, _, ctx| {
-                    ai.attack_area(view, id, rng, effects, ctx, area, mobile, projectile)
-                },
-            );
+            self.attack_area_command(id, area);
         }
     }
     /// doTeamAvailableForRecruitment: Team::setRecruitable.
@@ -1428,6 +1471,9 @@ impl World {
         for id in self.human_units() {
             let o = self.object(id).unwrap();
             let (goal, mobile) = (o.position, self.is_mobile(o));
+            if self.order_held(id, CommandSource::Script, JetCommand::MoveTo(goal)) {
+                continue;
+            }
             self.command(
                 id,
                 CommandSource::Script,
@@ -1536,6 +1582,9 @@ impl World {
         };
         for id in self.team_group(instance) {
             if self.object(id).is_some_and(|o| o.ai.is_some()) {
+                if self.order_held(id, CommandSource::Script, JetCommand::Idle) {
+                    continue;
+                }
                 self.command(
                     id,
                     CommandSource::Script,
@@ -1660,7 +1709,7 @@ impl World {
         Some(id)
     }
     /// One member's aiFollowWaypointPath(AsTeam)(CMD_FROM_SCRIPT).
-    fn follow_path_order(&mut self, id: u32, waypoint: usize, group: bool, exact: bool) {
+    pub(super) fn follow_path_order(&mut self, id: u32, waypoint: usize, group: bool, exact: bool) {
         let o = self.object(id).unwrap();
         let mobile = self.is_mobile(o);
         self.command(
@@ -1713,7 +1762,13 @@ impl World {
             return;
         };
         for id in self.team_group(instance) {
-            if self.object(id).is_some_and(|o| o.ai.is_some()) {
+            if self.object(id).is_some_and(|o| o.ai.is_some())
+                && !self.order_held(
+                    id,
+                    CommandSource::Script,
+                    JetCommand::FollowWaypoints(waypoint, as_team, exact),
+                )
+            {
                 self.follow_path_order(id, waypoint, as_team, exact);
             }
         }
@@ -1729,7 +1784,13 @@ impl World {
         let Some(waypoint) = self.closest_waypoint_on_path(position, path) else {
             return;
         };
-        if let Some(id) = self.script_unit_normal(unit) {
+        if let Some(id) = self.script_unit_normal(unit)
+            && !self.order_held(
+                id,
+                CommandSource::Script,
+                JetCommand::FollowWaypoints(waypoint, false, exact),
+            )
+        {
             self.follow_path_order(id, waypoint, false, exact);
         }
     }
@@ -1746,6 +1807,9 @@ impl World {
             return;
         };
         let mobile = self.is_mobile(self.object(id).unwrap());
+        if self.order_held(id, CommandSource::Script, JetCommand::MoveTo(goal)) {
+            return;
+        }
         self.command(
             id,
             CommandSource::Script,
@@ -1775,23 +1839,9 @@ impl World {
         let Some(id) = self.script_unit_normal(unit) else {
             return;
         };
-        self.command(
-            id,
-            CommandSource::Script,
-            |ai, view, rng, effects, _, ctx| {
-                ai.attack_object(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    target,
-                    true,
-                    false,
-                    CommandSource::Script,
-                )
-            },
-        );
+        if !self.order_held(id, CommandSource::Script, JetCommand::ForceAttack(target)) {
+            self.force_attack_command(id, target);
+        }
     }
     /// doTeamGuard (each AI member at its own position) and doTeamGuardPosition
     /// (groupGuardPosition at the waypoint), GUARDMODE_NORMAL from a script.
@@ -1810,6 +1860,13 @@ impl World {
                 continue;
             }
             let (position, mobile) = (at.unwrap_or(o.position), self.is_mobile(o));
+            if self.order_held(
+                id,
+                CommandSource::Script,
+                JetCommand::GuardPosition(position, 0),
+            ) {
+                continue;
+            }
             self.command(
                 id,
                 CommandSource::Script,
@@ -2312,22 +2369,24 @@ impl World {
             return;
         };
         let id = o.actor.id;
-        self.command(
-            id,
-            CommandSource::Script,
-            |ai, view, rng, effects, _, ctx| {
-                ai.idle(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    false,
-                    false,
-                    CommandSource::Script,
-                )
-            },
-        );
+        if !self.order_held(id, CommandSource::Script, JetCommand::Idle) {
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.idle(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        false,
+                        false,
+                        CommandSource::Script,
+                    )
+                },
+            );
+        }
         if let Some(chain) = engine
             .sequential
             .iter_mut()
@@ -2350,6 +2409,13 @@ impl World {
                 continue;
             }
             let mobile = self.is_mobile(o);
+            if self.order_held(
+                id,
+                CommandSource::Script,
+                JetCommand::GuardObject(target, 0),
+            ) {
+                continue;
+            }
             self.command(
                 id,
                 CommandSource::Script,
@@ -2381,6 +2447,13 @@ impl World {
         };
         let o = self.object(id).unwrap();
         let (position, mobile) = (o.position, self.is_mobile(o));
+        if self.order_held(
+            id,
+            CommandSource::Script,
+            JetCommand::GuardPosition(position, 0),
+        ) {
+            return;
+        }
         self.command(
             id,
             CommandSource::Script,
@@ -2536,18 +2609,9 @@ impl World {
         let Some(id) = self.script_unit_normal(unit) else {
             return;
         };
-        let o = self.object(id).unwrap();
-        let (mobile, projectile) = (
-            self.is_mobile(o),
-            self.templates[o.template].is_kind_of("PROJECTILE"),
-        );
-        self.command(
-            id,
-            CommandSource::Script,
-            |ai, view, rng, effects, _, ctx| {
-                ai.attack_area(view, id, rng, effects, ctx, area, mobile, projectile)
-            },
-        );
+        if !self.order_held(id, CommandSource::Script, JetCommand::AttackArea(area)) {
+            self.attack_area_command(id, area);
+        }
     }
     /// doNamedStop: aiIdle.
     pub(super) fn named_stop(&mut self, unit: &str) {
@@ -2558,6 +2622,9 @@ impl World {
             o.actor.id,
             self.templates[o.template].is_kind_of("PROJECTILE"),
         );
+        if self.order_held(id, CommandSource::Script, JetCommand::Idle) {
+            return;
+        }
         self.command(
             id,
             CommandSource::Script,

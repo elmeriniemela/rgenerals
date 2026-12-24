@@ -331,6 +331,9 @@ impl World {
                 };
                 first.get_or_insert(template);
                 self.assign_team_instance(id, instance);
+                if self.order_held(id, CommandSource::Ai, JetCommand::MoveTo(home)) {
+                    continue;
+                }
                 self.command(id, CommandSource::Ai, |a, v, r, e, _, ctx| {
                     a.move_to_position(v, id, r, e, ctx, home, true, false, CommandSource::Ai)
                 });
@@ -523,6 +526,9 @@ impl World {
             self.ai(ai).build_queue[k].done += 1;
             self.ai(ai).build_queue[k].completed =
                 self.ai_ref(ai).build_queue[k].done >= self.ai_ref(ai).build_queue[k].needed;
+            if self.order_held(id, CommandSource::Ai, JetCommand::MoveTo(home)) {
+                continue;
+            }
             self.command(id, CommandSource::Ai, |a, v, r, e, _, ctx| {
                 a.move_to_position(v, id, r, e, ctx, home, true, false, CommandSource::Ai)
             });
@@ -601,9 +607,11 @@ impl World {
             o.done = 1;
             o.completed = true;
             o.reinforcement_id = Some(unit);
-            self.command(unit, CommandSource::Ai, |a, v, r, e, _, ctx| {
-                a.idle(v, unit, r, e, ctx, false, false, CommandSource::Ai)
-            });
+            if !self.order_held(unit, CommandSource::Ai, JetCommand::Idle) {
+                self.command(unit, CommandSource::Ai, |a, v, r, e, _, ctx| {
+                    a.idle(v, unit, r, e, ctx, false, false, CommandSource::Ai)
+                });
+            }
         } else {
             self.ai_start_training(ai, 0);
         }
@@ -631,6 +639,10 @@ impl World {
             .map(|m| self.object(m).unwrap())
             .filter(|o| o.ai.as_ref().unwrap().is_idle())
             .map(|o| o.position);
+        let cmd = target.map_or(JetCommand::Idle, JetCommand::MoveTo);
+        if self.order_held(unit, CommandSource::Ai, cmd) {
+            return;
+        }
         self.command(unit, CommandSource::Ai, |a, v, r, e, _, ctx| match target {
             Some(p) => a.move_to_position(v, unit, r, e, ctx, p, true, false, CommandSource::Ai),
             None => a.idle(v, unit, r, e, ctx, false, false, CommandSource::Ai),

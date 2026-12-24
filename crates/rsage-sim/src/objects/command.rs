@@ -1122,7 +1122,9 @@ impl World {
     }
     /// GUI_COMMAND_STOP: aiIdle(CMD_FROM_SCRIPT).
     fn script_button_stop(&mut self, id: u32) {
-        if self.object(id).is_some_and(|o| o.ai.is_some()) {
+        if self.object(id).is_some_and(|o| o.ai.is_some())
+            && !self.order_held(id, CommandSource::Script, JetCommand::Idle)
+        {
             self.command(
                 id,
                 CommandSource::Script,
